@@ -303,8 +303,10 @@ class CompiledUserModel:
     # another equation than the one typed (its Ito-Stratonovich correction, half of dD/dx, is not zero), so
     # the model keeps the plain Euler-Maruyama step; every other model takes the corrected one. Read off the
     # typed expressions, conservatively: a D that names its own variable keeps the plain step even where its
-    # derivative happens to vanish.
-    self_dependent_noise: bool = False
+    # derivative happens to vanish. parse_user_model sets it; its default is the conservative side, so a
+    # compiled model built without reading its expressions keeps the plain step. (It cannot go without a
+    # default: every field before it has one.)
+    self_dependent_noise: bool = True
     corrected_step_fn: object = None                  # @torch.jit.script heun_compiled step, or None
                                                       # (built by build_corrected_step; eager fallback)
 

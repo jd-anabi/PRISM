@@ -768,7 +768,8 @@ def test_a_set_of_the_plain_step_on_the_record_clock_is_never_one_setting_away(t
     assert [one["field"] for one in row.fields] == ["format", "record_clock"]
     assert gui_fields.difference_lines(row.fields, prior_label=lambda fp: None) == (gui_fields.OTHER_VERSION_TEXT,)
     assert f"{tc.identity_digest(plain)} (10 batches, differs in format)" in tc.describe_siblings(mine, tmp_path)
-    assert (FORMAT, clock.RECORD_CLOCK) == (mine["format"], mine["record_clock"]) == ("training-rows/5", "frame-exact/2")
+    assert ((FORMAT, clock.RECORD_CLOCK) == (mine["format"], mine["record_clock"])
+            == ("training-rows/5", "frame-exact/2"))
 
 
 def test_the_simulation_identity_fingerprints_the_units_file_it_was_built_with(tmp_path):

@@ -2042,6 +2042,77 @@ def test_the_corrected_steps_prediction_is_the_plain_step_bit_for_bit():
             f"{name}: the compiled corrected step differs from the eager one, max|diff| {(eager - comp).abs().max():g}"
 
 
+def test_the_corrected_steps_noise_is_the_mean_of_its_two_ends_on_one_increment(monkeypatch):
+    """The corrected step averages the noise at the step's start and at its prediction, on the one increment both
+    share: x' = x + (f(x) + f(x*)) dt / 2 + (g(x) + g(x*)) dW sqrt(dt) / 2, with x* = x + f(x) dt + g(x) dW sqrt(dt),
+    checked against that formula computed here in float64 from each model's own drift and noise, on one fixed
+    increment, in three places: the step-by-step loop, on a stand-in whose second variable's noise depends on the
+    first; the Nadrowski cell's compiled step, whose channel's noise depends on the bundle and the motor; and the
+    generated step of a model of your own whose noise for v names x. A step whose noise is taken twice at the start,
+    or not halved, is another rule, which the drift's checks (the noise off) and a comparison of two forms of one rule
+    cannot see. Each place must also move its noise across the step, so that the check is not empty."""
+    from core.Models.nadrowski_model import NadrowskiModel, _nadrowski_compiled_corrected_step
+    from core.Models.user_model import UserModel, build_corrected_step, parse_user_model
+
+    f64, cpu, B, dt = torch.float64, torch.device("cpu"), 4, 0.02
+    sq = math.sqrt(dt)
+    dt_t, sq_t = _sdeint_mod.step_tensors(dt, B, f64, cpu)
+    bad = []
+
+    def check(where, got, x, at_start, at_end, f, g, dW):
+        xp = x + f(x, at_start) * dt + g(x) * dW * sq
+        want = x + 0.5 * (f(x, at_start) + f(xp, at_end)) * dt + 0.5 * (g(x) + g(xp)) * dW * sq
+        err, moved = float((got - want).abs().max()), float((g(xp) - g(x)).abs().max())
+        if not (err < 1e-12 and moved > 1e-3):
+            bad.append(f"{where}: {err:.3g} off the formula, its noise moving {moved:.3g} across the step")
+
+    class CrossNoise:
+        """No drift; the first variable's noise constant, the second's 1 + x0, which depends on the first variable
+        and not on itself."""
+        device = cpu
+
+        def f(self, x, i):
+            return torch.zeros_like(x)
+
+        def g(self, x):
+            return torch.stack([torch.full_like(x[:, 0], 0.5), 1.0 + x[:, 0]], dim=1)
+
+    dW2 = torch.tensor([[0.7, -1.3], [-0.4, 0.9], [1.6, 0.2], [-1.1, -0.8]], dtype=f64)
+    x2 = torch.tensor([[0.3, 0.0], [-0.2, 0.5], [0.8, -0.1], [0.0, 0.2]], dtype=f64)
+    sde = CrossNoise()
+    with monkeypatch.context() as m:                        # the one increment, in place of the step's own draw
+        m.setattr(torch.Tensor, "normal_", lambda t, *a, **k: t.copy_(dW2))
+        got = _sdeint_mod.Solver().heun(sde, x2.clone(), dt, 2, state_dep_drift=True)[1]
+    check("the step-by-step loop", got, x2, 0, 1, sde.f, sde.g, dW2)
+
+    col = lambda v: torch.full((B,), float(v), dtype=f64)  # noqa: E731
+    nad = NadrowskiModel(k=col(0.3), lam=col(10.0), f=col(0.5), tau=col(0.05), tau_c=col(0.5), s=col(0.6),
+                         delta_e=col(1.0), beta=col(14.1), n=col(50.0), temp=col(1.2),
+                         force=torch.zeros((B, 1, 2), dtype=f64), batch_size=B, dtype=f64)
+    bundle = torch.tensor([0.1, -0.3, 0.4, 0.0], dtype=f64)
+    # About the channels' gating midpoint, so that their noise changes across the step
+    motor = bundle - (1.0 + 14.1 / 2) / 14.1 + 0.5 * torch.tensor([-0.6, 0.2, 0.9, -1.4], dtype=f64) / 14.1
+    x3 = torch.stack([bundle, motor, torch.tensor([0.2, 0.5, 0.7, 0.4], dtype=f64)], dim=1)
+    dW3 = torch.tensor([[0.7, -1.3, 0.5], [-0.4, 0.9, -1.2], [1.6, 0.2, 0.8], [-1.1, -0.8, 1.5]], dtype=f64)
+    F0 = torch.tensor([[0.10], [0.05], [-0.20], [0.30]], dtype=f64)
+    F1 = F0 + 0.07
+    got = _nadrowski_compiled_corrected_step(x3, F0, F1, dW3, *nad.compiled_params(), dt_t, sq_t)
+    check("the Nadrowski cell's compiled step", got, x3, F0, F1, nad.f_pure, nad.g, dW3)
+
+    cm = parse_user_model([{"name": "x", "drift": "v", "D": "d0"},
+                           {"name": "v", "drift": "-k*x - c*v", "D": "d1*x^2 + d2"}])
+    assert cm.state_dep_noise and not cm.self_dependent_noise
+    value = {"d0": 0.05, "k": 1.0, "c": 0.2, "d1": 0.3, "d2": 0.01}
+    params = tuple(torch.full((B,), value[p], dtype=f64) for p in cm.param_names)
+    xu = torch.tensor([[0.3, 0.1], [-0.5, 0.4], [0.9, -0.2], [0.1, 0.0]], dtype=f64)
+    Fu = torch.tensor([[0.02, -0.1], [0.0, 0.05], [0.1, 0.0], [-0.05, 0.2]], dtype=f64)
+    drive = torch.stack([Fu, Fu + 0.03], dim=2)            # each variable's drive at the step's two ends
+    um = UserModel(cm, params, drive, batch_size=B, dtype=f64)
+    got = build_corrected_step(cm)(xu, drive[:, :, 0], drive[:, :, 1], dW2, *um.compiled_params(), dt_t, sq_t)
+    check("the generated step of a model of your own", got, xu, 0, 1, um.f, um.g, dW2)
+    assert not bad, "; ".join(bad)
+
+
 class _DeclaredDriveSDE(_DriveSDE):
     """_DriveSDE, declaring the corrected step: its drift is the drive, its noise none."""
     admits_corrected_step = True
@@ -2161,8 +2232,9 @@ def test_each_built_in_model_takes_the_step_its_noise_admits_and_the_screen_the_
             self.sde.force = self._force
 
     calls.clear()
-    Undeclared(torch.zeros((1, 1)), torch.zeros((1, 1, n), dtype=torch.float64), torch.zeros((1, 1), dtype=torch.float64),
-               torch.zeros(n, dtype=torch.float64), segs=2, batch_size=1).simulate(plan=plan)
+    Undeclared(torch.zeros((1, 1)), torch.zeros((1, 1, n), dtype=torch.float64),
+               torch.zeros((1, 1), dtype=torch.float64), torch.zeros(n, dtype=torch.float64),
+               segs=2, batch_size=1).simulate(plan=plan)
     assert sorted(set(calls)) == ["euler"], "a model that declares nothing must keep the plain step"
 
     # Every call of the simulator in the program hands it a plan, but the prior's stability screens, which hand none.

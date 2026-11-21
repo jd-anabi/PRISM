@@ -89,8 +89,10 @@ class Simulator(ABC):
         itself, so averaging the noise over the step integrates the equation the plain step integrates --
         and the plain Euler-Maruyama step for any other model, a model that declares nothing among them. With
         no plan, the prior's stability screens, every model takes the plain step: the screen certifies the
-        largest step training takes against blowing up, the corrected step's stable region contains the
-        plain step's, so every set it admits stays stable, and keeping its rule leaves the prior as it is.
+        largest step training takes against blowing up, and keeping its rule leaves the prior as it is. For
+        the linear test equation the corrected step's stable region contains the plain step's (its growth
+        factor is (1 + w^2) / 2 where the plain step's is w, so |w| <= 1 keeps it within 1); the drifts are
+        nonlinear, so that is the reason to expect every set the screen admits to stay stable, not a proof.
 
         THE SEAM. Segment k starts from the state at the previous segment's last index and is handed the
         drive from that index through its last, one point more than its steps; it integrates its own steps

@@ -310,7 +310,9 @@ class Solver:
             integrates the equation the plain step integrates only where no variable's noise depends on that
             variable itself (the Ito-Stratonovich correction, half of g dg/dx in each component, is then
             zero); a model says so by ``admits_corrected_step``, and ``Simulator.simulate`` hands this method
-            only such a model. The stable region of this step contains the plain step's.
+            only such a model. For the linear test equation the stable region of this step contains the
+            plain step's; the drifts here are nonlinear, so that is a reason to expect this step stable
+            wherever the plain step is, not a proof.
             """
             x0 = x0.to(sde.device)
             batch_size, d = x0.shape
