@@ -70,14 +70,17 @@ rules:
 - `tests/conftest.py` turns training checkpointing OFF for the session
   (`_checkpointing_off_unless_asked`, which rebinds `orchestrator.TRAINING_CHECKPOINT_EVERY`); it
   is the only session-wide KNOB default the suites install, and a test that wants a simulation
-  cache passes `checkpoint_every` explicitly. Three of the other guards bite from outside a test: the
+  cache passes `checkpoint_every` explicitly. Four of the other guards bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
   runs fails the run with its `PRISM.lock`; `Resources/Plans` must hold the same files with the same
-  bytes, so a plan saved by hand while a suite runs fails it; and `<repo>/sbi-logs` must not exist,
-  checked at setup too, so a leftover tree makes every pytest run error before the first test.
+  bytes, so a plan saved by hand while a suite runs fails it; `Resources/Bounds`, `Cells`, `Units`
+  and `Models` must too, so a model or an input file saved by hand while a suite runs fails it, and a
+  test model a killed run left there makes the next install of it refuse; and `<repo>/sbi-logs` must
+  not exist, checked at setup too, so a leftover tree makes every pytest run error before the first
+  test.
 - A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every
   fast gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a
-  kept training and a kept round resumed, each tiny; six in `tests/test_user_sbi.py` and one in
+  kept training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py` and one in
   `tests/test_diagnostics.py`), but they are not a substitute: nothing at real size, no real bounds or
   cell files. After touching code that moves tensors, run the
   card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends
@@ -158,10 +161,11 @@ rules:
   card — are started from the window, by the owner (the owner, 2026-10-05, who stopped a
   console-run retrain about 63 hours into its fit rather than finish it there). This is not about
   pytest runs or the card gates, which stay command lines. Before any long run, assume the window
-  and confirm it with the owner; give a run's steps as on-screen controls (tab, field, button);
+  and confirm it with the owner; give a run's steps as on-screen controls (step, field, button);
   use the command line only for what the window cannot do, and say so when that is the case.
-  `docs/guide/retrain.md` is still a command-line runbook until it is rewritten as the window
-  route.
+  `docs/guide/retrain.md` is the window route for the next full-size training and its narrowing
+  round; it keeps on the command line only what the window cannot do (the card smoke gate, the
+  diagnostic card, git, and `nvidia-smi` while a run is live).
   - A long run has the card to itself: while one is live, no pytest (the fast gate runs its
     gpu-marked tests on the card), no card gate and no second window (opening the window touches
     the card).
@@ -179,12 +183,12 @@ rules:
     (about an hour at full size), and the stopped training is kept as a record of its own (kind
     `fit`, under `Artifacts/fits/`). A fit trained with checkpointing off is not saved and cannot be
     resumed.
-  - A kept training is resumed by hand, from the command line with `train --resume-fit <id>`, given
-    the same `--bounds`, `--prior`, `--chi` and `--device` it was trained with (the window offers
-    Resume on the run's page of a training that stopped or failed in its fit, until PRISM is closed,
-    and after a reopening on the Training step's list of kept trainings and on Home; a kept narrowing
-    round after a reopening on the Narrowing round step's list of kept rounds and on its run's past
-    view, Home's "Open Narrowing round" leading to that list), only while its settings, its network's
+  - A kept training is resumed from the window: Resume on the run's page of a training that stopped
+    or failed in its fit, until PRISM is closed, and after a reopening on the Training step's list of
+    kept trainings and on Home (a kept narrowing round after a reopening on the Narrowing round step's
+    list of kept rounds and on its run's past view, Home's "Open Narrowing round" leading to that
+    list); the command line's `train --resume-fit <id>`, given the same `--bounds`, `--prior`, `--chi`
+    and `--device` it was trained with, does the same. Either works only while its settings, its network's
     shape, the code that builds or trains the network, the libraries and its simulation set are what it
     was trained with: an edit inside that
     code (`fit_state.FIT_CODE`), even a comment, makes every training kept before it unresumable, so
