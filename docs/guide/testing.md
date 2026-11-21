@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit 469c8aeb.
+Checked against commit f810224e.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the two runs on the graphics card that no suite replaces, what a green
@@ -69,25 +69,29 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit e9c6b5c, on 16 November 2026, 4182 passed, 14 skipped (the display-marked
-  tests) and 3 deselected (the slow set) in 59 min 5 s, the card present, so the gpu-marked tests
-  ran on it; the target of 16 minutes is no longer met.
-  `--durations=15` named its slowest, all in `tests/test_user_sbi.py` but the last:
-  `test_train_and_validate_without_a_loaded_cell` (192 s),
-  `test_calibration_theta_star_lies_inside_the_region_when_one_is_given` (111 s),
-  `test_no_forcing_user_model_full_sbi_pipeline` (77 s),
-  `test_chi_fisher_rotation_builds_over_the_chi_feature_set` (64 s),
-  `test_a_tsnpe_round_reuses_the_parents_basis_and_refuses_every_mismatch` (64 s) and
-  `tests/test_tool.py::test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud` (61 s).
-- **The full run** is `python -m pytest`; budget about an hour and a half, and log it to a file.
+  else running: at commit f810224e, on 21 November 2026, 4315 passed, 14 skipped (the display-marked
+  tests) and 3 deselected (the slow set) in 1 h 1 min 46 s, the card present, so the gpu-marked tests
+  ran on it; the target of 16 minutes is no longer met. Every simulation in it takes the corrected
+  step, which costs about twice the plain step's arithmetic.
+  `--durations=15` named its slowest, all in `tests/test_user_sbi.py` but two:
+  `test_train_and_validate_without_a_loaded_cell` (147 s),
+  `test_calibration_theta_star_lies_inside_the_region_when_one_is_given` (133 s),
+  `test_chi_fisher_rotation_builds_over_the_chi_feature_set` (86 s),
+  `test_gen_training_data_is_reproducible_from_a_seed_in_every_mode` (84 s),
+  `tests/test_fit_saving.py::test_the_stop_the_training_stage_raises_names_the_training_it_kept` (75 s),
+  `test_no_forcing_user_model_full_sbi_pipeline` (71 s) and
+  `tests/test_tool.py::test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud` (67 s).
+- **The full run** is `python -m pytest`; budget about two hours and three quarters, and log it to a
+  file.
   `python -m pytest -m slow --collect-only -q` lists the slow set, the real simulations the fast gate
   leaves out.
 - **The slow set**, `python -m pytest -m slow`, is three tests:
   `tests/test_user_sbi.py::test_chi_mode_full_sbi_pipeline`,
   `tests/test_tier1.py::test_smoke_runs_every_stage_on_the_tier1_box` and
   `tests/test_diagnostics.py::test_probes_band_gives_the_same_criteria_on_the_master_cell_and_its_tier1_twin`.
-  At commit e9c6b5c, on 16 November 2026, it ran in 59 min 24 s, and these three took 1944 s (the
-  chi pipeline), 1592 s (the tier-1 `smoke`) and 10 s (the probes' twin-cell check).
+  At commit f810224e, on 21 November 2026, it ran in 1 h 39 min 49 s, and these three took 3948 s
+  (the chi pipeline), 2012 s (the tier-1 `smoke`) and 13 s (the probes' twin-cell check), every
+  simulation in them on the corrected step.
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
@@ -429,6 +433,16 @@ each exited 0 and wrote one record. `probes band` held the band (0.03, 0.3) and 
 the master cell, as before; `probes drive` read the cell captured at 0.15 as before, free-running at
 amplitude 0.2 and captured at 1.5 at frequency 0.03164, the configured drive's own-peak ratio 0.032
 (0.027 before). The gate took 26 minutes and the diagnostic card 9.
+
+It ran again at commit f810224e, on 21 November 2026, the first card run of record on the corrected
+step, and every check held: run 1 121 / 250 / 32 / 101 s with 221 of 704 probes masked (31.4 %), run 3
+119 / 77 / 13 / 36 s and run 4 119 / 420 / 44 / 114 s with 192 of 704 masked (27.3 %). Every stage that
+simulates ran longer by the corrected step's cost (run 1's posterior from 156 to 250 s, run 4's from 253
+to 420 s); the prior stages did not, since the prior's screen keeps the plain step. The masked-probe counts
+moved with the rows, both inside the criterion's band. Run 2 exited 0 in 9 s and run 2b exited 1 in
+6 s; run 5's drill ran 429 s to its cut after pass 3, and its resume exited 0 in 13 s. The diagnostic
+card's eight commands each exited 0 and wrote one record, and `probes band` held the band (0.03, 0.3)
+and the drive 0.15 for the master cell. The gate took 32 minutes and the diagnostic card 14.
 
 sbi 0.26 warns when its calibration tests get fewer than 100 datasets, so runs 1, 3 and 4, which
 calibrate on 40, each log `Number of TARP samples should be on the order of 100s to give reliable results.`
