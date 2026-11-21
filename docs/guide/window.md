@@ -1,8 +1,8 @@
 # The window
 
-Checked against commit 98882115.
+Checked against commit b2d73c2.
 
-This page describes the window as it was before its layout was redesigned; it is rewritten when that redesign is complete.
+This page describes the window as it was before its steps were rebuilt, so its tabs and controls are not today's; the window's own pages and [Getting started](getting-started.md#a-first-run-in-the-window) describe today's.
 
 This page describes the PySide6 window screen by screen: what each screen is for, every setting on
 the Parameter Inference tabs and what it really changes, what the window remembers between sessions,

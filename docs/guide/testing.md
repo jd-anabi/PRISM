@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit 2d8d2157.
+Checked against commit 469c8aeb.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the two runs on the graphics card that no suite replaces, what a green
@@ -93,7 +93,7 @@ and the session guards).
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
     present, the gpu-marked tests run on it inside every fast gate: four in `tests/test_gpu_paths.py`
     (an inference on the card, a training stopped on it and resumed, and a kept training and a kept
-    narrowing round each resumed through the window's own call, all tiny), nine in
+    narrowing round each resumed through the window's own call, all tiny), ten in
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
     capture, and that the corrected step's graph equals its eager loop) and one in
     `tests/test_diagnostics.py`;
