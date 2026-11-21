@@ -101,7 +101,7 @@ def cpu_device() -> DeviceConfig:
 
 # Fraction of currently-FREE device memory a single simulation batch may plan to occupy. The rest
 # absorbs PyTorch internals, allocator fragmentation, and the intermediates that are not counted in
-# the caller's per-sample estimate. 0.6 matches the value the FDT campaigns have used all along.
+# the caller's per-sample estimate.
 CUDA_MEM_FRACTION = 0.6
 
 
@@ -377,14 +377,13 @@ QUIET_SEGMENT_BAR = False
 # `pos` is 0, 1 or 2 depending on which phase and which panel is running.
 #
 # WHAT THE GUI DOES WITH IT: exclude it, and only that. Its total is in the tens of thousands, so it
-# would win the overall bar's election every time and sweep it 0->100% every second. It is
-# NOT the "Solver Performance" meter's source any more -- that number comes from core.progress.SOLVER,
-# because a solver call shorter than its own bar's mininterval never paints a rate at all, which is
-# exactly what CUDA graphs made happen.
+# would win the election of the row that measures the run (core.gui.run.model.driving_row) every time.
+# The window's sign of life is the solver's own count of steps, core.progress.SOLVER, because a solver
+# call shorter than its own bar's mininterval never paints a rate at all, which is exactly what CUDA
+# graphs made happen.
 #
 # The bar nevertheless stays ENABLED under the GUI, unlike QUIET_SEGMENT_BAR above: its redraws are the
-# cooperative cancel's most frequent checkpoint and feed the stall detector's heartbeat through a long
-# batch. See core/gui/widgets/progress_pane.py.
+# stop's most frequent checkpoint inside a batch (core/Solvers/sdeint.py, _step_bar).
 SOLVER_BAR_DESC = "step"
 
 # === DECORRELATING REPARAMETERIZATION (flow calibration via latent rotation) ===
@@ -601,8 +600,8 @@ CHI_F0 = 0.15                  # ND drive amplitude for every chi probe. Driving
                                #                itself. Onset at 1.4x detune is F0 = 0.2 -- the OLD default.
                                # 0.15 is the largest amplitude that is still reproducible everywhere in the
                                # band while leaving the bundle running free (own peak >= 84% of undriven at
-                               # every probe from 0.05x to 0.2x). FIXED BY MEASUREMENT: the Config tab
-                               # shows it read-only and every config carries this value (a run
+                               # every probe from 0.05x to 0.2x). FIXED BY MEASUREMENT: the "Model and
+                               # options" step shows it read-only and every config carries this value (a run
                                # under any other is refused; there is no override), so it changes
                                # only by editing this line, deliberately, for every future run;
                                # re-measure for a cell with a very different Q or noise level.
@@ -679,8 +678,8 @@ def unit_registry():
     """The process-wide pint UnitRegistry: ONE instance per process, held by the lru_cache.
 
     Constructing one parses pint's full unit-definition file (~100-300 ms). Every config builder and
-    every diagnostic parses units at least once per cell, and cli.parse_cell / cli.units_to_factors
-    used to mint a fresh registry on each call. Quantities from different registries cannot be
+    every diagnostic parses units at least once per cell, and the unit readers (cli.units_to_factors
+    among them) used to mint a fresh registry on each call. Quantities from different registries cannot be
     combined, so a single shared instance is also the safer arrangement.
 
     SimConfig._ureg caches this same instance per config. A deep copy does not know that: it would
