@@ -1772,6 +1772,25 @@ def test_the_solver_takes_its_step_and_never_derives_one_from_times():
         "the step given as a float and as a tensor integrate differently"
 
 
+def test_each_solver_method_counts_every_step_it_takes():
+    """Each of the solver's four methods -- the plain step and the corrected one, on the step-by-step loop and on the
+    compiled one -- adds every step it takes to the count of steps the window reads (``core.progress.SOLVER``): while a
+    run is live, as the sign that a run printing nothing is still simulating, and at its end, as whether anything was
+    spent before a refusal. A loop that took its steps without counting them would leave a simulating run said to be
+    silent, and a refusal that came after the simulation told as one made before it."""
+    from core.Models.hopf_model import HopfModel
+    from core.progress import SOLVER
+    B, T = 3, 40
+    col = lambda v: torch.full((B,), float(v))                     # noqa: E731
+    counted = {}
+    for method in ("euler", "euler_compiled", "heun", "heun_compiled"):
+        model = HopfModel(col(0.2), col(0.5), col(0.3), col(0.4), torch.zeros(B, 2, T), batch_size=B)
+        before = SOLVER.steps
+        getattr(_sdeint_mod.Solver(), method)(model, torch.full((B, 2), 0.1), 0.01, T)
+        counted[method] = SOLVER.steps - before
+    assert counted == dict.fromkeys(counted, T - 1), f"steps counted by each method, of {T - 1} taken: {counted}"
+
+
 def test_a_segmented_run_equals_one_long_run_bitwise():
     """Segment k starts from the state at the previous segment's last index and is handed the drive from
     that index through its last: index g holds the state after g steps in every segment, and the corrected
@@ -2046,11 +2065,14 @@ def test_the_corrected_steps_noise_is_the_mean_of_its_two_ends_on_one_increment(
     """The corrected step averages the noise at the step's start and at its prediction, on the one increment both
     share: x' = x + (f(x) + f(x*)) dt / 2 + (g(x) + g(x*)) dW sqrt(dt) / 2, with x* = x + f(x) dt + g(x) dW sqrt(dt),
     checked against that formula computed here in float64 from each model's own drift and noise, on one fixed
-    increment, in three places: the step-by-step loop, on a stand-in whose second variable's noise depends on the
-    first; the Nadrowski cell's compiled step, whose channel's noise depends on the bundle and the motor; and the
-    generated step of a model of your own whose noise for v names x. A step whose noise is taken twice at the start,
-    or not halved, is another rule, which the drift's checks (the noise off) and a comparison of two forms of one rule
-    cannot see. Each place must also move its noise across the step, so that the check is not empty."""
+    increment, in five places: the step-by-step loop, on a stand-in whose second variable's noise depends on the
+    first, and on the Hopf model, whose noise takes no state (the loop's branch for a constant noise); the Nadrowski
+    cell's compiled step, whose channel's noise depends on the bundle and the motor; the Hopf model's compiled step;
+    and the generated step of a model of your own whose noise for v names x. A step whose noise is taken twice at
+    the start, or not halved, is another rule, which the drift's checks (the noise off) and a comparison of two
+    forms of one rule cannot see. Each place whose noise depends on the state must also move its noise across the
+    step, and a constant noise must move the state, so that the check is not empty."""
+    from core.Models.hopf_model import HopfModel, _hopf_compiled_corrected_step
     from core.Models.nadrowski_model import NadrowskiModel, _nadrowski_compiled_corrected_step
     from core.Models.user_model import UserModel, build_corrected_step, parse_user_model
 
@@ -2110,6 +2132,22 @@ def test_the_corrected_steps_noise_is_the_mean_of_its_two_ends_on_one_increment(
     um = UserModel(cm, params, drive, batch_size=B, dtype=f64)
     got = build_corrected_step(cm)(xu, drive[:, :, 0], drive[:, :, 1], dW2, *um.compiled_params(), dt_t, sq_t)
     check("the generated step of a model of your own", got, xu, 0, 1, um.f, um.g, dW2)
+
+    # A noise that takes no state is the same at both ends, so its mean is itself: the loop's branch for it and the
+    # Hopf model's compiled step, each against the formula, on the same increment.
+    Fh = torch.stack([torch.cat([F0, -F0], dim=1), torch.cat([F1, -F1], dim=1)], dim=2)
+    hopf = HopfModel(col(0.2), col(0.5), col(0.3), col(0.4), Fh, batch_size=B, dtype=f64)
+    with monkeypatch.context() as m:
+        m.setattr(torch.Tensor, "normal_", lambda t, *a, **k: t.copy_(dW2))
+        loop = _sdeint_mod.Solver().heun(hopf, x2.clone(), dt, 2, state_dep_drift=False)[1]
+    compiled = _hopf_compiled_corrected_step(x2, Fh[:, :, 0], Fh[:, :, 1], dW2, *hopf.compiled_params(), dt_t, sq_t)
+    xp = x2 + hopf.f(x2, 0) * dt + hopf.g() * dW2 * sq
+    want = x2 + 0.5 * (hopf.f(x2, 0) + hopf.f(xp, 1)) * dt + 0.5 * (hopf.g() + hopf.g()) * dW2 * sq
+    moves = float((hopf.g() * dW2 * sq).abs().max())
+    for where, got in (("the step-by-step loop's constant noise", loop), ("the Hopf model's compiled step", compiled)):
+        err = float((got - want).abs().max())
+        if not (err < 1e-12 and moves > 1e-3):
+            bad.append(f"{where}: {err:.3g} off the formula, its noise moving the state {moves:.3g}")
     assert not bad, "; ".join(bad)
 
 
@@ -4479,6 +4517,61 @@ def test_two_batches_at_different_steps_share_one_capture():
         assert torch.equal(graphed[dt], eager[dt]), \
             f"step {dt}: the shared capture disagrees with the eager loop, max|diff| " \
             f"{float((graphed[dt] - eager[dt]).abs().max()):.3e}"
+
+
+@pytest.mark.gpu
+def test_a_captured_graph_keeps_its_step_so_a_step_built_later_never_replays_it():
+    """The graph cache knows a step only by its address, so each captured graph holds its step: while the graph is
+    kept, no step built later can be given that address and replay a graph captured for another. A model of your own
+    builds its compiled steps anew each time the models are loaded, and its save in the model builder lets the old
+    ones go; a new step put at an old one's address would find the old graph and integrate the old equation with the
+    new parameters, saying nothing. A step whose only other reference is dropped stays alive while its graph is kept,
+    and a step built after it is captured on its own and integrates its own equation."""
+    import gc
+    import weakref
+    from core import config as _cfg
+    from core.Solvers import sdeint as _sd
+    if not torch.cuda.is_available():
+        print("      (no CUDA -- skipping the check that a captured graph keeps its step)")
+        return
+    dev = torch.device("cuda")
+    B, T, dt = 4, _cfg.SOLVER_GRAPH_CHUNK + 1, 0.01       # one whole chunk: one replay and no eager tail
+
+    def built(rate):
+        """A corrected step of its own, as a load builds one: the state moves by ``rate`` a unit of time."""
+        def step(x, force_now, force_next, dW, step_size, root):
+            return x + rate * step_size
+        return step
+
+    class OwnModel:
+        """What the compiled loop reads of a model: its device, its drive, its parameters and its step."""
+
+        def __init__(self, step):
+            self.device, self.compiled_corrected_step = dev, step
+            self.force = torch.zeros((B, 1, T), device=dev)
+
+        def compiled_params(self):
+            return ()
+
+    prev, disabled = _cfg.SOLVER_CUDA_GRAPHS, _sd._GRAPH_DISABLED
+    try:
+        _cfg.SOLVER_CUDA_GRAPHS = True
+        _sd._GRAPH_CACHE.clear()
+        first = built(1.0)
+        held = weakref.ref(first)
+        _sd.Solver().heun_compiled(OwnModel(first), torch.zeros((B, 1), device=dev), dt, T)
+        assert len(_sd._GRAPH_CACHE) == 1 and not _sd._GRAPH_DISABLED, "the step was never captured"
+        del first
+        gc.collect()
+        assert held() is not None, "the graph cache let its step go: a step built later can be given its address"
+        later = _sd.Solver().heun_compiled(OwnModel(built(-1.0)), torch.zeros((B, 1), device=dev), dt, T)
+        assert len(_sd._GRAPH_CACHE) == 2 and not _sd._GRAPH_DISABLED, \
+            "a step built later found the graph captured for another"
+    finally:
+        _cfg.SOLVER_CUDA_GRAPHS, _sd._GRAPH_DISABLED = prev, disabled
+        _sd._GRAPH_CACHE.clear()
+    want = -dt * torch.arange(T, dtype=torch.float32, device=dev).reshape(T, 1, 1).expand(T, B, 1)
+    assert torch.allclose(later, want, atol=1e-5), "the step built later did not integrate its own equation"
 
 
 @pytest.mark.gpu

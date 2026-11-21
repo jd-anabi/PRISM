@@ -43,16 +43,18 @@ def _step_bar(n: int, batch_size: int):
     The graphed path advances the time loop a CHUNK at a time, so it cannot wrap an iterable -- use
     :func:`_advance`, never ``bar.update()`` alone, or the step counter and the bar disagree.
 
-    THE GUI NO LONGER READS THIS BAR'S TEXT. It used to: the "Solver Performance" meter was scraped
-    from the rendered ``it/s``, which is exactly the coupling the speedup above broke. The rate now
-    comes from ``core.progress.SOLVER``. What the GUI still does with this bar is EXCLUDE it -- by
-    ``config.SOLVER_BAR_DESC`` -- from the election that drives the overall bar, since its total is
-    in the tens of thousands and it would win every time, sweeping the bar 0->100% every second.
+    The window once read this bar's text: its "Solver Performance" meter was scraped from the
+    rendered ``it/s``, which is exactly the coupling the speedup above broke, and the bar was kept out
+    of the election of the window's overall bar. Neither the meter nor that bar exists now. The window
+    reads the solver's own count of steps, ``core.progress.SOLVER``, as its sign of life, and still
+    keeps this bar out -- by ``config.SOLVER_BAR_DESC`` -- of the election of the row that measures
+    the run (``core.gui.run.model.driving_row``): its total is in the tens of thousands and would win
+    every time.
 
     It also stays ENABLED under the GUI, deliberately, rather than being quieted the way
-    ``config.QUIET_SEGMENT_BAR`` quiets the segment bar: its redraws are the cooperative cancel's
-    most frequent checkpoint through a long batch, because each redraw is a write to the run's stream
-    and that write checks for a cancel (core/gui/streams.py).
+    ``config.QUIET_SEGMENT_BAR`` quiets the segment bar: its redraws are the stop's most frequent
+    checkpoint inside a batch, because each redraw is a write to the run's stream and that write takes
+    a stop that has been asked for (core/gui/streams.py).
     """
     return tqdm(total=n - 1, **_bar_kwargs(n, batch_size))
 
@@ -206,8 +208,11 @@ def _acquire_graph(step, params, x0, force, dt, sqrt_dt, chunk, ends: bool = Fal
 
         if len(_GRAPH_CACHE) >= getattr(config, "SOLVER_GRAPH_CACHE_MAX", 8):
             _GRAPH_CACHE.pop(next(iter(_GRAPH_CACHE)))
+        # The entry holds its step. The key knows a step only by its address (_graph_key), and a step freed while its
+        # graph is kept would leave that address to a step built later -- a user model builds its compiled steps anew
+        # at each load -- which would then replay this graph: the old equation, with the new parameters.
         ent = {"graph": g, "x": x_s, "dW": dW_s, "force": f_s, "out": out_s,
-               "params": p_s, "dt": dt_s, "sqrt_dt": sq_s, "chunk": chunk}
+               "params": p_s, "dt": dt_s, "sqrt_dt": sq_s, "chunk": chunk, "step": step}
         _GRAPH_CACHE[key] = ent
         return ent
     except Exception as e:                     # noqa: BLE001 -- a solver must never die on a speedup

@@ -211,6 +211,22 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
         assert file_manager.parse_bounds_file(str(path), strict=False)[:3] == shipped[:3], text
 
 
+def test_a_bounds_cell_or_units_file_saved_with_a_byte_order_mark_reads_as_any_other(tmp_path):
+    """A bounds, cell or units file saved with the byte-order mark Notepad can write reads as the same file without it,
+    every section included. Read with the mark kept, the first line's heading was not seen as one and the lines under
+    it were read under no section, so they were dropped without a word: a bounds file lost the parameters of its first
+    section, which decides what is inferred, a cell file its initial conditions, and a units file its units. Each file
+    here is a shipped one's own bytes with the mark before them."""
+    for shipped, read in ((BOUNDS_PATH / _NAD / "master.txt", file_manager.parse_bounds_file),
+                          (CELL_PATH / _NAD / "master_weak.txt", file_manager.parse_values_file),
+                          (config.UNITS_PATH / _NAD / "units.txt", file_manager.parse_units_file)):
+        marked = tmp_path / shipped.name
+        marked.write_bytes(b"\xef\xbb\xbf" + shipped.read_bytes())
+        plain = read(str(shipped))
+        assert plain[0], f"{shipped.name}: its first section is empty, so the check would be empty"
+        assert read(str(marked)) == plain, f"{shipped.name}, saved with a byte-order mark, reads as another file"
+
+
 def test_a_prior_the_posterior_was_not_trained_with_is_refused():
     """SBC draws theta* from the TRAINING prior. Run against a different one it is not a calibration
     measurement of that posterior at all. The posterior carries its own training prior, so this needs

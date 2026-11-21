@@ -629,7 +629,11 @@ def vram_ceiling_gib() -> float:
     """The hard per-batch VRAM ceiling in GiB: the env override when it holds a number
     (``vram_ceiling_from_text``), else the config constant.
 
-    0 means off. See sim_memory_budget_elements for what it does and does not buy.
+    0 means off. See sim_memory_budget_elements for what it does and does not buy. The constant is
+    taken as written, not held to the variable's rule: only a value that is no number at all is
+    caught below, so an infinity or a NaN that a hand edit of ``core/config.py`` puts there is not (a
+    NaN reads as no limit, and an infinity reaches the plan's arithmetic, which cannot count it in
+    bytes).
     """
     raw = os.environ.get(VRAM_CEILING_ENV)
     if raw is not None and raw.strip():

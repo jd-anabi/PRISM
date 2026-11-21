@@ -135,8 +135,11 @@ BOUNDS_ONLY_PATTERN = re.compile(fr'^\s*(?P<name>\w+)\s*(?:\(\s*(?P<units>[^)]+)
 
 # --- The bounds, units and values parsers ---
 def _read_lines(file_name: str) -> list[str]:
+    """The file's lines, the blank ones at its two ends left out. The byte-order mark Notepad can write at a file's
+    start is dropped (``utf-8-sig``), as a plan's reader drops it: kept, it was read as part of the first line, whose
+    heading was then not seen as one, and the lines under it were read under no section and dropped."""
     try:
-        with open(file_name, 'r', encoding='utf-8') as file:
+        with open(file_name, 'r', encoding='utf-8-sig') as file:
             return file.read().strip().split('\n')
     except FileNotFoundError:
         raise FileNotFoundError(f"File not found: {file_name}")
@@ -157,9 +160,10 @@ def _section_of(header_line: str) -> str | None:
 
 def _numbered_lines(file_name: str) -> list[tuple[int, str]]:
     """Every line of the file with its number, counted from 1 as an editor counts them: the lines
-    ``_read_lines`` gives, and the blank ones before the first that it leaves out."""
+    ``_read_lines`` gives, and the blank ones before the first that it leaves out. A byte-order mark at
+    the start is dropped, as there."""
     try:
-        with open(file_name, 'r', encoding='utf-8') as file:
+        with open(file_name, 'r', encoding='utf-8-sig') as file:
             return list(enumerate(file.read().split('\n'), start=1))
     except FileNotFoundError:
         raise FileNotFoundError(f"File not found: {file_name}")

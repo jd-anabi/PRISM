@@ -237,11 +237,13 @@ def _stop_kept(record: dict) -> str:
 
 
 def _failure_kept(record: dict) -> str:
-    """What a failed training kept: its simulations, and its training up to the epoch kept; nothing said for a run
-    of another kind."""
+    """What a failed training kept: its simulations, and its training up to the epoch kept, or, once that training is
+    discarded, what a stopped training keeps then (``_stop_kept``); nothing said for a run of another kind."""
     if str(record.get("word") or "") not in TRAINING_WORDS:
         return ""
     fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
+    if fit.get("discarded"):
+        return _stop_kept(record)
     if fit.get("kept_id") and _count(fit.get("passes")):
         return f"The simulations and the training up to epoch {number_text(fit['passes'])} are kept."
     batches = _batches(record)

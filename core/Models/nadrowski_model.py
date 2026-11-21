@@ -114,8 +114,9 @@ class NadrowskiModel:
 
         # Constant noise amplitudes. Pure functions of the parameter tensors, so they are computed
         # ONCE here rather than on every solver step: Nadrowski runs the state_dep_drift branch, so
-        # g(x) is called per Euler step -- up to ~2.4M times per segment, x segments x runs x 5000
-        # training batches. Only c_noise genuinely depends on the state.
+        # g(x) is called on every step, and twice on the corrected step (at its start and at its
+        # prediction) -- on up to config.CHUNK_LEN steps a segment, in every segment of every run of
+        # every training batch. Only c_noise genuinely depends on the state.
         self._x_noise_const = torch.sqrt(2 / (self.n * self.beta))
         self._y_noise_const = torch.sqrt(2 * self.temp / (self.n * self.beta * self.lam))
 

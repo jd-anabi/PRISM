@@ -129,10 +129,11 @@ def load_user_models() -> None:
         try:
             doc = model_store.load_user_model(path)
             compiled = parse_user_model(doc["variables"])
-            # Best-effort JIT fast path (used only on CUDA; None -> eager euler). Kept OUT of the
+            # Best-effort JIT fast paths, one for each step (used only on CUDA; None -> that step's eager loop,
+            # euler or heun; a model that keeps the plain step builds no corrected one). Kept OUT of the
             # builder's validate (correctness-only) so the GUI thread never pays the torch.jit.script cost.
             compiled.compiled_step_fn = build_compiled_step(compiled)
-            compiled.corrected_step_fn = build_corrected_step(compiled)   # None: the plain step (or eager)
+            compiled.corrected_step_fn = build_corrected_step(compiled)
             register(ModelSpec(
                 name=doc["name"],
                 labels=list(compiled.param_names),

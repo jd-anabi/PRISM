@@ -3253,6 +3253,31 @@ def test_a_test_that_leaves_the_folder_of_plans_bound_to_another_fails(request, 
         plans.PLAN_FOLDER = began
 
 
+def test_a_test_that_leaves_the_streams_and_the_folder_of_plans_bound_has_both_put_back(request, tmp_path):
+    """A test that leaves both the standard streams bound to a window's log and the window's folder of plans bound to
+    another fails at its end with both put back, and the failure names both: the one found first does not leave the
+    other bound for every later test."""
+    import sys
+    from core.gui import __main__ as entry
+    from core.gui import plans
+    began_folder, began_streams = plans.PLAN_FOLDER, (sys.stdout, sys.stderr)
+    around_a_test = _guards(request)._streams_put_back.__wrapped__     # the function the fixture was made from
+    test = around_a_test()
+    next(test)
+    entry.bind_streams(tmp_path / "window-log.txt")
+    plans.PLAN_FOLDER = tmp_path / "plans"
+    try:
+        with pytest.raises(pytest.fail.Exception) as failed:
+            next(test)
+        said = str(failed.value)
+        assert "standard streams bound" in said and "folder of plans bound" in said, said
+        assert (sys.stdout, sys.stderr) == began_streams and plans.PLAN_FOLDER == began_folder, said
+    finally:
+        plans.PLAN_FOLDER = began_folder
+        entry.unbind_streams()
+        sys.stdout, sys.stderr = began_streams
+
+
 def _font(words: str):
     """A font as its words say it."""
     from PySide6.QtGui import QFont
@@ -3536,7 +3561,8 @@ def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch
         install_sbitest()
     assert (left(), registry.get("SBITEST")) == ([], None), "an install that failed partway left what it wrote"
 
-    for leftover in (inputs / "Models" / "SBITEST.json", inputs / "Cells" / "sbitest" / "default.txt"):
+    for leftover in (inputs / "Models" / "SBITEST.json",
+                     *(inputs / folder / "sbitest" / "default.txt" for folder in ("Bounds", "Cells", "Units"))):
         leftover.parent.mkdir(parents=True, exist_ok=True)
         leftover.write_bytes(b"the bytes found there")
         with pytest.raises(AssertionError, match="already among the program's inputs") as refused:
@@ -3807,6 +3833,15 @@ _ENDS = {
                  "discarded": True}}, _at(11, 12, 31), False,
         "Training was stopped on Sun 11 Oct, 12:31, during the fit. The 20,480,000 simulations are kept; the training "
         "was discarded, as you asked.",
+        "The 20,480,000 simulations are kept; the training was discarded, as you asked."),
+    "failed during the fit, its training discarded": (
+        {"outcome": "failed", "tries": _ended_try(_at(11, 12, 31), "failed", 10_000),
+         "fit": {"epochs": 62, "best_epoch": 60, "simulations": 20_480_000, "kept_id": "k1", "passes": 62,
+                 "discarded": True},
+         "failure": {"type": "RuntimeError", "message": "the fit's epoch 63 failed", "kind": "out of memory",
+                     "reopen": True}}, _at(11, 12, 31), False,
+        "Training failed on Sun 11 Oct, 12:31, during the fit: the graphics card ran out of memory. The 20,480,000 "
+        "simulations are kept; the training was discarded, as you asked.",
         "The 20,480,000 simulations are kept; the training was discarded, as you asked."),
     "stopped during the simulation": (
         {"stage": "Simulation", "fit": None, "tries": _ended_try(_at(11, 12, 31), "stopped", 6_150)}, _at(11, 12, 31),

@@ -79,12 +79,15 @@ def windows_of_their_own(monkeypatch):
     window itself and the questions and message boxes the dialogs' guard records, in the list the block is handed: each
     as its class's name, its words when it has any, and whether it has no parent. A widget made with no parent and
     made visible is a window of its own, shown on the screen at once, a flash in the real program before its page
-    takes it in. The toolkit's three calls are put back as the block ends."""
+    takes it in. A widget shown in a state of its own -- normal, maximized, full screen or minimized -- is made visible
+    inside the toolkit, where none of the three calls is heard, so those four calls are watched too. The toolkit's
+    calls are put back as the block ends."""
     from PySide6.QtWidgets import QMessageBox, QWidget
     from core.gui.main_window import MainWindow
     from core.gui.widgets.ask import Ask
     shown = []
-    real = {name: getattr(QWidget, name) for name in ("setVisible", "show", "setHidden")}
+    states = ("showNormal", "showMaximized", "showFullScreen", "showMinimized")
+    real = {name: getattr(QWidget, name) for name in ("setVisible", "show", "setHidden", *states)}
 
     def heard(widget, on: bool) -> None:
         if on and widget.isWindow() and not isinstance(widget, (MainWindow, Ask, QMessageBox)):
@@ -94,6 +97,8 @@ def windows_of_their_own(monkeypatch):
     monkeypatch.setattr(QWidget, "setVisible", lambda widget, on: (heard(widget, on), real["setVisible"](widget, on)))
     monkeypatch.setattr(QWidget, "show", lambda widget: (heard(widget, True), real["show"](widget)))
     monkeypatch.setattr(QWidget, "setHidden", lambda widget, on: (heard(widget, not on), real["setHidden"](widget, on)))
+    for name in states:
+        monkeypatch.setattr(QWidget, name, lambda widget, _name=name: (heard(widget, True), real[_name](widget)))
     try:
         yield shown
     finally:

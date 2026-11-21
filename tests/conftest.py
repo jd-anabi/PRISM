@@ -466,20 +466,24 @@ def _streams_put_back():
     console, and leaves them bound FAILS here, once they are put back and the streams the test began with are in
     force again: left bound, every later test's output, the toolkit's messages among it, would go to that test's
     file. So does a test that leaves the window's folder of plans bound to another than the one it began with, the
-    session's, once that one is put back: left bound, every later window would list and write the plans there."""
+    session's, once that one is put back: left bound, every later window would list and write the plans there. A test
+    that leaves both has both put back before it fails, and the failure names both."""
     import sys
     from core.gui import __main__ as entry
     began = (sys.stdout, sys.stderr)
     plans = sys.modules.get("core.gui.plans")
     folder = None if plans is None else plans.PLAN_FOLDER
     yield
+    said = []
     if getattr(entry, "_bound", None) is not None:
         entry.unbind_streams()
         sys.stdout, sys.stderr = began
-        pytest.fail("the test ended with the standard streams bound to a window's log, now put back")
+        said.append("the test ended with the standard streams bound to a window's log, now put back")
     if plans is not None and plans.PLAN_FOLDER != folder:
         plans.PLAN_FOLDER = folder
-        pytest.fail("the test ended with the window's folder of plans bound to another, now put back")
+        said.append("the test ended with the window's folder of plans bound to another, now put back")
+    if said:
+        pytest.fail("; ".join(said))
 
 
 @pytest.fixture(autouse=True)

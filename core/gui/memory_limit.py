@@ -184,7 +184,9 @@ def _a_number(raw: str) -> bool:
 
 
 def _constant() -> float:
-    """The constant as the planner reads it, with nothing logged: above nought, or nought."""
+    """The constant as the planner reads it, with nothing logged: above nought, or nought. Like the planner, it takes
+    the constant as written: an infinity or a NaN, which only a hand edit of ``core/config.py`` can put there (the
+    window's own field refuses both), is not caught here, a NaN reading as nought."""
     try:
         return max(0.0, float(config.SIM_VRAM_CEILING_GIB or 0.0))
     except (TypeError, ValueError):
