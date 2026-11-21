@@ -1,5 +1,61 @@
 # PRISM — state
 
+**Last updated:** 2026-11-21, 04:13 by the clock. The weekly bar is at 86 %, resetting on 22 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
+
+THE CODE AUDIT IS DONE. Its tasks A0 to A11 are complete, then its last review (three seats), its one fix wave and that wave's re-read. Every gate of record is green on the final code `f810224e`; `e74cb692` after it wraps one line of the guide, `a214c920` writes the gates' times into the testing page, and this file, the list's mark and the observation design's prompt come after that.
+
+- **What the audit built.** Commits `b245f20b..e74cb692`, 75 in all. Of the list's items (`.superpowers/sdd/2026-11-17-code-audit/reviews/sorted-table.md`, sorted again in `reviews/final-review-sorting.md`):
+  - 139 closed, 11 of them with a named remainder;
+  - 102 left with their reasons: 81 told to the owner, 20 carried to the last stage, 1 dropped;
+  - 9 taken off.
+- **On the owner's yeses:**
+  - each cell integrated at exactly its own time scale on the record clock (A9), with the bench's frame interval;
+  - the lock-in ceiling from 20 to 64 cycles (`CHI_MAX_CYCLES`, the one setting of `core/config.py` that changed);
+  - the corrected step, stochastic Heun, the settling included (A10 measured it, A11 built it; `RECORD_CLOCK` "frame-exact/2", `FORMAT` "training-rows/5");
+  - the retrain page rewritten as the window route (A8);
+  - in the fix wave: the card's captured step held with its graph, so a re-saved model of one's own cannot replay an old one; and a file with a byte-order mark read whole.
+
+  The seventeen fit-code digests equal stage 5's exit's throughout. Every engine change is registered at the ledger's end ("## Engine changes landed by the audit").
+- **The retrain's simulation set** is now `4b7aac4e03fa`, computed without simulating (the window shows it at the run's start). The golden digest is `8ee1847dc2ce`. The August set `eda5c2a1e468` no longer matches (format 3) and is simulated again from the start: about 46 card hours at 6 GiB.
+- **The owner's answers at the exit** (21 November, by 00:29):
+  - the five `CLAUDE.md` edits, word for word (`f810224e`);
+  - `core/config.py`'s four stale comments (`bae7df33`; the tree equal with docstrings set aside);
+  - `.vscode/` excluded in `.git/info/exclude`, so it no longer marks records as made from a changed tree;
+  - eight leftovers left for the observation design.
+
+  On 20 November: the settling on the new step too ("New step for it too"), and the two older bugs fixed in the fix wave ("Yes, fix both").
+- **The gates of record** (the gate table below): the fence (the 17 digests equal all four records, `refusals.FIELDS` 98); the card smoke gate with run 5's drill, every criterion held (32 min); the diagnostic card (14 min) and one card test through the Checks page; the quiet fast gate 4315 passed, 14 skipped, 3 deselected, 1 h 1 min 46 s; the slow set 3 passed, 1 h 39 min 49 s; the real-screen run 14 passed; 4332 collected; `Artifacts/` 428 entries, unchanged; `PRISM.ini` unchanged.
+- **For the owner:** `.superpowers/sdd/2026-11-17-code-audit/exit/for-the-owner.md` holds the questions, what to know, what was decided without the owner, and the guide pages left false. The full list of decisions without the owner is in `reviews/final-review-sorting.md`, section 3(b).
+- **Owed to the owner, asked at the exit:** one more `CLAUDE.md` line the gates of record made false. The Tests section says of the full run "budget about an hour and a half"; with the fast gate at 1 h 1 min 46 s and the slow set at 1 h 39 min 49 s, it is now about two hours and three quarters. The proposed words are "budget about two hours and three quarters". `docs/guide/testing.md` already says so.
+- **Carried to the last stage**, besides the list's 20:
+  - the memory planner's settling segment for long models of one's own;
+  - offers of runs made before this version;
+  - Home's remembered posterior against the record clock;
+  - a failed training's status sentence after a Discard, until a reopening;
+  - the window's words at `help_text.py:20` and `fields.py:246`;
+  - `docs/guide/window.md`, which describes the window before its steps were rebuilt (its stamp is now its last whole-page check), and `README.md`'s two links into it;
+  - the tiny test model's recordings capped at about 5 s (8 to 12 minutes of the fast gate, an estimate);
+  - three gpu graph tests that do not put the graph state back;
+  - the commit's walk through a module's name.
+- **The observation design** (the owner's, 20 November) is a design session from `docs/superpowers/prompts/2026-11-20-observation-design.md`, committed with this file.
+  - Its workspace is `.superpowers/sdd/2026-11-20-observation-design/` (gitignored). It holds the inventory read at `d3fa38fe` (`inventory.md`) and the audit's twelve corrections to the prompt (`prompt-corrections.md`), which are the owner's to fold in.
+  - It deletes chi, forced mode and the 41 features. It rewrites much of the last stage: Your own models, Help, about a third of the engine's sentences, and the card gates' command lines.
+- **Read at the audit's end:**
+  - twelve places pick variable 0;
+  - `chi_mode` is in 33 core files and 19 of the 33 test files;
+  - the kept set holds rows, never traces;
+  - no measurement noise is simulated;
+  - no posterior, observation, calibration, inference or kept training exists on disk.
+- **Unpushed:** everything after `cdc80d2`.
+
+NEXT, the order is the owner's to give:
+- The owner's order of 18 November put the uv switch right after the audit, then the last stage, the owner's additions, and the retrain.
+- The additions are now the observation design, whose session opens after the audit; the uv switch is independent of it.
+- The owner says which goes first, and which parts of the last stage wait for the design.
+- A retrain on today's design runs only if the owner wants a posterior before the design lands. Its commit is tagged first, and its records are usable afterwards only from that commit.
+
+What follows is the head as the morning of 17 November left it:
+
 **Last updated:** 2026-11-17, morning (09:24 by the clock; the weekly bar 15 %, resetting on 22 November at 04:00 UTC;
 extra usage switched on, nothing spent): STAGE 5'S EXIT IS DONE. Every gate of record is green on the final code
 `e9c6b5cd`; the documents after it are `b31216cb`, `159d3413`, `cdc150ef` and this file. The owner's last question,
@@ -3924,6 +3980,7 @@ Piece 3
 | **pictures, stage 3** (not a gate) | Three rounds, each in three sets (plain, 150 % text, 150 % scaling), light and dark, on hidden windows with the real settings folder and `Artifacts/` unchanged: 28 October at `5573d6f` (266 pictures a set; the owner's fifteen answers); 29 October at `7f560af` (320; two of task A's cures found not to hold); 29 October at `e17f1ec` (324; both cures hold, no fault). |
 | **slow set after the owner's cut** (stage 5, Task 5b; not the stage's gate of record), `pytest -m slow -q --durations=5` | 2026-11-12, 13:28 to 14:17, at `f2214da`, alone: **3 passed**, 3720 deselected, **49 min 12 s**: `test_chi_mode_full_sbi_pipeline` 1811 s (1528 at `e17f1ec`), `test_smoke_runs_every_stage_on_the_tier1_box` 1120 s (1142), the probes' twin-cell check 7 s. The two tests of the effective temperature left with it. The fast gate there, beside no agent for most of its run but not certified quiet: 3708 passed, 12 skipped, 3 deselected, 34 min 35 s (3723 collected); the real-screen run 12 passed. |
 | **the gates of record, stage 5's exit** (Task 14), on the final code `e9c6b5cd`, alone | 2026-11-16. The fence: the 17 training-code digests equal Task 0's, stage 4's exit's and the cut's (`stage-5/gates/digests-at-exit.json`), `refusals.FIELDS` 98, the engine unchanged since `f2214da`. **The quiet fast gate**, `pytest -m "not slow" -q --durations=15`, 18:28 to 19:27: **4182 passed, 14 skipped, 3 deselected, 59 min 5 s** (the stage's 610 more window tests; the slowest no slower). **The slow set**, 19:27 to 20:27: **3 passed, 59 min 24 s** (the chi pipeline 1944 s, the tier-1 `smoke` 1592 s, the twin-cell check 10 s). **The card gate** (the five command lines and run 5's drill, `docs/guide/testing.md`'s block), 20:27 to 20:53: every criterion held, run 1 141 / 142 / 24 / 58 s, run 3 142 / 43 / 13 / 23 s, run 4 141 / 233 / 32 / 68 s, the masked probes 230 and 227 of 704, run 2 10 s, run 2b exit 1 in 7 s, the drill exit 9 after pass 3 in 446 s, the resume exit 0 in 14 s (`resumed_fit: true`, `fit_processes: 2`); **the diagnostic card**, eight commands, each exit 0 and one record, 7 min; **one card test through the Checks page's own call** (`check_scratch.card_check` with the form's usual values), 21:01 to 21:07, its four stages on the card (144 / 142 / 24 / 20 s), the unusable share 32.7 %. **The real-screen run** 14 passed. **The collection** 4199; the carried-over list 1525 rows, 15 born, every gone row marked. `Artifacts/` 428 entries, the listing identical before and after; `PRISM.ini` unchanged. Logs in `stage-5/gates/` (`*-s5exit-e9c6b5c.log`) and the card's in the scratch folder `s5/card/logs-exit-e9c6b5c/`. |
+| **the gates of record, the code audit's exit**, on the final code `f810224e` (`e74cb692` wraps one line of the guide; `a214c920` the testing page's records), alone | 2026-11-21. The fence (`exit_fence.py`, `gates/fence-exit-e74cb692.json`): the 17 training-code digests equal stage 5's Task 0, stage 4's exit, Task 5b's head and stage 5's exit; `refusals.FIELDS` 98; 33 suites. The card smoke gate with run 5's drill, 00:32 to 01:05 (32 min), every criterion held: run 1 121 / 250 / 32 / 101 s, 221 of 704 masked (31.4 %); run 3 119 / 77 / 13 / 36 s; run 4 119 / 420 / 44 / 114 s, 192 of 704 (27.3 %); run 2 exit 0 in 9 s; run 2b exit 1 in 6 s; the drill 429 s to its cut after pass 3, the resume exit 0 in 13 s. The diagnostic card 01:05 to 01:19 (14 min): eight commands, each exit 0 with one record; the card test through the Checks page exit 0 in 454 s. The quiet fast gate 01:27 to 02:29: **4315 passed, 14 skipped, 3 deselected, 1 h 1 min 46 s**, exit 0. The slow set 02:29 to 04:09: **3 passed, 1 h 39 min 49 s** (the chi pipeline 3948 s, the tier-1 `smoke` 2012 s, the probes' twin 13 s), exit 0. The real-screen run 14 passed in 23.74 s. 4332 collected; the carried-over list 48 gone and marked, missing 0. `Artifacts/` 428 entries, unchanged; `PRISM.ini` unchanged; the desktop and `Resources/` as they were. Every simulation in these gates takes the corrected step. Logs: `.superpowers/sdd/2026-11-17-code-audit/gates/` and `audit\card\logs-exit-f810224e\` in the scratch. |
 
 **The GPU gate, as command lines.** This is the recipe of record as `docs/guide/testing.md` ("The card smoke
 gate") carries it, copied verbatim; since 12 November `CLAUDE.md` points there instead of holding a third copy. Keep the

@@ -1,5 +1,16 @@
 # The code audit's list, as gathered at stage 3's exit (2026-10-29)
 
+**BUILT.** The code audit of 17 to 21 November 2026 built this list, in the 75 commits `b245f20b..e74cb692`, with every
+gate of record green on the final code `f810224e`. Each item's fate is in the audit's sorted table and its last review's
+sorting, `.superpowers/sdd/2026-11-17-code-audit/reviews/sorted-table.md` and `reviews/final-review-sorting.md`
+(gitignored):
+- 139 closed, 11 of them with a named remainder;
+- 102 left with their reasons: 81 told to the owner, 20 carried to the last stage, 1 dropped;
+- 9 taken off.
+
+What the owner was told at the exit is `.superpowers/sdd/2026-11-17-code-audit/exit/for-the-owner.md`. The list stays
+below as it was gathered.
+
 Two parts. First, the list gathered on 28 October 2026 from every place it was recorded: 134 items, each as
 recorded and not checked against the code (its own head says how it was gathered). Second, what the exit's small
 tasks (A, B and C, and A's two fix rounds) and the exit's documents added on 29 October, each with where it was
