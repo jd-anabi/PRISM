@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit 2d8d2157.
+Checked against commit bf7714b4.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -972,7 +972,10 @@ stage without freezing, shows its output and stops it.
     x′ = x + (f(x, Fᵢ) + f(x*, Fᵢ₊₁)) dt / 2 + (g(x) + g(x*)) dW / 2, on the same increment. Its
     prediction is the plain step bit for bit (on the CPU), it draws the same one normal per variable
     per step, and it reads the drive at the step's start and at its end. It corrects the drift to second
-    order, and its stable region contains the plain step's.
+    order. For the linear test equation its stable region contains the plain step's; the drifts are
+    nonlinear, so that is a reason to expect it stable wherever the plain step is, not a proof. A test
+    checks its noise, averaged at the step's two ends, against the formula on one fixed increment
+    (`tests/test_user_sbi.py::test_the_corrected_steps_noise_is_the_mean_of_its_two_ends_on_one_increment`).
 - **Which rule.** `Simulator.simulate` handed a plan, as every simulated row is, takes the corrected
   step for a model that declares `admits_corrected_step` and the plain step for any other; handed none,
   as the prior's stability screens call it, it takes the plain step for every model, so the screen and
@@ -980,10 +983,11 @@ stage without freezing, shows its output and stops it.
   that variable itself: then the Itô–Stratonovich correction, half of g ∂g/∂x in each component, is
   zero, and averaging the noise over the step integrates the same equation as the plain step. The
   Nadrowski model (its channel's noise depends on the bundle and the motor only) and the Hopf model
-  (constant noise) declare it, and a test checks each declaration against the model's noise by
-  autograd. BP declares nothing, and keeps the plain step. A user model admits it unless some
-  variable's D names that variable itself (`CompiledUserModel.self_dependent_noise`, read off the
-  typed expressions when the model is parsed); one that does keeps the plain step.
+  (constant noise) declare it; a test checks Nadrowski's declaration against its noise by autograd at
+  random states, and Hopf's by its noise taking no state. BP declares nothing, and keeps the plain
+  step. A user model admits it unless some variable's D names that variable itself
+  (`CompiledUserModel.self_dependent_noise`, read off the typed expressions when the model is parsed);
+  one that does keeps the plain step.
 - **Which form.** `Simulator` takes the TorchScript form of its rule (`euler_compiled` with the model's
   `compiled_step`, `heun_compiled` with its `compiled_corrected_step`) when the device is CUDA and the
   model exposes it (Nadrowski, Hopf, and a user model whose steps could be generated; never BP), and
@@ -1053,7 +1057,8 @@ stage without freezing, shows its output and stops it.
   into segments equals one long run, bit for bit on the CPU with the same draws in the same order
   (`tests/test_user_sbi.py::test_a_segmented_run_equals_one_long_run_bitwise`,
   `::test_the_corrected_step_reads_the_drive_at_both_ends_across_seams`). A corrected run handed a
-  drive with fewer points than its grid is refused before it integrates. Before the record
+  drive with fewer points than its grid raises an error (`ValueError`) before it integrates: a
+  programming error, which no setting reaches. Before the record
   clock every seam repeated a sample, and every segment after the first took a step read off its own
   float32 slice of the grid, up to 0.4 % away from the first segment's.
 - **Seeding.** `core.rng.seeded(seed, device)` seeds torch and numpy for a block and restores both

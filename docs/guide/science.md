@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit 2d8d2157.
+Checked against commit bf7714b4.
 
 ## Nondimensionalisation
 
@@ -44,7 +44,8 @@ frequencies is in
 1 ms / 40 = 0.025 on the master boxes. It is the step the prior's stability screen integrates every
 parameter set at, so no simulation of a screened set takes a coarser one: an explicit
 Euler–Maruyama step coarser than the screen's can blow up on a set the prior admitted (the corrected
-step every simulation takes, below, is stable wherever the screen's step is). This is a
+step, below, which a simulation takes where its model admits it, is stable for the linear test
+equation wherever the screen's step is). This is a
 sampling constraint wearing an integration constraint's clothes. Widening `t_scale`'s box from 40
 to 80 would silently halve every step, double every simulation's cost and change its accuracy, with
 no change to any physics.
@@ -77,7 +78,8 @@ records a cell at the bench:
   then is kept but never continued or trained on as one of today's
   ([The artifact store](architecture.md#the-artifact-store)).
 
-**The corrected step.** Every simulation that makes a recording takes the stochastic Heun step
+**The corrected step.** Every simulation that makes a recording, of a model that admits it, takes the
+stochastic Heun step
 (`core.Solvers.sdeint.Solver.heun`;
 [The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)),
 through the settling as through the recorded part: the plain Euler–Maruyama step as a prediction,
@@ -92,10 +94,13 @@ channel's own variable) and the Hopf model meets (its noise is constant). A mode
 the corrected step unless the noise strength D of a variable names that variable itself; such a
 model keeps the plain Euler–Maruyama step, because averaging over the step a noise that depends on
 its own variable would integrate another equation than the one typed. BP keeps the plain step too.
-The prior's stability screen keeps the plain step: the corrected step's stable region contains the
-plain step's, so every parameter set the screen admits stays stable, and the prior stays as it was.
-On the card a corrected step costs about 1.67 times a plain one (13.9 against 8.3 µs at a batch of
-2,048), and a 10,000-batch training set about 46 card hours instead of 29
+The prior's stability screen keeps the plain step, so the prior stays as it was. For the linear test
+equation the corrected step's stable region contains the plain step's (its growth factor is
+(1 + w²) / 2 where the plain step's is w, so |w| ≤ 1 keeps it within 1); the drifts are nonlinear, so
+that is the reason to expect every parameter set the screen admits to stay stable, not a proof, and
+no row of the measurement below went non-finite. On the card a corrected step costs about 1.67 times
+a plain one (13.9 against 8.3 µs at a batch of 2,048), and a 10,000-batch training set about 46 card
+hours instead of 29
 ([The figures that depend on the simulator's step](retrain.md#the-figures-that-depend-on-the-simulators-step)).
 
 **The step's error, measured.** The recorded step changes with t_scale, which this page once warned
@@ -167,7 +172,7 @@ step, at h and at a quarter of h on one Brownian path):
   spread off the reference at every step tried, the old one included: one 156-Hz cell, whose third
   harmonic sits at 0.93 of the frames' Nyquist frequency, carries it. It is the rows whose third
   harmonic counts as measurable that differ: over the rows whose valid flag agrees with the
-  reference's, the difference is within 0.01 of a spread, under either step.
+  reference's, the difference is about 0.01 of a spread or less, under either step.
 
 The recorded step is h = Δ / s, with no finer step and no setting for it, and every step is the
 corrected one wherever the model admits it.
@@ -635,8 +640,10 @@ The retrain checks the fraction twice ([Pre-flight](retrain.md#pre-flight) and
   prior's build enters, and the full run's own spread over 10,000 batches is far smaller: the
   difference spreads as the audit does, about 1.2 to 1.6 points. Within 3 points the fit goes on;
   between 3 and 5 it is looked at more closely; beyond 5 the window advises a stop and asks for an
-  answer, but never stops the fit itself. A stop then keeps the simulation set complete, so the fit
-  can be run again later without simulating.
+  answer, but never stops the fit itself. When the training keeps its simulation set, a stop then
+  keeps the set complete, so the fit can be run again later without simulating, and the fit, saved
+  after every epoch, loses at most the epoch in progress and can be resumed; a training that keeps no
+  simulation set loses its simulations and its fit.
 
 The posterior predictive check at inference masks about 80 %, by design, because it reads the
 posterior rather than the probe machinery. It drives every posterior sample at the observation's
@@ -1236,7 +1243,10 @@ trusting it with the physics:
   standard deviation. It is the only evidence with noise live that the graphed solver did not change
   the simulated physics. For the corrected step, its compiled form on the card was checked step by
   step against the same rule written apart, from the same states with the same draws: 49 of 50 steps
-  bit for bit, the 50th within one unit in the last place.
+  bit for bit; on the 50th the two differed by 1.2e-7, one rounding at the scale of the state (its
+  largest value 1.55), about 60 units in the last place of the element it landed on. The plain
+  compiled step against the same rule's prediction reads the same: 49 of 50 steps bit for bit, and
+  1.2e-7 on the 50th.
 
 **Batch count against width.** The solver's time is set by its sequential steps, not by its rows, so
 a batch's width is nearly free in simulation time
