@@ -23,7 +23,7 @@ THE OBSERVATION DESIGN'S SPEC IS APPROVED (the owner, 23 November: "Yes, it's ap
   - M1: recordings average 11,038 frames as training draws them for the 3D box; 21.6 KiB a recording in float16; the free disk (1.48 TB) holds 8.4 M rows of 8 recordings, where a full-size set would need 3.6 TB; a convolutional encoder costs about 1 µs per 1,000 frames a pass.
   - M2 (the 3D model, one 10 s spontaneous recording, 87,914 training rows), held-out log density: 41 features −12.09 and −12.39; learned on the raw trace −13.84 and −15.45; on a spectrogram −15.07; the autoencoder −18.13. All calibrated.
   - The learned encoder gains 4.8 nats from fourfold data, the features 2.9. 0.17 % of traces diverged while their feature rows stayed finite.
-- **NEXT:** the uv switch (no prompt yet), then phase 0 through `writing-plans` from the approved spec, in a new chat. The simulator session starts after phase 1, from the rewritten prompt.
+- **NEXT:** the uv switch, in a new chat opened by the owner from `docs/superpowers/prompts/2026-11-23-uv-switch.md` (written at the owner's "Yes, write it", checked by a Sonnet reader, its findings folded in); then phase 0 through `writing-plans` from the approved spec, in a new chat. The simulator session starts after phase 1, from the rewritten simulator prompt.
 - **Unpushed:** everything after `cdc80d2`.
 
 What follows is the head as the morning of 21 November left it:
