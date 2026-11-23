@@ -1,8 +1,8 @@
 # PRISM — state
 
-**Last updated:** 2026-11-23, 13:50 by the clock. The weekly bar is at 8 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
+**Last updated:** 2026-11-23, 13:53 by the clock. The weekly bar is at 8 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
 
-THE OBSERVATION DESIGN'S SPEC IS WRITTEN, for the owner's approval: `docs/superpowers/specs/2026-11-23-observations-as-data-design.md` (`fb389603`). The fused-simulator prompt is rewritten as `docs/superpowers/prompts/2026-11-23-fused-simulator-design.md` (`16e5f7c0`). No file under `core/` or `tests/` changed, the named training code is untouched, and nothing under `Artifacts/` was written (the measurements used a scratch store in the workspace).
+THE OBSERVATION DESIGN'S SPEC IS APPROVED (the owner, 23 November: "Yes, it's approved"): `docs/superpowers/specs/2026-11-23-observations-as-data-design.md` (`fb389603`, its approval and the owner's added requirement in the commit after this file's). The requirement, in the owner's words: "make sure that any computations for these statistics are fast, efficient, and correctly implemented"; part D's "Their computation" makes it checkable (on the card, one FFT per recording, computed once and kept, a budget no larger than the encoder's pass, each statistic against a float64 reference on signals of known answer, written test-first). The fused-simulator prompt is rewritten as `docs/superpowers/prompts/2026-11-23-fused-simulator-design.md` (`16e5f7c0`). No file under `core/` or `tests/` changed, the named training code is untouched, and nothing under `Artifacts/` was written (the measurements used a scratch store in the workspace).
 
 - **The session** (23 November, from `docs/superpowers/prompts/2026-11-20-observation-design.md`, its workspace `.superpowers/sdd/2026-11-20-observation-design/`):
   - the facts re-verified (`facts-verified.md`): every fact holds but eight, none that changes the design;
@@ -23,7 +23,7 @@ THE OBSERVATION DESIGN'S SPEC IS WRITTEN, for the owner's approval: `docs/superp
   - M1: recordings average 11,038 frames as training draws them for the 3D box; 21.6 KiB a recording in float16; the free disk (1.48 TB) holds 8.4 M rows of 8 recordings, where a full-size set would need 3.6 TB; a convolutional encoder costs about 1 µs per 1,000 frames a pass.
   - M2 (the 3D model, one 10 s spontaneous recording, 87,914 training rows), held-out log density: 41 features −12.09 and −12.39; learned on the raw trace −13.84 and −15.45; on a spectrogram −15.07; the autoencoder −18.13. All calibrated.
   - The learned encoder gains 4.8 nats from fourfold data, the features 2.9. 0.17 % of traces diverged while their feature rows stayed finite.
-- **NEXT:** the owner reads and approves the spec. Then the uv switch (no prompt yet), then phase 0 through `writing-plans` from the approved spec. The simulator session starts after phase 1, from the rewritten prompt.
+- **NEXT:** the uv switch (no prompt yet), then phase 0 through `writing-plans` from the approved spec, in a new chat. The simulator session starts after phase 1, from the rewritten prompt.
 - **Unpushed:** everything after `cdc80d2`.
 
 What follows is the head as the morning of 21 November left it:
