@@ -48,10 +48,9 @@ THE CODE AUDIT IS DONE. Its tasks A0 to A11 are complete, then its last review (
   - no posterior, observation, calibration, inference or kept training exists on disk.
 - **Unpushed:** everything after `cdc80d2`.
 
-NEXT, the order is the owner's to give:
-- The owner's order of 18 November put the uv switch right after the audit, then the last stage, the owner's additions, and the retrain.
-- The additions are now the observation design, whose session opens after the audit; the uv switch is independent of it.
-- The owner says which goes first, and which parts of the last stage wait for the design.
+NEXT, as the owner chose on 23 November ("Design first"): the observation design session, in a new chat opened by the owner from `docs/superpowers/prompts/2026-11-20-observation-design.md`. Fold in `.superpowers/sdd/2026-11-20-observation-design/prompt-corrections.md` first.
+- The uv switch comes after it; it is independent of the design, and no prompt is written for it yet. The owner's order of 18 November had put it right after the audit.
+- Which parts of the last stage wait for the design is still the owner's to say. The recommendation is to hold Your own models, Help and the engine's sentences.
 - A retrain on today's design runs only if the owner wants a posterior before the design lands. Its commit is tagged first, and its records are usable afterwards only from that commit.
 
 What follows is the head as the morning of 17 November left it:
