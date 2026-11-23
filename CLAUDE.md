@@ -50,7 +50,7 @@ rules:
 - The fast gate is ONE `pytest -m "not slow"` process (its target of 16 minutes has not been met
   since stage 2; the times of record are in `docs/STATE.md`'s gate table). The slow set is
   `pytest -m slow` (three tests); the full run is `pytest`, never timed in one process: budget about
-  an hour and a half. Count with `pytest --collect-only -q`.
+  two hours and three quarters. Count with `pytest --collect-only -q`.
 - Markers: `slow`; `gpu` (skipped when CUDA is absent); `display` (skipped offscreen). The
   display-marked tests run on the real screen with `QT_QPA_PLATFORM=windows pytest -m display`
   (the root conftest only DEFAULTS the variable); they create hidden native windows, nothing shows;
