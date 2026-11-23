@@ -1,5 +1,33 @@
 # PRISM — state
 
+**Last updated:** 2026-11-23, 13:50 by the clock. The weekly bar is at 8 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
+
+THE OBSERVATION DESIGN'S SPEC IS WRITTEN, for the owner's approval: `docs/superpowers/specs/2026-11-23-observations-as-data-design.md` (`fb389603`). The fused-simulator prompt is rewritten as `docs/superpowers/prompts/2026-11-23-fused-simulator-design.md` (`16e5f7c0`). No file under `core/` or `tests/` changed, the named training code is untouched, and nothing under `Artifacts/` was written (the measurements used a scratch store in the workspace).
+
+- **The session** (23 November, from `docs/superpowers/prompts/2026-11-20-observation-design.md`, its workspace `.superpowers/sdd/2026-11-20-observation-design/`):
+  - the facts re-verified (`facts-verified.md`): every fact holds but eight, none that changes the design;
+  - M1 and M2 measured (`measurements/`; the commands are in the spec's section 3), about an hour and a half of the card in all, an 18-minute first attempt at batch 512 stopped for being too slow included;
+  - the spec, then a builder check on Opus: five facts corrected, a kept set's identity given its prior, four questions to the owner;
+  - the simulator prompt rewritten from the original of 16 November, which the owner pasted (kept untracked beside the facts).
+- **The owner's decisions** (all 23 November; the spec's section 2):
+  - no chi retrain; old records left on disk unread; the 41 features trained once, as M2's yardstick;
+  - the last stage's Your own models, Help and the engine's sentences held until this lands;
+  - a drive condition is the whole drive, its kinds chosen per condition and combinable, drawn from fixed boxes in physical units that the user types; measurement noise now, default zero; per-recording changes later;
+  - the experiment in a file of its own; one posterior over the set; the rotation dropped and rounds built from the parent posterior; the grammar's four additions;
+  - the built-ins retired, only the 3D model typed, as `HairBundleGatingSpring3D`;
+  - the simulator rewrite after phase 1, before any training of the new design; a kept set of traces simulated by the new simulator and extended later; caps of up to 32 recordings;
+  - chi and the features deleted once a development-size training passes calibration; a pass is calibration at each stated design plus the readable predictive check;
+  - the hybrid representation: the learned encoder made stronger, plus generic statistics computed the same way for any model;
+  - after this session the uv switch, then phase 0.
+- **Measured:**
+  - M1: recordings average 11,038 frames as training draws them for the 3D box; 21.6 KiB a recording in float16; the free disk (1.48 TB) holds 8.4 M rows of 8 recordings, where a full-size set would need 3.6 TB; a convolutional encoder costs about 1 µs per 1,000 frames a pass.
+  - M2 (the 3D model, one 10 s spontaneous recording, 87,914 training rows), held-out log density: 41 features −12.09 and −12.39; learned on the raw trace −13.84 and −15.45; on a spectrogram −15.07; the autoencoder −18.13. All calibrated.
+  - The learned encoder gains 4.8 nats from fourfold data, the features 2.9. 0.17 % of traces diverged while their feature rows stayed finite.
+- **NEXT:** the owner reads and approves the spec. Then the uv switch (no prompt yet), then phase 0 through `writing-plans` from the approved spec. The simulator session starts after phase 1, from the rewritten prompt.
+- **Unpushed:** everything after `cdc80d2`.
+
+What follows is the head as the morning of 21 November left it:
+
 **Last updated:** 2026-11-21, 04:13 by the clock. The weekly bar is at 86 %, resetting on 22 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
 
 THE CODE AUDIT IS DONE. Its tasks A0 to A11 are complete, then its last review (three seats), its one fix wave and that wave's re-read. Every gate of record is green on the final code `f810224e`; `e74cb692` after it wraps one line of the guide, `a214c920` writes the gates' times into the testing page, and this file, the list's mark and the observation design's prompt come after that.
