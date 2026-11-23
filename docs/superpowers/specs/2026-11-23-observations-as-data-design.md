@@ -1,6 +1,7 @@
 # Observations as data: design
 
-**Date:** 23 November 2026. **Status:** for the owner's approval. Written in the observation design
+**Date:** 23 November 2026. **Status:** approved by the owner on 23 November 2026 ("Yes, it's
+approved"), with one requirement added at approval: part D, "Their computation". Written in the observation design
 session from `docs/superpowers/prompts/2026-11-20-observation-design.md`, read against HEAD `526cbd11`
 (code equal to `f810224e`). The facts it rests on are in the untracked workspace
 `.superpowers/sdd/2026-11-20-observation-design/` (`facts-verified.md`, `inventory.md`); the
@@ -361,6 +362,31 @@ recordings at one parameter set.
 
   About 40 to 50 numbers a recording. Their guards are generic: finite checks, validity flags, clipping
   at the training rows' percentiles.
+- **Their computation** (the owner's requirement at approval: "make sure that any computations for these
+  statistics are fast, efficient, and correctly implemented"):
+  - *Fast and efficient.* On the card, batched over recordings and channels, in float32, with no Python
+    loop over rows or frames. One real FFT per recording and channel feeds the spectrum, the
+    autocorrelation (by Wiener-Khinchin, zero-padded so that it is not circular), the analytic signal
+    (the FFT's Hilbert transform) and the band-passes; the bicoherence summary uses the same transform
+    on a small fixed set of frequency pairs. They are computed once, when a recording is simulated, and
+    stored beside its trace in the kept set (about 50 numbers, under 1 % of the trace), so a training
+    pass reads them and never recomputes; an observation's are computed by the same code at inference.
+    Their budget: no more per recording than the encoder's forward pass at the same length (M1: about
+    1 µs per 1,000 frames at a batch of 1,024), measured at 1,000, 10,000 and 60,000 frames and recorded
+    with the phase's gates. A statistic over budget is made cheaper or cut before it ships.
+  - *Correctly implemented.* Each statistic is checked against an independent float64 reference (numpy
+    or scipy) on signals whose answer is known: white noise and an Ornstein-Uhlenbeck process (analytic
+    spectrum and autocorrelation); a noisy sinusoid (peak frequency and width, envelope, phase
+    diffusion); Gaussian samples (Hermite coefficients zero within their sampling error) and a
+    distribution of known skew; a time-reversible signal against an irreversible one; filtered noise
+    against a quadratically coupled signal (bicoherence); a driven linear filter of known transfer
+    function (gain and phase). Properties checked too: offset and scale invariance (both are handed
+    over separately); invariance to a stationary recording's start; one batch giving what its rows give
+    one at a time; float32 within a stated tolerance of float64. Edge cases: a constant trace, a
+    non-finite one, the shortest recording (1,000 frames), no spectral peak (the analytic-signal flags
+    false), a drive frequency at or past the Nyquist limit (refused). The checks are written first, red
+    before green, in the phase that builds the statistics (phase 3 for one recording, phase 4 for the
+    driven and multi-channel ones), and a reviewer is told to check each formula against its reference.
 - **Dimension:** a setting, default at least twice the number of inferred parameters (M2 used 32 for 12).
 - **What a training reads** (decision 6): a kept set of traces, as today's simulation sets keep rows.
   It is simulated by the new simulator (phase 2), stored in float16 (21.6 KiB a recording at the mean
