@@ -1,6 +1,10 @@
 # Prompt for a Claude Code session: observations as data (n spontaneous recordings, m_i driven recordings per drive condition, chi and the hand features deleted, a learned representation, chosen observables, user-typed models). Design first.
 
-Paste everything below the line into a new Claude Code chat opened on the PRISM repository, once the code audit is closed. It was written on 20 November 2026 in a claude.ai session that read `main` at `d3fa38f` (20 November 2026, 14:06 PST) while the audit was still running. This is its third version. The audit session reviewed a sketch of it on 20 November, made an inventory, and corrected one count; both are folded in below.
+A new Claude Code chat opened on the PRISM repository reads this file whole. Everything below the line is that chat's brief. The code audit is closed: on 21 November 2026 every gate of record was green on `f810224e`.
+
+The file was written on 20 November 2026 in a claude.ai session that read `main` at `d3fa38f` (20 November 2026, 14:06 PST) while the audit was still running. This is its fourth version:
+- The audit session reviewed a sketch of it on 20 November, made an inventory, and corrected one count; both are folded in below.
+- On 21 November the audit session read the third version against the inventory and the code at the audit's final head. It wrote twelve corrections (`.superpowers/sdd/2026-11-20-observation-design/prompt-corrections.md`), and these are folded in below too.
 
 These parts are the owner's own words or decisions:
 
@@ -17,7 +21,7 @@ These parts are the owner's own words or decisions:
 - The fused-simulator prompt of 16 November is rewritten by this session, from the instructions near the end of this prompt.
 - "I want the prompt to be explicit in using all the available Claude Code skills that are deemed appropriate (e.g. superpowers, etc.)" (said of the simulator prompt; carried over here).
 
-Everything else is that session's analysis. Every path, function name, count and line it cites is as of `d3fa38f`, read before the audit finished, so treat each one as a lead to re-find, not as a fact. Figures marked "measured" come from the repository's own guide. Figures marked "estimate" are that session's arithmetic and were never measured. Papers marked "read" were read in that session; "from a reference list" and "from memory" mean what they say.
+Everything else is that session's analysis. Every path, function name, count and line it cites is as of `d3fa38f`, read before the audit finished; the folded-in corrections were read at the audit's final head. Treat each one as a lead to re-find, not as a fact. Figures marked "measured" come from the repository's own guide. Figures marked "estimate" are that session's arithmetic and were never measured. Papers marked "read" were read in that session; "from a reference list" and "from memory" mean what they say.
 
 ---
 
@@ -69,23 +73,53 @@ Then stop for my approval. No production code lands before I approve the spec.
 - In the build sessions that follow (the spec carries this): `writing-plans`, then `subagent-driven-development` with the same review and verification skills.
 - Not used: `using-git-worktrees`, `finishing-a-development-branch` (the work is on local `main`, and I push), `executing-plans`. No workflow unless I ask for one in my own words.
 
-**Where the code stands (as of `d3fa38f`).**
+**Where the code stands (as of `d3fa38f`, with the audit's corrections read at its final head `f810224e`).**
 
 - Three modes. `SimConfig.observation_mode` returns spontaneous, forced or chi, from the bounds file's Forcing section and the chi switch. `chi_mode` is read in 33 files under `core/`; `observation_mode` is referenced about 30 times.
-- The conditioning row is `[41 features | 8 valid flags | log T_obs | forcing or chi block]`, built only by `core.SBI.statistics.conditioning_rows`. Widths 50, 54 and 122.
+- The conditioning row is `[41 features | 8 valid flags | log T_obs | forcing or chi block]`, built only by `core.SBI.statistics.conditioning_rows`. Its widths:
+  - 50 when spontaneous;
+  - 54 when forced on the Nadrowski cell, with its four drive parameters (the Hopf model's five make 55);
+  - 122 under chi.
 - The observable is state column 0. All twelve call sites of `pipeline.gen_obs` pick it. Ten pass `var_idx=0`: two in `orchestrator.py`, four in `SBI/pipeline.py`, and one each in `SBI/decorrelate.py`, `SBI/chi_probes.py`, `SBI/ppc.py` and `diagnostics/probes.py`. Two in `diagnostics/identifiability.py` take every variable and index the first. `gen_obs` returns every variable when `var_idx` is None. (Twelve is the audit session's count, confirmed at `d3fa38f`. Earlier versions of this prompt said six, from a search listing that had been cut short.)
 - Chi already is "one spontaneous recording plus K driven recordings". Each probe is a single tone at a multiple of the row's own measured frequency, driven at a fixed non-dimensional amplitude (`CHI_F0`), reduced by a lock-in to one complex number, and passed through a permutation-invariant set encoder (`chi_encoder.ChiSetEncoder`) over 12 slots with a mask. Training draws its probe count per batch from 2 to 12 and keeps a random subset of the probes in half of each batch's rows.
 - Forced mode is one driven recording at a drive drawn from the bounds file's Forcing box, in physical units, summarised by Group G (11 lock-in features) with the drive's parameters appended to the row.
-- The cache holds rows, not traces. A simulation set is kept on disk, keyed by its identity (`core/artifacts/identity.py`, `FORMAT = "training-rows/5"`), and a kept fit resumes from it. The guide puts a full-size set at about 10.3 GiB.
+- The cache holds rows, not traces: its shards are `x` (conditioning rows) and `th` (parameters). Its state also holds the chi masks (`chi_masked`, `core/SBI/training_checkpoint.py` 217, 433-434), and its header holds the rotation V and its eigenvalues. A simulation set is kept on disk, keyed by its identity (`core/artifacts/identity.py`, `FORMAT = "training-rows/5"`), and a kept fit resumes from it. The guide puts a full-size set at about 10.3 GiB.
 - Every row of a training batch shares one `t_scale` and one recording length. Recordings are 1 to 60 s at 1,000 frames a second (`T_MIN_EXP_S`, `T_MAX_EXP_S`, `DT_EXP_S`).
-- The features reach further than the conditioning row. The Fisher rotation (`SBI/decorrelate.py`) is built before training from feature Jacobians at eight operating points, and it sets the flow's coordinates. A narrowing round's region is measured in that rotation's basis (`SBI/truncate.py`). The degeneracy map is a feature Jacobian. The posterior predictive check scores its draws in the feature space (verify). Rank-Gaussianisation, winsorisation and the eight valid flags each exist because of a hand feature's pathology.
-- The named training code (`fit_state.FIT_CODE`) includes `EmbeddedNet`, `ChiSetEncoder`, `chi.band_norm`, `chi.n_chi_features`, `summaries.winsorize_summary_block` and `orchestrator.build_embedding_net`. Any edit to one makes every kept training unresumable.
-- Manifests record the mode and the conditioning layout (`chi_layout`, `chi_k_pad`, `chi_elem_w`, the widths), and a loader refuses a mismatch.
+- The features reach further than the conditioning row.
+  - The Fisher rotation (`SBI/decorrelate.py`) is built before training from feature Jacobians at eight operating points, and it sets the flow's coordinates. It is fitted on the features but applied to the parameters.
+  - V is kept in the simulation set's header and in every posterior's manifest. A narrowing round carries its parent's V, measures its region in that basis and refuses any other V (`SBI/truncate.py` 98-307, `orchestrator.py` about 1513-1660).
+  - The degeneracy map is a feature Jacobian.
+  - The posterior predictive check scores its draws in the feature space: `SBI/analysis.py`'s `posterior_predictive_check` z-scores the observed statistics against the draws' (confirmed by the audit session).
+  - The eight valid flags and winsorisation exist because of a hand feature's pathology; winsorisation runs in every mode (`SBI/train.py` about 487).
+  - Rank-Gaussianisation is chi's alone. `EmbeddedNet` scales its own input only when `chi_k_pad` is set (`SBI/embedded_network.py` 56, 118-131, 191-228). Forced and spontaneous runs use sbi's own `z_score_x="independent"` (`orchestrator.py` about 611), and `_capped_zscore_check` is skipped for chi only.
+- The named training code (`fit_state.FIT_CODE`) includes `EmbeddedNet`, `ChiSetEncoder`, `chi.band_norm`, `chi.n_chi_features`, `summaries.winsorize_summary_block`, `orchestrator.build_embedding_net` and `orchestrator.expected_forcing_dim`. Any edit to one makes every kept training unresumable.
+- Beside it, `fit_state.FIT_CONSTANTS` (`SBI/fit_state.py` about 106-107) names `RANK_GAUSS_KNOTS`, `WINSOR_PCT` and nine `CHI_*` constants. A changed value makes every kept training unresumable just as a code edit does, and these values live in `core/config.py`, which is mine to change.
+- Manifests record the mode and the conditioning layout (`chi_layout`, `chi_k_pad`, `chi_elem_w`, the widths), and a loader refuses a mismatch. An observation's record holds one trace (`obs_data`, the passive one in chi and spontaneous mode) beside its conditioning row (`x_obs`), so an observation of $n + m$ recordings does not fit it today.
 - A user-typed model is a list of variables, each with a drift, a noise strength D, an initial condition and optionally a drive (sin, step, triangular, exponential) that is added to that variable's drift. Its first variable is the observable. Inference refuses any user model that declares a drive (`registry.is_sbi_user_model`). Its force scale is `x_scale / t_scale` unless the bounds file declares `f_scale`. The tier-1 derived force scale is written for the 3D model alone (`SBI/derived.py` names `n` and `beta`).
 - The simulator takes the corrected (stochastic Heun) step where a model admits it, on the record clock (`core/SBI/clock.py`).
+  - Its cost (measured): 1.66 to 1.68 times the plain step on the card at the training's geometry (8.3 µs against 13.9 µs a step), and 1.96 to 2.03 times on the processor.
+  - A typed model whose noise names its own variable keeps the plain step, and nothing on screen says so.
+  - The BP model stays on the plain step: its steady variant's noise is a (B, 4, 4) matrix that neither step can use.
+  - A captured card graph holds its compiled step, so a re-saved typed model cannot replay an old model's graph.
+- The memory planner (`SBI/pipeline.py`'s `peak_sim_elements`, about line 602) budgets the settling stretch as at most `CHUNK_LEN` steps. Since the record clock, the settling is one segment of `steady_idx` steps: up to 300,000 for a typed model whose time scale is near 1.5 s. The audit's last review found it and carried it.
 - Identifiability tools exist: `identifiability rotation`, `laplace` and `jacobian` (`core/diagnostics/identifiability.py`). The jacobian refuses every model but the 3D one (`feature_sets.assert_nadrowski`), refuses spontaneous mode, and runs at one cell's ground truth.
 - The calibration can be run at a fixed number of driven recordings (`sbc --chi-k-fixed`), because a pooled rank test can be flat while each number is miscalibrated in compensating directions.
-- No measurement noise is added anywhere in the simulated path (found by search only; verify).
+- No measurement noise is added anywhere in the simulated path: no random draw exists in `core/` outside `core/Solvers` and the priors' screens (found by search; verify).
+- The window reads the engine's log lines as data. `core/gui/run/readings.py` holds 46 exact engine sentences, and a test holds each to its module.
+  - About ten carry the mode or the features (`readings.py` 101-135): the rotation's four, the resumed simulation, the winsorising, and the chi batch, total and none.
+  - `check_readings.py`, `run/model.py` and `run/history.py` read them too.
+  - Deleting or rewording such a sentence breaks the window's reading of it.
+- The gates of record are built on chi:
+  - in the card smoke gate, runs 1, 2, 2b, 4 and 5 take `--chi` and run 3 `--no-chi`;
+  - five of the diagnostic card's eight commands take `--chi` or `--no-chi`;
+  - one of the slow set's three tests is chi's whole pipeline (`test_chi_mode_full_sbi_pipeline`, 3,948 s at the audit's exit).
+
+  `CLAUDE.md`, `docs/guide/testing.md` and STATE carry the card block word for word.
+- What is on disk at the audit's end:
+  - one prior, the two chi checks of 1 October, and the August simulation set, which today's code already cannot read (format `training-rows/3`);
+  - no posterior, observation, calibration, inference or kept training;
+  - no run plan (`Resources/Plans` holds none).
+- The cost of a test that simulates. The fast gate of record is 1 h 1 min 46 s (4,315 tests) and the slow set 1 h 39 min 49 s, every simulation on the corrected step. The tiny test model's trainings average 42,149 fine steps a batch. Capping their recordings at about 5 s might win back 8 to 12 minutes (an estimate, carried to the last stage). The design's own tests add to the gate.
 
 **What my own measurements already say** (`docs/guide/science.md`, "What chi buys", "Identifiability limits", "Open questions"). The design must not contradict these without a new measurement.
 
@@ -111,7 +145,7 @@ Then stop for my approval. No production code lands before I approve the spec.
 - What goes: the chi switch and the three modes, the `CHI_*` settings, the chi-specific flags and diagnostics, the chi block and its packer, Group G. Make the inventory from the 33 files.
 - What was measured for chi and must not be lost ("Chi probe design" in the guide). With a learned representation these stop being rules in code and become constraints on the design distribution and things to test: entrainment from about half the cell's own frequency upward; a response that is not linear in the drive, so amplitudes at the bench must lie where training drew them; a drive's clock that starts at the first kept frame; an empty slot that is exactly zero and a failed recording that is masked, never a phantom; no per-column scaling across the members of a set.
 - The design distribution is the thing most easily lost. Chi placed each probe relative to the row's own measured frequency and drove at a fixed fraction of the row's force scale. Forced mode draws its drive from an absolute box in physical units, and nothing checks a bench drive against that box. The spec says how each condition's drive is drawn (an absolute box, or relative to the row's measured frequency and force scale), whether a drawn design may repeat a condition, and what refuses a bench observation whose design lies outside what training drew.
-- Old records: chi and forced posteriors, simulation sets, observations, calibrations, priors (a prior's record names its kind of observation), run plans and the remembered selections. Either they stay readable, or they stay on disk unread, as the old-clock simulation set does (open decision 3).
+- Old records: chi and forced posteriors, simulation sets, observations, calibrations, priors (a prior's record names its kind of observation), run plans and the remembered selections. Either they stay readable, or they stay on disk unread, as the old-clock simulation set does (open decision 3). Today that touches only the one prior and the two chi checks; nothing else that this code reads is on disk.
 
 *C. Sets of recordings, and NPE.*
 
@@ -138,7 +172,7 @@ Then stop for my approval. No production code lands before I approve the spec.
   - rank-Gaussianisation, winsorisation and the valid flags, and what replaces their protection against a pathological trace at the network's input;
   - the posterior predictive check. A check made in the representation it is checking is blind where the representation is blind. So the check needs statistics a person can read (a spectrum, an amplitude distribution, an autocorrelation), used to check and never to infer. Whether those are allowed is mine to say (open decision 10).
 - A risk to name in the spec: a learned representation can key on what the simulator gets wrong about a real recording, and NPE answers confidently off its training distribution. No measurement noise is simulated today.
-- How a representation is judged. Calibration alone cannot show lost information: a posterior equal to the prior is perfectly calibrated. The held-out posterior log-probability, on the same simulated pairs and in the same parameter coordinates, is one number that compares any two representations. That session recommends running today's 41-feature posterior once, on the 3D model, as the yardstick for that number, while its code is still in the tree. It would be a measurement, not a part of PRISM. I said no hand features, so this is mine to allow or refuse (open decision 5).
+- How a representation is judged. Calibration alone cannot show lost information: a posterior equal to the prior is perfectly calibrated. The held-out posterior log-probability, on the same simulated pairs and in the same parameter coordinates, is one number that compares any two representations. That session recommends running today's 41-feature posterior once, on the 3D model, as the yardstick for that number, while its code is still in the tree. No 41-feature posterior exists on disk, so the yardstick needs a training of its own, at a small size. It would be a measurement, not a part of PRISM. I said no hand features, so this is mine to allow or refuse (open decision 5).
 
 *E. Observed variables.*
 
@@ -146,7 +180,7 @@ Then stop for my approval. No production code lands before I approve the spec.
 - Each channel has its own scale parameter (`x_scale` is the first variable's), and may have its own sampling.
 - A latent variable is one that no channel reads.
 - The network takes channels as input channels, so what two channels say together (their coherence, their relative phase) is its to learn. Training drops channels at random, so one trained network can be asked what a subset of channels gives (part F).
-- Memory: the solution buffer is already as deep as the model; what grows is the copy kept, and the planner must know.
+- Memory: the solution buffer is already as deep as the model; what grows is the copy kept, and the planner must know. It also does not yet count a long settling stretch for a typed model (see "Where the code stands").
 
 *F. The identifiability report.*
 
@@ -166,9 +200,12 @@ Then stop for my approval. No production code lands before I approve the spec.
 - The inventory of what exists only for the built-ins (initial conditions, the priors per model, labels, guards such as `assert_nadrowski`, the per-model resource folders).
 - Until the built-ins are retired they are served through the same description (recommended, open decision 15).
 
-*H. Records, identity and the named training code.* The description goes into the manifests where the mode and the chi layout are today, and loaders refuse a mismatch. The simulation identity's format moves, and a set that is not kept needs a decision on what identifies a training. `FIT_CODE` changes, so say beforehand and let me finish any kept training first. The refusals' fields lose chi's and gain the description's. The guide's pages that become false are listed in the spec.
+*H. Records, identity and the named training code.* The description goes into the manifests where the mode and the chi layout are today, and loaders refuse a mismatch. The simulation identity's format moves, and a set that is not kept needs a decision on what identifies a training. `FIT_CODE` and `FIT_CONSTANTS` change, so say beforehand and let me finish any kept training first.
+- About 48 of the 98 refusal fields rest on the mode or the features: 13 for the mode, 21 for the three probe checks, and 14 for the rotation, the region and the diagnostics. The refusals' fields lose all of those and gain the description's.
+- The card gates are rewritten with the phase that deletes chi. The `CLAUDE.md` edit that follows is mine to approve.
+- The guide's pages that become false are listed in the spec.
 
-*I. The window and the command line.* Step 1's "Kind of observation" and step 5's recordings form are built on three modes. The chi form is already a table of driven recordings, each a file and a frequency, which is most of the new form once a row may repeat a condition. The model builder gains the observed variables and the recordings. Say what of the redesign's last stage (Records, Your own models, Help) this overlaps, so nothing is built twice.
+*I. The window and the command line.* Step 1's "Kind of observation" and step 5's recordings form are built on three modes. The chi form is already a table of driven recordings, each a file and a frequency, which is most of the new form once a row may repeat a condition. The model builder gains the observed variables and the recordings. The run's page and the Checks page read about ten engine sentences that name the mode or the features (`core/gui/run/readings.py`): each such sentence that goes or changes takes its reading with it. Say what of the redesign's last stage this overlaps, so nothing is built twice. That stage is Records, Your own models, Help, and the engine's sentences, about a third of which name chi, a drive, the mode or the features.
 
 **Order of building (that session's recommendation; open decision 1).**
 
@@ -198,7 +235,7 @@ Phase 3 before phase 4 keeps one change at a time: a representation learned on o
 
 1. The order above, with the simulator ahead of every training.
 2. Whether the tier-1 chi retrain of record still runs. It would be the only trained posterior until phase 4, and a baseline; it is also of the order of a week of card (about 46 hours of simulation by the guide's estimate, and a fit of about 62 minutes an epoch, measured in October) on a layout about to be deleted.
-3. Old records: kept readable, or left on disk unread.
+3. Old records: kept readable, or left on disk unread (today one prior and two chi checks).
 4. The representation's training objective: the posterior's loss, or reconstruction. On M2's evidence.
 5. Whether the 41 features are run once as a yardstick before they are deleted.
 6. What a fit reads: fresh simulations on every pass, or a smaller kept set of traces.
@@ -229,7 +266,7 @@ Phase 3 before phase 4 keeps one change at a time: a representation learned on o
 6. The drives: evaluated inline for each recording from its condition. One launch covers a row's $n + m$ recordings. This replaces its optional point about a chi batch.
 7. Measurement noise, if the description has it: where it is added.
 8. Facts to drop or correct: the repeated sample at a segment seam (already fixed); the identity's format (`training-rows/5` at `d3fa38f`, and this work moves it again); every reference to FDT, the reduction and the live simulation, among them its CPU baselines, `fdt_support` and its phase C file list.
-9. Its speed figures all predate the corrected step. The guide gives 13.9 µs for a corrected step against 8.3 µs for a plain one at a batch of 2,048 (measured). Its estimate of 20 to 60 times was never measured and assumed one drift evaluation per step. The spike and the go or no-go stay its first deliverable.
+9. Its speed figures all predate the corrected step. The guide gives 13.9 µs for a corrected step against 8.3 µs for a plain one at a batch of 2,048 (measured, 1.66 to 1.68 times). Its graph cache must keep the property that a captured graph holds its compiled step. Its estimate of 20 to 60 times was never measured and assumed one drift evaluation per step. The spike and the go or no-go stay its first deliverable.
 10. CPU parity: say what still runs on the CPU now, and ask me whether parity there still matters.
 11. Its open decisions on named intermediate expressions and on the drive as a symbol are settled by this work; point to where.
 
