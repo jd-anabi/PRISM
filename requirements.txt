@@ -1,12 +1,11 @@
-# Pins the clean, installable matched pair: sbi 0.26.1 + torch 2.9.0+cu130. sbi 0.25.0 declares
-# torch<2.6.0, so sbi and torch move together -- 0.26.1 is the version that pairs with torch 2.9.
+# The pip route to PRISM's libraries: pip install -r requirements.txt into a Python 3.12 environment.
+# PRISM's own install is uv sync, which builds .venv from pyproject.toml and uv.lock. Every pin here is the
+# version uv.lock holds, and tests/test_install_files.py keeps it so; the libraries these pull in are held
+# by the lock alone, so pip may choose newer ones.
 #
-# The env has run this pair since 1 October 2026 (it ran sbi 0.25.0 against torch 2.9.0+cu130 before,
-# an unofficial pair). sbi 0.26.1 brought two new dependencies, skorch and tabulate, pinned below at
-# the versions pip resolved. Its joint coverage test (TARP) scales its reference points like the samples
-# and reports ATC as an area, so calibration TARP numbers recorded under 0.25 are not comparable with
-# later ones; PRISM fixes TARP's bin count itself (core.config.TARP_NUM_BINS). A posterior pickled under
-# sbi 0.25 (its manifest's env block says so) is covered by no test since: rebuild it rather than reuse it.
+# sbi and torch move together: sbi 0.26.1 is the release that pairs with torch 2.9 (sbi 0.25.0 declares
+# torch<2.6.0). A posterior pickled under sbi 0.25 (its manifest's env block names its sbi) is covered by
+# no test: rebuild it rather than reuse it.
 
 --extra-index-url https://download.pytorch.org/whl/cu130
 
@@ -26,6 +25,8 @@ torchvision==0.24.0+cu130 ; platform_system != "Darwin"
 torchvision==0.24.0 ; platform_system == "Darwin"
 pint==0.25
 sbi==0.26.1
+nflows==0.14
+zuko==1.5.0
 skorch==1.4.0
 tabulate==0.10.0
 scikit-learn==1.7.2

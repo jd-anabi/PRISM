@@ -18,3 +18,10 @@ __pycache__/
 
 # pytest
 /.pytest_cache/
+
+# The environment uv sync builds from pyproject.toml and uv.lock: made on each computer, and kept out of
+# git status, which every record PRISM writes reads to say whether it was made from a changed tree.
+/.venv/
+
+# VS Code's settings for this folder: each person's own, kept out of git status for the same reason.
+/.vscode/

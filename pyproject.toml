@@ -1,0 +1,88 @@
+# PRISM's environment as uv builds it: `uv sync` in this folder makes .venv with the versions uv.lock holds.
+# requirements.txt is the pip route to the same libraries; tests/test_install_files.py keeps the files equal.
+
+[project]
+name = "prism"
+# uv requires a version; PRISM is not published as a package.
+version = "0.0.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "numpy==2.3.3",
+    "scipy==1.16.2",
+    "matplotlib==3.10.7",
+    "tqdm==4.67.1",
+    "sympy==1.14.0",
+    "torch==2.9.0",
+    "torchvision==0.24.0",
+    "pint==0.25",
+    "sbi==0.26.1",
+    "nflows==0.14",
+    "zuko==1.5.0",
+    "skorch==1.4.0",
+    "tabulate==0.10.0",
+    "scikit-learn==1.7.2",
+    "corner==2.2.3",
+    "hdbscan==0.8.41",
+    "PySide6==6.9.3",
+]
+
+[dependency-groups]
+# The test runner; uv sync installs it with the rest.
+dev = ["pytest==9.1.1"]
+
+[tool.uv]
+# This folder is not a package to install: uv builds the environment and nothing else.
+package = false
+# One of uv's own builds of CPython, never a Python found on the computer, so that the environment depends
+# on no other installation; .python-version names the version.
+python-preference = "only-managed"
+# Every library the ones above pull in, but those torch and PySide6 pin exactly themselves, held at the
+# version of the conda environment PRISM ran in until November 2026, so that the move to uv changed how the
+# libraries were built and nothing else.
+constraint-dependencies = [
+    "absl-py==2.3.1",
+    "colorama==0.4.6",
+    "contourpy==1.3.3",
+    "cycler==0.12.1",
+    "filelock==3.19.1",
+    "flexcache==0.3",
+    "flexparser==0.4",
+    "fonttools==4.60.1",
+    "fsspec==2025.9.0",
+    "grpcio==1.71.0",
+    "iniconfig==2.3.0",
+    "jinja2==3.1.6",
+    "joblib==1.5.2",
+    "kiwisolver==1.4.9",
+    "markdown==3.9",
+    "markupsafe==2.1.5",
+    "mpmath==1.3.0",
+    "networkx==3.5",
+    "packaging==25.0",
+    "pillow==11.3.0",
+    "platformdirs==4.5.0",
+    "pluggy==1.6.0",
+    "protobuf==5.29.3",
+    "pygments==2.19.2",
+    "pyparsing==3.2.5",
+    "python-dateutil==2.9.0.post0",
+    "setuptools==80.9.0",
+    "six==1.17.0",
+    "tensorboard==2.20.0",
+    "tensorboard-data-server==0.7.0",
+    "threadpoolctl==3.6.0",
+    "typing-extensions==4.15.0",
+    "werkzeug==3.1.3",
+]
+
+# torch and torchvision come from PyTorch's CUDA 13.0 index on Windows and Linux (a CUDA build, which also
+# runs without a card), and from PyPI on macOS, which has no CUDA build. The index is explicit, so nothing
+# else is looked for there.
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }]
+torchvision = [{ index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }]

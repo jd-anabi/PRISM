@@ -1,12 +1,13 @@
 """No shippable file points at a working document.
 
-The program, the tests, the launchers, the README, the requirements file and the reader pages under
-docs/guide must explain themselves in words. A comment that says why by naming a design document, a
-decision id, a numbered rule or a review finding stops making sense the day that document is
-archived, and the reader it was written for never had it. This suite reads the prose of every such
-file -- comments, docstrings and string literals in Python (never code identifiers, where short math
-names would be false positives), every line of the prose files and reader pages, and the names of
-test functions and classes -- and fails on anything shaped like such a reference.
+The program, the tests, the launchers, the README, the files that install the libraries (the
+requirements file, pyproject.toml, uv.lock and .python-version) and the reader pages under docs/guide
+must explain themselves in words. A comment that says why by naming a design document, a decision id,
+a numbered rule or a review finding stops making sense the day that document is archived, and the
+reader it was written for never had it. This suite reads the prose of every such file -- comments,
+docstrings and string literals in Python (never code identifiers, where short math names would be
+false positives), every line of the prose files and reader pages, and the names of test functions
+and classes -- and fails on anything shaped like such a reference.
 
 Every pattern below is assembled from adjacent literals, each of which is clean on its own, so this
 module stays under its own scan.
@@ -77,7 +78,8 @@ ALLOW_TEST_NAMES: frozenset[str] = frozenset({
     "test_v2_params_migrate_to_a_linear_box",
 })
 
-PROSE_FILES = ("README.md", "requirements.txt", "pytest.ini", "run.bat", "run.sh")
+PROSE_FILES = ("README.md", "requirements.txt", "pytest.ini", "run.bat", "run.sh", "pyproject.toml", "uv.lock",
+               ".python-version")
 READER_DOCS_DIR = "docs/guide"
 
 _DIRECTIVE = re.compile(r"noqa(?::[ \t]*[A-Z]+[0-9]+(?:[ \t]*,[ \t]*[A-Z]+[0-9]+)*)?"
@@ -218,7 +220,7 @@ def _test_name_failure_message(offenders: list[tuple[str, int, str]]) -> str:
 
 def test_no_scanned_file_cites_a_working_document():
     """The rule itself: every file it covers must be clean, with no exemption. The walk is checked
-    first: it must reach the top-level code files, the five prose files and this module, and at least
+    first: it must reach the top-level code files, the eight prose files and this module, and at least
     150 Python files, so a walk that silently stopped cannot pass."""
     files = scanned_files()
     missing = [name for name in (*CODE_FILES, *PROSE_FILES) if not (_REPO / name).is_file()]
