@@ -173,7 +173,8 @@ _STEP_ID = itertools.count()   # unique compile filenames so each model's lineca
 def _print_torch(expr: sympy.Expr, name_src: dict) -> str:
     """Print a sympy expression as torch source, PARALLEL to _compile_tree (same node types, same
     left-fold order). ``name_src`` maps a symbol NAME to its source ("x{j}" for a state column,
-    "p{k}" for a parameter arg). Constant subexpressions -- incl. pi, E, and f(const) like exp(2) --
+    "p{k}" for a parameter arg, "f{k}" for an entry point's drive, "i{m}" for an intermediate).
+    Constant subexpressions -- incl. pi, E, and f(const) like exp(2) --
     fold to a float literal (matching _compile_tree, which routes constant-arg functions to the python
     fn), which also avoids torch.<fn>(<float>) calls that TorchScript rejects."""
     if expr.is_number:
@@ -194,6 +195,45 @@ def _print_torch(expr: sympy.Expr, name_src: dict) -> str:
     raise ModelParseError(f"cannot print '{expr}' to torch source")
 
 
+def _step_sources(compiled: "CompiledUserModel") -> tuple:
+    """The torch source of each intermediate, each drift and each noise strength of ``compiled``, over the
+    generated steps' local names: x{j} for a state column, p{k} for a parameter, f{k} for an entry point's drive
+    and i{m} for an intermediate."""
+    name_src = {vn: f"x{j}" for j, vn in enumerate(compiled.var_names)}
+    name_src.update({pn: f"p{k}" for k, pn in enumerate(compiled.param_names)})
+    name_src.update({en: f"f{k}" for k, en in enumerate(compiled.entry_names)})
+    name_src.update({im: f"i{m}" for m, im in enumerate(compiled.intermediate_names)})
+    return ([_print_torch(e, name_src) for e in compiled.intermediate_exprs],
+            [_print_torch(e, name_src) for e in compiled.drift_exprs],
+            [_print_torch(e, name_src) for e in compiled.diff_exprs])
+
+
+def _step_lines(compiled: "CompiledUserModel", sources: tuple, state: str, force: str, drift: str,
+                noise: str) -> list:
+    """The lines of a generated step that evaluate the drift and the noise at ``state`` under the drive ``force``
+    (the names of a (batch, d) and a (batch, channels) tensor) and stack them as ``drift`` and ``noise``: the state's
+    columns, each entry point's channel, the intermediates in declared order, the drifts, and the noise amplitudes
+    with the noise law of :func:`build_compiled_step`. A model without entry points adds each variable's channel
+    after its drift, as it always has; a model with entry points adds nothing after a drift, its drive being read
+    where the drifts name it."""
+    inter_src, drift_src, diff_src = sources
+    n_vars = len(compiled.var_names)
+    out = [f"    x{j} = {state}[:, {j}]" for j in range(n_vars)]
+    out += [f"    f{k} = {force}[:, {k}]" for k in range(len(compiled.entry_points))]
+    out += [f"    i{m} = {src}" for m, src in enumerate(inter_src)]
+    if compiled.implicit_drive:
+        out += [f"    dx{j} = ({drift_src[j]}) + {force}[:, {j}]" for j in range(n_vars)]
+    else:
+        out += [f"    dx{j} = {drift_src[j]}" for j in range(n_vars)]
+    out.append(f"    {drift} = torch.stack([" + ", ".join(f"dx{j}" for j in range(n_vars)) + "], dim=1)")
+    for j in range(n_vars):
+        two_d = f"2.0 * ({diff_src[j]}) + torch.zeros_like({state}[:, 0])"
+        out.append(f"    g{j} = torch.sqrt(torch.clamp({two_d}, min=0.0))"
+                   if compiled.state_dep_noise else f"    g{j} = torch.sqrt({two_d})")
+    out.append(f"    {noise} = torch.stack([" + ", ".join(f"g{j}" for j in range(n_vars)) + "], dim=-1)")
+    return out
+
+
 def build_compiled_step(compiled: "CompiledUserModel"):
     """Best-effort: emit a @torch.jit.script one-step Euler-Maruyama function for the euler_compiled fast
     path (core/Solvers/sdeint.py euler_compiled -- auto-selected only on CUDA + hasattr(compiled_step)),
@@ -202,31 +242,18 @@ def build_compiled_step(compiled: "CompiledUserModel"):
     one codegen covers additive + state-dependent noise. The g math mirrors UserModel EXACTLY: additive
     -> sqrt(2 D) (unclamped -- a negative constant D must still NaN so the stability sweep screens it),
     state-dependent -> sqrt(clamp(2 D, 0)). The torch.zeros_like(x[:,0]) anchor keeps a purely-constant D
-    (e.g. "0") a tensor. Any codegen/script failure returns None (pure-speedup contract: never a
-    correctness risk). The exec runs OUR printer output over the already-sandboxed sympy tree, in a
-    minimal {torch, math} namespace -- same trust level as the closure interpreter."""
+    (e.g. "0") a tensor. ``force_step`` is the drive at the step's start, one channel per entry point, each
+    read where the drifts name it -- or, for a model without entry points, one per variable, added after its
+    drift; the intermediates are evaluated in declared order before the drifts. Any codegen/script failure
+    returns None (pure-speedup contract: never a correctness risk). The exec runs OUR printer output over the
+    already-sandboxed sympy tree, in a minimal {torch, math} namespace -- same trust level as the closure
+    interpreter."""
     try:
-        var_names, param_names = compiled.var_names, compiled.param_names
-        n_vars = len(var_names)
-        name_src = {vn: f"x{j}" for j, vn in enumerate(var_names)}
-        name_src.update({pn: f"p{k}" for k, pn in enumerate(param_names)})
-
-        drift_src = [_print_torch(e, name_src) for e in compiled.drift_exprs]
-        diff_src = [_print_torch(e, name_src) for e in compiled.diff_exprs]
-
-        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(param_names)))
+        sources = _step_sources(compiled)
+        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(compiled.param_names)))
         lines = [f"def _user_step(x: torch.Tensor, force_step: torch.Tensor, dW: torch.Tensor"
                  f"{params_sig}, dt: torch.Tensor, sqrt_dt: torch.Tensor) -> torch.Tensor:"]
-        for j in range(n_vars):
-            lines.append(f"    x{j} = x[:, {j}]")
-        for j in range(n_vars):
-            lines.append(f"    dx{j} = ({drift_src[j]}) + force_step[:, {j}]")
-        lines.append("    drift = torch.stack([" + ", ".join(f"dx{j}" for j in range(n_vars)) + "], dim=1)")
-        for j in range(n_vars):
-            two_d = f"2.0 * ({diff_src[j]}) + torch.zeros_like(x[:, 0])"
-            lines.append(f"    g{j} = torch.sqrt(torch.clamp({two_d}, min=0.0))"
-                         if compiled.state_dep_noise else f"    g{j} = torch.sqrt({two_d})")
-        lines.append("    g = torch.stack([" + ", ".join(f"g{j}" for j in range(n_vars)) + "], dim=-1)")
+        lines += _step_lines(compiled, sources, "x", "force_step", "drift", "g")
         lines.append("    return x + drift * dt + g * dW * sqrt_dt")
 
         src = "\n".join(lines)
@@ -249,35 +276,19 @@ def build_corrected_step(compiled: "CompiledUserModel"):
     runs it on the eager loop. Signature ``step(x, force_now, force_next, dW, *params, dt, sqrt_dt) -> next_x``,
     the plain step's with the drive at the step's end after the drive at its start: the plain step's drift and
     noise at ``x`` give the prediction, the same at the prediction under the drive at the step's end, and the two
-    are averaged on the same increment, with the noise law of :func:`build_compiled_step`."""
+    are averaged on the same increment, with the noise law of :func:`build_compiled_step`. Each end reads every
+    entry point's channel, and evaluates the intermediates, anew from its own drive and state."""
     if compiled.self_dependent_noise:
         return None
     try:
-        var_names, param_names = compiled.var_names, compiled.param_names
-        n_vars = len(var_names)
-        name_src = {vn: f"x{j}" for j, vn in enumerate(var_names)}
-        name_src.update({pn: f"p{k}" for k, pn in enumerate(param_names)})
-        drift_src = [_print_torch(e, name_src) for e in compiled.drift_exprs]
-        diff_src = [_print_torch(e, name_src) for e in compiled.diff_exprs]
-
-        def at(state: str, force: str, drift: str, noise: str) -> list:
-            out = [f"    x{j} = {state}[:, {j}]" for j in range(n_vars)]
-            out += [f"    dx{j} = ({drift_src[j]}) + {force}[:, {j}]" for j in range(n_vars)]
-            out.append(f"    {drift} = torch.stack([" + ", ".join(f"dx{j}" for j in range(n_vars)) + "], dim=1)")
-            for j in range(n_vars):
-                two_d = f"2.0 * ({diff_src[j]}) + torch.zeros_like({state}[:, 0])"
-                out.append(f"    g{j} = torch.sqrt(torch.clamp({two_d}, min=0.0))"
-                           if compiled.state_dep_noise else f"    g{j} = torch.sqrt({two_d})")
-            out.append(f"    {noise} = torch.stack([" + ", ".join(f"g{j}" for j in range(n_vars)) + "], dim=-1)")
-            return out
-
-        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(param_names)))
+        sources = _step_sources(compiled)
+        params_sig = "".join(f", p{k}: torch.Tensor" for k in range(len(compiled.param_names)))
         lines = [f"def _user_corrected_step(x: torch.Tensor, force_now: torch.Tensor, force_next: torch.Tensor, "
                  f"dW: torch.Tensor{params_sig}, dt: torch.Tensor, sqrt_dt: torch.Tensor) -> torch.Tensor:"]
-        lines += at("x", "force_now", "drift", "g")
+        lines += _step_lines(compiled, sources, "x", "force_now", "drift", "g")
         lines.append("    e0 = g * dW * sqrt_dt")
         lines.append("    xp = x + drift * dt + e0")
-        lines += at("xp", "force_next", "drift_end", "g_end")
+        lines += _step_lines(compiled, sources, "xp", "force_next", "drift_end", "g_end")
         lines.append("    return x + 0.5 * (drift + drift_end) * dt + 0.5 * (e0 + g_end * dW * sqrt_dt)")
 
         src = "\n".join(lines)

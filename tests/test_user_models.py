@@ -430,6 +430,13 @@ def _force_entry(expr, unit="N", inputs=None):
              "derived": {"expr": expr, "inputs": {"T": "K"} if inputs is None else inputs}}]
 
 
+# A model with two entry points on the default scale: F, which two drifts name (as F/m and as -F), and G.
+_TWO_ENTRY_VARIABLES = [{"name": "x", "drift": "v", "D": "0"},
+                        {"name": "v", "drift": "-k*x - c*v + F/m", "D": "d0"},
+                        {"name": "y", "drift": "-y - F + G", "D": "d0"}]
+_TWO_ENTRY_POINTS = [{"name": "F"}, {"name": "G"}]
+
+
 def test_intermediates_are_evaluated_in_order_and_feed_drifts_and_noise():
     """Each intermediate is evaluated in its declared order, from the state, the parameters and the intermediates
     listed before it, and the drifts and the noise strengths read them: at random states, a model's drift and noise
@@ -614,10 +621,7 @@ def test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it():
     """A model with entry points takes one drive channel per entry point, in declared order, read where the drifts
     name it, and adds nothing after a drift: F, named in two drifts as F/m and -F, reads channel 0, and G channel 1.
     A drive as wide as the variables, which a model without entry points takes, is refused."""
-    compiled = parse_user_model([{"name": "x", "drift": "v", "D": "0"},
-                                 {"name": "v", "drift": "-k*x - c*v + F/m", "D": "d0"},
-                                 {"name": "y", "drift": "-y - F + G", "D": "d0"}],
-                                (), [{"name": "F"}, {"name": "G"}])
+    compiled = parse_user_model(_TWO_ENTRY_VARIABLES, (), _TWO_ENTRY_POINTS)
     assert compiled.entry_names == ["F", "G"] and not compiled.implicit_drive
     assert compiled.n_drive_channels == 2
     assert compiled.param_names == ["k", "c", "m", "d0"]
@@ -689,6 +693,42 @@ def test_the_unit_helpers_read_dimensions():
             units.expression_dimension(bad, symbol_units)
     with pytest.raises(ValueError, match="furlongz"):
         units.dimension("furlongz")
+
+
+def test_the_generated_steps_match_the_eager_model_with_intermediates_and_entry_points():
+    """The generated steps compute what the eager model computes, for a model with intermediates and an entry point
+    (the hair bundle, whose noise depends on the state) and for one with two entry points (whose noise is additive):
+    on the CPU, in float32 and in float64, at random states, increments, drives at the step's two ends and steps,
+    the plain step is x + f dt + g dW sqrt(dt) from the eager drift and noise under the drive at the start, and the
+    corrected step is the stochastic Heun step built from them at its two ends on the same increment, the drive at
+    the start, then the drive at the end."""
+    from core.Models.user_model import build_compiled_step, build_corrected_step
+    cases = {"the hair bundle": _hair_bundle(),
+             "two entry points": parse_user_model(_TWO_ENTRY_VARIABLES, (), _TWO_ENTRY_POINTS)}
+    for what, compiled in cases.items():
+        plain, corrected = build_compiled_step(compiled), build_corrected_step(compiled)
+        assert plain is not None and corrected is not None, what
+        n_vars, n_drive = len(compiled.var_names), compiled.n_drive_channels
+        for dtype, rtol in ((torch.float32, 1e-5), (torch.float64, 1e-12)):
+            torch.manual_seed(7)
+            B = 8
+            params = tuple(torch.rand(B, dtype=dtype) + 0.5 for _ in compiled.param_names)
+            x, dW = torch.randn(B, n_vars, dtype=dtype), torch.randn(B, n_vars, dtype=dtype)
+            force_now, force_next = torch.randn(B, n_drive, dtype=dtype), torch.randn(B, n_drive, dtype=dtype)
+            dt = 1e-3 + 1e-2 * torch.rand(B, 1, dtype=dtype)
+            sqrt_dt = dt.sqrt()
+            um = UserModel(compiled, params, torch.stack([force_now, force_next], dim=2), batch_size=B, dtype=dtype)
+
+            got = plain(x, force_now, dW, *um.compiled_params(), dt, sqrt_dt)
+            want = x + um.f(x, 0) * dt + um.g(x) * dW * sqrt_dt
+            assert torch.allclose(got, want, rtol=rtol, atol=0), (what, dtype, float((got - want).abs().max()))
+
+            e0 = um.g(x) * dW * sqrt_dt
+            xp = x + um.f(x, 0) * dt + e0
+            want = x + 0.5 * (um.f(x, 0) + um.f(xp, 1)) * dt + 0.5 * (e0 + um.g(xp) * dW * sqrt_dt)
+            got = corrected(x, force_now, force_next, dW, *um.compiled_params(), dt, sqrt_dt)
+            assert torch.allclose(got, want, rtol=rtol, atol=0), (what, dtype, float((got - want).abs().max()))
+            assert float((um.f(xp, 1) - um.f(xp, 0)).abs().max()) > 1e-3, what   # the two ends' drives differ
 
 
 def test_user_model_constant_and_zero_noise_normalization():
