@@ -4,7 +4,7 @@
 
 **Goal:** Models of one's own gain the model file's version 4 (named intermediates, entry points as force symbols, derived scales, a version-3 file migrating in memory); a typed model takes drives through today's simulation path, not yet inference; the model builder opens a version-4 file that uses the new parts read-only; and the 3D hair-bundle model becomes the typed model `HairBundleGatingSpring3D`, checked pointwise, in law and in its prior against the built-in it will replace. Nothing a user can run today computes anything different.
 
-**Architecture:** The compiler (`core/Models/user_model.py`) learns the new parts: intermediates evaluated once per evaluation in their order, entry points as drive channels read where the drifts name them, each entry point's scale (named, derived from an expression, or `x_scale / t_scale`), and both generated TorchScript steps. A model that declares no entry point keeps today's drive, one channel per variable added after its drift, which chi mode fills today. The reader (`core/Helpers/model_store.py`) checks a version-1-to-3 file by today's rules, then migrates it to version 4 in memory; it checks a version-4 file strictly. The builder keeps writing version 3. A new light module, `core/drives.py`, builds a typed model's non-dimensional drive from its components, and the box chooses each entry point's scale. A new `core/Helpers/units.py` converts physical units into the cell's by dimension. The typed 3D model is data: a model file, plus copies of the built-in's input files in its own folders.
+**Architecture:** The compiler (`core/Models/user_model.py`) learns the new parts: intermediates evaluated once per evaluation in their order, entry points as drive channels read where the drifts name them, each entry point's scale (named, derived from an expression, or `x_scale / t_scale`), and both generated TorchScript steps. A model that declares no entry point keeps today's drive, one channel per variable added after its drift, which chi mode fills today. The reader (`core/Helpers/model_store.py`) checks a version-1-to-3 file by today's rules, then migrates it to version 4 in memory; it checks a version-4 file strictly. The builder writes version 4 and loses its drive boxes (the owner's choice). It opens a file that uses an intermediate, an entry point or a constant read-only. A new light module, `core/drives.py`, builds a typed model's non-dimensional drive from its components, and the box chooses each entry point's scale. A new `core/Helpers/units.py` converts physical units into the cell's by dimension. The typed 3D model is data: a model file, plus copies of the built-in's input files in its own folders.
 
 **Tech Stack:** Python 3.12.12 (`.venv`), torch 2.9.0+cu130 (TorchScript, CUDA graphs), sympy 1.14.0, pint 0.25, PySide6 6.9.3, pytest 9.1.1.
 
@@ -25,7 +25,15 @@ The plan below is written on each recommendation. A different answer changes the
 5. **Which checks become tests and which are measurements on the card.** Recommended: everything point by point becomes a fast test, taking seconds: the drift, the noise, both generated steps, the corrected step, the drive on both boxes, and a short simulated run. The comparison in law and the prior comparison run once on the card, each under an hour, with their scripts and numbers kept in the workspace. Neither can run after phase 4 deletes the built-in. The law check runs 8 parameter sets, spontaneous and driven, 2,048 recordings of 10 s per model and condition, about 10 minutes of the card. The prior check builds three priors at full size, about 2 minutes each, and draws 20,000 from each. The alternative is to add a smaller law check to the slow set as a fourth slow test, deleted in phase 4. `CLAUDE.md`'s "three tests" would then change, on the owner's yes.
 6. **What the model builder writes until its held part lands** (the design does not say). Recommended: leave the builder as it is. It keeps writing version 3, its drive boxes included (no part of PRISM reads their kind or settings), and opens every version-1-to-3 file as today. Only a version-4 file that uses an intermediate, an entry point or a constant opens read-only, saying why. The alternative is for the builder to write version 4 and lose its drive boxes now, which changes a screen held for the last stage (Task 2 grows, with its tests and the guide's builder steps).
 
-**The owner's answers:** (to be filled in before the build)
+**The owner's answers** (24 November, by 11:07 by the clock):
+1. Only the tests and the checks. This came after a clarification: forcing stays and grows. What phase 4 removes is today's one-drive forced mode and its hand-made features, which the experiment file's drive conditions replace, read by the network as driven trajectories.
+2. `k_B` in SI, converted.
+3. In phase 4.
+4. Copies of all eight.
+5. The quick ones as tests.
+6. **The alternative.** The builder writes version 4 and loses its drive boxes now; Tasks 2 and 6 below carry it.
+
+The plan was approved ("Approved, but…"), with a question about the builder and the model's files, answered in the session before the build.
 
 ## Calls made without the owner
 
@@ -63,7 +71,7 @@ None of the unheld ones touches what phase 0 touches. Two come near it and are h
 
 ## Global Constraints
 
-- What PRISM computes for today's models and files does not change. The built-ins, chi and forced mode stay. A version-1-to-3 file reads, registers, simulates, and is refused or admitted exactly as now.
+- What PRISM computes for today's models and files does not change. The built-ins, chi and forced mode stay. A version-1-to-3 file reads, registers, simulates, and is refused or admitted exactly as now. The one exception is the builder, as the owner chose: it loses its drive boxes, writes version 4, and opens a model that uses version 4's parts read-only. That includes a version-3 model with a drive, whose drive is now an entry point.
 - The model file changes format. The named training code does not change.
 - Every knob is an argument, never a config write. No public stage mutates the configuration it is handed. Every pre-spend refusal is a `core.refusals.Refusal` with an existing field key (`bounds`, `units`, …); a new key would need both front ends' tables.
 - Nothing shippable cites the working record. No file under `core/`, `tests/` or `docs/guide/`, nor any of the prose files, names the design, this plan, the prompt, STATE, "phase 0" or any phase number, the design's parts and decisions, the design session's measurement names, or this plan's rule numbers. A reason is written out in words. Test names spell out `version_3` and `version_4`, never `v3` or `v4`. `tests/test_source_hygiene.py` enforces this.
@@ -82,7 +90,7 @@ None of the unheld ones touches what phase 0 touches. Two come near it and are h
 1. A hand-written version-4 file with a misspelt key (`entry_point`, `intermediate`) must be refused, naming the key. If it were read as a model without that part, the model would fall back to the per-variable drive that chi fills. Task 2.
 2. A derived scale of the wrong dimension (`n*beta*k_B*T`, missing `/x_scale`) must be refused when the model is compiled, naming both dimensions, never left to mis-scale every drive by nine orders of magnitude. Task 1.
 3. A drive asked for on a box that declares neither the scale's name nor its inputs (the spontaneous box), or on units without a force unit for an entry point in newtons, must be a `Refusal` keyed to `bounds` or `units`, given before any tensor is built. Task 3.
-4. A version-3 file with a drive, saved by today's builder, must still load, stay refused by inference, re-open editable in the builder with its drive boxes as saved, and stay byte-identical on disk after every read. Task 2.
+4. A version-3 file with a drive, saved by today's builder, must still load (its drive now an entry point), stay refused by inference, open read-only in the builder, and stay byte-identical on disk after every read. A version-1 file opened in the builder must become version 4 only when it is saved there. Task 2.
 5. An intermediate that names itself or one listed after it, an entry point in a noise strength or an intermediate, a constant in a drift, and a `params` entry named like an intermediate or an entry point must each be refused, naming both names. Tasks 1 and 2.
 
 ## The version-4 model file (the contract every task uses)
@@ -179,19 +187,26 @@ The rule letters are this plan's. No code or test cites them.
 ### Task 2: The model file's version 4, the registry and the builder
 
 **Files:**
-- Modify: `core/Helpers/model_store.py`, `core/registry.py`, `core/forcing.py` (`n_force_channels`; delete `build_user_force_tensor` and its paragraph in the module docstring), `core/SBI/Priors/user_prior.py`, `core/gui/screens/model_builder_screen.py`
-- Test: `tests/test_user_models.py`. Update `test_v1_params_migrate_to_placeholder_boxes` and `test_v2_params_migrate_to_a_linear_box`, which assert the normaliser's version 3; the test at line 512, which sets `BUILDER_SCHEMA_VERSION`; and `test_model_store_round_trip_emits_a_parseable_triple`'s version assertion, which becomes 4 after a load and 3 on disk. Delete `test_user_force_tensor_maps_rows_and_zero_fills` with its function.
+- Modify: `core/Helpers/model_store.py`, `core/registry.py`, `core/forcing.py` (`n_force_channels`; delete `build_user_force_tensor` and its paragraph in the module docstring), `core/SBI/Priors/user_prior.py`, `core/gui/screens/model_builder_screen.py` (no drive boxes; version 4; the read-only opening). The key `forcing_value`, raised only by the drive boxes, leaves `core/refusals.py`, `core/gui/fields.py`, `core/tool/fields.py` and `core/plans.py:94`'s list.
+- Test: `tests/test_user_models.py`, with these updates:
+  - `test_v1_params_migrate_to_placeholder_boxes` and `test_v2_params_migrate_to_a_linear_box` now assert the normaliser's version 3.
+  - The test at line 512 drops its variable's `forcing: None`, which version 4 refuses.
+  - `test_model_store_round_trip_emits_a_parseable_triple` saves a model with a drive: its JSON is version 4 with the entry point `F_x`, and its bounds file holds no drive parameter.
+  - The builder halves of `test_the_builder_refuses_at_validate_what_save_would_refuse` and `test_a_negative_drive_amplitude_is_refused_at_validate_at_save_and_at_load` are deleted; the second's load half stays.
+  - `test_a_model_round_trips_through_the_builder_and_back` assembles a version-4 document without `forcing`.
+  - `test_user_force_tensor_maps_rows_and_zero_fills` is deleted with its function.
+  - In `tests/test_refusals.py` (46, 1212) and `tests/test_nav_and_gating.py` (1367), the key's entries are deleted.
 
 **Interfaces:**
 - Consumes: Task 1's `parse_user_model` and `CompiledUserModel`.
 - Produces:
-  - `model_store.SCHEMA_VERSION = 4`, and `model_store.BUILDER_SCHEMA_VERSION = 3`, the version the builder writes until it can show version 4's parts.
+  - `model_store.SCHEMA_VERSION = 4`.
   - `model_store.load_user_model(path) -> dict`, the version-4 form. A version-1-to-3 file is normalised and checked by today's rules first, then migrated.
   - `model_store.to_version_4(doc3: dict) -> dict`, the migration, which never mutates its input.
   - `model_store.version_4_parts(doc4: dict) -> list[str]`, the parts a document uses, in words: "named intermediates", "entry points", "constants".
-  - `model_store.builder_view(path) -> tuple[dict, str | None]`: the version-3 form the builder edits, with None; or, for a stored version-4 file that uses a version-4 part, the document to show and the sentence saying why it is read-only.
+  - `model_store.builder_view(path) -> tuple[dict, str | None]`: the version-4 form, with None when the builder may edit it, or with the sentence saying why it opens read-only, when it uses a version-4 part. A version-3 file with a drive uses one, its entry point.
   - `model_store.compile_model(doc4: dict) -> CompiledUserModel`.
-  - `model_store.save_user_model(doc) -> Path`: version-1-to-3 documents, written as version 3 exactly as today; a version-4 document is refused (`ValueError`, saying that version-4 files are written by hand).
+  - `model_store.save_user_model(doc) -> Path`: a document of any version, migrated, checked and written as version 4. The bounds, cell and units files are emitted as today, except that no drive parameter is: the Forcing section's heading stays, empty.
   - `registry.user_model_has_forcing(name)`: True when the model declares an entry point.
   - `forcing.n_force_channels(...)`: for a model of one's own, `compiled.n_drive_channels`.
 
@@ -202,15 +217,15 @@ The rule letters are this plan's. No code or test cites them.
   - `test_reading_a_model_file_rewrites_nothing_on_disk`: copy `SHM.json` to `tmp_path`, then load it, compile it and take its builder view. Its bytes and its modification time are unchanged.
   - `test_a_version_4_file_is_checked_strictly`: one case per structure rule. `entry_point` as a top-level key, a variable with `forcing`, a unit without a scale, `derived` without a scale, a constant without a unit, an intermediate named like a `params` entry: each is refused, the message naming the key or the name.
   - `test_unknown_versions_are_refused`: 0, 5 and `"4"` are refused, the message saying that versions 1 to 4 are read.
-  - `test_the_builder_still_writes_version_3`: a saved document's JSON says `"schema_version": 3`, and `save_user_model` refuses a version-4 document.
+  - `test_a_save_writes_version_4`: a version-1 document saved writes `"schema_version": 4`, with variables without `forcing` and a bounds file without drive parameters. A version-3 document with a drive is saved with its entry point.
   - `test_a_model_with_a_drive_is_still_refused_by_inference`: a saved version-3 model with a drive registers, `user_model_has_forcing` is True and `is_sbi_user_model` is False. A version-4 model with an entry point gives the same.
   - `test_the_drive_width_follows_the_entry_points`: `n_force_channels` gives `n_vars` for a model without entry points and the entry-point count otherwise, and `UserPrior`'s screen runs with a zero drive that wide.
-  - `test_the_builder_opens_a_version_4_file_that_uses_the_new_parts_read_only`: open a hand-written version-4 model with an intermediate (written under `MODELS_PATH` and removed in a `finally`). Validate and Save are disabled, the inputs are read-only, and the status line reads `"This model uses named intermediates, which the model builder cannot show yet. It is open read-only, so that a save cannot drop them."`. Pressing Save writes nothing, and `reset()` makes the form editable again.
-  - `test_the_builder_opens_a_version_4_file_without_the_new_parts_for_editing`: it is editable, and its Save writes the version-3 form of the same model.
-  - `test_a_version_3_model_with_a_drive_reopens_in_the_builder_as_saved`: a model saved through the builder with a `sin` drive on `x` reopens editable, its drive box showing the kind and settings saved, and its JSON's bytes are unchanged by the reopening.
-  - The existing round trip through the builder (`test_a_model_round_trips_through_the_builder_and_back`) keeps passing unchanged.
-- [ ] **Step 2: Implement.** In `model_store`: `_normalize` becomes the normaliser to version 3, and `_check_schema`'s body becomes the version-3 check, with every sentence kept except the version's, which now names 1 to 4. Add `_check_version_4`, `to_version_4`, `version_4_parts`, `builder_view` and `compile_model`. Rewrite the module docstring for the version-4 schema and its history. In `registry`: `load_user_models` compiles through `compile_model`, and `user_model_has_forcing` reads `compiled.entry_points`. `UserPrior` takes `spec.compiled.n_drive_channels` for its two zero drives. In the builder: `_assemble_doc` writes `BUILDER_SCHEMA_VERSION`. `load_existing` takes `builder_view`; when given a reason, it fills the fields from the document without detecting parameters, disables the inputs, Validate and Save, and shows the reason. `_save` and `_validate_clicked` do nothing while read-only, and `reset` restores the form. The docstrings that describe a model's drive (`registry`'s module, `user_prior`'s, `forcing`'s) say "entry point" where they say "forcing".
-- [ ] **Step 3: Run** `tests/test_user_models.py`, `tests/test_user_sbi.py -m "not slow"`, `tests/test_shell.py -k "model"` and `tests/test_applied_and_pending.py` (the importers and the monkeypatchers of `user_model_has_forcing`). Expected: all pass. **Commit:** "The model file's version 4, read and migrated".
+  - `test_the_builder_has_no_drive_boxes`: a variable's row holds its drift, noise and initial condition only, and the document it assembles is version 4, its variables carrying no `forcing`.
+  - `test_the_builder_opens_a_model_that_uses_version_4_parts_read_only`: open a hand-written version-4 model with an intermediate (written under `MODELS_PATH` and removed in a `finally`). Validate and Save are disabled, the inputs are read-only, and the status line reads `"This model uses named intermediates, which the model builder cannot show yet. It is open read-only, so that a save cannot drop them."`. Pressing Save writes nothing, and `reset()` makes the form editable again. A version-3 file with a drive opens read-only too, naming entry points, and its bytes are unchanged.
+  - `test_the_builder_opens_a_version_4_file_without_those_parts_for_editing`: it is editable, and its Save writes version 4.
+  - `test_a_model_round_trips_through_the_builder_and_back`, updated: the document assembled is version 4, without `forcing`.
+- [ ] **Step 2: Implement.** In `model_store`: `_normalize` becomes the normaliser to version 3, and `_check_schema`'s body becomes the version-3 check, with every sentence kept except the version's, which now names 1 to 4. Add `_check_version_4`, `to_version_4`, `version_4_parts`, `builder_view` and `compile_model`. Rewrite the module docstring for the version-4 schema and its history. In `registry`: `load_user_models` compiles through `compile_model`, and `user_model_has_forcing` reads `compiled.entry_points`. `UserPrior` takes `spec.compiled.n_drive_channels` for its two zero drives. In the builder: the per-variable drive boxes go (`_FORCE_KINDS`, `_FORCE_DEFAULTS`, the drive stack and its fields, `forcing_fields`, Validate's drive checks, the `forcing` help), along with the words saying a model eligible for inference has no forcing. `_assemble_doc` writes `SCHEMA_VERSION`, with variables `{name, drift, D, init}`. `load_existing` takes `builder_view`; when given a reason, it fills the fields from the document without detecting parameters, disables the inputs, Validate and Save, and shows the reason. `_save` and `_validate_clicked` do nothing while read-only, and `reset` restores the form. `forcing_value_problem` stays, for the version-3 check at load. The docstrings that describe a model's drive (`registry`'s module, `user_prior`'s, `forcing`'s) say "entry point" where they say "forcing".
+- [ ] **Step 3: Run** `tests/test_user_models.py`, `tests/test_user_sbi.py -m "not slow"`, `tests/test_shell.py -k "model"`, `tests/test_applied_and_pending.py`, `tests/test_refusals.py`, `tests/test_nav_and_gating.py` and `tests/test_plans.py` (the importers, the monkeypatchers of `user_model_has_forcing`, and the key's tables). Expected: all pass. **Commit:** "The model file's version 4, read and migrated".
 - [ ] **Step 4: The broad set** before the task's last code commit: `tests/test_user_models.py tests/test_user_sbi.py tests/test_tool.py tests/test_step_chain.py tests/test_settings_persistence.py tests/test_shell.py -m "not slow"`. Expected: all pass. **Commit** any fix as its own step.
 
 ### Task 3: Drives through today's simulation path
@@ -291,10 +306,10 @@ The rule letters are this plan's. No code or test cites them.
 ### Task 6: The guide pages
 
 **Files:**
-- Modify: `docs/guide/recordings.md`. "Model files" says what a version-4 file holds. "Defining a model of your own" gains a part on the model file's version 4: the four additions, the units and scales, the migration, the drive a model without entry points keeps, that the builder writes version 3 and opens a version-4 file using the new parts read-only, and the shipped typed model.
+- Modify: `docs/guide/recordings.md`. "Model files" says what a version-4 file holds. In "Defining a model of your own", the builder's steps lose the drive, and a part on the model file's version 4 is added: the four additions, the units and scales, the migration, the drive a model without entry points keeps, that the builder writes version 4 and opens a model using its parts read-only, and the shipped typed model.
 - Modify: `docs/guide/rules-and-traps.md` ("User-defined models": the guards of the new rules, each with its test).
 - Modify: `docs/guide/architecture.md` (`core/Models/user_model.py`'s line; `core/drives.py` and `core/Helpers/units.py`; `core/forcing.py` without `build_user_force_tensor`; "Which rule" for a model whose noise is read through intermediates).
-- Modify: `docs/guide/window.md` ("Supported models": a model that declares an entry point is listed and refused by inference, the typed 3D model among them).
+- Modify: `docs/guide/window.md` ("Supported models": the builder makes no model with a drive, and a model that declares an entry point, the typed 3D model among them, is listed and refused by inference).
 - Modify: `docs/guide/testing.md` (the two new test files).
 
 - [ ] **Step 1: Write the pages from the code as built.** No page cites the working record. Each page's commit stamp stays, since it marks a whole-page check.
