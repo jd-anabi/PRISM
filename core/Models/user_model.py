@@ -416,6 +416,51 @@ def _derived_function(expr: sympy.Expr, where: str):
     return derived_fn
 
 
+def _derived_scale(name: str, unit, want, derived: dict, inputs: dict, param_names: list, constants: dict):
+    """Parse and check entry point ``name``'s derived scale; return the parsed expression and its ``derived_fn``.
+
+    The entry point must have a unit, whose dimension is ``want``; its inputs' units must be read; the scale may
+    name only the model's parameters, x_scale, t_scale, its own inputs and the constants (``constants``: name ->
+    (value, unit)), and x_scale or t_scale not when a parameter takes that name; and its dimension, the parameters
+    dimensionless, x_scale a length and t_scale a time, must be ``want``."""
+    where = f"Derived scale of entry point '{name}'"
+    if unit is None:
+        raise ModelParseError(f"{where}: the entry point declares no unit, so the scale's dimension cannot be "
+                              f"checked.")
+    for input_name, input_unit in inputs.items():
+        _unit_dimension(input_unit, f"The unit of input '{input_name}' of entry point '{name}'")
+    text = str(derived.get("expr", ""))
+    named = _identifiers(text.replace("^", "**"))
+    for scale_name, (what, _) in _SCALES.items():
+        if scale_name in named and scale_name in param_names:
+            raise ModelParseError(f"{where}: '{scale_name}' is both a parameter of the model and {what}, so the "
+                                  f"scale cannot tell which it names; rename the parameter.")
+    known = set(param_names) | set(_SCALES) | set(inputs) | set(constants)
+    unknown = sorted({n for n in named if n not in known and n not in _FUNCS and n not in _CONSTANTS})
+    if unknown:
+        raise ModelParseError(f"{where}: unknown name(s) {unknown}; a derived scale may name only the model's "
+                              f"parameters, x_scale, t_scale, its own inputs and the constants.")
+    scale_dict = {n: sympy.Symbol(n) for n in known}
+    scale_dict.update({n: cls for n, (cls, _, _) in _FUNCS.items()})
+    scale_dict.update(_CONSTANTS)
+    expr = _parse_one(text, where, scale_dict)
+    stray = {str(s) for s in expr.free_symbols} - known
+    if stray:
+        raise ModelParseError(f"{where}: unknown symbol(s) {sorted(stray)}.")
+    symbol_units = {n: None for n in param_names}
+    symbol_units.update({n: u for n, (_, u) in _SCALES.items()})
+    symbol_units.update(inputs)
+    symbol_units.update({n: u for n, (_, u) in constants.items()})
+    try:
+        got = units.expression_dimension(expr, symbol_units)
+    except ValueError as e:
+        raise ModelParseError(f"{where}: {e}") from e
+    if got != want:
+        raise ModelParseError(f"{where}: '{text}' has the dimension {got}, but the entry point's unit, {unit}, has "
+                              f"the dimension {want}.")
+    return expr, _derived_function(expr, where)
+
+
 def parse_user_model(variables: list, intermediates=(), entry_points=(), constants=None) -> CompiledUserModel:
     """Compile a model's texts, in the model file's shapes, into a CompiledUserModel.
 
@@ -433,6 +478,9 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
 
     A name means one thing: it names one variable, intermediate, entry point, scale, input or constant, or one
     parameter, and x_scale and t_scale stay the two scales' (a variable or a parameter may take them, as always).
+    Several entry points may share a scale, or an input of their derived scales, when they declare it alike: a
+    scale with the same unit and the same derived form (the same expression and inputs, or none), an input with the
+    same unit.
     An intermediate reads only the state, the parameters and the intermediates listed before it, so that no cycle
     can be written. An entry point appears only in drifts and in one at least, and a constant only in derived
     scales and in one at least. A derived scale names only the parameters, x_scale, t_scale, its own inputs and the
@@ -457,27 +505,40 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
     entry_names = [str(entry.get("name", "")).strip() for entry in entries]
     declared_constants = {str(name).strip(): spec for name, spec in (constants or {}).items()}
 
-    # Every declared name, with what it names, so that a name used twice is refused with both its uses.
+    # Every declared name, with what it names, so that a name used for two things is refused with both its uses. A
+    # scale, or an input of a derived scale, is the one kind several entry points may share: the first to declare
+    # it claims the name, and each later one must declare it alike (an input below, a scale once it is parsed).
     roles = {name: "a variable" for name in var_names}
+    shared_kind: dict = {}                                     # a shared name -> "scale" or "input"
 
-    def claim(name: str, role: str) -> None:
+    def claim(name: str, role: str, kind: str | None = None) -> None:
+        if kind is not None and shared_kind.get(name) == kind:
+            return
         _check_name(name, role)
         if name in roles:
             raise ModelParseError(f"'{name}' is used twice: as {roles[name]} and as {role}.")
         roles[name] = role
+        if kind is not None:
+            shared_kind[name] = kind
 
     for name in inter_names:
         claim(name, "an intermediate")
-    entry_scales, entry_inputs = [], []
+    entry_scales, entry_inputs, input_first = [], [], {}
     for entry, name in zip(entries, entry_names):
         claim(name, "an entry point")
         scale = entry.get("scale")
         scale = None if scale is None else str(scale).strip()
         if scale is not None:
-            claim(scale, f"the scale of entry point '{name}'")
-        inputs = {str(k).strip(): str(u) for k, u in ((entry.get("derived") or {}).get("inputs") or {}).items()}
-        for input_name in inputs:
-            claim(input_name, f"an input of the derived scale of entry point '{name}'")
+            claim(scale, f"the scale of entry point '{name}'", "scale")
+        inputs = {str(k).strip(): str(u).strip()
+                  for k, u in ((entry.get("derived") or {}).get("inputs") or {}).items()}
+        for input_name, input_unit in inputs.items():
+            claim(input_name, f"an input of the derived scale of entry point '{name}'", "input")
+            first, first_unit = input_first.setdefault(input_name, (name, input_unit))
+            if first_unit != input_unit:
+                raise ModelParseError(f"The input '{input_name}' is given the unit {first_unit} by entry point "
+                                      f"'{first}' and {input_unit} by entry point '{name}'; entry points that share "
+                                      f"an input must give it the same unit.")
         entry_scales.append(scale)
         entry_inputs.append(inputs)
     for name in declared_constants:
@@ -582,52 +643,26 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
         _unit_dimension(spec.get("unit"), f"The unit of constant '{name}'")
         compiled_constants[name] = (float(spec.get("value")), str(spec.get("unit")))
 
-    compiled_entries, read_by_scales = [], set()
+    compiled_entries, read_by_scales, scale_first = [], set(), {}
     for entry, name, scale, inputs in zip(entries, entry_names, entry_scales, entry_inputs):
         unit = entry.get("unit")
         want = None if unit is None else _unit_dimension(unit, f"The unit of entry point '{name}'")
-        derived = entry.get("derived")
-        if not derived:
-            compiled_entries.append(EntryPoint(name=name, unit=unit, scale=scale))
-            continue
-        where = f"Derived scale of entry point '{name}'"
-        if unit is None:
-            raise ModelParseError(f"{where}: the entry point declares no unit, so the scale's dimension cannot be "
-                                  f"checked.")
-        for input_name, input_unit in inputs.items():
-            _unit_dimension(input_unit, f"The unit of input '{input_name}' of entry point '{name}'")
-        text = str(derived.get("expr", ""))
-        named = _identifiers(text.replace("^", "**"))
-        for scale_name, (what, _) in _SCALES.items():
-            if scale_name in named and scale_name in param_names:
-                raise ModelParseError(f"{where}: '{scale_name}' is both a parameter of the model and {what}, so the "
-                                      f"scale cannot tell which it names; rename the parameter.")
-        known = set(param_names) | set(_SCALES) | set(inputs) | set(compiled_constants)
-        unknown = sorted({n for n in named if n not in known and n not in _FUNCS and n not in _CONSTANTS})
-        if unknown:
-            raise ModelParseError(f"{where}: unknown name(s) {unknown}; a derived scale may name only the model's "
-                                  f"parameters, x_scale, t_scale, its own inputs and the constants.")
-        scale_dict = {n: sympy.Symbol(n) for n in known}
-        scale_dict.update({n: cls for n, (cls, _, _) in _FUNCS.items()})
-        scale_dict.update(_CONSTANTS)
-        expr = _parse_one(text, where, scale_dict)
-        stray = {str(s) for s in expr.free_symbols} - known
-        if stray:
-            raise ModelParseError(f"{where}: unknown symbol(s) {sorted(stray)}.")
-        symbol_units = {n: None for n in param_names}
-        symbol_units.update({n: u for n, (_, u) in _SCALES.items()})
-        symbol_units.update(inputs)
-        symbol_units.update({n: u for n, (_, u) in compiled_constants.items()})
-        try:
-            got = units.expression_dimension(expr, symbol_units)
-        except ValueError as e:
-            raise ModelParseError(f"{where}: {e}") from e
-        if got != want:
-            raise ModelParseError(f"{where}: '{text}' has the dimension {got}, but the entry point's unit, {unit}, "
-                                  f"has the dimension {want}.")
-        read_by_scales |= {str(s) for s in expr.free_symbols}
+        expr = derived_fn = None
+        if entry.get("derived"):
+            expr, derived_fn = _derived_scale(name, unit, want, entry["derived"], inputs, param_names,
+                                              compiled_constants)
+            read_by_scales |= {str(s) for s in expr.free_symbols}
+        if scale is not None:
+            # A shared scale is one column of the box, or one derived value, for every entry point that names it,
+            # so each must declare it as the first did: the same unit and the same derived form, or none.
+            declared = (None if unit is None else str(unit).strip(), expr, inputs)
+            first, first_declared = scale_first.setdefault(scale, (name, declared))
+            if declared != first_declared:
+                raise ModelParseError(f"The scale '{scale}' is declared by entry point '{first}' and otherwise by "
+                                      f"entry point '{name}'; entry points that share a scale must give it the same "
+                                      f"unit and the same derived form (the same expression and inputs, or none).")
         compiled_entries.append(EntryPoint(name=name, unit=unit, scale=scale, derived=expr, inputs=inputs,
-                                           derived_fn=_derived_function(expr, where)))
+                                           derived_fn=derived_fn))
     for name in compiled_constants:
         if name not in read_by_scales:
             raise ModelParseError(f"Constant '{name}' appears in no derived scale, and a constant may appear only "

@@ -509,6 +509,58 @@ def test_a_name_may_be_used_only_once():
     assert "'x_scale'" in str(the_length_scale.value), the_length_scale.value
 
 
+def test_entry_points_may_share_a_scale_or_an_input_they_declare_alike():
+    """Several entry points may share a scale, or an input of their derived scales, when they declare it alike: a
+    shared scale with the same unit and the same derived form (the same expression and inputs, or none at all), a
+    shared input with the same unit. Two forces on one force scale compile, the derived form written either way
+    round. Declared otherwise, a shared scale or input is refused, the message naming it and both entry points. A
+    name still never names two kinds of thing: a scale named like a parameter, an input named like an intermediate
+    and a scale named like an input are each refused, the message naming it."""
+    variables = [{"name": "x", "drift": "-k*x + F", "D": "1/(n*beta)"},
+                 {"name": "y", "drift": "-y + G - q", "D": "1/(n*beta)"}]
+    intermediates = [{"name": "q", "expr": "x*y"}]
+
+    def force(name, unit="N", scale="f_scale", expr="n*beta*k_B*T/x_scale", inputs=None):
+        entry = {"name": name, "unit": unit, "scale": scale}
+        if expr is not None:
+            entry["derived"] = {"expr": expr, "inputs": {"T": "K"} if inputs is None else inputs}
+        return entry
+
+    def compile_with(*entries, constants=_HAIR_BUNDLE_CONSTANTS):
+        return parse_user_model(*copy.deepcopy((variables, intermediates, list(entries), constants)))
+
+    alike = compile_with(force("F"), force("G"))
+    assert [entry.scale for entry in alike.entry_points] == ["f_scale", "f_scale"]
+    assert alike.entry_points[0].derived == alike.entry_points[1].derived
+    compile_with(force("F"), force("G", expr="beta*n*T*k_B/x_scale"))           # the same expression, reordered
+    compile_with(force("F", expr=None), force("G", expr=None), constants=None)  # both without a derived form
+    compile_with(force("F"), force("G", scale="g_scale", expr="2*n*beta*k_B*T/x_scale"))   # one input, two scales
+
+    otherwise = {
+        "another unit": (force("F"), force("G", unit="pN")),
+        "no derived form": (force("F"), force("G", expr=None)),
+        "another expression": (force("F"), force("G", expr="2*n*beta*k_B*T/x_scale")),
+        "other inputs": (force("F"), force("G", inputs={"T": "K", "U": "K"})),
+        "another unit for the input": (force("F"), force("G", scale="g_scale", expr="2*n*beta*k_B*T/x_scale",
+                                                        inputs={"T": "degC"})),
+    }
+    for what, entries in otherwise.items():
+        with pytest.raises(ModelParseError) as refused:
+            compile_with(*entries)
+        shared = "T" if what == "another unit for the input" else "f_scale"
+        assert all(f"'{name}'" in str(refused.value) for name in (shared, "F", "G")), (what, refused.value)
+
+    kinds = {
+        "k": (force("F", scale="k"), force("G")),
+        "q": (force("F", expr="n*beta*k_B*q/x_scale", inputs={"q": "K"}), force("G")),
+        "T": (force("F"), force("G", scale="T", expr=None)),
+    }
+    for name, entries in kinds.items():
+        with pytest.raises(ModelParseError) as clash:
+            compile_with(*entries)
+        assert f"'{name}'" in str(clash.value), (name, clash.value)
+
+
 def test_entry_points_appear_only_in_drifts():
     """A drive enters a model only through its drifts: an entry point named in a noise strength or in an
     intermediate is refused, and so is one that no drift names, each message naming it."""
