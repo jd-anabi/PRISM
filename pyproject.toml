@@ -36,6 +36,9 @@ package = false
 # One of uv's own builds of CPython, never a Python found on the computer, so that the environment depends
 # on no other installation; .python-version names the version.
 python-preference = "only-managed"
+# The libraries are compiled to bytecode once, at install, as conda compiled them, so that no run compiles
+# them again or repeats their compile-time warnings.
+compile-bytecode = true
 # Every library the ones above pull in, but those torch and PySide6 pin exactly themselves, held at the
 # version of the conda environment PRISM ran in until November 2026, so that the move to uv changed how the
 # libraries were built and nothing else.
