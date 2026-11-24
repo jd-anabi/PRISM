@@ -5,11 +5,17 @@ what is on disk, the last gate). Update it at the end of every session.
 
 ## Environment
 
-- Interpreter: the conda env `biophys-env`, `C:\Users\J\anaconda3\envs\biophys-env\python.exe`
-  (Python 3.12, torch 2.9.0+cu130, PySide6 6.9.3, sbi 0.26.1 as pinned since 2026-10-01, with skorch
-  and tabulate; 0.25.0 before). The `python` on PATH is NOT this env and has none of the dependencies.
-- Anything that imports torch needs `KMP_DUPLICATE_LIB_OK=TRUE` (torch + MKL ship two OpenMP
-  runtimes; without it the first simulation aborts with OMP Error #15 and no traceback), and any
+- Interpreter: the repository's uv environment, `.venv\Scripts\python.exe`, which `uv sync` builds from
+  `pyproject.toml` and `uv.lock` on uv's own CPython 3.12.12 (torch 2.9.0+cu130, PySide6 6.9.3, sbi 0.26.1
+  with skorch and tabulate, nflows 0.14, and every other library held at the version the conda env
+  `biophys-env` ran). The `python` on PATH is NOT this env and has none of the dependencies. No `uv sync`,
+  `uv lock` or `uv add` while a suite or the window runs from `.venv`: it rewrites the environment under
+  them. `requirements.txt` is the pip route, held equal to the lock by a test. uv is installed by winget;
+  a shell older than that install finds it at
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\uv.exe`.
+- Anything that imports torch needs `KMP_DUPLICATE_LIB_OK=TRUE` (torch ships Intel's OpenMP runtime;
+  with a second copy loaded beside it, as MKL's was under conda, the first simulation aborts with OMP
+  Error #15 and no traceback; every entry point keeps setting it), and any
   HEADLESS check that imports PySide6 also needs `QT_QPA_PLATFORM=offscreen`. The root
   `conftest.py` defaults both; `run.bat` and `run.sh` set `KMP_DUPLICATE_LIB_OK` only, because the
   GUI needs a real platform plugin; the two entry modules (`python -m core.gui`, `python -m core`)
@@ -29,7 +35,7 @@ what is on disk, the last gate). Update it at the end of every session.
   launcher's tests alone. The shortcut starts PRISM with Explorer's environment, so a
   `PRISM_ARTIFACTS` or `PRISM_VRAM_CEILING_GIB` set in a shell reaches the window only through
   `run.bat` started from that shell. A direct launch keeps its console:
-  `& "C:\Users\J\anaconda3\envs\biophys-env\python.exe" -m core.gui`.
+  `& .\.venv\Scripts\python.exe -m core.gui`, from the repository's folder.
 - The command-line tool is `python -m core <subcommand>` (`core/tool/`; `--help` lists them). Every
   tool flag maps 1:1 onto a stage argument; the tool reads no environment but the two roots and
   rebinds no module constant. Paths do not depend on the working directory: `core/config.py`
@@ -109,7 +115,8 @@ rules:
   `logging` records at info/warning/error; never print or log between steps 1 and 3 of a
   checkpoint save.
 - Nothing shippable cites the working record: no file under `core/` or `tests/`, nor
-  `conftest.py`, `README.md`, `requirements.txt`, `pytest.ini`, `run.bat`, `run.sh` or
+  `conftest.py`, `README.md`, `requirements.txt`, `pyproject.toml`, `uv.lock`, `.python-version`,
+  `pytest.ini`, `run.bat`, `run.sh` or
   `docs/guide/`, may cite the handoff, `docs/STATE.md`, this file, the specs or the plans, or their
   labels (piece numbers, "§N", decision, ruling and review ids, "Task N", trap ids, walkthrough row
   ids). A provenance tag is deleted; a reason given by reference is written out in words.
