@@ -234,6 +234,163 @@ def test_the_compiled_corrected_step_matches_the_eager_one():
         assert torch.allclose(a, b, atol=1e-5, rtol=1e-5), (variables, (a - b).abs().max().item())
 
 
+# Two models that declare no intermediate and no entry point, and the source TorchScript prints for their two
+# generated steps, recorded from the generators before either part existed.
+_PINNED_STEP_MODELS = {
+    "noise of another variable": [{"name": "x", "drift": "-k*x + y", "D": "d0"},
+                                  {"name": "y", "drift": "x - y", "D": "0.5*x^2"}],
+    "additive noise": [{"name": "x", "drift": "-k*x", "D": "d0"}],
+}
+_PINNED_PLAIN_STEPS = {
+    "noise of another variable": """\
+def _user_step(x: Tensor,
+    force_step: Tensor,
+    dW: Tensor,
+    p0: Tensor,
+    p1: Tensor,
+    dt: Tensor,
+    sqrt_dt: Tensor) -> Tensor:
+  x0 = torch.select(torch.slice(x), 1, 0)
+  x1 = torch.select(torch.slice(x), 1, 1)
+  _0 = torch.add(x1, torch.mul(torch.mul(p0, -1.), x0))
+  _1 = torch.select(torch.slice(force_step), 1, 0)
+  dx0 = torch.add(_0, _1)
+  _2 = torch.add(x0, torch.mul(x1, -1.))
+  _3 = torch.select(torch.slice(force_step), 1, 1)
+  dx1 = torch.add(_2, _3)
+  drift = torch.stack([dx0, dx1], 1)
+  _4 = torch.mul(p1, 2.)
+  _5 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g0 = torch.sqrt(torch.clamp(torch.add(_4, _5), 0.))
+  _6 = torch.mul(torch.mul(torch.pow(x0, 2.), 0.5), 2.)
+  _7 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g1 = torch.sqrt(torch.clamp(torch.add(_6, _7), 0.))
+  g = torch.stack([g0, g1], -1)
+  _8 = torch.add(torch.add(x, torch.mul(drift, dt)), torch.mul(torch.mul(g, dW), sqrt_dt))
+  return _8
+""",
+    "additive noise": """\
+def _user_step(x: Tensor,
+    force_step: Tensor,
+    dW: Tensor,
+    p0: Tensor,
+    p1: Tensor,
+    dt: Tensor,
+    sqrt_dt: Tensor) -> Tensor:
+  x0 = torch.select(torch.slice(x), 1, 0)
+  _0 = torch.mul(torch.mul(p0, -1.), x0)
+  _1 = torch.select(torch.slice(force_step), 1, 0)
+  dx0 = torch.add(_0, _1)
+  drift = torch.stack([dx0], 1)
+  _2 = torch.mul(p1, 2.)
+  _3 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g0 = torch.sqrt(torch.add(_2, _3))
+  g = torch.stack([g0], -1)
+  _4 = torch.add(torch.add(x, torch.mul(drift, dt)), torch.mul(torch.mul(g, dW), sqrt_dt))
+  return _4
+""",
+}
+_PINNED_CORRECTED_STEPS = {
+    "noise of another variable": """\
+def _user_corrected_step(x: Tensor,
+    force_now: Tensor,
+    force_next: Tensor,
+    dW: Tensor,
+    p0: Tensor,
+    p1: Tensor,
+    dt: Tensor,
+    sqrt_dt: Tensor) -> Tensor:
+  x0 = torch.select(torch.slice(x), 1, 0)
+  x1 = torch.select(torch.slice(x), 1, 1)
+  _0 = torch.add(x1, torch.mul(torch.mul(p0, -1.), x0))
+  _1 = torch.select(torch.slice(force_now), 1, 0)
+  dx0 = torch.add(_0, _1)
+  _2 = torch.add(x0, torch.mul(x1, -1.))
+  _3 = torch.select(torch.slice(force_now), 1, 1)
+  dx1 = torch.add(_2, _3)
+  drift = torch.stack([dx0, dx1], 1)
+  _4 = torch.mul(p1, 2.)
+  _5 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g0 = torch.sqrt(torch.clamp(torch.add(_4, _5), 0.))
+  _6 = torch.mul(torch.mul(torch.pow(x0, 2.), 0.5), 2.)
+  _7 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g1 = torch.sqrt(torch.clamp(torch.add(_6, _7), 0.))
+  g = torch.stack([g0, g1], -1)
+  e0 = torch.mul(torch.mul(g, dW), sqrt_dt)
+  xp = torch.add(torch.add(x, torch.mul(drift, dt)), e0)
+  x00 = torch.select(torch.slice(xp), 1, 0)
+  x10 = torch.select(torch.slice(xp), 1, 1)
+  _8 = torch.add(x10, torch.mul(torch.mul(p0, -1.), x00))
+  _9 = torch.select(torch.slice(force_next), 1, 0)
+  dx00 = torch.add(_8, _9)
+  _10 = torch.add(x00, torch.mul(x10, -1.))
+  _11 = torch.select(torch.slice(force_next), 1, 1)
+  dx10 = torch.add(_10, _11)
+  drift_end = torch.stack([dx00, dx10], 1)
+  _12 = torch.mul(p1, 2.)
+  _13 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
+  g00 = torch.sqrt(torch.clamp(torch.add(_12, _13), 0.))
+  _14 = torch.mul(torch.mul(torch.pow(x00, 2.), 0.5), 2.)
+  _15 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
+  g10 = torch.sqrt(torch.clamp(torch.add(_14, _15), 0.))
+  g_end = torch.stack([g00, g10], -1)
+  _16 = torch.mul(torch.add(drift, drift_end), 0.5)
+  _17 = torch.add(x, torch.mul(_16, dt))
+  _18 = torch.mul(torch.mul(g_end, dW), sqrt_dt)
+  _19 = torch.add(_17, torch.mul(torch.add(e0, _18), 0.5))
+  return _19
+""",
+    "additive noise": """\
+def _user_corrected_step(x: Tensor,
+    force_now: Tensor,
+    force_next: Tensor,
+    dW: Tensor,
+    p0: Tensor,
+    p1: Tensor,
+    dt: Tensor,
+    sqrt_dt: Tensor) -> Tensor:
+  x0 = torch.select(torch.slice(x), 1, 0)
+  _0 = torch.mul(torch.mul(p0, -1.), x0)
+  _1 = torch.select(torch.slice(force_now), 1, 0)
+  dx0 = torch.add(_0, _1)
+  drift = torch.stack([dx0], 1)
+  _2 = torch.mul(p1, 2.)
+  _3 = torch.zeros_like(torch.select(torch.slice(x), 1, 0))
+  g0 = torch.sqrt(torch.add(_2, _3))
+  g = torch.stack([g0], -1)
+  e0 = torch.mul(torch.mul(g, dW), sqrt_dt)
+  xp = torch.add(torch.add(x, torch.mul(drift, dt)), e0)
+  x00 = torch.select(torch.slice(xp), 1, 0)
+  _4 = torch.mul(torch.mul(p0, -1.), x00)
+  _5 = torch.select(torch.slice(force_next), 1, 0)
+  dx00 = torch.add(_4, _5)
+  drift_end = torch.stack([dx00], 1)
+  _6 = torch.mul(p1, 2.)
+  _7 = torch.zeros_like(torch.select(torch.slice(xp), 1, 0))
+  g00 = torch.sqrt(torch.add(_6, _7))
+  g_end = torch.stack([g00], -1)
+  _8 = torch.mul(torch.add(drift, drift_end), 0.5)
+  _9 = torch.add(x, torch.mul(_8, dt))
+  _10 = torch.mul(torch.mul(g_end, dW), sqrt_dt)
+  _11 = torch.add(_9, torch.mul(torch.add(e0, _10), 0.5))
+  return _11
+""",
+}
+
+
+def test_the_generated_steps_of_a_model_without_the_new_parts_are_unchanged():
+    """A model that declares no intermediate and no entry point compiles to the steps it compiled to before either
+    was added: the source TorchScript prints for its plain step and for its corrected step equals the literal
+    recorded from the generators as they stood, for a model whose noise depends on the state but on no variable's
+    own and for one whose noise is additive. So every model saved before the two parts existed runs the same
+    arithmetic, in the same order, with its drive added after each drift as before."""
+    from core.Models.user_model import build_compiled_step, build_corrected_step
+    for what, variables in _PINNED_STEP_MODELS.items():
+        compiled = parse_user_model(variables)
+        assert build_compiled_step(compiled).code == _PINNED_PLAIN_STEPS[what], what
+        assert build_corrected_step(compiled).code == _PINNED_CORRECTED_STEPS[what], what
+
+
 def test_user_model_constant_and_zero_noise_normalization():
     """Constant/param-only expressions come back as scalars -- they must normalize to (batch,), zero-D
     channels must zero-pad g (the BP convention), and a negative constant D yields NaN g (so the SBI
