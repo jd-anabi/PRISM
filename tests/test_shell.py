@@ -6500,7 +6500,7 @@ _LAUNCHER_HOMES = ("HOME", "HOMEDRIVE", "HOMEPATH")
 # The SHA-256 of run.bat, its line ends read as LF, as git keeps them. The launcher's tests run a copy of run.bat only
 # when it has this digest: an edit to the launcher must be read by a person before a test runs it, so this test file
 # changes with it, in the same commit.
-_LAUNCHER_DIGEST = "b246b08b157f2d4aa0263a6acf37021c968a245a243102a4ac3d1d8bf2aade46"
+_LAUNCHER_DIGEST = "afd06e0b44403f59005947e4dfe648a09da3387324eaf3ba5ae4ce4cb0c29025"
 
 # The two lines of run.bat that read its options, each whole and at the start of its line: with either gone, moved or
 # setting another mode, a run with that option is a start with none, which starts PRISM.
@@ -6704,8 +6704,8 @@ def test_the_launcher_finds_the_environment_or_says_what_to_do(tmp_path):
 
     before = listing()
     got = [where(conda_prefix=active.parent), where()]
-    assert got == [(1, ["PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type uv sync in that "
-                        "folder, then run run.bat again."])] * 2, got
+    assert got == [(1, ["PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type "
+                        "uv sync --locked in that folder, then run run.bat again."])] * 2, got
     assert listing() == before, "the launcher's --where wrote something"
     python = _venv(copy.parent)
     before = listing()

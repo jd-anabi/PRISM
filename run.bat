@@ -23,12 +23,12 @@ if not "%~1"=="" if "%LAUNCH_MODE%"=="start" (
     exit /b 2
 )
 
-REM PRISM's Python: the environment uv builds in the repository's folder, which uv sync makes as .venv there. The
-REM folder is looked at; nothing is imported or run.
+REM PRISM's Python: the environment uv builds in the repository's folder, which uv sync --locked makes as .venv
+REM there. The folder is looked at; nothing is imported or run.
 set "LAUNCH_PYTHONW="
 if exist "%LAUNCH_REPO%\.venv\Scripts\pythonw.exe" set "LAUNCH_PYTHONW=%LAUNCH_REPO%\.venv\Scripts\pythonw.exe"
 
-set "LAUNCH_MISSING=PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type uv sync in that folder, then run run.bat again."
+set "LAUNCH_MISSING=PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type uv sync --locked in that folder, then run run.bat again."
 if not defined LAUNCH_PYTHONW (
     if "%LAUNCH_MODE%"=="start" (
         powershell -NoProfile -NonInteractive -Command "[void](New-Object -ComObject WScript.Shell).Popup($env:LAUNCH_MISSING, 0, 'PRISM', 48)"
