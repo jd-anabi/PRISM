@@ -5,9 +5,9 @@ imported, which is the whole point:
 
 * QT_QPA_PLATFORM=offscreen  -- headless Qt; a test module that imports PySide6 first would
   otherwise try to open a display.
-* KMP_DUPLICATE_LIB_OK=TRUE  -- torch ships Intel's OpenMP runtime; with a second copy loaded
-  beside it (MKL's, in a conda environment), the first simulation aborts the interpreter with
-  OMP Error #15 (no traceback) unless this is set.
+* KMP_DUPLICATE_LIB_OK=TRUE  -- torch brings an OpenMP runtime of its own; where a second copy
+  is loaded beside it (MKL's, in a conda environment), the first simulation can abort the
+  interpreter with OMP Error #15 (no traceback) unless this is set.
 * matplotlib.use("Agg")      -- no figure windows.
 
 Markers (registered in pytest.ini) are turned into skips here: `gpu` when CUDA is absent,

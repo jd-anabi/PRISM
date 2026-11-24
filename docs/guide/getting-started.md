@@ -15,7 +15,7 @@ PRISM's dependencies installed.
 
 | to start | on Windows (PowerShell) | on macOS and Linux (bash) |
 |---|---|---|
-| the window | `run.bat`, or the desktop shortcut it makes | `bash run.sh` |
+| the window | `.\run.bat`, or the desktop shortcut it makes | `bash run.sh` |
 | the window, directly | `python -m core.gui` | `python -m core.gui` |
 | the command-line tool | `python -m core <subcommand>` | `python -m core <subcommand>` |
 
@@ -50,9 +50,9 @@ PRISM's dependencies installed.
   The memory limit needs no variable: Settings, under This computer, keeps it for the computer it was
   set on, and a variable that holds a number takes precedence over it
   ([Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)).
-- **`KMP_DUPLICATE_LIB_OK=TRUE`.** torch ships Intel's OpenMP runtime; with a second copy loaded
-  beside it (MKL's, in a conda environment) the first simulation aborts with "OMP Error #15" and no
-  traceback unless this variable is set. Both entry modules, the window's
+- **`KMP_DUPLICATE_LIB_OK=TRUE`.** torch brings an OpenMP runtime of its own; where a second copy is
+  loaded beside it (MKL's, in a conda environment), the first simulation can abort with
+  "OMP Error #15" and no traceback unless this variable is set. Both entry modules, the window's
   `core.gui.__main__` and the tool's `core.__main__`, set it themselves (unless it is already set) and
   switch matplotlib to its non-interactive Agg backend, both before anything imports torch; the
   launchers set it too. Neither front end needs anything set around it.

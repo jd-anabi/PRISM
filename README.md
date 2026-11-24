@@ -25,7 +25,7 @@ Then follow the section for your platform. On each one PRISM supports you instal
 uv sync --locked
 ```
 
-This downloads Python 3.12.12 into uv's own folder and builds `.venv` in the repository's folder, with the libraries `uv.lock` holds, pytest included. `--locked` makes it install exactly what `uv.lock` holds and never rewrite the lock: a changed `uv.lock` would mark every record PRISM writes as made from a changed checkout. Run the same command to rebuild the environment, for example after a pull that changed `uv.lock`; after a change to `pyproject.toml`, run `uv lock` first.
+This downloads Python 3.12.12 into uv's own folder and builds `.venv` in the repository's folder, with the libraries `uv.lock` holds, pytest included. `--locked` makes it install exactly what `uv.lock` holds and never rewrite the lock: a changed `uv.lock` would mark every record PRISM writes as made from a changed checkout. Run the same command to rebuild the environment, for example after a pull that changed `uv.lock`, with PRISM closed and nothing else running from `.venv`: on Windows a file in use cannot be replaced, and the sync would stop partway. After a change to `pyproject.toml`, run `uv lock` first.
 
 ---
 
@@ -87,7 +87,7 @@ Options:
    curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
    or with Homebrew, `brew install uv`. Then open a new terminal, so that it finds `uv`.
-2. **Build the environment**, in the repository's folder:
+2. **Build the environment**, in the repository's folder. hdbscan, one of PRISM's libraries, has no prebuilt package for Linux, so `uv sync --locked` builds it from source, and a C compiler must be installed first (on Debian or Ubuntu, `sudo apt install build-essential`). Then:
    ```bash
    uv sync --locked
    ```
@@ -114,7 +114,7 @@ Options:
    uv sync --locked
    ```
    This installs `torch==2.9.0+cu130` (CUDA build) for **NVIDIA GPUs**; it also runs CPU-only if you have no NVIDIA GPU (large download).
-3. **Run:** double-click **`run.bat`**, or type `run.bat` in a terminal. PRISM opens in its own window, with no console window beside it. Starting it again while it is open brings that window to the front. The launcher finds the environment's Python itself, `.venv\Scripts\pythonw.exe` in the repository's folder; when that is not there, a Windows message says what to do. The first time, it also puts a PRISM shortcut on the desktop. `run.bat --where` says which Python it would use, and starts nothing.
+3. **Run:** double-click **`run.bat`**, or type `.\run.bat` in a terminal. PRISM opens in its own window, with no console window beside it. Starting it again while it is open brings that window to the front. The launcher finds the environment's Python itself, `.venv\Scripts\pythonw.exe` in the repository's folder; when that is not there, a Windows message says what to do. The first time, it also puts a PRISM shortcut on the desktop. `run.bat --where` says which Python it would use, and starts nothing.
 
 **CPU-only / smaller install:** as on Linux, through `requirements.txt` and pip ([A CPU-only torch, or pip](#a-cpu-only-torch-or-pip)).
 
@@ -124,19 +124,27 @@ Options:
 
 `uv.lock` gives Windows and Linux PyTorch's CUDA build, so a CPU-only torch, or any install by pip, goes through `requirements.txt`. It pins PRISM's own libraries at the versions `uv.lock` holds (a test keeps the two equal) for Windows, Linux x86_64 and Apple-silicon macOS; on Linux arm64 its `+cu130` torchvision pin has no build, and uv's route works there. The libraries those pull in are pip's own choice: only uv holds them at the lock's versions.
 
-Into an activated Python 3.12 environment:
+Make the environment in the repository's folder, so that `run.bat` finds it, and activate it; the `python` that makes it must be a Python 3.12:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+```
+
+Then, in it:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-For a CPU-only torch, install the CPU build from PyTorch's CPU index first, and skip the two `+cu130` lines of `requirements.txt` when installing the rest (see the comments in `requirements.txt`):
+For a CPU-only torch, install the CPU build from PyTorch's CPU index first, then the rest from a copy of `requirements.txt` kept outside the repository, with its two `+cu130` lines deleted. Leave `requirements.txt` itself as it is: like a changed `uv.lock`, an edit to a tracked file marks every record PRISM writes as made from a changed checkout.
 
 ```bash
 pip install torch==2.9.0 torchvision==0.24.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r ../requirements-cpu.txt   # the copy, without the two +cu130 lines
 ```
 
-`run.bat` looks for no Python but the one in `.venv` in the repository's folder, and `bash run.sh` takes that one first, else `python3`: make the environment there (`python -m venv .venv`, run by a Python 3.12) for `run.bat` to find it, or launch PRISM directly ([Running the app](#running-the-app)).
+`run.bat` looks for no Python but the one in `.venv`, and `bash run.sh` takes that one first, else `python3`: an environment made anywhere else is launched directly ([Running the app](#running-the-app)).
 
 ---
 
@@ -150,7 +158,7 @@ Use the launchers below (they `cd` to the repository root for you). The working 
 | Windows         | `run.bat`                                      |
 | Any OS (direct) | `python -m core.gui`                           |
 
-The launchers set `KMP_DUPLICATE_LIB_OK=TRUE` for you, and so does the window's entry module itself before anything imports torch, so a direct launch needs it no longer; torch ships Intel's OpenMP runtime, and with a second copy loaded beside it (MKL's, in a conda environment) the first simulation aborts with OMP Error #15 and no traceback unless it is set.
+The launchers set `KMP_DUPLICATE_LIB_OK=TRUE` for you, and so does the window's entry module itself before anything imports torch, so a direct launch needs it no longer; torch brings an OpenMP runtime of its own, and where a second copy is loaded beside it (MKL's, in a conda environment) the first simulation can abort with OMP Error #15 and no traceback unless it is set.
 
 On Windows the launcher starts PRISM without a console, so nothing the program prints is on screen: a run's full text is behind "Show the full text" on the run's page and in the dated file that page opens, and what PRISM prints outside a run goes to `window-log.txt` beside its settings file. The direct launch in the table keeps a console.
 
