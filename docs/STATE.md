@@ -1,6 +1,6 @@
 # PRISM — state
 
-**Last updated:** 2026-11-23, 23:13 by the clock. The weekly bar is at 12 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
+**Last updated:** 2026-11-24, 09:16 by the clock (the three `CLAUDE.md` edits, below; the rest as of 2026-11-23, 23:13). The weekly bar is at 12 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
 
 THE UV SWITCH IS DONE. PRISM runs from the repository's uv environment, `.venv`, which `uv sync --locked` builds from `pyproject.toml` and `uv.lock` on uv's own CPython 3.12.12 with the versions biophys-env ran. Every gate of record passed on it, at `f91ac4c9`. No file under `core/` changed, the named training code is untouched, and nothing under `Artifacts/` was written.
 
@@ -25,7 +25,7 @@ THE UV SWITCH IS DONE. PRISM runs from the repository's uv environment, `.venv`,
   3. Before the first long run: start PRISM from `run.bat` with a short run live, sign out, see PRISM listed with its reason, Cancel; PRISM and the run must still be going.
   4. In VS Code: keep `python.testing.pytestEnabled` false and format-on-save off; the repository stays in `PycharmProjects`.
   5. Remove Anaconda last, after `conda init --reverse --all`.
-  - Proposed `CLAUDE.md` edits, the owner's to approve: `uv run` beside the "No `uv sync` …" rule (it syncs, and can re-lock, before it runs); `.\run.bat` in PowerShell ("type it in any shell" does not hold there); the full run's budget, now about three and a half hours.
+  - Done since: the three `CLAUDE.md` edits, made on the owner's yes (24 November, "Yes"), `8d86afeb`: `uv run` beside the "No `uv sync` …" rule (it syncs, and can re-lock, before it runs); `.\run.bat` in PowerShell ("type it in any shell" did not hold there); the full run's budget, about three and a half hours.
   - `.idea/` stays tracked until the owner says they will not go back to PyCharm.
 - **NEXT:** the observation design's phase 0, through `writing-plans` from `docs/superpowers/specs/2026-11-23-observations-as-data-design.md`, in a new chat.
 - **Unpushed:** everything after `cdc80d2`.
