@@ -70,29 +70,34 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit f810224e, on 21 November 2026, 4315 passed, 14 skipped (the display-marked
-  tests) and 3 deselected (the slow set) in 1 h 1 min 46 s, the card present, so the gpu-marked tests
-  ran on it; the target of 16 minutes is no longer met. Every simulation in it takes the corrected
-  step, which costs about twice the plain step's arithmetic.
+  else running: at commit f91ac4c9, on 23 November 2026, in the uv environment, 4320 passed, 14 skipped
+  (the display-marked tests) and 3 deselected (the slow set) in 1 h 21 min 58 s, the card present, so
+  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. The same tests but five
+  had run in 1 h 1 min 46 s on 21 November, in the conda environment PRISM ran in until then; one of
+  the slowest, run in each environment back to back that evening, took 117 s in both, against 84 s on
+  21 November, so the difference is the computer's state that evening, not the environment. Every
+  simulation in it takes the corrected step, which costs about twice the plain step's arithmetic.
   `--durations=15` named its slowest, all in `tests/test_user_sbi.py` but two:
-  `test_train_and_validate_without_a_loaded_cell` (147 s),
-  `test_calibration_theta_star_lies_inside_the_region_when_one_is_given` (133 s),
-  `test_chi_fisher_rotation_builds_over_the_chi_feature_set` (86 s),
-  `test_gen_training_data_is_reproducible_from_a_seed_in_every_mode` (84 s),
-  `tests/test_fit_saving.py::test_the_stop_the_training_stage_raises_names_the_training_it_kept` (75 s),
-  `test_no_forcing_user_model_full_sbi_pipeline` (71 s) and
-  `tests/test_tool.py::test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud` (67 s).
-- **The full run** is `python -m pytest`; budget about two hours and three quarters, and log it to a
-  file.
+  `test_train_and_validate_without_a_loaded_cell` (272 s),
+  `test_calibration_theta_star_lies_inside_the_region_when_one_is_given` (185 s),
+  `test_chi_fisher_rotation_builds_over_the_chi_feature_set` (121 s),
+  `test_gen_training_data_is_reproducible_from_a_seed_in_every_mode` (118 s),
+  `tests/test_fit_saving.py::test_the_stop_the_training_stage_raises_names_the_training_it_kept` (111 s),
+  `test_a_resume_keeps_the_stratification_schedule_identical` (93 s),
+  `tests/test_tool.py::test_smoke_runs_the_four_stages_and_the_resume_drill_is_loud` (91 s) and
+  `test_no_forcing_user_model_full_sbi_pipeline` (91 s).
+- **The full run** is `python -m pytest`; budget about three and a half hours, and log it to a file.
   `python -m pytest -m slow --collect-only -q` lists the slow set, the real simulations the fast gate
   leaves out.
 - **The slow set**, `python -m pytest -m slow`, is three tests:
   `tests/test_user_sbi.py::test_chi_mode_full_sbi_pipeline`,
   `tests/test_tier1.py::test_smoke_runs_every_stage_on_the_tier1_box` and
   `tests/test_diagnostics.py::test_probes_band_gives_the_same_criteria_on_the_master_cell_and_its_tier1_twin`.
-  At commit f810224e, on 21 November 2026, it ran in 1 h 39 min 49 s, and these three took 3948 s
-  (the chi pipeline), 2012 s (the tier-1 `smoke`) and 13 s (the probes' twin-cell check), every
-  simulation in them on the corrected step.
+  At commit f91ac4c9, on 23 November 2026, in the uv environment, it ran in 2 h 9 min 12 s, and these
+  three took 4716 s (the chi pipeline), 3006 s (the tier-1 `smoke`) and 18 s (the probes' twin-cell
+  check), every simulation in them on the corrected step; on 21 November, in the conda environment,
+  they had taken 3948 s, 2012 s and 13 s (1 h 39 min 49 s); the difference, as in the fast gate, is
+  the computer's state on the evening of 23 November.
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
