@@ -7,7 +7,8 @@ core.gui.app.build_app and core.tool.main), never an import side effect: the GUI
 MainWindow directly and must keep seeing pristine registries.
 
 ``register`` puts a user model into every model list. Inference, in the window and on the command line,
-takes only a model ``is_sbi_user_model`` admits (no forcing, at least one ND parameter). A user model
+takes only a model ``is_sbi_user_model`` admits (no entry point, at least one ND parameter): a model with
+an entry point takes a drive, and a version-3 model's drive per variable is read as one. A user model
 has no INIT_SHAPES row. Training, the prior's stability sweep and the Fisher rotation start it from the
 initial conditions its definition declares; a simulated observation starts it from its cell file's.
 """
@@ -26,7 +27,7 @@ class ModelSpec:
     state_dep_drift: bool = False      # user models: True iff any D references state (multiplicative noise)
     is_user_model: bool = False
     n_vars: int = 0
-    variables: list = field(default_factory=list)   # user models: [{name, drift, D, init, forcing}]
+    variables: list = field(default_factory=list)   # user models: [{name, drift, D, init}]
     compiled: object = None            # user models: user_model.CompiledUserModel
     spec_path: Path | None = None      # user models: the Resources/Models/<name>.json source
     # ND parameter NAMES this model asks to be boxed in log space -- the per-model counterpart of
@@ -57,17 +58,19 @@ def is_user_model(name: str) -> bool:
 
 
 def user_model_has_forcing(name: str) -> bool:
-    """True if any variable of a user model declares a forcing entry. ``register`` still puts such a
-    model in every model list, but parameter inference (``is_sbi_user_model``) refuses it."""
+    """True if a user model declares an entry point, through which a drive enters its drifts; a
+    version-3 model's drive per variable is read as an entry point on that variable. ``register``
+    still puts such a model in every model list, but parameter inference (``is_sbi_user_model``)
+    refuses it."""
     spec = get(name)
-    return bool(spec and spec.is_user_model and any(v.get("forcing") for v in spec.variables))
+    return bool(spec and spec.is_user_model and spec.compiled is not None and spec.compiled.entry_points)
 
 
 def is_sbi_user_model(name: str) -> bool:
-    """A user model eligible for the SBI (Parameter Inference) path in v2: user-defined, NO forcing
-    (spontaneous dynamics only), and at least one ND parameter to infer. A forced model keeps the
-    sinusoid machinery out of scope; a zero-parameter model (e.g. pure SHM) has nothing to infer and
-    can't build a stability-screened GMM prior -- both stay out of inference."""
+    """A user model eligible for the SBI (Parameter Inference) path in v2: user-defined, NO entry
+    point (spontaneous dynamics only), and at least one ND parameter to infer. A model with an entry
+    point keeps the drive machinery out of scope; a zero-parameter model (e.g. pure SHM) has nothing
+    to infer and can't build a stability-screened GMM prior -- both stay out of inference."""
     spec = get(name)
     return bool(
         spec and spec.is_user_model
@@ -122,13 +125,13 @@ def load_user_models() -> None:
     """Scan config.MODELS_PATH (at CALL time -- tests monkeypatch the path) and register every valid
     saved model; collect per-file failures into ``load_errors``. Idempotent; never raises."""
     from core.Helpers import model_store
-    from core.Models.user_model import parse_user_model, build_compiled_step, build_corrected_step
+    from core.Models.user_model import build_compiled_step, build_corrected_step
 
     load_errors.clear()
     for path in model_store.list_user_models():
         try:
-            doc = model_store.load_user_model(path)
-            compiled = parse_user_model(doc["variables"])
+            doc = model_store.load_user_model(path)                 # the version-4 form, whatever the file's
+            compiled = model_store.compile_model(doc)
             # Best-effort JIT fast paths, one for each step (used only on CUDA; None -> that step's eager loop,
             # euler or heun; a model that keeps the plain step builds no corrected one). Kept OUT of the
             # builder's validate (correctness-only) so the GUI thread never pays the torch.jit.script cost.

@@ -1,11 +1,15 @@
 """The user-defined model builder (reached from the list under Your own models).
 
-Declare state variables, then per variable type the deterministic RHS of dx/dt, the white-noise
+Declare state variables, then per variable type the deterministic RHS of dx/dt and the white-noise
 strength D (the solver diffusion is g = sqrt(2*D); parameters and numbers give additive noise, a state
-variable multiplicative noise), and optionally one time-driven forcing. Equations are NONDIMENSIONAL
-(nothing auto-nondimensionalizes). x_scale / t_scale redimensionalize the model's displacement and time, and
-for a model eligible for inference (no forcing, at least one parameter) both are also inferred, within half to
-twice the values given. Variable 1 is the observable, the one a recording measures.
+variable multiplicative noise). Equations are NONDIMENSIONAL (nothing auto-nondimensionalizes). x_scale /
+t_scale redimensionalize the model's displacement and time, and for a model eligible for inference (at least
+one parameter) both are also inferred, within half to twice the values given. Variable 1 is the observable,
+the one a recording measures. The builder writes the model file's version 4.
+
+A saved model that uses a part of version 4 the builder cannot show yet -- named intermediates, entry points
+or constants, and a version-3 model's drive per variable is an entry point now -- opens read-only
+(``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
 
 Everything here is light (sympy parse + a 100-step batch-1 smoke integration, milliseconds), so it all
 runs on the GUI thread -- no run host, no dispatch. Saving is refused while a task runs anywhere in the
@@ -16,12 +20,11 @@ import math
 
 import torch
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QRadioButton, QScrollArea, QStackedWidget,
+                               QLineEdit, QPushButton, QScrollArea, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from core import config, registry
 from core.config import DT_EXP_S
-from core.forcing import FORCING_PARAM_NAMES
 from core.Helpers import model_store
 from core.Models.user_model import ModelParseError, UserModel, parse_user_model
 from core.refusals import Refusal, refuse, require_positive
@@ -35,7 +38,6 @@ from ..widgets.help_badge import add_help_row
 from ..widgets.labeled_inputs import FloatField
 from ..widgets.field_row import LabeledFieldRow
 from ..widgets.forms import make_form
-from ..widgets.adaptive_stack import AdaptiveStack
 
 HELP = {
     "name": "The model's name as it appears in every model dropdown. Letters/digits/_ (max 24).",
@@ -50,25 +52,19 @@ HELP = {
          "sqrt(2*D). Use parameters/numbers for additive noise, or reference state variables for "
          "multiplicative (state-dependent) noise; 0 = noiseless.",
     "init": "Initial condition for this variable (nondimensional).",
-    "forcing": "Optional time-driven external force added to this variable's RHS. For a restoring "
-               "(spring) force, put -k*(x - x0) directly in the RHS instead -- it depends on state.",
     "x_scale": "Length scale (nm per ND unit). It redimensionalizes the model's displacement, and "
-               "for a model eligible for inference (no forcing, at least one parameter) it is also "
-               "inferred, within half to twice this value.",
+               "for a model eligible for inference (at least one parameter) it is also inferred, "
+               "within half to twice this value.",
     "t_scale": "Time scale (seconds per ND time unit). It maps ND time to seconds, and "
-               "for a model eligible for inference (no forcing, at least one parameter) it is also "
-               "inferred, within half to twice this value.",
+               "for a model eligible for inference (at least one parameter) it is also inferred, "
+               "within half to twice this value.",
 }
 
-# (kind key, display label); "" = no forcing.
-_FORCE_KINDS = (("", "None"), ("sin", "Sinusoidal"), ("step", "Step"),
-                ("triangular", "Triangular"), ("exponential", "Exponential"))
-_FORCE_DEFAULTS = {"amp": 0.0, "freq": 1.0, "phase": 0.0, "offset": 0.0, "t0": 0.0, "tau": 1.0}
 _SMOKE_STEPS = 100          # validation integration length (batch 1 -- milliseconds)
 
 
 class _VarRow(QGroupBox):
-    """One state variable's definition: drift | D | init | forcing kind + its parameters."""
+    """One state variable's definition: drift | D | init."""
 
     def __init__(self, var_name: str, parent=None):
         super().__init__(f"d{var_name}/dt", parent)
@@ -80,77 +76,19 @@ class _VarRow(QGroupBox):
         self.noise = QLineEdit("0")
         self.init = FloatField(0.0)
 
-        self.force_kind = QComboBox()
-        for _, label in _FORCE_KINDS:
-            self.force_kind.addItem(label)
-        # AdaptiveStack: there is ONE of these per state variable, and the "None" page is empty while
-        # the "exponential" page is three fields plus a radio row -- so every unforced variable used
-        # to reserve the tallest page's height.
-        self.force_stack = AdaptiveStack()
-        self._force_fields = {}                      # kind -> {pname: FloatField}
-        self._exp_grow = None
-        for kind, _ in _FORCE_KINDS:
-            page = QWidget()
-            pf = make_form(page)
-            pf.setContentsMargins(0, 0, 0, 0)
-            if kind:
-                fields = {}
-                for pname in FORCING_PARAM_NAMES[kind]:
-                    fields[pname] = FloatField(_FORCE_DEFAULTS[pname])
-                    pf.addRow(pname, fields[pname])
-                if kind == "exponential":
-                    self._exp_grow = QRadioButton("Grow (+t/tau)")
-                    self._exp_decay = QRadioButton("Decay (-t/tau)")
-                    self._exp_decay.setChecked(True)
-                    sign_row = QHBoxLayout()
-                    sign_row.addWidget(self._exp_grow)
-                    sign_row.addWidget(self._exp_decay)
-                    pf.addRow(sign_row)
-                self._force_fields[kind] = fields
-            self.force_stack.addWidget(page)
-        self.force_kind.currentIndexChanged.connect(self.force_stack.setCurrentIndex)
-
         add_help_row(form, "drift", self.drift, HELP["drift"])
         add_help_row(form, "D", self.noise, HELP["D"])
         add_help_row(form, "init", self.init, HELP["init"])
-        add_help_row(form, "forcing", self.force_kind, HELP["forcing"])
-        form.addRow(self.force_stack)
-
-    def forcing_fields(self) -> dict:
-        """``{param name: FloatField}`` for the forcing kind currently selected, ``{}`` for "None".
-
-        ``values()`` reads these through ``FloatField.value()``, which returns 0.0 for a blank box --
-        so a cleared "freq" used to be saved as a real frequency of zero nobody typed. The screen
-        checks them through this accessor before assembling the document.
-        """
-        kind = _FORCE_KINDS[self.force_kind.currentIndex()][0]
-        return dict(self._force_fields[kind]) if kind else {}
 
     def values(self) -> dict:
-        kind = _FORCE_KINDS[self.force_kind.currentIndex()][0]
-        forcing = None
-        if kind:
-            forcing = {"kind": kind,
-                       "params": {p: f.value() for p, f in self._force_fields[kind].items()}}
-            if kind == "exponential":
-                forcing["sign"] = 1 if self._exp_grow.isChecked() else -1
+        """The variable as a version-4 file holds it: exactly its name, drift, noise strength and initial condition."""
         return {"name": self.var_name, "drift": self.drift.text(), "D": self.noise.text() or "0",
-                "init": self.init.value(), "forcing": forcing}
+                "init": self.init.value()}
 
     def populate(self, v: dict) -> None:
         self.drift.setText(str(v.get("drift", "")))
         self.noise.setText(str(v.get("D", "0")))
         self.init.setText(repr(float(v.get("init", 0.0))))
-        forcing = v.get("forcing") or None
-        kind = forcing["kind"] if forcing else ""
-        idx = next((i for i, (k, _) in enumerate(_FORCE_KINDS) if k == kind), 0)
-        self.force_kind.setCurrentIndex(idx)
-        if forcing:
-            for pname, fld in self._force_fields[kind].items():
-                fld.setText(repr(float(forcing["params"].get(pname, _FORCE_DEFAULTS[pname]))))
-            if kind == "exponential":
-                # Radios are auto-exclusive: check the TARGET, never un-check the other.
-                (self._exp_grow if forcing.get("sign", -1) == 1 else self._exp_decay).setChecked(True)
 
 
 class _ParamRow(QWidget):
@@ -232,7 +170,7 @@ class _ParamRow(QWidget):
 
 
 class ModelBuilderScreen(QWidget):
-    """The user-model builder: equations, variables, parameters, forcing, validate + save.
+    """The user-model builder: equations, variables, parameters, validate + save.
 
     Drives sympy compilation, a short on-thread smoke integration, and model_store persistence (the
     Bounds/Cells/Units triple plus the registry JSON -- written triple-first, JSON last, since the
@@ -246,13 +184,16 @@ class ModelBuilderScreen(QWidget):
         self._on_saved = on_saved
         self._on_back = on_back
         self._editing_name = None                 # set by load_existing(); None = creating new
+        self._read_only = False                   # set by load_existing() for a model the form cannot hold
         self._var_rows = []                       # [_VarRow] in declared order
         self._param_fields = {}                   # name -> _ParamRow (rebuilt by _detect_params)
 
         heading = QLabel("Model builder")
         heading.setProperty("type", "heading")
 
-        definition = QGroupBox("Definition")
+        # The three boxes of inputs are kept, as the variables' rows and the Validate and Save buttons are: a
+        # read-only model disables every one of them (_set_read_only).
+        definition = self._definition = QGroupBox("Definition")
         dform = make_form(definition)
         self.name_edit = QLineEdit()
         self.vars_edit = QLineEdit()
@@ -269,7 +210,7 @@ class ModelBuilderScreen(QWidget):
 
         self._rows_host = QVBoxLayout()           # the per-variable _VarRow stack
 
-        params_box = QGroupBox("Parameter values")
+        params_box = self._params_box = QGroupBox("Parameter values")
         pv = QVBoxLayout(params_box)
         btn_detect = QPushButton("Detect parameters")
         btn_detect.clicked.connect(self._detect_params)
@@ -277,7 +218,7 @@ class ModelBuilderScreen(QWidget):
         pv.addWidget(btn_detect)
         pv.addLayout(self._params_form)
 
-        scales_box = QGroupBox("Display scales")
+        scales_box = self._scales_box = QGroupBox("Display scales")
         sform = make_form(scales_box)
         self.x_scale = FloatField(10.0)
         self.t_scale = FloatField(0.01)
@@ -287,15 +228,15 @@ class ModelBuilderScreen(QWidget):
         self.status = QLabel("")
         self.status.setWordWrap(True)
 
-        btn_validate = QPushButton("Validate")
-        btn_validate.clicked.connect(self._validate_clicked)
+        self.btn_validate = QPushButton("Validate")
+        self.btn_validate.clicked.connect(self._validate_clicked)
         self.btn_save = QPushButton("Save model")
         self.btn_save.setProperty("accent", True)              # primary CTA (Fluent accent)
         self.btn_save.clicked.connect(self._save)
         btn_back = QPushButton("Back to your models")
         btn_back.clicked.connect(lambda: self._on_back and self._on_back())
         btns = QHBoxLayout()
-        btns.addWidget(btn_validate)
+        btns.addWidget(self.btn_validate)
         btns.addWidget(self.btn_save)
         btns.addStretch(1)
         btns.addWidget(btn_back)
@@ -361,9 +302,7 @@ class ModelBuilderScreen(QWidget):
             self._set_status(str(e), error=True)
             return
         old = {name: row.spec() for name, row in self._param_fields.items()}
-        while self._params_form.rowCount():
-            self._params_form.removeRow(0)
-        self._param_fields = {}
+        self._clear_params()
         for name in compiled.param_names:
             # keep typed (value, lo, hi, box) -- spec() and __init__ are positionally matched, so a
             # field added to one has to be added to the other or a re-detect silently drops it.
@@ -373,6 +312,21 @@ class ModelBuilderScreen(QWidget):
         self._set_status(f"Found {len(compiled.param_names)} parameter(s): "
                          f"{', '.join(compiled.param_names) or '(none)'}. Set values, then Validate.")
         return compiled
+
+    def _clear_params(self) -> None:
+        while self._params_form.rowCount():
+            self._params_form.removeRow(0)
+        self._param_fields = {}
+
+    def _show_params(self, params: dict) -> None:
+        """One parameter row per entry of ``params``, in its order, each holding that entry: the rows of a read-only
+        model, whose equations name parts the form does not hold, so that detecting the parameters would read those
+        names as parameters."""
+        self._clear_params()
+        for name, e in params.items():
+            row = _ParamRow(float(e["value"]), float(e["lo"]), float(e["hi"]), e["box"])
+            self._param_fields[name] = row
+            self._params_form.addRow(name, row)
 
     # ── validate / save ───────────────────────────────────────────────────────
     def _assemble_doc(self) -> dict:
@@ -409,10 +363,9 @@ class ModelBuilderScreen(QWidget):
         # returns 0.0 for a blank, so a check written against the assembled doc would judge a blank
         # box as a typed zero.
         require_positive("x_scale", self.x_scale.value_or_none())
-        # The transient budget and the positive forcing values are model_store's own save-time rules,
-        # asked here in its words: the smoke integration below runs with the forcing off and at any
-        # t_scale, so without these Validate passed a form that Save then refused on the status line
-        # alone, naming no box.
+        # The transient budget is model_store's own save-time rule, asked here in its words: the smoke
+        # integration below runs at any t_scale, so without it Validate passed a form that Save then
+        # refused on the status line alone, naming no box.
         budget = model_store.t_scale_problem(require_positive("t_scale", self.t_scale.value_or_none()))
         if budget:
             refuse("t_scale", budget)
@@ -421,14 +374,6 @@ class ModelBuilderScreen(QWidget):
             if v is None or not math.isfinite(v):
                 refuse("init", f"The initial condition for '{row.var_name}' is blank or not a "
                                f"finite number.")
-            for pname, fld in row.forcing_fields().items():
-                fv = fld.value_or_none()
-                if fv is None or not math.isfinite(fv):
-                    refuse("forcing_value", f"The forcing parameter '{pname}' of '{row.var_name}' "
-                                            f"is blank or not a finite number.")
-                problem = model_store.forcing_value_problem(row.var_name, pname, fv)
-                if problem:
-                    refuse("forcing_value", problem)
         doc = self._assemble_doc()
         doc["name"] = name
         try:
@@ -443,7 +388,7 @@ class ModelBuilderScreen(QWidget):
             return None
         doc["params"] = {p: doc["params"][p] for p in compiled.param_names}
         t_scale = doc["rescale"]["t_scale"]
-        for p, e in doc["params"].items():         # UX pre-check; model_store._check_schema re-enforces
+        for p, e in doc["params"].items():         # UX pre-check; model_store's save re-enforces it
             # None means the field did not parse -- a blank box, or "-" mid-typing. Refused here so
             # it is a message about THAT parameter rather than model_store rejecting a 0.0 the user
             # never typed. The parameter's NAME is in every sentence because these rows repeat: one
@@ -463,7 +408,7 @@ class ModelBuilderScreen(QWidget):
                                       f"bounds ({e['lo']:g}, {e['hi']:g}).")
             # A log coordinate needs a positive lower bound. reparam._log_mask would otherwise
             # downgrade it to linear with a warnings.warn that never reaches the GUI, so the model
-            # would train in a coordinate the user did not pick, silently. model_store._check_schema
+            # would train in a coordinate the user did not pick, silently. model_store's save
             # re-enforces this.
             if e["box"] == "log" and e["lo"] <= 0:
                 if self._param_fields[p].auto.isChecked():
@@ -499,6 +444,8 @@ class ModelBuilderScreen(QWidget):
         return doc
 
     def _validate_clicked(self):
+        if self._read_only:
+            return                                   # its button is disabled: a read-only model is not checked
         try:
             doc = self._validate()
         except Refusal as e:
@@ -509,6 +456,8 @@ class ModelBuilderScreen(QWidget):
                              f"{len(doc['params'])} parameter(s). Ready to save.")
 
     def _save(self):
+        if self._read_only:
+            return                                   # its button is disabled: a save would drop the model's parts
         if controller().is_live():
             self._set_status("A task is running -- wait for it to finish before saving.", error=True)
             return
@@ -537,8 +486,15 @@ class ModelBuilderScreen(QWidget):
 
     # ── edit / reset ─────────────────────────────────────────────────────────
     def load_existing(self, name: str) -> None:
-        """Populate the form from a saved model (the list's 'Edit'). Renaming saves a copy."""
-        doc = model_store.load_user_model(config.MODELS_PATH / f"{str(name).upper()}.json")
+        """Populate the form from a saved model (the list's 'Edit'). Renaming saves a copy.
+
+        A model that uses a part of version 4 the builder cannot show yet opens read-only, with the sentence
+        ``model_store.builder_view`` gives: its fields are filled from the file as it stands, its parameters as the
+        file lists them rather than detected from its equations (which name parts the form does not hold), and
+        every input, Validate and Save are disabled, until ``reset`` or the opening of another model. The file
+        is only read either way."""
+        doc, reason = model_store.builder_view(config.MODELS_PATH / f"{str(name).upper()}.json")
+        self._set_read_only(False)
         self._editing_name = doc["name"]
         self.name_edit.setText(doc["name"])
         self.vars_edit.setText(", ".join(v["name"] for v in doc["variables"]))
@@ -547,16 +503,30 @@ class ModelBuilderScreen(QWidget):
             row.populate(v)
         self.x_scale.setText(repr(float(doc["rescale"]["x_scale"])))
         self.t_scale.setText(repr(float(doc["rescale"]["t_scale"])))
+        if reason is not None:
+            self._show_params(doc["params"])
+            self._set_read_only(True)
+            self._set_status(reason)
+            return
         self._detect_params()
         for pname, row in self._param_fields.items():
             if pname in doc["params"]:
-                # load_user_model has already migrated v1/v2 -> {value, lo, hi, box}
+                # builder_view has already migrated an older file: each entry is {value, lo, hi, box}
                 e = doc["params"][pname]
                 row.set_spec(float(e["value"]), float(e["lo"]), float(e["hi"]), e["box"])
         self._set_status(f"Editing '{doc['name']}'. Renaming saves a copy under the new name.")
 
+    def _set_read_only(self, on: bool) -> None:
+        """Disable every input of the form, Validate and Save (``on``), or enable them again; the way back to the
+        list stays."""
+        self._read_only = on
+        for widget in (self._definition, *self._var_rows, self._params_box, self._scales_box, self.btn_validate,
+                       self.btn_save):
+            widget.setEnabled(not on)
+
     def reset(self) -> None:
-        """Blank the form (the list's 'Open model builder')."""
+        """Blank the form (the list's 'Open model builder'), editable again after a read-only model."""
+        self._set_read_only(False)
         self._editing_name = None
         self.name_edit.clear()
         self.vars_edit.clear()
@@ -565,9 +535,7 @@ class ModelBuilderScreen(QWidget):
             row.setParent(None)
             row.deleteLater()
         self._var_rows = []
-        while self._params_form.rowCount():
-            self._params_form.removeRow(0)
-        self._param_fields = {}
+        self._clear_params()
         self._set_status("")
 
     def _refusal(self, exc: Refusal) -> None:

@@ -13,8 +13,10 @@ Differences from the built-ins, by design:
     would blow straight past the divergence guard. Tradeoff: every batch member screens from the same
     init, so there is less init diversity; acceptable because stability is a parameter property and
     the transient washes inits out.
-  * Forcing is a zero ``(batch, n_vars, T)`` tensor -- SBI-eligible user models have no drive
-    (spontaneous dynamics; see registry.is_sbi_user_model).
+  * The drive is a zero ``(batch, channels, T)`` tensor as wide as the model reads its drive
+    (``CompiledUserModel.n_drive_channels``: one channel per entry point, or one per state variable for
+    a model that declares none) -- SBI-eligible user models declare no entry point (spontaneous
+    dynamics; see registry.is_sbi_user_model).
   * The dead ``BoxUniform`` list and the (never-taken) ``steady`` branch from the built-ins are dropped.
 
 ``_local_map`` implements the base's abstract INSTANCE method, reading ``self.spec`` and
@@ -56,7 +58,7 @@ class UserPrior(prior.Prior):
 
         inits_tensor = declared_inits(self.spec).to(dtype=self.dtype, device=self.device).expand(
             curr_batch_size, -1)
-        force = torch.zeros((curr_batch_size, self.spec.n_vars, t.shape[0]),
+        force = torch.zeros((curr_batch_size, self.spec.compiled.n_drive_channels, t.shape[0]),
                             dtype=self.dtype, device=self.device)
 
         stable_params, num_added = [], 0
@@ -90,7 +92,8 @@ class UserPrior(prior.Prior):
         t = t.to(dtype=dtype, device=device)
 
         inits = declared_inits(self.spec).to(dtype=dtype, device=device).expand(batch_size, -1)
-        force = torch.zeros((batch_size, self.spec.n_vars, t.shape[0]), dtype=dtype, device=device)
+        force = torch.zeros((batch_size, self.spec.compiled.n_drive_channels, t.shape[0]), dtype=dtype,
+                            device=device)
 
         def finite(thetas: torch.Tensor) -> torch.Tensor:
             sim = registry.make_user_simulator(

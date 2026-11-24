@@ -4886,6 +4886,7 @@ def test_every_prior_class_fills_through_the_shared_walk_with_its_box(monkeypatc
     """One walk serves all four model classes, so the box check and the even spread cannot drift
     apart between them; each class supplies only its own simulation."""
     from types import SimpleNamespace
+    from core.Models.user_model import parse_user_model
     from core.SBI.Priors import bp_prior, hopf_prior, nadrowski_prior, prior as prior_mod
     from core.SBI.Priors.user_prior import UserPrior
 
@@ -4899,7 +4900,9 @@ def test_every_prior_class_fills_through_the_shared_walk_with_its_box(monkeypatc
     bounds = [(0.0, 1.0), (0.0, 2.0)]
     seeds = [[0.5, 1.0], [0.2, 0.3]]
     t = torch.linspace(0.0, 1.0, 11)
-    user = UserPrior(SimpleNamespace(n_vars=1, variables=[{"init": 0.0}]),
+    # the spec a loaded model of one's own carries: its compiled definition sizes the walk's zero drive
+    user = UserPrior(SimpleNamespace(n_vars=1, variables=[{"init": 0.0}],
+                                     compiled=parse_user_model([{"name": "x", "drift": "-a*x", "D": "b"}])),
                      torch.float32, torch.device("cpu"))
     for p in (nadrowski_prior.NadrowskiPrior(), hopf_prior.HopfPrior(), bp_prior.BPPrior(), user):
         p.sweep_device = torch.device("cpu")

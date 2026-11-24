@@ -1364,8 +1364,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "init": "Set it in the 'init' box in Your own models.",
         "x_scale": "Set it in the 'x_scale (nm)' box in Your own models.",
         "t_scale": "Set it in the 't_scale (s)' box in Your own models.",
-        "forcing_value": ("Set it in the forcing parameter's own box, beneath the variable's 'forcing' choice, in "
-                          "Your own models."),
         # the thing to correct is the file, so the sentence names no box
         "plan": "Correct the file, then choose the plan again.",
         # a kept training refused: where the kept trainings are listed, each with why it cannot be resumed

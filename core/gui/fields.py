@@ -18,10 +18,9 @@ Three shapes of entry:
   place it appears, in the window's order (the parts as the rail lists them, a part's steps as it
   shows them): the batch count is in three of them.
 * one sentence, for a consent, a dialog, a table, the name box, a value fixed by measurement, a
-  control in Records, whose list and Note box are not form rows, the model builder's forcing
-  fields, whose rows are labelled by parameter name, or a plan, whose file is what is corrected; the
-  sentence quotes the control's own text ("Load this posterior") and names its places as a box's
-  sentence does.
+  control in Records, whose list and Note box are not form rows, or a plan, whose file is what is
+  corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
+  as a box's sentence does.
 * ``None`` for a key the window has no control for: the device, which the window never exposes, and the
   settings of the checks that no check's form offers.
 
@@ -156,10 +155,6 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "init": ("models", "init"),
     "x_scale": ("models", "x_scale (nm)"),
     "t_scale": ("models", "t_scale (s)"),
-    # ONE key for every forcing field: the forcing rows' labels are the parameter NAMES (amp, freq,
-    # tau, ...), built per kind, so there is no one label(key) to build a row from.
-    "forcing_value": ("Set it in the forcing parameter's own box, beneath the variable's 'forcing' "
-                      f"choice, {_in('models')}."),
     # the checks' own settings, on each check's form
     "rows": ("checks", "Simulations read"),
     "n_sweep": ("checks", "Points per sweep"),

@@ -74,7 +74,7 @@ FLAG: dict[str, str | None] = {
     "note": "--note",                                   # add_name_flags defines it beside --name
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
-    "x_scale": None, "t_scale": None, "forcing_value": None,
+    "x_scale": None, "t_scale": None,
     # --seed: smoke's and the simulating diagnostics'
     "seed": "--seed",
     # inputs

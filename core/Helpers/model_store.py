@@ -5,31 +5,53 @@ decoupled ``Bounds/<name_lower>/default.txt`` + ``Cells/<name_lower>/default.txt
 ``Units/<name_lower>/units.txt`` triple so the config path (``cli.make_sim_config``) consumes a user
 model exactly like a built-in: its units file is found by the folder's name.
 
-JSON schema (schema_version 3):
+JSON schema (schema_version 4):
     {
-      "schema_version": 3,
+      "schema_version": 4,
       "name": "MYMODEL",                       # uppercase; also the JSON filename stem
       "variables": [                            # declared order; variable 0 is the observable
-        {"name": "x", "drift": "mu*x - x^3", "D": "d0", "init": 0.1,
-         # D: params/numbers = additive noise; referencing state vars = multiplicative (state-dependent).
-         "forcing": null | {"kind": "sin|step|triangular|exponential",
-                            "params": {"amp": 1.0, ...},   # names WITHOUT the _<var> suffix
-                            "sign": 1 | -1}},              # exponential grow/decay only
+        {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
+        # D: params/numbers = additive noise; referencing state vars = multiplicative (state-dependent).
         ...
       ],
+      # optional: named intermediates, each evaluated in order from the state, the parameters and those before it
+      "intermediates": [{"name": "a", "expr": "exp(mu/2)"}, ...],
+      # optional: the names through which a drive enters the drifts, one drive channel each. "unit" is the unit the
+      # drive is given in and "scale" the box column it is divided by; "derived" stands in for that column when
+      # the box does not declare it. With neither unit nor scale, the drive is on the default scale, x_scale /
+      # t_scale, a length per time.
+      "entry_points": [{"name": "F", "unit": "N", "scale": "f_scale",
+                        "derived": {"expr": "n*k_B*T/x_scale", "inputs": {"T": "K"}}}, ...],
+      # optional: named physical constants, which only a derived scale reads
+      "constants": {"k_B": {"value": 1.380649e-23, "unit": "J/K"}},
       # value + its SBI inference box (lo < value < hi) + the box COORDINATE (see below).
       "params": {"mu": {"value": 1.0,  "lo": 0.0,  "hi": 2.0, "box": "linear"},
                  "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1, "box": "log"}},
-      "rescale": {"x_scale": 10.0, "t_scale": 0.01}
+      "rescale": {"x_scale": 10.0, "t_scale": 0.01}   # the display scales, in nm and s whatever the units file says
     }
 
-Schema history, and both migrations run IN MEMORY on every load and save (``_normalize``) so existing
-``Resources/Models/*.json`` keep working across both bumps:
+A version-4 file is read strictly (``_check_version_4``): a key it does not hold is refused, named, so that a misspelt
+part is never read as one left out -- a model read without its entry points would fall back to the drive per
+variable, the one chi mode fills. Only the shapes are checked there; the expressions, the names they use and the
+units are the compiler's (``compile_model``, ``core.Models.user_model.parse_user_model``).
+
+Schema history. Every migration runs IN MEMORY on every load and save, so existing ``Resources/Models/*.json`` keep
+working across every bump, and reading a file never rewrites it: an older file becomes version 4 only when it is
+saved.
 
   v1  each param a bare scalar; ``nd_bounds`` auto-generated a placeholder box.
   v2  per-parameter ``(lo, hi)``, so the builder can set a tighter SBI box than the placeholder.
       The emitted ND Bounds carry the user's box verbatim.
-  v3  per-parameter ``"box"``, one of ``BOX_KINDS``.
+  v3  per-parameter ``"box"``, one of ``BOX_KINDS``. A variable may declare a drive of its own,
+      ``"forcing": null | {"kind": "sin|step|triangular|exponential", "params": {"amp": 1.0, ...},
+      "sign": 1 | -1}``, added after that variable's drift.
+  v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init.
+
+A version-1 or 2 file is first normalised to version 3 (``_normalize``), and every version-1-to-3 file is checked
+by the version-3 rules (``_check_schema``), so it is refused wherever it was, in the same words. It is then migrated
+(``to_version_4``): each variable's drive becomes an entry point on that variable, F_<variable>, on the default
+scale, written at the end of its drift as ``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a
+model is still refused by parameter inference, for it declares an entry point.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
@@ -48,6 +70,7 @@ have to move the built-ins too.
 The x_scale/t_scale bounds stay the auto multiplicative range and must be strictly positive --
 ``SimConfig.t_nd_max`` divides by the t_scale LOWER bound.
 """
+import copy
 import json
 import math
 import re
@@ -56,9 +79,21 @@ from pathlib import Path
 
 from core import config
 from core.forcing import FORCE_KINDS, FORCING_PARAM_NAMES
-from core.Models.user_model import parse_user_model
+from core.Models.user_model import CompiledUserModel, parse_user_model
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+# The version every older file is normalised to and checked as before it migrates: the last one in which a variable
+# declares a drive of its own.
+_VERSION_3 = 3
+# A version-4 file's keys: the five every file holds, then the three parts a model may declare, in the file's order.
+_VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
+_VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
+_VARIABLE_KEYS = ("name", "drift", "D", "init")
+_ENTRY_POINT_KEYS = ("name", "unit", "scale", "derived")
+# The parts of version 4, each in the words the model builder's read-only sentence names it by.
+_PART_WORDS = (("intermediates", "named intermediates"), ("entry_points", "entry points"), ("constants", "constants"))
+# An identifier in an expression's text: what a migrated entry point's name must not be.
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Per-parameter box COORDINATE. "linear" is the historical (and still default) behaviour; "log" makes
 # that dimension's box bijection geometric. See the module docstring for what this does and does not
 # mean -- in particular it is NOT the rescale/forcing blocks' "log-uni" marginal.
@@ -126,13 +161,11 @@ def nd_bounds(v: float) -> tuple:
     return (v - pad, v + pad)
 
 
-# Forcing parameters that must stay strictly positive. `freq` is a drive rate and `tau` an exponential
-# time constant: at 0 the first is not a drive and the second divides by zero, and `freq` additionally
-# gets a LOG-UNIFORM marginal in orchestrator.build_forcing_prior, which is undefined at lo <= 0.
+# The drive settings of a version-1-to-3 file that must stay strictly positive. `freq` is a drive rate
+# and `tau` an exponential time constant: at 0 the first is not a drive and the second divides by zero.
 # `amp` is a magnitude whose sign is absorbed by `phase` (sin/triangular) or by `sign` (exponential),
-# so its box is clamped at 0 rather than required positive -- amp = 0 is a legitimate "no drive".
+# so it is refused below 0 rather than required positive -- amp = 0 is a legitimate "no drive".
 _POSITIVE_FORCING = frozenset({"freq", "tau"})
-_NONNEGATIVE_FORCING = _POSITIVE_FORCING | {"amp"}
 
 
 def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | None":
@@ -140,14 +173,13 @@ def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | Non
     positive, or below 0 for the amplitude, or None when the value is acceptable. ``value`` must
     already be finite.
 
-    PUBLIC, and a sentence rather than a raise, because it has two callers that must say the same
-    thing: ``_check_schema`` raises it as a ValueError, and the model builder's Validate raises it
-    as a Refusal keyed to the forcing box -- before this, Validate passed the value and only Save
-    refused it, on the status line. One rule, one wording.
+    The version-3 check (``_check_schema``) raises it, so that a version-1-to-3 file whose drive
+    these rules refuse is refused at load and at save, in the words it always was, though the
+    migration to version 4 drops the drive's settings. A sentence rather than a raise, as
+    ``t_scale_problem`` is: PUBLIC, the one wording of the rule.
 
-    The amplitude is a magnitude (the comment above ``_POSITIVE_FORCING``) and its saved box is
-    floored at 0 (``_forcing_bounds``), so a negative one saved a box that excluded its own value; it
-    is refused at Validate, at Save and at load. 0 stays legal: "no drive".
+    The amplitude is a magnitude (the comment above ``_POSITIVE_FORCING``), so a negative one is
+    refused; 0 stays legal: "no drive".
     """
     if pname in _POSITIVE_FORCING and value <= 0:
         why = ("A drive frequency of 0 is no drive at all -- set this variable's forcing to None "
@@ -163,36 +195,15 @@ def forcing_value_problem(var_name: str, pname: str, value: float) -> "str | Non
 
 def t_scale_problem(t_scale: float) -> "str | None":
     """The sentence refusing a t_scale at or above ``T_SCALE_MAX_S``, or None when it is below.
-    ``t_scale`` must already be finite and positive. Shared with the model builder's Validate for
-    the same reason as ``forcing_value_problem``."""
+    ``t_scale`` must already be finite and positive. PUBLIC and a sentence because it has two callers
+    that must say the same thing: the save's check of the display scales raises it as a ValueError,
+    and the model builder's Validate raises it as a Refusal keyed to the t_scale box -- before this,
+    Validate passed the value and only Save refused it, on the status line. One rule, one wording."""
     if t_scale >= T_SCALE_MAX_S:
         return (f"t_scale must be below {T_SCALE_MAX_S:g} s: slower models exceed the transient "
                 f"budget (N_ND_MAX={config.N_ND_MAX} fine steps at the {config.DT_EXP_S * 1e3:g} ms "
                 "sample rate) and could never stream.")
     return None
-
-
-def _forcing_bounds(pname: str, v: float) -> tuple:
-    """The emitted box for one forcing parameter.
-
-    NOT ``nd_bounds``, which is symmetric about the value and therefore hands every small positive
-    quantity a box that is mostly negative -- a drive amplitude of 0.05 got (-0.95, 1.05). That is the
-    same defect the ND parameters' placeholder box once had, and it survived here after that fix.
-    Three shapes, by what the parameter physically is:
-
-      phase        a KNOWN box, (0, 2*pi). An angle's range is not a guess.
-      freq / tau   geometric about the value and strictly positive (see _POSITIVE_FORCING).
-      amp          the placeholder box, floored at 0.
-      offset, t0   the placeholder box unchanged; both are legitimately negative.
-    """
-    if pname == "phase":
-        return (0.0, 2.0 * math.pi)
-    if pname in _POSITIVE_FORCING:
-        return (v / 10.0, v * 10.0)          # _check_schema guarantees v > 0 here
-    lo, hi = nd_bounds(v)
-    if pname in _NONNEGATIVE_FORCING:
-        lo = max(lo, 0.0)
-    return (lo, hi)
 
 
 def _param_entry(value, lo=None, hi=None, box=None) -> dict:
@@ -207,28 +218,29 @@ def _param_entry(value, lo=None, hi=None, box=None) -> dict:
 
 
 def _normalize(doc: dict) -> dict:
-    """Return ``doc`` at the CURRENT schema version WITHOUT mutating the input, migrating through every
-    intervening version. Anything malformed is passed through untouched for ``_check_schema`` to reject
-    with a user-facing message rather than an AttributeError here. Called before ``_check_schema`` on
-    every load and save, which is what lets old Resources/Models/*.json survive both schema bumps.
+    """Return a version-1 or 2 ``doc`` at version 3 WITHOUT mutating the input, migrating through every
+    intervening version. Anything else -- a version-3 doc, or one malformed -- is passed through untouched
+    for ``_check_schema`` to check, or to reject with a user-facing message rather than an AttributeError
+    here. Called before ``_check_schema`` on every load and save of a file older than version 4, which is
+    what lets old Resources/Models/*.json survive every schema bump; ``to_version_4`` takes it from there.
 
       v1 -> v2   scalar params become {value, lo, hi}, taking the placeholder box ``nd_bounds``
                  auto-generated at the time, so a migrated model keeps its exact previous behaviour.
       v2 -> v3   every param gains ``"box": "linear"``, likewise its previous behaviour.
     """
-    version = doc.get("schema_version")
+    version = doc.get("schema_version") if isinstance(doc, dict) else None
     if version not in (1, 2):
-        return doc                                   # already current, or unreadable -> _check_schema
+        return doc                                   # already version 3, or unreadable -> _check_schema
     params = doc.get("params")
     if not isinstance(params, dict):
-        return {**doc, "schema_version": SCHEMA_VERSION}
+        return {**doc, "schema_version": _VERSION_3}
     if version == 1:
         migrated = {name: _param_entry(v) for name, v in params.items()}
     else:
         migrated = {name: (_param_entry(e.get("value"), e.get("lo"), e.get("hi"), e.get("box"))
                            if isinstance(e, dict) else e)
                     for name, e in params.items()}
-    return {**doc, "schema_version": SCHEMA_VERSION, "params": migrated}
+    return {**doc, "schema_version": _VERSION_3, "params": migrated}
 
 
 def nd_log_params(doc: dict) -> list:
@@ -244,12 +256,15 @@ def nd_log_params(doc: dict) -> list:
 
 
 def _check_schema(doc: dict) -> None:
-    """Strict structural validation; raises ValueError with a user-facing message on any deviation."""
+    """The structural check of a version-3 doc, the version every older file is normalised to
+    (``_normalize``) and checked as before it migrates; raises ValueError with a user-facing message
+    on any deviation. A doc of a version this app does not read is refused here; a version-4 doc is
+    checked by ``_check_version_4`` instead."""
     if not isinstance(doc, dict):
         raise ValueError("Model file is not a JSON object.")
-    if doc.get("schema_version") != SCHEMA_VERSION:
+    if doc.get("schema_version") != _VERSION_3:
         raise ValueError(f"Unsupported schema_version {doc.get('schema_version')!r} "
-                         f"(this app reads version {SCHEMA_VERSION}).")
+                         f"(this app reads versions 1 to {SCHEMA_VERSION}).")
     validate_name(doc.get("name"))
     variables = doc.get("variables")
     if not isinstance(variables, list) or not variables:
@@ -269,15 +284,20 @@ def _check_schema(doc: dict) -> None:
                     f"Variable '{v['name']}': {forcing['kind']} forcing needs exactly {sorted(needed)}.")
             for pname, pv in params.items():
                 pval = _finite(pv, f"Variable '{v['name']}': forcing {pname}")
-                # Checked here rather than clamped in _forcing_bounds, so that function stays total
-                # and has no arbitrary fallback branch. A drive at freq = 0 is not a drive -- that is
-                # what "forcing": null expresses -- and tau = 0 divides by zero inside the exponential.
+                # Still checked, though the migration to version 4 drops the drive's settings: a file
+                # refused here was always refused. A drive at freq = 0 is not a drive -- that is what
+                # "forcing": null expresses -- and tau = 0 divides by zero inside the exponential.
                 problem = forcing_value_problem(v["name"], pname, pval)
                 if problem:
                     raise ValueError(problem)
             if forcing["kind"] == "exponential" and forcing.get("sign") not in (1, -1):
                 raise ValueError(f"Variable '{v['name']}': exponential forcing needs sign 1 or -1.")
-    params = doc.get("params")
+    _check_params(doc.get("params"))
+    _check_rescale(doc.get("rescale"))
+
+
+def _check_params(params) -> None:
+    """The parameters' values and boxes, as every version since version 3 checks them; raises ValueError."""
     if not isinstance(params, dict):
         raise ValueError("'params' must be an object of name -> {value, lo, hi}.")
     for pname, entry in params.items():
@@ -301,7 +321,10 @@ def _check_schema(doc: dict) -> None:
             raise ValueError(
                 f"Parameter '{pname}': a log box needs lo > 0 (got lo={lo}). Raise the lower bound, "
                 f"or set its box to 'linear'.")
-    rescale = doc.get("rescale")
+
+
+def _check_rescale(rescale) -> None:
+    """The display scales, as every version checks them; raises ValueError."""
     if not isinstance(rescale, dict) or set(rescale) != {"x_scale", "t_scale"}:
         raise ValueError("'rescale' must contain exactly x_scale and t_scale.")
     for key in ("x_scale", "t_scale"):
@@ -313,31 +336,237 @@ def _check_schema(doc: dict) -> None:
         raise ValueError(problem)
 
 
+def _listed(words) -> str:
+    """``words`` as a sentence lists them: "a", "a and b", "a, b and c"."""
+    words = list(words)
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _is_text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _check_version_4(doc: dict) -> None:
+    """The strict structural check of a version-4 doc; raises ValueError naming the key or the name at fault.
+
+    Strict because a key a version-4 file does not hold is refused rather than ignored: a misspelt part
+    (``entry_point`` for ``entry_points``) read as one left out would leave the model without it, and a model
+    without its entry points falls back to the drive per variable, the one chi mode fills. What every version
+    holds -- the name, the parameters' boxes and the display scales -- is checked as a version-3 file's is, in the
+    same words. Only the shapes are checked here: the expressions, the names they use and the units are the
+    compiler's (``compile_model``)."""
+    if not isinstance(doc, dict):
+        raise ValueError("Model file is not a JSON object.")
+    unknown = [key for key in doc if key not in _VERSION_4_KEYS + _VERSION_4_PARTS]
+    if unknown:
+        raise ValueError(f"Unknown key {unknown[0]!r} in the model file: a version 4 file holds "
+                         f"{_listed(_VERSION_4_KEYS)}, and may hold {_listed(_VERSION_4_PARTS)}.")
+    validate_name(doc.get("name"))
+    variables = doc.get("variables")
+    if not isinstance(variables, list) or not variables:
+        raise ValueError("'variables' must be a non-empty list.")
+    for v in variables:
+        if not isinstance(v, dict):
+            raise ValueError("Each variable needs exactly 'name', 'drift', 'D' and 'init' entries.")
+        if "forcing" in v:
+            raise ValueError(f"Variable '{v.get('name')}': a version 4 model declares its drives as entry points, "
+                             f"so a variable has no 'forcing'.")
+        extra = [key for key in v if key not in _VARIABLE_KEYS]
+        if extra:
+            raise ValueError(f"Variable '{v.get('name')}': unknown key {extra[0]!r}; a variable holds exactly "
+                             f"'name', 'drift', 'D' and 'init'.")
+        if not v.get("name") or any(key not in v for key in _VARIABLE_KEYS):
+            raise ValueError("Each variable needs exactly 'name', 'drift', 'D' and 'init' entries.")
+        _finite(v["init"], f"Variable '{v['name']}': init")
+    _check_params(doc.get("params"))
+    _check_rescale(doc.get("rescale"))
+
+    intermediates = doc.get("intermediates", [])
+    if not isinstance(intermediates, list):
+        raise ValueError("'intermediates' must be a list of {name, expr}.")
+    for item in intermediates:
+        if not isinstance(item, dict) or set(item) != {"name", "expr"}:
+            got = sorted(item) if isinstance(item, dict) else item
+            name = item.get("name") if isinstance(item, dict) else None
+            raise ValueError(f"Intermediate {name!r} must hold exactly 'name' and 'expr' (got {got!r}).")
+        if not _is_text(item["name"]) or not isinstance(item["expr"], str):
+            raise ValueError(f"Intermediate {item['name']!r}: its name and its expression must be text.")
+
+    entries = doc.get("entry_points", [])
+    if not isinstance(entries, list):
+        raise ValueError("'entry_points' must be a list of {name, unit, scale, derived}.")
+    for entry in entries:
+        if not isinstance(entry, dict) or not _is_text(entry.get("name")):
+            raise ValueError("Each entry point needs a 'name', as text.")
+        name = entry["name"]
+        extra = [key for key in entry if key not in _ENTRY_POINT_KEYS]
+        if extra:
+            raise ValueError(f"Entry point '{name}': unknown key {extra[0]!r}; an entry point holds 'name' and may "
+                             f"hold 'unit', 'scale' and 'derived'.")
+        for key in ("unit", "scale"):
+            if key in entry and not _is_text(entry[key]):
+                raise ValueError(f"Entry point '{name}': its {key!r} must be text.")
+        if "derived" in entry and "scale" not in entry:
+            raise ValueError(f"Entry point '{name}' declares 'derived' and no 'scale': a derived expression stands "
+                             f"in for a scale the box does not declare, so the scale's name must be declared with "
+                             f"it.")
+        if "scale" in entry and "unit" not in entry:
+            raise ValueError(f"Entry point '{name}' declares a 'scale' and no 'unit': its drive is divided by that "
+                             f"scale, so the unit the drive is given in must be declared with it.")
+        if "unit" in entry and "scale" not in entry:
+            raise ValueError(f"Entry point '{name}' declares a 'unit' and no 'scale': an entry point without a scale "
+                             f"is on the default scale, x_scale / t_scale, and its drive is in length per time. "
+                             f"Declare the scale with the unit, or neither.")
+        if "derived" in entry:
+            derived = entry["derived"]
+            if not isinstance(derived, dict) or set(derived) != {"expr", "inputs"}:
+                got = sorted(derived) if isinstance(derived, dict) else derived
+                raise ValueError(f"Entry point '{name}': 'derived' must hold exactly 'expr' and 'inputs' "
+                                 f"(got {got!r}).")
+            inputs = derived["inputs"]
+            if not isinstance(derived["expr"], str) or not isinstance(inputs, dict) or not all(
+                    _is_text(k) and _is_text(u) for k, u in inputs.items()):
+                raise ValueError(f"Entry point '{name}': the derived scale's expression must be text, and its "
+                                 f"inputs must map each name to its unit, as text.")
+
+    constants = doc.get("constants", {})
+    if not isinstance(constants, dict):
+        raise ValueError("'constants' must be an object of name -> {value, unit}.")
+    for cname, spec in constants.items():
+        if not isinstance(spec, dict) or set(spec) != {"value", "unit"}:
+            got = sorted(spec) if isinstance(spec, dict) else spec
+            raise ValueError(f"Constant '{cname}' must be an object of exactly a value and a unit (got {got!r}).")
+        if isinstance(spec["value"], bool) or not isinstance(spec["value"], (int, float)):
+            raise ValueError(f"Constant '{cname}': its value must be a number (got {spec['value']!r}).")
+        _finite(spec["value"], f"Constant '{cname}'")
+        if not _is_text(spec["unit"]):
+            raise ValueError(f"Constant '{cname}': its unit must be text.")
+
+    # A name means one thing: a parameter's box may not share its name with a part. (The compiler refuses a
+    # parameter the texts name so; this catches one only the boxes list, which it never reads.)
+    taken = {}
+    for item in intermediates:
+        taken.setdefault(item["name"], "an intermediate")
+    for entry in entries:
+        taken.setdefault(entry["name"], "an entry point")
+        if "scale" in entry:
+            taken.setdefault(entry["scale"], f"the scale of entry point '{entry['name']}'")
+        for input_name in entry.get("derived", {}).get("inputs", {}):
+            taken.setdefault(input_name, f"an input of the derived scale of entry point '{entry['name']}'")
+    for cname in constants:
+        taken.setdefault(cname, "a constant")
+    for pname in doc["params"]:
+        if pname in taken:
+            raise ValueError(f"Parameter '{pname}' shares its name with {taken[pname]}; a name means one thing in "
+                             f"a model, so rename one of the two.")
+
+
+def to_version_4(doc3: dict) -> dict:
+    """The version-4 form of a version-3 doc already checked by the version-3 rules, built new: ``doc3`` is never
+    changed, and the result shares nothing with it that a change could reach.
+
+    Each variable that declares a drive gains an entry point on itself, named F_<variable> -- the first of
+    F_<variable>, F_<variable>_2, ... that nothing in the model uses, so that the name means one thing -- on the
+    default scale (no unit, no scale), and its drift becomes ``(<drift>) + F_<variable>``: the drive is added after
+    the drift, as version 3 adds it. The drive's kind and settings are dropped, and every variable loses its forcing
+    key. Only what the version-3 rules read is carried over (name, variables, params, rescale): a key a version-3 file
+    holds besides them was never read, and is not read now."""
+    taken = {"x_scale", "t_scale", *map(str, doc3["params"])}
+    for v in doc3["variables"]:
+        taken.add(str(v["name"]))
+        for key in ("drift", "D"):
+            taken.update(_IDENTIFIER.findall(str(v[key])))
+    variables, entry_points = [], []
+    for v in doc3["variables"]:
+        drift = v["drift"]
+        if v.get("forcing"):
+            base = name = f"F_{v['name']}"
+            n = 1
+            while name in taken:
+                n += 1
+                name = f"{base}_{n}"
+            taken.add(name)
+            entry_points.append({"name": name})
+            drift = f"({drift}) + {name}"
+        variables.append({"name": v["name"], "drift": drift, "D": v["D"], "init": v["init"]})
+    doc4 = {"schema_version": SCHEMA_VERSION, "name": doc3["name"], "variables": variables}
+    if entry_points:
+        doc4["entry_points"] = entry_points
+    doc4["params"] = copy.deepcopy(doc3["params"])
+    doc4["rescale"] = copy.deepcopy(doc3["rescale"])
+    return doc4
+
+
+def _version_4_form(doc) -> dict:
+    """``doc`` in the version-4 form, checked by its own version's rules: a version-4 doc strictly, as it stands; an
+    older one normalised to version 3 and checked as it always was, then migrated (a new doc; ``doc`` is never
+    changed). A doc of any other version, or no object at all, is refused."""
+    if isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION:
+        _check_version_4(doc)
+        return doc
+    doc = _normalize(doc)                                       # migrate v1 scalars / v2 boxless params
+    _check_schema(doc)
+    return to_version_4(doc)
+
+
+def version_4_parts(doc4: dict) -> list:
+    """The parts of version 4 a doc uses, in words and in the file's order: "named intermediates", "entry points",
+    "constants". A part declared empty is not used."""
+    return [words for key, words in _PART_WORDS if doc4.get(key)]
+
+
+def compile_model(doc4: dict) -> CompiledUserModel:
+    """Compile a version-4 doc's texts -- its variables, intermediates, entry points and constants -- with
+    ``parse_user_model``; raises ModelParseError naming the names at fault."""
+    return parse_user_model(doc4["variables"], doc4.get("intermediates", ()), doc4.get("entry_points", ()),
+                            doc4.get("constants"))
+
+
 def load_user_model(path) -> dict:
-    """Load + validate one saved model file. The JSON filename stem must equal the model name."""
+    """Load + validate one saved model file, in the version-4 form. The JSON filename stem must equal the model name.
+
+    A version-1-to-3 file is normalised to version 3 and checked by the rules it has always been checked by, so it
+    is refused wherever it was, in the same words, then migrated in memory (``to_version_4``); a version-4 file is
+    checked strictly (``_check_version_4``). The file is only read: an older file becomes version 4 when it is
+    saved, never by being read."""
     path = Path(path)
     with open(path, "r", encoding="utf-8") as fh:
         doc = json.load(fh)
-    doc = _normalize(doc)                                       # migrate v1 scalars / v2 boxless params
-    _check_schema(doc)
+    doc = _version_4_form(doc)
     if path.stem.upper() != doc["name"].upper():
         raise ValueError(f"File name '{path.stem}' does not match model name '{doc['name']}'.")
     doc["name"] = doc["name"].upper()
     return doc
 
 
+def builder_view(path) -> tuple:
+    """``(doc, reason)``: the model file at ``path`` in the version-4 form (``load_user_model``), with None when the
+    model builder may edit it, or with the sentence saying why it opens read-only: it uses a part of version 4 the
+    builder cannot show yet, which a save from the builder, writing only what its form holds, would drop. A version-3
+    file with a drive uses one, its entry point. The file is only read."""
+    doc = load_user_model(path)
+    parts = version_4_parts(doc)
+    if not parts:
+        return doc, None
+    return doc, (f"This model uses {_listed(parts)}, which the model builder cannot show yet. It is open read-only, "
+                 f"so that a save cannot drop them.")
+
+
 def save_user_model(doc: dict) -> Path:
-    """Validate, compile-check, and persist a model: the JSON + the Bounds/Cells/Units triple.
+    """Validate, compile-check, and persist a model as version 4: the JSON + the Bounds/Cells/Units triple.
+
+    ``doc`` may be of any version the reader takes: an older one is checked by its version's rules and migrated
+    first, so the file written is always version 4. The bounds and cell files declare no drive parameter: their
+    Forcing section's heading stays, empty, as a model without a drive has always had it.
 
     The parameter ORDER in the Bounds ND section is ``parse_user_model``'s discovery order -- the same
     order ``UserModel`` consumes constructor columns in (the load-bearing invariant). Every discovered
     parameter must have a value in ``doc['params']``.
     """
-    doc = _normalize(doc)                                       # accept v1/v2 param docs unchanged
-    _check_schema(doc)
+    doc = _version_4_form(doc)
     name = validate_name(doc["name"])
     doc = {**doc, "name": name}
-    compiled = parse_user_model(doc["variables"])              # raises ModelParseError on bad exprs
+    compiled = compile_model(doc)                              # raises ModelParseError on bad exprs
     missing = [p for p in compiled.param_names if p not in doc["params"]]
     if missing:
         raise ValueError(f"Missing value(s) for parameter(s): {missing}.")
@@ -354,13 +583,7 @@ def save_user_model(doc: dict) -> Path:
     lines.append("# Dimensional Parameters")
     for key, v in (("x_scale", x_scale), ("t_scale", t_scale)):
         lines.append(f"{key} in ({_fmt(v / 2)}, {_fmt(v * 2)})")   # strictly positive: t_nd_max divides by lo
-    lines.append("# Forcing Parameters")
-    for v in doc["variables"]:
-        forcing = v.get("forcing")
-        if forcing:
-            for pname in FORCING_PARAM_NAMES[forcing["kind"]]:
-                lo, hi = _forcing_bounds(pname, float(forcing["params"][pname]))
-                lines.append(f"{pname}_{v['name']} in ({_fmt(lo)}, {_fmt(hi)})")
+    lines.append("# Forcing Parameters")                         # no drive parameter: the heading alone
     bounds_text = "\n".join(lines) + "\n"
 
     # ── Cells/<name_lower>/default.txt ──
@@ -374,11 +597,6 @@ def save_user_model(doc: dict) -> Path:
     lines.append(f"x_scale = {_fmt(x_scale)}")
     lines.append(f"t_scale = {_fmt(t_scale)}")
     lines.append("# Forcing Parameters")
-    for v in doc["variables"]:
-        forcing = v.get("forcing")
-        if forcing:
-            for pname in FORCING_PARAM_NAMES[forcing["kind"]]:
-                lines.append(f"{pname}_{v['name']} = {_fmt(forcing['params'][pname])}")
     cells_text = "\n".join(lines) + "\n"
 
     # x_scale is interpreted as nm, t_scale as s (factor 1 from the experimental constants' seconds).

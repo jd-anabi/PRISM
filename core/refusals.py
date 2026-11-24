@@ -149,7 +149,6 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("init", "the initial condition", None),
     Field("x_scale", "the length scale, in nm per non-dimensional unit", None),
     Field("t_scale", "the time scale, in seconds per non-dimensional time unit", None),
-    Field("forcing_value", "the forcing parameter", None),
     # the diagnostics' knobs, each answered by a flag of its subcommand (core/tool/fields.py); the window's table
     # (core/gui/fields.py) says which of them a control of the window answers
     Field("repeats", "the number of SBC repeats", "10"),                               # sbc_repeats

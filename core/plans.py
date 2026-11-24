@@ -91,7 +91,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder
-        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale", "forcing_value",
+        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
         # the diagnostics and the probe checks; the drive check's own knobs are not a recording's drive
         "repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "rel", "min_valid", "rows", "n_sweep",
         "chi_k_fixed", "probe_seed", "probe_lengths", "probe_multipliers", "probe_drives", "band_repeats",

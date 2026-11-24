@@ -6,9 +6,13 @@ WHAT THESE LOCK DOWN
       rejects everything outside the locked-down namespace, and pins g = sqrt(2*D).
     * pipeline.build_nondim_sin_force_tensor's refactor onto core/forcing.py stays NUMERICALLY
       IDENTICAL to the original math (SBI training data depends on it), and the new step/triangular/
-      exponential kinds + the per-variable user force tensor follow the same nondimensionalization.
+      exponential kinds follow the same nondimensionalization.
     * registry appends user models WITHOUT moving the built-ins (positional VALID_LABELS consumers),
       and model_store's emitted Bounds/Cells/Units triple round-trips through the untouched config path.
+    * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
+      always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 file
+      checked strictly -- and writes version 4; the builder opens a model that uses a part it cannot
+      show yet read-only.
 
 Round-trip tests write a throwaway model (name UMTEST*) into the real Resources tree and remove it in
 a finally -- the exact code path the app takes, no path monkey-patching.
@@ -899,21 +903,6 @@ def test_forcing_new_kinds_shapes_and_values():
     assert torch.allclose(out[0, 0], (3.0 * tri + 0.1) / 10.0, atol=1e-6)
 
 
-def test_user_force_tensor_maps_rows_and_zero_fills():
-    class Spec:
-        variables = [{"name": "x", "forcing": {"kind": "step", "params": {}, "sign": 1}},
-                     {"name": "y", "forcing": None}]
-    rp = torch.tensor([[62.14, 3.73, 10.0]])
-    ridx = {"x_scale": 0, "t_scale": 1, "f_scale": 2}
-    t_nd = torch.linspace(0, 1, 50)
-    fp = torch.tensor([[2.0, 1.5, 0.5]])
-    out = forcing.build_user_force_tensor(Spec(), fp, t_nd, rp, {"amp_x": 0, "t0_x": 1, "offset_x": 2}, ridx)
-    assert out.shape == (1, 2, 50)
-    assert torch.all(out[0, 1] == 0)
-    ref = (0.5 + 2.0 * ((3.73 * t_nd) >= 1.5).float()) / 10.0     # suffixed lookup hit row 0
-    assert torch.allclose(out[0, 0], ref)
-
-
 # ── registry ─────────────────────────────────────────────────────────────────────────────────────
 def test_registry_appends_and_unregisters_without_moving_builtins():
     n0 = len(config.VALID_MODELS)
@@ -948,7 +937,8 @@ def _doc(name="UMTEST", forcing_entry=None):
 def test_model_store_round_trip_emits_a_parseable_triple():
     """Save -> the emitted Bounds/Cells/Units parse through file_manager, param order follows the
     discovery order, the t_scale lower bound stays strictly positive (t_nd_max divides by it), and
-    delete removes every artifact."""
+    delete removes every artifact. The model saved has a drive on x: its JSON is version 4, the drive
+    an entry point F_x, and its bounds file declares no drive parameter."""
     sin = {"kind": "sin", "params": {"amp": 0.5, "freq": 10.0, "phase": 0.0, "offset": 0.0}}
     name, folder = "UMTEST", "umtest"
     try:
@@ -956,7 +946,7 @@ def test_model_store_round_trip_emits_a_parseable_triple():
         b_params, b_rescale, b_forcing, _ = file_manager.parse_bounds_file(
             str(config.BOUNDS_PATH / folder / "default.txt"))
         assert list(b_params) == ["k1", "d0"]
-        assert list(b_forcing) == ["amp_x", "freq_x", "phase_x", "offset_x"]
+        assert list(b_forcing) == [], "a drive parameter was emitted"
         lo, hi = b_rescale["t_scale"][1]
         assert lo == 0.005 and hi == 0.02                          # (v/2, 2v), strictly positive
         inits, _, v_rescale, _ = file_manager.parse_values_file(
@@ -966,8 +956,10 @@ def test_model_store_round_trip_emits_a_parseable_triple():
         assert set(file_manager.parse_units_file(str(config.UNITS_PATH / folder / "units.txt"))) == {"nm", "s"}
 
         doc = model_store.load_user_model(config.MODELS_PATH / f"{name}.json")
-        # v1 _doc migrated all the way to the current schema on save/load
-        assert doc["name"] == name and doc["schema_version"] == model_store.SCHEMA_VERSION
+        # the version-1 _doc migrated all the way to version 4 on save, its drive an entry point
+        assert doc["name"] == name and doc["schema_version"] == 4
+        assert doc["entry_points"] == [{"name": "F_x"}]
+        assert doc["variables"][0]["drift"] == "(-k1*x) + F_x"
         assert doc["params"]["k1"] == model_store._param_entry(1.0)    # scalar -> placeholder box
         assert doc["params"]["d0"] == model_store._param_entry(0.05)
         assert doc["params"]["k1"]["box"] == "linear"                  # v3 default, the old behaviour
@@ -993,6 +985,42 @@ def _doc_v2(name="UMTESTV2", params=None):
         "params": params or {"k1": {"value": 1.0, "lo": 0.5, "hi": 1.5},
                              "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1}},
         "rescale": {"x_scale": 10.0, "t_scale": 0.01},
+    }
+
+
+# A sinusoidal drive on one variable, as a version-1-to-3 file declares it.
+_SIN_DRIVE = {"kind": "sin", "params": {"amp": 0.5, "freq": 10.0, "phase": 0.0, "offset": 0.0}}
+
+
+def _doc_version_3(name="UMTESTTHREE", forcing_entry=None):
+    """A version-3 doc: each parameter a box with its coordinate, and ``forcing_entry`` the drive of x."""
+    return {
+        "schema_version": 3,
+        "name": name,
+        "variables": [
+            {"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1, "forcing": copy.deepcopy(forcing_entry)},
+            {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0, "forcing": None},
+        ],
+        "params": {"k1": {"value": 1.0, "lo": 0.5, "hi": 1.5, "box": "linear"},
+                   "d0": {"value": 0.05, "lo": 0.01, "hi": 0.1, "box": "log"}},
+        "rescale": {"x_scale": 10.0, "t_scale": 0.01},
+    }
+
+
+def _doc_version_4(name="UMTESTFOUR"):
+    """A version-4 doc of the hair bundle, which uses every part a version-4 file may declare: its three variables,
+    each with an initial condition, its three intermediates, its entry point F with a derived scale, its constant,
+    and a box for each of its parameters."""
+    names = ("k", "n", "beta", "f_max", "s", "lam", "temp", "tau", "tau_c", "delta_E")
+    return {
+        "schema_version": 4,
+        "name": name,
+        "variables": [{**v, "init": init} for v, init in zip(_HAIR_BUNDLE_VARIABLES, (-0.11, -1.32, 0.5))],
+        "intermediates": copy.deepcopy(_HAIR_BUNDLE_INTERMEDIATES),
+        "entry_points": copy.deepcopy(_HAIR_BUNDLE_ENTRY_POINTS),
+        "constants": copy.deepcopy(_HAIR_BUNDLE_CONSTANTS),
+        "params": {p: {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"} for p in names},
+        "rescale": {"x_scale": 62.14, "t_scale": 0.00373},
     }
 
 
@@ -1029,15 +1057,16 @@ def test_param_bounds_validation_rejects_bad_boxes():
 
 def test_v1_params_migrate_to_placeholder_boxes():
     """schema_version-1 scalar params migrate IN MEMORY to placeholder boxes (non-mutating), and a
-    current-version doc is returned unchanged. This is what keeps old Resources/Models/*.json working
-    across the schema bumps."""
+    version-3 doc, the normaliser's own version, is returned unchanged. This is what keeps old
+    Resources/Models/*.json working across the schema bumps: every older file is checked as version 3
+    before it is read as version 4."""
     v1 = {"schema_version": 1, "name": "X", "variables": [], "params": {"k": 2.0, "d0": 0.05},
           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     out = model_store._normalize(v1)
-    assert out["schema_version"] == model_store.SCHEMA_VERSION
+    assert out["schema_version"] == 3
     assert out["params"] == {"k": model_store._param_entry(2.0), "d0": model_store._param_entry(0.05)}
     assert v1["params"] == {"k": 2.0, "d0": 0.05}                  # input not mutated
-    assert model_store._normalize(out) is out                      # already current -> unchanged
+    assert model_store._normalize(out) is out                      # already version 3 -> unchanged
 
 
 def test_v2_params_migrate_to_a_linear_box():
@@ -1048,7 +1077,7 @@ def test_v2_params_migrate_to_a_linear_box():
           "params": {"k": {"value": 1.0, "lo": 0.5, "hi": 1.5}},
           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     out = model_store._normalize(v2)
-    assert out["schema_version"] == model_store.SCHEMA_VERSION
+    assert out["schema_version"] == 3
     assert out["params"]["k"] == {"value": 1.0, "lo": 0.5, "hi": 1.5, "box": "linear"}
     assert v2["params"]["k"] == {"value": 1.0, "lo": 0.5, "hi": 1.5}    # input not mutated
     assert model_store._normalize(out) is out                           # idempotent
@@ -1070,7 +1099,7 @@ def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
     ):
         doc = _doc_v2(name, params)
         doc["schema_version"] = model_store.SCHEMA_VERSION      # already current: no migration to hide it
-        doc["variables"] = [{"name": "x", "drift": "-k1*x", "D": "0", "init": 0.1, "forcing": None}]
+        doc["variables"] = [{"name": "x", "drift": "-k1*x", "D": "0", "init": 0.1}]   # version 4: no forcing
         try:
             model_store.save_user_model(doc)
         except ValueError as e:
@@ -1121,31 +1150,11 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         registry.load_user_models()
 
 
-def test_forcing_bounds_are_physical_not_the_symmetric_placeholder():
-    """Forcing parameters used to take nd_bounds, so a drive amplitude of 0.05 got (-0.95, 1.05) --
-    the symmetric-placeholder defect, still live in the forcing block after the ND half was fixed.
-    phase is a KNOWN box, freq is geometric and strictly positive (forcing_prior gives it a
-    log-uniform marginal, undefined at lo <= 0), amp is floored at 0, offset stays symmetric."""
-    import math as _math
-    sin = {"kind": "sin", "params": {"amp": 0.05, "freq": 10.0, "phase": 1.0, "offset": -2.0}}
-    name, folder = "UMTESTFRC", "umtestfrc"
-    try:
-        model_store.save_user_model(_doc(name, sin))
-        _, _, b_forcing, _ = file_manager.parse_bounds_file(
-            str(config.BOUNDS_PATH / folder / "default.txt"))
-        assert b_forcing["amp_x"][1] == (0.0, 1.05)                 # floored, was (-0.95, 1.05)
-        assert b_forcing["freq_x"][1] == (1.0, 100.0)               # geometric, strictly positive
-        lo, hi = b_forcing["phase_x"][1]
-        assert lo == 0.0 and abs(hi - 2 * _math.pi) < 1e-9          # an angle's range is not a guess
-        assert b_forcing["offset_x"][1] == (-4.0, 0.0)              # legitimately negative: unchanged
-    finally:
-        _remove_user_model(name)
-
-
 def test_a_zero_drive_frequency_is_refused():
-    """freq = 0 is not a slow drive, it is no drive -- which "forcing": null already expresses -- and
-    it is what would make _forcing_bounds' geometric range degenerate. Checked at save time so the
-    bounds helper stays total instead of carrying an arbitrary fallback branch."""
+    """freq = 0 is not a slow drive, it is no drive -- which "forcing": null already expresses. A
+    version-1-to-3 document is checked by the rules it has always been checked by before it is read
+    as version 4, whose entry point drops the drive's settings, so this refusal is still met at
+    save, in the same words, and nothing is written."""
     name = "UMTESTF0"
     bad = {"kind": "sin", "params": {"amp": 0.5, "freq": 0.0, "phase": 0.0, "offset": 0.0}}
     try:
@@ -1275,11 +1284,10 @@ def test_the_builder_shows_a_field_refusal_in_the_yellow_box():
 
     Each of its numeric fields now carries a registry key, so the box's informative line names the
     box in THIS part -- "in Your own models", not "in step 5, Inference", which is why the table
-    names parts as well as steps. Five are checked here, one per shape: a blank bound
+    names parts as well as steps. Four are checked here, one per shape: a blank bound
     (FloatField.value() reads a blank as 0.0, the hazard _ParamRow's own docstring warns about), a
-    cleared value (read through value_or_none for the same reason), an inverted pair, a non-positive
-    display scale, and a blank forcing parameter -- which reached model_store as a real 0.0 nobody
-    typed.
+    cleared value (read through value_or_none for the same reason), an inverted pair, and a
+    non-positive display scale.
     """
     from core.gui import fields as gui_fields
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
@@ -1332,36 +1340,26 @@ def test_the_builder_shows_a_field_refusal_in_the_yellow_box():
     assert "must be greater than 0" in _refused("x_scale")
     mb.x_scale.setText("10.0")
 
-    # (d) a blank forcing parameter, which used to reach model_store as a 0.0 nobody typed
-    row = mb._var_rows[0]
-    row.force_kind.setCurrentIndex(1)                      # "Sinusoidal"
-    assert set(row.forcing_fields()) == set(row._force_fields["sin"])
-    row.forcing_fields()["freq"].setText("")
-    assert "'freq'" in _refused("forcing_value")
-
     # the screen names every one of its own boxes, and on the right surface
-    for key in ("param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
-                "forcing_value"):
+    for key in ("param_value", "param_min", "param_max", "init", "x_scale", "t_scale"):
         assert gui_fields.fix_sentence(key).endswith(" in Your own models."), key
 
 
 def test_the_builder_refuses_at_validate_what_save_would_refuse():
     """Validate refuses every value Save refuses, in the yellow box naming the box.
 
-    ``model_store._check_schema`` refuses three values the builder's own checks let through: a forcing
-    frequency or time constant at or below 0, and a t_scale at or above ``T_SCALE_MAX_S``, the
-    transient budget. Validate passed all three -- its smoke integration runs with the forcing off and
+    ``model_store``'s save refuses a value the builder's own checks let through: a t_scale at or
+    above ``T_SCALE_MAX_S``, the transient budget. Validate passed it -- its smoke integration runs
     at any t_scale -- so the form said "valid", and Save then failed with "Save failed: ..." on the
-    status line alone, naming no box. Each is now the same rule in the same words, raised as a
+    status line alone, naming no box. It is now the same rule in the same words, raised as a
     Refusal keyed to the box, so both buttons reach the yellow box and nothing is saved.
     """
     from core.gui import fields as gui_fields
-    from core.gui.screens.model_builder_screen import _FORCE_KINDS, ModelBuilderScreen
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
     from tests._fixtures import all_asked, asked, forget_asked
 
     qt_app()
     name = "UMTESTSAVEREF"
-    kinds = [k for k, _ in _FORCE_KINDS]
     try:
         mb = build_part(ModelBuilderScreen)
         mb.name_edit.setText(name)
@@ -1387,15 +1385,6 @@ def test_the_builder_refuses_at_validate_what_save_would_refuse():
                 assert box.sentence in mb.status.text(), mb.status.text()
             assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
 
-        # a drive frequency of 0 ...
-        row.force_kind.setCurrentIndex(kinds.index("sin"))
-        row.forcing_fields()["freq"].setText("0")
-        _refused("forcing_value", "Variable 'x': forcing freq must be > 0")
-        # ... and a negative exponential time constant
-        row.force_kind.setCurrentIndex(kinds.index("exponential"))
-        row.forcing_fields()["tau"].setText("-1")
-        _refused("forcing_value", "Variable 'x': forcing tau must be > 0")
-        row.force_kind.setCurrentIndex(kinds.index(""))
         # a t_scale AT the ceiling: the rule is "below", so the ceiling itself is refused
         mb.t_scale.setText(repr(model_store.T_SCALE_MAX_S))
         _refused("t_scale", "t_scale must be below")
@@ -1403,49 +1392,16 @@ def test_the_builder_refuses_at_validate_what_save_would_refuse():
         _remove_user_model(name)
 
 
-def test_a_negative_drive_amplitude_is_refused_at_validate_at_save_and_at_load(tmp_path):
+def test_a_negative_drive_amplitude_is_refused_at_load(tmp_path):
     """A drive amplitude is a magnitude -- its sign is the phase's (or, for an exponential drive, its
-    ``sign``'s) -- and its saved box is floored at 0 (``_forcing_bounds``), so amp = -2 saved a (0, 0)
-    box that excluded its own value, and Validate and Save both passed it. ``forcing_value_problem``
-    refuses it now, so the builder's Validate and Save show the yellow box naming the forcing box and
-    nothing is written, and a saved JSON carrying one is refused at load (the shipped SHM and SHM2
-    carry no forcing). A zero amplitude is still a legitimate "no drive"."""
+    ``sign``'s) -- so a version-1-to-3 file whose drive has a negative one is refused at load, by the
+    rules such a file has always been checked by (the shipped SHM and SHM2 carry no drive). A zero
+    amplitude is still a legitimate "no drive"."""
     import json
-    from core.gui import fields as gui_fields
-    from core.gui.screens.model_builder_screen import _FORCE_KINDS, ModelBuilderScreen
-    from tests._fixtures import all_asked, forget_asked
 
     assert model_store.forcing_value_problem("x", "amp", 0.0) is None, "amp = 0 is 'no drive'"
     said = model_store.forcing_value_problem("x", "amp", -0.5)
     assert said and said.startswith("Variable 'x': forcing amp must be >= 0 (got -0.5)"), said
-
-    qt_app()
-    name = "UMTESTNEGAMP"
-    try:
-        mb = build_part(ModelBuilderScreen)
-        mb.name_edit.setText(name)
-        mb.vars_edit.setText("x")
-        mb._set_variables()
-        row = mb._var_rows[0]
-        row.drift.setText("-k*x")
-        row.noise.setText("d0")
-        mb._detect_params()
-        mb._param_fields["k"].set_spec(1.0, 0.5, 1.5)
-        mb._param_fields["d0"].set_spec(0.01, 0.001, 0.1)
-        row.force_kind.setCurrentIndex([k for k, _ in _FORCE_KINDS].index("sin"))
-        for pname, val in (("amp", "-0.5"), ("freq", "10.0"), ("phase", "0.0"), ("offset", "0.0")):
-            row.forcing_fields()[pname].setText(val)
-        for click in (mb._validate_clicked, mb._save):
-            forget_asked()
-            click()
-            assert len(all_asked()) == 1, f"{click.__name__}: {mb.status.text()}"
-            box = all_asked()[0]
-            assert (box.kind, box.marker) == ("refusal", "warn")
-            assert "forcing amp must be >= 0" in box.sentence, box.sentence
-            assert box.beneath == gui_fields.fix_sentence("forcing_value")
-        assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
-    finally:
-        _remove_user_model(name)
 
     doc = json.loads((config.MODELS_PATH / "SHM.json").read_text(encoding="utf-8"))
     doc["variables"][0]["forcing"] = {"kind": "sin", "params": {"amp": -0.5, "freq": 10.0,
@@ -1456,30 +1412,313 @@ def test_a_negative_drive_amplitude_is_refused_at_validate_at_save_and_at_load(t
         model_store.load_user_model(saved)
 
 
+# ── the model file's version 4: the migration, the strict reader, the save, the drive's width ──────────
+def test_a_version_3_drive_becomes_an_entry_point_on_its_variable():
+    """A version-3 file declares a drive per variable, added after that variable's drift. Read as version 4, the
+    drive becomes an entry point on its variable, F_x, on the default scale (no unit and no scale), written at the
+    end of the drift as (drift) + F_x, so the drift is what it was and the drive is added after it; the drive's kind
+    and settings go, and every variable's forcing key with them. The migration builds a new document: the one it is
+    given is left as it was, whatever is done to the new one, and a model without a drive gains no entry point."""
+    doc3 = _doc_version_3(forcing_entry=_SIN_DRIVE)
+    before = copy.deepcopy(doc3)
+    doc4 = model_store.to_version_4(doc3)
+    assert doc4["schema_version"] == 4
+    assert doc4["entry_points"] == [{"name": "F_x"}]
+    assert doc4["variables"] == [{"name": "x", "drift": "(-k1*x) + F_x", "D": "d0", "init": 0.1},
+                                 {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}], doc4["variables"]
+    assert (doc4["name"], doc4["params"], doc4["rescale"]) == (before["name"], before["params"], before["rescale"])
+    assert doc3 == before, "the version-3 document was changed"
+    doc4["params"]["k1"]["value"] = 9.0
+    doc4["rescale"]["x_scale"] = 1.0
+    assert doc3 == before, "the version-4 document shares a part with the version-3 one"
+    undriven = model_store.to_version_4(_doc_version_3())
+    assert "entry_points" not in undriven and undriven["variables"][0]["drift"] == "-k1*x", undriven
+
+
+def test_a_migrated_entry_point_never_takes_a_taken_name():
+    """The entry point a version-3 drive becomes takes the first of F_x, F_x_2, F_x_3, ... that nothing in the model
+    uses, so that the name means one thing: when F_x is already a parameter, the entry point is F_x_2, and the model
+    compiles with both; when a noise also names F_x_2, it is F_x_3."""
+    doc3 = _doc_version_3(forcing_entry=_SIN_DRIVE)
+    doc3["variables"][0]["drift"] = "-k1*x + F_x"
+    doc3["params"]["F_x"] = {"value": 0.2, "lo": 0.0, "hi": 1.0, "box": "linear"}
+    doc4 = model_store.to_version_4(doc3)
+    assert doc4["entry_points"] == [{"name": "F_x_2"}], doc4.get("entry_points")
+    assert doc4["variables"][0]["drift"] == "(-k1*x + F_x) + F_x_2", doc4["variables"][0]
+    compiled = model_store.compile_model(doc4)
+    assert (compiled.param_names, compiled.entry_names) == (["k1", "F_x", "d0"], ["F_x_2"])
+    doc3["variables"][1]["D"] = "F_x_2"
+    assert model_store.to_version_4(doc3)["entry_points"] == [{"name": "F_x_3"}]
+
+
+def test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates(tmp_path):
+    """A version-1-to-3 file is checked by the rules it has always been checked by before it migrates, so it is
+    refused wherever it was, in the same words, though the migration drops the drive's settings those rules check. A
+    copy of a shipped model with a valid drive on x loads as version 4, the drive an entry point; with a negative
+    amplitude, or a sinusoidal drive missing three of its settings, it is refused at load with the sentence it has
+    always been refused with."""
+    import json
+    shm = json.loads((config.MODELS_PATH / "SHM.json").read_text(encoding="utf-8"))
+    saved = tmp_path / "SHM.json"                  # a copy: nothing under Resources/ is written
+
+    def load_with(drive):
+        doc = copy.deepcopy(shm)
+        doc["variables"][0]["forcing"] = drive
+        saved.write_text(json.dumps(doc), encoding="utf-8")
+        return model_store.load_user_model(saved)
+
+    loaded = load_with(copy.deepcopy(_SIN_DRIVE))
+    assert (loaded["schema_version"], loaded.get("entry_points")) == (4, [{"name": "F_x"}]), loaded
+    assert loaded["variables"][0] == {"name": "x", "drift": "(v) + F_x", "D": "0", "init": 1.0}, loaded["variables"]
+    with pytest.raises(ValueError) as negative:
+        load_with({"kind": "sin", "params": {"amp": -0.5, "freq": 10.0, "phase": 0.0, "offset": 0.0}})
+    assert str(negative.value) == (
+        "Variable 'x': forcing amp must be >= 0 (got -0.5). An amplitude is a magnitude: a drive's sign is set by its "
+        "phase (or, for an exponential drive, by its sign), and the amplitude's saved box starts at 0."), negative.value
+    with pytest.raises(ValueError) as short:
+        load_with({"kind": "sin", "params": {"amp": 0.5}})
+    assert str(short.value) == "Variable 'x': sin forcing needs exactly ['amp', 'freq', 'offset', 'phase'].", short.value
+
+
+def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
+    """Reading a model file never writes it: loading a copy of each shipped model (both version 1), compiling it and
+    taking its view for the model builder leave its bytes and its modification time as they were, and so do those of
+    a version-3 file with a drive, which reads as version 4. A file becomes version 4 only when it is saved."""
+    import json
+    import shutil
+    files = []
+    for name in ("SHM", "SHM2"):
+        copied = tmp_path / f"{name}.json"
+        shutil.copy2(config.MODELS_PATH / f"{name}.json", copied)
+        files.append(copied)
+    driven = tmp_path / "UMTESTTHREE.json"
+    driven.write_text(json.dumps(_doc_version_3(forcing_entry=_SIN_DRIVE)), encoding="utf-8")
+    files.append(driven)
+    for path in files:
+        held = (path.read_bytes(), path.stat().st_mtime_ns)
+        doc = model_store.load_user_model(path)
+        model_store.compile_model(doc)
+        model_store.builder_view(path)
+        assert (path.read_bytes(), path.stat().st_mtime_ns) == held, f"reading {path.name} rewrote it"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["SHM.json", "SHM2.json", "UMTESTTHREE.json"]
+
+
+def test_a_version_4_file_is_checked_strictly(tmp_path):
+    """A version-4 file is read strictly, the shape of every part checked before anything is compiled, so that no
+    part misspelt or misplaced is read as a part left out: a model read without its entry points would fall back to
+    the drive per variable, the one chi mode fills. The hair bundle's file, which uses every part, loads and compiles
+    as written; each case below, one or more per rule of the file's shape, is refused at load, the message naming the
+    key or the name at fault. The name, the boxes and the display scales are told as a version-3 file's are."""
+    import json
+    path = tmp_path / "UMTESTFOUR.json"
+
+    def load(doc):
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return model_store.load_user_model(path)
+
+    loaded = load(_doc_version_4())
+    assert loaded == _doc_version_4()
+    assert model_store.compile_model(loaded).entry_names == ["F"]
+
+    cases = []
+    doc = _doc_version_4()
+    doc["entry_point"] = doc.pop("entry_points")
+    cases.append(("a misspelt top-level key", doc, ["'entry_point'"]))
+    doc = _doc_version_4()
+    doc["intermediate"] = doc.pop("intermediates")
+    cases.append(("another misspelt top-level key", doc, ["'intermediate'"]))
+    doc = _doc_version_4()
+    doc["variables"][0]["forcing"] = None
+    cases.append(("a variable with a drive of its own", doc, ["'forcing'", "entry points"]))
+    doc = _doc_version_4()
+    doc["variables"][1]["noise"] = "0"
+    cases.append(("a variable with a key of no meaning", doc, ["'noise'", "'xa'"]))
+    doc = _doc_version_4()
+    doc["params"]["k"]["lo"] = 3.0
+    cases.append(("a box upside down", doc, ["Parameter 'k': lo must be < hi (got [3.0, 2.0])."]))
+    doc = _doc_version_4()
+    doc["params"]["p"] = {"value": 0.5, "lo": 0.0, "hi": 1.0, "box": "linear"}
+    cases.append(("a parameter named like an intermediate", doc, ["'p'", "intermediate"]))
+    doc = _doc_version_4()
+    doc["params"]["f_scale"] = {"value": 0.5, "lo": 0.0, "hi": 1.0, "box": "linear"}
+    cases.append(("a parameter named like a scale", doc, ["'f_scale'", "scale"]))
+    doc = _doc_version_4()
+    doc["intermediates"][1] = {"name": "p", "expression": "1/(1 + a*exp(-beta*(x - xa)))"}
+    cases.append(("an intermediate with a misspelt key", doc, ["'p'", "'expression'"]))
+    doc = _doc_version_4()
+    doc["entry_points"] = [{"name": "F", "unit": "N"}]
+    cases.append(("a unit without a scale", doc, ["'F'", "x_scale / t_scale"]))
+    doc = _doc_version_4()
+    del doc["entry_points"][0]["scale"]
+    cases.append(("a derived scale without a scale", doc, ["'F'", "'derived'"]))
+    doc = _doc_version_4()
+    del doc["entry_points"][0]["unit"]
+    cases.append(("a scale without a unit", doc, ["'F'", "unit"]))
+    doc = _doc_version_4()
+    doc["entry_points"][0]["derived"]["input"] = doc["entry_points"][0]["derived"].pop("inputs")
+    cases.append(("a derived scale with a misspelt key", doc, ["'F'", "'input'"]))
+    doc = _doc_version_4()
+    doc["constants"]["k_B"] = {"value": 1.380649e-23}
+    cases.append(("a constant without a unit", doc, ["'k_B'", "unit"]))
+    doc = _doc_version_4()
+    doc["constants"]["k_B"]["value"] = "1.380649e-23"
+    cases.append(("a constant's value as text", doc, ["'k_B'", "number"]))
+    for what, doc, needles in cases:
+        with pytest.raises(ValueError) as refused:
+            load(doc)
+        assert all(needle in str(refused.value) for needle in needles), (what, str(refused.value))
+
+
+def test_unknown_versions_are_refused(tmp_path):
+    """A model file is read at versions 1 to 4 alone: 0, 5 and the text "4" are each refused at load and at save, the
+    message naming the version given and saying that versions 1 to 4 are read, and nothing is written."""
+    import json
+    name = "UMTESTVERSION"
+    path = tmp_path / f"{name}.json"
+    for version in (0, 5, "4"):
+        doc = {**_doc_version_4(name), "schema_version": version}
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        for read in (model_store.load_user_model, model_store.save_user_model):
+            with pytest.raises(ValueError) as refused:
+                read(path if read is model_store.load_user_model else doc)
+            said = str(refused.value)
+            assert "versions 1 to 4" in said and repr(version) in said, (version, read.__name__, said)
+    assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
+    for base in (config.BOUNDS_PATH, config.CELL_PATH, config.UNITS_PATH):
+        assert not (base / name.lower()).exists(), base
+
+
+def test_a_save_writes_version_4():
+    """A save writes version 4 whatever version it is handed: a version-1 document is written with
+    "schema_version": 4 and variables without a forcing key, and a version-3 document with a drive is written with
+    its entry point, its drift naming it. Neither bounds nor cell file declares a drive parameter: each keeps the
+    Forcing section's heading, empty, as the files of a model without a drive always have."""
+    import json
+    name, folder = "UMTESTSAVED", "umtestsaved"
+    json_path = config.MODELS_PATH / f"{name}.json"
+
+    def files_have_no_drive():
+        _, _, declared, _ = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / folder / "default.txt"))
+        assert list(declared) == [], declared
+        for base in (config.BOUNDS_PATH, config.CELL_PATH):
+            lines = (base / folder / "default.txt").read_text(encoding="utf-8").splitlines()
+            assert lines[-1] == "# Forcing Parameters" and lines[-2].startswith("t_scale"), (base, lines)
+
+    try:
+        model_store.save_user_model(_doc(name))
+        written = json.loads(json_path.read_text(encoding="utf-8"))
+        assert written["schema_version"] == 4, written["schema_version"]
+        assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
+        assert "entry_points" not in written, written
+        files_have_no_drive()
+
+        model_store.save_user_model(_doc_version_3(name, _SIN_DRIVE))
+        written = json.loads(json_path.read_text(encoding="utf-8"))
+        assert (written["schema_version"], written.get("entry_points")) == (4, [{"name": "F_x"}]), written
+        assert written["variables"] == [{"name": "x", "drift": "(-k1*x) + F_x", "D": "d0", "init": 0.1},
+                                        {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}], written
+        files_have_no_drive()
+    finally:
+        _remove_user_model(name)
+
+
+def test_a_model_with_a_drive_is_still_refused_by_inference():
+    """A model of one's own with a drive is registered but refused by parameter inference, whichever version declares
+    it: a version-3 file with a drive, as the builder used to save it, whose drive is read as an entry point now, and
+    which registering leaves on disk as it was; the same model saved now, as version 4 with its entry point; and a
+    version-4 model that declares one. For each, user_model_has_forcing is True and is_sbi_user_model False; the same
+    model without its drive is admitted."""
+    import json
+    names = ("UMTESTDRIVEN", "UMTESTRESAVED", "UMTESTENTRY", "UMTESTUNDRIVEN")
+    on_disk = config.MODELS_PATH / f"{names[0]}.json"
+    with_entry = {"schema_version": 4, "name": names[2],
+                  "variables": [{"name": "x", "drift": "-k1*x + F", "D": "d0", "init": 0.1}],
+                  "entry_points": [{"name": "F"}],
+                  "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
+    try:
+        on_disk.write_text(json.dumps(_doc_version_3(names[0], _SIN_DRIVE), indent=2), encoding="utf-8")
+        held = (on_disk.read_bytes(), on_disk.stat().st_mtime_ns)
+        model_store.save_user_model(_doc_version_3(names[1], _SIN_DRIVE))
+        model_store.save_user_model(with_entry)
+        model_store.save_user_model(_doc_version_3(names[3]))
+        registry.load_user_models()
+        assert [p.name for p, _ in registry.load_errors if p.stem in names] == [], registry.load_errors
+        for name, driven in zip(names, (True, True, True, False)):
+            assert name in config.VALID_MODELS, name
+            assert registry.user_model_has_forcing(name) is driven, name
+            assert registry.is_sbi_user_model(name) is (not driven), name
+        assert registry.get(names[0]).compiled.entry_names == ["F_x"]
+        assert (on_disk.read_bytes(), on_disk.stat().st_mtime_ns) == held, "registering the version-3 file rewrote it"
+    finally:
+        for name in names:
+            _remove_user_model(name)
+        registry.load_user_models()
+
+
+def test_the_drive_width_follows_the_entry_points(monkeypatch):
+    """A drive is as wide as the model reads it: one channel per variable for a model without entry points, the drive
+    chi mode fills, and one per entry point otherwise, so n_force_channels gives 2 and 1 for these two models of two
+    variables. The prior's stability screen, its sweep and its walk, hands every simulation a zero drive that wide and
+    runs; a model with one entry point refuses a drive two channels wide."""
+    from core.SBI.Priors.user_prior import UserPrior
+    variables = [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.1},
+                 {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}]
+    driven = [{**variables[0], "drift": "-k*x + y + F"}, variables[1]]
+    models = {"UMTESTWIDE": (variables, parse_user_model(variables), 2),
+              "UMTESTNARROW": (driven, parse_user_model(driven, (), [{"name": "F"}]), 1)}
+    real, widths = registry.make_user_simulator, []
+
+    def simulator(spec, params, force, *args, **kwargs):
+        widths.append(force.shape[1])
+        return real(spec, params, force, *args, **kwargs)
+
+    monkeypatch.setattr(registry, "make_user_simulator", simulator)
+    t = torch.linspace(0.0, 2.0, 41)
+    bounds = [(0.5, 1.5), (0.01, 0.1)]
+    try:
+        for name, (declared, compiled, width) in models.items():
+            spec = registry.ModelSpec(name, list(compiled.param_names), is_user_model=True, n_vars=2,
+                                      variables=copy.deepcopy(declared), compiled=compiled)
+            registry.register(spec)
+            assert forcing.n_force_channels(name, {}, 2) == width, name
+            torch.manual_seed(0)
+            prior = UserPrior(spec)
+            prior.sweep_device = torch.device("cpu")      # what construct_prior resolves on a computer without a card
+            del widths[:]
+            swept = prior._global_map(t, 2, bounds, 1, 8, 2, False, False)
+            walked = prior._local_map(t, swept, 4, 2, len(swept) + 4, 0.01, 1, False, False, bounds)
+            assert len(swept) == 8 and set(map(tuple, swept)) <= set(walked), name
+            assert len(widths) >= 3 and set(widths) == {width}, (name, widths)
+            with pytest.raises(RuntimeError, match="one channel per"):
+                real(spec, torch.tensor([[1.0, 0.05]]), torch.zeros(1, 3 - width, 41), torch.tensor([[0.1, 0.0]]), t)
+    finally:
+        for name in models:
+            registry.unregister(name)
+
+
 def test_a_model_round_trips_through_the_builder_and_back():
     """Build a model in the screen, save it, load it back, and the form assembles the SAME document.
 
     The builder is the one surface where a user types a model from nothing, and every field it drops
-    on the way back is silent: a forcing amplitude, a box coordinate or an initial condition that
-    quietly reverts to its default would be discovered only by a later run that behaved differently
-    from the form the operator was looking at. The pieces are individually tested -- ``_ParamRow``
-    preserves a custom box across a re-detect, ``model_store`` emits a parseable triple -- but
-    nothing has ever asserted that the WHOLE path is lossless.
+    on the way back is silent: a box coordinate or an initial condition that quietly reverts to its
+    default would be discovered only by a later run that behaved differently from the form the
+    operator was looking at. The pieces are individually tested -- ``_ParamRow`` preserves a custom
+    box across a re-detect, ``model_store`` emits a parseable triple -- but nothing has ever asserted
+    that the WHOLE path is lossless.
 
-    Exercises the fields most likely to be lost: a forcing block with four parameters, a log box
-    with a positive lower bound, a non-default initial condition, and both display scales. Writes a
-    throwaway UMTEST* model into the real Resources tree and removes it in a finally -- the
-    convention every other round trip in this file follows.
+    Exercises the fields most likely to be lost: a log box with a positive lower bound, a non-default
+    initial condition, and both display scales. The document the form assembles is version 4, its
+    variables carrying no forcing key. Writes a throwaway UMTEST* model into the real Resources tree
+    and removes it in a finally -- the convention every other round trip in this file follows.
 
     Every typed value differs from its box's default, and the model is read back into a FRESH
     screen: ``reset()`` never clears the scales, so a reload into the screen that saved -- or a
     value equal to the default -- would pass even if ``load_existing`` never set it.
     """
-    from core.gui.screens.model_builder_screen import _FORCE_KINDS, ModelBuilderScreen
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
 
     qt_app()
     name = "UMTESTRT"
-    sin_index = [k for k, _ in _FORCE_KINDS].index("sin")
     try:
         mb = build_part(ModelBuilderScreen)
         mb.name_edit.setText(name)
@@ -1488,9 +1727,6 @@ def test_a_model_round_trips_through_the_builder_and_back():
         mb._var_rows[0].drift.setText("-k1*x")
         mb._var_rows[0].noise.setText("d0")
         mb._var_rows[0].init.setText("0.1")
-        mb._var_rows[0].force_kind.setCurrentIndex(sin_index)
-        for pname, val in (("amp", 0.5), ("freq", 10.0), ("phase", 0.25), ("offset", 0.1)):
-            mb._var_rows[0]._force_fields["sin"][pname].setText(repr(val))
         mb._var_rows[1].drift.setText("-y + x")
         mb._var_rows[1].noise.setText("0")
         mb._var_rows[1].init.setText("0.0")
@@ -1502,6 +1738,8 @@ def test_a_model_round_trips_through_the_builder_and_back():
         mb._param_fields["d0"].set_spec(0.05, 0.01, 0.1, "log")   # a log box needs min > 0
 
         before = mb._assemble_doc()
+        assert before["schema_version"] == 4, before["schema_version"]
+        assert [sorted(v) for v in before["variables"]] == [["D", "drift", "init", "name"]] * 2, before["variables"]
         mb._save()
         assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
 
@@ -1512,6 +1750,162 @@ def test_a_model_round_trips_through_the_builder_and_back():
             [k for k in set(before) | set(after) if before.get(k) != after.get(k)]
     finally:
         _remove_user_model(name)
+
+
+def _live_inputs(builder) -> list:
+    """The model builder's controls a person could type into or press now: its boxes, pickers, check boxes and
+    buttons, the way back to the list aside (the help badges are no input)."""
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QPushButton
+    found = (builder.findChildren(QLineEdit) + builder.findChildren(QComboBox) + builder.findChildren(QCheckBox)
+             + [b for b in builder.findChildren(QPushButton) if b.text() != "Back to your models"])
+    return [w for w in found if w.isEnabled()]
+
+
+def test_the_builder_has_no_drive_boxes():
+    """A drive is no longer declared per variable, so a variable's row in the model builder holds its drift, its noise
+    strength and its initial condition, and nothing else; and the document the builder assembles is version 4, its
+    variables carrying no forcing key."""
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    qt_app()
+    mb = build_part(ModelBuilderScreen)
+    mb.name_edit.setText("UMTESTNODRIVE")
+    mb.vars_edit.setText("x, y")
+    mb._set_variables()
+    for row in mb._var_rows:
+        assert set(row.findChildren(QLineEdit)) == {row.drift, row.noise, row.init}, row.var_name
+        assert row.findChildren(QComboBox) == [], row.var_name
+        assert [b for b in row.findChildren(QAbstractButton) if b.objectName() != "helpBadge"] == [], row.var_name
+    mb._var_rows[0].drift.setText("-k*x + y")
+    mb._var_rows[0].noise.setText("d0")
+    mb._var_rows[1].drift.setText("x - y")
+    mb._detect_params()
+    doc = mb._assemble_doc()
+    assert doc["schema_version"] == 4, doc["schema_version"]
+    assert doc["variables"] == [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.0},
+                                {"name": "y", "drift": "x - y", "D": "0", "init": 0.0}], doc["variables"]
+
+
+def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path, monkeypatch):
+    """A model that uses a part the builder cannot show yet opens read-only, for a save from the builder writes only
+    what its form holds, and would drop the part. A hand-written model with a named intermediate opens with its fields
+    filled from its file, its parameters as the file lists them; every input, Validate and Save are disabled, and the
+    status line says why. Save and Validate pressed all the same do nothing: the status line stays and nothing is
+    saved. reset() makes the form editable again, and a model typed then validates. A version-3 file with a drive
+    opens read-only too, its drive an entry point now, and neither file is rewritten. A model that uses every part
+    names the three."""
+    import json
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    qt_app()
+    saves = []
+    monkeypatch.setattr(model_store, "save_user_model", saves.append)
+    four, three = "UMTESTREADONLY", "UMTESTREADTHREE"
+    paths = {name: config.MODELS_PATH / f"{name}.json" for name in (four, three)}
+    box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
+    with_intermediate = {"schema_version": 4, "name": four,
+                         "variables": [{"name": "x", "drift": "-k*q", "D": "d0", "init": 0.1}],
+                         "intermediates": [{"name": "q", "expr": "x - c0"}],
+                         "params": {"k": dict(box), "d0": {**box, "value": 0.05, "lo": 0.01, "hi": 0.1},
+                                    "c0": dict(box)},
+                         "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
+    try:
+        paths[four].write_text(json.dumps(with_intermediate, indent=2), encoding="utf-8")
+        paths[three].write_text(json.dumps(_doc_version_3(three, _SIN_DRIVE), indent=2), encoding="utf-8")
+        held = {name: (path.read_bytes(), path.stat().st_mtime_ns) for name, path in paths.items()}
+        mb = build_part(ModelBuilderScreen)
+        assert mb.name_edit in _live_inputs(mb), "the premise: a fresh form takes input"
+        for name, parts in ((four, "named intermediates"), (three, "entry points")):
+            reason = (f"This model uses {parts}, which the model builder cannot show yet. It is open read-only, so "
+                      f"that a save cannot drop them.")
+            mb.load_existing(name)
+            assert mb.status.text() == reason, mb.status.text()
+            assert _live_inputs(mb) == [], [(type(w).__name__, getattr(w, "text", lambda: "")()) for w in _live_inputs(mb)]
+            assert not mb.btn_validate.isEnabled() and not mb.btn_save.isEnabled()
+            on_disk = model_store.load_user_model(paths[name])
+            assert mb.name_edit.text() == name
+            assert [row.drift.text() for row in mb._var_rows] == [v["drift"] for v in on_disk["variables"]]
+            assert {p: row.spec() for p, row in mb._param_fields.items()} == {
+                p: (e["value"], e["lo"], e["hi"], e["box"]) for p, e in on_disk["params"].items()}
+            assert list(mb._param_fields) == list(on_disk["params"]), "the parameters are not the file's"
+            mb._save()
+            mb._validate_clicked()
+            assert mb.status.text() == reason, f"a press did something on a read-only form: {mb.status.text()}"
+            assert saves == []
+            assert (paths[name].read_bytes(), paths[name].stat().st_mtime_ns) == held[name], f"{name} was rewritten"
+        assert mb._var_rows[0].drift.text() == "(-k1*x) + F_x"
+
+        mb.reset()
+        live = _live_inputs(mb)
+        assert {mb.name_edit, mb.vars_edit} <= set(live) and mb.btn_validate in live and mb.btn_save in live
+        assert mb.status.text() == ""
+        mb.name_edit.setText("UMTESTAFTER")
+        mb.vars_edit.setText("x")
+        mb._set_variables()
+        mb._var_rows[0].drift.setText("-k*x")
+        mb._detect_params()
+        assert mb._var_rows[0].drift in _live_inputs(mb)
+        mb._validate_clicked()
+        assert mb.status.text().startswith("'UMTESTAFTER' is valid"), mb.status.text()
+    finally:
+        for path in paths.values():
+            path.unlink(missing_ok=True)
+
+    every = tmp_path / "UMTESTFOUR.json"
+    every.write_text(json.dumps(_doc_version_4()), encoding="utf-8")
+    assert model_store.builder_view(every)[1] == (
+        "This model uses named intermediates, entry points and constants, which the model builder cannot show yet. "
+        "It is open read-only, so that a save cannot drop them.")
+
+
+def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
+    """A version-4 file that uses none of the parts the builder cannot show opens for editing, as an older file does,
+    the form assembling the document the file holds, and its Save writes version 4 again. An older file becomes
+    version 4 only when it is saved there: a version-1 file, as an older builder wrote it, and a shipped model are
+    each opened without a byte or a modification time changing, and the first, saved, is version 4."""
+    import json
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    qt_app()
+    name, older = "UMTESTEDITFOUR", "UMTESTEDITONE"
+    json_path, older_path = (config.MODELS_PATH / f"{n}.json" for n in (name, older))
+    doc = {"schema_version": 4, "name": name,
+           "variables": [{"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1},
+                         {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}],
+           "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
+    try:
+        json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        mb = build_part(ModelBuilderScreen)
+        mb.load_existing(name)
+        assert mb.status.text() == f"Editing '{name}'. Renaming saves a copy under the new name.", mb.status.text()
+        live = _live_inputs(mb)
+        assert {mb.name_edit, mb.vars_edit, mb._var_rows[0].drift} <= set(live)
+        assert mb.btn_validate in live and mb.btn_save in live
+        assert mb._assemble_doc() == doc
+        mb._save()
+        assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
+        assert json.loads(json_path.read_text(encoding="utf-8")) == doc
+
+        older_path.write_text(json.dumps(_doc(older), indent=2), encoding="utf-8")     # version 1
+        held = (older_path.read_bytes(), older_path.stat().st_mtime_ns)
+        mb.load_existing(older)
+        assert mb.status.text() == f"Editing '{older}'. Renaming saves a copy under the new name.", mb.status.text()
+        assert mb.name_edit in _live_inputs(mb)
+        assert (older_path.read_bytes(), older_path.stat().st_mtime_ns) == held, "opening a version-1 file rewrote it"
+        mb._save()
+        assert mb.status.text().startswith(f"Saved '{older}'"), mb.status.text()
+        written = json.loads(older_path.read_text(encoding="utf-8"))
+        assert written["schema_version"] == 4, written["schema_version"]
+        assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
+
+        shipped = config.MODELS_PATH / "SHM.json"
+        held = (shipped.read_bytes(), shipped.stat().st_mtime_ns)
+        mb.load_existing("SHM")
+        assert mb.status.text() == "Editing 'SHM'. Renaming saves a copy under the new name.", mb.status.text()
+        assert mb.name_edit in _live_inputs(mb)
+        assert (shipped.read_bytes(), shipped.stat().st_mtime_ns) == held, "opening SHM rewrote it"
+    finally:
+        _remove_user_model(name)
+        _remove_user_model(older)
+        registry.load_user_models()
 
 
 def test_model_store_rejects_unusable_values_and_names():

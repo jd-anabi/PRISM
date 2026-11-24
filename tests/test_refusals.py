@@ -43,7 +43,7 @@ BASE_KEYS = (
     "seed",
     "artifact", "note",
     # the model builder
-    "param_value", "param_min", "param_max", "init", "x_scale", "t_scale", "forcing_value",
+    "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
     # a run plan: the file to correct, and the three settings a plan holds that no stage's rule names
     "plan", "chi_mode", "reparam_rotate", "expected_epochs",
 )
@@ -110,7 +110,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) == 98, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) == 97, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -1209,7 +1209,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "fisher_points": "--fisher-points", "accept_truncated": "--accept-truncated",
         "accept_other_observation": "--accept-other-observation", "name": "--name", "observation_name": None,
         "artifact": None, "note": "--note", "param_value": None,
-        "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None, "forcing_value": None,
+        "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": "--spont",
         "recording_forced": "--forced", "recording_probe": "--forced", "drive_amplitude": "--drive",

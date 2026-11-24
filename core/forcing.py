@@ -8,9 +8,6 @@ then nondimensionalize as F_nd = (F_dim - f_offset) / f_scale with the identical
 index that names T and no f_scale -- a tier-1 box's inferred index -- raises RuntimeError instead
 (``require_simulator_index``).
 
-``build_user_force_tensor`` assembles the per-variable force tensor for a user model: ONE row per
-state variable, zeros where unforced -- the UserModel adds force[:, j, t] to variable j.
-
 Kept light on purpose (torch, numpy, the helpers and ``core.SBI.derived``, which imports only torch;
 no sbi import) so the GUI and headless tests can import it without pulling the SBI stack.
 """
@@ -65,18 +62,25 @@ def n_force_channels(model: str, forcing_idx: dict | None = None, n_vars: int | 
 
     The channel count is a property of the MODEL's drift, not of the cell's declared forcing params:
     a driveless Hopf config declares no "amp_y" but HopfModel still indexes ``force_step[:, 1]``.
-    Unknown built-ins fall back to ``n_vars``, which is always wide enough.
+    Unknown built-ins fall back to ``n_vars``, which is always wide enough. A user model's drive is as
+    wide as its compiled definition reads it (``CompiledUserModel.n_drive_channels``): one channel
+    per entry point, each read where the drifts name it, or, for a model that declares none, one per
+    state variable, added after that variable's drift -- the drive chi mode pads its probe onto.
 
     :param model: model name (built-in or user-defined).
     :param forcing_idx: forcing-param name -> column map. Only consulted to widen a built-in to the
                         legacy dual-channel Hopf convention when "amp_y" is present.
-    :param n_vars: number of state variables. Required for user models (which index force[:, j, t]
-                   per variable, see build_user_force_tensor) and for the unknown-built-in fallback.
+    :param n_vars: number of state variables. Required for the unknown-built-in fallback, and for a
+                   user model registered without a compiled definition, which keeps one channel per
+                   state variable.
     :return: channel count for a (batch, n_channels, T) force tensor.
     """
     from core import registry            # local: forcing.py stays importable without the registry
 
     if registry.is_user_model(model):
+        compiled = registry.get(model).compiled
+        if compiled is not None:
+            return compiled.n_drive_channels
         if n_vars is None:
             raise ValueError(f"n_vars is required to size the force tensor for user model '{model}'.")
         return n_vars
@@ -132,7 +136,7 @@ def build_nondim_force_tensor(
     :param t_nd: non-dimensional time vector, shape (T,).
     :param rescale_params: rescaling parameter values, shape (batch, n_rescale).
     :param forcing_idx: maps forcing param names to columns of forcing_params. Parameter names are
-                        looked up with ``name_suffix`` appended (user models name theirs amp_<var> etc.).
+                        looked up with ``name_suffix`` appended.
                         For kind="sin" with no suffix, an "amp_y" entry builds the legacy second (Hopf)
                         channel sharing freq/phase/offset.
     :param rescale_idx: maps rescale param names to columns of rescale_params. If it names neither
@@ -204,38 +208,6 @@ def build_nondim_force_tensor(
         tau = fp("tau")
         f_dim = amp * torch.exp(exp_sign * t_dim / tau) + offset
     return ((f_dim - f_offset) / f_scale).unsqueeze(1)                   # (batch, 1, T)
-
-
-def build_user_force_tensor(
-    spec,
-    forcing_params: torch.Tensor,
-    t_nd: torch.Tensor,
-    rescale_params: torch.Tensor,
-    forcing_idx: dict,
-    rescale_idx: dict,
-) -> torch.Tensor:
-    """
-    The (batch, n_vars, T) force tensor for a user model spec (registry.ModelSpec): one row per state
-    variable in declared order, built from that variable's forcing entry (params named <name>_<var>),
-    zeros for unforced variables. All-zeros when nothing is forced.
-    """
-    batch = rescale_params.shape[0]
-    n_t = t_nd.shape[0]
-    zeros = None
-    rows = []
-    for v in spec.variables:
-        forcing = v.get("forcing") or None
-        if forcing:
-            row = build_nondim_force_tensor(
-                forcing_params, t_nd, rescale_params, forcing_idx, rescale_idx,
-                kind=forcing["kind"], exp_sign=float(forcing.get("sign", 1.0)),
-                name_suffix=f"_{v['name']}")
-            rows.append(row[:, 0, :])
-        else:
-            if zeros is None:
-                zeros = torch.zeros((batch, n_t), dtype=t_nd.dtype, device=t_nd.device)
-            rows.append(zeros)
-    return torch.stack(rows, dim=1)
 
 
 def build_nondim_sin_force_tensor(
