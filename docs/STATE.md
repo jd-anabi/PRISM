@@ -4018,7 +4018,7 @@ only `--store-root`; the diagnostic card runs need it pointed at the same store.
 
 ````markdown
   ```powershell
-  $py = "C:\Users\J\anaconda3\envs\biophys-env\python.exe"
+  $py = ".\.venv\Scripts\python.exe"
   $B  = "--bounds","Resources/Bounds/nadrowski/master.txt"
   $C  = "--cell","Resources/Cells/nadrowski/master_spont.txt"
   $S  = "<scratch>"

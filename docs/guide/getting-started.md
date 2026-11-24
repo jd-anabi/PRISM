@@ -7,9 +7,10 @@ PRISM keeps what it reads and what it writes.
 
 ## Launching PRISM
 
-PRISM runs in the conda environment the root README's [installation steps](../../README.md#installation)
-create (`biophys-env`). On Windows the launcher, `run.bat`, finds that environment itself. Every other
-command below runs the `python` it finds, so activate the environment first: only its `python` has
+PRISM runs in the environment that `uv sync --locked` builds in the repository's folder, `.venv`, as
+the root README's [installation steps](../../README.md#installation) say. The launchers find it
+themselves. Every other command below runs with its `python`: `.venv\Scripts\python.exe` on Windows,
+`.venv/bin/python` on macOS and Linux, or `python` after activating `.venv`. Only its `python` has
 PRISM's dependencies installed.
 
 | to start | on Windows (PowerShell) | on macOS and Linux (bash) |
@@ -18,9 +19,10 @@ PRISM's dependencies installed.
 | the window, directly | `python -m core.gui` | `python -m core.gui` |
 | the command-line tool | `python -m core <subcommand>` | `python -m core <subcommand>` |
 
-- **The launchers start the window with no console.** `run.bat` starts it with the environment's
-  `pythonw.exe` and returns at once, and `run.sh` starts it detached from the terminal, which may then
-  be closed. Only one PRISM runs at a time, so a second start brings the open window to the front.
+- **The launchers start the window with no console.** `run.bat` starts it with `.venv`'s
+  `pythonw.exe` and returns at once, and `run.sh` starts it with `.venv/bin/python` when it is there,
+  else `python3`, detached from the terminal, which may then be closed. Only one PRISM runs at a
+  time, so a second start brings the open window to the front.
   What the window prints outside a
   run, a record another thread logs during one, the toolkit's own messages, an error nothing else
   caught and a crash of the interpreter go to `window-log.txt` beside the settings file, after a dated
@@ -35,14 +37,11 @@ PRISM's dependencies installed.
   `run.bat` or its shortcut that the open PRISM does not answer says so in one too. On macOS and
   Linux no message is shown: `run.sh` prints where to look as it starts. A direct launch keeps its
   console and writes there instead.
-- **Which Python `run.bat` uses.** The active environment's `pythonw.exe`, when it is started from a
-  prompt whose active environment holds PySide6 and torch (a prompt left in conda's `base`
-  environment holds neither); else `envs\biophys-env\pythonw.exe` under `anaconda3` or `miniconda3`
-  in your user folder, `anaconda3` in your local application data folder, or `anaconda3` or
-  `miniconda3` in the folder shared by every user. When it finds none, a Windows message says what to
-  do. `run.bat --where` prints the Python it would use, and starts nothing.
-- **The desktop shortcut.** The first time `run.bat` runs it puts `PRISM.lnk` on the desktop (the
-  environment's `pythonw.exe -m core.gui`, started in the repository, with PRISM's icon) and leaves a
+- **Which Python `run.bat` uses.** `.venv\Scripts\pythonw.exe` in the repository's folder, the
+  environment `uv sync --locked` builds there, and no other. When that file is not there, a Windows
+  message says what to do. `run.bat --where` prints the Python it would use, and starts nothing.
+- **The desktop shortcut.** The first time `run.bat` runs it puts `PRISM.lnk` on the desktop
+  (`.venv`'s `pythonw.exe -m core.gui`, started in the repository, with PRISM's icon) and leaves a
   mark, `shortcut-made`, beside the settings file; it never makes the shortcut again, even when it was
   deleted. `run.bat --make-shortcut` makes it, without starting PRISM, when it was never made; to make
   it again, delete the mark first (`run.bat --where` names it). The shortcut starts PRISM with
@@ -51,8 +50,9 @@ PRISM's dependencies installed.
   The memory limit needs no variable: Settings, under This computer, keeps it for the computer it was
   set on, and a variable that holds a number takes precedence over it
   ([Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)).
-- **`KMP_DUPLICATE_LIB_OK=TRUE`.** torch and MKL each ship an OpenMP runtime; without this variable
-  the first simulation aborts with "OMP Error #15" and no traceback. Both entry modules, the window's
+- **`KMP_DUPLICATE_LIB_OK=TRUE`.** torch ships Intel's OpenMP runtime; with a second copy loaded
+  beside it (MKL's, in a conda environment) the first simulation aborts with "OMP Error #15" and no
+  traceback unless this variable is set. Both entry modules, the window's
   `core.gui.__main__` and the tool's `core.__main__`, set it themselves (unless it is already set) and
   switch matplotlib to its non-interactive Agg backend, both before anything imports torch; the
   launchers set it too. Neither front end needs anything set around it.

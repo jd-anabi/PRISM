@@ -8,10 +8,9 @@ Start with the guide in [docs/guide/](docs/guide/): it explains how to use, run 
 
 ### Requirements
 
-- **Python 3.12** recommended (validated). The pinned stack requires Python **≥ 3.11** (e.g. NumPy 2.3, SciPy 1.16); PyTorch 2.9 supports 3.10–3.13.
-- **conda** (Miniforge / Miniconda / Anaconda) is recommended — it matches the development environment. A plain `venv` also works.
+- **uv**, which builds PRISM's environment: it downloads Python 3.12.12 itself, one of uv's own builds, and installs the libraries at the versions `uv.lock` holds, so no other Python, and no conda, is needed. Each platform's section below installs it.
 - **git** to clone the repository.
-- **GPU note:** on Windows/Linux the default install pulls the CUDA (`+cu130`) PyTorch build for NVIDIA GPUs; on macOS it uses the CPU/MPS build (there is no CUDA on Mac). See the per-platform notes below.
+- **GPU note:** on Windows/Linux the environment gets the CUDA (`+cu130`) PyTorch build for NVIDIA GPUs; on macOS it gets the CPU/MPS build (there is no CUDA on Mac). See the per-platform notes below.
 
 Clone the repository first (all platforms):
 
@@ -20,63 +19,52 @@ git clone https://github.com/jd-anabi/PRISM.git
 cd PRISM
 ```
 
-Then follow the section for your platform.
+Then follow the section for your platform. On each one PRISM supports you install uv, then build the environment, in the repository's folder, with:
+
+```bash
+uv sync --locked
+```
+
+This downloads Python 3.12.12 into uv's own folder and builds `.venv` in the repository's folder, with the libraries `uv.lock` holds, pytest included. `--locked` makes it install exactly what `uv.lock` holds and never rewrite the lock: a changed `uv.lock` would mark every record PRISM writes as made from a changed checkout. Run the same command to rebuild the environment, for example after a pull that changed `uv.lock`; after a change to `pyproject.toml`, run `uv lock` first.
 
 ---
 
 ### Apple Silicon Mac (M1 / M2 / M3 / M4 — "M-series")
 
-> **You must use a _native arm64_ Python.** PyTorch 2.9 ships **arm64-only** macOS wheels — there is no Intel (x86_64) macOS build. If you install with an x86_64 Python (e.g. an older Intel Anaconda), `pip install` fails with `No matching distribution found for torch==2.9.0`. Use **Miniforge**, which is arm64-native on Apple Silicon.
+> **You must use a _native arm64_ terminal.** PyTorch 2.9 ships **arm64-only** macOS wheels — there is no Intel (x86_64) macOS build — so the environment's Python must be arm64. A terminal running under Rosetta can leave you with an Intel one (see the troubleshooting note below).
 
-1. **Install Miniforge (arm64).** With Homebrew (which is arm64 on Apple Silicon):
+1. **Install uv**, with its installer from astral.sh:
    ```bash
-   brew install miniforge
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
-   Or without Homebrew:
+   Or with Homebrew (which is arm64 on Apple Silicon):
    ```bash
-   curl -L -o /tmp/Miniforge3-MacOSX-arm64.sh \
-     https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-arm64.sh
-   bash /tmp/Miniforge3-MacOSX-arm64.sh -b -p "$HOME/miniforge3"
+   brew install uv
    ```
+   Then open a new terminal, so that it finds `uv`.
 
-2. **Create and activate an arm64 environment:**
+2. **Build the environment**, in the repository's folder:
    ```bash
-   conda create -n biophys-env python=3.12 -y
-   conda activate biophys-env
+   uv sync --locked
    ```
 
-3. **Confirm the interpreter is arm64** — this must print `arm64`:
+3. **Confirm the environment's Python is arm64** — this must print `arm64`:
    ```bash
-   python -c "import platform; print(platform.machine())"
+   .venv/bin/python -c "import platform; print(platform.machine())"
    ```
 
-4. **Install the dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-5. **Run:** `bash run.sh`
+4. **Run:** `bash run.sh`
 
 <details>
-<summary><b>Troubleshooting: step 3 printed <code>x86_64</code> instead of <code>arm64</code></b></summary>
+<summary><b>Troubleshooting: step 3 printed <code>x86_64</code> instead of <code>arm64</code>, or step 2 failed at torch</b></summary>
 
-Your `conda` is pointing at an existing **Intel Anaconda** (common if you already had Anaconda installed — it auto-activates its `base` and shadows Miniforge on your `PATH`), so it created an x86_64 environment. Use Miniforge's conda by **full path** instead:
+The environment's Python is an Intel (x86_64) build, for which PyTorch has none: uv was run, or installed, from a terminal running under Rosetta, Apple's Intel emulation (`uname -m` prints `x86_64` in such a terminal). Quit the terminal, select its app in Finder, choose **File > Get Info**, untick **Open using Rosetta**, and open it again: `uname -m` must now print `arm64`. If you installed uv from the Rosetta terminal, install it again from the native one (an Intel Homebrew lives under `/usr/local`, the arm64 one under `/opt/homebrew`). Then build the environment again:
 
 ```bash
-# Remove the Intel env that was created (this runs your Anaconda conda):
-conda env remove -n biophys-env -y
-
-# Create the env with Miniforge's conda explicitly (Homebrew install path shown):
-/opt/homebrew/Caskroom/miniforge/base/bin/conda create -n biophys-env python=3.12 -y
-
-# Activate it via Miniforge's activate script:
-source /opt/homebrew/Caskroom/miniforge/base/bin/activate biophys-env
-
-python -c "import platform; print(platform.machine())"   # -> arm64
-pip install -r requirements.txt
+rm -rf .venv
+uv sync --locked
+.venv/bin/python -c "import platform; print(platform.machine())"   # -> arm64
 ```
-
-If you installed Miniforge with the script, replace `/opt/homebrew/Caskroom/miniforge/base` with `$HOME/miniforge3`. In new terminals, re-activate with the same `source .../activate biophys-env` line before running the app (a fresh shell starts with Anaconda active and cannot see the Miniforge env).
 </details>
 
 ---
@@ -94,41 +82,61 @@ Options:
 
 ### Linux
 
-1. **Create and activate an environment** (conda recommended; `venv` also works):
+1. **Install uv**, with its installer from astral.sh:
    ```bash
-   conda create -n biophys-env python=3.12 -y
-   conda activate biophys-env
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
-2. **Install dependencies:**
+   or with Homebrew, `brew install uv`. Then open a new terminal, so that it finds `uv`.
+2. **Build the environment**, in the repository's folder:
    ```bash
-   pip install -r requirements.txt
+   uv sync --locked
    ```
-   This installs the CUDA build `torch==2.9.0+cu130` (from the PyTorch index configured in `requirements.txt`). It uses an **NVIDIA GPU** if present and still runs on CPU otherwise (the wheel is large because it bundles the CUDA libraries).
+   This installs the CUDA build `torch==2.9.0+cu130` (from the PyTorch index `pyproject.toml` names). It uses an **NVIDIA GPU** if present and still runs on CPU otherwise (a large download, since the CUDA libraries come with it).
 3. **Run:** `bash run.sh`
 
-**CPU-only / smaller install (no NVIDIA GPU):** install the CPU PyTorch build from the CPU index instead of the bundled CUDA build:
-```bash
-pip install torch==2.9.0 torchvision==0.24.0 --index-url https://download.pytorch.org/whl/cpu
-```
-The `requirements.txt` torch/torchvision lines pin `+cu130` for Linux, so for a pure-CPU install, run the command above first and skip those two lines when installing the rest (see the comments in `requirements.txt`).
+**CPU-only / smaller install (no NVIDIA GPU):** `uv.lock` holds the CUDA build only, so a CPU build of PyTorch goes through `requirements.txt` and pip instead: see [A CPU-only torch, or pip](#a-cpu-only-torch-or-pip).
 
 ---
 
 ### Windows
 
-1. **Create and activate an environment** (conda recommended — matches the development environment; Miniconda / Anaconda / Miniforge all work):
+1. **Install uv**, with winget:
    ```bat
-   conda create -n biophys-env python=3.12 -y
-   conda activate biophys-env
+   winget install astral-sh.uv
    ```
-2. **Install dependencies:**
+   or with its PowerShell installer from astral.sh:
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+   Then open a new terminal, so that it finds `uv`.
+2. **Build the environment**, in the repository's folder:
    ```bat
-   pip install -r requirements.txt
+   uv sync --locked
    ```
    This installs `torch==2.9.0+cu130` (CUDA build) for **NVIDIA GPUs**; it also runs CPU-only if you have no NVIDIA GPU (large download).
-3. **Run:** double-click **`run.bat`**, or type `run.bat` in a terminal. PRISM opens in its own window, with no console window beside it. Starting it again while it is open brings that window to the front. The launcher finds the environment's Python itself: the active environment's, when it holds PRISM's libraries, else `biophys-env` in the usual Anaconda and Miniconda folders; when it finds none, a Windows message says what to do. The first time, it also puts a PRISM shortcut on the desktop. `run.bat --where` says which Python it would use, and starts nothing.
+3. **Run:** double-click **`run.bat`**, or type `run.bat` in a terminal. PRISM opens in its own window, with no console window beside it. Starting it again while it is open brings that window to the front. The launcher finds the environment's Python itself, `.venv\Scripts\pythonw.exe` in the repository's folder; when that is not there, a Windows message says what to do. The first time, it also puts a PRISM shortcut on the desktop. `run.bat --where` says which Python it would use, and starts nothing.
 
-**CPU-only / smaller install:** same as Linux — install `torch` / `torchvision` from `https://download.pytorch.org/whl/cpu` first and skip those two lines in `requirements.txt`.
+**CPU-only / smaller install:** as on Linux, through `requirements.txt` and pip ([A CPU-only torch, or pip](#a-cpu-only-torch-or-pip)).
+
+---
+
+### A CPU-only torch, or pip
+
+`uv.lock` gives Windows and Linux PyTorch's CUDA build, so a CPU-only torch, or any install by pip, goes through `requirements.txt`. It pins PRISM's own libraries at the versions `uv.lock` holds (a test keeps the two equal) for Windows, Linux x86_64 and Apple-silicon macOS; on Linux arm64 its `+cu130` torchvision pin has no build, and uv's route works there. The libraries those pull in are pip's own choice: only uv holds them at the lock's versions.
+
+Into an activated Python 3.12 environment:
+
+```bash
+pip install -r requirements.txt
+```
+
+For a CPU-only torch, install the CPU build from PyTorch's CPU index first, and skip the two `+cu130` lines of `requirements.txt` when installing the rest (see the comments in `requirements.txt`):
+
+```bash
+pip install torch==2.9.0 torchvision==0.24.0 --index-url https://download.pytorch.org/whl/cpu
+```
+
+`run.bat` looks for no Python but the one in `.venv` in the repository's folder, and `bash run.sh` takes that one first, else `python3`: make the environment there (`python -m venv .venv`, run by a Python 3.12) for `run.bat` to find it, or launch PRISM directly ([Running the app](#running-the-app)).
 
 ---
 
@@ -142,11 +150,11 @@ Use the launchers below (they `cd` to the repository root for you). The working 
 | Windows         | `run.bat`                                      |
 | Any OS (direct) | `python -m core.gui`                           |
 
-The launchers set `KMP_DUPLICATE_LIB_OK=TRUE` for you, and so does the window's entry module itself before anything imports torch, so a direct launch needs it no longer; torch and MKL ship two OpenMP runtimes under conda and without it the first simulation aborts with OMP Error #15 and no traceback.
+The launchers set `KMP_DUPLICATE_LIB_OK=TRUE` for you, and so does the window's entry module itself before anything imports torch, so a direct launch needs it no longer; torch ships Intel's OpenMP runtime, and with a second copy loaded beside it (MKL's, in a conda environment) the first simulation aborts with OMP Error #15 and no traceback unless it is set.
 
 On Windows the launcher starts PRISM without a console, so nothing the program prints is on screen: a run's full text is behind "Show the full text" on the run's page and in the dated file that page opens, and what PRISM prints outside a run goes to `window-log.txt` beside its settings file. The direct launch in the table keeps a console.
 
-On macOS/Linux, remember to activate the environment (`conda activate biophys-env`, or the `source .../activate biophys-env` line if you set up Miniforge by full path) before launching. `bash run.sh` starts PRISM in the background and gives the prompt back at once, after one line that says where to look if no window opens: what PRISM prints goes to `window-log.txt` beside its settings file, as on Windows.
+For the direct launch, and for the command-line tool below, `python` is the environment's: activate `.venv` first (`source .venv/bin/activate` on macOS/Linux, `.venv\Scripts\activate` on Windows), or call its Python by its path (`.venv/bin/python -m core.gui`, `.venv\Scripts\python.exe -m core.gui`). On macOS/Linux, `bash run.sh` uses `.venv/bin/python` itself, else `python3`; it starts PRISM in the background and gives the prompt back at once, after one line that says where to look if no window opens: what PRISM prints goes to `window-log.txt` beside its settings file, as on Windows.
 
 ## The command-line tool
 

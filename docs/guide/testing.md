@@ -10,10 +10,11 @@ suite does not certify, and notes for writing tests. What each flag means is on
 
 ## Environment and interpreter
 
-- The interpreter is the conda environment `biophys-env`'s,
-  `C:\Users\J\anaconda3\envs\biophys-env\python.exe`: Python 3.12, torch 2.9.0+cu130 and PySide6
-  6.9.3. The `python` on PATH is a different interpreter, with none of the dependencies. Every
-  `python` on this page means `biophys-env`'s; the card's command lines below call it `$py`.
+- The interpreter is `.venv\Scripts\python.exe`, the Python of the environment `uv sync --locked`
+  builds in the repository's folder: Python 3.12.12, on uv's own CPython, with the same library
+  versions as the conda environment PRISM ran in until November 2026 (torch 2.9.0+cu130 and PySide6
+  6.9.3 among them). The `python` on PATH is a different interpreter, with none of the dependencies.
+  Every `python` on this page means `.venv`'s; the card's command lines below call it `$py`.
 - sbi 0.26.1 is installed, as `requirements.txt` pins it, with its two new dependencies, skorch and
   tabulate (since 1 October 2026; sbi 0.25.0 before). A later upgrade must check again that sbi's
   trainer still summarises each pass and still prints its epoch counter: the training stage wraps that
@@ -265,7 +266,7 @@ from the repository root, and check `$LASTEXITCODE` after each one. Replace `<sc
 folder outside the repository.
 
 ```powershell
-$py = "C:\Users\J\anaconda3\envs\biophys-env\python.exe"
+$py = ".\.venv\Scripts\python.exe"
 $B  = "--bounds","Resources/Bounds/nadrowski/master.txt"
 $C  = "--cell","Resources/Cells/nadrowski/master_spont.txt"
 $S  = "<scratch>"
