@@ -230,7 +230,8 @@ numbers; nothing scans for line numbers, and some comments still carry them. It 
 or working document, nor any label one of them coined, and that half is enforced:
 `tests/test_source_hygiene.py::test_no_scanned_file_cites_a_working_document` reads the comments
 and strings under `core/` and `tests/`, the root `conftest.py`, `README.md`, `requirements.txt`,
-`pytest.ini`, `run.bat`, `run.sh` and every page of this guide, and
+`pyproject.toml`, `uv.lock`, `.python-version`, `pytest.ini`, `run.bat`, `run.sh` and every page of
+this guide, and
 `tests/test_source_hygiene.py::test_no_test_name_carries_a_process_label` the test names. A
 legitimate token shaped like a label goes on the scan's allowlist in the commit that introduces it.
 Compress a comment, but never delete a measured number, a note that something was tried and

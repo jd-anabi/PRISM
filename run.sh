@@ -15,8 +15,8 @@ PY=python3
 if [ -x .venv/bin/python ]; then PY=.venv/bin/python; fi
 # The one line this script prints: the window says nothing here, even when it cannot start.
 echo "PRISM starts in the background; if no window opens, see window-log.txt beside its settings file or in the temporary folder."
-# torch ships Intel's OpenMP runtime; with a second copy loaded beside it (MKL's, in a conda environment)
-# the first simulation aborts with OMP Error #15 unless this is set.
+# torch brings an OpenMP runtime of its own; where a second copy is loaded beside it (MKL's, in a conda
+# environment), the first simulation can abort with OMP Error #15 unless this is set.
 export KMP_DUPLICATE_LIB_OK=TRUE
 # The window runs detached from this terminal, which may then be closed: what it prints outside a run goes to
 # window-log.txt beside its settings file, and a run's full text to the run's own dated file there.

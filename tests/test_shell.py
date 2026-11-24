@@ -6180,7 +6180,7 @@ def test_a_failure_before_the_window_is_shown_is_a_plain_windows_message_naming_
 
 def test_the_claim_is_made_before_the_heavy_imports_and_once_per_process(tmp_path, monkeypatch, brought_forward):
     """A second start of PRISM only knocks on the open one, so it must not first pay for the window's imports, which
-    load torch and the engine for seconds. The entry module sets the variable torch and MKL need as its first
+    load torch and the engine for seconds. The entry module sets ``KMP_DUPLICATE_LIB_OK`` as its first
     statement and imports nothing but ``os`` and ``sys`` (read off its syntax tree, and in a fresh interpreter, where
     importing it loads neither torch, the figure library, the toolkit nor the window); its ``main`` claims before it
     imports the window's module, and imports nothing heavy before the claim (read off the syntax tree, and run in that

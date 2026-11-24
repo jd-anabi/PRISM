@@ -71,7 +71,7 @@ uv sync --locked
 
 ### Intel Mac (x86_64)
 
-> **Not supported by the pinned dependencies.** PyTorch discontinued Intel-macOS (x86_64) builds after **2.2.2**, so no `torch==2.9.0` wheel exists for Intel Macs and `pip install -r requirements.txt` will fail with `No matching distribution found for torch==2.9.0`. (This is the same error M-series users hit when they use an Intel Python.)
+> **Not supported by the pinned dependencies.** PyTorch discontinued Intel-macOS (x86_64) builds after **2.2.2**, so no `torch==2.9.0` wheel exists for Intel Macs and `pip install -r requirements.txt` will fail with `No matching distribution found for torch==2.9.0`. (On an M-series Mac, the pip route gives the same error under an Intel Python.)
 
 Options:
 
