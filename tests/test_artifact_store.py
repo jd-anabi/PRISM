@@ -2400,21 +2400,23 @@ def test_the_source_scans_cover_every_code_directory():
     is the closure: any new directory or file holding Python either joins CODE_ROOTS/CODE_FILES or
     fails here.
 
-    Directories excluded by name, each for its own reason: tests/ (the suites themselves, not
-    shipped code); the gitignored archive/ (not shipped code); the gitignored .claude/ (Claude
-    Code's local state, which can hold other checkouts -- machine-local, not code that lives in
-    .claude on purpose); and .git/, .pytest_cache/, __pycache__/, Artifacts/, Resources/ (data,
-    caches, VCS or tool state, not product code). sbi-logs/ is not excluded any more: nothing writes
-    it now, and tests/conftest.py::_no_sbi_logs fails the session if it reappears. .idea/, the
-    gitignored planning workspace and docs/ hold no *.py today so they need no explicit exclusion;
-    they fall out of `with_py` on their own, and would have to be added here (or to CODE_ROOTS) the
-    day one of them gained a Python file. Loose top-level files need no exclusion set: every *.py at
-    the repo root must be in CODE_FILES."""
+    Every top-level directory whose name starts with a dot is left out: no import can name such a
+    folder as a package, so none of the program's code can live in one. That covers .venv/ (the
+    environment uv builds, which holds the libraries' Python), the gitignored planning workspace
+    (which holds scratch scripts), .git/, .claude/ (Claude Code's local state, which can hold other
+    checkouts), .pytest_cache/, .idea/ and .vscode/. The other directories excluded are named, each
+    for its own reason: tests/ (the suites themselves, not shipped code); the gitignored archive/
+    (not shipped code); and __pycache__/, Artifacts/, Resources/ (caches and data, not product
+    code). sbi-logs/ is not excluded any more: nothing writes it now, and
+    tests/conftest.py::_no_sbi_logs fails the session if it reappears. docs/ holds no *.py today, so
+    it falls out of `with_py` on its own, and would have to be added here (or to CODE_ROOTS) the day
+    it gained a Python file. Loose top-level files need no exclusion set: every *.py at the repo root
+    must be in CODE_FILES."""
     root = Path(__file__).resolve().parents[1]
-    skip = {"tests", "archive", ".claude", ".git", ".pytest_cache", "Artifacts", "Resources",
-            "__pycache__"}
+    skip = {"tests", "archive", "Artifacts", "Resources", "__pycache__"}
     with_py = {d.name for d in root.iterdir()
-               if d.is_dir() and d.name not in skip and next(d.rglob("*.py"), None) is not None}
+               if d.is_dir() and not d.name.startswith(".") and d.name not in skip
+               and next(d.rglob("*.py"), None) is not None}
     assert with_py == set(CODE_ROOTS), (
         f"top-level directories holding Python: {sorted(with_py)}; CODE_ROOTS: {sorted(CODE_ROOTS)}. "
         f"Add the directory to tests/_fixtures.CODE_ROOTS, or exclude it here if it is not product code.")
