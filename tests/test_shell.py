@@ -6500,7 +6500,7 @@ _LAUNCHER_HOMES = ("HOME", "HOMEDRIVE", "HOMEPATH")
 # The SHA-256 of run.bat, its line ends read as LF, as git keeps them. The launcher's tests run a copy of run.bat only
 # when it has this digest: an edit to the launcher must be read by a person before a test runs it, so this test file
 # changes with it, in the same commit.
-_LAUNCHER_DIGEST = "9d882d053fd7e7f5c061596b93b98fa0dfe975547f6b692b8465ce3446f79e43"
+_LAUNCHER_DIGEST = "b246b08b157f2d4aa0263a6acf37021c968a245a243102a4ac3d1d8bf2aade46"
 
 # The two lines of run.bat that read its options, each whole and at the start of its line: with either gone, moved or
 # setting another mode, a run with that option is a start with none, which starts PRISM.
@@ -6635,8 +6635,8 @@ def _launcher(tmp_path, option, *, conda_prefix=None, **folders):
 
 
 def _environment(folder, *libraries):
-    """A conda environment's folder as the launcher reads it: its ``pythonw.exe``, an empty file nothing runs, and a
-    folder for each library named. Handed back: the interpreter's path."""
+    """A conda environment's folder as an earlier launcher read it: its ``pythonw.exe``, an empty file nothing runs,
+    and a folder for each library named. Handed back: the interpreter's path."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "pythonw.exe").write_bytes(b"")
     for library in libraries:
@@ -6644,19 +6644,29 @@ def _environment(folder, *libraries):
     return folder / "pythonw.exe"
 
 
+def _venv(repo):
+    """The environment uv builds in the repository's folder ``repo``, as the launcher reads it: the ``pythonw.exe`` in
+    the ``Scripts`` folder of its ``.venv``, an empty file nothing runs. Handed back: the interpreter's path."""
+    python = repo / ".venv" / "Scripts" / "pythonw.exe"
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_bytes(b"")
+    return python
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="run.bat is the launcher for Windows")
 def test_the_launcher_finds_the_environment_or_says_what_to_do(tmp_path):
     """Double-clicked, the launcher must start PRISM with PRISM's own Python, which on this computer is not the first
     on the path, and with no console it must never fail in silence. Read through its ``--where``, on a copy of it whose
-    every folder is the test's own: the active environment's interpreter first, when that environment's folder holds
-    PySide6 and torch; an active environment that holds neither -- a prompt left in conda's base environment -- or
-    only one, passed over for ``biophys-env`` under the user's ``anaconda3``; then the other usual places in their
-    order; with none found, the words that say what to do and the status 1. Whether the desktop shortcut would be made
-    is said from its mark, with where the shortcut and its mark would go. Nothing is started -- the one line that
+    every folder is the test's own: the ``pythonw.exe`` of the ``.venv`` in the repository's folder, the environment
+    uv builds there, and no other, whether or not a conda environment holding PySide6 and torch is active, and with
+    ``biophys-env`` holding both under the user's ``anaconda3``; with no ``.venv``, neither of those two, but the
+    words that say what to do and the status 1, with or without the active one. Whether the desktop shortcut would be
+    made is said from its mark, with where the shortcut and its mark would go. Nothing is started -- the one line that
     starts PRISM, and the Windows message, belong to a start with no option, as every run's guard reads -- and nothing
-    is written. Read off the file first, since no test runs either: an argument but the two options starts nothing
-    and ends with the status 2, and a start is told PRISM runs detached, so that the window binds its streams to its
-    log whatever streams it is handed, the variable kept out of the calling shell (``setlocal``)."""
+    is written, the copy's folder included. Read off the file first, since no test runs either: an argument but the
+    two options starts nothing and ends with the status 2, and a start is told PRISM runs detached, so that the window
+    binds its streams to its log whatever streams it is handed, the variable kept out of the calling shell
+    (``setlocal``)."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "run.bat").read_text(encoding="utf-8")
     assert not _launcher_refused(text), _launcher_refused(text)
@@ -6676,14 +6686,12 @@ def test_the_launcher_finds_the_environment_or_says_what_to_do(tmp_path):
     folders = {"userprofile": user, "localappdata": local, "programdata": shared, "appdata": roaming,
                "prism_desktop": desktop}
     active = _environment(root / "active", "PySide6", "torch")
-    base = user / "anaconda3"
-    _environment(base, "numpy")
-    half = _environment(root / "half", "PySide6")
-    places = [_environment(folder / "envs" / "biophys-env") for folder in (
-        user / "anaconda3", user / "miniconda3", local / "anaconda3", shared / "anaconda3", shared / "miniconda3")]
+    _environment(user / "anaconda3" / "envs" / "biophys-env", "PySide6", "torch")
+    copy = tmp_path / "launcher" / "run.bat"
 
     def listing():
-        return sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if "launcher" not in path.parts)
+        return sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*")
+                      if path not in (copy, copy.parent))
 
     def where(conda_prefix=None):
         status, lines, _ = _launcher(tmp_path, "--where", conda_prefix=conda_prefix, **folders)
@@ -6695,42 +6703,40 @@ def test_the_launcher_finds_the_environment_or_says_what_to_do(tmp_path):
         return 0, [f"PRISM's Python: \"{python}\"", made]
 
     before = listing()
-    got = [where(conda_prefix=active.parent), where(conda_prefix=base), where(conda_prefix=half.parent), where()]
-    assert got == [found(active), found(places[0]), found(places[0]), found(places[0])], got
+    got = [where(conda_prefix=active.parent), where()]
+    assert got == [(1, ["PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type uv sync in that "
+                        "folder, then run run.bat again."])] * 2, got
     assert listing() == before, "the launcher's --where wrote something"
-    walked = []
-    for python in places:
-        walked.append(where())
-        python.unlink()
-    walked.append(where())
-    assert walked == [found(python) for python in places] + [(1, [
-        "PRISM's Python was not found. Open the Anaconda Prompt, type: conda activate biophys-env, then run run.bat "
-        "from there."])], walked
-    _environment(user / "miniconda3" / "envs" / "biophys-env")
+    python = _venv(copy.parent)
+    before = listing()
+    got = [where(conda_prefix=active.parent), where()]
+    assert got == [found(python)] * 2, got
+    assert listing() == before, "the launcher's --where wrote something"
     mark.parent.mkdir()
     mark.write_text("", encoding="utf-8")
-    assert where() == found(places[1], f"The desktop shortcut was made once already, and is not made again: its mark "
-                                       f"is \"{mark}\".")
+    assert where() == found(python, f"The desktop shortcut was made once already, and is not made again: its mark is "
+                                    f"\"{mark}\".")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="run.bat is the launcher for Windows")
 def test_the_launcher_makes_the_desktop_shortcut_once(tmp_path):
-    """The launcher puts a PRISM shortcut on the desktop once: the environment's ``pythonw.exe`` with ``-m core.gui``,
-    started in the repository's folder, with PRISM's icon -- each read back through Windows' own shell -- and a mark
-    beside PRISM's settings file that says it was made. Run again after the shortcut was deleted, it makes none, and
-    names the mark to delete for it to be made again: made once is made. With the mark deleted it tries again: where
-    the shortcut cannot be saved -- its desktop folder is not there -- it says so with the status 1 and leaves no mark,
-    so that the next run tries again; and that run makes it. Every folder is the test's own, ``PRISM_DESKTOP`` naming
-    the desktop; Windows' own desktop is listed before and after each run, and is as it was."""
+    """The launcher puts a PRISM shortcut on the desktop once: the ``pythonw.exe`` of the ``.venv`` in the repository's
+    folder, with ``-m core.gui``, started in that folder, with PRISM's icon -- each read back through Windows' own
+    shell -- and a mark beside PRISM's settings file that says it was made. Run again after the shortcut was deleted,
+    it makes none, and names the mark to delete for it to be made again: made once is made. With the mark deleted it
+    tries again: where the shortcut cannot be saved -- its desktop folder is not there -- it says so with the status 1
+    and leaves no mark, so that the next run tries again; and that run makes it. Every folder is the test's own,
+    ``PRISM_DESKTOP`` naming the desktop; Windows' own desktop is listed before and after each run, and is as it
+    was."""
     import os
     import subprocess
     root = tmp_path / "computer"
     user, local, shared, roaming, desktop = (root / name for name in ("user", "local", "shared", "roaming", "desktop"))
-    for folder in (local, shared, roaming, desktop):
+    for folder in (user, local, shared, roaming, desktop):
         folder.mkdir(parents=True)
     folders = {"userprofile": user, "localappdata": local, "programdata": shared, "appdata": roaming,
                "prism_desktop": desktop}
-    python = _environment(user / "anaconda3" / "envs" / "biophys-env")
+    python = _venv(tmp_path / "launcher")
     link, mark = desktop / "PRISM.lnk", roaming / "PRISM" / "shortcut-made"
     status, lines, repo = _launcher(tmp_path, "--make-shortcut", **folders)
     assert (status, lines, link.is_file(), mark.is_file()) == (
@@ -6855,20 +6861,28 @@ def test_the_launcher_runs_only_as_pinned_and_the_pin_is_todays_file():
 def test_the_launcher_for_macos_and_linux_starts_prism_detached():
     """On macOS and Linux ``run.sh`` starts PRISM detached from the terminal that ran it, which may then be closed: it
     says in the one line it prints that PRISM starts in the background and where to look when no window opens, since
-    the window says nothing in that terminal, even when it cannot start; it sets the variable torch and MKL need,
-    says that PRISM runs detached (so that the window binds its streams to its log, since what it writes reaches no
-    terminal), and starts the window under ``nohup``, its output thrown away, in the background, as the script's last
-    line; it no longer replaces itself with the window. Read off the file, which no test runs."""
+    the window says nothing in that terminal, even when it cannot start; it sets the variable that keeps a second copy
+    of torch's OpenMP runtime from aborting the first simulation, says that PRISM runs detached (so that the window
+    binds its streams to its log, since what it writes reaches no terminal), and starts the window under ``nohup``,
+    its output thrown away, in the background, as the script's last line; it no longer replaces itself with the
+    window. The window's Python is the environment uv builds in the repository's folder, ``.venv/bin/python``, when
+    that can be run, else ``python3``: ``PY`` is set to ``python3`` and then to the ``.venv``'s, in that order, right
+    after the ``cd`` into the script's folder, where the ``.venv`` is looked for, and before the line it prints; the
+    window is started with ``"$PY"``. Read off the file, which no test runs."""
     from pathlib import Path
     lines = [line.strip() for line in (Path(__file__).resolve().parents[1] / "run.sh").read_text(
         encoding="utf-8").splitlines()]
     commands = [line for line in lines if line and not line.startswith("#")]
     wanted = ['echo "PRISM starts in the background; if no window opens, see window-log.txt beside its settings file '
               'or in the temporary folder."', "export KMP_DUPLICATE_LIB_OK=TRUE", "export PRISM_DETACHED=1",
-              "nohup python3 -m core.gui >/dev/null 2>&1 &"]
+              'nohup "$PY" -m core.gui >/dev/null 2>&1 &']
     assert commands[-4:] == wanted, commands
     assert [line for line in commands if "core.gui" in line or line.startswith(("exec ", "echo "))] == [
         wanted[0], wanted[-1]], commands
+    cd = 'cd "$SCRIPT_DIR" || exit 1'
+    assert cd in commands, commands
+    assert commands[commands.index(cd) + 1:commands.index(cd) + 4] == [
+        "PY=python3", "if [ -x .venv/bin/python ]; then PY=.venv/bin/python; fi", wanted[0]], commands
 
 
 def _stand_in_step(window, monkeypatch):

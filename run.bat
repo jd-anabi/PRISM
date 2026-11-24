@@ -10,7 +10,8 @@ REM                            made again, delete its mark first (--where names 
 REM The working directory does not matter to PRISM; the window is started from the repository's folder.
 pushd "%~dp0"
 set "LAUNCH_REPO=%CD%"
-REM torch+MKL ship two OpenMP runtimes on Windows/conda; without this the first simulation aborts with OMP Error #15.
+REM torch ships Intel's OpenMP runtime; with a second copy loaded beside it (MKL's, in a conda environment) the first
+REM simulation aborts with OMP Error #15 unless this is set.
 set KMP_DUPLICATE_LIB_OK=TRUE
 
 set "LAUNCH_MODE=start"
@@ -22,14 +23,12 @@ if not "%~1"=="" if "%LAUNCH_MODE%"=="start" (
     exit /b 2
 )
 
-REM PRISM's Python: the active environment's, when its folder holds PRISM's libraries (a prompt left in conda's
-REM base environment holds neither, and is passed over); else the environment biophys-env in the usual places.
-REM Folders are looked at; nothing is imported or run.
+REM PRISM's Python: the environment uv builds in the repository's folder, which uv sync makes as .venv there. The
+REM folder is looked at; nothing is imported or run.
 set "LAUNCH_PYTHONW="
-if defined CONDA_PREFIX if exist "%CONDA_PREFIX%\Lib\site-packages\PySide6\" if exist "%CONDA_PREFIX%\Lib\site-packages\torch\" if exist "%CONDA_PREFIX%\pythonw.exe" set "LAUNCH_PYTHONW=%CONDA_PREFIX%\pythonw.exe"
-for %%P in ("%USERPROFILE%\anaconda3" "%USERPROFILE%\miniconda3" "%LOCALAPPDATA%\anaconda3" "%ProgramData%\anaconda3" "%ProgramData%\miniconda3") do if not defined LAUNCH_PYTHONW if exist "%%~P\envs\biophys-env\pythonw.exe" set "LAUNCH_PYTHONW=%%~P\envs\biophys-env\pythonw.exe"
+if exist "%LAUNCH_REPO%\.venv\Scripts\pythonw.exe" set "LAUNCH_PYTHONW=%LAUNCH_REPO%\.venv\Scripts\pythonw.exe"
 
-set "LAUNCH_MISSING=PRISM's Python was not found. Open the Anaconda Prompt, type: conda activate biophys-env, then run run.bat from there."
+set "LAUNCH_MISSING=PRISM's Python was not found: PRISM's folder holds no .venv. Install uv, type uv sync in that folder, then run run.bat again."
 if not defined LAUNCH_PYTHONW (
     if "%LAUNCH_MODE%"=="start" (
         powershell -NoProfile -NonInteractive -Command "[void](New-Object -ComObject WScript.Shell).Popup($env:LAUNCH_MISSING, 0, 'PRISM', 48)"

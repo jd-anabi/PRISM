@@ -8,13 +8,17 @@
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$SCRIPT_DIR" || exit 1
 
-# Prefer python3 (a bare `python` may be Python 2 or absent on macOS/Linux). `python3 -m core
-# <subcommand>` is the command-line tool.
+# PRISM's Python: the environment uv builds in this folder, .venv, comes first; else python3 (a bare
+# `python` may be Python 2 or absent on macOS/Linux). The same Python with `-m core <subcommand>` is the
+# command-line tool.
+PY=python3
+if [ -x .venv/bin/python ]; then PY=.venv/bin/python; fi
 # The one line this script prints: the window says nothing here, even when it cannot start.
 echo "PRISM starts in the background; if no window opens, see window-log.txt beside its settings file or in the temporary folder."
-# torch+MKL ship two OpenMP runtimes under conda; without this the first simulation aborts with OMP Error #15.
+# torch ships Intel's OpenMP runtime; with a second copy loaded beside it (MKL's, in a conda environment)
+# the first simulation aborts with OMP Error #15 unless this is set.
 export KMP_DUPLICATE_LIB_OK=TRUE
 # The window runs detached from this terminal, which may then be closed: what it prints outside a run goes to
 # window-log.txt beside its settings file, and a run's full text to the run's own dated file there.
 export PRISM_DETACHED=1
-nohup python3 -m core.gui >/dev/null 2>&1 &
+nohup "$PY" -m core.gui >/dev/null 2>&1 &
