@@ -9,7 +9,7 @@ what is on disk, the last gate). Update it at the end of every session.
   `pyproject.toml` and `uv.lock` on uv's own CPython 3.12.12 (torch 2.9.0+cu130, PySide6 6.9.3, sbi 0.26.1
   with skorch and tabulate, nflows 0.14, and every other library held at the version the conda env
   `biophys-env` ran). The `python` on PATH is NOT this env and has none of the dependencies. No `uv sync`,
-  `uv lock` or `uv add` while a suite or the window runs from `.venv`: it rewrites the environment under
+  `uv lock`, `uv add` or `uv run` (which syncs first) while a suite or the window runs from `.venv`: it rewrites the environment under
   them. `requirements.txt` is the pip route, held equal to the lock by a test. uv is installed by winget;
   a shell older than that install finds it at
   `%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\uv.exe`.
@@ -24,7 +24,7 @@ what is on disk, the last gate). Update it at the end of every session.
 - CUDA is available (RTX 5070 Ti, 16 GB shared with the desktop). Read free VRAM with
   `nvidia-smi --query-gpu=memory.used --format=csv`, never `torch.cuda.mem_get_info()` (it
   overstates free memory by the desktop's share).
-- The GUI: `run.bat` (double-click it, or type it in any shell) starts PRISM with no console and
+- The GUI: `run.bat` (double-click it, or type it in a shell, as `.\run.bat` in PowerShell) starts PRISM with no console and
   returns at once; a second start brings the open window to the front. `docs/guide/getting-started.md`,
   "Launching PRISM", says which Python it finds, the desktop shortcut `PRISM.lnk` it makes once (with
   the mark `shortcut-made` beside the settings file), `run.bat --where` and `run.bat --make-shortcut`
@@ -56,7 +56,7 @@ rules:
 - The fast gate is ONE `pytest -m "not slow"` process (its target of 16 minutes has not been met
   since stage 2; the times of record are in `docs/STATE.md`'s gate table). The slow set is
   `pytest -m slow` (three tests); the full run is `pytest`, never timed in one process: budget about
-  two hours and three quarters. Count with `pytest --collect-only -q`.
+  three and a half hours. Count with `pytest --collect-only -q`.
 - Markers: `slow`; `gpu` (skipped when CUDA is absent); `display` (skipped offscreen). The
   display-marked tests run on the real screen with `QT_QPA_PLATFORM=windows pytest -m display`
   (the root conftest only DEFAULTS the variable); they create hidden native windows, nothing shows;
