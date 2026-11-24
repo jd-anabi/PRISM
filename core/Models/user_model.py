@@ -1,14 +1,20 @@
 """User-defined SDE models: sympy parsing + a generic torch model satisfying the solver contract.
 
 A user declares state variables and, per variable, types (1) the deterministic RHS of dx/dt (first-order,
-nondimensional), (2) a white-noise strength D (parameters and numbers give additive noise; a D that
+nondimensional) and (2) a white-noise strength D (parameters and numbers give additive noise; a D that
 references a state variable gives multiplicative noise and sets ``state_dep_noise``; the solver diffusion
-is g = sqrt(2*D), matching <xi(t)xi(t')> = 2 D delta(t-t')), and (3) optionally a time-driven forcing
-(built separately in core/forcing.py). ``parse_user_model`` compiles the typed expressions into a
-``CompiledUserModel``; ``UserModel`` is the ONE generic runtime class every user model shares -- it mirrors
-the duck-typed contract of core/Models/hopf_model.py (f(x, t) with the integer step index, g() returning a
-(batch, d) diagonal vector, a settable public ``force`` (batch, n_vars, T) attribute, device/dtype applied
-to every param tensor).
+is g = sqrt(2*D), matching <xi(t)xi(t')> = 2 D delta(t-t')). A model may also declare (3) named intermediate
+expressions, each evaluated in its order from the state, the parameters and the intermediates before it, which
+the drifts and the noises read by name; (4) entry points, the names through which a drive enters the drifts,
+each with the unit its drive is given in and the scale that drive is divided by, a scale the box may declare or
+a derived expression may stand in for; and (5) named physical constants, which only a derived scale reads.
+
+``parse_user_model`` compiles the typed expressions into a ``CompiledUserModel``; ``UserModel`` is the ONE
+generic runtime class every user model shares -- it mirrors the duck-typed contract of
+core/Models/hopf_model.py (f(x, t) with the integer step index, g() returning a (batch, d) diagonal vector, a
+settable public ``force`` (batch, channels, T) attribute, device/dtype applied to every param tensor). A model
+with entry points takes one drive channel per entry point and reads each where the drifts name it; a model with
+none keeps one channel per state variable, added after that variable's drift, the drive chi mode fills.
 
 Parsing is sandboxed: a token pre-filter rejects everything outside identifiers/numbers/operators, the
 sympy namespace is locked to an explicit whitelist, and evaluation of the parsed tree is a hand-rolled
@@ -18,6 +24,7 @@ import itertools
 import linecache
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import sympy
@@ -25,6 +32,7 @@ import torch
 from sympy.core.function import AppliedUndef
 from sympy.parsing.sympy_parser import parse_expr
 
+from core.Helpers import units
 from core.refusals import Refusal
 
 
@@ -111,7 +119,8 @@ def _identifiers(text: str) -> list[str]:
 def _compile_tree(expr: sympy.Expr, arg_index: dict, where: str):
     """Recursively compile a sympy tree into a closure ``fn(args) -> tensor | float``.
 
-    ``args`` is the flat tuple (*state_columns, *param_tensors); ``arg_index`` maps Symbol -> position.
+    ``args`` is the flat tuple (*state_columns, *param_tensors, *entry_point_drives, *intermediates) of a model's
+    expressions, or a derived scale's own values; ``arg_index`` maps Symbol -> position.
     Only the whitelisted node types below are compilable -- anything else is a parse-stage bug or an
     exotic sympy object the UI should not accept, so raise ModelParseError.
     """
@@ -281,6 +290,24 @@ def build_corrected_step(compiled: "CompiledUserModel"):
         return None
 
 
+@dataclass(frozen=True)
+class EntryPoint:
+    """One entry point: a name the drifts read, through which a drive enters the model on a channel of its own.
+
+    ``unit`` is the unit the drive's components are given in, and ``scale`` names the box's column the drive is
+    divided by; an entry point with neither is on the default scale, x_scale / t_scale, and its drive is a length
+    per time. ``derived`` is the expression that stands in for the scale when the box does not declare it, over the
+    model's parameters, x_scale, t_scale, its own ``inputs`` (name -> unit) and the model's constants, and
+    ``derived_fn`` evaluates it from ``{symbol name: tensor or float}``, which must hold every symbol it names, the
+    constants' values in the units the caller computes in (KeyError, naming the missing, otherwise)."""
+    name: str
+    unit: str | None = None
+    scale: str | None = None
+    derived: sympy.Expr | None = None
+    inputs: dict[str, str] = field(default_factory=dict)
+    derived_fn: Callable[[dict], torch.Tensor] | None = field(default=None, compare=False)
+
+
 @dataclass
 class CompiledUserModel:
     """The runnable form of a user model definition.
@@ -288,10 +315,14 @@ class CompiledUserModel:
     ``param_names`` order is LOAD-BEARING: it is the constructor positional order, the
     ``torch.unbind(params, dim=1)`` column order, and the Bounds-file ND section order -- all three must
     stay identical (the constructor is positional -- the model/solver contract).
+
+    Every expression of the model compiles against ONE flat argument layout, (*states, *params, *entries,
+    *intermediates): the state columns, the parameter columns, the drive at each entry point, and the intermediates,
+    each appended once it is evaluated, in declared order, so that each reads only those before it.
     """
     var_names: list = field(default_factory=list)     # declared order; index 0 = the observable
     param_names: list = field(default_factory=list)   # first appearance in the typed expressions
-    drift_fns: list = field(default_factory=list)     # fn(args) per variable; args = (*states, *params)
+    drift_fns: list = field(default_factory=list)     # fn(args) per variable, over the layout above
     diff_fns: list = field(default_factory=list)      # D_j as fn(args); same flat args (may use state)
     state_dep_noise: bool = False                     # True if any D references a state variable ->
                                                       # multiplicative noise; g(x) is evaluated per step
@@ -309,15 +340,94 @@ class CompiledUserModel:
     self_dependent_noise: bool = True
     corrected_step_fn: object = None                  # @torch.jit.script heun_compiled step, or None
                                                       # (built by build_corrected_step; eager fallback)
+    intermediate_names: list = field(default_factory=list)   # declared order, the order they are evaluated in
+    intermediate_exprs: list = field(default_factory=list)   # sympy Expr per intermediate, as typed
+    intermediate_fns: list = field(default_factory=list)     # fn(args) per intermediate, reading those before it
+    entry_points: list = field(default_factory=list)         # EntryPoint per entry point, declared order
+    constants: dict = field(default_factory=dict)            # name -> (value, unit), read by derived scales only
+
+    @property
+    def entry_names(self) -> list[str]:
+        """The entry points' names, in declared order: the drive's channel order."""
+        return [entry.name for entry in self.entry_points]
+
+    @property
+    def implicit_drive(self) -> bool:
+        """True for a model that declares no entry point: it keeps one drive channel per state variable, added
+        after that variable's drift, which is how chi mode drives a model of one's own."""
+        return not self.entry_points
+
+    @property
+    def n_drive_channels(self) -> int:
+        """The drive's width: one channel per state variable when the drive is implicit, else one per entry
+        point."""
+        return len(self.var_names) if self.implicit_drive else len(self.entry_points)
 
 
-def parse_user_model(variables: list) -> CompiledUserModel:
-    """Compile ``[{name, drift, D}, ...]`` (declared order) into a CompiledUserModel.
+# The two scales every box declares, which a derived scale reads in their physical units (a length, a time) and
+# which no intermediate, entry point, scale, input or constant may be named after.
+_SCALES = {"x_scale": ("the model's length scale", "m"), "t_scale": ("the model's time scale", "s")}
 
-    Every identifier that is not a declared state variable (or a whitelisted function/constant) is a
-    PARAMETER, ordered by first appearance across the drift/D texts. D MAY reference state variables:
-    if any does, the model has multiplicative (state-dependent) noise and ``state_dep_noise`` is set,
-    so the solver evaluates g(x) = sqrt(2 D(x)) each step; otherwise D is a constant amplitude cached once.
+
+def _check_name(name: str, role: str) -> None:
+    """Refuse ``name`` for ``role`` (a noun phrase: "an intermediate") when it is not an identifier, is reserved, or
+    is one of the two scales."""
+    if not _NAME_RE.match(name):
+        raise ModelParseError(f"'{name}' is not a valid name for {role} (letters/digits/_, no leading _ or digit).")
+    if name in RESERVED_NAMES:
+        raise ModelParseError(f"'{name}' is reserved and cannot name {role}.")
+    if name in _SCALES:
+        raise ModelParseError(f"'{name}' is {_SCALES[name][0]} and cannot name {role}.")
+
+
+def _unit_dimension(unit, what: str):
+    """The dimension of ``unit``, or a ModelParseError that starts with ``what`` ("The unit of constant 'k_B'") and
+    names the unit pint cannot read."""
+    try:
+        return units.dimension(unit)
+    except ValueError as e:
+        raise ModelParseError(f"{what}: {e}") from e
+
+
+def _derived_function(expr: sympy.Expr, where: str):
+    """A derived scale's ``derived_fn``: ``expr`` over its own symbols, evaluated from a mapping of symbol name ->
+    tensor or float that holds every one of them, the constants included. None is filled in from the model file:
+    a constant's value there is in the units the file declares, which need not be those the caller computes in,
+    so a constant left out would scale the drive by the ratio of the two."""
+    names = sorted(s.name for s in expr.free_symbols)
+    fn = _compile_tree(expr, {sympy.Symbol(n): i for i, n in enumerate(names)}, where)
+
+    def derived_fn(values: dict):
+        missing = [n for n in names if n not in values]
+        if missing:
+            raise KeyError(f"{where} reads {missing}, which the values do not hold.")
+        return fn(tuple(values[n] for n in names))
+    return derived_fn
+
+
+def parse_user_model(variables: list, intermediates=(), entry_points=(), constants=None) -> CompiledUserModel:
+    """Compile a model's texts, in the model file's shapes, into a CompiledUserModel.
+
+    ``variables`` is ``[{name, drift, D}, ...]`` in declared order; ``intermediates`` is ``[{name, expr}, ...]``;
+    ``entry_points`` is ``[{name, unit?, scale?, derived?}, ...]``, a ``derived`` being ``{expr, inputs}`` with
+    ``inputs`` mapping a name to its unit; ``constants`` maps a name to ``{value, unit}``. A caller that passes
+    ``variables`` alone compiles what it always compiled.
+
+    Every identifier that is not a declared name (or a whitelisted function/constant) is a PARAMETER, ordered by
+    first appearance in the variables' texts (each drift, then its D, in declared order) and then in the
+    intermediates' expressions, in their order. D MAY reference state variables, itself or through the
+    intermediates it names: if any does, the model has multiplicative (state-dependent) noise and
+    ``state_dep_noise`` is set, so the solver evaluates g(x) = sqrt(2 D(x)) each step; otherwise D is a constant
+    amplitude cached once.
+
+    A name means one thing: it names one variable, intermediate, entry point, scale, input or constant, or one
+    parameter, and x_scale and t_scale stay the two scales' (a variable or a parameter may take them, as always).
+    An intermediate reads only the state, the parameters and the intermediates listed before it, so that no cycle
+    can be written. An entry point appears only in drifts and in one at least, and a constant only in derived
+    scales and in one at least. A derived scale names only the parameters, x_scale, t_scale, its own inputs and the
+    constants, and must have the dimension of its entry point's unit, with the parameters dimensionless, x_scale a
+    length and t_scale a time: a scale of the wrong dimension would divide every drive by the wrong amount. Each
+    refusal is a ModelParseError naming the names at fault.
     """
     if not variables:
         raise ModelParseError("Declare at least one state variable.")
@@ -330,37 +440,99 @@ def parse_user_model(variables: list) -> CompiledUserModel:
     if len(set(var_names)) != len(var_names):
         raise ModelParseError("Variable names must be unique.")
 
-    # Parameter discovery in text order (numeric literals pre-stripped): drift then D, per variable.
+    inter_names = [str(item.get("name", "")).strip() for item in intermediates]
+    inter_texts = [str(item.get("expr", "")) for item in intermediates]
+    entries = list(entry_points)
+    entry_names = [str(entry.get("name", "")).strip() for entry in entries]
+    declared_constants = {str(name).strip(): spec for name, spec in (constants or {}).items()}
+
+    # Every declared name, with what it names, so that a name used twice is refused with both its uses.
+    roles = {name: "a variable" for name in var_names}
+
+    def claim(name: str, role: str) -> None:
+        _check_name(name, role)
+        if name in roles:
+            raise ModelParseError(f"'{name}' is used twice: as {roles[name]} and as {role}.")
+        roles[name] = role
+
+    for name in inter_names:
+        claim(name, "an intermediate")
+    entry_scales, entry_inputs = [], []
+    for entry, name in zip(entries, entry_names):
+        claim(name, "an entry point")
+        scale = entry.get("scale")
+        scale = None if scale is None else str(scale).strip()
+        if scale is not None:
+            claim(scale, f"the scale of entry point '{name}'")
+        inputs = {str(k).strip(): str(u) for k, u in ((entry.get("derived") or {}).get("inputs") or {}).items()}
+        for input_name in inputs:
+            claim(input_name, f"an input of the derived scale of entry point '{name}'")
+        entry_scales.append(scale)
+        entry_inputs.append(inputs)
+    for name in declared_constants:
+        claim(name, "a constant")
+
+    # Parameter discovery in text order (numeric literals pre-stripped): drift then D, per variable, then each
+    # intermediate's expression, in its order. Each text is checked here for the names it may not use.
+    entry_set = set(entry_names)
+    inter_position = {name: m for m, name in enumerate(inter_names)}
     param_names: list[str] = []
+
+    def discover(text, where: str, kind: str, position: int | None = None) -> None:
+        for ident in _identifiers(str(text).replace("^", "**")):
+            if ident in var_names or ident in param_names:
+                continue
+            if ident in inter_position:
+                if position is not None and inter_position[ident] >= position:
+                    which = "itself" if inter_position[ident] == position else "which is listed after it"
+                    raise ModelParseError(f"{where} names '{ident}', {which}; an intermediate may use only the "
+                                          f"variables, the parameters and the intermediates listed before it.")
+                continue
+            if ident in entry_set:
+                if kind != "drift":
+                    raise ModelParseError(f"{where}: '{ident}' is an entry point, and an entry point may appear "
+                                          f"only in a drift.")
+                continue
+            if ident in declared_constants:
+                raise ModelParseError(f"{where}: '{ident}' is a constant, and a constant may appear only in a "
+                                      f"derived scale.")
+            if ident in _GLOBAL_DICT:
+                raise ModelParseError(f"'{ident}' is a reserved name and cannot be a parameter.")
+            if ident in RESERVED_NAMES:
+                continue                                       # functions/constants, not parameters
+            if not _NAME_RE.match(ident):
+                raise ModelParseError(f"'{ident}' is not a valid parameter name.")
+            if ident in roles:                                 # a scale or an input, whose name it would take
+                raise ModelParseError(f"'{ident}' is used twice: as {roles[ident]} and as a parameter, in {where}.")
+            param_names.append(ident)
+
     for v, name in zip(variables, var_names):
-        for text in (v.get("drift", ""), v.get("D", "0")):
-            for ident in _identifiers(str(text).replace("^", "**")):
-                if ident in var_names or ident in param_names:
-                    continue
-                if ident in _GLOBAL_DICT:
-                    raise ModelParseError(f"'{ident}' is a reserved name and cannot be a parameter.")
-                if ident in RESERVED_NAMES:
-                    continue                                   # functions/constants, not parameters
-                if not _NAME_RE.match(ident):
-                    raise ModelParseError(f"'{ident}' is not a valid parameter name.")
-                param_names.append(ident)
+        discover(v.get("drift", ""), f"d{name}/dt", "drift")
+        discover(v.get("D", "0"), f"D of {name}", "noise")
+    for m, (name, text) in enumerate(zip(inter_names, inter_texts)):
+        discover(text, f"Intermediate '{name}'", "intermediate", m)
 
     state_syms = [sympy.Symbol(n) for n in var_names]
     param_syms = [sympy.Symbol(n) for n in param_names]
+    entry_syms = [sympy.Symbol(n) for n in entry_names]
+    inter_syms = [sympy.Symbol(n) for n in inter_names]
     local_dict = {n: s for n, s in zip(var_names, state_syms)}
     local_dict.update({n: s for n, s in zip(param_names, param_syms)})
+    local_dict.update({n: s for n, s in zip(entry_names, entry_syms)})
+    local_dict.update({n: s for n, s in zip(inter_names, inter_syms)})
     local_dict.update({n: cls for n, (cls, _, _) in _FUNCS.items()})
     local_dict.update(_CONSTANTS)
-    allowed = set(state_syms) | set(param_syms)
+    in_noise = set(state_syms) | set(param_syms) | set(inter_syms)     # what a D may read
+    in_drift = in_noise | set(entry_syms)                               # and a drift, the drive besides
 
     # Pass 1 -- parse + validate every expression (so the used-symbol set is known before indices
     # are frozen: a discovered name the tokenizer never emits as a Symbol must not become a column).
-    drift_exprs, diff_exprs = [], []
+    drift_exprs, diff_exprs, inter_exprs = [], [], []
     used: set = set()
     for v, name in zip(variables, var_names):
         where_d = f"d{name}/dt"
         expr = _parse_one(str(v.get("drift", "")), where_d, local_dict)
-        stray = expr.free_symbols - allowed
+        stray = expr.free_symbols - in_drift
         if stray:
             raise ModelParseError(f"{where_d}: unknown symbol(s) {sorted(map(str, stray))}.")
         drift_exprs.append(expr)
@@ -368,24 +540,102 @@ def parse_user_model(variables: list) -> CompiledUserModel:
 
         where_n = f"D of {name}"
         d_expr = _parse_one(str(v.get("D", "0") or "0"), where_n, local_dict)
-        stray = d_expr.free_symbols - allowed
+        stray = d_expr.free_symbols - in_noise
         if stray:
             raise ModelParseError(f"{where_n}: unknown symbol(s) {sorted(map(str, stray))}.")
         diff_exprs.append(d_expr)
         used |= d_expr.free_symbols
+    for m, (name, text) in enumerate(zip(inter_names, inter_texts)):
+        where_i = f"Intermediate '{name}'"
+        expr = _parse_one(text, where_i, local_dict)
+        stray = expr.free_symbols - (set(state_syms) | set(param_syms) | set(inter_syms[:m]))
+        if stray:
+            raise ModelParseError(f"{where_i}: unknown symbol(s) {sorted(map(str, stray))}.")
+        inter_exprs.append(expr)
+        used |= expr.free_symbols
 
     # Keep only parameters the parsed expressions actually reference: this drops any phantom the
     # literal-stripping missed AND unused typo-parameters, keeping the positional contract honest.
     param_syms = [s for s in param_syms if s in used]
     param_names = [str(s) for s in param_syms]
 
-    # Multiplicative noise iff any diffusion expression references a state variable.
-    state_dep_noise = any(bool(d.free_symbols & set(state_syms)) for d in diff_exprs)
-    # The plain step iff some variable's diffusion expression references that variable itself.
-    self_dependent_noise = any(sym in d.free_symbols for sym, d in zip(state_syms, diff_exprs))
+    # An entry point no parsed drift reads (one never named, or one that cancels out) would drop its drive.
+    read_by_drifts = set().union(*(expr.free_symbols for expr in drift_exprs))
+    for name, sym in zip(entry_names, entry_syms):
+        if sym not in read_by_drifts:
+            raise ModelParseError(f"Entry point '{name}' appears in no drift; a drive enters the model only where "
+                                  f"a drift names its entry point.")
 
-    # Pass 2 -- compile against the final (state + used-param) argument layout.
-    arg_index = {s: i for i, s in enumerate(state_syms + param_syms)}
+    compiled_constants = {}
+    for name, spec in declared_constants.items():
+        _unit_dimension(spec.get("unit"), f"The unit of constant '{name}'")
+        compiled_constants[name] = (float(spec.get("value")), str(spec.get("unit")))
+
+    compiled_entries, read_by_scales = [], set()
+    for entry, name, scale, inputs in zip(entries, entry_names, entry_scales, entry_inputs):
+        unit = entry.get("unit")
+        want = None if unit is None else _unit_dimension(unit, f"The unit of entry point '{name}'")
+        derived = entry.get("derived")
+        if not derived:
+            compiled_entries.append(EntryPoint(name=name, unit=unit, scale=scale))
+            continue
+        where = f"Derived scale of entry point '{name}'"
+        if unit is None:
+            raise ModelParseError(f"{where}: the entry point declares no unit, so the scale's dimension cannot be "
+                                  f"checked.")
+        for input_name, input_unit in inputs.items():
+            _unit_dimension(input_unit, f"The unit of input '{input_name}' of entry point '{name}'")
+        text = str(derived.get("expr", ""))
+        named = _identifiers(text.replace("^", "**"))
+        for scale_name, (what, _) in _SCALES.items():
+            if scale_name in named and scale_name in param_names:
+                raise ModelParseError(f"{where}: '{scale_name}' is both a parameter of the model and {what}, so the "
+                                      f"scale cannot tell which it names; rename the parameter.")
+        known = set(param_names) | set(_SCALES) | set(inputs) | set(compiled_constants)
+        unknown = sorted({n for n in named if n not in known and n not in _FUNCS and n not in _CONSTANTS})
+        if unknown:
+            raise ModelParseError(f"{where}: unknown name(s) {unknown}; a derived scale may name only the model's "
+                                  f"parameters, x_scale, t_scale, its own inputs and the constants.")
+        scale_dict = {n: sympy.Symbol(n) for n in known}
+        scale_dict.update({n: cls for n, (cls, _, _) in _FUNCS.items()})
+        scale_dict.update(_CONSTANTS)
+        expr = _parse_one(text, where, scale_dict)
+        stray = {str(s) for s in expr.free_symbols} - known
+        if stray:
+            raise ModelParseError(f"{where}: unknown symbol(s) {sorted(stray)}.")
+        symbol_units = {n: None for n in param_names}
+        symbol_units.update({n: u for n, (_, u) in _SCALES.items()})
+        symbol_units.update(inputs)
+        symbol_units.update({n: u for n, (_, u) in compiled_constants.items()})
+        try:
+            got = units.expression_dimension(expr, symbol_units)
+        except ValueError as e:
+            raise ModelParseError(f"{where}: {e}") from e
+        if got != want:
+            raise ModelParseError(f"{where}: '{text}' has the dimension {got}, but the entry point's unit, {unit}, "
+                                  f"has the dimension {want}.")
+        read_by_scales |= {str(s) for s in expr.free_symbols}
+        compiled_entries.append(EntryPoint(name=name, unit=unit, scale=scale, derived=expr, inputs=inputs,
+                                           derived_fn=_derived_function(expr, where)))
+    for name in compiled_constants:
+        if name not in read_by_scales:
+            raise ModelParseError(f"Constant '{name}' appears in no derived scale, and a constant may appear only "
+                                  f"in one.")
+
+    # Multiplicative noise iff any diffusion expression references a state variable, and the plain step iff some
+    # variable's references that variable itself -- each read through the intermediates it names, with every
+    # intermediate written out in its place, in declared order, so that each written-out form holds no other.
+    written_out: dict = {}
+    for sym, expr in zip(inter_syms, inter_exprs):
+        written_out[sym] = expr.xreplace(written_out)
+    diff_read = [d.xreplace(written_out) for d in diff_exprs]
+    state_dep_noise = any(bool(d.free_symbols & set(state_syms)) for d in diff_read)
+    self_dependent_noise = any(sym in d.free_symbols for sym, d in zip(state_syms, diff_read))
+
+    # Pass 2 -- compile against the final argument layout: states, used params, entry points, intermediates.
+    arg_index = {s: i for i, s in enumerate(state_syms + param_syms + entry_syms + inter_syms)}
+    inter_fns = [_compile_tree(expr, arg_index, f"Intermediate '{name}'")
+                 for name, expr in zip(inter_names, inter_exprs)]
     drift_fns = [_compile_tree(expr, arg_index, f"d{name}/dt")
                  for name, expr in zip(var_names, drift_exprs)]
     diff_fns = [_compile_tree(expr, arg_index, f"D of {name}")
@@ -394,7 +644,10 @@ def parse_user_model(variables: list) -> CompiledUserModel:
     return CompiledUserModel(var_names=var_names, param_names=param_names,
                              drift_fns=drift_fns, diff_fns=diff_fns, state_dep_noise=state_dep_noise,
                              drift_exprs=drift_exprs, diff_exprs=diff_exprs,
-                             self_dependent_noise=self_dependent_noise)
+                             self_dependent_noise=self_dependent_noise,
+                             intermediate_names=inter_names, intermediate_exprs=inter_exprs,
+                             intermediate_fns=inter_fns, entry_points=compiled_entries,
+                             constants=compiled_constants)
 
 
 class UserModel:
@@ -415,11 +668,19 @@ class UserModel:
         self.params = tuple(p.to(dtype=self.dtype, device=self.device) for p in params)
 
         n_vars = len(compiled.var_names)
-        if force.shape[1] != n_vars:
+        self._implicit_drive = compiled.implicit_drive
+        if force.shape[1] != compiled.n_drive_channels:
+            if self._implicit_drive:
+                raise ValueError(
+                    f"UserModel force tensor must have one channel per state variable "
+                    f"({n_vars}), got shape {tuple(force.shape)}.")
             raise ValueError(
-                f"UserModel force tensor must have one channel per state variable "
-                f"({n_vars}), got shape {tuple(force.shape)}.")
+                f"UserModel force tensor must have one channel per entry point "
+                f"({', '.join(compiled.entry_names)}), got shape {tuple(force.shape)}.")
         self.force = force.to(dtype=self.dtype, device=self.device)
+        # The entry points' places in the argument layout where no drive is read: neither a noise nor an
+        # intermediate may name an entry point, so nothing evaluated without a step index reads them.
+        self._no_drive = (None,) * len(compiled.entry_points)
 
         self.state_dep_noise = compiled.state_dep_noise
         if self.state_dep_noise:
@@ -428,13 +689,14 @@ class UserModel:
             self._g = None
         else:
             # Additive noise: D depends on params only, so g = sqrt(2 D) is evaluated ONCE and cached
-            # (the solver's state_dep_drift=False path reads g() once before the loop). A NEGATIVE
+            # (the solver's state_dep_drift=False path reads g() once before the loop). The intermediates are
+            # evaluated at the zero state, which a D that reads none of the state does not see. A NEGATIVE
             # constant D yields NaN here (sqrt of a negative): per-sample this screens that parameter
             # set out downstream -- the SBI stability sweep drops non-finite trajectories, and the
             # builder smoke integration flags it as diverged -- rather than raising and killing an
             # entire batch (the stability screen Sobol-samples a whole bounds box, negatives included).
             zeros = torch.zeros(self.batch_size, dtype=self.dtype, device=self.device)
-            args = tuple(zeros for _ in range(n_vars)) + self.params
+            args = self._with_intermediates(tuple(zeros for _ in range(n_vars)) + self.params + self._no_drive)
             cols = [torch.sqrt(2.0 * self._as_batch(fn(args))) for fn in compiled.diff_fns]
             self._g = torch.stack(cols, dim=-1)                  # (batch, d) diagonal amplitudes
 
@@ -461,10 +723,25 @@ class UserModel:
             val = val.expand(self.batch_size)
         return val
 
+    def _with_intermediates(self, args: tuple) -> tuple:
+        """``args`` (states, params, entry points) with each intermediate appended in declared order, each
+        evaluated from the arguments before it."""
+        for fn in self._compiled.intermediate_fns:
+            args = args + (fn(args),)
+        return args
+
     def f(self, x: torch.Tensor, t) -> torch.Tensor:
-        args = tuple(x[:, j] for j in range(len(self._compiled.var_names))) + self.params
-        cols = [self._as_batch(fn(args)) + self.force[:, j, t]
-                for j, fn in enumerate(self._compiled.drift_fns)]
+        states = tuple(x[:, j] for j in range(len(self._compiled.var_names)))
+        if self._implicit_drive:
+            # One channel per variable, added after its drift: the drive a model without entry points has always had.
+            args = self._with_intermediates(states + self.params)
+            cols = [self._as_batch(fn(args)) + self.force[:, j, t]
+                    for j, fn in enumerate(self._compiled.drift_fns)]
+        else:
+            # Each entry point reads its own channel, where the drifts name it; nothing is added after a drift.
+            drive = tuple(self.force[:, k, t] for k in range(len(self._compiled.entry_points)))
+            args = self._with_intermediates(states + self.params + drive)
+            cols = [self._as_batch(fn(args)) for fn in self._compiled.drift_fns]
         return torch.stack(cols, dim=1)
 
     def g(self, x: torch.Tensor | None = None) -> torch.Tensor:
@@ -472,7 +749,8 @@ class UserModel:
         Multiplicative: sqrt(2 D(x)) recomputed from the state (the solver passes x_curr each step)."""
         if not self.state_dep_noise:
             return self._g
-        args = tuple(x[:, j] for j in range(len(self._compiled.var_names))) + self.params
+        args = self._with_intermediates(tuple(x[:, j] for j in range(len(self._compiled.var_names)))
+                                        + self.params + self._no_drive)
         # clamp at 0: a transient negative-D excursion from a badly-typed expression must not NaN the
         # whole batch (a grossly-wrong D still surfaces via the builder smoke test / divergence guard).
         cols = [torch.sqrt(torch.clamp(2.0 * self._as_batch(fn(args)), min=0.0))

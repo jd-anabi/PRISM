@@ -16,6 +16,7 @@ a finally -- the exact code path the app takes, no path monkey-patching.
 Run:  pytest tests/test_user_models.py
       (or just: pytest tests/test_user_models.py)
 """
+import copy
 import math
 import os
 import sys
@@ -29,6 +30,7 @@ matplotlib.use("Agg")                                            # match the app
 
 import numpy as np                                                # noqa: E402
 import pytest                                                     # noqa: E402
+import sympy                                                      # noqa: E402
 import torch                                                      # noqa: E402
 from PySide6.QtGui import QPalette                                # noqa: E402
 
@@ -389,6 +391,304 @@ def test_the_generated_steps_of_a_model_without_the_new_parts_are_unchanged():
         compiled = parse_user_model(variables)
         assert build_compiled_step(compiled).code == _PINNED_PLAIN_STEPS[what], what
         assert build_corrected_step(compiled).code == _PINNED_CORRECTED_STEPS[what], what
+
+
+# ── intermediates, entry points, derived scales and constants ───────────────────────────────────────
+# The typed three-variable hair-bundle model's texts, as its model file declares them: the bundle x, the motor xa
+# and the calcium c; the channels' energy factor a, their open probability p and the gating-spring extension x_gs;
+# the one force F, scaled by f_scale or, failing that, by the force the bath temperature T derives.
+_HAIR_BUNDLE_VARIABLES = [
+    {"name": "x", "drift": "-(x_gs + k*x) + F", "D": "1/(n*beta)"},
+    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)"},
+    {"name": "c", "drift": "(p - c)/tau", "D": "tau_c*p*(1 - p)/(n*tau^2)"},
+]
+_HAIR_BUNDLE_INTERMEDIATES = [
+    {"name": "a", "expr": "exp(delta_E + beta/2)"},
+    {"name": "p", "expr": "1/(1 + a*exp(-beta*(x - xa)))"},
+    {"name": "x_gs", "expr": "x - xa - p"},
+]
+_HAIR_BUNDLE_ENTRY_POINTS = [
+    {"name": "F", "unit": "N", "scale": "f_scale",
+     "derived": {"expr": "n*beta*k_B*T/x_scale", "inputs": {"T": "K"}}},
+]
+_HAIR_BUNDLE_CONSTANTS = {"k_B": {"value": 1.380649e-23, "unit": "J/K"}}
+
+
+def _hair_bundle(**changes):
+    """The compiled hair-bundle model, any of its four parts (variables, intermediates, entry_points, constants)
+    replaced by ``changes``. Each part is copied, so that no compilation can reach another test's texts."""
+    parts = {"variables": _HAIR_BUNDLE_VARIABLES, "intermediates": _HAIR_BUNDLE_INTERMEDIATES,
+             "entry_points": _HAIR_BUNDLE_ENTRY_POINTS, "constants": _HAIR_BUNDLE_CONSTANTS}
+    parts.update(changes)
+    parts = copy.deepcopy(parts)
+    return parse_user_model(parts["variables"], parts["intermediates"], parts["entry_points"], parts["constants"])
+
+
+def _force_entry(expr, unit="N", inputs=None):
+    """The hair bundle's entry point F with its derived scale written as ``expr``."""
+    return [{"name": "F", "unit": unit, "scale": "f_scale",
+             "derived": {"expr": expr, "inputs": {"T": "K"} if inputs is None else inputs}}]
+
+
+def test_intermediates_are_evaluated_in_order_and_feed_drifts_and_noise():
+    """Each intermediate is evaluated in its declared order, from the state, the parameters and the intermediates
+    listed before it, and the drifts and the noise strengths read them: at random states, a model's drift and noise
+    equal those of the same model with every intermediate written out by hand where it is named. The hair bundle
+    chains three (p reads a, x_gs reads p) and drives through an entry point; the second model chains two, keeps
+    one drive channel per variable, and its noises read both."""
+    f64 = torch.float64
+    p = "(1/(1 + exp(delta_E + beta/2)*exp(-beta*(x - xa))))"
+    x_gs = f"(x - xa - {p})"
+    r = "(1/(1 + exp(-x)))"
+    q = f"(a*{r}*(1 - {r}) + y)"
+    cases = {
+        "the hair bundle": (
+            _hair_bundle(),
+            parse_user_model([{"name": "x", "drift": f"-({x_gs} + k*x) + F", "D": "1/(n*beta)"},
+                              {"name": "xa", "drift": f"({x_gs} - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)"},
+                              {"name": "c", "drift": f"({p} - c)/tau", "D": f"tau_c*{p}*(1 - {p})/(n*tau^2)"}],
+                             (), [{"name": "F"}])),
+        "a chain of two": (
+            parse_user_model([{"name": "x", "drift": "-k*x + q", "D": "d0*r"},
+                              {"name": "y", "drift": "x - y*r", "D": "0.5*q^2"}],
+                             [{"name": "r", "expr": "1/(1 + exp(-x))"}, {"name": "q", "expr": "a*r*(1 - r) + y"}]),
+            parse_user_model([{"name": "x", "drift": f"-k*x + {q}", "D": f"d0*{r}"},
+                              {"name": "y", "drift": f"x - y*{r}", "D": f"0.5*{q}^2"}])),
+    }
+    for what, (model, by_hand) in cases.items():
+        assert sorted(model.param_names) == sorted(by_hand.param_names), what
+        torch.manual_seed(0)
+        B, T = 6, 4
+        value = {name: torch.rand(B, dtype=f64) + 0.5 for name in model.param_names}
+        force = torch.randn(B, model.n_drive_channels, T, dtype=f64)
+        um = UserModel(model, tuple(value[n] for n in model.param_names), force, batch_size=B, dtype=f64)
+        hm = UserModel(by_hand, tuple(value[n] for n in by_hand.param_names), force, batch_size=B, dtype=f64)
+        for t in range(T):
+            state = torch.randn(B, len(model.var_names), dtype=f64)
+            assert torch.allclose(um.f(state, t), hm.f(state, t), rtol=0, atol=1e-12), (what, t)
+            assert torch.allclose(um.g(state), hm.g(state), rtol=0, atol=1e-12), (what, t)
+
+
+def test_an_intermediate_may_use_only_those_listed_before_it():
+    """An intermediate reads the state, the parameters and the intermediates listed before it, so that no cycle can
+    be written: one that names an intermediate listed after it, or itself, is refused, the message naming both."""
+    variables = [{"name": "x", "drift": "-k*x + p", "D": "d0"}, {"name": "xa", "drift": "x_gs - xa", "D": "d0"}]
+    with pytest.raises(ModelParseError) as later:
+        parse_user_model(variables, [{"name": "p", "expr": "x_gs/2"}, {"name": "x_gs", "expr": "x - xa"}])
+    assert "'p'" in str(later.value) and "'x_gs'" in str(later.value), later.value
+    with pytest.raises(ModelParseError) as itself:
+        parse_user_model([{"name": "x", "drift": "-k*x + a", "D": "d0"}], [{"name": "a", "expr": "a + 1"}])
+    assert str(itself.value).count("'a'") == 2, itself.value
+    # the same two in the order that reads each from those before it compile
+    parse_user_model(variables, [{"name": "x_gs", "expr": "x - xa"}, {"name": "p", "expr": "x_gs/2"}])
+
+
+def test_a_name_may_be_used_only_once():
+    """A name means one thing in a model: an intermediate named like a variable, an entry point named like an
+    intermediate, a constant named like the input of a derived scale, and an entry point named x_scale, the
+    model's length scale, are each refused, the message naming the name."""
+    with pytest.raises(ModelParseError) as like_a_variable:
+        parse_user_model([{"name": "x", "drift": "-k*x", "D": "d0"}], [{"name": "x", "expr": "2*k"}])
+    assert "'x'" in str(like_a_variable.value), like_a_variable.value
+    with pytest.raises(ModelParseError) as like_an_intermediate:
+        parse_user_model([{"name": "x", "drift": "-k*x + q", "D": "d0"}], [{"name": "q", "expr": "2*x"}],
+                         [{"name": "q"}])
+    assert "'q'" in str(like_an_intermediate.value), like_an_intermediate.value
+    with pytest.raises(ModelParseError) as like_an_input:
+        _hair_bundle(constants={**_HAIR_BUNDLE_CONSTANTS, "T": {"value": 300.0, "unit": "K"}})
+    assert "'T'" in str(like_an_input.value), like_an_input.value
+    with pytest.raises(ModelParseError) as the_length_scale:
+        parse_user_model([{"name": "x", "drift": "-k*x + x_scale", "D": "d0"}], (), [{"name": "x_scale"}])
+    assert "'x_scale'" in str(the_length_scale.value), the_length_scale.value
+
+
+def test_entry_points_appear_only_in_drifts():
+    """A drive enters a model only through its drifts: an entry point named in a noise strength or in an
+    intermediate is refused, and so is one that no drift names, each message naming it."""
+    with pytest.raises(ModelParseError) as in_a_noise:
+        parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0*F"}], (), [{"name": "F"}])
+    assert "'F'" in str(in_a_noise.value), in_a_noise.value
+    with pytest.raises(ModelParseError) as in_an_intermediate:
+        parse_user_model([{"name": "x", "drift": "-k*x + q + F", "D": "d0"}], [{"name": "q", "expr": "x + F"}],
+                         [{"name": "F"}])
+    assert "'F'" in str(in_an_intermediate.value), in_an_intermediate.value
+    with pytest.raises(ModelParseError) as in_no_drift:
+        parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0"}], (), [{"name": "F"}, {"name": "G"}])
+    assert "'G'" in str(in_no_drift.value), in_no_drift.value
+
+
+def test_constants_appear_only_in_derived_scales():
+    """A constant (Boltzmann's, say) belongs to the physical units a derived scale is computed in, never to the
+    non-dimensional equations: one named in a drift is refused, and so is a declared constant that no derived
+    scale uses, each message naming it."""
+    with pytest.raises(ModelParseError) as in_a_drift:
+        _hair_bundle(variables=[{**v, "drift": v["drift"] + " + k_B"} if v["name"] == "x" else v
+                                for v in _HAIR_BUNDLE_VARIABLES])
+    assert "'k_B'" in str(in_a_drift.value), in_a_drift.value
+    with pytest.raises(ModelParseError) as unused:
+        parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0"}], (), [{"name": "F"}],
+                         {"k_B": {"value": 1.380649e-23, "unit": "J/K"}})
+    assert "'k_B'" in str(unused.value), unused.value
+
+
+def test_a_derived_scale_names_only_parameters_scales_inputs_and_constants():
+    """A derived scale is computed from the box and the constants alone: the model's parameters, x_scale, t_scale,
+    its own inputs and the constants. A name it does not know is refused, and so is a variable; and a model with a
+    parameter named x_scale cannot use that name in a derived scale, where it would mean two things."""
+    _hair_bundle()                                                # the declared scale compiles
+    with pytest.raises(ModelParseError) as unknown:
+        _hair_bundle(entry_points=_force_entry("n*beta*k_B*Q/x_scale"))
+    assert "'Q'" in str(unknown.value), unknown.value
+    with pytest.raises(ModelParseError) as a_variable:
+        _hair_bundle(entry_points=_force_entry("x*k_B*T/x_scale"))
+    assert "'x'" in str(a_variable.value), a_variable.value
+    with pytest.raises(ModelParseError) as ambiguous:
+        parse_user_model([{"name": "x", "drift": "-x_scale*x + F", "D": "d0"}], (), _force_entry("k_B*T/x_scale"),
+                         _HAIR_BUNDLE_CONSTANTS)
+    assert "'x_scale'" in str(ambiguous.value), ambiguous.value
+
+
+def test_a_derived_scale_must_have_its_entry_points_dimension():
+    """A derived scale is checked against its entry point's unit when the model is compiled, the parameters
+    dimensionless, x_scale a length, t_scale a time, and the inputs and constants as declared. n*beta*k_B*T is an
+    energy, not a force: it is refused with both dimensions named, rather than left to scale every drive by the
+    length scale's magnitude. With /x_scale it is a force: it compiles, and its function computes it from the
+    values it is handed, the constant's among them; one left out is refused, never filled in from the model file,
+    whose units need not be those the caller computes in. A unit pint cannot read is refused, and named."""
+    with pytest.raises(ModelParseError) as energy:
+        _hair_bundle(entry_points=_force_entry("n*beta*k_B*T"))
+    message = str(energy.value)
+    assert "[mass] * [length] ** 2 / [time] ** 2" in message, message        # an energy
+    assert "[mass] * [length] / [time] ** 2" in message, message             # a force
+
+    compiled = _hair_bundle()
+    (entry,) = compiled.entry_points
+    assert (entry.name, entry.unit, entry.scale, entry.inputs) == ("F", "N", "f_scale", {"T": "K"})
+    assert compiled.constants == {"k_B": (1.380649e-23, "J/K")}
+    f64 = torch.float64
+    n, beta = torch.tensor([50.0, 20.0], dtype=f64), torch.tensor([14.1, 7.0], dtype=f64)
+    temp, length = torch.tensor([300.0, 290.0], dtype=f64), torch.tensor([62.14e-9, 50e-9], dtype=f64)
+    k_b = 1.380649e-23
+    got = entry.derived_fn({"n": n, "beta": beta, "T": temp, "x_scale": length, "k_B": k_b})
+    assert torch.allclose(got, n * beta * k_b * temp / length, rtol=1e-12, atol=0), got
+    with pytest.raises(KeyError, match="k_B"):
+        entry.derived_fn({"n": n, "beta": beta, "T": temp, "x_scale": length})
+
+    with pytest.raises(ModelParseError) as unit:
+        _hair_bundle(entry_points=_force_entry("n*beta*k_B*T/x_scale", unit="furlongz"))
+    assert "'furlongz'" in str(unit.value), unit.value
+    with pytest.raises(ModelParseError) as input_unit:
+        _hair_bundle(entry_points=_force_entry("n*beta*k_B*T/x_scale", inputs={"T": "kelvinz"}))
+    assert "'kelvinz'" in str(input_unit.value), input_unit.value
+    with pytest.raises(ModelParseError) as constant_unit:
+        _hair_bundle(constants={"k_B": {"value": 1.380649e-23, "unit": "J/kelvinz"}})
+    assert "'J/kelvinz'" in str(constant_unit.value), constant_unit.value
+
+
+def test_parameter_order_is_the_variables_then_the_intermediates():
+    """The parameters are ordered by first appearance in the variables' texts (each drift, then its noise, in
+    declared order), and then in the intermediates' expressions, in their order: delta_E, which only the first
+    intermediate names, comes last. A model without intermediates keeps the order it always had."""
+    assert _hair_bundle().param_names == ["k", "n", "beta", "f_max", "s", "lam", "temp", "tau", "tau_c", "delta_E"]
+    plain = parse_user_model([{"name": "x", "drift": "-k*x + b*y", "D": "d0"},
+                              {"name": "y", "drift": "c - y", "D": "a*x^2"}])
+    assert plain.param_names == ["k", "b", "d0", "c", "a"]
+
+
+def test_noise_read_through_intermediates_sets_the_noise_flags():
+    """A noise strength depends on the state, and on its own variable, through the intermediates it names, however
+    deep: one naming an intermediate that depends on x is state-dependent; one that depends on its own variable
+    through two intermediates keeps the plain step; and the hair bundle's, whose channel noise reads the open
+    probability of the bundle and the motor, is state-dependent but depends on no variable's own."""
+    another = parse_user_model([{"name": "x", "drift": "v", "D": "0"}, {"name": "v", "drift": "-k*x", "D": "q"}],
+                               [{"name": "q", "expr": "d0*x^2"}])
+    assert another.state_dep_noise and not another.self_dependent_noise
+    its_own = parse_user_model([{"name": "x", "drift": "-k*x", "D": "w"}],
+                               [{"name": "q", "expr": "d0*x^2"}, {"name": "w", "expr": "q + d1"}])
+    assert its_own.state_dep_noise and its_own.self_dependent_noise
+    hair_bundle = _hair_bundle()
+    assert hair_bundle.state_dep_noise and not hair_bundle.self_dependent_noise
+
+
+def test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it():
+    """A model with entry points takes one drive channel per entry point, in declared order, read where the drifts
+    name it, and adds nothing after a drift: F, named in two drifts as F/m and -F, reads channel 0, and G channel 1.
+    A drive as wide as the variables, which a model without entry points takes, is refused."""
+    compiled = parse_user_model([{"name": "x", "drift": "v", "D": "0"},
+                                 {"name": "v", "drift": "-k*x - c*v + F/m", "D": "d0"},
+                                 {"name": "y", "drift": "-y - F + G", "D": "d0"}],
+                                (), [{"name": "F"}, {"name": "G"}])
+    assert compiled.entry_names == ["F", "G"] and not compiled.implicit_drive
+    assert compiled.n_drive_channels == 2
+    assert compiled.param_names == ["k", "c", "m", "d0"]
+    torch.manual_seed(1)
+    B, T = 4, 5
+    k, c, m, d0 = (torch.rand(B) + 0.5 for _ in range(4))
+    force = torch.randn(B, 2, T)
+    um = UserModel(compiled, (k, c, m, d0), force, batch_size=B)
+    for t in range(T):
+        state = torch.randn(B, 3)
+        x, v, y = state[:, 0], state[:, 1], state[:, 2]
+        F, G = force[:, 0, t], force[:, 1, t]
+        want = torch.stack([v, -k * x - c * v + F / m, -y - F + G], dim=1)
+        assert torch.allclose(um.f(state, t), want, atol=1e-6), t
+    with pytest.raises(ValueError):
+        UserModel(compiled, (k, c, m, d0), torch.zeros(B, 3, T), batch_size=B)
+
+
+def test_a_model_without_entry_points_keeps_one_drive_channel_per_variable():
+    """A model that declares no entry point keeps the drive it always had, the one chi mode fills: one channel per
+    variable, added after that variable's drift, whether the model has intermediates or not."""
+    cases = {
+        "without intermediates": (
+            parse_user_model([{"name": "x", "drift": "-k*x + y", "D": "d0"},
+                              {"name": "y", "drift": "x - y", "D": "0"}]),
+            lambda k, x, y: (-k * x + y, x - y)),
+        "with an intermediate": (
+            parse_user_model([{"name": "x", "drift": "-k*x + q", "D": "d0"},
+                              {"name": "y", "drift": "x - q", "D": "0"}],
+                             [{"name": "q", "expr": "y^2"}]),
+            lambda k, x, y: (-k * x + y ** 2, x - y ** 2)),
+    }
+    for what, (compiled, drift) in cases.items():
+        assert compiled.implicit_drive and compiled.entry_names == [], what
+        assert compiled.n_drive_channels == len(compiled.var_names) == 2, what
+        assert compiled.param_names == ["k", "d0"], what
+        torch.manual_seed(2)
+        B, T = 3, 4
+        k, d0 = torch.rand(B) + 0.5, torch.full((B,), 0.02)
+        force = torch.randn(B, 2, T)
+        um = UserModel(compiled, (k, d0), force, batch_size=B)
+        for t in range(T):
+            state = torch.randn(B, 2)
+            dx, dy = drift(k, state[:, 0], state[:, 1])
+            want = torch.stack([dx + force[:, 0, t], dy + force[:, 1, t]], dim=1)
+            assert torch.allclose(um.f(state, t), want, atol=1e-6), (what, t)
+
+
+def test_the_unit_helpers_read_dimensions():
+    """dimension reads a unit's physical dimension through pint, and expression_dimension an expression's from its
+    symbols' units, a symbol with no unit being dimensionless. A sum of unlike dimensions, a function of a
+    dimensional argument and a power of a dimensional base that is not a number have no dimension, and raise; so
+    does a unit pint cannot read, which is named."""
+    from pint.util import UnitsContainer
+
+    from core.Helpers import units
+    force = UnitsContainer({"[mass]": 1, "[length]": 1, "[time]": -2})
+    assert units.dimension("N") == force
+    assert units.dimension("J/K") == units.dimension("N*m/K")
+    n, beta, k_B, T, x_scale = sympy.symbols("n beta k_B T x_scale")
+    symbol_units = {"k_B": "J/K", "T": "K", "x_scale": "m"}
+    assert units.expression_dimension(n * beta * k_B * T / x_scale, symbol_units) == units.dimension("N")
+    assert units.expression_dimension(n * beta * k_B * T / x_scale, {**symbol_units, "n": None}) == force
+    assert (units.expression_dimension(sympy.sqrt(T) * sympy.exp(n) + 2 * sympy.sqrt(T), symbol_units)
+            == UnitsContainer({"[temperature]": 0.5}))
+    assert units.expression_dimension(n ** beta + 1, symbol_units) == UnitsContainer()
+    for bad in (sympy.exp(x_scale), x_scale + T, x_scale ** n):
+        with pytest.raises(ValueError):
+            units.expression_dimension(bad, symbol_units)
+    with pytest.raises(ValueError, match="furlongz"):
+        units.dimension("furlongz")
 
 
 def test_user_model_constant_and_zero_noise_normalization():
