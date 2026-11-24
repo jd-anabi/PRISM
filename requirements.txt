@@ -1,7 +1,8 @@
 # The pip route to PRISM's libraries: pip install -r requirements.txt into a Python 3.12 environment.
-# PRISM's own install is uv sync, which builds .venv from pyproject.toml and uv.lock. Every pin here is the
-# version uv.lock holds, and tests/test_install_files.py keeps it so; the libraries these pull in are held
-# by the lock alone, so pip may choose newer ones.
+# PRISM's own install is uv sync --locked, which builds .venv from pyproject.toml and uv.lock. Every pin
+# here is the version uv.lock holds, and tests/test_install_files.py keeps it so; the libraries these pull
+# in are held by the lock alone, so pip may choose newer ones. On Linux arm64 the +cu130 torchvision pin
+# below has no build, and uv's route works there.
 #
 # sbi and torch move together: sbi 0.26.1 is the release that pairs with torch 2.9 (sbi 0.25.0 declares
 # torch<2.6.0). A posterior pickled under sbi 0.25 (its manifest's env block names its sbi) is covered by

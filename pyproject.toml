@@ -1,5 +1,6 @@
-# PRISM's environment as uv builds it: `uv sync` in this folder makes .venv with the versions uv.lock holds.
-# requirements.txt is the pip route to the same libraries; tests/test_install_files.py keeps the files equal.
+# PRISM's environment as uv builds it: `uv sync --locked` in this folder makes .venv with the versions
+# uv.lock holds. requirements.txt is the pip route to the same libraries; tests/test_install_files.py keeps
+# the files equal.
 
 [project]
 name = "prism"
@@ -39,9 +40,9 @@ python-preference = "only-managed"
 # The libraries are compiled to bytecode once, at install, as conda compiled them, so that no run compiles
 # them again or repeats their compile-time warnings.
 compile-bytecode = true
-# Every library the ones above pull in, but those torch and PySide6 pin exactly themselves, held at the
-# version of the conda environment PRISM ran in until November 2026, so that the move to uv changed how the
-# libraries were built and nothing else.
+# Every library the ones above pull in, except those torch and PySide6 pin exactly themselves, is held at
+# the version of the conda environment PRISM ran in until November 2026, so that the move to uv changed how
+# the libraries were built and nothing else.
 constraint-dependencies = [
     "absl-py==2.3.1",
     "colorama==0.4.6",

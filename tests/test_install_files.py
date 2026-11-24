@@ -96,9 +96,9 @@ def _wheel_platforms(package: dict) -> set[str]:
 
 
 def test_requirements_txt_pins_the_versions_the_lock_holds():
-    """pip installs what uv installs: every pin in requirements.txt names a version uv.lock holds for that
-    library. torch and torchvision are pinned twice each, PyTorch's CUDA build off macOS and the plain build on
-    it, and each of the four lines is found."""
+    """Each pin in requirements.txt is a version uv.lock holds for that library, for the platforms the pin names:
+    torch and torchvision are pinned twice each, PyTorch's CUDA build for Windows and Linux and the plain build
+    for macOS, and each of the four lines is found, its marker evaluated on each platform."""
     held: dict[str, set[Version]] = {}
     for package in _toml("uv.lock")["package"]:
         held.setdefault(canonicalize_name(package["name"]), set()).add(Version(package["version"]))
@@ -154,14 +154,21 @@ def test_torch_comes_from_the_cuda_index_except_on_macos():
     """torch and torchvision are PyTorch's CUDA builds on Windows and Linux, taken from PyTorch's CUDA 13.0 index,
     and PyPI's plain builds on macOS, which has no CUDA build. PyPI's torch for Windows is a build without CUDA
     that imports and runs just the same, so an index lost from pyproject.toml would show only when a training
-    ran on the processor instead of the card. Nothing but these two is taken from that index."""
+    ran on the processor instead of the card. Each CUDA build has a wheel for Linux on x86_64 as well as one for
+    Windows, and every wheel of the plain builds is for macOS, so that a marker in pyproject.toml's sources
+    narrowing the index to Windows, which would give Linux PyPI's builds, fails here too. Nothing but these two
+    is taken from that index."""
     packages = _toml("uv.lock")["package"]
     for name, cuda, plain in _TORCH_BUILDS:
         built = _locked(packages, name, cuda, CUDA_INDEX)
         assert "win_amd64" in _wheel_platforms(built), f"{name} {cuda} from {CUDA_INDEX} has no wheel for Windows"
+        assert any(p.startswith("manylinux") and p.endswith("_x86_64") for p in _wheel_platforms(built)), (
+            f"{name} {cuda} from {CUDA_INDEX} has no wheel for Linux on x86_64")
         mac = _locked(packages, name, plain, PYPI)
         assert any(p.startswith("macosx_") and p.endswith("_arm64") for p in _wheel_platforms(mac)), (
             f"{name} {plain} from {PYPI} has no wheel for macOS on Apple silicon")
+        elsewhere = sorted(p for p in _wheel_platforms(mac) if not p.startswith("macosx_"))
+        assert elsewhere == [], f"{name} {plain} from {PYPI} has wheels for platforms other than macOS: {elsewhere}"
     others = sorted({canonicalize_name(p["name"]) for p in packages if p["source"].get("registry") == CUDA_INDEX}
                     - {"torch", "torchvision"})
     assert others == [], f"libraries uv.lock takes from {CUDA_INDEX} besides torch and torchvision: {others}"
@@ -170,9 +177,12 @@ def test_torch_comes_from_the_cuda_index_except_on_macos():
 def test_the_environment_runs_on_uvs_own_python():
     """The environment is built on uv's own build of CPython 3.12.12, never on a Python found on the computer: an
     environment made on another installation's interpreter breaks when that installation is upgraded or
-    removed. uv builds the environment and nothing else; this folder is not installed into it as a package."""
+    removed. uv builds the environment and nothing else; this folder is not installed into it as a package. uv
+    also compiles the libraries to bytecode as it installs them: without that, every process started where
+    writing bytecode is off compiles the libraries again and repeats their compile-time warnings."""
     project = _toml("pyproject.toml")
     assert (REPO / ".python-version").read_text(encoding="utf-8").strip() == "3.12.12"
     assert project["project"]["requires-python"] == "==3.12.*"
     assert project["tool"]["uv"]["python-preference"] == "only-managed"
     assert project["tool"]["uv"]["package"] is False
+    assert project["tool"]["uv"].get("compile-bytecode") is True, "uv does not compile the libraries at install"
