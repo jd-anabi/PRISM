@@ -1480,6 +1480,45 @@ def test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates(tmp_path
     assert str(short.value) == "Variable 'x': sin forcing needs exactly ['amp', 'freq', 'offset', 'phase'].", short.value
 
 
+def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrates(tmp_path):
+    """The migration writes a driven variable's drift as (drift) + F_x, which would change how a malformed one parses:
+    the bracket it adds would close an unbalanced one, and an empty drift would be refused in other words, naming a
+    name its author never wrote. So a version-3 file with a drive is compiled as it is written before it migrates: a
+    drift of -k1*x) + (y, or an empty one, is refused at load, in the model builder's view and at save, each in the
+    words today's compile of the file gives, and nothing is saved. A version-3 file without a drive is compiled once,
+    as it always was: reading it takes it, and compiling it refuses it in the same words."""
+    import json
+    name = "UMTESTBADDRIFT"
+    path = tmp_path / f"{name}.json"
+    try:
+        for drift in ("-k1*x) + (y", ""):
+            doc = _doc_version_3(name, _SIN_DRIVE)
+            doc["variables"][0]["drift"] = drift
+            with pytest.raises(ModelParseError) as as_written:
+                parse_user_model(doc["variables"])               # today's compile, of the file as it is written
+            today = str(as_written.value)
+            assert (today == "dx/dt: expression is empty." if not drift
+                    else today.startswith("dx/dt: could not parse '-k1*x) + (y' (")), today
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            for read in (lambda: model_store.load_user_model(path), lambda: model_store.builder_view(path),
+                         lambda: model_store.save_user_model(doc)):
+                with pytest.raises(ModelParseError) as refused:
+                    read()
+                assert str(refused.value) == today, (drift, str(refused.value))
+            assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
+
+        undriven = _doc_version_3(name)
+        undriven["variables"][0]["drift"] = "-k1*x) + (y"
+        path.write_text(json.dumps(undriven), encoding="utf-8")
+        loaded = model_store.load_user_model(path)
+        assert model_store.builder_view(path)[1] is None
+        with pytest.raises(ModelParseError) as compiled:
+            model_store.compile_model(loaded)
+        assert str(compiled.value).startswith("dx/dt: could not parse '-k1*x) + (y' ("), compiled.value
+    finally:
+        _remove_user_model(name)
+
+
 def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
     """Reading a model file never writes it: loading a copy of each shipped model (both version 1), compiling it and
     taking its view for the model builder leave its bytes and its modification time as they were, and so do those of
@@ -1542,6 +1581,10 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
     doc = _doc_version_4()
     doc["params"]["f_scale"] = {"value": 0.5, "lo": 0.0, "hi": 1.0, "box": "linear"}
     cases.append(("a parameter named like a scale", doc, ["'f_scale'", "scale"]))
+    for clash, part in (("F", "an entry point"), ("T", "an input of the derived scale"), ("k_B", "a constant")):
+        doc = _doc_version_4()
+        doc["params"][clash] = {"value": 0.5, "lo": 0.0, "hi": 1.0, "box": "linear"}
+        cases.append((f"a parameter named like {part}", doc, [f"'{clash}'", part]))
     doc = _doc_version_4()
     doc["intermediates"][1] = {"name": "p", "expression": "1/(1 + a*exp(-beta*(x - xa)))"}
     cases.append(("an intermediate with a misspelt key", doc, ["'p'", "'expression'"]))

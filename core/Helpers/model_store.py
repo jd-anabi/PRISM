@@ -48,10 +48,11 @@ saved.
   v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init.
 
 A version-1 or 2 file is first normalised to version 3 (``_normalize``), and every version-1-to-3 file is checked
-by the version-3 rules (``_check_schema``), so it is refused wherever it was, in the same words. It is then migrated
-(``to_version_4``): each variable's drive becomes an entry point on that variable, F_<variable>, on the default
-scale, written at the end of its drift as ``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a
-model is still refused by parameter inference, for it declares an entry point.
+by the version-3 rules (``_check_schema``) and, when it declares a drive, compiled as it is written, so it is
+refused wherever it was, in the same words. It is then migrated (``to_version_4``): each variable's drive becomes an
+entry point on that variable, F_<variable>, on the default scale, written at the end of its drift as
+``(<drift>) + F_<variable>``, and the drive's kind and settings go. Such a model is still refused by parameter
+inference, for it declares an entry point.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
@@ -462,8 +463,9 @@ def _check_version_4(doc: dict) -> None:
 
 
 def to_version_4(doc3: dict) -> dict:
-    """The version-4 form of a version-3 doc already checked by the version-3 rules, built new: ``doc3`` is never
-    changed, and the result shares nothing with it that a change could reach.
+    """The version-4 form of a version-3 doc already checked by the version-3 rules (and, when it declares a drive,
+    compiled as it is written: ``_version_4_form``), built new: ``doc3`` is never changed, and the result shares
+    nothing with it that a change could reach.
 
     Each variable that declares a drive gains an entry point on itself, named F_<variable> -- the first of
     F_<variable>, F_<variable>_2, ... that nothing in the model uses, so that the name means one thing -- on the
@@ -500,12 +502,21 @@ def to_version_4(doc3: dict) -> dict:
 def _version_4_form(doc) -> dict:
     """``doc`` in the version-4 form, checked by its own version's rules: a version-4 doc strictly, as it stands; an
     older one normalised to version 3 and checked as it always was, then migrated (a new doc; ``doc`` is never
-    changed). A doc of any other version, or no object at all, is refused."""
+    changed). A doc of any other version, or no object at all, is refused.
+
+    An older doc with a drive is also compiled as it is written before it migrates, because the migration rewrites a
+    driven variable's drift as ``(<drift>) + F_<variable>``, which would change how a malformed one parses: the
+    bracket it adds would close an unbalanced one, admitting a file always refused, and an empty drift would be
+    refused in other words, naming a name its author never wrote. Compiled first, it is refused as it always was, in
+    the same words, and the drift the migration writes is known to parse. An older doc without a drive is compiled
+    once, by the caller, as it always was."""
     if isinstance(doc, dict) and doc.get("schema_version") == SCHEMA_VERSION:
         _check_version_4(doc)
         return doc
     doc = _normalize(doc)                                       # migrate v1 scalars / v2 boxless params
     _check_schema(doc)
+    if any(v.get("forcing") for v in doc["variables"]):
+        parse_user_model(doc["variables"])                     # today's compile; raises ModelParseError
     return to_version_4(doc)
 
 
@@ -525,10 +536,11 @@ def compile_model(doc4: dict) -> CompiledUserModel:
 def load_user_model(path) -> dict:
     """Load + validate one saved model file, in the version-4 form. The JSON filename stem must equal the model name.
 
-    A version-1-to-3 file is normalised to version 3 and checked by the rules it has always been checked by, so it
-    is refused wherever it was, in the same words, then migrated in memory (``to_version_4``); a version-4 file is
-    checked strictly (``_check_version_4``). The file is only read: an older file becomes version 4 when it is
-    saved, never by being read."""
+    A version-1-to-3 file is normalised to version 3 and checked by the rules it has always been checked by, and
+    compiled as it is written when it declares a drive (``_version_4_form``), so it is refused wherever it was, in
+    the same words, then migrated in memory (``to_version_4``); a version-4 file is checked strictly
+    (``_check_version_4``). The file is only read: an older file becomes version 4 when it is saved, never by being
+    read."""
     path = Path(path)
     with open(path, "r", encoding="utf-8") as fh:
         doc = json.load(fh)
