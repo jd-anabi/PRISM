@@ -749,14 +749,25 @@ def test_the_unit_helpers_read_dimensions():
 
 def test_the_generated_steps_match_the_eager_model_with_intermediates_and_entry_points():
     """The generated steps compute what the eager model computes, for a model with intermediates and an entry point
-    (the hair bundle, whose noise depends on the state) and for one with two entry points (whose noise is additive):
-    on the CPU, in float32 and in float64, at random states, increments, drives at the step's two ends and steps,
-    the plain step is x + f dt + g dW sqrt(dt) from the eager drift and noise under the drive at the start, and the
-    corrected step is the stochastic Heun step built from them at its two ends on the same increment, the drive at
-    the start, then the drive at the end."""
+    (the hair bundle, whose noise depends on the state), for one with two entry points (whose noise is additive),
+    and for two whose parts are numbers: with an entry point, a drift that is a number, another that is an
+    intermediate whose value is one, and intermediates that are numbers, one through the other, read inside a
+    function and by a noise; and with the drive implicit, a number intermediate read inside functions, the absolute
+    value among them, which TorchScript does not take of a float. Each takes its steps without falling back to the
+    eager loop. On the CPU, in float32 and in float64, at random states,
+    increments, drives at the step's two ends and steps, the plain step is x + f dt + g dW sqrt(dt) from the eager
+    drift and noise under the drive at the start, and the corrected step is the stochastic Heun step built from them
+    at its two ends on the same increment, the drive at the start, then the drive at the end."""
     from core.Models.user_model import build_compiled_step, build_corrected_step
     cases = {"the hair bundle": _hair_bundle(),
-             "two entry points": parse_user_model(_TWO_ENTRY_VARIABLES, (), _TWO_ENTRY_POINTS)}
+             "two entry points": parse_user_model(_TWO_ENTRY_VARIABLES, (), _TWO_ENTRY_POINTS),
+             "numbers with an entry point": parse_user_model(
+                 [{"name": "x", "drift": "-k*x + exp(a)*F", "D": "d0*b"},
+                  {"name": "v", "drift": "1.5", "D": "d0"},
+                  {"name": "y", "drift": "b", "D": "0"}],
+                 [{"name": "a", "expr": "exp(1)/2"}, {"name": "b", "expr": "2*a + 1"}], [{"name": "F"}]),
+             "a number with the drive implicit": parse_user_model(
+                 [{"name": "x", "drift": "-k*x + sin(a) + abs(a - 1)", "D": "d0"}], [{"name": "a", "expr": "pi/6"}])}
     for what, compiled in cases.items():
         plain, corrected = build_compiled_step(compiled), build_corrected_step(compiled)
         assert plain is not None and corrected is not None, what

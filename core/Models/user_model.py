@@ -196,16 +196,29 @@ def _print_torch(expr: sympy.Expr, name_src: dict) -> str:
 
 
 def _step_sources(compiled: "CompiledUserModel") -> tuple:
-    """The torch source of each intermediate, each drift and each noise strength of ``compiled``, over the
-    generated steps' local names: x{j} for a state column, p{k} for a parameter, f{k} for an entry point's drive
-    and i{m} for an intermediate."""
+    """The sources a generated step is written from, over its local names (x{j} for a state column, p{k} for a
+    parameter, f{k} for an entry point's drive, i{m} for an intermediate): ``(m, source)`` for each intermediate
+    that keeps a line of its own, the source of each drift, whether each drift is a number, and the source of each
+    noise strength.
+
+    An intermediate whose value is a number -- it reads nothing, or only intermediates that are numbers themselves
+    -- is folded into every expression that reads it and keeps no line, so that the printer writes the number it
+    is: a float local is no tensor to stack, and TorchScript takes no absolute value or sign of a float."""
+    numbers: dict = {}
+    for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
+        folded = expr.xreplace(numbers)
+        if folded.is_number:
+            numbers[sympy.Symbol(name)] = folded
     name_src = {vn: f"x{j}" for j, vn in enumerate(compiled.var_names)}
     name_src.update({pn: f"p{k}" for k, pn in enumerate(compiled.param_names)})
     name_src.update({en: f"f{k}" for k, en in enumerate(compiled.entry_names)})
     name_src.update({im: f"i{m}" for m, im in enumerate(compiled.intermediate_names)})
-    return ([_print_torch(e, name_src) for e in compiled.intermediate_exprs],
-            [_print_torch(e, name_src) for e in compiled.drift_exprs],
-            [_print_torch(e, name_src) for e in compiled.diff_exprs])
+    inter_src = [(m, _print_torch(expr.xreplace(numbers), name_src))
+                 for m, (name, expr) in enumerate(zip(compiled.intermediate_names, compiled.intermediate_exprs))
+                 if sympy.Symbol(name) not in numbers]
+    drifts = [expr.xreplace(numbers) for expr in compiled.drift_exprs]
+    return (inter_src, [_print_torch(e, name_src) for e in drifts], [e.is_number for e in drifts],
+            [_print_torch(e.xreplace(numbers), name_src) for e in compiled.diff_exprs])
 
 
 def _step_lines(compiled: "CompiledUserModel", sources: tuple, state: str, force: str, drift: str,
@@ -215,16 +228,17 @@ def _step_lines(compiled: "CompiledUserModel", sources: tuple, state: str, force
     columns, each entry point's channel, the intermediates in declared order, the drifts, and the noise amplitudes
     with the noise law of :func:`build_compiled_step`. A model without entry points adds each variable's channel
     after its drift, as it always has; a model with entry points adds nothing after a drift, its drive being read
-    where the drifts name it."""
-    inter_src, drift_src, diff_src = sources
+    where the drifts name it, and anchors a drift that is a number to a tensor, as every noise strength is."""
+    inter_src, drift_src, drift_number, diff_src = sources
     n_vars = len(compiled.var_names)
     out = [f"    x{j} = {state}[:, {j}]" for j in range(n_vars)]
     out += [f"    f{k} = {force}[:, {k}]" for k in range(len(compiled.entry_points))]
-    out += [f"    i{m} = {src}" for m, src in enumerate(inter_src)]
+    out += [f"    i{m} = {src}" for m, src in inter_src]
     if compiled.implicit_drive:
         out += [f"    dx{j} = ({drift_src[j]}) + {force}[:, {j}]" for j in range(n_vars)]
     else:
-        out += [f"    dx{j} = {drift_src[j]}" for j in range(n_vars)]
+        anchor = f" + torch.zeros_like({state}[:, 0])"
+        out += [f"    dx{j} = {drift_src[j]}" + (anchor if drift_number[j] else "") for j in range(n_vars)]
     out.append(f"    {drift} = torch.stack([" + ", ".join(f"dx{j}" for j in range(n_vars)) + "], dim=1)")
     for j in range(n_vars):
         two_d = f"2.0 * ({diff_src[j]}) + torch.zeros_like({state}[:, 0])"
