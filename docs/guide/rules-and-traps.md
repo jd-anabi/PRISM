@@ -546,9 +546,12 @@ The rules themselves are in
   (`controller().is_live()`), as Your own models does before it deletes a model.
 - **A misspelt part of a model file is refused, never read as a part left out.** A model read
   without its `entry_points` would read its drive's name as a parameter and take the drive per
-  variable that chi mode fills. Guard: `core.Helpers.model_store._check_version_4` refuses every key
-  version 4 does not define, naming it, and a variable's `forcing`. Pinned by
-  `tests/test_user_models.py::test_a_version_4_file_is_checked_strictly`.
+  variable that chi mode fills; an entry point read with its `unit` and without its `scale` would be
+  on the default scale, its drive a length per time, a force read as a velocity. Guard:
+  `core.Helpers.model_store._check_version_4` refuses every key version 4 does not define, naming it,
+  a variable's `forcing`, a drift or a noise strength that is not text, and an entry point that
+  declares a unit without a scale, a scale without a unit, or a derived scale without its scale.
+  Pinned by `tests/test_user_models.py::test_a_version_4_file_is_checked_strictly`.
 - **A derived scale of the wrong dimension is refused when the model is compiled.**
   `n*beta*k_B*T`, without its `/x_scale`, is an energy where a force is wanted, and would put every
   drive on its entry point off by the length scale's magnitude. Guard:
@@ -561,6 +564,25 @@ The rules themselves are in
   its derived expression, and `entry_drive` reads the scale of every entry point a component drives
   before it builds a tensor; an entry point nothing drives needs none. Pinned by
   `tests/test_drives.py::test_the_box_chooses_each_entry_points_scale`.
+- **A drive is never divided by a scale that is not a finite number above 0.** A scale of 0 makes
+  the drive infinite, one below 0 turns it the other way and one not finite makes it undefined, and
+  each would reach the simulator as numbers, not as a refusal: an `f_scale` column of 0, or a
+  derived scale that a constant of 0 makes 0, both compile and read. Guard: `core.drives._scale`
+  refuses (field `bounds`) a scale that is not finite and above 0 in some row, naming the entry
+  point, the scale and the first row at fault, and `entry_drive` reads every scale a component
+  needs before it builds a carrier. Pinned by
+  `tests/test_drives.py::test_a_scale_that_is_zero_negative_or_not_finite_is_refused`.
+- **A derived scale's input is declared in the cell's unit for its dimension.** The input is read
+  from the bounds file as it stands, so a `T` declared in `mK`, `degC` or `degF`, or a length in `um`
+  on a cell of nanometres, would put every drive on its entry point off by the ratio, or the offset,
+  between the two units, with no error. Guard: `core.Models.user_model._derived_scale` refuses a
+  temperature not declared in kelvin when the model is compiled, and `core.drives._check_inputs`,
+  which `entry_drive` and `entry_scales` reach with the units file's tokens before any tensor is
+  built, refuses (field `units`) an input whose unit is not the cell's for its dimension
+  (`core.Helpers.units.cell_unit`, compared by `units.same_unit`); a derived scale asked for without
+  the tokens is a `ValueError`, so none is built unchecked. Pinned by
+  `tests/test_user_models.py::test_a_temperature_input_of_a_derived_scale_is_declared_in_kelvin` and
+  `tests/test_drives.py::test_a_derived_scales_inputs_are_declared_in_the_cells_units`.
 - **Units that cannot express a drive's setting or a constant are refused before anything is
   built.** A drive in newtons has no value in a cell whose units name no force. Guard:
   `core.Helpers.units.cell_unit` (field `units`), which `core.drives.component_in_cell_units` and
@@ -573,6 +595,12 @@ The rules themselves are in
 - **No cycle among intermediates.** An intermediate that read itself or one listed after it would
   have no value to read. Guard: `core.Models.user_model.parse_user_model` refuses it, naming both.
   Pinned by `tests/test_user_models.py::test_an_intermediate_may_use_only_those_listed_before_it`.
+- **An intermediate that nothing reads is refused.** It would change nothing, and a parameter it
+  alone names would stay a column of the bounds file, so a training would spend a dimension of its
+  hours inferring a parameter whose posterior is its prior, and nothing would say so. Guard:
+  `parse_user_model` refuses an intermediate that no drift, no noise strength and no intermediate
+  listed after it reads, directly or through another, naming it. Pinned by
+  `tests/test_user_models.py::test_an_intermediate_that_nothing_reads_is_refused`.
 - **A name means one thing.** A name declared for two kinds of thing would bind one of them in the
   other's place. Guard: `parse_user_model` refuses a name used for two kinds of thing, naming both
   uses, and lets several entry points share a scale or an input only when they declare it alike;
@@ -590,9 +618,13 @@ The rules themselves are in
   `::test_a_derived_scale_names_only_parameters_scales_inputs_and_constants`.
 - **The noise flags are read through the intermediates.** Read off a noise's own text, a noise that
   reaches its own variable through an intermediate would take the corrected step and integrate
-  another equation than the one typed. Guard: `parse_user_model` writes each intermediate out in its
-  place before it sets `state_dep_noise` and `self_dependent_noise`. Pinned by
-  `tests/test_user_models.py::test_noise_read_through_intermediates_sets_the_noise_flags`.
+  another equation than the one typed; and an additive noise's amplitude, computed once at a zero
+  state from the noise as typed, would read an intermediate where it may have no value, so that the
+  CPU's loop and the card's generated step computed two noises for one model. Guard:
+  `parse_user_model` writes each intermediate out in its place before it sets `state_dep_noise` and
+  `self_dependent_noise`, and compiles an additive noise from that written-out form. Pinned by
+  `tests/test_user_models.py::test_noise_read_through_intermediates_sets_the_noise_flags` and
+  `::test_the_additive_noise_cache_reads_the_noise_through_its_intermediates`.
 - **An older model file is refused wherever it was, in the same words, and reading it rewrites
   nothing.** Migrated first, a malformed driven drift would parse otherwise (the bracket the
   migration adds can close an unbalanced one), and the drive settings the old rules check would be
@@ -628,6 +660,13 @@ The rules themselves are in
   Pinned by `tests/test_typed_hair_bundle.py::test_the_typed_copy_starts_as_the_built_in_does`,
   `tests/test_user_models.py::test_a_fixed_start_is_unchanged` and
   `::test_a_variable_may_start_at_random_from_a_range`.
+- **A whole start's bounds are whole numbers numpy can draw on every computer.** numpy's `randint`
+  draws a C long, 32 bits wide on Windows, so a bound past −2147483648 to 2147483647 would pass the
+  reader and fail at the first draw, in numpy's own words, in the middle of a prior's build or a
+  training. Guard: `core.Helpers.model_store._check_start` refuses such a bound when the file is
+  read, naming the variable and the key, on every computer alike, so that a model file reads the
+  same everywhere. Pinned by `tests/test_user_models.py::test_a_variable_may_start_at_random_from_a_range`,
+  which draws a start from both edges.
 - **A model without intermediates or entry points computes as it always did.** Every model saved
   before version 4 without a drive is one, and chi mode drives it. Guard:
   `CompiledUserModel.implicit_drive`, under which `UserModel.f` and the generated steps

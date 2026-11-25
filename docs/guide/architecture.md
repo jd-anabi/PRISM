@@ -65,7 +65,10 @@ when it holds nothing but a docstring.
   scale of 1, so the four drive formulas are written once), divided by the entry point's scale,
   which the bounds file chooses (`scale_source`: its column of the scale's name, else the derived
   expression when it declares every input of it, else `x_scale / t_scale` on the default scale; a
-  named scale it gives neither way is refused, field `bounds`, before any tensor is built); and a
+  named scale it gives neither way is refused, field `bounds`, before any tensor is built, a derived
+  scale's input declared in another unit than the cell's for its dimension is refused, field `units`,
+  from the units file's tokens, and a scale that is not a finite number above 0 in some row is
+  refused, field `bounds`, before any carrier is built); and a
   component's settings and the model's constants put into the cell's units
   (`component_in_cell_units`, `constants_in_cell_units`). It reads no `t_offset` and no `f_offset`
   column. Nothing in the window or the command line calls it yet; the suites do.

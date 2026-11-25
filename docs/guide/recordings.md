@@ -592,7 +592,7 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
   files, which the next save overwrites, and never a model with a file missing. Deleting a model
   keeps the same order, its folders first and its JSON last, so an interrupted delete leaves the
   model registered and a second delete finishes it.
-- **Not every screen accepts every model.** Which ones take yours depends on whether it declares an
+- **Not every part accepts every model.** Which parts take yours depends on whether it declares an
   entry point and on its parameters, as [Supported models](window.md#supported-models) sets out.
 
 ### The model file's version 4
@@ -646,27 +646,30 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   `constants`. A version-4 file is read strictly: a key that version 4 does not define, at the top or
   inside a part, is refused, named, so that a misspelt part (`entry_point` for `entry_points`) is
   never read as a part left out, since a model read without its entry points would take the drive of
-  a model without any. A variable holds exactly `name`, `drift`, `D` and `init`, and a variable's
-  `forcing` is refused: a version-4 model declares its drives as entry points. The name, the
-  parameters' boxes and the display scales are checked as an older file's are, in the same words,
-  and no parameter may share its name with an intermediate, an entry point, a scale, a scale's input
-  or a constant (`core.Helpers.model_store._check_version_4`). The expressions, the names they use
+  a model without any. A variable holds exactly `name`, `drift`, `D` and `init`, its drift and its
+  noise strength as text, and a variable's `forcing` is refused: a version-4 model declares its
+  drives as entry points. The name, the parameters' boxes and the display scales are checked as an
+  older file's are, in the same words, and no parameter may share its name with an intermediate, an
+  entry point, a scale, a scale's input or a constant
+  (`core.Helpers.model_store._check_version_4`). The expressions, the names they use
   and the units are checked when the model is compiled (`core.Models.user_model.parse_user_model`),
   each refusal naming the names at fault. A model that fails either check is not registered, and
   Your own models lists its file with the reason.
-- **A variable's start** (`init`) is a number, or a range the start is drawn from anew for each
-  recording: `{"draw": "whole", "lo": a, "hi": b}`, a whole number from `a` to `b` inclusive, or
+- **A variable's start** (`init`) is a number, or a range the start is drawn from at random:
+  `{"draw": "whole", "lo": a, "hi": b}`, a whole number from `a` to `b` inclusive, or
   `{"draw": "uniform", "lo": a, "hi": b}`, a number between `a` and `b`, for a model on a continuous
-  scale. A whole range takes whole numbers, `lo` at most `hi`, and a uniform one finite numbers, `lo`
-  below `hi`; any other start is refused when the file is read, the variable and the key named. Each
-  place a start is made draws it where and as the built-in models draw theirs
-  (`core.SBI.Priors.user_prior.drawn_inits`): training, one start for each recording, and the prior's
-  stability sweep and its walk, each once, one start for each member of its batch, from numpy's
-  global random stream, which a seeded run seeds with torch's; the Fisher rotation and an
-  observation with no cell, one row, from a numpy stream of their own seeded at 0, which leaves the
-  global one where it was. Variables that share one form and one range are
-  drawn together, in variable order, as the built-in draws its two positions, so a model that
-  declares the built-in's rule starts, under one seed, exactly as the built-in does. A model whose
+  scale. A whole range takes whole numbers from −2147483648 to 2147483647, the whole numbers numpy
+  draws a start from on every computer (its draw is 32 bits wide on Windows), `lo` at most `hi`, and
+  a uniform one finite numbers, `lo` below `hi`; any other start is refused when the file is read,
+  the variable and the key named. Each place a start is made draws it where and as the built-in
+  models draw theirs (`core.SBI.Priors.user_prior.drawn_inits`): training once, one start for each
+  row of a batch, which every batch of the training reuses; the prior's stability sweep and its
+  walk, each once, one start for each member of its batch; those three from numpy's global random
+  stream, which a seeded run seeds with torch's; and the Fisher rotation and an observation with no
+  cell, one row, from a numpy stream of their own seeded at 0, which leaves the global one where it
+  was. Variables that share one form and one range are drawn together, in variable order, as the
+  built-in draws its two positions, so a model that declares the built-in's rule starts, under one
+  seed, exactly as the built-in does. A model whose
   starts are all numbers draws nothing: it starts where it always did, and every draw after its starts
   is as it was. An older file's starts are numbers. The first cell file a save writes starts a drawn
   variable at its range's `lo`, since a cell is one preparation, with one start.
@@ -674,8 +677,11 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   drifts and the noise strengths read by name. They are evaluated in their order whenever the drift
   or the noise is, each from the state, the parameters and the intermediates listed before it: one
   that names itself, an intermediate listed after it, an entry point or a constant is refused, so no
-  cycle can be written. In the typed model, `p`, the channels' open probability, reads `a`, and
-  `x_gs`, the gating spring's extension, reads `p`.
+  cycle can be written. Each must be read: one that no drift, no noise strength and no intermediate
+  listed after it reads, directly or through another, is refused when the model is compiled, named,
+  for it would change nothing, and a parameter it alone names would be a column of the bounds file
+  that a training infers to no purpose. In the typed model, `p`, the channels' open probability,
+  reads `a`, and `x_gs`, the gating spring's extension, reads `p`.
 - **Entry points** (`entry_points`) are the names through which a drive enters the model. Each takes
   one channel of the drive, in declared order, and its drive is read wherever a drift names it, so
   the drift says how it enters (`+ F`, `F/m`, `-F`); nothing is added after a drift. An entry point
@@ -698,9 +704,10 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   `t_scale` cannot name it in a derived scale, where it would mean two things. Several entry points
   may share a scale, or an input, when they declare it alike: a scale with the same unit and the same
   derived form, an input with the same unit.
-- **Constants** (`constants`, each a `value` and its `unit`) are physical constants, such as
-  Boltzmann's `k_B`, given in SI. A constant appears only in derived scales, and one that no derived
-  scale names is refused. For a drive, each is converted into the cell's units
+- **Constants** (`constants`, each a `value` in its `unit`, any unit pint reads) are physical
+  constants, such as Boltzmann's `k_B`, which the typed model gives in SI, J/K. A constant appears
+  only in derived scales, and one that no derived scale names is refused. For a drive, each is
+  converted from its unit into the cell's units
   (`core.drives.constants_in_cell_units`): `k_B` is 0.01380649 pN·nm/K in a cell of nanometres and
   piconewtons.
 - **A name means one thing.** Every name a model declares or its texts use, a variable's, an
@@ -715,9 +722,12 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   intermediate names it.
 - **Noise read through intermediates.** Whether a noise strength depends on the state, and whether
   it depends on its own variable, which keeps the plain step, is read through the intermediates it
-  names, each written out in its place. The typed model's channel noise reads `p`, which depends on
-  the bundle and the motor: its noise depends on the state, but no variable's on its own, so it takes
-  the corrected step.
+  names, each written out in its place, and a noise that depends on no state, whose amplitude is
+  computed once for every step, is computed in that written-out form too, so that an intermediate
+  cancelled out of it (`q - r`, both `1/x`) is never read at a state where it has no value, and the
+  CPU's loop and the card's generated step compute the same noise. The typed model's channel noise
+  reads `p`, which depends on the bundle and the motor: its noise depends on the state, but no
+  variable's on its own, so it takes the corrected step.
 - **The display scales** (`rescale`) are in nanometres and seconds, the builder's units, whatever
   the model's units file says. Every load checks them, and only the builder and a save use them, to
   fill the form and to write the first bounds and cell files; a run reads the bounds and cell files,
@@ -731,10 +741,14 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   and `x_scale / t_scale` on the default scale. A drive on an entry point whose named scale the
   bounds file gives neither way is refused (field `bounds`) before anything is built, and an entry
   point that no component drives needs no scale: on `master_spont.txt`, which declares neither
-  `f_scale` nor `T`, the typed model's undriven drive is built and a drive on `F` is refused. Nothing
-  in the window or the command line builds such a drive yet, and parameter inference refuses a model
-  with an entry point ([Supported models](window.md#supported-models)): only the test suites drive
-  one.
+  `f_scale` nor `T`, the typed model's undriven drive is built and a drive on `F` is refused. A
+  scale must be a finite number above 0 in every row of the parameters a drive is built for: one
+  that is not, an `f_scale` of 0 or a derived scale that a constant of 0 makes 0, would make the
+  drive infinite, undefined or turned the other way, so it is refused (field `bounds`) before the
+  drive is built, the sentence naming the entry point, the scale and the first row at fault.
+  Nothing in the window or the command line builds such a drive yet, and parameter inference
+  refuses a model with an entry point ([Supported models](window.md#supported-models)): only the
+  test suites drive one.
 - **A drive's units.** A component's settings are given in physical units: the amplitude and the
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
   an onset and a time constant in seconds, the phase in radians. Each is converted into the cell's
@@ -742,9 +756,14 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   force by the file's own tokens, a mass as force × time² / length, a temperature in kelvin, and a
   frequency per cell time, from the time token, as `SimConfig.freq_si_to_cell` takes it; the file's
   frequency token is never used. An input of a derived scale is read from the bounds file as it
-  stands, in the cell's units, its declared unit giving only its dimension. Units that cannot
-  express a setting or a constant, such as a drive in newtons on units with no force token, are
-  refused (field `units`) before anything is built.
+  stands, in the cell's units, and nothing converts it, so it is declared in the cell's unit for its
+  dimension, or every drive on its entry point would be off by the ratio, or the offset, between the
+  two units: a temperature in kelvin, `K` (a model that declares one in `mK`, `degC` or `degF` is
+  refused when it is compiled), and a length, a time or a force in the units file's token for it
+  (an input declared in `um` on a cell of `nm` is refused, field `units`, when a drive is built, from
+  the units file's tokens, which `entry_drive` is handed). Units that cannot express a setting or a
+  constant, such as a drive in newtons on units with no force token, are refused (field `units`)
+  before anything is built.
 - **Older files.** A file of version 1, 2 or 3 is checked by the rules it has always met, so it is
   refused wherever it was, in the same words, and is then migrated to version 4 in memory. Reading a
   file never rewrites it: an older file becomes version 4 only when it is saved. A version-3
@@ -769,8 +788,8 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   model uses random starts, named intermediates, entry points and constants, which the model builder
   cannot show yet. It is open read-only, so that a save cannot drop them." **Back to your models**
   stays, and **Open model builder**, or another model's **Edit**, makes the form editable again. A
-  version-4 file that uses none of those parts opens for editing, as an older file does
-  (`core.Helpers.model_store.builder_view`).
+  version-4 file that uses none of those parts opens for editing, as an older file without a drive
+  does (`core.Helpers.model_store.builder_view`).
 
 ### The typed 3D hair-bundle model
 
@@ -785,16 +804,17 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `master_tier1.txt` in `Bounds/hairbundlegatingspring3d/`; `master_entrained.txt`,
   `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in
   `Cells/hairbundlegatingspring3d/`; and `Units/hairbundlegatingspring3d/units.txt`, `nm ms pN kHz`.
-  Each holds the built-in's boxes and values, its non-dimensional section in the typed model's
-  parameter order and every other section as the built-in's.
+  Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
+  typed model's parameter order and every other section as the built-in's; the units file is the
+  built-in's.
 - **It computes what the built-in computes.** At points drawn across the master box its drift, its
   noise and its two generated steps equal the built-in's to rounding, and it takes the corrected
   step. Its drive at `F` is the built-in's forced drive bit for bit on the master box, which declares
   `f_scale`, and equal to rounding on the tier-1 box, where both derive the force scale from the
   temperature. A short run on the record clock, from the same initial conditions, traces what the
   built-in traces, undriven and driven (`tests/test_typed_hair_bundle.py`).
-- **It starts as the built-in does.** Its file draws the start of `x` and of `xa` anew for each
-  recording, each a whole number from 0 to 9, and starts `c` at 0, the built-in's rule. So in
+- **It starts as the built-in does.** Its file draws the start of `x` and of `xa` at random, each a
+  whole number from 0 to 9, and starts `c` at 0, the built-in's rule. So in
   training, the prior's stability screen, the Fisher rotation and an observation with no cell its
   starts are, under one seed, the built-in's, bit for bit (`tests/test_typed_hair_bundle.py`). It
   matters: where the bundle sits still and adapts slowly, the start still shows after the settling
