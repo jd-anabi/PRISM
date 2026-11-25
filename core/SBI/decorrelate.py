@@ -43,12 +43,14 @@ def _default_inits(cfg, dtype, device) -> torch.Tensor:
     """
     (1, n_vars) model-default initial conditions for the GT-free rotation, matching the training loop's
     own synthesis (pipeline.INIT_SHAPES: randint pos + zero prob), seeded for a deterministic Fisher.
-    The transient (steady_idx) washes these out, so the specific values do not matter.
+    The transient (steady_idx) washes these out, so the specific values do not matter. A user model's
+    declared starts (no INIT_SHAPES row) take one row the same way, a range drawn from the same seeded
+    RandomState(0), the global stream untouched.
     """
     from core import registry
-    if registry.is_user_model(cfg.model):        # user models declare their own inits (no INIT_SHAPES row)
-        from core.SBI.Priors.user_prior import declared_inits
-        return declared_inits(registry.get(cfg.model)).to(dtype=dtype, device=device)
+    if registry.is_user_model(cfg.model):
+        from core.SBI.Priors.user_prior import drawn_inits
+        return drawn_inits(registry.get(cfg.model), 1, np.random.RandomState(0), dtype=dtype, device=device)
     n_pos, n_prob = pipeline.INIT_SHAPES[cfg.model.lower()]
     rng = np.random.RandomState(0)
     inits = np.concatenate([rng.randint(0, 10, size=(1, n_pos)), np.zeros((1, n_prob))], axis=1)

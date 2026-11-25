@@ -2,9 +2,9 @@
   "schema_version": 4,
   "name": "HAIRBUNDLEGATINGSPRING3D",
   "variables": [
-    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": -0.11},
-    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": -1.32},
-    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0.5}
+    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": {"draw": "whole", "lo": 0, "hi": 9}},
+    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": {"draw": "whole", "lo": 0, "hi": 9}},
+    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0}
   ],
   "intermediates": [
     {"name": "a",    "expr": "exp(delta_E + beta/2)"},

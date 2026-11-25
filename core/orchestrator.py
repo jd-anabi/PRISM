@@ -2201,14 +2201,17 @@ def _observation_inits(cfg: SimConfig) -> torch.Tensor:
     """
     (1, n_vars) initial conditions for observation-side simulation (PPC / eye-test): the loaded cell's
     inits when present (simulated branch), else the model-default the training loop synthesizes
-    (experimental branch has no cell; the transient washes these out).
+    (experimental branch has no cell; the transient washes these out). A user model's declared starts
+    give that row, a range drawn from the same seeded RandomState(0) the built-ins' row is, the global
+    stream untouched.
     """
     if cfg.inits_dict:
         return cfg.inits_tensor
     from core import registry
     if registry.is_user_model(cfg.model):
-        from core.SBI.Priors.user_prior import declared_inits
-        return declared_inits(registry.get(cfg.model)).to(dtype=cfg.hw.dtype, device=cfg.hw.device)
+        from core.SBI.Priors.user_prior import drawn_inits
+        return drawn_inits(registry.get(cfg.model), 1, np.random.RandomState(0), dtype=cfg.hw.dtype,
+                           device=cfg.hw.device)
     n_pos, n_prob = pipeline.INIT_SHAPES[cfg.model.lower()]
     rng = np.random.RandomState(0)
     arr = np.concatenate([rng.randint(0, 10, size=(1, n_pos)), np.zeros((1, n_prob))], axis=1)

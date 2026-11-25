@@ -2,14 +2,16 @@
 intermediates, an entry point and a constant, which computes what the built-in Nadrowski model computes.
 
 WHAT THESE LOCK DOWN
-    * Its model file loads and registers with every part it declares: the bundle x, the motor xa and the channels'
-      variable c, each starting at the master cell's initial condition; the channels' energy factor a, their open
-      probability p and the gating-spring extension x_gs; the one entry point F, a force divided by the box's f_scale,
-      for which the force the bath temperature implies stands in; and Boltzmann's constant. Its parameters carry the
-      built-in's names, in the order the compiler finds them, which is not the built-in's order, so everything here
-      compares the two models by name.
+    * Its model file loads and registers with every part it declares: the bundle x and the motor xa, each starting at
+      a whole number from 0 to 9 drawn for each recording, and the channels' variable c, starting at 0, the built-in's
+      rule; the channels' energy factor a, their open probability p and the gating-spring extension x_gs; the one entry
+      point F, a force divided by the box's f_scale, for which the force the bath temperature implies stands in; and
+      Boltzmann's constant. Its parameters carry the built-in's names, in the order the compiler finds them, which is
+      not the built-in's order, so everything here compares the two models by name.
     * Its eight input files are the built-in's of the same names: the same boxes and the same cell values, each
       non-dimensional section in the model's own order and every other section as the built-in's, and the same units.
+    * It starts as the built-in starts in every place a start is made, training, the prior's stability screen, the
+      Fisher rotation and an observation with no cell: under one numpy seed, with the same starts, bit for bit.
     * At points drawn in the master box its drift, its noise squared and its two generated steps equal the built-in's,
       to rounding, and it takes the corrected step.
     * Its drive, built at its entry point, is the built-in's forced drive: bit for bit on the box that declares the
@@ -21,15 +23,20 @@ Nothing here writes a file. The model is registered from its file as the window 
 model of one's own, and the models this module registered are taken out again at its end. Parameter inference refuses
 the model, as it refuses every model with a drive.
 """
+import numpy as np
 import pytest
 import sympy
 import torch
 
-from core import cli, config, drives, forcing, registry
+from core import cli, config, drives, forcing, orchestrator, registry
 from core.Helpers import file_manager, model_store
 from core.Models.nadrowski_model import NadrowskiModel, _nadrowski_compiled_corrected_step, _nadrowski_compiled_step
 from core.Models.user_model import UserModel
-from core.SBI import clock, derived, pipeline, run_guards
+from core.rng import seeded
+from core.SBI import clock, decorrelate, derived, pipeline, run_guards
+from core.SBI.Priors.nadrowski_prior import NadrowskiPrior
+from core.SBI.Priors.user_prior import UserPrior
+from core.Simulator import nadrowski_simulator
 from core.Solvers import sdeint
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -48,6 +55,7 @@ _POINTS = 4096                               # points of the state and the param
 _ROWS = 512                                  # rows of a box the drives are compared at
 _FRAMES = 200                                # frames of the drives' record clocks: 0.2 s of 1 ms frames
 _STEP = 0.025                                # the master box's certified step: a 1 ms frame over its top 40 ms scale
+_DRAWN = {"draw": "whole", "lo": 0, "hi": 9}  # x's start and xa's: a whole number from 0 to 9, the built-in's rule
 _F64, _CPU = torch.float64, torch.device("cpu")
 
 
@@ -140,16 +148,21 @@ def _drive_clocks(cfg, t_scales: torch.Tensor):
 
 def test_the_typed_model_loads_with_its_parts(typed):
     """The model file loads and registers under the model's name with every part it declares: the variables x, xa and
-    c, each starting at the master cell's initial condition; the intermediates a, p and x_gs; the parameters, named
-    exactly as the built-in names them, in the order the compiler finds them; the one entry point F, whose drive is a
-    force divided by the box's f_scale or, on a box that declares the bath temperature T in kelvin instead, by
-    n*beta*k_B*T/x_scale; and Boltzmann's constant, in SI. Its noise depends on the state, the channels' reading their
-    open probability, but no variable's noise on that variable itself, so it admits the corrected step, and both
-    generated steps are built. Parameter inference refuses it, as it refuses every model with a drive."""
+    c, x and xa each starting at a whole number from 0 to 9 drawn for each recording and c at 0, as the built-in starts;
+    the intermediates a, p and x_gs; the parameters, named exactly as the built-in names them, in the order the
+    compiler finds them; the one entry point F, whose drive is a force divided by the box's f_scale or, on a box that
+    declares the bath temperature T in kelvin instead, by n*beta*k_B*T/x_scale; and Boltzmann's constant, in SI. Its
+    noise depends on the state, the channels' reading their open probability, but no variable's noise on that variable
+    itself, so it admits the corrected step, and both generated steps are built. The model builder opens it read-only,
+    naming its random starts with its other parts, and parameter inference refuses it, as it refuses every model with a
+    drive."""
     compiled = typed.compiled
     assert _NAME in config.VALID_MODELS and typed.spec_path == config.MODELS_PATH / f"{_NAME}.json"
     assert compiled.var_names == ["x", "xa", "c"] and typed.n_vars == 3
-    assert [v["init"] for v in typed.variables] == [-0.11, -1.32, 0.5]
+    assert [v["init"] for v in typed.variables] == [_DRAWN, _DRAWN, 0]
+    assert model_store.builder_view(typed.spec_path)[1] == (
+        "This model uses random starts, named intermediates, entry points and constants, which the model builder "
+        "cannot show yet. It is open read-only, so that a save cannot drop them.")
     assert compiled.intermediate_names == ["a", "p", "x_gs"]
     assert compiled.param_names == _ORDER and typed.labels == _ORDER
     assert sorted(compiled.param_names) == sorted(_box(_BUILT_IN)[0]), "not the built-in's parameter names"
@@ -178,7 +191,7 @@ def test_its_input_files_are_the_built_ins_by_name(typed):
     section as the built-in's, its initial conditions named after the model's variables, and is read against the bounds
     file it is meant for without a complaint. The units are the built-in's: nanometres, milliseconds, piconewtons and
     kilohertz. The model file's own parameters take the master cell's values and the master box's limits, each in a
-    linear box, and its initial conditions are the master cell's."""
+    linear box; its starts are no cell's, but drawn as the built-in's are."""
     order = typed.compiled.param_names
     configs = {}
     for name in _BOUNDS:
@@ -199,14 +212,88 @@ def test_its_input_files_are_the_built_ins_by_name(typed):
     assert file_manager.parse_units_file(str(config.UNITS_PATH / _FOLDER / "units.txt")) == _CELL_UNITS
 
     doc = model_store.load_user_model(typed.spec_path)
-    inits, values, _rescale, _forcing = file_manager.parse_values_file(
+    _inits, values, _rescale, _forcing = file_manager.parse_values_file(
         str(config.CELL_PATH / _BUILT_IN / "master_spont.txt"))
     box = _box(_BUILT_IN)[0]
     assert list(doc["params"]) == order
     assert doc["params"] == {p: {"value": values[p], "lo": box[p][0], "hi": box[p][1], "box": "linear"}
                              for p in order}, doc["params"]
-    assert [v["init"] for v in doc["variables"]] == list(inits.values())
+    assert [v["init"] for v in doc["variables"]] == [_DRAWN, _DRAWN, 0]
     assert doc["rescale"] == {"x_scale": 62.14, "t_scale": 0.00373}
+
+
+def _starts_drawn_alike(starts: torch.Tensor, rows: int) -> bool:
+    """``rows`` starts by the built-in's rule: x and xa whole numbers from 0 to 9, and c 0."""
+    positions = starts[:, :2]
+    return (tuple(starts.shape) == (rows, 3) and bool((positions == positions.round()).all())
+            and float(positions.min()) >= 0.0 and float(positions.max()) <= 9.0 and bool((starts[:, 2] == 0).all()))
+
+
+def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
+    """The typed model starts as the built-in starts, x and xa each a whole number from 0 to 9 drawn for each
+    recording and c at 0, and in every place a start is made, under one numpy seed, its starts are the built-in's, bit
+    for bit. Training's, for 4,096 recordings (pipeline._training_inits), in single and double precision: drawn from
+    numpy's global stream, which each model's draw leaves where the other's does, and torch's stream untouched. The
+    Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits):
+    one row from numpy's own stream seeded at 0, the global stream left where it was. And the prior's stability sweep
+    and its walk: each hands the simulator the starts drawn for its batch, the sweep's rounds sharing the sweep's and
+    the walk's drawn anew, from the global stream, as the built-in's are."""
+    for dtype in (torch.float32, torch.float64):
+        made, after = {}, {}
+        for model in (_NAME, "NADROWSKI"):
+            with seeded(20261125, _CPU):
+                held = torch.get_rng_state()
+                made[model] = pipeline._training_inits(model, 4096, 3, dtype, _CPU)
+                assert torch.equal(torch.get_rng_state(), held), f"{model}'s starts drew from torch's stream"
+                after[model] = np.random.random()                 # where the draw left numpy's global stream
+        mine, theirs = made[_NAME], made["NADROWSKI"]
+        assert mine.dtype == theirs.dtype == dtype and torch.equal(mine, theirs), dtype
+        assert after[_NAME] == after["NADROWSKI"], "the two draws left numpy's stream in different places"
+        assert _starts_drawn_alike(mine, 4096) and set(mine[:, :2].unique().tolist()) == set(map(float, range(10)))
+
+        configs = {_NAME: _config(_NAME, _FOLDER, "master.txt", dtype=dtype),
+                   "NADROWSKI": _config("NADROWSKI", _BUILT_IN, "master.txt", dtype=dtype)}
+        assert not any(cfg.inits_dict for cfg in configs.values()), "the premise: configurations made with no cell"
+        with seeded(5, _CPU):
+            held = np.random.get_state()
+            rows = {(model, where): make(cfg) for model, cfg in configs.items()
+                    for where, make in (("the Fisher rotation", lambda c: decorrelate._default_inits(c, dtype, _CPU)),
+                                        ("an observation with no cell", orchestrator._observation_inits))}
+            now = np.random.get_state()
+        assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "a one-row start drew from the global stream"
+        for where in ("the Fisher rotation", "an observation with no cell"):
+            mine, theirs = rows[_NAME, where], rows["NADROWSKI", where]
+            assert mine.dtype == theirs.dtype == dtype and torch.equal(mine, theirs), (where, mine, theirs)
+            assert _starts_drawn_alike(mine, 1), (where, mine)
+
+    handed = {_NAME: [], "NADROWSKI": []}
+    user_simulator, built_in_simulator = registry.make_user_simulator, nadrowski_simulator.NadrowskiSimulator
+
+    def typed_spy(spec, params, force, inits, *args, **kwargs):
+        handed[_NAME].append(inits)
+        return user_simulator(spec, params, force, inits, *args, **kwargs)
+
+    def built_in_spy(params, force, inits, *args, **kwargs):
+        handed["NADROWSKI"].append(inits)
+        return built_in_simulator(params, force, inits, *args, **kwargs)
+
+    monkeypatch.setattr(registry, "make_user_simulator", typed_spy)
+    monkeypatch.setattr(nadrowski_simulator, "NadrowskiSimulator", built_in_spy)
+    batch, t, box = 64, torch.linspace(0.0, 2.0, 41), _box(_BUILT_IN)[0]
+    master = file_manager.parse_values_file(str(config.CELL_PATH / _BUILT_IN / "master_spont.txt"))[1]
+    for model, prior, order in ((_NAME, UserPrior(typed), typed.compiled.param_names),
+                                ("NADROWSKI", NadrowskiPrior(), list(box))):
+        prior.sweep_device = _CPU                          # what construct_prior resolves on a computer without a card
+        bounds = [box[p] for p in order]
+        with seeded(7, _CPU):
+            prior._global_map(t, len(order), bounds, 1, 2 * batch, 2, False, True)
+            prior._local_map(t, [[master[p] for p in order]], batch, len(order), 1, 0.01, 1, False, True, bounds)
+    assert len(handed[_NAME]) == len(handed["NADROWSKI"]) == 3, {k: len(v) for k, v in handed.items()}
+    for got, want in zip(handed[_NAME], handed["NADROWSKI"]):
+        assert torch.equal(got, want) and _starts_drawn_alike(got, batch), (got[:2], want[:2])
+    sweep, again, walk = handed[_NAME]
+    assert torch.equal(sweep, again), "the sweep's rounds do not share its batch's starts"
+    assert not torch.equal(walk, sweep), "the walk's starts are the sweep's, not drawn anew"
 
 
 def test_its_drift_matches_the_built_in(typed):
@@ -277,7 +364,8 @@ def test_it_takes_the_corrected_step(typed, monkeypatch):
     doc = model_store.load_user_model(typed.spec_path)
     count, n = 4, 41
     params = torch.tensor([[doc["params"][p]["value"] for p in typed.compiled.param_names]], dtype=_F64)
-    inits = torch.tensor([[v["init"] for v in doc["variables"]]], dtype=_F64)
+    cell = file_manager.parse_values_file(str(config.CELL_PATH / _FOLDER / "master_spont.txt"))[0]
+    inits = torch.tensor([list(cell.values())], dtype=_F64)             # the master cell's initial conditions
     simulator = registry.make_user_simulator(typed, params.expand(count, -1), torch.zeros(count, 1, n, dtype=_F64),
                                              inits.expand(count, -1), torch.zeros(n, dtype=_F64), batch_size=count,
                                              device=_CPU)

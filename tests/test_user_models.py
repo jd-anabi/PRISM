@@ -1612,6 +1612,71 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
         assert all(needle in str(refused.value) for needle in needles), (what, str(refused.value))
 
 
+def test_a_variable_may_start_at_random_from_a_range(tmp_path):
+    """A version-4 variable's start, its init, is a finite number, or a range it is drawn from for each recording:
+    {"draw": "whole", "lo": a, "hi": b}, a whole number from a to b inclusive, the built-in hair-bundle model's rule for
+    its positions, or {"draw": "uniform", "lo": a, "hi": b}, a number between a and b, for a model on a continuous
+    scale. A model with all three forms loads and compiles, each start as written, and so does a whole range that
+    holds one number. Saved, its model file keeps each range, and its first cell file, a template of one preparation,
+    starts each drawn variable at its range's lo. Every other start is refused when the file is read, the sentence
+    naming the variable and the key at fault: a range upside down, a whole draw with a bound that is not whole, a
+    uniform draw with nothing between its bounds, a draw of no known kind, a range with a bound left out, a bound not
+    finite or not a number, a key of no meaning, and a start that is neither a number nor a range. A file of version 1
+    to 3 declares no range: its start stays a number, checked as it always was."""
+    import json
+    path = tmp_path / "UMTESTSTART.json"
+
+    def load(doc):
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return model_store.load_user_model(path)
+
+    def starting(**starts):
+        """The hair bundle's version-4 doc, each variable named in ``starts`` starting as it says."""
+        doc = _doc_version_4("UMTESTSTART")
+        for v in doc["variables"]:
+            v["init"] = starts.get(v["name"], v["init"])
+        return doc
+
+    whole, uniform = {"draw": "whole", "lo": 0, "hi": 9}, {"draw": "uniform", "lo": -0.5, "hi": 1.5}
+    loaded = load(starting(x=whole, xa=uniform))
+    assert [v["init"] for v in loaded["variables"]] == [whole, uniform, 0.5], loaded["variables"]
+    assert model_store.compile_model(loaded).var_names == ["x", "xa", "c"]
+    one = {"draw": "whole", "lo": 1, "hi": 1}
+    assert load(starting(c=one))["variables"][2]["init"] == one
+    try:
+        model_store.save_user_model(starting(x=whole, xa=uniform))
+        written = json.loads((config.MODELS_PATH / "UMTESTSTART.json").read_text(encoding="utf-8"))
+        assert [v["init"] for v in written["variables"]] == [whole, uniform, 0.5], written["variables"]
+        cell = file_manager.parse_values_file(str(config.CELL_PATH / "umteststart" / "default.txt"))[0]
+        assert cell == {"x_init": 0.0, "xa_init": -0.5, "c_init": 0.5}, cell
+    finally:
+        _remove_user_model("UMTESTSTART")
+
+    cases = (
+        ("a whole range upside down", {"draw": "whole", "lo": 9, "hi": 0}, ["'lo'", "'hi'"]),
+        ("a uniform range upside down", {"draw": "uniform", "lo": 1.5, "hi": -0.5}, ["'lo'", "'hi'"]),
+        ("a whole draw with a bound that is not whole", {"draw": "whole", "lo": 0, "hi": 9.5},
+         ["'hi'", "whole number"]),
+        ("a uniform draw with lo equal to hi", {"draw": "uniform", "lo": 1.0, "hi": 1.0}, ["'lo'", "'hi'"]),
+        ("a draw of no known kind", {"draw": "normal", "lo": 0, "hi": 1}, ["'draw'", "'normal'"]),
+        ("a range without its hi", {"draw": "whole", "lo": 0}, ["'hi'"]),
+        ("a bound that is not finite", {"draw": "uniform", "lo": 0.0, "hi": math.inf}, ["'hi'", "finite"]),
+        ("a bound that is not a number", {"draw": "whole", "lo": "0", "hi": 9}, ["'lo'", "number"]),
+        ("a key of no meaning", {"draw": "whole", "lo": 0, "hi": 9, "step": 1}, ["'step'"]),
+        ("a start neither a number nor a range", [0, 9], ["'init'"]),
+    )
+    for what, start, needles in cases:
+        with pytest.raises(ValueError) as refused:
+            load(starting(xa=start))
+        said = str(refused.value)
+        assert "'xa'" in said and all(needle in said for needle in needles), (what, said)
+
+    older = _doc_version_3("UMTESTSTART")
+    older["variables"][0]["init"] = dict(whole)
+    with pytest.raises(TypeError):                 # as such a start always was: it is not a number
+        load(older)
+
+
 def test_unknown_versions_are_refused(tmp_path):
     """A model file is read at versions 1 to 4 alone: 0, 5 and the text "4" are each refused at load and at save, the
     message naming the version given and saying that versions 1 to 4 are read, and nothing is written."""
@@ -1737,6 +1802,84 @@ def test_the_drive_width_follows_the_entry_points(monkeypatch):
     finally:
         for name in models:
             registry.unregister(name)
+
+
+def test_a_fixed_start_is_unchanged(monkeypatch):
+    """A model whose starts are all numbers starts where it always did, in every place a start is made, and draws
+    nothing there: each place gives its declared starts in single precision, moved to the run's precision and
+    broadcast, the same bits in the same layout as before a start could be drawn, and leaves numpy's global stream where
+    it was. Checked for SHM as it ships, a version-1 file, and for a version-3 file as the builder used to save it, in
+    single and double precision: user_prior.drawn_inits itself; training's starts (pipeline._training_inits); the
+    Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits);
+    and, for the version-3 model, which has parameters to sweep, the starts the prior's stability sweep and its walk
+    hand the simulator. SHM has no parameter, so no prior is ever built for it."""
+    import json
+    from core import cli, orchestrator
+    from core.rng import seeded
+    from core.SBI import decorrelate
+    from core.SBI.Priors.user_prior import UserPrior, drawn_inits
+    cpu, name = torch.device("cpu"), "UMTESTFIXEDSTART"
+    before = set(registry.user_model_names())
+    handed, real = [], registry.make_user_simulator
+
+    def simulator(spec, params, force, inits, *args, **kwargs):
+        handed.append(inits)
+        return real(spec, params, force, inits, *args, **kwargs)
+
+    def declared(spec, rows, dtype):
+        """The start every place made for a model of one's own before a start could be drawn."""
+        row = torch.tensor([[float(v["init"]) for v in spec.variables]], dtype=torch.float32)
+        return row.to(dtype).expand(rows, -1)
+
+    def same(got, want) -> bool:
+        return (got.dtype == want.dtype and got.shape == want.shape and got.stride() == want.stride()
+                and torch.equal(got, want))
+
+    def leaves_numpy(make):
+        """What ``make`` returns, once it is known to have left numpy's global stream where it stood."""
+        held = np.random.get_state()
+        made = make()
+        now = np.random.get_state()
+        assert now[0] == held[0] and np.array_equal(now[1], held[1]) and now[2:] == held[2:], "numpy was drawn from"
+        return made
+
+    monkeypatch.setattr(registry, "make_user_simulator", simulator)
+    try:
+        model_store.save_user_model(_doc_version_3(name))              # its bounds, cell and units files
+        (config.MODELS_PATH / f"{name}.json").write_text(json.dumps(_doc_version_3(name), indent=2), encoding="utf-8")
+        registry.load_user_models()
+        assert [p.name for p, _ in registry.load_errors if p.stem in ("SHM", name)] == [], registry.load_errors
+        t = torch.linspace(0.0, 2.0, 41)
+        for model in ("SHM", name):
+            spec = registry.get(model)
+            for dtype in (torch.float32, torch.float64):
+                hw = config.DeviceConfig(device=cpu, dtype=dtype, batch_size=8)
+                cfg = cli.make_sim_config(model, spec.labels, spec.state_dep_drift,
+                                          str(config.BOUNDS_PATH / model.lower() / "default.txt"), hw=hw)
+                assert not cfg.inits_dict, "the premise: a configuration made with no cell"
+                places = (("drawn_inits", 16, lambda: drawn_inits(spec, 16, np.random, dtype=dtype, device=cpu)),
+                          ("training", 16, lambda: pipeline._training_inits(model, 16, 2, dtype, cpu)),
+                          ("the Fisher rotation", 1, lambda: decorrelate._default_inits(cfg, dtype, cpu)),
+                          ("an observation with no cell", 1, lambda: orchestrator._observation_inits(cfg)))
+                with seeded(3, cpu):
+                    for where, rows, make in places:
+                        got = leaves_numpy(make)
+                        assert same(got, declared(spec, rows, dtype)), (model, dtype, where, got)
+                    if model == "SHM":
+                        continue
+                    prior = UserPrior(spec, dtype)
+                    prior.sweep_device = cpu                  # construct_prior's choice on a computer without a card
+                    bounds = [limits for _value, limits in cfg.params_dict.values()]
+                    del handed[:]
+                    leaves_numpy(lambda: prior._global_map(t, 2, bounds, 1, 8, 2, False, spec.state_dep_drift))
+                    leaves_numpy(lambda: prior._local_map(t, [[1.0, 0.05]], 4, 2, 1, 0.01, 1, False,
+                                                          spec.state_dep_drift, bounds))
+                    assert len(handed) == 3, len(handed)       # the sweep's two rounds and the walk's one
+                    assert all(same(inits, declared(spec, 4, dtype)) for inits in handed), (dtype, handed)
+    finally:
+        _remove_user_model(name)
+        for added in set(registry.user_model_names()) - before:
+            registry.unregister(added)
 
 
 def test_a_model_round_trips_through_the_builder_and_back():
@@ -1949,6 +2092,52 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
         _remove_user_model(name)
         _remove_user_model(older)
         registry.load_user_models()
+
+
+def test_a_random_start_opens_the_builder_read_only(monkeypatch):
+    """The builder's form holds one number for a variable's start, so a model whose start is drawn at random opens
+    read-only, as a model that uses another part the form cannot show: version_4_parts names its random starts, first,
+    since the variables come first in the file, and builder_view's sentence carries them. Opened, the form shows a
+    drawn start in words in its box and a number as it is; every input, Validate and Save are disabled, a press of
+    either does nothing, and the file is not rewritten. A model whose starts are all numbers names no random starts."""
+    import json
+    from core.gui.screens.model_builder_screen import ModelBuilderScreen
+    qt_app()
+    saves = []
+    monkeypatch.setattr(model_store, "save_user_model", saves.append)
+    name = "UMTESTRANDOMSTART"
+    path = config.MODELS_PATH / f"{name}.json"
+    box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
+    drawn = {"draw": "uniform", "lo": -1.0, "hi": 1.0}
+    doc = {"schema_version": 4, "name": name,
+           "variables": [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": drawn},
+                         {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}],
+           "params": {"k": dict(box), "d0": {**box, "value": 0.05, "lo": 0.01, "hi": 0.1}},
+           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
+    every = _doc_version_4()
+    every["variables"][0]["init"] = {"draw": "whole", "lo": 0, "hi": 9}
+    assert model_store.version_4_parts(doc) == ["random starts"]
+    assert model_store.version_4_parts(every) == ["random starts", "named intermediates", "entry points", "constants"]
+    assert model_store.version_4_parts(_doc_version_4()) == ["named intermediates", "entry points", "constants"]
+    reason = ("This model uses random starts, which the model builder cannot show yet. It is open read-only, so that a "
+              "save cannot drop them.")
+    try:
+        path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        held = (path.read_bytes(), path.stat().st_mtime_ns)
+        assert model_store.builder_view(path)[1] == reason
+        mb = build_part(ModelBuilderScreen)
+        mb.load_existing(name)
+        assert mb.status.text() == reason, mb.status.text()
+        live = _live_inputs(mb)
+        assert live == [], [(type(w).__name__, getattr(w, "text", lambda: "")()) for w in live]
+        assert [row.init.text() for row in mb._var_rows] == ["uniform from -1 to 1", "0.0"]
+        mb._save()
+        mb._validate_clicked()
+        assert mb.status.text() == reason, f"a press did something on a read-only form: {mb.status.text()}"
+        assert saves == []
+        assert (path.read_bytes(), path.stat().st_mtime_ns) == held, "opening the model rewrote it"
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def test_model_store_rejects_unusable_values_and_names():

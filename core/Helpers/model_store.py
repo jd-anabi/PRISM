@@ -12,6 +12,8 @@ JSON schema (schema_version 4):
       "variables": [                            # declared order; variable 0 is the observable
         {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
         # D: params/numbers = additive noise; referencing state vars = multiplicative (state-dependent).
+        # init: a number, or a start drawn at random for each recording from a range: {"draw": "whole", "lo": 0,
+        # "hi": 9}, a whole number from lo to hi inclusive, or {"draw": "uniform", "lo": -1.0, "hi": 1.0}.
         ...
       ],
       # optional: named intermediates, each evaluated in order from the state, the parameters and those before it
@@ -45,7 +47,8 @@ saved.
   v3  per-parameter ``"box"``, one of ``BOX_KINDS``. A variable may declare a drive of its own,
       ``"forcing": null | {"kind": "sin|step|triangular|exponential", "params": {"amp": 1.0, ...},
       "sign": 1 | -1}``, added after that variable's drift.
-  v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init.
+  v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init, and its init
+      may be a range its start is drawn from for each recording.
 
 A version-1 or 2 file is first normalised to version 3 (``_normalize``), and every version-1-to-3 file is checked
 by the version-3 rules (``_check_schema``) and, when it declares a drive, compiled as it is written, so it is
@@ -90,6 +93,11 @@ _VERSION_3 = 3
 _VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
 _VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
 _VARIABLE_KEYS = ("name", "drift", "D", "init")
+# A version-4 variable's start drawn at random for each recording, from a range: "whole", a whole number from lo to hi
+# inclusive -- the built-in hair-bundle model's rule for its positions -- or "uniform", a number between them, for a
+# model on a continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
+_START_KEYS = ("draw", "lo", "hi")
+_START_DRAWS = ("whole", "uniform")
 _ENTRY_POINT_KEYS = ("name", "unit", "scale", "derived")
 # The parts of version 4, each in the words the model builder's read-only sentence names it by.
 _PART_WORDS = (("intermediates", "named intermediates"), ("entry_points", "entry points"), ("constants", "constants"))
@@ -347,6 +355,60 @@ def _is_text(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _finite_number(value) -> bool:
+    """True for a finite int or float; a bool, a text and anything else are no number here."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:                                       # an int too large for a float
+        return False
+
+
+def is_random_start(init) -> bool:
+    """True when a version-4 variable's ``init`` is a range its start is drawn from, not a number."""
+    return isinstance(init, dict)
+
+
+def _check_start(name, init) -> None:
+    """A version-4 variable's ``init``: a finite number, as every version reads one, or a range its start is drawn
+    from for each recording, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, or a
+    uniform one between finite numbers lo < hi. Raises ValueError naming the variable and the key at fault."""
+    if not is_random_start(init):
+        try:
+            value = float(init)
+        except OverflowError:                                   # an int too large for a float
+            value = math.inf
+        except (TypeError, ValueError):
+            raise ValueError(f"Variable '{name}': 'init' must be a finite number, or a range its start is drawn from, "
+                             f"{{\"draw\": \"whole\" or \"uniform\", \"lo\": ..., \"hi\": ...}} "
+                             f"(got {init!r}).") from None
+        if not math.isfinite(value):
+            raise ValueError(f"Variable '{name}': init must be a finite number.")
+        return
+    extra = [key for key in init if key not in _START_KEYS]
+    if extra:
+        raise ValueError(f"Variable '{name}': unknown key {extra[0]!r} in its random start; a random start holds "
+                         f"exactly 'draw', 'lo' and 'hi'.")
+    missing = [key for key in _START_KEYS if key not in init]
+    if missing:
+        raise ValueError(f"Variable '{name}': its random start has no {missing[0]!r}; a random start holds exactly "
+                         f"'draw', 'lo' and 'hi'.")
+    draw, lo, hi = init["draw"], init["lo"], init["hi"]
+    if draw not in _START_DRAWS:
+        raise ValueError(f"Variable '{name}': a random start's 'draw' is 'whole' or 'uniform' (got {draw!r}).")
+    for key, bound in (("lo", lo), ("hi", hi)):
+        if not _finite_number(bound):
+            raise ValueError(f"Variable '{name}': a random start's {key!r} must be a finite number (got {bound!r}).")
+        if draw == "whole" and not float(bound).is_integer():
+            raise ValueError(f"Variable '{name}': a whole random start's {key!r} must be a whole number "
+                             f"(got {bound!r}).")
+    if draw == "whole" and lo > hi:
+        raise ValueError(f"Variable '{name}': a whole random start needs 'lo' at most 'hi' (got {lo!r} and {hi!r}).")
+    if draw == "uniform" and not lo < hi:
+        raise ValueError(f"Variable '{name}': a uniform random start needs 'lo' below 'hi' (got {lo!r} and {hi!r}).")
+
+
 def _check_version_4(doc: dict) -> None:
     """The strict structural check of a version-4 doc; raises ValueError naming the key or the name at fault.
 
@@ -378,7 +440,7 @@ def _check_version_4(doc: dict) -> None:
                              f"'name', 'drift', 'D' and 'init'.")
         if not v.get("name") or any(key not in v for key in _VARIABLE_KEYS):
             raise ValueError("Each variable needs exactly 'name', 'drift', 'D' and 'init' entries.")
-        _finite(v["init"], f"Variable '{v['name']}': init")
+        _check_start(v["name"], v["init"])
     _check_params(doc.get("params"))
     _check_rescale(doc.get("rescale"))
 
@@ -521,9 +583,11 @@ def _version_4_form(doc) -> dict:
 
 
 def version_4_parts(doc4: dict) -> list:
-    """The parts of version 4 a doc uses, in words and in the file's order: "named intermediates", "entry points",
-    "constants". A part declared empty is not used."""
-    return [words for key, words in _PART_WORDS if doc4.get(key)]
+    """The parts of version 4 a doc uses, in words and in the file's order: "random starts", when a variable's start is
+    drawn at random (the variables come first), then "named intermediates", "entry points", "constants". A part
+    declared empty is not used."""
+    drawn = ["random starts"] if any(is_random_start(v.get("init")) for v in doc4.get("variables", ())) else []
+    return drawn + [words for key, words in _PART_WORDS if doc4.get(key)]
 
 
 def compile_model(doc4: dict) -> CompiledUserModel:
@@ -555,7 +619,8 @@ def builder_view(path) -> tuple:
     """``(doc, reason)``: the model file at ``path`` in the version-4 form (``load_user_model``), with None when the
     model builder may edit it, or with the sentence saying why it opens read-only: it uses a part of version 4 the
     builder cannot show yet, which a save from the builder, writing only what its form holds, would drop. A version-3
-    file with a drive uses one, its entry point. The file is only read."""
+    file with a drive uses one, its entry point, and so does a model whose start is drawn at random, the form holding
+    one number for a start. The file is only read."""
     doc = load_user_model(path)
     parts = version_4_parts(doc)
     if not parts:
@@ -599,9 +664,12 @@ def save_user_model(doc: dict) -> Path:
     bounds_text = "\n".join(lines) + "\n"
 
     # ── Cells/<name_lower>/default.txt ──
+    # A cell is one preparation, with one starting point, so a start drawn at random writes its range's lo: a start
+    # the draw can give, in a file that is a template for the user to edit.
     lines = ["# Non-dimensional Initial Conditions"]
     for v in doc["variables"]:
-        lines.append(f"{v['name']}_init = {_fmt(v['init'])}")
+        start = v["init"]["lo"] if is_random_start(v["init"]) else v["init"]
+        lines.append(f"{v['name']}_init = {_fmt(start)}")
     lines.append("# Non-dimensional Parameters")
     for p in compiled.param_names:
         lines.append(f"{p} = {_fmt(doc['params'][p]['value'])}")

@@ -7,9 +7,9 @@ t_scale redimensionalize the model's displacement and time, and for a model elig
 one parameter) both are also inferred, within half to twice the values given. Variable 1 is the observable,
 the one a recording measures. The builder writes the model file's version 4.
 
-A saved model that uses a part of version 4 the builder cannot show yet -- named intermediates, entry points
-or constants, and a version-3 model's drive per variable is an entry point now -- opens read-only
-(``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
+A saved model that uses a part of version 4 the builder cannot show yet -- a start drawn at random, named
+intermediates, entry points or constants, and a version-3 model's drive per variable is an entry point now --
+opens read-only (``model_store.builder_view``): a save writes only what the form holds, and would drop the part.
 
 Everything here is light (sympy parse + a 100-step batch-1 smoke integration, milliseconds), so it all
 runs on the GUI thread -- no run host, no dispatch. Saving is refused while a task runs anywhere in the
@@ -88,7 +88,13 @@ class _VarRow(QGroupBox):
     def populate(self, v: dict) -> None:
         self.drift.setText(str(v.get("drift", "")))
         self.noise.setText(str(v.get("D", "0")))
-        self.init.setText(repr(float(v.get("init", 0.0))))
+        init = v.get("init", 0.0)
+        if model_store.is_random_start(init):
+            # The box holds one number, so a model with a start drawn at random opens read-only
+            # (model_store.builder_view); its box says the range in words.
+            self.init.setText(f"{init['draw']} from {init['lo']:g} to {init['hi']:g}")
+        else:
+            self.init.setText(repr(float(init)))
 
 
 class _ParamRow(QWidget):
