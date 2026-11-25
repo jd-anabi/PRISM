@@ -24,6 +24,7 @@ from core import cli, config, drives, forcing, registry
 from core.Helpers import file_manager, model_store, units
 from core.Models.user_model import EntryPoint, parse_user_model
 from core.refusals import Refusal
+from core.rng import seeded
 from core.SBI import clock, pipeline
 
 # The master cell's units: nanometres, milliseconds, piconewtons, and kilohertz, a frequency token that no conversion
@@ -295,9 +296,9 @@ def test_a_drive_on_an_entry_point_reaches_the_simulator_through_the_record_cloc
     inits = torch.zeros(4, 1, dtype=f64)
 
     def trace(name, drive):
-        torch.manual_seed(11)
-        return pipeline.gen_obs(name, nd, clk.grid(f64), inits, drive, clk.n_segments, clk.n_transient,
-                                batch_size=4, dtype=f64, device=cpu, clock=clk)
+        with seeded(11, cpu):                       # seeded and given back, so no later test sees the seed
+            return pipeline.gen_obs(name, nd, clk.grid(f64), inits, drive, clk.n_segments, clk.n_transient,
+                                    batch_size=4, dtype=f64, device=cpu, clock=clk)
 
     models = {"UMTESTENTRYDRIVE": (typed, variables), "UMTESTIMPLICITDRIVE": (implicit, bare)}
     try:

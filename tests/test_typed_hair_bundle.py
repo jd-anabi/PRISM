@@ -471,10 +471,10 @@ def test_a_short_run_matches_the_built_in(typed):
         nd, inits = cfg.params_tensor.expand(rows, -1), cfg.inits_tensor.expand(rows, -1)
         width = forcing.n_force_channels(model, cfg.forcing_idx, inits.shape[-1])
         for what, drive in (("undriven", torch.zeros((1, width, clk.n_fine), dtype=_F64)), ("driven", driven[model])):
-            torch.manual_seed(11)
-            traces[model, what] = pipeline.gen_obs(model, nd, clk.grid(_F64), inits, drive, clk.n_segments,
-                                                   clk.n_transient, state_dep_drift=cfg.state_dep_drift,
-                                                   batch_size=rows, var_idx=0, dtype=_F64, device=_CPU, clock=clk)
+            with seeded(11, _CPU):                  # seeded and given back, so no later test sees the seed
+                traces[model, what] = pipeline.gen_obs(model, nd, clk.grid(_F64), inits, drive, clk.n_segments,
+                                                       clk.n_transient, state_dep_drift=cfg.state_dep_drift,
+                                                       batch_size=rows, var_idx=0, dtype=_F64, device=_CPU, clock=clk)
     for what in ("undriven", "driven"):
         got, want = traces[_NAME, what], traces["NADROWSKI", what]
         assert got.shape == want.shape == (1, rows, clk.n_fine - clk.n_transient), what

@@ -3401,7 +3401,7 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(monkeyp
     from core.Helpers import model_store
     from tests._fixtures import all_asked, choose, forget_asked
     qt_app()
-    names = ["SHM", "SHM2"]                                       # the two shipped with PRISM
+    names = ["SHM", "SHM2"]                                       # two of the models shipped with PRISM
     monkeypatch.setattr(registry, "user_model_names", lambda: list(names))
     monkeypatch.setattr(registry, "load_errors", [])
     window = build_window()
@@ -3493,7 +3493,7 @@ def test_a_delete_leaves_the_keyboard_on_the_lists_first_stop(monkeypatch):
     from core.Helpers import model_store
     from tests._fixtures import choose
     qt_app()
-    names = ["SHM", "SHM2"]                                       # the two shipped with PRISM
+    names = ["SHM", "SHM2"]                                       # two of the models shipped with PRISM
     monkeypatch.setattr(registry, "user_model_names", lambda: list(names))
     monkeypatch.setattr(registry, "load_errors", [])
     monkeypatch.setattr(model_store, "delete_user_model", lambda name: None)
@@ -3615,14 +3615,14 @@ def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windo
     text size scales it, opened first in the usual layout and in the small one: a step and a panel by the frame
     their own layout holds, and every other place by what its own layout holds, the list of Your own models by its group
     too. Home, Settings and every step of Parameter inference are pages of the look, which keep its page margin and
-    stand alike, and the window gives them none: the first step and the last are measured. Your own models lists the
-    two shipped with PRISM, whatever models this computer holds: a list long enough to scroll moves the group's right
-    margin."""
+    stand alike, and the window gives them none: the first step and the last are measured. Your own models lists two
+    of the models shipped with PRISM, SHM and SHM2, whatever models this computer holds: a list long enough to scroll
+    moves the group's right margin."""
     from PySide6.QtCore import QMargins
     from PySide6.QtWidgets import QGroupBox
     from core import registry
     from tests._look_helpers import text_size
-    monkeypatch.setattr(registry, "user_model_names", lambda: ["SHM", "SHM2"])          # the two shipped with PRISM
+    monkeypatch.setattr(registry, "user_model_names", lambda: ["SHM", "SHM2"])     # two of the models PRISM ships
     monkeypatch.setattr(registry, "load_errors", [])
     qt_app()
     for factor in (1.0, 1.5):

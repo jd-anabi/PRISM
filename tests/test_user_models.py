@@ -468,14 +468,14 @@ def test_intermediates_are_evaluated_in_order_and_feed_drifts_and_noise():
     }
     for what, (model, by_hand) in cases.items():
         assert sorted(model.param_names) == sorted(by_hand.param_names), what
-        torch.manual_seed(0)
+        generator = torch.Generator().manual_seed(0)      # its own: torch's global stream is never seeded here
         B, T = 6, 4
-        value = {name: torch.rand(B, dtype=f64) + 0.5 for name in model.param_names}
-        force = torch.randn(B, model.n_drive_channels, T, dtype=f64)
+        value = {name: torch.rand(B, generator=generator, dtype=f64) + 0.5 for name in model.param_names}
+        force = torch.randn(B, model.n_drive_channels, T, generator=generator, dtype=f64)
         um = UserModel(model, tuple(value[n] for n in model.param_names), force, batch_size=B, dtype=f64)
         hm = UserModel(by_hand, tuple(value[n] for n in by_hand.param_names), force, batch_size=B, dtype=f64)
         for t in range(T):
-            state = torch.randn(B, len(model.var_names), dtype=f64)
+            state = torch.randn(B, len(model.var_names), generator=generator, dtype=f64)
             assert torch.allclose(um.f(state, t), hm.f(state, t), rtol=0, atol=1e-12), (what, t)
             assert torch.allclose(um.g(state), hm.g(state), rtol=0, atol=1e-12), (what, t)
 
@@ -567,14 +567,16 @@ def test_entry_points_may_share_a_scale_or_an_input_they_declare_alike():
 
 def test_entry_points_appear_only_in_drifts():
     """A drive enters a model only through its drifts: an entry point named in a noise strength or in an
-    intermediate is refused, and so is one that no drift names, each message naming it."""
+    intermediate is refused, the message naming it and the noise strength or the intermediate that names it, and so
+    is one that no drift names, the message naming it."""
     with pytest.raises(ModelParseError) as in_a_noise:
         parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0*F"}], (), [{"name": "F"}])
-    assert "'F'" in str(in_a_noise.value), in_a_noise.value
+    assert "'F'" in str(in_a_noise.value) and "D of x" in str(in_a_noise.value), in_a_noise.value
     with pytest.raises(ModelParseError) as in_an_intermediate:
         parse_user_model([{"name": "x", "drift": "-k*x + q + F", "D": "d0"}], [{"name": "q", "expr": "x + F"}],
                          [{"name": "F"}])
-    assert "'F'" in str(in_an_intermediate.value), in_an_intermediate.value
+    assert "'F'" in str(in_an_intermediate.value) and "Intermediate 'q'" in str(in_an_intermediate.value), (
+        in_an_intermediate.value)
     with pytest.raises(ModelParseError) as in_no_drift:
         parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0"}], (), [{"name": "F"}, {"name": "G"}])
     assert "'G'" in str(in_no_drift.value), in_no_drift.value
@@ -582,12 +584,12 @@ def test_entry_points_appear_only_in_drifts():
 
 def test_constants_appear_only_in_derived_scales():
     """A constant (Boltzmann's, say) belongs to the physical units a derived scale is computed in, never to the
-    non-dimensional equations: one named in a drift is refused, and so is a declared constant that no derived
-    scale uses, each message naming it."""
+    non-dimensional equations: one named in a drift is refused, the message naming it and the drift, and so is a
+    declared constant that no derived scale uses, the message naming it."""
     with pytest.raises(ModelParseError) as in_a_drift:
         _hair_bundle(variables=[{**v, "drift": v["drift"] + " + k_B"} if v["name"] == "x" else v
                                 for v in _HAIR_BUNDLE_VARIABLES])
-    assert "'k_B'" in str(in_a_drift.value), in_a_drift.value
+    assert "'k_B'" in str(in_a_drift.value) and "dx/dt" in str(in_a_drift.value), in_a_drift.value
     with pytest.raises(ModelParseError) as unused:
         parse_user_model([{"name": "x", "drift": "-k*x + F", "D": "d0"}], (), [{"name": "F"}],
                          {"k_B": {"value": 1.380649e-23, "unit": "J/K"}})
@@ -681,13 +683,13 @@ def test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it():
     assert compiled.entry_names == ["F", "G"] and not compiled.implicit_drive
     assert compiled.n_drive_channels == 2
     assert compiled.param_names == ["k", "c", "m", "d0"]
-    torch.manual_seed(1)
+    generator = torch.Generator().manual_seed(1)          # its own: torch's global stream is never seeded here
     B, T = 4, 5
-    k, c, m, d0 = (torch.rand(B) + 0.5 for _ in range(4))
-    force = torch.randn(B, 2, T)
+    k, c, m, d0 = (torch.rand(B, generator=generator) + 0.5 for _ in range(4))
+    force = torch.randn(B, 2, T, generator=generator)
     um = UserModel(compiled, (k, c, m, d0), force, batch_size=B)
     for t in range(T):
-        state = torch.randn(B, 3)
+        state = torch.randn(B, 3, generator=generator)
         x, v, y = state[:, 0], state[:, 1], state[:, 2]
         F, G = force[:, 0, t], force[:, 1, t]
         want = torch.stack([v, -k * x - c * v + F / m, -y - F + G], dim=1)
@@ -714,13 +716,13 @@ def test_a_model_without_entry_points_keeps_one_drive_channel_per_variable():
         assert compiled.implicit_drive and compiled.entry_names == [], what
         assert compiled.n_drive_channels == len(compiled.var_names) == 2, what
         assert compiled.param_names == ["k", "d0"], what
-        torch.manual_seed(2)
+        generator = torch.Generator().manual_seed(2)      # its own: torch's global stream is never seeded here
         B, T = 3, 4
-        k, d0 = torch.rand(B) + 0.5, torch.full((B,), 0.02)
-        force = torch.randn(B, 2, T)
+        k, d0 = torch.rand(B, generator=generator) + 0.5, torch.full((B,), 0.02)
+        force = torch.randn(B, 2, T, generator=generator)
         um = UserModel(compiled, (k, d0), force, batch_size=B)
         for t in range(T):
-            state = torch.randn(B, 2)
+            state = torch.randn(B, 2, generator=generator)
             dx, dy = drift(k, state[:, 0], state[:, 1])
             want = torch.stack([dx + force[:, 0, t], dy + force[:, 1, t]], dim=1)
             assert torch.allclose(um.f(state, t), want, atol=1e-6), (what, t)
@@ -777,12 +779,13 @@ def test_the_generated_steps_match_the_eager_model_with_intermediates_and_entry_
         assert plain is not None and corrected is not None, what
         n_vars, n_drive = len(compiled.var_names), compiled.n_drive_channels
         for dtype, rtol in ((torch.float32, 1e-5), (torch.float64, 1e-12)):
-            torch.manual_seed(7)
+            # its own generator: torch's global stream is never seeded here
+            drawn = {"generator": torch.Generator().manual_seed(7), "dtype": dtype}
             B = 8
-            params = tuple(torch.rand(B, dtype=dtype) + 0.5 for _ in compiled.param_names)
-            x, dW = torch.randn(B, n_vars, dtype=dtype), torch.randn(B, n_vars, dtype=dtype)
-            force_now, force_next = torch.randn(B, n_drive, dtype=dtype), torch.randn(B, n_drive, dtype=dtype)
-            dt = 1e-3 + 1e-2 * torch.rand(B, 1, dtype=dtype)
+            params = tuple(torch.rand(B, **drawn) + 0.5 for _ in compiled.param_names)
+            x, dW = torch.randn(B, n_vars, **drawn), torch.randn(B, n_vars, **drawn)
+            force_now, force_next = torch.randn(B, n_drive, **drawn), torch.randn(B, n_drive, **drawn)
+            dt = 1e-3 + 1e-2 * torch.rand(B, 1, **drawn)
             sqrt_dt = dt.sqrt()
             um = UserModel(compiled, params, torch.stack([force_now, force_next], dim=2), batch_size=B, dtype=dtype)
 
@@ -1520,16 +1523,18 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
 
 
 def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
-    """Reading a model file never writes it: loading a copy of each shipped model (both version 1), compiling it and
-    taking its view for the model builder leave its bytes and its modification time as they were, and so do those of
-    a version-3 file with a drive, which reads as version 4. A file becomes version 4 only when it is saved."""
+    """Reading a model file never writes it: loading a copy of each model shipped with PRISM (SHM and SHM2, both
+    version 1, and the typed hair-bundle model, version 4, which every start reads), compiling it and taking its view
+    for the model builder leave its bytes and its modification time as they were, and so do those of a version-3 file
+    with a drive, which reads as version 4. An older file becomes version 4 only when it is saved."""
     import json
     import shutil
     files = []
-    for name in ("SHM", "SHM2"):
+    for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2"):
         copied = tmp_path / f"{name}.json"
         shutil.copy2(config.MODELS_PATH / f"{name}.json", copied)
         files.append(copied)
+    assert json.loads(files[0].read_text(encoding="utf-8"))["schema_version"] == 4
     driven = tmp_path / "UMTESTTHREE.json"
     driven.write_text(json.dumps(_doc_version_3(forcing_entry=_SIN_DRIVE)), encoding="utf-8")
     files.append(driven)
@@ -1539,7 +1544,8 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
         model_store.compile_model(doc)
         model_store.builder_view(path)
         assert (path.read_bytes(), path.stat().st_mtime_ns) == held, f"reading {path.name} rewrote it"
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["SHM.json", "SHM2.json", "UMTESTTHREE.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "HAIRBUNDLEGATINGSPRING3D.json", "SHM.json", "SHM2.json", "UMTESTTHREE.json"]
 
 
 def test_a_version_4_file_is_checked_strictly(tmp_path):
@@ -1597,6 +1603,9 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
     doc = _doc_version_4()
     del doc["entry_points"][0]["unit"]
     cases.append(("a scale without a unit", doc, ["'F'", "unit"]))
+    doc = _doc_version_4()
+    doc["entry_points"][0]["derive"] = doc["entry_points"][0].pop("derived")
+    cases.append(("an entry point with a misspelt key", doc, ["'F'", "'derive'"]))
     doc = _doc_version_4()
     doc["entry_points"][0]["derived"]["input"] = doc["entry_points"][0]["derived"].pop("inputs")
     cases.append(("a derived scale with a misspelt key", doc, ["'F'", "'input'"]))
@@ -1768,6 +1777,7 @@ def test_the_drive_width_follows_the_entry_points(monkeypatch):
     chi mode fills, and one per entry point otherwise, so n_force_channels gives 2 and 1 for these two models of two
     variables. The prior's stability screen, its sweep and its walk, hands every simulation a zero drive that wide and
     runs; a model with one entry point refuses a drive two channels wide."""
+    from core.rng import seeded
     from core.SBI.Priors.user_prior import UserPrior
     variables = [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.1},
                  {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}]
@@ -1789,12 +1799,12 @@ def test_the_drive_width_follows_the_entry_points(monkeypatch):
                                       variables=copy.deepcopy(declared), compiled=compiled)
             registry.register(spec)
             assert forcing.n_force_channels(name, {}, 2) == width, name
-            torch.manual_seed(0)
             prior = UserPrior(spec)
             prior.sweep_device = torch.device("cpu")      # what construct_prior resolves on a computer without a card
             del widths[:]
-            swept = prior._global_map(t, 2, bounds, 1, 8, 2, False, False)
-            walked = prior._local_map(t, swept, 4, 2, len(swept) + 4, 0.01, 1, False, False, bounds)
+            with seeded(0, prior.sweep_device):          # seeded and given back, so no later test sees the seed
+                swept = prior._global_map(t, 2, bounds, 1, 8, 2, False, False)
+                walked = prior._local_map(t, swept, 4, 2, len(swept) + 4, 0.01, 1, False, False, bounds)
             assert len(swept) == 8 and set(map(tuple, swept)) <= set(walked), name
             assert len(widths) >= 3 and set(widths) == {width}, (name, widths)
             with pytest.raises(RuntimeError, match="one channel per"):
@@ -2092,6 +2102,47 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
         _remove_user_model(name)
         _remove_user_model(older)
         registry.load_user_models()
+
+
+def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fields():
+    """The list's Edit opens a model in the one builder Your own models holds, with no blank form between two
+    openings. So a model the builder may edit, opened after one it opens read-only, must take back every input the
+    read-only one disabled and show its own fields, none left from the first: Edit pressed on the typed hair-bundle
+    model, which opens read-only, then on SHM2 leaves the form exactly as Edit on SHM2 alone leaves it, every input
+    taking typing again, Validate and Save among them, and each box holding SHM2's name, variables, equations,
+    parameters and scales. Both files are only read."""
+    from PySide6.QtWidgets import QComboBox
+    from core.gui.screens.models_screen import ModelsScreen
+    qt_app()
+
+    def form(builder) -> list:
+        """What a person could type into or press on the builder now, each with what it shows."""
+        return sorted((type(w).__name__, w.currentText() if isinstance(w, QComboBox) else w.text())
+                      for w in _live_inputs(builder))
+
+    paths = [config.MODELS_PATH / f"{name}.json" for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM2")]
+    held = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
+    models = build_part(ModelsScreen, on_saved=lambda name: None)
+    builder = models.builder
+    models._edit_user_model("HAIRBUNDLEGATINGSPRING3D")
+    assert models.current_page() == "builder" and _live_inputs(builder) == [], "the premise: it opens read-only"
+    models._edit_user_model("SHM2")
+    alone = build_part(ModelsScreen, on_saved=lambda name: None)
+    alone._edit_user_model("SHM2")
+
+    editing = "Editing 'SHM2'. Renaming saves a copy under the new name."
+    assert builder.status.text() == alone.builder.status.text() == editing, builder.status.text()
+    assert form(builder) == form(alone.builder), "the form is not what Edit on SHM2 alone gives"
+    live = set(_live_inputs(builder))
+    assert {builder.name_edit, builder.vars_edit, builder.x_scale, builder.t_scale, builder.btn_validate,
+            builder.btn_save} <= live, "an input the read-only model disabled stayed disabled"
+    assert all({row.drift, row.noise, row.init} <= live for row in builder._var_rows)
+    assert (builder.name_edit.text(), builder.vars_edit.text()) == ("SHM2", "x, v")
+    assert [(row.drift.text(), row.noise.text(), row.init.text()) for row in builder._var_rows] == [
+        ("v", "0", "1.0"), ("-k/m * x", "0", "1.0")]
+    assert list(builder._param_fields) == ["k", "m"] and builder._param_fields["k"].value in live
+    assert builder._assemble_doc() == alone.builder._assemble_doc()
+    assert [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths] == held, "opening a model rewrote it"
 
 
 def test_a_random_start_opens_the_builder_read_only(monkeypatch):
