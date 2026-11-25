@@ -10,7 +10,12 @@ that, the entry point's derived expression, evaluated from the box when the box 
 force the bath temperature implies, n*beta*k_B*T/x_scale, on a box that declares T in place of f_scale); and an entry
 point with neither unit nor scale is on the default scale, x_scale / t_scale, its drive a length per time. A box that
 gives a named scale neither way -- the spontaneous box, which declares neither f_scale nor T -- is refused under the
-bounds when a drive on that entry point is asked for, before any tensor is built.
+bounds when a drive on that entry point is asked for, before any tensor is built. A derived scale reads its inputs
+from the box as they stand, in the cell's units, so each must be declared in the cell's unit for its dimension, which
+the units file's tokens tell (``_check_inputs``; refused under the units, before any tensor is built). And a scale
+must be a finite number above 0 in every row: divided by 0, by a number below it or by one not finite, the drive
+would be infinite, turned the other way or undefined, so such a scale is refused under the bounds, before any carrier
+is built (``_scale``).
 
 THE CARRIERS ARE TODAY'S. A component's carrier is built by ``forcing.build_nondim_force_tensor`` at a force scale of
 1, which returns the dimensional drive exactly, (F - 0) / 1, so the four drive formulas, in their operation order,
@@ -118,39 +123,93 @@ def scale_source(entry: EntryPoint, rescale_idx: dict) -> str:
                   f"{'is' if len(missing) == 1 else 'are'} missing.", field="bounds")
 
 
+def _check_inputs(entry: EntryPoint, source: str, tokens) -> None:
+    """For a derived scale (``source``, what ``scale_source`` answered), each input's declared unit against the cell's
+    unit for its dimension (``units.cell_unit``), from the units file's ``tokens``. A derived scale reads its inputs
+    from the box as they stand, so an input declared in another unit would put every drive on the entry point off by
+    the ratio between the two: a length declared in um, on a cell of nanometres, a thousandfold. Such an input is
+    refused under the units, the sentence naming the entry point, the input, its unit and the cell's. (A temperature,
+    which a cell always holds in kelvin, is held to kelvin when the model is compiled.) A scale from the box's column,
+    or the default one, reads no input, and needs no tokens.
+
+    A ValueError, not a refusal, for a derived scale with no ``tokens``: its inputs cannot be checked without them, and
+    no drive is built from inputs left unchecked."""
+    if source != "derived":
+        return
+    if tokens is None:
+        raise ValueError(f"The derived scale of entry point '{entry.name}' reads its inputs from the bounds file in the "
+                         f"cell's units, so the units file's tokens are needed to check the units its inputs are "
+                         f"declared in; none were given.")
+    for name, unit in entry.inputs.items():
+        cell = units.cell_unit(unit, tokens)
+        if not units.same_unit(unit, cell):
+            raise Refusal(f"The derived scale of entry point '{entry.name}' reads its input '{name}' from the bounds "
+                          f"file as it stands, in the cell's units, where a value of dimension {units.dimension(unit)} "
+                          f"is in {cell}; the model file declares it in {unit}, so every drive on the entry point "
+                          f"would be off by the ratio between the two. Declare it in {cell}.", field="units")
+
+
+def _refuse_unusable(entry: EntryPoint, source: str, scale: torch.Tensor) -> None:
+    """Refuse under the bounds a scale, ``(batch,)``, that is not a finite number above 0 in some row: a drive divided
+    by 0 is infinite, by a number below 0 turned the other way, and by one not finite undefined, and each would reach
+    the simulator as numbers rather than as a refusal. The sentence names the entry point, its scale (the box's
+    column, the derived form or x_scale / t_scale) and the first row at fault, counting from 0, with its value."""
+    unusable = ~(torch.isfinite(scale) & (scale > 0))
+    if not bool(unusable.any()):
+        return
+    row = int(torch.nonzero(unusable)[0, 0])
+    if source == "named":
+        what = f"its scale '{entry.scale}', the bounds file's column of that name,"
+    elif source == "derived":
+        what = f"its scale '{entry.scale}', derived as {entry.derived} from the bounds file and the constants,"
+    else:
+        what = "its scale, x_scale / t_scale, the default one,"
+    raise Refusal(f"A drive on entry point '{entry.name}' is divided by {what} which is {float(scale[row]):g} in row "
+                  f"{row} of the parameters it is built for, counting from 0: a scale must be a finite number above 0, "
+                  f"or the drive would be infinite, undefined or turned the other way.", field="bounds")
+
+
 def _scale(compiled: CompiledUserModel, entry: EntryPoint, source: str, nd, nd_idx: dict, rescale,
            rescale_idx: dict, constants: dict) -> torch.Tensor:
     """``entry``'s scale, ``(batch,)`` in the cell's units and in the box's dtype, from ``source`` (what
     ``scale_source`` answered). A derived scale reads its parameters from ``nd``, x_scale, t_scale and its inputs from
-    ``rescale``, and its constants from ``constants``; one it cannot find there is a KeyError naming it."""
+    ``rescale``, and its constants from ``constants``; one it cannot find there is a KeyError naming it. A scale that
+    is not a finite number above 0 in some row is refused under the bounds (``_refuse_unusable``)."""
     if source == "named":
-        return rescale[:, rescale_idx[entry.scale]]
-    if source == "default":
-        return rescale[:, rescale_idx["x_scale"]] / rescale[:, rescale_idx["t_scale"]]
-    values = {}
-    for name in (symbol.name for symbol in entry.derived.free_symbols):
-        if name in entry.inputs or name in ("x_scale", "t_scale"):
-            if name in rescale_idx:
-                values[name] = rescale[:, rescale_idx[name]]
-        elif name in compiled.constants:
-            if name in constants:
-                values[name] = float(constants[name])
-        elif nd is not None and name in nd_idx:
-            values[name] = nd[:, nd_idx[name]]
-    value = entry.derived_fn(values)                   # a KeyError naming whatever was not found above
-    return torch.as_tensor(value, dtype=rescale.dtype, device=rescale.device).expand(rescale.shape[0])
+        scale = rescale[:, rescale_idx[entry.scale]]
+    elif source == "default":
+        scale = rescale[:, rescale_idx["x_scale"]] / rescale[:, rescale_idx["t_scale"]]
+    else:
+        values = {}
+        for name in (symbol.name for symbol in entry.derived.free_symbols):
+            if name in entry.inputs or name in ("x_scale", "t_scale"):
+                if name in rescale_idx:
+                    values[name] = rescale[:, rescale_idx[name]]
+            elif name in compiled.constants:
+                if name in constants:
+                    values[name] = float(constants[name])
+            elif nd is not None and name in nd_idx:
+                values[name] = nd[:, nd_idx[name]]
+        value = entry.derived_fn(values)               # a KeyError naming whatever was not found above
+        scale = torch.as_tensor(value, dtype=rescale.dtype, device=rescale.device).expand(rescale.shape[0])
+    _refuse_unusable(entry, source, scale)
+    return scale
 
 
-def entry_scales(compiled: CompiledUserModel, nd, nd_idx: dict, rescale, rescale_idx: dict,
-                 constants: dict) -> torch.Tensor:
+def entry_scales(compiled: CompiledUserModel, nd, nd_idx: dict, rescale, rescale_idx: dict, constants: dict, *,
+                 tokens=None) -> torch.Tensor:
     """Every entry point's scale, ``(batch, n_entries)`` in the cell's units, in declared order.
 
     ``nd`` is ``(batch, n_nd)``, the box's non-dimensional parameters by ``nd_idx``; ``rescale`` is ``(batch,
     n_rescale)``, its dimensional parameters by ``rescale_idx``, the box's own index (a temperature in place of the
     force scale stays a temperature); ``constants`` are the model's constants in the cell's units
-    (``constants_in_cell_units``). Every entry point's source is read first (``scale_source``), so a box that gives a
-    scale neither way is refused before any tensor is built."""
+    (``constants_in_cell_units``); ``tokens`` are the units file's, which a derived scale needs (``_check_inputs``).
+    Every entry point's source is read first (``scale_source``), and a derived scale's inputs checked, so a box that
+    gives a scale neither way, or an input declared in another unit than the cell's, is refused before any tensor is
+    built; a scale that is not a finite number above 0 in some row is refused under the bounds once it is read."""
     sources = [scale_source(entry, rescale_idx) for entry in compiled.entry_points]
+    for entry, source in zip(compiled.entry_points, sources):
+        _check_inputs(entry, source, tokens)
     if not sources:
         return rescale.new_zeros((rescale.shape[0], 0))
     return torch.stack([_scale(compiled, entry, source, nd, nd_idx, rescale, rescale_idx, constants)
@@ -177,21 +236,23 @@ def carrier(kind: str, settings: dict, t_dim: torch.Tensor, sign: float = 1.0) -
 
 
 def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, rescale, rescale_idx: dict,
-                constants: dict, t_dim: torch.Tensor) -> torch.Tensor:
+                constants: dict, t_dim: torch.Tensor, *, tokens=None) -> torch.Tensor:
     """The model's non-dimensional drive, ``(batch, n_drive_channels, T)``: the force a simulator of it is handed,
     through ``pipeline.gen_obs`` on the record clock.
 
     Each entry point's channel is the sum of the components on it, in their order, divided by its scale (as
     ``entry_scales`` gives it, from the box); an entry point no component drives reads exactly 0 and needs no scale.
     ``components`` are ``Component``s in the cell's units; ``t_dim`` holds the drive's times, as ``carrier`` takes
-    them; the rest are as ``entry_scales`` takes them. Built in ``t_dim``'s dtype, on its device, a row per row of
-    ``rescale``.
+    them; the rest are as ``entry_scales`` takes them, ``tokens`` among them, the units file's, which a derived scale
+    needs. Built in ``t_dim``'s dtype, on its device, a row per row of ``rescale``.
 
-    Everything that can be refused is read before any tensor is built. A component naming no entry point of the model
-    is a ValueError, and so is any component on a model without entry points, whose drive, one channel per variable
-    added after that variable's drift, stays all zeros here; so are settings that are not a component's kind's. The
-    scale of every entry point a component drives is read (``scale_source``), and refused under the bounds when the
-    box gives it neither way."""
+    Everything that can be refused is read before the drive or any carrier is built. A component naming no entry point
+    of the model is a ValueError, and so is any component on a model without entry points, whose drive, one channel
+    per variable added after that variable's drift, stays all zeros here; so are settings that are not a component's
+    kind's. The scale of every entry point a component drives is read (``scale_source``), and refused under the bounds
+    when the box gives it neither way; a derived one's inputs are checked against the cell's units, and refused under
+    the units when one is declared in another unit (``_check_inputs``); and each scale is refused under the bounds
+    when it is not a finite number above 0 in some row (``_scale``)."""
     components = list(components)
     if compiled.implicit_drive and components:
         raise ValueError(f"This model declares no entry point, so its drive takes no component: it is one channel per "
@@ -205,6 +266,10 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
         _setting_names(c.kind, c.settings)
     on = {name: [c for c in components if c.entry == name] for name in entries}
     sources = {name: scale_source(entries[name], rescale_idx) for name, mine in on.items() if mine}
+    for name, source in sources.items():
+        _check_inputs(entries[name], source, tokens)
+    scales = {name: _scale(compiled, entries[name], source, nd, nd_idx, rescale, rescale_idx, constants)
+              for name, source in sources.items()}
 
     drive = torch.zeros((rescale.shape[0], compiled.n_drive_channels, t_dim.shape[-1]), dtype=t_dim.dtype,
                         device=t_dim.device)
@@ -215,8 +280,7 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
         total = carrier(mine[0].kind, mine[0].settings, t_dim, mine[0].sign)
         for c in mine[1:]:
             total = total + carrier(c.kind, c.settings, t_dim, c.sign)
-        scale = _scale(compiled, entry, sources[entry.name], nd, nd_idx, rescale, rescale_idx, constants)
-        drive[:, k, :] = total / scale.unsqueeze(1)
+        drive[:, k, :] = total / scales[entry.name].unsqueeze(1)
     return drive
 
 

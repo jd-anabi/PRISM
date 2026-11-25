@@ -348,7 +348,8 @@ class CompiledUserModel:
     var_names: list = field(default_factory=list)     # declared order; index 0 = the observable
     param_names: list = field(default_factory=list)   # first appearance in the typed expressions
     drift_fns: list = field(default_factory=list)     # fn(args) per variable, over the layout above
-    diff_fns: list = field(default_factory=list)      # D_j as fn(args); same flat args (may use state)
+    diff_fns: list = field(default_factory=list)      # D_j as fn(args); same flat args (may use state);
+                                                      # an additive D with its intermediates written out
     state_dep_noise: bool = False                     # True if any D references a state variable ->
                                                       # multiplicative noise; g(x) is evaluated per step
     drift_exprs: list = field(default_factory=list)   # sympy Expr per variable (for the torchscript codegen)
@@ -433,16 +434,26 @@ def _derived_function(expr: sympy.Expr, where: str):
 def _derived_scale(name: str, unit, want, derived: dict, inputs: dict, param_names: list, constants: dict):
     """Parse and check entry point ``name``'s derived scale; return the parsed expression and its ``derived_fn``.
 
-    The entry point must have a unit, whose dimension is ``want``; its inputs' units must be read; the scale may
-    name only the model's parameters, x_scale, t_scale, its own inputs and the constants (``constants``: name ->
-    (value, unit)), and x_scale or t_scale not when a parameter takes that name; and its dimension, the parameters
-    dimensionless, x_scale a length and t_scale a time, must be ``want``."""
+    The entry point must have a unit, whose dimension is ``want``; its inputs' units must be read, and an input that
+    is a temperature must be declared in kelvin; the scale may name only the model's parameters, x_scale, t_scale,
+    its own inputs and the constants (``constants``: name -> (value, unit)), and x_scale or t_scale not when a
+    parameter takes that name; and its dimension, the parameters dimensionless, x_scale a length and t_scale a time,
+    must be ``want``.
+
+    An input is read from the bounds file as it stands, in the cell's units, so its declared unit must be the cell's
+    for its dimension, or every drive on the entry point is off by the ratio, or the offset, between the two. A
+    cell's temperature is always in kelvin, so a temperature declared otherwise (mK, degC) is refused here; a
+    length, a time or a force is in the units file's tokens, which only a drive knows (core.drives)."""
     where = f"Derived scale of entry point '{name}'"
     if unit is None:
         raise ModelParseError(f"{where}: the entry point declares no unit, so the scale's dimension cannot be "
                               f"checked.")
     for input_name, input_unit in inputs.items():
-        _unit_dimension(input_unit, f"The unit of input '{input_name}' of entry point '{name}'")
+        input_dimension = _unit_dimension(input_unit, f"The unit of input '{input_name}' of entry point '{name}'")
+        if input_dimension == units.dimension(units.KELVIN) and not units.same_unit(input_unit, units.KELVIN):
+            raise ModelParseError(f"{where}: its input '{input_name}' is a temperature declared in {input_unit}, but "
+                                  f"the scale reads it from the bounds file as it stands, and a bounds file gives a "
+                                  f"temperature in kelvin; declare it in {units.KELVIN}.")
     text = str(derived.get("expr", ""))
     named = _identifiers(text.replace("^", "**"))
     for scale_name, (what, _) in _SCALES.items():
@@ -496,10 +507,12 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
     scale with the same unit and the same derived form (the same expression and inputs, or none), an input with the
     same unit.
     An intermediate reads only the state, the parameters and the intermediates listed before it, so that no cycle
-    can be written. An entry point appears only in drifts and in one at least, and a constant only in derived
-    scales and in one at least. A derived scale names only the parameters, x_scale, t_scale, its own inputs and the
-    constants, and must have the dimension of its entry point's unit, with the parameters dimensionless, x_scale a
-    length and t_scale a time: a scale of the wrong dimension would divide every drive by the wrong amount. Each
+    can be written, and is read by a drift, a noise strength or an intermediate after it that is read itself, so
+    that none changes nothing. An entry point appears only in drifts and in one at least, and a constant only in
+    derived scales and in one at least. A derived scale names only the parameters, x_scale, t_scale, its own inputs
+    and the constants, and must have the dimension of its entry point's unit, with the parameters dimensionless,
+    x_scale a length and t_scale a time: a scale of the wrong dimension would divide every drive by the wrong
+    amount; an input of it that is a temperature is declared in kelvin, the unit a bounds file gives one in. Each
     refusal is a ModelParseError naming the names at fault.
     """
     if not variables:
@@ -640,6 +653,23 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
         inter_exprs.append(expr)
         used |= expr.free_symbols
 
+    # An intermediate that no drift, no noise strength and no intermediate listed after it reads, directly or through
+    # another, would change nothing, and a parameter it alone names would still be a column of the bounds file, which
+    # a training would infer to no purpose. Each intermediate can be read only by the texts and by those after it, so
+    # a walk from the last to the first finds every one that is read, each adding what it reads itself.
+    read_by_model = set().union(*(expr.free_symbols for expr in drift_exprs + diff_exprs))
+    for sym, expr in zip(reversed(inter_syms), reversed(inter_exprs)):
+        if sym in read_by_model:
+            read_by_model |= expr.free_symbols
+    unread = [f"'{name}'" for name, sym in zip(inter_names, inter_syms) if sym not in read_by_model]
+    if unread:
+        several = len(unread) > 1
+        listed = ", ".join(unread[:-1]) + " and " + unread[-1] if several else unread[0]
+        raise ModelParseError(f"Intermediate{'s' if several else ''} {listed} {'are' if several else 'is'} read by no "
+                              f"drift and no noise strength, directly or through another intermediate; an "
+                              f"intermediate that nothing reads changes nothing, and a parameter it alone names would "
+                              f"be inferred to no purpose.")
+
     # Keep only parameters the parsed expressions actually reference: this drops any phantom the
     # literal-stripping missed AND unused typo-parameters, keeping the positional contract honest.
     param_syms = [s for s in param_syms if s in used]
@@ -698,8 +728,12 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
                  for name, expr in zip(inter_names, inter_exprs)]
     drift_fns = [_compile_tree(expr, arg_index, f"d{name}/dt")
                  for name, expr in zip(var_names, drift_exprs)]
+    # An additive noise is evaluated once, for the cache UserModel keeps, so it is compiled as the flag that chose it
+    # was read: written out, the parameters alone. As typed, its intermediates would be evaluated at the zero state
+    # the cache is made at, where one that cancels out of the noise may have no value (1/x at x = 0). For a model
+    # without intermediates the noise written out is the noise as typed.
     diff_fns = [_compile_tree(expr, arg_index, f"D of {name}")
-                for name, expr in zip(var_names, diff_exprs)]
+                for name, expr in zip(var_names, diff_exprs if state_dep_noise else diff_read)]
 
     return CompiledUserModel(var_names=var_names, param_names=param_names,
                              drift_fns=drift_fns, diff_fns=diff_fns, state_dep_noise=state_dep_noise,
@@ -749,8 +783,9 @@ class UserModel:
             self._g = None
         else:
             # Additive noise: D depends on params only, so g = sqrt(2 D) is evaluated ONCE and cached
-            # (the solver's state_dep_drift=False path reads g() once before the loop). The intermediates are
-            # evaluated at the zero state, which a D that reads none of the state does not see. A NEGATIVE
+            # (the solver's state_dep_drift=False path reads g() once before the loop). Such a D is compiled with
+            # its intermediates written out (parse_user_model), so it reads the parameters alone and never the
+            # zero state it is handed, nor an intermediate evaluated there. A NEGATIVE
             # constant D yields NaN here (sqrt of a negative): per-sample this screens that parameter
             # set out downstream -- the SBI stability sweep drops non-finite trajectories, and the
             # builder smoke integration flags it as diverged -- rather than raising and killing an

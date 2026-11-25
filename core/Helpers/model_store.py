@@ -98,6 +98,9 @@ _VARIABLE_KEYS = ("name", "drift", "D", "init")
 # model on a continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
 _START_KEYS = ("draw", "lo", "hi")
 _START_DRAWS = ("whole", "uniform")
+# The whole numbers a whole start may be drawn from, on every computer alike: numpy's randint draws a C long, which is
+# 32 bits wide on Windows, so a bound past these would pass the reader and fail at the first draw, in numpy's words.
+_WHOLE_START_LIMITS = (-2 ** 31, 2 ** 31 - 1)
 _ENTRY_POINT_KEYS = ("name", "unit", "scale", "derived")
 # The parts of version 4, each in the words the model builder's read-only sentence names it by.
 _PART_WORDS = (("intermediates", "named intermediates"), ("entry_points", "entry points"), ("constants", "constants"))
@@ -372,8 +375,9 @@ def is_random_start(init) -> bool:
 
 def _check_start(name, init) -> None:
     """A version-4 variable's ``init``: a finite number, as every version reads one, or a range its start is drawn
-    from for each recording, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, or a
-    uniform one between finite numbers lo < hi. Raises ValueError naming the variable and the key at fault."""
+    from for each recording, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, each
+    within ``_WHOLE_START_LIMITS``, or a uniform one between finite numbers lo < hi. Raises ValueError naming the
+    variable and the key at fault."""
     if not is_random_start(init):
         try:
             value = float(init)
@@ -403,6 +407,10 @@ def _check_start(name, init) -> None:
         if draw == "whole" and not float(bound).is_integer():
             raise ValueError(f"Variable '{name}': a whole random start's {key!r} must be a whole number "
                              f"(got {bound!r}).")
+        lowest, highest = _WHOLE_START_LIMITS
+        if draw == "whole" and not lowest <= bound <= highest:
+            raise ValueError(f"Variable '{name}': a whole random start's {key!r} must lie from {lowest} to {highest}, "
+                             f"the whole numbers a start can be drawn from on every computer (got {bound!r}).")
     if draw == "whole" and lo > hi:
         raise ValueError(f"Variable '{name}': a whole random start needs 'lo' at most 'hi' (got {lo!r} and {hi!r}).")
     if draw == "uniform" and not lo < hi:
@@ -440,6 +448,12 @@ def _check_version_4(doc: dict) -> None:
                              f"'name', 'drift', 'D' and 'init'.")
         if not v.get("name") or any(key not in v for key in _VARIABLE_KEYS):
             raise ValueError("Each variable needs exactly 'name', 'drift', 'D' and 'init' entries.")
+        # Text, as the compiler reads it: a number or a null would be read as its text, and refused, if at all, in
+        # words about another part (a drift of 5 names no entry point).
+        for key, what in (("drift", "drift"), ("D", "noise strength")):
+            if not isinstance(v[key], str):
+                raise ValueError(f"Variable '{v['name']}': its {what} ({key!r}) must be text, an expression "
+                                 f"(got {v[key]!r}).")
         _check_start(v["name"], v["init"])
     _check_params(doc.get("params"))
     _check_rescale(doc.get("rescale"))

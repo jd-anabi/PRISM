@@ -409,7 +409,8 @@ def test_its_drive_on_the_temperature_box_is_the_built_ins(typed):
     """On the tier-1 box, which declares the bath temperature T in place of the force scale, the same drive built at the
     entry point is the built-in's within 1e-12 relatively, in float64, at 512 rows drawn in the box and on both record
     clocks. The typed model divides by its derived scale, n*beta*k_B*T/x_scale, with Boltzmann's constant converted
-    from SI into the cell's units; the built-in derives its force scale with SimConfig.k_b_cell
+    from SI into the cell's units and its input T, declared in kelvin, checked against the units file's tokens; the
+    built-in derives its force scale with SimConfig.k_b_cell
     (core.SBI.derived.to_sim_rescale) and builds its drive on the simulator's index. The two scales are one product,
     rounded in another order."""
     theirs_cfg = _config("NADROWSKI", _BUILT_IN, "master_tier1.txt")
@@ -430,7 +431,7 @@ def test_its_drive_on_the_temperature_box_is_the_built_ins(typed):
     for clk in _drive_clocks(theirs_cfg, dims["t_scale"]):
         times = clk.drive_times(_F64)
         got = drives.entry_drive(typed.compiled, [component], _columns(nd, mine_cfg.params_dict, _F64), mine_cfg.nd_idx,
-                                 rescale, mine_cfg.rescale_idx, constants, times)
+                                 rescale, mine_cfg.rescale_idx, constants, times, tokens=mine_cfg.units_dict)
         want = forcing.build_nondim_sin_force_tensor(driving, None, simulated, theirs_cfg.forcing_idx,
                                                      theirs_cfg.sim_rescale_idx, t_dim=times)
         assert got.shape == want.shape == (_ROWS, 1, clk.n_fine)

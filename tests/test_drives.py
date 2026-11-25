@@ -146,10 +146,10 @@ def test_the_box_chooses_each_entry_points_scale(monkeypatch):
 def test_a_drive_sums_its_components_and_divides_by_its_scale():
     """An entry point's drive is the sum of its components, in cell units, divided by its scale. Two components on F (a
     sine shared by every row, a step whose amplitude is one per row) sum, in their order, and divide by the derived
-    scale, which equals n*beta*k_B*T/x_scale computed by hand with k_B in cell units; G, undriven, reads exactly 0; a
-    drive on G divides by the default scale, x_scale / t_scale. A component naming no entry point of the model is a
-    ValueError, not a refusal, and so are settings its kind does not read and any component on a model without entry
-    points, whose drive, one channel per variable, stays all zeros."""
+    scale, which equals n*beta*k_B*T/x_scale computed by hand with k_B in cell units, the units file's tokens given;
+    G, undriven, reads exactly 0; a drive on G divides by the default scale, x_scale / t_scale. A component naming no
+    entry point of the model is a ValueError, not a refusal, and so are settings its kind does not read and any
+    component on a model without entry points, whose drive, one channel per variable, stays all zeros."""
     compiled = _model()
     constants = drives.constants_in_cell_units(compiled, _CELL)
     nd_idx = {"k": 0, "n": 1, "beta": 2}
@@ -157,7 +157,7 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
     rescale = torch.tensor([[62.14, 3.73, 300.0], [20.0, 12.0, 285.0], [95.0, 1.5, 309.0]], dtype=torch.float64)
     times = torch.linspace(-5.0, 40.0, 301, dtype=torch.float64)
 
-    scales = drives.entry_scales(compiled, nd, nd_idx, rescale, _TEMPERATURE, constants)
+    scales = drives.entry_scales(compiled, nd, nd_idx, rescale, _TEMPERATURE, constants, tokens=_CELL)
     assert scales.shape == (3, 2) and scales.dtype == torch.float64
     by_hand = nd[:, 1] * nd[:, 2] * constants["k_B"] * rescale[:, 2] / rescale[:, 0]
     torch.testing.assert_close(scales[:, 0], by_hand, rtol=1e-12, atol=0.0)
@@ -168,7 +168,8 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
     sine = drives.Component("F", "sin", {"amp": 2.0, "freq": 0.05, "phase": 0.3, "offset": 0.5})
     step = drives.Component("F", "step", {"amp": torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64), "t0": 10.0,
                                           "offset": -0.25})
-    drive = drives.entry_drive(compiled, [sine, step], nd, nd_idx, rescale, _TEMPERATURE, constants, times)
+    drive = drives.entry_drive(compiled, [sine, step], nd, nd_idx, rescale, _TEMPERATURE, constants, times,
+                               tokens=_CELL)
     assert drive.shape == (3, compiled.n_drive_channels, 301) and compiled.n_drive_channels == 2
     summed = drives.carrier("sin", sine.settings, times) + drives.carrier("step", step.settings, times)
     assert torch.equal(drive[:, 0], summed / scales[:, :1])
@@ -176,7 +177,7 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
     assert torch.equal(drive[:, 1], torch.zeros_like(drive[:, 1]))
 
     wave = drives.Component("G", "triangular", {"amp": 0.4, "freq": 0.02, "phase": 0.0, "offset": 0.1})
-    drive = drives.entry_drive(compiled, [wave], nd, nd_idx, rescale, _TEMPERATURE, constants, times)
+    drive = drives.entry_drive(compiled, [wave], nd, nd_idx, rescale, _TEMPERATURE, constants, times, tokens=_CELL)
     assert torch.equal(drive[:, 1], drives.carrier("triangular", wave.settings, times) / scales[:, 1:])
     assert torch.equal(drive[:, 0], torch.zeros_like(drive[:, 0]))
 
@@ -195,6 +196,107 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
     assert not isinstance(wrong.value, Refusal)
     undriven = drives.entry_drive(implicit, [], nd[:, :2], {"k": 0, "d0": 1}, rescale[:, :2], _SPONTANEOUS, {}, times)
     assert undriven.shape == (3, 2, 301) and not undriven.any()
+
+
+def test_a_scale_that_is_zero_negative_or_not_finite_is_refused(monkeypatch):
+    """A drive is divided by its entry point's scale, so a scale that is not a finite number above 0 would make the
+    drive infinite, undefined or turned the other way, and hand the simulator those numbers rather than a refusal. In
+    any row, it is refused under the bounds before any carrier is built, the sentence naming the entry point, the
+    scale (the bounds file's column, the derived form, or x_scale / t_scale) and the first row at fault: an f_scale
+    column of 0 in one row, and below 0 in another; a derived scale that a constant of 0 makes 0 in every row; and the
+    default scale, which a t_scale of 0 makes infinite. The scales alone are refused alike, and the drive on a box
+    whose every scale is a finite number above 0 is built, and finite."""
+    compiled = _model()
+    nd_idx = {"k": 0, "n": 1, "beta": 2}
+    nd = torch.tensor([[0.8, 50.0, 14.1], [1.5, 120.0, 3.0], [0.2, 10.0, 90.0]], dtype=torch.float64)
+    box = torch.tensor([[62.14, 3.73, 10.0], [20.0, 12.0, 4.0], [95.0, 1.5, 30.0]], dtype=torch.float64)
+    times = torch.linspace(0.0, 10.0, 11, dtype=torch.float64)
+
+    def sine(entry):
+        return drives.Component(entry, "sin", {"amp": 1.0, "freq": 0.05, "phase": 0.0, "offset": 0.0})
+
+    def edited(row, column, value):
+        changed = box.clone()
+        changed[row, column] = value
+        return changed
+
+    no_constant = parse_user_model(
+        [{"name": "x", "drift": "-k*x + F/(n*beta) + G", "D": "1/(n*beta)"}],
+        entry_points=[{"name": "F", "unit": "N", "scale": "f_scale",
+                       "derived": {"expr": "n*beta*k_B*T/x_scale", "inputs": {"T": "K"}}},
+                      {"name": "G"}],
+        constants={"k_B": {"value": 0.0, "unit": "J/K"}})
+    cases = {
+        "a force scale of 0": (compiled, "F", edited(1, 2, 0.0), _MASTER, ("'F'", "'f_scale'", "is 0 in row 1")),
+        "a force scale below 0": (compiled, "F", edited(2, 2, -4.0), _MASTER, ("'F'", "'f_scale'", "is -4 in row 2")),
+        "a derived scale a constant of 0 makes 0": (no_constant, "F", box, _TEMPERATURE,
+                                                    ("'F'", "'f_scale'", "k_B", "is 0 in row 0")),
+        "the default scale a time scale of 0 makes infinite": (compiled, "G", edited(0, 1, 0.0), _MASTER,
+                                                               ("'G'", "x_scale / t_scale", "is inf in row 0")),
+    }
+    with monkeypatch.context() as patched:
+        patched.setattr(drives, "carrier", lambda *a, **k: pytest.fail("a carrier was built before the refusal"))
+        for what, (model, entry, rescale, columns, needles) in cases.items():
+            constants = drives.constants_in_cell_units(model, _CELL)
+            for asked in (lambda: drives.entry_drive(model, [sine(entry)], nd, nd_idx, rescale, columns, constants,
+                                                     times, tokens=_CELL),
+                          lambda: drives.entry_scales(model, nd, nd_idx, rescale, columns, constants, tokens=_CELL)):
+                with pytest.raises(Refusal) as refused:
+                    asked()
+                said = str(refused.value)
+                assert refused.value.field == "bounds" and all(needle in said for needle in needles), (what, said)
+    drive = drives.entry_drive(compiled, [sine("F"), sine("G")], nd, nd_idx, box, _MASTER,
+                               drives.constants_in_cell_units(compiled, _CELL), times, tokens=_CELL)
+    assert torch.isfinite(drive).all() and float(drive.abs().max()) > 0.0
+
+
+def test_a_derived_scales_inputs_are_declared_in_the_cells_units(monkeypatch):
+    """A derived scale reads its inputs from the bounds file as they stand, in the cell's units, so each is declared in
+    the cell's unit for its dimension, which only the units file tells: a length L declared in um, on a cell of
+    nanometres, would put every drive on its entry point off a thousandfold. Handed the units file's tokens, a drive,
+    or the scales alone, on a box that derives the scale is refused under the units before any carrier is built, the
+    sentence naming the entry point, the input, the unit it is declared in and the cell's; declared in nm, or in
+    nanometer, the drive is built, divided by the scale computed by hand. A box that declares the scale itself reads no
+    input, so the drive is built there, tokens or none. A derived scale asked for without the tokens is a ValueError,
+    not a refusal: its inputs cannot be checked."""
+    def model(length):
+        return parse_user_model(
+            [{"name": "x", "drift": "-k*x + F/(n*beta)", "D": "1/(n*beta)"}],
+            entry_points=[{"name": "F", "unit": "N", "scale": "f_scale",
+                           "derived": {"expr": "n*beta*k_B*T/L", "inputs": {"T": "K", "L": length}}}],
+            constants={"k_B": {"value": 1.380649e-23, "unit": "J/K"}})
+
+    nd, nd_idx = torch.tensor([[0.8, 50.0, 14.1]], dtype=torch.float64), {"k": 0, "n": 1, "beta": 2}
+    derives = {"x_scale": 0, "t_scale": 1, "T": 2, "L": 3}
+    rescale = torch.tensor([[62.14, 3.73, 300.0, 62.14]], dtype=torch.float64)
+    times = torch.linspace(0.0, 10.0, 11, dtype=torch.float64)
+    sine = drives.Component("F", "sin", {"amp": 2.0, "freq": 0.05, "phase": 0.0, "offset": 0.0})
+    in_um = model("um")
+    constants = drives.constants_in_cell_units(in_um, _CELL)
+    with monkeypatch.context() as patched:
+        patched.setattr(drives, "carrier", lambda *a, **k: pytest.fail("a carrier was built before the refusal"))
+        for asked in (lambda: drives.entry_drive(in_um, [sine], nd, nd_idx, rescale, derives, constants, times,
+                                                 tokens=_CELL),
+                      lambda: drives.entry_scales(in_um, nd, nd_idx, rescale, derives, constants, tokens=_CELL)):
+            with pytest.raises(Refusal) as refused:
+                asked()
+            said = str(refused.value)
+            assert refused.value.field == "units", said
+            assert all(needle in said for needle in ("'F'", "'L'", "declares it in um", "is in nm")), said
+
+    by_hand = drives.carrier("sin", sine.settings, times) / (50.0 * 14.1 * constants["k_B"] * 300.0 / 62.14)
+    for length in ("nm", "nanometer"):
+        fine = model(length)
+        drive = drives.entry_drive(fine, [sine], nd, nd_idx, rescale, derives, drives.constants_in_cell_units(fine, _CELL),
+                                   times, tokens=_CELL)
+        torch.testing.assert_close(drive[:, 0], by_hand, rtol=1e-12, atol=0.0)
+    named = torch.tensor([[62.14, 3.73, 10.0]], dtype=torch.float64)
+    for tokens in (_CELL, None):
+        drive = drives.entry_drive(in_um, [sine], nd, nd_idx, named, _MASTER, constants, times, tokens=tokens)
+        assert torch.equal(drive[:, 0], drives.carrier("sin", sine.settings, times) / 10.0), tokens
+    with pytest.raises(ValueError) as unchecked:
+        drives.entry_drive(model("nm"), [sine], nd, nd_idx, rescale, derives, constants, times)
+    assert not isinstance(unchecked.value, Refusal) and "'F'" in str(unchecked.value), unchecked.value
 
 
 def test_physical_units_convert_into_the_cells_by_dimension():

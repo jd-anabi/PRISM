@@ -494,6 +494,34 @@ def test_an_intermediate_may_use_only_those_listed_before_it():
     parse_user_model(variables, [{"name": "x_gs", "expr": "x - xa"}, {"name": "p", "expr": "x_gs/2"}])
 
 
+def test_an_intermediate_that_nothing_reads_is_refused():
+    """An intermediate is there to be read. One that no drift, no noise strength and no intermediate listed after it
+    reads, directly or through another, would change nothing, and a parameter that it alone names would still be a
+    column of the bounds file, which a training would infer to no purpose. So it is refused when the model is
+    compiled, the message naming it: q = mu*2, which nothing reads; q again, read only by r, which nothing reads, both
+    named; and q read by a drift that cancels it out. Read by a drift, by a noise strength, or by a later intermediate
+    that is read, the same intermediate compiles, its parameter a column."""
+    variables = [{"name": "x", "drift": "-k*x", "D": "d0"}]
+    with pytest.raises(ModelParseError) as unread:
+        parse_user_model(variables, [{"name": "q", "expr": "mu*2"}])
+    assert "'q'" in str(unread.value), unread.value
+    with pytest.raises(ModelParseError) as through_another:
+        parse_user_model(variables, [{"name": "q", "expr": "mu*2"}, {"name": "r", "expr": "q + x"}])
+    assert "'q'" in str(through_another.value) and "'r'" in str(through_another.value), through_another.value
+    with pytest.raises(ModelParseError) as cancelled:
+        parse_user_model([{"name": "x", "drift": "-k*x + q - q", "D": "d0"}], [{"name": "q", "expr": "mu*x"}])
+    assert "'q'" in str(cancelled.value), cancelled.value
+
+    read = {
+        "by a drift": ([{"name": "x", "drift": "-k*x + q", "D": "d0"}], [{"name": "q", "expr": "mu*2"}]),
+        "by a noise strength": ([{"name": "x", "drift": "-k*x", "D": "d0*q"}], [{"name": "q", "expr": "mu^2"}]),
+        "by a later one that is read": ([{"name": "x", "drift": "-k*x + r", "D": "d0"}],
+                                        [{"name": "q", "expr": "mu*2"}, {"name": "r", "expr": "q*x"}]),
+    }
+    for how, (texts, intermediates) in read.items():
+        assert parse_user_model(texts, intermediates).param_names == ["k", "d0", "mu"], how
+
+
 def test_a_name_may_be_used_only_once():
     """A name means one thing in a model: an intermediate named like a variable, an entry point named like an
     intermediate, a constant named like the input of a derived scale, and an entry point named x_scale, the
@@ -650,6 +678,22 @@ def test_a_derived_scale_must_have_its_entry_points_dimension():
     assert "'J/kelvinz'" in str(constant_unit.value), constant_unit.value
 
 
+def test_a_temperature_input_of_a_derived_scale_is_declared_in_kelvin():
+    """A derived scale reads its inputs from the bounds file as they stand, in the cell's units, and a cell's
+    temperature is always in kelvin. A temperature input declared in any other unit, mK, degC or degF, would put every
+    drive on its entry point off by the ratio or the offset between the two, with no error: it is refused when the
+    model is compiled, the message naming the entry point, the input and the unit. Declared in K, or in kelvin, it
+    compiles, as declared."""
+    for unit in ("mK", "degC", "degF"):
+        with pytest.raises(ModelParseError) as refused:
+            _hair_bundle(entry_points=_force_entry("n*beta*k_B*T/x_scale", inputs={"T": unit}))
+        said = str(refused.value)
+        assert all(needle in said for needle in ("'F'", "'T'", f"in {unit}")), said
+    for unit in ("K", "kelvin"):
+        (entry,) = _hair_bundle(entry_points=_force_entry("n*beta*k_B*T/x_scale", inputs={"T": unit})).entry_points
+        assert entry.inputs == {"T": unit}, unit
+
+
 def test_parameter_order_is_the_variables_then_the_intermediates():
     """The parameters are ordered by first appearance in the variables' texts (each drift, then its noise, in
     declared order), and then in the intermediates' expressions, in their order: delta_E, which only the first
@@ -673,6 +717,33 @@ def test_noise_read_through_intermediates_sets_the_noise_flags():
     assert its_own.state_dep_noise and its_own.self_dependent_noise
     hair_bundle = _hair_bundle()
     assert hair_bundle.state_dep_noise and not hair_bundle.self_dependent_noise
+
+
+def test_the_additive_noise_cache_reads_the_noise_through_its_intermediates():
+    """A noise strength that reads no state once its intermediates are written out in their places is additive, and
+    its amplitude is computed once, for every step, from that written-out noise: the expression the flag that chose
+    it was read from. Computed from the noise as typed, at a zero state, an intermediate that reads the state would be
+    evaluated where it may have no value: D = d0 + q - r, with q and r both 1/x, is d0 written out, and additive, but
+    q - r at x = 0 is inf - inf. The eager model caches sqrt(2 d0), and the generated step, which evaluates the noise
+    as typed at the state, takes the eager model's step, so the computer and the card compute one model."""
+    from core.Models.user_model import build_compiled_step
+    f64 = torch.float64
+    compiled = parse_user_model([{"name": "x", "drift": "-k*x", "D": "d0 + q - r"}],
+                                [{"name": "q", "expr": "1/x"}, {"name": "r", "expr": "1/x"}])
+    assert compiled.param_names == ["k", "d0"] and not compiled.state_dep_noise
+    B = 4
+    k, d0 = torch.full((B,), 0.8, dtype=f64), torch.tensor([0.01, 0.02, 0.05, 0.1], dtype=f64)
+    um = UserModel(compiled, (k, d0), torch.zeros(B, 1, 2, dtype=f64), batch_size=B, dtype=f64)
+    torch.testing.assert_close(um.g()[:, 0], torch.sqrt(2.0 * d0), rtol=1e-15, atol=0.0)
+
+    plain = build_compiled_step(compiled)
+    assert plain is not None
+    x = torch.tensor([[0.5], [-1.2], [2.0], [0.7]], dtype=f64)
+    dW = torch.tensor([[0.3], [-0.4], [1.1], [-2.0]], dtype=f64)
+    dt = torch.full((B, 1), 1e-3, dtype=f64)
+    got = plain(x, torch.zeros(B, 1, dtype=f64), dW, *um.compiled_params(), dt, dt.sqrt())
+    want = x + um.f(x, 0) * dt + um.g(x) * dW * dt.sqrt()
+    torch.testing.assert_close(got, want, rtol=1e-12, atol=0.0)
 
 
 def test_a_model_with_entry_points_reads_its_drive_where_the_drifts_name_it():
@@ -1579,6 +1650,12 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
     doc["variables"][1]["noise"] = "0"
     cases.append(("a variable with a key of no meaning", doc, ["'noise'", "'xa'"]))
     doc = _doc_version_4()
+    doc["variables"][0]["drift"] = 5
+    cases.append(("a drift that is not text", doc, ["Variable 'x'", "drift", "text", "5"]))
+    doc = _doc_version_4()
+    doc["variables"][2]["D"] = None
+    cases.append(("a noise strength that is not text", doc, ["Variable 'c'", "noise strength", "text", "None"]))
+    doc = _doc_version_4()
     doc["params"]["k"]["lo"] = 3.0
     cases.append(("a box upside down", doc, ["Parameter 'k': lo must be < hi (got [3.0, 2.0])."]))
     doc = _doc_version_4()
@@ -1627,12 +1704,18 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
     its positions, or {"draw": "uniform", "lo": a, "hi": b}, a number between a and b, for a model on a continuous
     scale. A model with all three forms loads and compiles, each start as written, and so does a whole range that
     holds one number. Saved, its model file keeps each range, and its first cell file, a template of one preparation,
-    starts each drawn variable at its range's lo. Every other start is refused when the file is read, the sentence
-    naming the variable and the key at fault: a range upside down, a whole draw with a bound that is not whole, a
-    uniform draw with nothing between its bounds, a draw of no known kind, a range with a bound left out, a bound not
-    finite or not a number, a key of no meaning, and a start that is neither a number nor a range. A file of version 1
-    to 3 declares no range: its start stays a number, checked as it always was."""
+    starts each drawn variable at its range's lo. A whole range may reach the whole numbers numpy draws on every
+    computer, from -2147483648 to 2147483647 (its draw is 32 bits wide on Windows), and a start is drawn from those very
+    edges. Every other start is refused when the file is read, the sentence naming the variable and the key at fault: a
+    range upside down, a whole draw with a bound that is not whole, or one past those whole numbers, which would
+    otherwise fail at the first draw in numpy's own words, a uniform draw with nothing between its bounds, a draw of no
+    known kind, a range with a bound left out, a bound not finite or not a number, a key of no meaning, and a start
+    that is neither a number nor a range. A file of version 1 to 3 declares no range: its start stays a number, checked
+    as it always was."""
     import json
+    from types import SimpleNamespace
+
+    from core.SBI.Priors.user_prior import drawn_inits
     path = tmp_path / "UMTESTSTART.json"
 
     def load(doc):
@@ -1652,6 +1735,13 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
     assert model_store.compile_model(loaded).var_names == ["x", "xa", "c"]
     one = {"draw": "whole", "lo": 1, "hi": 1}
     assert load(starting(c=one))["variables"][2]["init"] == one
+    lowest, highest = -2 ** 31, 2 ** 31 - 1
+    widest = {"draw": "whole", "lo": lowest, "hi": highest}
+    edges = load(starting(x={**widest, "hi": lowest}, xa=widest, c={**widest, "lo": highest}))
+    drawn = drawn_inits(SimpleNamespace(variables=edges["variables"]), 256, np.random.RandomState(0),
+                        dtype=torch.float64)
+    assert drawn[:, 0].eq(lowest).all() and drawn[:, 2].eq(highest).all(), drawn
+    assert lowest <= float(drawn[:, 1].min()) < float(drawn[:, 1].max()) <= highest, drawn[:, 1]
     try:
         model_store.save_user_model(starting(x=whole, xa=uniform))
         written = json.loads((config.MODELS_PATH / "UMTESTSTART.json").read_text(encoding="utf-8"))
@@ -1666,6 +1756,10 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
         ("a uniform range upside down", {"draw": "uniform", "lo": 1.5, "hi": -0.5}, ["'lo'", "'hi'"]),
         ("a whole draw with a bound that is not whole", {"draw": "whole", "lo": 0, "hi": 9.5},
          ["'hi'", "whole number"]),
+        ("a whole bound past the whole numbers numpy draws", {"draw": "whole", "lo": 0, "hi": 2 ** 31},
+         ["'hi'", "-2147483648", "2147483647", "2147483648"]),
+        ("a whole bound below them", {"draw": "whole", "lo": -2 ** 31 - 1, "hi": 0}, ["'lo'", "-2147483649"]),
+        ("a whole bound far past them", {"draw": "whole", "lo": 0, "hi": 1e30}, ["'hi'", "2147483647"]),
         ("a uniform draw with lo equal to hi", {"draw": "uniform", "lo": 1.0, "hi": 1.0}, ["'lo'", "'hi'"]),
         ("a draw of no known kind", {"draw": "normal", "lo": 0, "hi": 1}, ["'draw'", "'normal'"]),
         ("a range without its hi", {"draw": "whole", "lo": 0}, ["'hi'"]),
