@@ -316,6 +316,59 @@ The rule letters are this plan's. No code or test cites them.
 - [ ] **Step 2: Run** `tests/test_docs.py tests/test_source_hygiene.py`. Expected: all pass. **Commit:** "The guide: the model file's version 4 and the typed 3D model".
 - [ ] **Step 3: Read `CLAUDE.md` against the phase.** Any line it makes false goes to the owner with the exact lines. It is edited only on the owner's yes.
 
+### Task 7: Random starts (added 25 November, on the owner's answer)
+
+Task 5's law check failed at the three drawn sets where the bundle sits still and adapts slowly. There, the start of a recording still shows after the transient. The typed copy starts every training recording from its one declared point, and the built-in starts each at random. Started alike, the two agree (all 272 statistics). The owner chose: a model file may say that a variable's start is drawn at random for each recording, from a range. The typed copy takes the built-in's rule and the check runs again. A file that gives one start keeps it.
+
+**Calls made without the owner, for this task:**
+1. The form is `"init": {"draw": "whole", "lo": a, "hi": b}`: each a whole number from a to b inclusive, the built-in's rule.
+2. A second form, `{"draw": "uniform", "lo": a, "hi": b}`, is for a model on a continuous scale.
+3. Variables that share one form and range are drawn together, in variable order, in one call. That is how the built-in draws its positions, so under one numpy seed the typed copy's starts are the built-in's.
+4. The one-row uses draw from `np.random.RandomState(0)`, as the built-in's do. These are the Fisher rotation and an observation with no cell.
+5. The check's rerun builds the typed prior at seed 2, so that its sweep is independent of both built-in builds (a review note on Task 5: at seed 0 it shared the built-in's Sobol points).
+
+**Files:**
+- Modify:
+  - `core/Helpers/model_store.py`: the version-4 check of a variable's `init`; `version_4_parts` names "random starts".
+  - `core/SBI/Priors/user_prior.py`: the drawing.
+  - `core/SBI/pipeline.py`: `_training_inits`.
+  - `core/SBI/decorrelate.py`: `_default_inits`.
+  - `core/orchestrator.py`: `_observation_inits`.
+  - `Resources/Models/HAIRBUNDLEGATINGSPRING3D.json`: `x` and `xa` start `{"draw": "whole", "lo": 0, "hi": 9}`, and `c` starts at `0`.
+  - `docs/guide/recordings.md`: a variable's start; the typed model now starts as the built-in does.
+  - `docs/guide/rules-and-traps.md`: the guard, with its test.
+- Test: `tests/test_user_models.py`, `tests/test_typed_hair_bundle.py`.
+
+**Interfaces:**
+- Consumes: Tasks 2 and 4.
+- Produces:
+  - **The form.** A version-4 variable's `init` is a finite number, as now, or one of the two forms above. A whole draw needs `lo` ≤ `hi`, both whole numbers. A uniform draw needs `lo` < `hi`, both finite. Anything else is refused when the file is read, and the sentence names the variable and the key. A version-1-to-3 file's `init` stays a number, checked as today.
+  - **The builder.** `version_4_parts(doc4)` gives "random starts" when any variable draws one, so the builder opens the model read-only.
+  - **`user_prior.drawn_inits(spec, n, rng) -> Tensor`** `(n, n_vars)`. A fixed start is broadcast. Random starts come from `rng`, numpy's global RNG or a `RandomState`, grouped as call 3 says.
+  - **Where each start is drawn.** For a model with a random start, each place draws as the built-in's code does there:
+    - training (`pipeline._training_inits`): per recording, from numpy's global RNG;
+    - the prior's global sweep and local walk (`UserPrior._global_map`, `_local_map`): per batch, from numpy's global RNG, as `nadrowski_prior` does;
+    - the Fisher rotation (`decorrelate._default_inits`) and an observation with no cell (`orchestrator._observation_inits`): one row from `RandomState(0)`.
+
+    A model whose starts are all fixed computes exactly what it computes today in every place.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_a_variable_may_start_at_random_from_a_range`: the three forms load. Each of these is refused, and each sentence names the variable: `lo` > `hi`; a whole draw with a bound that is not whole; a uniform draw with `lo` = `hi`; an unknown `draw`; a missing `hi`; a bound that is not finite; an unknown key.
+  - `test_a_random_start_opens_the_builder_read_only`: `version_4_parts` names "random starts", and `builder_view`'s sentence carries it.
+  - `test_the_typed_copy_starts_as_the_built_in_does`:
+    - Under one numpy seed, `_training_inits` for the typed copy and for the built-in at run size 4,096 are equal (`torch.equal`).
+    - So are `decorrelate._default_inits` and `orchestrator._observation_inits` with no cell.
+    - The prior's sweep and walk hand the simulator starts drawn anew for each batch: `x` and `xa` whole numbers from 0 to 9, and `c` 0.
+  - `test_a_fixed_start_is_unchanged`: for SHM and a version-3 file, each of the four places gives the declared start, bit for bit as before.
+  - `test_the_typed_model_loads_with_its_parts` is updated for the new start.
+- [ ] **Step 2: Implement**, and run `tests/test_user_models.py tests/test_typed_hair_bundle.py tests/test_user_sbi.py tests/test_source_hygiene.py tests/test_docs.py -m "not slow"`. Expected: all pass. **Commit** the code, the tests and the model file together: "A model's variable may start at random". Then commit the two guide pages: "The guide: random starts".
+- [ ] **Step 3: The checks again, on the card.**
+  - Task 5's `law_check.py` at full size, unchanged.
+  - `prior_check.py` with the typed prior built at seed 2.
+  - Each runs in the background, logged, with the card to itself and under an hour, on the committed model file.
+  - The numbers are appended to `results.md`. The pass rules are Task 5's.
+  - A failed check is brought to the owner before anything changes.
+
 ### The phase's end
 
 - [ ] **The three-reader review** of the whole phase (`git diff a8f9071c..HEAD`, the workspace's `results.md` beside it), then one fix wave and its re-read, through superpowers:requesting-code-review and superpowers:receiving-code-review.
