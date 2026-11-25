@@ -1,0 +1,32 @@
+{
+  "schema_version": 4,
+  "name": "HAIRBUNDLEGATINGSPRING3D",
+  "variables": [
+    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": -0.11},
+    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": -1.32},
+    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0.5}
+  ],
+  "intermediates": [
+    {"name": "a",    "expr": "exp(delta_E + beta/2)"},
+    {"name": "p",    "expr": "1/(1 + a*exp(-beta*(x - xa)))"},
+    {"name": "x_gs", "expr": "x - xa - p"}
+  ],
+  "entry_points": [
+    {"name": "F", "unit": "N", "scale": "f_scale",
+     "derived": {"expr": "n*beta*k_B*T/x_scale", "inputs": {"T": "K"}}}
+  ],
+  "constants": {"k_B": {"value": 1.380649e-23, "unit": "J/K"}},
+  "params": {
+    "k":       {"value": 0.8,   "lo": 0.01,   "hi": 5.0,   "box": "linear"},
+    "n":       {"value": 50.0,  "lo": 10.0,   "hi": 300.0, "box": "linear"},
+    "beta":    {"value": 14.1,  "lo": 0.5,    "hi": 100.0, "box": "linear"},
+    "f_max":   {"value": 1.32,  "lo": 0.05,   "hi": 30.0,  "box": "linear"},
+    "s":       {"value": 0.95,  "lo": 0.0,    "hi": 3.0,   "box": "linear"},
+    "lam":     {"value": 3.57,  "lo": 0.1,    "hi": 50.0,  "box": "linear"},
+    "temp":    {"value": 1.5,   "lo": 0.05,   "hi": 10.0,  "box": "linear"},
+    "tau":     {"value": 0.027, "lo": 0.0001, "hi": 2.0,   "box": "linear"},
+    "tau_c":   {"value": 0.268, "lo": 0.005,  "hi": 5.0,   "box": "linear"},
+    "delta_E": {"value": 10.0,  "lo": 0.0,    "hi": 30.0,  "box": "linear"}
+  },
+  "rescale": {"x_scale": 62.14, "t_scale": 0.00373}
+}
