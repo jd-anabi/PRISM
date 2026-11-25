@@ -1296,8 +1296,9 @@ def _forced_rows(g: _BatchGeometry, nd, resc, init_rows, fparams, x_scale, x_off
 
 def _training_inits(model: str, run_size: int, n_vars, dtype, device) -> torch.Tensor:
     """Initial conditions for a training run: the model's declared starts (user models: a number
-    broadcast, or a range drawn for each recording) or the randint-pos/zero-prob synthesis
-    (built-ins). Drawn from NUMPY's global RNG -- which torch seeds do not touch -- so callers
+    broadcast, or a range drawn once here, one start for each of the run's rows, which every batch
+    of the training reuses) or the randint-pos/zero-prob synthesis (built-ins, drawn and reused
+    alike). Drawn from NUMPY's global RNG -- which torch seeds do not touch -- so callers
     claiming seeded reproducibility must seed numpy too. A user model whose starts are all numbers
     draws nothing.
 
@@ -1310,8 +1311,9 @@ def _training_inits(model: str, run_size: int, n_vars, dtype, device) -> torch.T
     is_user = registry.is_user_model(model)
     if is_user:
         # User models declare per-variable starts (a nondimensional model may live on a unit scale that
-        # randint(0, 10) would blow past): a number, broadcast across the run, or a range, drawn for each
-        # recording from numpy's global RNG, as the built-ins' below are. n_vars comes from the caller.
+        # randint(0, 10) would blow past): a number, broadcast across the run, or a range, drawn here for
+        # each of the run's rows from numpy's global RNG, as the built-ins' below are. n_vars comes from the
+        # caller.
         from core.SBI.Priors.user_prior import drawn_inits
         inits = drawn_inits(registry.get(model), run_size, np.random, dtype=dtype, device=device)
     else:

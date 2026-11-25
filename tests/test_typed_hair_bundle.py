@@ -3,8 +3,8 @@ intermediates, an entry point and a constant, which computes what the built-in N
 
 WHAT THESE LOCK DOWN
     * Its model file loads and registers with every part it declares: the bundle x and the motor xa, each starting at
-      a whole number from 0 to 9 drawn for each recording, and the channels' variable c, starting at 0, the built-in's
-      rule; the channels' energy factor a, their open probability p and the gating-spring extension x_gs; the one entry
+      a whole number from 0 to 9 drawn at random, and the channels' variable c, starting at 0, the built-in's rule;
+      the channels' energy factor a, their open probability p and the gating-spring extension x_gs; the one entry
       point F, a force divided by the box's f_scale, for which the force the bath temperature implies stands in; and
       Boltzmann's constant. Its parameters carry the built-in's names, in the order the compiler finds them, which is
       not the built-in's order, so everything here compares the two models by name.
@@ -148,7 +148,7 @@ def _drive_clocks(cfg, t_scales: torch.Tensor):
 
 def test_the_typed_model_loads_with_its_parts(typed):
     """The model file loads and registers under the model's name with every part it declares: the variables x, xa and
-    c, x and xa each starting at a whole number from 0 to 9 drawn for each recording and c at 0, as the built-in starts;
+    c, x and xa each starting at a whole number from 0 to 9 drawn at random and c at 0, as the built-in starts;
     the intermediates a, p and x_gs; the parameters, named exactly as the built-in names them, in the order the
     compiler finds them; the one entry point F, whose drive is a force divided by the box's f_scale or, on a box that
     declares the bath temperature T in kelvin instead, by n*beta*k_B*T/x_scale; and Boltzmann's constant, in SI. Its
@@ -230,10 +230,11 @@ def _starts_drawn_alike(starts: torch.Tensor, rows: int) -> bool:
 
 
 def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
-    """The typed model starts as the built-in starts, x and xa each a whole number from 0 to 9 drawn for each
-    recording and c at 0, and in every place a start is made, under one numpy seed, its starts are the built-in's, bit
-    for bit. Training's, for 4,096 recordings (pipeline._training_inits), in single and double precision: drawn from
-    numpy's global stream, which each model's draw leaves where the other's does, and torch's stream untouched. The
+    """The typed model starts as the built-in starts, x and xa each a whole number from 0 to 9 drawn at random and c
+    at 0, and in every place a start is made, under one numpy seed, its starts are the built-in's, bit for bit.
+    Training's, one for each of a run's 4,096 rows, which every batch of the training reuses
+    (pipeline._training_inits), in single and double precision: drawn from numpy's global stream, which each model's
+    draw leaves where the other's does, and torch's stream untouched. The
     Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits):
     one row from numpy's own stream seeded at 0, the global stream left where it was. And the prior's stability sweep
     and its walk: each hands the simulator the starts drawn for its batch, the sweep's rounds sharing the sweep's and

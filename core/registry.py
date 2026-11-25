@@ -10,9 +10,11 @@ MainWindow directly and must keep seeing pristine registries.
 takes only a model ``is_sbi_user_model`` admits (no entry point, at least one ND parameter): a model with
 an entry point takes a drive, and a version-3 model's drive per variable is read as one. A user model
 has no INIT_SHAPES row. Training, the prior's stability sweep and the Fisher rotation start it from the
-initial conditions its definition declares, each a number or a range the start is drawn from for each
-recording (``core.SBI.Priors.user_prior.drawn_inits``); a simulated observation starts it from its cell
-file's.
+initial conditions its definition declares, each a number or a range the start is drawn from at random
+(``core.SBI.Priors.user_prior.drawn_inits``): training once, one start for each row of a batch, which every
+batch reuses; the sweep once for its rounds, and the walk anew; the rotation one row from a fixed seed. A
+simulated observation starts it from its cell file's, and an observation with no cell from its declared starts,
+a range among them drawn as one row from that fixed seed.
 """
 from dataclasses import dataclass, field
 from pathlib import Path

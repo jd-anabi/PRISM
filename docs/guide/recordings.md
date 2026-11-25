@@ -147,7 +147,7 @@ after it. The model builder writes them, together with a first bounds, cell and 
 file for the model ([Defining a model of your own](#defining-a-model-of-your-own)); a model file may
 also be written by hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
 model's `name`, its `variables` (each exactly a `name`, a `drift`, a noise strength `D` and an
-initial condition `init`, a number or a range the start is drawn from for each recording), its
+initial condition `init`, a number or a range the start is drawn from at random), its
 `params` (each a `value`, a box from `lo` to `hi`, and the `box`'s
 coordinate, `linear` or `log`) and its display scales (`rescale`), and it may declare three parts
 more: named `intermediates`, `entry_points` through which a drive enters the drifts, and
@@ -557,9 +557,13 @@ opens it on a saved model, and **Back to your models** returns to the list.
 
 Training, the prior's stability sweep and the Fisher rotation start a user model from the initial
 conditions its definition declares, each a number or, in a model file written by hand, a range the
-start is drawn from for each recording ([The model file's version 4](#the-model-files-version-4));
-a simulated observation starts it from its cell file's (`core.registry`). So an edit to the cell
-file's initial conditions does not reach training.
+start is drawn from at random: training draws one start for each row of a batch, once, and every
+batch reuses those rows; the prior's sweep draws once for all its rounds, and its walk anew; and
+the rotation draws one row from a fixed seed
+([The model file's version 4](#the-model-files-version-4)). A simulated observation starts it from
+its cell file's (`core.registry`), and an observation with no cell from its declared starts, a range
+among them drawn as one row from a fixed seed. So an edit to the cell file's initial conditions does
+not reach training.
 
 A model of your own is simulated with the corrected step unless the noise strength D of a variable
 names that variable itself, directly or through the named intermediates it reads (D of `x` written

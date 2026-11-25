@@ -12,8 +12,10 @@ JSON schema (schema_version 4):
       "variables": [                            # declared order; variable 0 is the observable
         {"name": "x", "drift": "mu*x - x^3 + F", "D": "d0", "init": 0.1},
         # D: params/numbers = additive noise; referencing state vars = multiplicative (state-dependent).
-        # init: a number, or a start drawn at random for each recording from a range: {"draw": "whole", "lo": 0,
-        # "hi": 9}, a whole number from lo to hi inclusive, or {"draw": "uniform", "lo": -1.0, "hi": 1.0}.
+        # init: a number, or a start drawn at random from a range: {"draw": "whole", "lo": 0, "hi": 9}, a whole
+        # number from lo to hi inclusive, or {"draw": "uniform", "lo": -1.0, "hi": 1.0}. Training draws it once,
+        # one start for each row of a batch, which every batch reuses; the prior's sweep draws once for its rounds
+        # and its walk anew; the Fisher rotation and an observation with no cell draw one row from a fixed seed.
         ...
       ],
       # optional: named intermediates, each evaluated in order from the state, the parameters and those before it
@@ -48,7 +50,7 @@ saved.
       ``"forcing": null | {"kind": "sin|step|triangular|exponential", "params": {"amp": 1.0, ...},
       "sign": 1 | -1}``, added after that variable's drift.
   v4  named intermediates, entry points and constants; a variable holds exactly name, drift, D and init, and its init
-      may be a range its start is drawn from for each recording.
+      may be a range its start is drawn from at random.
 
 A version-1 or 2 file is first normalised to version 3 (``_normalize``), and every version-1-to-3 file is checked
 by the version-3 rules (``_check_schema``) and, when it declares a drive, compiled as it is written, so it is
@@ -93,9 +95,9 @@ _VERSION_3 = 3
 _VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
 _VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
 _VARIABLE_KEYS = ("name", "drift", "D", "init")
-# A version-4 variable's start drawn at random for each recording, from a range: "whole", a whole number from lo to hi
-# inclusive -- the built-in hair-bundle model's rule for its positions -- or "uniform", a number between them, for a
-# model on a continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
+# A version-4 variable's start drawn at random from a range: "whole", a whole number from lo to hi inclusive -- the
+# built-in hair-bundle model's rule for its positions -- or "uniform", a number between them, for a model on a
+# continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it, where and as the built-ins draw theirs.
 _START_KEYS = ("draw", "lo", "hi")
 _START_DRAWS = ("whole", "uniform")
 # The whole numbers a whole start may be drawn from, on every computer alike: numpy's randint draws a C long, which is
@@ -375,7 +377,7 @@ def is_random_start(init) -> bool:
 
 def _check_start(name, init) -> None:
     """A version-4 variable's ``init``: a finite number, as every version reads one, or a range its start is drawn
-    from for each recording, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, each
+    from at random, exactly ``{"draw", "lo", "hi"}`` -- a whole draw between whole numbers lo <= hi, each
     within ``_WHOLE_START_LIMITS``, or a uniform one between finite numbers lo < hi. Raises ValueError naming the
     variable and the key at fault."""
     if not is_random_start(init):

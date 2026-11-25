@@ -1699,7 +1699,7 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
 
 
 def test_a_variable_may_start_at_random_from_a_range(tmp_path):
-    """A version-4 variable's start, its init, is a finite number, or a range it is drawn from for each recording:
+    """A version-4 variable's start, its init, is a finite number, or a range it is drawn from at random:
     {"draw": "whole", "lo": a, "hi": b}, a whole number from a to b inclusive, the built-in hair-bundle model's rule for
     its positions, or {"draw": "uniform", "lo": a, "hi": b}, a number between a and b, for a model on a continuous
     scale. A model with all three forms loads and compiles, each start as written, and so does a whole range that
