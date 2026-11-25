@@ -91,9 +91,11 @@ integrates the same equation as the plain step only where no variable's noise de
 variable itself (the Itô–Stratonovich correction, half of g ∂g/∂x in each component, is then zero),
 which the Nadrowski cell meets (the channel's noise depends on the bundle and the motor, never on the
 channel's own variable) and the Hopf model meets (its noise is constant). A model of your own takes
-the corrected step unless the noise strength D of a variable names that variable itself; such a
-model keeps the plain Euler–Maruyama step, because averaging over the step a noise that depends on
-its own variable would integrate another equation than the one typed. BP keeps the plain step too.
+the corrected step unless the noise strength D of a variable names that variable itself, directly
+or through the named intermediates it reads
+([The model file's version 4](recordings.md#the-model-files-version-4)); such a model keeps the
+plain Euler–Maruyama step, because averaging over the step a noise that depends on its own variable
+would integrate another equation than the one typed. BP keeps the plain step too.
 The prior's stability screen keeps the plain step, so the prior stays as it was. For the linear test
 equation the corrected step's stable region contains the plain step's (its growth factor is
 (1 + w²) / 2 where the plain step's is w, so |w| ≤ 1 keeps it within 1); the drifts are nonlinear, so

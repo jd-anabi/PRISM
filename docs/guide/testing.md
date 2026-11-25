@@ -141,6 +141,18 @@ and the session guards).
   record of every question, plain Windows message, file chooser and opening),
   `tests/_built.py` (the record of every window and part the builders made, deleted when the test
   ends) and `tests/_window_helpers.py`.
+- **The suites of models of your own.** `tests/test_user_models.py`: the compiler of a model's texts
+  (the named intermediates, the entry points, the derived scales and the constants, with their
+  rules), the generated steps, the model file's versions (the strict reader of version 4, the check
+  and the migration of versions 1 to 3, the save, which writes version 4) and the model builder, its
+  read-only opening among them. `tests/test_drives.py`: a drive at an entry point (`core.drives`)
+  and the conversion of physical units into a cell's (`core.Helpers.units`); it writes no file, and
+  registers the two models it simulates in memory and takes them out again.
+  `tests/test_typed_hair_bundle.py`: the shipped typed 3D hair-bundle model against the built-in
+  Nadrowski model, by name (its input files, its drift, its noise, its two generated steps, the
+  corrected step, its drive on the force-scale and the temperature boxes, and a short run on the
+  record clock); it writes no file, registers the models of your own from their files as the window
+  does, and takes out at its end those it registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -555,7 +567,11 @@ Then delete the scratch folder, as the recipe says.
   `Resources/Bounds/sbitest/`, `Resources/Cells/sbitest/`, `Resources/Units/sbitest/` and
   `Resources/Models/SBITEST.json`, so that the tool can be driven with real `--bounds` and `--cell`
   files. Its teardown removes them in a `finally`, `sbitest_installed` takes them out however its block
-  ends, and an install that fails partway takes out what it wrote. Other suites write throwaway models
+  ends, and an install that fails partway takes out what it wrote. An install registers every model
+  file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
+  so the shipped models of your own, SHM, SHM2 and the typed 3D hair-bundle model, stay registered
+  for the rest of the process, and every model list a later test builds lists them, the typed model's
+  name of 24 characters among them. Other suites write throwaway models
   there the same way: `tests/test_user_models.py`'s UMTEST models, and `tests/test_user_sbi.py`'s full
   user-model pipeline. The session guard `_no_inputs_written` fails a run that ends with any of them
   left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`

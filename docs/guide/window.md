@@ -336,15 +336,23 @@ every other setting opens at its default on every launch. The reasons, one per r
 
 ## Supported models
 
-The three built-in models, BP, NADROWSKI and HOPF, are the first entries of
-`core.config.VALID_MODELS`. A user model saved in the model builder is added to that list, so it
-appears in every model list, but not every screen accepts it.
+This section names the parts of today's window. The three built-in models, BP, NADROWSKI and HOPF,
+are the first entries of `core.config.VALID_MODELS`. Every model of your own that loads is added to
+that list (`core.registry.load_user_models`), so it appears in every model list: one saved in the
+model builder, one whose model file was written by hand, and the three that ship with PRISM, SHM,
+SHM2 and the typed 3D hair-bundle model, HAIRBUNDLEGATINGSPRING3D
+([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)). Not every part
+accepts every model.
 
-| screen | built-in models | user models | on the command line |
+| part | built-in models | user models | on the command line |
 |---|---|---|---|
-| Parameter Inference | all three | only one with no forcing and at least one non-dimensional parameter (`core.registry.is_sbi_user_model`); for any other, **Apply model & options** is greyed and the log says why | `prior`, `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes`, under the same rule, refused in `core.tool.config_args.make_cfg`; `probes drive` also needs a bounds file with a Forcing section ([probes drive](command-line.md#probes-drive)) |
-| Artifacts | all | all | `artifacts` |
+| Parameter inference | all three | only one that declares no entry point and has at least one non-dimensional parameter (`core.registry.is_sbi_user_model`). A model with an entry point takes a drive, and a version-3 model's drive per variable is read as one, so the typed 3D model and every version-3 model with a drive are listed and refused. For a model it refuses, step 1, Model and options, says why under **Before you start** ("This model has external forcing, so parameter inference cannot use it.", or that the model has no free parameters to infer), and beside **Apply model and options** reads "Cannot start: this model cannot be used." | `prior`, `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes`, under the same rule, refused in `core.tool.config_args.make_cfg` with the field `model`; `probes drive` also needs a bounds file with a Forcing section ([probes drive](command-line.md#probes-drive)) |
+| Records | all | all | `artifacts` |
+| Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses named intermediates, entry points or constants read-only | none |
+
+The model builder makes no model with a drive: it has no drive boxes, and a model it saves declares
+no entry point ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
 
 The inference pipeline is tuned on the Nadrowski model. It runs the whole chain for an eligible user
 model too, but calibration is not pre-tuned for user models: validate such a posterior before you
-trust it. The log says so when you apply a user model on the Config tab.
+trust it. Step 1 says so under **Before you start** when such a model is chosen.

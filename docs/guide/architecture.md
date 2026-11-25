@@ -53,10 +53,22 @@ when it holds nothing but a docstring.
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
 - `registry.py`: the model registry: the three built-in models, the user models loaded from the
-  inputs root, and whether the inference chain accepts a user model (`is_sbi_user_model`).
-- `forcing.py`: the drive builders (`build_nondim_force_tensor`, `build_nondim_sin_force_tensor`,
-  `build_user_force_tensor`), the zero drive, the drive-channel rule (`n_force_channels`) and the
-  check that raises `RuntimeError` on an inferred rescale index (`require_simulator_index`).
+  inputs root (each model file read in the version-4 form and compiled), and whether the inference
+  chain accepts a user model (`is_sbi_user_model`: no entry point, and at least one parameter).
+- `forcing.py`: the drive builders (`build_nondim_force_tensor`, `build_nondim_sin_force_tensor`),
+  the zero drive, the drive-channel rule (`n_force_channels`, which for a user model is its compiled
+  definition's `n_drive_channels`) and the check that raises `RuntimeError` on an inferred rescale
+  index (`require_simulator_index`).
+- `drives.py`: a typed model's drive, the drive at each entry point of a user model
+  (`entry_drive`): the sum of its components (`Component`, each a carrier of one of
+  `forcing.FORCE_KINDS`, which `carrier` builds with `forcing.build_nondim_force_tensor` at a force
+  scale of 1, so the four drive formulas are written once), divided by the entry point's scale,
+  which the bounds file chooses (`scale_source`: its column of the scale's name, else the derived
+  expression when it declares every input of it, else `x_scale / t_scale` on the default scale; a
+  named scale it gives neither way is refused, field `bounds`, before any tensor is built); and a
+  component's settings and the model's constants put into the cell's units
+  (`component_in_cell_units`, `constants_in_cell_units`). It reads no `t_offset` and no `f_offset`
+  column. Nothing in the window or the command line calls it yet; the suites do.
 - `progress.py`: `SOLVER`, the step counter the solver publishes, which a run's page reads as the
   solver's sign of life.
 
@@ -141,9 +153,14 @@ when it holds nothing but a docstring.
 - `Models/bp_model.py`: the BP model in full; it has no TorchScript step, so BP runs the plain Python
   loop on every device.
 - `Models/bp_model_steady.py`: the BP model with its fourth time constant at zero.
-- `Models/user_model.py`: a user model: its equations parsed with sympy into a torch model that meets
-  the solver's contract, its two generated TorchScript steps, and whether it admits the corrected step
-  (`self_dependent_noise`).
+- `Models/user_model.py`: a user model: its texts compiled with sympy (`parse_user_model`) into a
+  `CompiledUserModel`: the variables' drifts and noise strengths, the named intermediates they read,
+  the entry points (`EntryPoint`, each with its unit, its scale and its derived scale, whose
+  dimension is checked against the unit through `core.Helpers.units`) and the constants; `UserModel`,
+  the torch model that meets the solver's contract, with one drive channel per entry point, read
+  where the drifts name it, or, for a model that declares none, one per variable added after its
+  drift; its two generated TorchScript steps; and whether it admits the corrected step
+  (`self_dependent_noise`, read through the intermediates).
 
 ### `core/artifacts`
 
@@ -222,7 +239,9 @@ when it holds nothing but a docstring.
   (`continue_with`).
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
 - `screens/models_screen.py`: Your own models: the list of the user models, and the model builder.
-- `screens/model_builder_screen.py`: the user-model builder.
+- `screens/model_builder_screen.py`: the user-model builder. It has no drive boxes and writes the
+  model file's version 4; a model that uses named intermediates, entry points or constants opens
+  read-only (`model_store.builder_view`).
 - `screens/settings_screen.py`: Settings: the appearance, and This computer: the memory limit and
   the keep-awake switch, each remembered for this computer (`memory_limit.py`), with the free
   graphics-card memory read on request and what the last run on this computer measured.
@@ -423,11 +442,21 @@ when it holds nothing but a docstring.
 
 ### `core/Helpers`
 
-- `file_manager.py`: parsing the bounds, cell, units and model files; atomic saves; listing an input
-  folder; the prior's mixture on disk.
+- `file_manager.py`: parsing the bounds, cell and units files (a model file is `model_store`'s);
+  atomic saves; listing an input folder; the prior's mixture on disk.
 - `helpers.py`: `rescale`, and `get_even_ids`, the segment boundaries.
 - `labels.py`: the symbols and unit annotations of plots and the window.
-- `model_store.py`: saving and loading user models.
+- `model_store.py`: the model file of a user model: the strict reader of version 4
+  (`_check_version_4`), the check of a version-1-to-3 file by the rules it always met and its
+  migration to version 4 in memory (`to_version_4`), the compile of a loaded file (`compile_model`),
+  the model builder's view (`builder_view`, which says why a model opens read-only) and the save,
+  which writes version 4 and the model's first bounds, cell and units files, the JSON last.
+- `units.py`: physical dimensions and the cell's units, through pint (`config.unit_registry()`):
+  `dimension` and `expression_dimension`, with which the compiler checks a derived scale against its
+  entry point's unit, and `cell_unit` and `to_cell`, which put a physical value into the cell's units
+  by its dimension, from the units file's tokens (a mass as force × time² / length, a temperature in
+  kelvin, a frequency per cell time, from the time token, as `SimConfig.freq_si_to_cell` takes it);
+  units that cannot express a value are refused, field `units`.
 - `visualizers.py`: shared plotting: `save_figure`, the predictive-check, overlay and loss figures,
   and `emit_figure`.
 - `plot_colours.py`: the four named colours every figure the engine draws takes a colour from; it
@@ -985,9 +1014,12 @@ stage without freezing, shows its output and stops it.
   Nadrowski model (its channel's noise depends on the bundle and the motor only) and the Hopf model
   (constant noise) declare it; a test checks Nadrowski's declaration against its noise by autograd at
   random states, and Hopf's by its noise taking no state. BP declares nothing, and keeps the plain
-  step. A user model admits it unless some variable's D names that variable itself
+  step. A user model admits it unless some variable's D names that variable itself, directly or
+  through the named intermediates it reads, each written out in its place
   (`CompiledUserModel.self_dependent_noise`, read off the typed expressions when the model is parsed);
-  one that does keeps the plain step.
+  one that does keeps the plain step. The typed 3D hair-bundle model's channel noise reads the
+  channels' open probability, an intermediate that depends on the bundle and the motor and never on
+  the channels' own variable, so it admits the corrected step.
 - **Which form.** `Simulator` takes the TorchScript form of its rule (`euler_compiled` with the model's
   `compiled_step`, `heun_compiled` with its `compiled_corrected_step`) when the device is CUDA and the
   model exposes it (Nadrowski, Hopf, and a user model whose steps could be generated; never BP), and
@@ -1105,7 +1137,9 @@ predictive check's bins, the Fisher rotation, the identifiability checks and the
 - **The drive's times** are (j − n_tr) · `dt_nd_min` · t_scale through the transient and
   (j − n_tr) · `dt_exp` / s after it, plus `t_offset`: zero at the first kept frame, negative before.
   The drive builders take them as `t_dim=` (`core.forcing.build_nondim_force_tensor` and its sine
-  wrapper); the older path from model time stays for the user-model drive kinds.
+  wrapper), and `core.drives.carrier` hands them on for a drive at an entry point. The builder's
+  older path from model time, `t_dim` left out, is taken by no caller under `core/` now, only by
+  tests.
 - **`gen_obs` requires a clock (`clock=`) or a step (`dt=`)** and refuses a call with neither, or
   with both. With a clock, the grid's length, `steady_idx` and the segment count must be the clock's,
   so a call site handing a stale geometry fails there instead of running on a plausible step.

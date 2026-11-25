@@ -18,8 +18,10 @@ empty): a model is whatever the simulator and the solver can call, and a break i
 silently.
 
 - `f(x, t)` is the drift, `(batch, d)` in and out. `t` is the solver's integer step index within the
-  current time segment, not a time, and the drive is folded into the drift as an additive
-  `self.force[:, channel, t]`: there is no separate force method. `Simulator.simulate`
+  current time segment, not a time, and the drive is folded into the drift, which reads
+  `self.force[:, channel, t]`: added to a drift by every built-in model and by a model of your own
+  that declares no entry point, and read wherever its drifts name an entry point by one that
+  declares some. There is no separate force method. `Simulator.simulate`
   (`core.Simulator.simulator`) slices the drive to each segment, so that index reads the right
   values.
 - `g()`, or `g(x)` when the noise depends on the state (`state_dep_drift=True`), returns a
@@ -47,7 +49,8 @@ silently.
   clock nor a step, so a step read off the time grid cannot slip back in. Handed a plan, it takes the
   corrected step (stochastic Heun) for a model that declares `admits_corrected_step` and the plain Itô
   Euler–Maruyama step for any other; a new model, or a model of your own whose noise for a variable
-  names that variable, keeps the plain step. Only the prior's stability screens, which hand no plan,
+  names that variable, directly or through the named intermediates it reads, keeps the plain step.
+  Only the prior's stability screens, which hand no plan,
   take the plain step for every model and read the step once from the grid's first interval
   ([The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility),
   [The record clock](architecture.md#the-record-clock)).
@@ -61,10 +64,13 @@ silently.
 **The force-channel rule.** `core.forcing.n_force_channels` is the one answer to how wide a drive
 tensor must be, and it is a property of the model's drift, not of the drive a cell declares: one
 channel for Nadrowski and BP; two for Hopf, whose drift reads channel 1 whether or not the cell
-declares a second amplitude; one per state variable for a user model, whose drive parameters are
-named `<parameter>_<variable>`. A tensor sized from the cell's drive is too narrow for Hopf, and one
-sized by the number of state variables made the largest tensor of a training batch three times too
-big for Nadrowski and five times for BP.
+declares a second amplitude; for a user model, its compiled definition's `n_drive_channels`, one per
+entry point when it declares entry points, and otherwise one per state variable, each added after
+that variable's drift, the drive chi mode fills on the first variable's channel. A tensor sized from
+the cell's drive is too narrow for Hopf, and one sized by the number of state variables made the
+largest tensor of a training batch three times too big for Nadrowski and five times for BP. The
+prior's stability screen of a user model hands every simulation a zero drive of that width. Pinned
+by `tests/test_user_models.py::test_the_drive_width_follows_the_entry_points`.
 
 **The bounds, cell and units files.** The bounds file declares which parameters are inferred, in
 what order and over what box, and so the observation mode; a cell file holds values and initial
@@ -538,6 +544,91 @@ The rules themselves are in
   write into the running task's redirected streams, and the control lock does not reach a screen that
   is not a panel. Guard: `ModelBuilderScreen._validate` and `_save` ask the run controller
   (`controller().is_live()`), as Your own models does before it deletes a model.
+- **A misspelt part of a model file is refused, never read as a part left out.** A model read
+  without its `entry_points` would read its drive's name as a parameter and take the drive per
+  variable that chi mode fills. Guard: `core.Helpers.model_store._check_version_4` refuses every key
+  version 4 does not define, naming it, and a variable's `forcing`. Pinned by
+  `tests/test_user_models.py::test_a_version_4_file_is_checked_strictly`.
+- **A derived scale of the wrong dimension is refused when the model is compiled.**
+  `n*beta*k_B*T`, without its `/x_scale`, is an energy where a force is wanted, and would put every
+  drive on its entry point off by the length scale's magnitude. Guard:
+  `core.Models.user_model._derived_scale` reads the scale's dimension with
+  `core.Helpers.units.expression_dimension` and refuses one unlike its entry point's unit, naming
+  both. Pinned by `tests/test_user_models.py::test_a_derived_scale_must_have_its_entry_points_dimension`.
+- **A drive is never divided by a scale the bounds file does not give.** Any other would divide
+  every drive on the entry point by the wrong amount. Guard: `core.drives.scale_source` refuses
+  (field `bounds`) a named scale the bounds file gives neither by its column nor by every input of
+  its derived expression, and `entry_drive` reads the scale of every entry point a component drives
+  before it builds a tensor; an entry point nothing drives needs none. Pinned by
+  `tests/test_drives.py::test_the_box_chooses_each_entry_points_scale`.
+- **Units that cannot express a drive's setting or a constant are refused before anything is
+  built.** A drive in newtons has no value in a cell whose units name no force. Guard:
+  `core.Helpers.units.cell_unit` (field `units`), which `core.drives.component_in_cell_units` and
+  `constants_in_cell_units` reach before they convert anything. Pinned by
+  `tests/test_drives.py::test_physical_units_convert_into_the_cells_by_dimension`.
+- **A frequency is per cell time, never read off the frequency token.** A declared Hz matched against
+  a cell of milliseconds would make every drive a thousand times too fast. Guard: `units.cell_unit`
+  builds a frequency's unit from the time token, as `SimConfig.freq_si_to_cell` does. Pinned by
+  `tests/test_drives.py::test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does`.
+- **No cycle among intermediates.** An intermediate that read itself or one listed after it would
+  have no value to read. Guard: `core.Models.user_model.parse_user_model` refuses it, naming both.
+  Pinned by `tests/test_user_models.py::test_an_intermediate_may_use_only_those_listed_before_it`.
+- **A name means one thing.** A name declared for two kinds of thing would bind one of them in the
+  other's place. Guard: `parse_user_model` refuses a name used for two kinds of thing, naming both
+  uses, and lets several entry points share a scale or an input only when they declare it alike;
+  `_check_version_4` refuses a parameter's box named like a part, which the compiler never reads.
+  Pinned by `tests/test_user_models.py::test_a_name_may_be_used_only_once`,
+  `::test_entry_points_may_share_a_scale_or_an_input_they_declare_alike` and
+  `::test_a_version_4_file_is_checked_strictly`.
+- **A drive enters only through a drift, and a constant only through a derived scale.** An entry
+  point in a noise strength would let the drive move the noise, and a constant in a drift would put a
+  physical unit into the non-dimensional equations. Guard: `parse_user_model` refuses both, an entry
+  point or a constant that nothing names, and a derived scale that names anything but the
+  parameters, `x_scale`, `t_scale`, its own inputs and the constants. Pinned by
+  `tests/test_user_models.py::test_entry_points_appear_only_in_drifts`,
+  `::test_constants_appear_only_in_derived_scales` and
+  `::test_a_derived_scale_names_only_parameters_scales_inputs_and_constants`.
+- **The noise flags are read through the intermediates.** Read off a noise's own text, a noise that
+  reaches its own variable through an intermediate would take the corrected step and integrate
+  another equation than the one typed. Guard: `parse_user_model` writes each intermediate out in its
+  place before it sets `state_dep_noise` and `self_dependent_noise`. Pinned by
+  `tests/test_user_models.py::test_noise_read_through_intermediates_sets_the_noise_flags`.
+- **An older model file is refused wherever it was, in the same words, and reading it rewrites
+  nothing.** Migrated first, a malformed driven drift would parse otherwise (the bracket the
+  migration adds can close an unbalanced one), and the drive settings the old rules check would be
+  gone. Guard: `core.Helpers.model_store._version_4_form` checks an older file by the version-3 rules
+  and compiles a driven one as it is written before `to_version_4` migrates it, in memory. Pinned by
+  `tests/test_user_models.py::test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates`,
+  `::test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrates`,
+  `::test_reading_a_model_file_rewrites_nothing_on_disk`,
+  `::test_a_version_3_drive_becomes_an_entry_point_on_its_variable` and, for the entry point's name,
+  `::test_a_migrated_entry_point_never_takes_a_taken_name`.
+- **A model with a drive stays out of parameter inference.** Inference builds no drive at an entry
+  point, so a model that declares one is kept out until it does. Guard:
+  `core.registry.user_model_has_forcing`, true for a model that declares an entry point (a version-3
+  drive is read as one), which `is_sbi_user_model` refuses. Pinned by
+  `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`.
+- **The builder never drops a part it cannot show.** A save writes only what the form holds, so a
+  model with intermediates, entry points or constants saved from it would lose them. Guard:
+  `model_store.builder_view` and `ModelBuilderScreen.load_existing` open such a model read-only,
+  every input, Validate and Save disabled. Pinned by
+  `tests/test_user_models.py::test_the_builder_opens_a_model_that_uses_version_4_parts_read_only` and
+  `::test_the_builder_opens_a_version_4_file_without_those_parts_for_editing`.
+- **A model without intermediates or entry points computes as it always did.** Every model saved
+  before version 4 without a drive is one, and chi mode drives it. Guard:
+  `CompiledUserModel.implicit_drive`, under which `UserModel.f` and the generated steps
+  (`core.Models.user_model._step_lines`) add each variable's channel after its drift, as they always
+  did. Pinned by
+  `tests/test_user_models.py::test_the_generated_steps_of_a_model_without_the_new_parts_are_unchanged`,
+  which compares the source TorchScript prints for such a model's two steps with the source recorded
+  before intermediates and entry points existed, so a torch upgrade that prints it otherwise fails it
+  with no change of arithmetic, and by
+  `::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`.
+- **The typed 3D hair-bundle model is the built-in Nadrowski model, by name.** Its file and its
+  input files are written by hand, its parameters in another order than the built-in's, so a slip
+  would bind a value to the wrong name with no error. No guard in the code:
+  `tests/test_typed_hair_bundle.py` compares its files with the built-in's, and its drift, noise,
+  generated steps, drive and a short run with the built-in's, by name.
 
 ### The chi probe set and its Fisher
 

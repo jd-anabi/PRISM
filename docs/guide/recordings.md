@@ -140,9 +140,16 @@ nm ms pN kHz
   here"), or a units file from any folder ("Choose a units file…"), which it reads at once and
   refuses in words if it holds no units ([The inference settings](window.md#the-inference-settings)).
 
-**Model files**, `Resources/Models/<NAME>.json`, define user models. The model builder writes them,
-together with a first bounds, cell and units file for the model
-([Defining a model of your own](#defining-a-model-of-your-own)).
+**Model files**, `Resources/Models/<NAME>.json`, define user models, one JSON file per model, named
+after it in capitals. The model builder writes them, together with a first bounds, cell and units
+file for the model ([Defining a model of your own](#defining-a-model-of-your-own)); a model file may
+also be written by hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
+model's `name`, its `variables` (each exactly a `name`, a `drift`, a noise strength `D` and an
+initial condition `init`), its `params` (each a `value`, a box from `lo` to `hi`, and the `box`'s
+coordinate, `linear` or `log`) and its display scales (`rescale`), and it may declare three parts
+more: named `intermediates`, `entry_points` through which a drive enters the drifts, and
+`constants`. PRISM reads versions 1 to 4 and refuses any other
+([The model file's version 4](#the-model-files-version-4)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model its parent folder
 names: `Cells/nadrowski/` holds Nadrowski cells. The inference chain takes the model from the bounds
@@ -516,29 +523,33 @@ alternatives and nothing more: none of them reaches a training run.
 
 ## Defining a model of your own
 
-The model builder defines a new stochastic model without code. Open it from Settings (the gear, then
-Full settings…) with Open model builder, or with Edit on a saved model
-([Screens](window.md#screens)).
+The model builder defines a new stochastic model without code. Open the part Your own models
+(Ctrl+4): it lists each model of your own with **Edit** and **Delete**, and each model file that
+failed to load with the reason. **Open model builder** opens the builder on a blank form, **Edit**
+opens it on a saved model, and **Back to your models** returns to the list.
 
 1. Give the model a name (a letter first, then letters, digits and `_`, at most 24 characters; it is
    stored in capitals and may not be a built-in name) and its state variables, comma-separated, then
    press **Set variables**. The first variable is the observable: the quantity a recording measures.
 2. For each variable, type the right-hand side of its equation dx/dt; its noise strength D, whose
    noise amplitude is √(2D), where numbers and parameters give additive noise and a state variable
-   makes it state-dependent; its initial condition; and optionally a drive (sinusoidal, step,
-   triangular or exponential). The equations are non-dimensional, and nothing converts them. A
-   second-order equation is written as two first-order ones. An expression may use names, numbers,
-   `+ - * / ^ ( )`, the functions `sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs sign`
-   and `pi`.
+   makes it state-dependent; and its initial condition. The equations are non-dimensional, and
+   nothing converts them. A second-order equation is written as two first-order ones. An expression
+   may use names, numbers, `+ - * / ^ ( )`, the functions
+   `sin cos tan asin acos atan sinh cosh tanh exp log sqrt abs sign` and `pi`. The builder has no
+   drive boxes: a model it makes declares no entry point, and keeps the drive a model without one has
+   always had, a channel per variable added after its drift
+   ([The model file's version 4](#the-model-files-version-4)).
 3. **Detect parameters** lists every other name as a parameter, each with its value, its box (min
    and max, or auto) and the box's coordinate (linear, or log, which needs a minimum above 0).
 4. Under Display scales, `x_scale` is nanometres per model unit of length and `t_scale` seconds per
    model unit of time; `t_scale` must be below 1.5 s.
 5. **Validate** parses the model and runs a short integration; **Save model** writes its files:
-   `Resources/Models/<NAME>.json`, a `default.txt` in `Bounds/<name>/` and in `Cells/<name>/`, and
-   `Units/<name>/units.txt`, which always declares `nm s`. The bounds file keeps the boxes you set,
-   and gives `x_scale` and `t_scale` boxes from half to twice their values. Give that bounds file in
-   step 2, and the cell is checked against it
+   `Resources/Models/<NAME>.json`, at version 4, a `default.txt` in `Bounds/<name>/` and in
+   `Cells/<name>/`, and `Units/<name>/units.txt`, which always declares `nm s`. The bounds file keeps
+   the boxes you set, and gives `x_scale` and `t_scale` boxes from half to twice their values; its
+   Forcing section, like the cell file's, is the heading alone. Give that bounds file in step 2, and
+   the cell is checked against it
    ([Which bounds file a cell is checked against](#which-bounds-file-a-cell-is-checked-against)).
 
 Training, the prior's stability sweep and the Fisher rotation start a user model from the initial
@@ -546,7 +557,8 @@ conditions its definition declares; a simulated observation starts it from its c
 (`core.registry`). So an edit to the cell file's initial conditions does not reach training.
 
 A model of your own is simulated with the corrected step unless the noise strength D of a variable
-names that variable itself (D of `x` written with `x` in it); such a model keeps the plain
+names that variable itself, directly or through the named intermediates it reads (D of `x` written
+with `x` in it, or with an intermediate that depends on `x`); such a model keeps the plain
 Euler–Maruyama step, and nothing in the window says so
 ([Nondimensionalisation](science.md#nondimensionalisation) gives the reason).
 
@@ -561,16 +573,211 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
   names, `pi`, `t`, `force` and `I` are reserved, and so are `Symbol`, `Integer`, `Float`, `Rational`
   and `Function`, the parser's own names: none can name a parameter.
 - **The parameter order is part of the model.** Parameters are ordered by first appearance: the
-  first variable's equation, then its noise, then the next variable's. The builder writes the bounds
-  file's non-dimensional section in that order, and the simulator binds values to parameters by
-  position, so a bounds file in another order would run every simulation with its values in the
+  first variable's equation, then its noise, then the next variable's, and, in a model file with
+  named intermediates, then the intermediates' expressions, in their order. The builder writes the
+  bounds file's non-dimensional section in that order, and the simulator binds values to parameters
+  by position, so a bounds file in another order would run every simulation with its values in the
   wrong places, and no error. Never reorder that section by hand. The prior stage and `probes mask`
   refuse a bounds file whose order has drifted from the model's
-  (`core.SBI.run_guards._assert_user_model_in_sync`); saving the model again rewrites it.
+  (`core.SBI.run_guards._assert_user_model_in_sync`); saving the model again in the builder rewrites
+  it, and a model the builder opens read-only has no save there, so its bounds file is put back in
+  the model's order by hand.
 - **A save is committed by its JSON.** The three text files are written first and the JSON last.
   PRISM knows a model by its JSON alone, so a save that fails part-way leaves at most stray text
   files, which the next save overwrites, and never a model with a file missing. Deleting a model
   keeps the same order, its folders first and its JSON last, so an interrupted delete leaves the
   model registered and a second delete finishes it.
-- **Not every screen accepts every model.** Which ones take yours depends on its drives, its noise
-  and its parameters, as [Supported models](window.md#supported-models) sets out.
+- **Not every screen accepts every model.** Which ones take yours depends on whether it declares an
+  entry point and on its parameters, as [Supported models](window.md#supported-models) sets out.
+
+### The model file's version 4
+
+A model file can declare more than the builder's form shows. Version 4 adds four things a model of
+your own may use: named intermediates, entry points through which a drive enters the drifts, derived
+scales and constants. The builder writes none of them, and opens a model that uses one read-only, so
+a model that uses them is written by hand, with its bounds, cell and units files in
+`Bounds/<name>/`, `Cells/<name>/` and `Units/<name>/`, the bounds file's non-dimensional section in
+the model's parameter order. This is the file of the typed 3D hair-bundle model, which ships with
+PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGATINGSPRING3D.json`:
+
+```json
+{
+  "schema_version": 4,
+  "name": "HAIRBUNDLEGATINGSPRING3D",
+  "variables": [
+    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": -0.11},
+    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": -1.32},
+    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0.5}
+  ],
+  "intermediates": [
+    {"name": "a",    "expr": "exp(delta_E + beta/2)"},
+    {"name": "p",    "expr": "1/(1 + a*exp(-beta*(x - xa)))"},
+    {"name": "x_gs", "expr": "x - xa - p"}
+  ],
+  "entry_points": [
+    {"name": "F", "unit": "N", "scale": "f_scale",
+     "derived": {"expr": "n*beta*k_B*T/x_scale", "inputs": {"T": "K"}}}
+  ],
+  "constants": {"k_B": {"value": 1.380649e-23, "unit": "J/K"}},
+  "params": {
+    "k":       {"value": 0.8,   "lo": 0.01,   "hi": 5.0,   "box": "linear"},
+    "n":       {"value": 50.0,  "lo": 10.0,   "hi": 300.0, "box": "linear"},
+    "beta":    {"value": 14.1,  "lo": 0.5,    "hi": 100.0, "box": "linear"},
+    "f_max":   {"value": 1.32,  "lo": 0.05,   "hi": 30.0,  "box": "linear"},
+    "s":       {"value": 0.95,  "lo": 0.0,    "hi": 3.0,   "box": "linear"},
+    "lam":     {"value": 3.57,  "lo": 0.1,    "hi": 50.0,  "box": "linear"},
+    "temp":    {"value": 1.5,   "lo": 0.05,   "hi": 10.0,  "box": "linear"},
+    "tau":     {"value": 0.027, "lo": 0.0001, "hi": 2.0,   "box": "linear"},
+    "tau_c":   {"value": 0.268, "lo": 0.005,  "hi": 5.0,   "box": "linear"},
+    "delta_E": {"value": 10.0,  "lo": 0.0,    "hi": 30.0,  "box": "linear"}
+  },
+  "rescale": {"x_scale": 62.14, "t_scale": 0.00373}
+}
+```
+
+- **What a file holds.** The keys `schema_version`, `name`, `variables`, `params` and `rescale`,
+  which every version holds, and, when the model uses them, `intermediates`, `entry_points` and
+  `constants`. A version-4 file is read strictly: a key that version 4 does not define, at the top or
+  inside a part, is refused, named, so that a misspelt part (`entry_point` for `entry_points`) is
+  never read as a part left out, since a model read without its entry points would take the drive of
+  a model without any. A variable holds exactly `name`, `drift`, `D` and `init`, and a variable's
+  `forcing` is refused: a version-4 model declares its drives as entry points. The name, the
+  parameters' boxes and the display scales are checked as an older file's are, in the same words,
+  and no parameter may share its name with an intermediate, an entry point, a scale, a scale's input
+  or a constant (`core.Helpers.model_store._check_version_4`). The expressions, the names they use
+  and the units are checked when the model is compiled (`core.Models.user_model.parse_user_model`),
+  each refusal naming the names at fault. A model that fails either check is not registered, and
+  Your own models lists its file with the reason.
+- **Named intermediates** (`intermediates`, a list of `{"name", "expr"}`) are expressions that the
+  drifts and the noise strengths read by name. They are evaluated in their order whenever the drift
+  or the noise is, each from the state, the parameters and the intermediates listed before it: one
+  that names itself, an intermediate listed after it, an entry point or a constant is refused, so no
+  cycle can be written. In the typed model, `p`, the channels' open probability, reads `a`, and
+  `x_gs`, the gating spring's extension, reads `p`.
+- **Entry points** (`entry_points`) are the names through which a drive enters the model. Each takes
+  one channel of the drive, in declared order, and its drive is read wherever a drift names it, so
+  the drift says how it enters (`+ F`, `F/m`, `-F`); nothing is added after a drift. An entry point
+  appears only in drifts: one named in a noise strength or an intermediate is refused, and so is one
+  that no drift names. It declares the unit its drive is given in (`unit`) and the scale its drive
+  is divided by (`scale`, the name of a column of the bounds file's dimensional section), both or
+  neither: one with neither is on the default scale, `x_scale / t_scale`, and its drive is a length
+  per time.
+- **Derived scales.** An entry point that declares a scale may add a `derived` one,
+  `{"expr", "inputs"}`: an expression that stands in for the scale on a bounds file that does not
+  declare it but declares every one of its inputs, `inputs` giving each input's unit. The typed
+  model's `n*beta*k_B*T/x_scale` is the force the bath temperature implies, on a box that declares
+  `T`, in kelvin, in place of `f_scale`
+  ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)). A
+  derived scale may name only the model's parameters, `x_scale`, `t_scale`, its own inputs and the
+  constants, and its dimension must be its entry point's unit's, with the parameters dimensionless,
+  `x_scale` a length and `t_scale` a time: `n*beta*k_B*T`, an energy, is refused for a force when the
+  model is compiled, both dimensions named, rather than left to put every drive off by the length
+  scale's magnitude. Every unit must be one pint reads. A model with a parameter named `x_scale` or
+  `t_scale` cannot name it in a derived scale, where it would mean two things. Several entry points
+  may share a scale, or an input, when they declare it alike: a scale with the same unit and the same
+  derived form, an input with the same unit.
+- **Constants** (`constants`, each a `value` and its `unit`) are physical constants, such as
+  Boltzmann's `k_B`, given in SI. A constant appears only in derived scales, and one that no derived
+  scale names is refused. For a drive, each is converted into the cell's units
+  (`core.drives.constants_in_cell_units`): `k_B` is 0.01380649 pN·nm/K in a cell of nanometres and
+  piconewtons.
+- **A name means one thing.** Every name a model declares or its texts use, a variable's, an
+  intermediate's, an entry point's, a scale's, an input's, a constant's or a parameter's, must be an
+  identifier and not a reserved name, and names one thing: a name used for two kinds of thing is
+  refused, with both its uses named. `x_scale` and `t_scale` may not name an intermediate, an entry
+  point, a scale, an input or a constant.
+- **The parameter order** is first appearance in the variables' texts (each drift, then its noise,
+  in declared order), then in the intermediates' expressions, in their order, so a model without
+  intermediates keeps the builder's order. The typed model's order is
+  `k, n, beta, f_max, s, lam, temp, tau, tau_c, delta_E`: `delta_E` comes last, since only the first
+  intermediate names it.
+- **Noise read through intermediates.** Whether a noise strength depends on the state, and whether
+  it depends on its own variable, which keeps the plain step, is read through the intermediates it
+  names, each written out in its place. The typed model's channel noise reads `p`, which depends on
+  the bundle and the motor: its noise depends on the state, but no variable's on its own, so it takes
+  the corrected step.
+- **The display scales** (`rescale`) are in nanometres and seconds, the builder's units, whatever
+  the model's units file says. Every load checks them, and only the builder and a save use them, to
+  fill the form and to write the first bounds and cell files; a run reads the bounds and cell files,
+  in the units file's units. So the typed model's file says `t_scale` is 0.00373 s, where its cells
+  say 3.73, in milliseconds.
+- **A drive at an entry point** (`core.drives.entry_drive`) is a sum of components, each one of the
+  four drive shapes (sinusoidal, triangular, step or exponential) with its settings. An entry
+  point's drive is the sum of its components, in the cell's units, divided by its scale; one that no
+  component drives reads exactly 0. The bounds file chooses the scale: its column of the scale's name
+  when it declares one; failing that, the derived expression, when it declares every input of it;
+  and `x_scale / t_scale` on the default scale. A drive on an entry point whose named scale the
+  bounds file gives neither way is refused (field `bounds`) before anything is built, and an entry
+  point that no component drives needs no scale: on `master_spont.txt`, which declares neither
+  `f_scale` nor `T`, the typed model's undriven drive is built and a drive on `F` is refused. Nothing
+  in the window or the command line builds such a drive yet, and parameter inference refuses a model
+  with an entry point ([Supported models](window.md#supported-models)): only the test suites drive
+  one.
+- **A drive's units.** A component's settings are given in physical units: the amplitude and the
+  offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
+  an onset and a time constant in seconds, the phase in radians. Each is converted into the cell's
+  units by its dimension, from the units file's tokens (`core.Helpers.units`): a length, a time and a
+  force by the file's own tokens, a mass as force × time² / length, a temperature in kelvin, and a
+  frequency per cell time, from the time token, as `SimConfig.freq_si_to_cell` takes it; the file's
+  frequency token is never used. An input of a derived scale is read from the bounds file as it
+  stands, in the cell's units, its declared unit giving only its dimension. Units that cannot
+  express a setting or a constant, such as a drive in newtons on units with no force token, are
+  refused (field `units`) before anything is built.
+- **Older files.** A file of version 1, 2 or 3 is checked by the rules it has always met, so it is
+  refused wherever it was, in the same words, and is then migrated to version 4 in memory. Reading a
+  file never rewrites it: an older file becomes version 4 only when it is saved. A version-3
+  variable that declares a drive gains an entry point on itself, `F_<variable>` (`F_x` for `x`; when
+  the model already uses that name, the first of `F_x_2`, `F_x_3`, … that it does not), on the
+  default scale, and its drift is read as `(<drift>) + F_<variable>`, so the drive is still added
+  after it. The drive's kind and settings are dropped, and such a model is refused by parameter
+  inference, as it always was.
+- **A model without entry points keeps its drive**: one channel per variable, added after that
+  variable's drift. It is the drive chi mode fills, on the first variable's channel, the others at 0.
+  A model with entry points takes one channel per entry point instead
+  (`core.Models.user_model.CompiledUserModel.n_drive_channels`, which `core.forcing.n_force_channels`
+  gives for every model of your own). A model that uses named intermediates and declares no entry
+  point is admitted to parameter inference when it has a parameter, as any model of your own without
+  an entry point is.
+- **The model builder** writes version 4. It opens a model that uses named intermediates, entry
+  points or constants read-only, a version-3 model with a drive among them, since its drive is an
+  entry point now: a save writes only what the form holds, and would drop them. The form is filled
+  from the file, the parameters as the file lists them, and every box, **Validate** and **Save
+  model** are disabled. The status line says why, naming the parts the model uses: for the typed
+  model, "This model uses named intermediates, entry points and constants, which the model builder
+  cannot show yet. It is open read-only, so that a save cannot drop them." **Back to your models**
+  stays, and **Open model builder**, or another model's **Edit**, makes the form editable again. A
+  version-4 file that uses none of those parts opens for editing, as an older file does
+  (`core.Helpers.model_store.builder_view`).
+
+### The typed 3D hair-bundle model
+
+`HAIRBUNDLEGATINGSPRING3D`, whose file is printed above, ships with PRISM. It is the built-in
+Nadrowski model of the hair bundle written as a model of your own, with the built-in's parameter
+names. Its variables are the bundle `x`, the motor `xa` and the channels' variable `c`; its
+intermediates the channels' energy factor `a`, their open probability `p` and the gating spring's
+extension `x_gs`; its one entry point the force `F`, in newtons, on the force scale `f_scale`; and
+its one constant Boltzmann's, for the force scale the bath temperature implies.
+
+- **Its input files** are copies of the built-in's eight: `master.txt`, `master_spont.txt` and
+  `master_tier1.txt` in `Bounds/hairbundlegatingspring3d/`; `master_entrained.txt`,
+  `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in
+  `Cells/hairbundlegatingspring3d/`; and `Units/hairbundlegatingspring3d/units.txt`, `nm ms pN kHz`.
+  Each holds the built-in's boxes and values, its non-dimensional section in the typed model's
+  parameter order and every other section as the built-in's.
+- **It computes what the built-in computes.** At points drawn across the master box its drift, its
+  noise and its two generated steps equal the built-in's to rounding, and it takes the corrected
+  step. Its drive at `F` is the built-in's forced drive bit for bit on the master box, which declares
+  `f_scale`, and equal to rounding on the tier-1 box, where both derive the force scale from the
+  temperature. A short run on the record clock, from the same initial conditions, traces what the
+  built-in traces, undriven and driven (`tests/test_typed_hair_bundle.py`).
+- **It starts where its file says.** Training, the prior's stability screen and the Fisher rotation
+  start every simulation of the typed model from the initial conditions its file declares, the
+  master cell's (`x` −0.11, `xa` −1.32, `c` 0.5), where the built-in starts each at random, `x` and
+  `xa` each a whole number from 0 to 9 and `c` at 0. Where the bundle sits still and adapts slowly,
+  the start still shows after the settling PRISM discards, so there the two models' training
+  recordings differ; started alike, they agree. A simulated observation starts either model from its
+  cell file's initial conditions.
+- **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
+  and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
+  model file and its three folders of input files, as for any model of your own; all of them are
+  tracked in git, which can bring them back.
