@@ -348,7 +348,7 @@ accepts every model.
 |---|---|---|---|
 | Parameter inference | all three | only one that declares no entry point and has at least one non-dimensional parameter (`core.registry.is_sbi_user_model`). A model with an entry point takes a drive, and a version-3 model's drive per variable is read as one, so the typed 3D model and every version-3 model with a drive are listed and refused. For a model it refuses, step 1, Model and options, says why under **Before you start** ("This model has external forcing, so parameter inference cannot use it.", or that the model has no free parameters to infer), and beside **Apply model and options** reads "Cannot start: this model cannot be used." | `prior`, `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes`, under the same rule, refused in `core.tool.config_args.make_cfg` with the field `model`; `probes drive` also needs a bounds file with a Forcing section ([probes drive](command-line.md#probes-drive)) |
 | Records | all | all | `artifacts` |
-| Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses named intermediates, entry points or constants read-only | none |
+| Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 
 The model builder makes no model with a drive: it has no drive boxes, and a model it saves declares
 no entry point ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).

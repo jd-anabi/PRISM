@@ -609,11 +609,25 @@ The rules themselves are in
   drive is read as one), which `is_sbi_user_model` refuses. Pinned by
   `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`.
 - **The builder never drops a part it cannot show.** A save writes only what the form holds, so a
-  model with intermediates, entry points or constants saved from it would lose them. Guard:
-  `model_store.builder_view` and `ModelBuilderScreen.load_existing` open such a model read-only,
-  every input, Validate and Save disabled. Pinned by
-  `tests/test_user_models.py::test_the_builder_opens_a_model_that_uses_version_4_parts_read_only` and
+  model with random starts, intermediates, entry points or constants saved from it would lose them.
+  Guard: `model_store.builder_view` and `ModelBuilderScreen.load_existing` open such a model
+  read-only, every input, Validate and Save disabled, a drawn start shown in words in its box. Pinned
+  by `tests/test_user_models.py::test_the_builder_opens_a_model_that_uses_version_4_parts_read_only`,
+  `::test_a_random_start_opens_the_builder_read_only` and
   `::test_the_builder_opens_a_version_4_file_without_those_parts_for_editing`.
+- **A drawn start is drawn where and as the built-ins draw theirs, and a start that is a number
+  draws nothing.** Drawn from another stream, or one variable at a time, a model that declares the
+  built-in's rule would start otherwise than the built-in under the same seed; and a model whose
+  starts are all numbers that drew anything would move every draw after it, so that its runs were
+  no longer what they were. Guard: `core.SBI.Priors.user_prior.drawn_inits`, which every place a
+  start is made calls with the stream the built-in draws from there (numpy's global stream in
+  training and in the prior's sweep and walk, a `RandomState(0)` in the Fisher rotation and an
+  observation with no cell), which draws the variables that share a form and a range together in one
+  call, and which, for a model whose starts are all numbers, returns the declared starts as before
+  and calls no stream; `model_store._check_start` refuses any other start when the file is read.
+  Pinned by `tests/test_typed_hair_bundle.py::test_the_typed_copy_starts_as_the_built_in_does`,
+  `tests/test_user_models.py::test_a_fixed_start_is_unchanged` and
+  `::test_a_variable_may_start_at_random_from_a_range`.
 - **A model without intermediates or entry points computes as it always did.** Every model saved
   before version 4 without a drive is one, and chi mode drives it. Guard:
   `CompiledUserModel.implicit_drive`, under which `UserModel.f` and the generated steps
@@ -627,8 +641,8 @@ The rules themselves are in
 - **The typed 3D hair-bundle model is the built-in Nadrowski model, by name.** Its file and its
   input files are written by hand, its parameters in another order than the built-in's, so a slip
   would bind a value to the wrong name with no error. No guard in the code:
-  `tests/test_typed_hair_bundle.py` compares its files with the built-in's, and its drift, noise,
-  generated steps, drive and a short run with the built-in's, by name.
+  `tests/test_typed_hair_bundle.py` compares its files with the built-in's, and its starts, drift,
+  noise, generated steps, drive and a short run with the built-in's, by name.
 
 ### The chi probe set and its Fisher
 
@@ -803,7 +817,8 @@ What a seed buys, and on which devices, is in
   training's probe draw uses a dedicated generator (`chi_gen` in `pipeline.gen_training_data`,
   seeded with a fixed value on every call), never the global stream those seeds would disturb.
 - **numpy draws training's initial states.** `pipeline._training_inits` draws the built-in models'
-  initial states with `np.random.randint`, which `torch.manual_seed` does not touch, so a claim that
+  initial states with `np.random.randint`, and a model of your own's drawn starts from the same
+  global stream (`user_prior.drawn_inits`), which `torch.manual_seed` does not touch, so a claim that
   a seeded run reproduces needs both seeded. Guard: `core.rng.seeded` seeds both, and a resume reads
   the initial states from the cache's header rather than drawing them again. Pinned by
   `tests/test_user_sbi.py::test_gen_training_data_is_reproducible_from_a_seed_in_every_mode`.

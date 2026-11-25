@@ -151,9 +151,10 @@ and the session guards).
   units into a cell's (`core.Helpers.units`); it writes no file, and registers the two models it
   simulates in memory and takes them out again.
   `tests/test_typed_hair_bundle.py`: the shipped typed 3D hair-bundle model against the built-in
-  Nadrowski model, by name (its input files, its drift, its noise, its two generated steps, the
-  corrected step, its drive on the force-scale and the temperature boxes, and a short run on the
-  record clock); it writes no file, registers the models of your own from their files as the window
+  Nadrowski model, by name (its input files, its starts in every place one is made, its drift, its
+  noise, its two generated steps, the corrected step, its drive on the force-scale and the
+  temperature boxes, and a short run on the record clock); it writes no file, registers the models
+  of your own from their files as the window
   does, and takes out at its end those it registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.

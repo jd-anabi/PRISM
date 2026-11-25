@@ -147,7 +147,8 @@ after it. The model builder writes them, together with a first bounds, cell and 
 file for the model ([Defining a model of your own](#defining-a-model-of-your-own)); a model file may
 also be written by hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
 model's `name`, its `variables` (each exactly a `name`, a `drift`, a noise strength `D` and an
-initial condition `init`), its `params` (each a `value`, a box from `lo` to `hi`, and the `box`'s
+initial condition `init`, a number or a range the start is drawn from for each recording), its
+`params` (each a `value`, a box from `lo` to `hi`, and the `box`'s
 coordinate, `linear` or `log`) and its display scales (`rescale`), and it may declare three parts
 more: named `intermediates`, `entry_points` through which a drive enters the drifts, and
 `constants`. PRISM reads versions 1 to 4 and refuses any other
@@ -555,8 +556,10 @@ opens it on a saved model, and **Back to your models** returns to the list.
    ([Which bounds file a cell is checked against](#which-bounds-file-a-cell-is-checked-against)).
 
 Training, the prior's stability sweep and the Fisher rotation start a user model from the initial
-conditions its definition declares; a simulated observation starts it from its cell file's
-(`core.registry`). So an edit to the cell file's initial conditions does not reach training.
+conditions its definition declares, each a number or, in a model file written by hand, a range the
+start is drawn from for each recording ([The model file's version 4](#the-model-files-version-4));
+a simulated observation starts it from its cell file's (`core.registry`). So an edit to the cell
+file's initial conditions does not reach training.
 
 A model of your own is simulated with the corrected step unless the noise strength D of a variable
 names that variable itself, directly or through the named intermediates it reads (D of `x` written
@@ -594,9 +597,10 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
 
 ### The model file's version 4
 
-A model file can declare more than the builder's form shows. Version 4 adds four things a model of
-your own may use: named intermediates, entry points through which a drive enters the drifts, derived
-scales and constants. The builder writes none of them, and opens a model that uses one read-only, so
+A model file can declare more than the builder's form shows. Version 4 adds five things a model of
+your own may use: starts drawn at random, named intermediates, entry points through which a drive
+enters the drifts, derived scales and constants. The builder writes none of them, and opens a model
+that uses one read-only, so
 a model that uses them is written by hand, with its bounds, cell and units files in
 `Bounds/<name>/`, `Cells/<name>/` and `Units/<name>/`, the bounds file's non-dimensional section in
 the model's parameter order. This is the file of the typed 3D hair-bundle model, which ships with
@@ -607,9 +611,9 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   "schema_version": 4,
   "name": "HAIRBUNDLEGATINGSPRING3D",
   "variables": [
-    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": -0.11},
-    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": -1.32},
-    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0.5}
+    {"name": "x",  "drift": "-(x_gs + k*x) + F",            "D": "1/(n*beta)",                "init": {"draw": "whole", "lo": 0, "hi": 9}},
+    {"name": "xa", "drift": "(x_gs - f_max*(1 - s*c))/lam", "D": "temp/(n*beta*lam)",         "init": {"draw": "whole", "lo": 0, "hi": 9}},
+    {"name": "c",  "drift": "(p - c)/tau",                  "D": "tau_c*p*(1 - p)/(n*tau^2)", "init": 0}
   ],
   "intermediates": [
     {"name": "a",    "expr": "exp(delta_E + beta/2)"},
@@ -650,6 +654,22 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   and the units are checked when the model is compiled (`core.Models.user_model.parse_user_model`),
   each refusal naming the names at fault. A model that fails either check is not registered, and
   Your own models lists its file with the reason.
+- **A variable's start** (`init`) is a number, or a range the start is drawn from anew for each
+  recording: `{"draw": "whole", "lo": a, "hi": b}`, a whole number from `a` to `b` inclusive, or
+  `{"draw": "uniform", "lo": a, "hi": b}`, a number between `a` and `b`, for a model on a continuous
+  scale. A whole range takes whole numbers, `lo` at most `hi`, and a uniform one finite numbers, `lo`
+  below `hi`; any other start is refused when the file is read, the variable and the key named. Each
+  place a start is made draws it where and as the built-in models draw theirs
+  (`core.SBI.Priors.user_prior.drawn_inits`): training, one start for each recording, and the prior's
+  stability sweep and its walk, each once, one start for each member of its batch, from numpy's
+  global random stream, which a seeded run seeds with torch's; the Fisher rotation and an
+  observation with no cell, one row, from a numpy stream of their own seeded at 0, which leaves the
+  global one where it was. Variables that share one form and one range are
+  drawn together, in variable order, as the built-in draws its two positions, so a model that
+  declares the built-in's rule starts, under one seed, exactly as the built-in does. A model whose
+  starts are all numbers draws nothing: it starts where it always did, and every draw after its starts
+  is as it was. An older file's starts are numbers. The first cell file a save writes starts a drawn
+  variable at its range's `lo`, since a cell is one preparation, with one start.
 - **Named intermediates** (`intermediates`, a list of `{"name", "expr"}`) are expressions that the
   drifts and the noise strengths read by name. They are evaluated in their order whenever the drift
   or the noise is, each from the state, the parameters and the intermediates listed before it: one
@@ -740,12 +760,13 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGA
   gives for every model of your own). A model that uses named intermediates and declares no entry
   point is admitted to parameter inference when it has a parameter, as any model of your own without
   an entry point is.
-- **The model builder** writes version 4. It opens a model that uses named intermediates, entry
-  points or constants read-only, a version-3 model with a drive among them, since its drive is an
-  entry point now: a save writes only what the form holds, and would drop them. The form is filled
-  from the file, the parameters as the file lists them, and every box, **Validate** and **Save
-  model** are disabled. The status line says why, naming the parts the model uses: for the typed
-  model, "This model uses named intermediates, entry points and constants, which the model builder
+- **The model builder** writes version 4. It opens a model that uses random starts, named
+  intermediates, entry points or constants read-only, a version-3 model with a drive among them, since
+  its drive is an entry point now: a save writes only what the form holds, one number for each start,
+  and would drop them. The form is filled from the file, the parameters as the file lists them and a
+  drawn start in words (`whole from 0 to 9`), and every box, **Validate** and **Save model** are
+  disabled. The status line says why, naming the parts the model uses: for the typed model, "This
+  model uses random starts, named intermediates, entry points and constants, which the model builder
   cannot show yet. It is open read-only, so that a save cannot drop them." **Back to your models**
   stays, and **Open model builder**, or another model's **Edit**, makes the form editable again. A
   version-4 file that uses none of those parts opens for editing, as an older file does
@@ -772,13 +793,14 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `f_scale`, and equal to rounding on the tier-1 box, where both derive the force scale from the
   temperature. A short run on the record clock, from the same initial conditions, traces what the
   built-in traces, undriven and driven (`tests/test_typed_hair_bundle.py`).
-- **It starts where its file says.** Training, the prior's stability screen and the Fisher rotation
-  start every simulation of the typed model from the initial conditions its file declares, the
-  master cell's (`x` −0.11, `xa` −1.32, `c` 0.5), where the built-in starts each at random, `x` and
-  `xa` each a whole number from 0 to 9 and `c` at 0. Where the bundle sits still and adapts slowly,
-  the start still shows after the settling PRISM discards, so there the two models' training
-  recordings differ; started alike, they agree. A simulated observation starts either model from its
-  cell file's initial conditions.
+- **It starts as the built-in does.** Its file draws the start of `x` and of `xa` anew for each
+  recording, each a whole number from 0 to 9, and starts `c` at 0, the built-in's rule. So in
+  training, the prior's stability screen, the Fisher rotation and an observation with no cell its
+  starts are, under one seed, the built-in's, bit for bit (`tests/test_typed_hair_bundle.py`). It
+  matters: where the bundle sits still and adapts slowly, the start still shows after the settling
+  PRISM discards, and there a model started elsewhere gives other training recordings than the
+  built-in's; started alike, the two agree. A simulated observation starts either model from its
+  cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
   model file and its three folders of input files, as for any model of your own; all of them are

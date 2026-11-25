@@ -120,7 +120,8 @@ when it holds nothing but a docstring.
   step with.
 - `Priors/hopf_prior.py`: the Hopf model's census and walk simulation.
 - `Priors/bp_prior.py`: the BP model's census and walk simulation.
-- `Priors/user_prior.py`: the same screen for a user model.
+- `Priors/user_prior.py`: the same screen for a user model, and `drawn_inits`, a user model's starts
+  wherever one is made: each a number, or drawn from its range where and as the built-ins draw theirs.
 - `Priors/log_uniform.py`: a log-uniform distribution that sbi's `MultipleIndependent` can move
   between devices.
 - `Priors/sbi_prior_wrapper.py`: gives sbi a mean and a standard deviation for a prior it can only
@@ -240,8 +241,8 @@ when it holds nothing but a docstring.
 - `screens/artifact_screen.py`: the part Records, over `core.artifacts`.
 - `screens/models_screen.py`: Your own models: the list of the user models, and the model builder.
 - `screens/model_builder_screen.py`: the user-model builder. It has no drive boxes and writes the
-  model file's version 4; a model that uses named intermediates, entry points or constants opens
-  read-only (`model_store.builder_view`).
+  model file's version 4; a model that uses random starts, named intermediates, entry points or
+  constants opens read-only (`model_store.builder_view`).
 - `screens/settings_screen.py`: Settings: the appearance, and This computer: the memory limit and
   the keep-awake switch, each remembered for this computer (`memory_limit.py`), with the free
   graphics-card memory read on request and what the last run on this computer measured.
