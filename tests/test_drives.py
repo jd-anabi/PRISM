@@ -7,8 +7,8 @@ WHAT THESE LOCK DOWN
       box declares every input of it, and x_scale / t_scale for an entry point with neither unit nor scale. A box that
       gives a named scale neither way is refused under the bounds, before any tensor is built.
     * An entry point's drive is the sum of its components divided by its scale; an undriven one reads exactly 0.
-    * Physical units convert into the cell's by dimension, from the units file's tokens, and a unit the file cannot
-      express is refused under the units.
+    * Physical units convert into the cell's by dimension, from the units file's tokens, a frequency bit for bit as
+      SimConfig.freq_si_to_cell converts it, and a unit the file cannot express is refused under the units.
     * The drive reaches the simulator on today's path: through gen_obs on the record clock, a model that reads its
       entry point traces exactly what the same model without one traces when handed the same drive on its implicit
       channel.
@@ -21,13 +21,13 @@ import pytest
 import torch
 
 from core import cli, config, drives, forcing, registry
-from core.Helpers import model_store, units
+from core.Helpers import file_manager, model_store, units
 from core.Models.user_model import EntryPoint, parse_user_model
 from core.refusals import Refusal
 from core.SBI import clock, pipeline
 
-# The master cell's units: nanometres, milliseconds, piconewtons, and a frequency token that is the time token's
-# reciprocal.
+# The master cell's units: nanometres, milliseconds, piconewtons, and kilohertz, a frequency token that no conversion
+# reads: a frequency is per cell time, from the time token.
 _CELL = ("nm", "ms", "pN", "kHz")
 
 # Three boxes' dimensional columns: the master box declares the force scale, the temperature box declares T in its
@@ -198,9 +198,9 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
 
 def test_physical_units_convert_into_the_cells_by_dimension():
     """A unit converts into the cell's by its dimension, from the units file's tokens: a length, a time and a force from
-    the file, a mass as force x time^2 / length, a temperature in kelvin, a frequency in the file's frequency token
-    when that is the reciprocal of its time token (kHz with ms) and per cell time otherwise, a phase as its number of
-    radians. Boltzmann's constant, given in SI, becomes SimConfig.k_b_cell. A component's settings convert from their
+    the file, a mass as force x time^2 / length, a temperature in kelvin, a frequency per cell time, from the time token,
+    whatever frequency token the file declares (kHz, Hz or none), a phase as its number of radians. Boltzmann's
+    constant, given in SI, becomes SimConfig.k_b_cell. A component's settings convert from their
     physical units (the amplitude and the offset in the entry point's unit, a length per time on the default scale;
     the frequency in hertz, onsets and time constants in seconds, the phase in radians), its entry, kind and sign kept;
     in another entry point's units it is a ValueError. Units without a force unit express neither a force entry point's
@@ -208,9 +208,9 @@ def test_physical_units_convert_into_the_cells_by_dimension():
     dimension no cell has a unit for."""
     for unit, factor in (("N", 1e12), ("Hz", 1e-3), ("s", 1e3), ("m/s", 1e6), ("kg", 1e9), ("J/K", 1e21)):
         assert units.to_cell(1.0, unit, _CELL) == pytest.approx(factor, rel=1e-12), unit
-    assert [units.cell_unit(u, _CELL) for u in ("N", "Hz", "s", "m", "K")] == ["pN", "kHz", "ms", "nm", "K"]
+    assert [units.cell_unit(u, _CELL) for u in ("N", "Hz", "s", "m", "K")] == ["pN", "1 / ms", "ms", "nm", "K"]
     assert units.to_cell(300.0, "K", _CELL) == 300.0 and units.to_cell(0.5, "rad", _CELL) == 0.5
-    for tokens in (("nm", "ms", "pN"), ("nm", "ms", "pN", "Hz")):
+    for tokens in (_CELL, ("nm", "ms", "pN"), ("nm", "ms", "pN", "Hz")):
         assert units.cell_unit("Hz", tokens) == "1 / ms", tokens
         assert units.to_cell(1.0, "Hz", tokens) == pytest.approx(1e-3, rel=1e-12), tokens
 
@@ -247,6 +247,26 @@ def test_physical_units_convert_into_the_cells_by_dimension():
         with pytest.raises(Refusal) as refused:
             asked()
         assert refused.value.field == "units"
+
+
+def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does():
+    """A frequency in hertz converts into the cell's exactly as SimConfig.freq_si_to_cell converts one today, bit for
+    bit, for the units file of every model shipped (nm ms pN kHz, nm ms, nm s): per cell time, from the time token,
+    whatever frequency token the file declares. So a drive built from a converted frequency has the phase forced mode
+    gives it at the same frequency. The files are only read."""
+    files = sorted(config.UNITS_PATH.glob("*/units.txt"))
+    assert len(files) >= 3, files
+    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
+    box = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    seen = set()
+    for path in files:
+        tokens = file_manager.parse_units_file(str(path))
+        cfg = cli.make_sim_config("NADROWSKI", labels, True, box, units_override=str(path), hw=config.cpu_device())
+        assert cfg.units_dict == tokens, path
+        seen.add(tokens)
+        for hz in (0.5, 3.0, 30.0, 31.64, 450.0, 0.1, 1.0, 7.3, 123.456, 1000.0 / 3.0, 2.2e-3, 1.7e4):
+            assert units.to_cell(hz, "Hz", tokens) == hz * cfg.freq_si_to_cell, (path.parent.name, tokens, hz)
+    assert {("nm", "ms", "pN", "kHz"), ("nm", "ms"), ("nm", "s")} <= seen, seen
 
 
 def test_a_drive_on_an_entry_point_reaches_the_simulator_through_the_record_clock():

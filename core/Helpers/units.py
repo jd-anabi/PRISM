@@ -26,9 +26,6 @@ _KELVIN = "K"
 # Each kind of token a cell's unit is built from: its name, the SI unit whose dimension finds it in the units file, and
 # the example a refusal names.
 _TOKEN_KINDS = (("force", "N", "pN"), ("length", "m", "nm"), ("time", "s", "ms"))
-# How far a frequency token's value per cell time may be from 1 and still be the time token's reciprocal: the
-# tolerance of SimConfig.check_unit_consistency, the same reading of the same file.
-_RECIPROCAL_TOLERANCE = 1e-9
 
 
 def dimension(unit: str):
@@ -120,12 +117,6 @@ def _first_of(found: list, unit: str):
     return next((token for token, dim in found if dim == want), None)
 
 
-def _is_reciprocal(frequency: str, time: str) -> bool:
-    """True when the frequency token ``frequency`` is the reciprocal of the time token ``time``, as kHz is of ms."""
-    per_time = config.unit_registry().Quantity(1.0, frequency).to(f"1 / {time}").magnitude
-    return abs(per_time - 1.0) <= _RECIPROCAL_TOLERANCE
-
-
 def _power(token: str, exponent) -> str:
     """``token`` raised to the magnitude of ``exponent``, as pint spells it: the token alone at 1."""
     magnitude = abs(exponent)
@@ -140,9 +131,10 @@ def cell_unit(unit: str, tokens: tuple) -> str:
 
     A length, a time and a force are the file's own tokens, each found by its dimension; a mass is force x time^2 /
     length, and a temperature is kelvin. So, in that cell, N is "pN", J/K "pN * nm / K", m/s "nm / ms" and kg
-    "pN * ms ** 2 / nm". A frequency is the file's frequency token when that is the reciprocal of its time token
-    ("kHz" beside ms), and "1 / <time>" otherwise: a drive's frequency is read per cell time whatever the file names
-    for frequency, as ``SimConfig.freq_si_to_cell`` reads it. A dimensionless unit (a radian) is "dimensionless".
+    "pN * ms ** 2 / nm". A frequency is per cell time, "1 / ms" there, taken from the time token as
+    ``SimConfig.freq_si_to_cell`` takes it: a drive's frequency is read per cell time, and a frequency token the file
+    declares is never used for a conversion (matched against a cell of milliseconds, a declared Hz would read every
+    drive's frequency a thousand times too high). A dimensionless unit (a radian) is "dimensionless".
 
     A Refusal under the units when the file cannot express the unit: it names no unit of a kind the dimension needs
     (newtons, on units without a force unit), the dimension is not one of a cell's (an ampere), or one of its tokens
@@ -157,10 +149,6 @@ def cell_unit(unit: str, tokens: tuple) -> str:
     powers = {"force": mass, "length": dim[_LENGTH] - mass, "time": dim[_TIME] + 2 * mass}
     temperature = dim[_TEMPERATURE]
     chosen = {kind: _first_of(found, si) for kind, si, _ in _TOKEN_KINDS}
-    if powers == {"force": 0, "length": 0, "time": -1} and temperature == 0:
-        frequency = _first_of(found, "Hz")
-        if frequency is not None and chosen["time"] is not None and _is_reciprocal(frequency, chosen["time"]):
-            return frequency
     missing = [(kind, example) for kind, _, example in _TOKEN_KINDS if powers[kind] != 0 and chosen[kind] is None]
     if missing:
         kinds = " and ".join(f"a {kind} unit" for kind, _ in missing)
