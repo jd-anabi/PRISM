@@ -135,13 +135,15 @@ nm ms pN kHz
   so under "Before you start" (marked Attention) when the configuration in use declares tokens that
   disagree (`core.sim_config.SimConfig.check_unit_consistency`); the command-line tool does not check.
 - A force token is needed wherever a force in newtons is converted: a forced-mode drive, the chi
-  drive amplitude, and a tier-1 box.
+  drive amplitude, a tier-1 box, and a drive at a model's entry point, or a constant, whose dimension
+  holds a mass, as a force's and an energy's do
+  ([The model file's version 4](#the-model-files-version-4)).
 - The window's step 1, Model and options, can take the tokens typed in place of the file ("Typed
   here"), or a units file from any folder ("Choose a units file…"), which it reads at once and
   refuses in words if it holds no units ([The inference settings](window.md#the-inference-settings)).
 
 **Model files**, `Resources/Models/<NAME>.json`, define user models, one JSON file per model, named
-after it in capitals. The model builder writes them, together with a first bounds, cell and units
+after it. The model builder writes them, together with a first bounds, cell and units
 file for the model ([Defining a model of your own](#defining-a-model-of-your-own)); a model file may
 also be written by hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
 model's `name`, its `variables` (each exactly a `name`, a `drift`, a noise strength `D` and an

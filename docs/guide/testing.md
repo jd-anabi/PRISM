@@ -145,9 +145,11 @@ and the session guards).
   (the named intermediates, the entry points, the derived scales and the constants, with their
   rules), the generated steps, the model file's versions (the strict reader of version 4, the check
   and the migration of versions 1 to 3, the save, which writes version 4) and the model builder, its
-  read-only opening among them. `tests/test_drives.py`: a drive at an entry point (`core.drives`)
-  and the conversion of physical units into a cell's (`core.Helpers.units`); it writes no file, and
-  registers the two models it simulates in memory and takes them out again.
+  read-only opening among them; it also holds tests of the program's look, its icons, its start and
+  the requests a run makes of Windows, its seven display-marked tests among them.
+  `tests/test_drives.py`: a drive at an entry point (`core.drives`) and the conversion of physical
+  units into a cell's (`core.Helpers.units`); it writes no file, and registers the two models it
+  simulates in memory and takes them out again.
   `tests/test_typed_hair_bundle.py`: the shipped typed 3D hair-bundle model against the built-in
   Nadrowski model, by name (its input files, its drift, its noise, its two generated steps, the
   corrected step, its drive on the force-scale and the temperature boxes, and a short run on the

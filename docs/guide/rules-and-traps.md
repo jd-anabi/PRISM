@@ -564,7 +564,7 @@ The rules themselves are in
 - **Units that cannot express a drive's setting or a constant are refused before anything is
   built.** A drive in newtons has no value in a cell whose units name no force. Guard:
   `core.Helpers.units.cell_unit` (field `units`), which `core.drives.component_in_cell_units` and
-  `constants_in_cell_units` reach before they convert anything. Pinned by
+  `constants_in_cell_units` reach before any tensor is built. Pinned by
   `tests/test_drives.py::test_physical_units_convert_into_the_cells_by_dimension`.
 - **A frequency is per cell time, never read off the frequency token.** A declared Hz matched against
   a cell of milliseconds would make every drive a thousand times too fast. Guard: `units.cell_unit`
