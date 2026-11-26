@@ -585,6 +585,15 @@ def sim_keep_elements(n_fine: int, steady_idx: int, n_out: int) -> int:
     return n_out * max(0, n_fine - steady_idx)
 
 
+def largest_segment(n_fine: int, steady_idx: int) -> int:
+    """Rows of the largest segment the solver integrates in one go, in a run of ``n_fine`` fine points whose first
+    ``steady_idx`` steps are the settling: the recorded part is cut into segments of at most CHUNK_LEN steps, but the
+    settling is one segment of ``steady_idx + 1`` rows however long it is (``FrameClock.segments``), so whichever of
+    the two is the larger, neither more than the run's points. Counting CHUNK_LEN alone would plan a settling longer
+    than it -- 200,000 steps, on a box whose time scales are in seconds -- as a smaller buffer than it is."""
+    return max(min(n_fine, CHUNK_LEN), min(n_fine, steady_idx + 1))
+
+
 def peak_sim_elements(batch_size: int, n_fine: int, steady_idx: int, n_vars: int, n_ch: int,
                       n_out: int) -> int:
     """Device elements a simulation batch holds at its PEAK, for one geometry.
@@ -595,11 +604,11 @@ def peak_sim_elements(batch_size: int, n_fine: int, steady_idx: int, n_vars: int
     worse than no display.
 
     The (n_vars, T) solution buffer and the (n_ch, T) drive are live throughout. The solver's
-    (seg, n_vars) buffer and the (n_out, T - steady_idx) copy are NOT concurrent with each other --
-    the copy is taken after the last segment is released -- so the peak takes their max, not their
-    sum. Summing over-counts by ~20% at the training geometry.
+    (seg, n_vars) buffer, ``seg`` its largest segment (``largest_segment``), and the (n_out, T - steady_idx)
+    copy are NOT concurrent with each other -- the copy is taken after the last segment is released -- so the
+    peak takes their max, not their sum. Summing over-counts by ~20% at the training geometry.
     """
-    seg = min(n_fine, CHUNK_LEN)
+    seg = largest_segment(n_fine, steady_idx)
     return (n_vars * n_fine + n_ch * n_fine
             + max(n_vars * seg, sim_keep_elements(n_fine, steady_idx, n_out))) * batch_size
 
@@ -906,7 +915,7 @@ def _gen_obs_retry(model, params, t, inits, force, n_segs, steady_idx, fixed_dic
         n_keep = (1 if var_idx is not None else inits.shape[-1]) * max(0, t.shape[0] - steady_idx)
         _budget_note_oom(batch_size * (inits.shape[-1] * t.shape[0]
                                        + (force.shape[1] if force.dim() > 2 else 1) * t.shape[0]
-                                       + max(inits.shape[-1] * min(t.shape[0], CHUNK_LEN), n_keep)))
+                                       + max(inits.shape[-1] * largest_segment(t.shape[0], steady_idx), n_keep)))
 
     # Outside the except: while `err` is bound its traceback pins the failed attempt's tensors
     # (the solver's whole (n_vars, batch, T) buffer among them), so releasing there frees nothing.
@@ -1877,7 +1886,7 @@ def gen_training_data(model: str, prior: torch.distributions.Distribution, forci
             # SimulationError means the batch's own tensors, not the solver), and this is the place
             # it actually bites: `_per_row` is what _budget_note_oom charges the learned cap
             # with, so under-counting here taught the cap a number smaller than what really failed.
-            _seg = min(n_fine_total, CHUNK_LEN)
+            _seg = largest_segment(n_fine_total, steady_idx)
             _n_keep = max(0, n_fine_total - steady_idx)              # var_idx=0 on every path here
             _per_row = (inits.shape[-1] * n_fine_total
                         + _FORCE_BUILD_PEAK_MULTIPLE * n_force_ch * n_fine_total
