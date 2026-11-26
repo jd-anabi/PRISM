@@ -25,9 +25,20 @@ import traceback
 import warnings
 from contextlib import contextmanager
 
+import tqdm.std
+
 from core import logging_root, runs  # runs also sets the ``core`` logger to INFO at import
 
 from .vt import StreamRouter
+
+# tqdm's monitor thread stays off: no bar made after this line starts one. The monitor wakes every ten seconds
+# and takes tqdm's write lock, which a stop raised inside a redraw leaves held (see reset_tqdm_lock); a monitor
+# that woke before the reset waits on the old lock for good, and tqdm's handler at the interpreter's exit joins
+# it, so the process never ends. Set here, in the module whose writes raise inside a redraw, because it is
+# imported before any bar is made: by the run's controller and its worker, before any run starts in the window,
+# and while the suite collects, before any test runs. The monitor only repaints a bar gone quiet; nothing PRISM
+# computes or shows depends on it, and the run's progress readers (core/progress.py) do not read tqdm's frames.
+tqdm.std.tqdm.monitor_interval = 0
 
 PUMP_HZ = 15.0
 _TICK = 1.0 / PUMP_HZ
@@ -61,11 +72,12 @@ class CancelToken:
     would replace the clean traceback with a chained one and abort the teardown writes that carry a leave=True
     bar's final frame into the log. One raise, then quiet.
 
-    The raise is restricted to the OWNER (worker) thread. tqdm runs a TMonitor DAEMON thread that
-    force-refreshes a bar gone quiet for >=maxinterval (10s) -- that refresh writes to our stream too.
-    Without the owner guard, the monitor thread would reach check() first, consume the latch, raise
-    WorkerCancelled where nobody catches it (killing the monitor), and leave the worker thread to sail
-    past a fired latch -- silently losing the cancel for the whole run.
+    The raise is restricted to the OWNER (worker) thread. The redirect is process-wide, so a write from any
+    other thread reaches check() too: a print on the window's own thread, say. tqdm's monitor thread, which
+    force-refreshed a bar gone quiet from a thread of its own, was one such writer; it is now off (the top of
+    this module says why), and the guard stays for every other. Without it, such a write would consume the
+    latch, raise WorkerCancelled where nobody catches it, and leave the worker thread to sail past a fired
+    latch -- silently losing the cancel for the whole run.
 
     A stop asked for can be WITHDRAWN until it is taken (``withdraw``). The lock makes the two one decision:
     ``check`` reads ``requested`` again under it before it fires, so a withdraw that came between its first,
@@ -87,7 +99,7 @@ class CancelToken:
         if not self.requested.is_set() or self.fired:
             return
         if self._owner is not None and threading.get_ident() != self._owner:
-            return                            # a non-worker writer (tqdm's monitor) -- do not consume
+            return                            # a non-worker writer (the window's thread) -- do not consume
         with self._lock:
             if not self.requested.is_set():   # withdrawn since the reading above: the run goes on
                 return
@@ -114,6 +126,11 @@ def reset_tqdm_lock() -> None:
     may not own, so we ABANDON it: drop the class-level sub-locks and install a fresh write lock. Safe
     because only one run happens at a time (the app-wide guard) and this runs after the run unwound, so
     no bar is live. Verified to clear the deadlock.
+
+    A thread already waiting on the abandoned lock is never released: the fresh lock is not the one it
+    waits on. That is why tqdm's monitor thread must stay off (the top of this module turns it off): it
+    takes this lock each time it wakes, a monitor that woke between the raise and this reset would wait
+    for good, and tqdm's handler at the interpreter's exit joins it, so the process would never end.
     """
     try:
         from tqdm import tqdm

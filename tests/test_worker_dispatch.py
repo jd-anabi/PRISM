@@ -192,6 +192,91 @@ def test_cancel_token_latches_and_leaves_tqdm_usable():
     th.join(3.0)
     assert made == [True], "tqdm deadlocked after a cancel -- the write lock was not recovered"
 
+def test_tqdm_monitor_is_off_once_the_streams_module_is_imported():
+    """tqdm's monitor thread is off once the module whose streams take a stop is imported, and a bar made then
+    starts none. A stop raised inside a bar's redraw leaves tqdm's write lock held; a monitor that woke before the
+    lock was replaced would wait on it for good, and tqdm's handler at the interpreter's exit joins the monitor, so
+    the process would never end. A monitor an earlier test made may still be running in this process, so the bar
+    is held to the monitors there before it, and the switch itself is read too."""
+    import threading
+
+    from tqdm import TMonitor
+
+    import core.gui.streams  # noqa: F401 -- its import is what turns the monitor off
+
+    def monitors():
+        return {thread for thread in threading.enumerate() if isinstance(thread, TMonitor)}
+
+    before = monitors()
+    with open(os.devnull, "w") as sink:
+        tqdm(range(2), file=sink).close()
+    assert (tqdm.monitor_interval, monitors() - before) == (0, set()), (
+        "tqdm's monitor is on once the streams module is imported")
+
+def test_a_run_stopped_inside_a_redraw_lets_the_process_end():
+    """A run stopped inside a bar's redraw leaves the process free to end. The stop's raise skips the release of
+    tqdm's write lock, which a redraw takes and lets go of by hand, so the lock stays held, by a thread that has
+    ended, until the stop's teardown installs a fresh one. tqdm's monitor, had it woken in between, would wait on
+    the old lock for good, and tqdm's handler at the interpreter's exit joins the monitor: the process would never
+    end. In a process of its own, the monitor is set to wake five times a second before the streams module is
+    imported, the stop is taken in a bar's first frame, on a thread of its own, and the lock is held for a second
+    before it is replaced; the process must then end, in a few seconds."""
+    import subprocess
+    import textwrap
+
+    script = textwrap.dedent('''
+        import threading
+        import time
+
+        import tqdm.std
+
+        tqdm.std.tqdm.monitor_interval = 0.2       # woken within the second below, unless the import turns it off
+        from core.gui.streams import CancelToken, WorkerCancelled, reset_tqdm_lock
+
+        token = CancelToken()
+        token.requested.set()
+
+
+        class Stream:
+            def write(self, text):
+                token.check()                       # where a run's own stream takes a stop
+                return len(text)
+
+            def flush(self):
+                pass
+
+
+        def run():
+            token.arm()
+            try:
+                tqdm.std.tqdm(range(3), file=Stream())   # its first frame raises inside refresh()
+            except WorkerCancelled:
+                pass
+
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+        lock = tqdm.std.TqdmDefaultWriteLock.th_lock
+        if lock.acquire(blocking=False):           # free: the stop did not land inside a redraw
+            lock.release()
+            raise SystemExit("the stop left tqdm's lock free, so nothing here is tested")
+        time.sleep(1)                               # the lock still held, by a thread that has ended
+        reset_tqdm_lock()
+        print("the lock was replaced", flush=True)
+    ''')
+    try:
+        done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                              env=dict(os.environ, KMP_DUPLICATE_LIB_OK="TRUE", QT_QPA_PLATFORM="offscreen"),
+                              capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired as expired:   # run() kills the process before it raises this
+        done, printed = None, expired.stdout
+    if done is None:
+        pytest.fail(f"The process hung at exit: it had printed {printed!r}, and it was still alive a minute after "
+                    "it started, when it was killed.", pytrace=False)
+    assert (done.returncode, "the lock was replaced" in done.stdout.splitlines()) == (0, True), (
+        done.returncode, done.stdout, done.stderr)
+
 def test_dispatched_run_cancels_cleanly_and_a_later_run_still_works(monkeypatch):
     """End to end: a run stopped mid-flight ends as stopped (the worker said `cancelled`, not `error`),
     the stop button of the run's page shown, named for the run and pressable while the run goes, asking what the
@@ -370,9 +455,10 @@ def test_a_deleted_panel_leaves_the_set_a_run_locks_and_a_later_run_starts():
     assert run(second) == ["done"] and not controller().is_live(), "a run after a deleted panel did not complete"
 
 def test_cancel_is_not_consumed_by_a_non_worker_thread():
-    """tqdm's TMonitor daemon force-refreshes a quiet bar, writing to our stream from ITS thread. If
-    that write consumed the cancel latch, it would raise where nobody catches it and leave the worker
-    to sail past a fired latch -- silently losing the cancel. Only the armed (worker) thread may raise."""
+    """The window's own thread writes to our stream too, the redirect being process-wide (tqdm's monitor
+    thread did as well, before it was turned off). If that write consumed the cancel latch, it would raise
+    where nobody catches it and leave the worker to sail past a fired latch -- silently losing the cancel.
+    Only the armed (worker) thread may raise."""
     import threading
     from core.gui.streams import CancelToken, WorkerCancelled
 
@@ -382,7 +468,7 @@ def test_cancel_is_not_consumed_by_a_non_worker_thread():
 
     def worker():
         token.arm()                            # redirect_streams arms on the worker thread
-        # a non-worker ("monitor") write happens first and must NOT consume the latch
+        # a non-worker write happens first and must NOT consume the latch
         other = threading.Thread(target=token.check)
         other.start()
         other.join()
@@ -2173,10 +2259,9 @@ def test_the_completion_write_runs_inside_the_deferred_cancel_section(tmp_path, 
 
 
 def test_cancel_deferred_applies_only_to_the_thread_that_entered_it():
-    """PER THREAD: the window runs its task on a worker thread while tqdm's monitor and the GUI thread
-    write too, so a section held on ANOTHER thread must not defer the armed thread's cancel. A
-    process-wide flag would let any thread's section swallow the worker's checkpoint for as long as
-    that section stayed open."""
+    """PER THREAD: the window runs its task on a worker thread while the GUI thread writes too, so a
+    section held on ANOTHER thread must not defer the armed thread's cancel. A process-wide flag would
+    let any thread's section swallow the worker's checkpoint for as long as that section stayed open."""
     import threading
 
     import pytest
