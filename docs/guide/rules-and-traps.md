@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 58d46c00.
+Checked against commit 2d8d2157.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table; and the traps: mistakes that once

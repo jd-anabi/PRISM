@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit 58d46c00.
+Checked against commit ce9af6c4.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every

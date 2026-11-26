@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit 58d46c00.
+Checked against commit 2d8d2157.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, the three observation modes and

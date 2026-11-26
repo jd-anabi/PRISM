@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit 58d46c00.
+Checked against commit b80b0065.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
