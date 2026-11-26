@@ -213,14 +213,16 @@ def test_tqdm_monitor_is_off_once_the_streams_module_is_imported():
     assert (tqdm.monitor_interval, monitors() - before) == (0, set()), (
         "tqdm's monitor is on once the streams module is imported")
 
-def test_a_run_stopped_inside_a_redraw_lets_the_process_end():
+def test_a_run_stopped_inside_a_redraw_lets_the_process_end(tmp_path):
     """A run stopped inside a bar's redraw leaves the process free to end. The stop's raise skips the release of
     tqdm's write lock, which a redraw takes and lets go of by hand, so the lock stays held, by a thread that has
     ended, until the stop's teardown installs a fresh one. tqdm's monitor, had it woken in between, would wait on
     the old lock for good, and tqdm's handler at the interpreter's exit joins the monitor: the process would never
     end. In a process of its own, the monitor is set to wake five times a second before the streams module is
     imported, the stop is taken in a bar's first frame, on a thread of its own, and the lock is held for a second
-    before it is replaced; the process must then end, in a few seconds."""
+    before it is replaced; the process must then end, in a few seconds. Its output goes to files of this test's own,
+    never to pipes, so that the minute's timeout ends the test whatever starts the interpreter: a pipe is read to
+    its end, which a process left holding it never gives, and the wait for it would have no timeout."""
     import subprocess
     import textwrap
 
@@ -265,17 +267,20 @@ def test_a_run_stopped_inside_a_redraw_lets_the_process_end():
         reset_tqdm_lock()
         print("the lock was replaced", flush=True)
     ''')
-    try:
-        done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
-                              env=dict(os.environ, KMP_DUPLICATE_LIB_OK="TRUE", QT_QPA_PLATFORM="offscreen"),
-                              capture_output=True, text=True, timeout=60)
-    except subprocess.TimeoutExpired as expired:   # run() kills the process before it raises this
-        done, printed = None, expired.stdout
+    printed, said = tmp_path / "printed.txt", tmp_path / "said.txt"
+    with open(printed, "w", encoding="utf-8") as out, open(said, "w", encoding="utf-8") as err:
+        try:
+            done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                                  env=dict(os.environ, KMP_DUPLICATE_LIB_OK="TRUE", QT_QPA_PLATFORM="offscreen"),
+                                  stdout=out, stderr=err, timeout=60)
+        except subprocess.TimeoutExpired:          # run() kills the process before it raises this
+            done = None
+    lines = printed.read_text(encoding="utf-8", errors="replace").splitlines()
     if done is None:
-        pytest.fail(f"The process hung at exit: it had printed {printed!r}, and it was still alive a minute after "
-                    "it started, when it was killed.", pytrace=False)
-    assert (done.returncode, "the lock was replaced" in done.stdout.splitlines()) == (0, True), (
-        done.returncode, done.stdout, done.stderr)
+        pytest.fail(f"The process hung at exit: it had printed {lines!r}, and it was still alive a minute after it "
+                    "started, when it was killed.", pytrace=False)
+    assert (done.returncode, "the lock was replaced" in lines) == (0, True), (
+        done.returncode, lines, said.read_text(encoding="utf-8", errors="replace"))
 
 def test_dispatched_run_cancels_cleanly_and_a_later_run_still_works(monkeypatch):
     """End to end: a run stopped mid-flight ends as stopped (the worker said `cancelled`, not `error`),

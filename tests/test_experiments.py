@@ -274,13 +274,18 @@ def _lasting(length) -> dict:
 def test_a_recording_is_a_whole_number_of_frames(tmp_path):
     """A recording holds a whole number of frames, at least two: a length between two frames would be cut to the
     shorter one without a word, and one frame is no recording. So 10.0005 s at a frame of 1 ms, one frame and no length
-    at all are refused, naming the recording's length; 10 s and two frames are read as they are."""
-    for length, words in ((10.0005, "not a whole number of frames"), (0.001, "at least 2"), (0, "above 0")):
+    at all are refused, naming the recording's length; 10 s and two frames are read as they are. The count is held to
+    a billionth of itself, not to exact division: 0.043 s divides to just under 43 frames and is read, as 43, and
+    10 s + 2e-8 s, two hundred-thousandths of a frame past 10,000, is refused."""
+    for length, words in ((10.0005, "not a whole number of frames"), (0.001, "at least 2"), (0, "above 0"),
+                          (10 + 2e-8, "not a whole number of frames")):
         refusal = _refused(tmp_path, _lasting(length))
         assert _places(refusal) == ["recordings[1].length"], (length, refusal.message)
         assert words in refusal.problems[0].message, refusal.message
     for length in (10.0, 0.002):
         assert read_experiment(_write(tmp_path, _lasting(length))).recordings[1].length == length
+    assert 0.043 / 0.001 < 43 and round(0.043 / 0.001) == 43
+    assert read_experiment(_write(tmp_path, _lasting(0.043))).recordings[1].length == 0.043
 
 
 def _kicked(component, *lengths) -> dict:
@@ -335,7 +340,9 @@ def test_a_growing_exponential_is_bounded(tmp_path):
     """A growing exponential may grow by at most e^50 within a recording, so that the drive stays a finite number: 60 s
     from an onset of 0 at a time constant of 1 s is e^60, and is refused in the condition that holds it and in the
     family's boxes, which hold it too; in the boxes alone it is refused there, whether the sign is fixed at 1 or drawn.
-    At a time constant of 2 s it is e^30 and is read, and a decaying one is read at any time constant."""
+    At a time constant of 2 s it is e^30 and is read, and a decaying one is read at any time constant. The bound itself
+    is e^50, in the condition and in the boxes alike: at a time constant of 1 s, a longest recording of 50 s grows by
+    exactly e^50 and is read, and one of 50.001 s is refused, in both places, and in the boxes alone."""
     refusal = _refused(tmp_path, _rising(60.0, 0.0, 1.0, 1))
     assert _places(refusal) == ["conditions[1].components[0]", "family.boxes.exponential"]
     assert "'rise'" in refusal.problems[0].message and "e^60" in refusal.problems[0].message
@@ -344,6 +351,16 @@ def test_a_growing_exponential_is_bounded(tmp_path):
     for document in (_rising(60.0, 0.0, 2.0, 1), _rising(60.0, 0.0, 1.0, -1), _drawn(2.0, {"value": 1}),
                      _drawn(1.0, {"value": -1})):
         assert read_experiment(_write(tmp_path, document)) is not None
+    for longest in (50.0, 50.001):
+        rising, drawn = _rising(longest, 0.0, 1.0, 1), _drawn(1.0, {"value": 1})
+        for document in (rising, drawn):
+            document["family"]["length"]["hi"] = longest           # the longest recording either can hold
+        if longest == 50.0:
+            assert read_experiment(_write(tmp_path, rising)) is not None, "growth of exactly e^50 was refused"
+            assert read_experiment(_write(tmp_path, drawn)) is not None, "growth of exactly e^50 was refused"
+        else:
+            assert _places(_refused(tmp_path, rising)) == ["conditions[1].components[0]", "family.boxes.exponential"]
+            assert _places(_refused(tmp_path, drawn)) == ["family.boxes.exponential"]
 
 
 def _with_kinds_of_sin_alone(document):

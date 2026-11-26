@@ -3382,6 +3382,7 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
     from core import config
     from tests import _settings_folder
     words = "the suite changed what the real inputs folder"
+    monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path / "inputs")
     monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "inputs" / "Models")
     plans = config.plans_folder("NADROWSKI")
     plan = plans / "usual.txt"
@@ -3458,22 +3459,25 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
 
 
 def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, monkeypatch):
-    """The folder of the program's inputs a person edits by hand -- every model's folder, with its bounds files, its
-    cells, its units file and a model's own file, in the folder of every model's -- holds at the run's end what it held
-    as it began: the same paths, and each file the same bytes. A file left there would be read by the next launch as
-    one of the person's own, a model among the person's models, and a file written over cannot be brought back. The
-    session's guard keeps the folder's listing and its files' bytes as the run begins and checks them as it ends; its
-    own function is driven here as the test runner drives it, with the program's inputs put in a folder of this test's
-    own. A run that changes nothing passes, and so does one whose test model came and went; a file added in a model's
-    folder of bounds files, in its folder of cells, in its own folder and in the folder of every model's, a file
-    rewritten under its own name, a file taken away and the folder made where there was none each fail it, and so does
-    a run that changes two models' folders, which names both. A failure names the folder and the path, a file rewritten
-    marked so, and says that a file saved by hand during the run fails the same way; it never says what a file holds.
-    The guard stands for the whole session, by itself."""
+    """The program's inputs a person edits by hand, everything under the inputs' root -- every model's folder, with its
+    bounds files, its cells, its units file and a model's own file, in the folder of every model's, and whatever stands
+    beside that folder -- hold at the run's end what they held as it began: the same paths, and each file the same
+    bytes. A file left there would be read by the next launch as one of the person's own, a model among the person's
+    models, and a file written over cannot be brought back. The session's guard keeps the root's listing and its files'
+    bytes as the run begins and checks them as it ends; its own function is driven here as the test runner drives it,
+    with the program's inputs put in a folder of this test's own. A run that changes nothing passes, and so does one
+    whose test model came and went; a file written beside the folder of every model's, where the earlier layout kept a
+    model's bounds files, fails it, and so does a file added in a model's folder of bounds files, in its folder of
+    cells, in its own folder and in the folder of every model's, a file rewritten under its own name, a file taken away
+    and the root made where there was none, and a run that changes two models' folders, which names both. A failure
+    names the root and the path, a file rewritten marked so, and says that a file saved by hand during the run fails
+    the same way; it never says what a file holds. The guard stands for the whole session, by itself."""
     import shutil
     from core import config
     words = "the suite changed what the real inputs folder"
-    models = tmp_path / "inputs" / "Models"
+    inputs = tmp_path / "inputs"
+    models = inputs / "Models"
+    monkeypatch.setattr(config, "RESOURCES_ROOT", inputs)
     monkeypatch.setattr(config, "MODELS_PATH", models)
     # Written out here, not read off the guard: the folders of a model's own and the folder of every model's.
     folders = (config.bounds_folder("NADROWSKI"), config.cells_folder("NADROWSKI"), config.model_folder("NADROWSKI"),
@@ -3507,23 +3511,32 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
         assert "words" not in said.replace(words, ""), f"the check said what a file holds: {said}"
         return said
 
+    earlier = inputs / "Bounds" / "nadrowski" / "left.txt"              # where the earlier layout kept a bounds file
+
+    def written_where_the_earlier_layout_kept_it() -> None:
+        earlier.parent.mkdir(parents=True)
+        earlier.write_text("a test's words", encoding="utf-8")
+
+    said = failure(written_where_the_earlier_layout_kept_it)
+    assert f"{words} {inputs} holds" in said and repr(str(earlier)) in said, said
+    shutil.rmtree(inputs / "Bounds")
     for folder in folders:
         added = folder / "left.txt"
         said = failure(lambda: added.write_text("a test's words", encoding="utf-8"))
-        assert f"{words} {models} holds" in said and repr(str(added)) in said, (folder, said)
+        assert f"{words} {inputs} holds" in said and repr(str(added)) in said, (folder, said)
         added.unlink()
     said = failure(lambda: cell.write_text("a test's words", encoding="utf-8"))
-    assert f"{words} {models} holds" in said and repr(f"{cell} (rewritten)") in said, said
+    assert f"{words} {inputs} holds" in said and repr(f"{cell} (rewritten)") in said, said
     said = failure(cell.unlink)
-    assert f"{words} {models} holds" in said and repr(str(cell)) in said, said
-    shutil.rmtree(models)
-    said = failure(models.mkdir)
-    assert f"{words} {models} holds" in said and "['the folder itself (made)']" in said, said
+    assert f"{words} {inputs} holds" in said and repr(str(cell)) in said, said
+    shutil.rmtree(inputs)
+    said = failure(inputs.mkdir)
+    assert f"{words} {inputs} holds" in said and "['the folder itself (made)']" in said, said
     the_person_s()
     both = (config.bounds_folder("NADROWSKI") / "one.txt", config.model_folder("SHM") / "two.txt")
     config.model_folder("SHM").mkdir()
     said = failure(lambda: [path.write_text("a test's words", encoding="utf-8") for path in both])
-    assert f"{words} {models} holds" in said and all(repr(str(path)) in said for path in both), (
+    assert f"{words} {inputs} holds" in said and all(repr(str(path)) in said for path in both), (
         f"the failure did not name both models' folders: {said}")
 
     tree = ast.parse((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"))

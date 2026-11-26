@@ -2,51 +2,61 @@
 memory planner's count of a long settling.
 
 WHAT THESE LOCK DOWN
-    * One spontaneous recording of one row is today's simulated observation, bit for bit: the record clock, the
-      simulation, the frames and the rescale that generate_observations runs.
-    * A driven recording hands the simulator today's forced drive for its condition's settings, bit for bit, and traces
-      today's forced run; its drive at the frames is its condition's, in the entry point's unit, newtons.
+    * One spontaneous recording of one row is today's simulated observation, bit for bit: the observation that
+      orchestrator.generate_observations itself makes of the cell, from a simulation on the same record clock.
+    * A driven recording hands the simulator today's forced drive for its condition's settings, bit for bit, the drive
+      generate_observations hands its forced run, and traces that run; its drive at the frames is its condition's, in
+      the entry point's unit, newtons. A drive of a step and a tone is handed as it is returned: at the frames, times
+      the entry point's scale, the one is the other.
     * Each recording has its own length, and so its own count of frames, found by rounding.
     * A measurement noise of 0 draws nothing and leaves every channel as the noiseless path makes it, bit for bit; a
-      noise above 0 is white and Gaussian, of that standard deviation, drawn from a generator of its own, so that the
-      simulations draw as they would without it. The channels are made out of place: the kept states and the
-      parameters are as they were after them.
+      noise above 0 is white and Gaussian, of that standard deviation, drawn from one generator of its own for the
+      call, so that each recording's noise is its own and the simulations draw as they would without it. The channels
+      are made out of place: the kept states and the parameters are as they were after them.
     * What the model, its box or its units cannot take is refused before anything is simulated: a condition on an entry
       point the model does not declare, or any condition for a model that declares none, under the experiment, naming
       the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
       under the bounds, naming the channel and the parameter; a channel's expression naming an entry point; units that
       cannot express a setting; a drive whose scale the box gives neither way; and a settling too long to simulate.
     * Each recording draws its own starts, in order, unless starts are given, and then every recording starts there.
-    * Many rows run on the clock of a step per row, each at its own time scale, with one count of frames.
+    * Many rows run on the clock of a step per row, in one simulation of them all, each at its own time scale, with one
+      count of frames.
     * The memory planner counts the settling as the one segment it is: a run's settling is integrated in one segment of
       steady_idx + 1 rows however long it is, and its recorded part in segments of at most CHUNK_LEN steps, so the
-      largest segment the solver holds is whichever of the two is the larger. A settling of 200,000 steps is counted as
-      200,001 rows. Every shipped box but those of the two test models, SHM and SHM2, settles in far fewer steps than
-      CHUNK_LEN, so each is planned exactly as it was, at its shortest and at its longest recording.
+      largest segment the solver holds is whichever of the two is the larger, as the record clock's own plan says. A
+      settling of 200,000 steps is counted as 200,001 rows. Every box on disk whose settling fits in a segment is
+      planned exactly as it was, at its shortest and at its longest recording: every shipped box but those of the two
+      test models, SHM and SHM2, which are planned larger.
+    * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py imports
+      core.drives, and nothing imports core.SBI.recordings.
 
-Nothing here writes a file. The models of one's own are registered from their files, as the window registers them, and
-the one model written here is registered in memory; each is taken out again. Where what is simulated does not matter,
-a stand-in for gen_obs simulates nothing, and the tests stay fast.
+Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own.
+The models of one's own are registered from their files, as the window registers them, and the one model written here
+is registered in memory; each is taken out again. Where what is simulated does not matter, a stand-in for gen_obs
+simulates nothing, and the tests stay fast.
 """
+import ast
 import inspect
 import math
 import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
-from core import cli, config, forcing, registry
+from core import cli, config, forcing, orchestrator, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
-from core.Helpers import file_manager, helpers, model_store
+from core.Helpers import file_manager, helpers, model_store, units
 from core.Models import user_model
 from core.refusals import Refusal
 from core.rng import seeded
-from core.SBI import clock, derived, pipeline, recordings
+from core.SBI import clock, pipeline, recordings
 from core.SBI.Priors.user_prior import drawn_inits
 
+REPO = Path(__file__).resolve().parents[1]
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 # The two test models of one's own, whose boxes have time scales in seconds and so a settling of 200,000 steps.
 _TEST_MODELS = ("shm", "shm2")
@@ -108,29 +118,33 @@ def _run(spec, experiment, cfg, **given):
     return recordings.simulate_recordings(spec, experiment, nd, cfg.nd_idx, rescale, cfg.rescale_idx, **kwargs)
 
 
-def _today(cfg, seconds: float, *, driven: bool):
-    """Today's simulated observation of ``seconds`` of the loaded cell, as generate_observations makes it, called
-    directly: its record clock; the simulation of the first variable, from the cell's initial conditions, driven by the
-    cell's forced drive (``driven``) or by a zero drive as wide as the model reads one; the frames; and their rescale.
-    The rescaled frames, (1, frames), and the drive handed to the simulator."""
-    dtype = cfg.hw.dtype
-    rescale = derived.to_sim_rescale(cfg.params_tensor, _cell_rescale(cfg), cfg.rescale_idx, *cfg.tier1_args)
-    t_scale = rescale[:, cfg.rescale_idx["t_scale"]].item()
-    n_obs = int((seconds * cfg.get_unit_conversion_factor("s") / t_scale) / (cfg.dt_exp / t_scale))
-    clk = clock.frame_clock(cfg.dt_exp, t_scale, n_obs, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN)
-    if driven:
-        settings = torch.tensor([[value for value, _limits in cfg.force_params_dict.values()]], dtype=dtype)
-        drive = pipeline.build_nondim_sin_force_tensor(settings, None, rescale, cfg.forcing_idx, cfg.sim_rescale_idx,
-                                                       t_dim=clk.drive_times(dtype, _CPU))
-    else:
-        width = forcing.n_force_channels(cfg.model, cfg.forcing_idx, cfg.inits_tensor.shape[-1])
-        drive = torch.zeros((1, width, clk.n_fine), dtype=dtype)
-    x = pipeline.gen_obs(model=cfg.model, params=cfg.params_tensor, t=clk.grid(dtype, _CPU), inits=cfg.inits_tensor,
-                         force=drive, n_segs=clk.n_segments, steady_idx=clk.n_transient,
-                         state_dep_drift=cfg.state_dep_drift, var_idx=0, dtype=dtype, device=_CPU, clock=clk)[0, :, :]
-    x_scale = rescale[:, cfg.rescale_idx["x_scale"]].unsqueeze(1)
-    x_offset = rescale[:, cfg.rescale_idx["x_offset"]].unsqueeze(1) if "x_offset" in cfg.rescale_idx else 0.0
-    return helpers.rescale(clk.frames(x), x_scale, x_offset), drive
+def _closed(title, figure):
+    """A figure sink that closes each figure it is handed, so that none is left open."""
+    import matplotlib.pyplot as plt
+    plt.close(figure)
+
+
+def _today(cfg, seconds: float, store):
+    """Today's simulated observation of ``seconds`` of the loaded cell: made by orchestrator.generate_observations
+    itself, written to ``store``, a store of the test's own, and read back. Its trace is (1, frames)."""
+    cfg.T_obs = seconds * cfg.get_unit_conversion_factor("s")
+    return orchestrator.generate_observations(cfg, fig_sink=_closed, store=store)
+
+
+def _spied(monkeypatch) -> list:
+    """A pass-through spy on ``pipeline.gen_obs``: every simulation runs as it would, and the list returned keeps, in
+    order, what each was handed and made: its drive, its clock, the variable it keeps, and its frames, (variables kept,
+    rows, frames)."""
+    real, made = pipeline.gen_obs, []
+
+    def gen_obs(**kwargs):
+        out = real(**kwargs)
+        made.append(SimpleNamespace(force=kwargs["force"], clock=kwargs["clock"], var_idx=kwargs["var_idx"],
+                                    frames=kwargs["clock"].frames(out)))
+        return out
+
+    monkeypatch.setattr(pipeline, "gen_obs", gen_obs)
+    return made
 
 
 def _stand_in(seen: list):
@@ -153,59 +167,87 @@ def _never(*args, **kwargs):
     pytest.fail("a recording was simulated before the refusal")
 
 
-def test_one_spontaneous_recording_is_today_s_observation(typed):
+def test_one_spontaneous_recording_is_today_s_observation(typed, store, monkeypatch):
     """For the typed model at the master_spont cell's values, on its box, one spontaneous recording of 4.5 s and one
-    row, under one torch seed, records x at x_scale as today's simulated observation does, bit for bit: the same record
-    clock, gen_obs of the first variable on it, the frames and helpers.rescale, as generate_observations runs them. The
-    path keeps every variable and evaluates the channel on the frames, so the channel is today's observation only if its
-    clock, its simulation and its rescale are today's to the bit. Its drive at the frames is 0."""
+    row, under one torch seed, records x at x_scale as today's simulated observation does, bit for bit: the observation
+    orchestrator.generate_observations itself makes of the cell, written to a store of the test's own and read back. A
+    pass-through spy on gen_obs keeps each simulation: today's one simulation keeps the first variable and the path's
+    every variable, on the same record clock, and the first variable's frames are the same to the bit; the path then
+    evaluates the channel on the frames, so the channel is today's observation only if its rescale is today's as well.
+    Its drive at the frames is 0."""
     cfg = _config("master_spont.txt", "master_spont.txt")
+    made = _spied(monkeypatch)
     with seeded(_SEED, _CPU):
-        want, _drive = _today(cfg, 4.5, driven=False)
+        today = _today(cfg, 4.5, store)
     with seeded(_SEED, _CPU):
         (got,) = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 4.5),))
+    observed, path = made
+    assert (observed.var_idx, path.var_idx) == (0, None) and observed.clock == path.clock
+    assert torch.equal(observed.frames[0], path.frames[0])
     assert (got.condition, got.length, got.frame_interval) == (None, 4.5, 0.001)
-    assert got.channels.shape == (1, 1, 4500) and got.channels.dtype == _F32 and want.shape == (1, 4500)
-    assert torch.equal(got.channels[:, 0], want)
+    assert got.channels.shape == (1, 1, 4500) and got.channels.dtype == _F32 and today.obs_data.shape == (1, 4500)
+    assert torch.equal(got.channels[:, 0], today.obs_data)
     assert got.drive.shape == (1, 1, 4500) and not bool(got.drive.any())
 
 
-def test_a_driven_recording_takes_today_s_forced_drive(typed, monkeypatch):
+def test_a_driven_recording_takes_today_s_forced_drive(typed, store, monkeypatch):
     """The acceptance experiment's tone, 2 pN at 31.64 Hz, is the master_entrained cell's drive in physical units. For
     one tone recording of 0.2 s at that cell's values, on the master box, the drive handed to the simulator is today's
-    forced drive for those settings, bit for bit: built by today's builder from the cell's drive on the same record
-    clock, its times running through the settling. Under one torch seed the recorded x is today's forced run, bit for
-    bit. And the recording's drive at the frames is the tone in newtons, 2e-12 * sin(2 pi 31.64 t), t counted in
-    seconds from the first frame."""
+    forced drive for those settings, bit for bit: the drive orchestrator.generate_observations itself hands its forced
+    run of the cell, on the same record clock, its times running through the settling, as a pass-through spy on gen_obs
+    keeps both. Under one torch seed the recorded x is that forced run, bit for bit: today's observation, written to a
+    store of the test's own and read back. And the recording's drive at the frames is the tone in newtons,
+    2e-12 * sin(2 pi 31.64 t), t counted in seconds from the first frame."""
     cfg = _config("master.txt", "master_entrained.txt")
     acceptance = _acceptance()
     (tone,) = acceptance.conditions
     assert tone.components[0].settings == {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}
     assert {name: value for name, (value, _limits) in cfg.force_params_dict.items()} == {
         "amp": 2.0, "freq": 0.03164, "phase": 0.0, "offset": 0.0}
+    made = _spied(monkeypatch)
     with seeded(_SEED, _CPU):
-        want, want_drive = _today(cfg, 0.2, driven=True)
-
-    real, handed = pipeline.gen_obs, []
-
-    def spy(**kwargs):
-        handed.append(kwargs["force"])
-        return real(**kwargs)
-
-    monkeypatch.setattr(pipeline, "gen_obs", spy)
+        today = _today(cfg, 0.2, store)
     with seeded(_SEED, _CPU):
         (got,) = _run(typed, acceptance, cfg, recordings=(Recording("tone", 0.2),))
-    (drive,) = handed
-    assert drive.shape == want_drive.shape and drive.dtype == want_drive.dtype == _F32
-    assert torch.equal(drive, want_drive) and float(drive.abs().max()) > 0.0
-    assert got.condition == "tone" and got.channels.shape == (1, 1, 200)
-    assert torch.equal(got.channels[:, 0], want)
+    forced, spontaneous, path = made                     # today's forced run first, then its spontaneous one
+    assert bool(forced.force.any()) and not bool(spontaneous.force.any())
+    assert path.force.shape == forced.force.shape and path.force.dtype == forced.force.dtype == _F32
+    assert torch.equal(path.force, forced.force) and path.clock == forced.clock
+    assert got.condition == "tone" and got.channels.shape == (1, 1, 200) and today.obs_data.shape == (1, 200)
+    assert torch.equal(got.channels[:, 0], today.obs_data)
 
     times = torch.arange(200, dtype=_F64) * 0.001
     assert got.drive.shape == (1, 1, 200) and got.drive.dtype == _F32
     torch.testing.assert_close(got.drive[0, 0].double(), 2e-12 * torch.sin(2 * math.pi * 31.64 * times),
                                rtol=1e-5, atol=2e-17)
     assert float(got.drive.abs().max()) > 1.9e-12
+
+
+def test_a_drive_of_a_step_and_a_tone_is_handed_as_it_is_returned(typed, monkeypatch):
+    """The simulator's drive and the recording's own are built apart: the one in the cell's units on the clock's drive
+    times, divided by the entry point's scale (drives.entry_drive), the other in physical units at the frames' times in
+    seconds (recordings._drive_at_frames). For a condition of two components on F, a step of -1.5 pN from 30.5 ms on,
+    between two frames, and the acceptance experiment's tone, 2 pN at 31.64 Hz, over 0.1 s, the drive handed to the
+    simulator, read at the frames and times F's scale, the box's f_scale, is the drive the recording returns, put into
+    the cell's piconewtons, to float rounding; and the drive returned is the step and the tone summed, in newtons."""
+    seen = []
+    monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
+    cfg = _config("master.txt", "master_entrained.txt")
+    acceptance = _acceptance()
+    tone = acceptance.conditions[0].components[0]
+    step = ComponentSpec("step", "F", {"amp": -1.5e-12, "onset": 0.0305})
+    both = replace(acceptance, conditions=(Condition("both", (step, tone)),))
+    (got,) = _run(typed, both, cfg, recordings=(Recording("both", 0.1),))
+    (simulated,) = seen
+    handed = simulated.clock.frames(simulated.force[..., simulated.clock.n_transient:])
+    f_scale = _cell_rescale(cfg)[:, cfg.rescale_idx["f_scale"]].reshape(1, 1, 1)
+    in_the_cell = got.drive * units.to_cell(1.0, "N", cfg.units_dict)        # newtons put into piconewtons
+    assert handed.shape == got.drive.shape == (1, 1, 100)
+    torch.testing.assert_close(handed * f_scale, in_the_cell, rtol=1e-5, atol=2e-5)
+
+    times = torch.arange(100, dtype=_F64) * 0.001
+    want = -1.5e-12 * (times >= 0.0305).double() + 2e-12 * torch.sin(2 * math.pi * 31.64 * times)
+    torch.testing.assert_close(got.drive[0, 0].double(), want, rtol=1e-5, atol=2e-17)
 
 
 def test_each_recording_has_its_own_length(typed, monkeypatch):
@@ -238,7 +280,9 @@ def test_noise_of_zero_draws_nothing(typed, monkeypatch):
     simulated, bit for bit, and the noise's own generator is left as it was seeded. With a noise of 2.0 nm, the
     difference from the noiseless channel has a standard deviation within 3% of 2.0 and a mean near 0 over each
     recording's 3500 frames, and the simulations' own draws are unchanged: under one torch seed, the second recording
-    is simulated from the same draws as without the noise, and torch's stream ends where it did."""
+    is simulated from the same draws as without the noise, and torch's stream ends where it did. And each recording's
+    noise is its own: the two recordings' noises differ, and are uncorrelated, drawn on from the one generator of the
+    call, never from its seed again."""
     seen, made = [], []
     monkeypatch.setattr(pipeline, "gen_obs", _stand_in(seen))
     real = recordings._noise_generator
@@ -274,6 +318,10 @@ def test_noise_of_zero_draws_nothing(typed, monkeypatch):
         assert abs(float(difference.std()) - 2.0) < 0.03 * 2.0, float(difference.std())
         assert abs(float(difference.mean())) < 0.15, float(difference.mean())
     assert not torch.equal(made[1].get_state(), torch.Generator().manual_seed(7).get_state())
+    # Each recording's noise, read back as the noisy channel less the noiseless one, so to float rounding.
+    first, second = ((n.channels - q.channels)[0, 0].double() for q, n in zip(quiet, noisy))
+    assert not torch.allclose(first, second, rtol=0.0, atol=1e-3), "each recording's noise was drawn again from the seed"
+    assert abs(float(torch.corrcoef(torch.stack([first, second]))[0, 1])) < 0.1
 
 
 def test_the_channels_leave_the_kept_states_and_the_parameters_as_they_were(typed, monkeypatch):
@@ -351,20 +399,21 @@ def test_a_channel_scale_the_box_lacks_is_refused(typed, monkeypatch):
 def test_what_the_box_or_the_units_cannot_take_is_refused_before_anything_is_simulated(typed, monkeypatch):
     """Before anything is simulated: a channel's expression that names the entry point F is refused under the
     experiment, naming the channel and F; units without a force unit, which cannot express the tone's amplitude in
-    newtons, are refused under the units; a tone recording on the spontaneous box, which gives F's scale neither as
-    f_scale nor through the bath temperature, is refused under the bounds though a spontaneous recording comes first in
-    the design; and a box whose longest time scale, 3000 ms at frames of 1 ms, would settle for N_ND_MAX steps is
-    refused under the experiment, naming the frame interval and the time scale."""
+    newtons, are refused under the units, naming the force unit they lack, the newtons it is for and the units given; a
+    tone recording on the spontaneous box, which gives F's scale neither as f_scale nor through the bath temperature,
+    is refused under the bounds though a spontaneous recording comes first in the design; and a box whose longest time
+    scale, 4000 ms at frames of 1 ms, would settle for more than N_ND_MAX steps is refused under the experiment, naming
+    the frame interval and the time scale."""
     monkeypatch.setattr(pipeline, "gen_obs", _never)
     acceptance = _acceptance()
     master = _config("master.txt", "master_entrained.txt")
     spontaneous = _config("master_spont.txt", "master_spont.txt")
     cases = (
         ("experiment", ("'pull'", "'F'"), master, replace(acceptance, channels=(Channel("pull", "x + F"),)), {}),
-        ("units", (), master, acceptance, {"tokens": ("nm", "ms")}),
+        ("units", ("a force unit", "to express N", "'nm ms'"), master, acceptance, {"tokens": ("nm", "ms")}),
         ("bounds", ("'F'", "'f_scale'"), spontaneous, acceptance,
          {"recordings": (Recording(None, 1.0), Recording("tone", 1.0))}),
-        ("experiment", ("0.001 s", "3000 ms"), master, acceptance, {"t_scale_hi": 3000.0}),
+        ("experiment", ("0.001 s", "4000 ms"), master, acceptance, {"t_scale_hi": 4000.0}),
     )
     for field, named, cfg, experiment, given in cases:
         with pytest.raises(Refusal) as refused:
@@ -408,12 +457,22 @@ def test_starts_are_drawn_per_recording(typed, monkeypatch):
     assert len(seen) == len(design) and all(torch.equal(s.inits, given) for s in seen)
 
 
-def test_many_rows_run_on_the_per_row_clock():
+def test_many_rows_run_on_the_per_row_clock(monkeypatch):
     """Three rows at time scales of 2, 3.73 and 20 ms run on the clock of a step per row, its one stride from the
     shortest time scale: their channels have one count of frames, each recording's own, and each row's first recording
     is its own one-row run's, on the clock of one step, to 1e-5. The model, written here and registered in memory, has a
     constant drift and no noise, so its trace is exact on either clock: x grows at its rate through the settling's 100
-    units of its own time and then by 1/t_scale of them per 1 ms frame, so each row runs at its own time scale."""
+    units of its own time and then by 1/t_scale of them per 1 ms frame, so each row runs at its own time scale. Since
+    rows run one at a time on clocks of one step would give the same numbers, a pass-through spy on gen_obs keeps each
+    simulation's rows and clock: each recording of the three rows is one simulation of all three, on a clock with a
+    step per row, and each row alone one simulation of its own, on a clock of one step."""
+    real, simulated = pipeline.gen_obs, []
+
+    def spy(**kwargs):
+        simulated.append((kwargs["params"].shape[0], kwargs["batch_size"], kwargs["clock"].per_row))
+        return real(**kwargs)
+
+    monkeypatch.setattr(pipeline, "gen_obs", spy)
     variables = [{"name": "x", "drift": "rate", "D": "0", "init": 0.0}]
     compiled = model_store.compile_model({"variables": variables})
     name = "UMTESTRECORDINGROWS"
@@ -437,6 +496,7 @@ def test_many_rows_run_on_the_per_row_clock():
                      for r in range(3)]
     finally:
         registry.unregister(name)
+    assert simulated == [(3, 3, True), (3, 3, True), (1, 1, False), (1, 1, False), (1, 1, False)], simulated
     assert [tuple(r.channels.shape) for r in together] == [(3, 1, 200), (3, 1, 100)]
     assert [tuple(r.drive.shape) for r in together] == [(3, 0, 200), (3, 0, 100)]
     frames = torch.arange(200, dtype=_F64)
@@ -459,11 +519,14 @@ def test_the_settling_counts_as_one_segment(models):
     settling of 200,000 steps the planner counts that segment as 200,001 rows of every variable, for one variable kept
     or every one, where it counted CHUNK_LEN.
 
-    Every shipped box but those of the test models SHM and SHM2, whose time scales are in seconds, settles in 4,000
-    steps, so each is planned exactly as it was, at its shortest recording (the shortest length at its longest time
-    scale) and at its longest (the longest length at its shortest time scale), the earlier count written out here; the
-    test models' boxes are planned larger. The boxes of the built-in BP model declare no time scale, so no record clock
-    is ever planned on them. And each of the three places the planner counts the largest segment counts it so."""
+    Every box on disk with a time scale is planned at its shortest recording (the shortest length at its longest time
+    scale) and at its longest (the longest length at its shortest time scale): exactly as it was, the earlier count
+    written out here, wherever its settling fits in a segment, steady_idx + 1 at most CHUNK_LEN, and never smaller where
+    it does not. The shipped boxes are among them: every one but those of the test models SHM and SHM2 fits, and those
+    two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, in a
+    model's folder of their own or of a shipped model, is held to the same rule. The boxes of the built-in BP model
+    declare no time scale, so no record clock is ever planned on them. And each of the three places the planner counts
+    the largest segment counts it so."""
     n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
     assert pipeline.largest_segment(n_fine, steady) == steady + 1
     for n_out in (1, n_vars):
@@ -476,13 +539,16 @@ def test_the_settling_counts_as_one_segment(models):
 
     paths = sorted(config.MODELS_PATH.glob("*/bounds/*.txt"))
     timeless = [p for p in paths if "t_scale" not in file_manager.parse_bounds_file(str(p))[1]]
-    assert {p.parent.parent.name for p in timeless} == {"bp"}, timeless
+    assert "bp" in {p.parent.parent.name for p in timeless}, timeless
     planned = [p for p in paths if p not in timeless]
-    assert {p.parent.parent.name for p in planned} == {"hairbundlegatingspring3d", "hopf", "nadrowski", *_TEST_MODELS}
+    assert {"hairbundlegatingspring3d", "hopf", "nadrowski", *_TEST_MODELS} <= {p.parent.parent.name for p in planned}
     for path in planned:
         model = path.parent.parent.name.upper()
         cfg = cli.make_sim_config(model, config.VALID_LABELS[config.VALID_MODELS.index(model)],
                                   registry.state_dep_drift(model), str(path), hw=config.cpu_device())
+        shipped_test_box = path.parent.parent.name in _TEST_MODELS and path.name == "default.txt"
+        if shipped_test_box:
+            assert cfg.steady_idx == 200_000, path
         lo, hi = cfg.t_scale_bounds
         n_vars = registry.get(model).n_vars
         n_ch = forcing.n_force_channels(model, cfg.forcing_idx, n_vars)
@@ -493,15 +559,68 @@ def test_the_settling_counts_as_one_segment(models):
                 now = pipeline.peak_sim_elements(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
                 before = _planned_as_before(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
                 where = (path.parent.parent.name, path.name, t_scale, length, n_out)
-                if path.parent.parent.name in _TEST_MODELS:
-                    assert cfg.steady_idx == 200_000 and now >= before, where
-                    if t_scale == hi:                              # the settling is the largest segment there
+                if cfg.steady_idx + 1 > config.CHUNK_LEN:          # a settling longer than a recorded segment
+                    assert now >= before, where
+                    if shipped_test_box and t_scale == hi:         # the settling is the largest segment there
                         assert now > before, where
                 else:
-                    assert cfg.steady_idx == 4_000 and now == before, where
+                    assert cfg.steady_idx + 1 <= config.CHUNK_LEN and now == before, where
 
     # The other two places: the charge an out-of-memory teaches the learned cap, and a training batch's cost per row.
     held = re.findall(r"min\([^()]*,\s*CHUNK_LEN\)", inspect.getsource(pipeline))
     assert held == ["min(n_fine, CHUNK_LEN)"], held
     for place in (pipeline._gen_obs_retry, pipeline.gen_training_data):
         assert "largest_segment(" in inspect.getsource(place), place.__name__
+
+
+def test_the_planner_counts_the_largest_segment_of_the_clock():
+    """The planner's largest segment is the largest one the record clock hands the solver (FrameClock.segments), so
+    that a change to the clock's plan cannot leave the planner counting another. After a settling of 200,000 steps the
+    largest is the settling's own segment, its steady_idx + 1 points; after one of 4,000, in a recording too long for
+    one segment, it is a recorded segment of CHUNK_LEN steps, which the planner counts at its CHUNK_LEN steps, one point
+    fewer than it holds, as it always has, so that no plan of today's moves."""
+    settling = clock.frame_clock(0.001, 2.0, 60_000, 0.0005, 200_000, config.CHUNK_LEN)
+    points = [b - a + 1 for a, b, _step in settling.segments()]
+    assert settling.segments()[0][:2] == (0, 200_000) and max(points) == points[0] == 200_001, points
+    assert pipeline.largest_segment(settling.n_fine, settling.n_transient) == max(points)
+
+    long = clock.frame_clock(0.001, 2.0, 2_400_000, 0.0005, 4_000, config.CHUNK_LEN)
+    steps = [b - a for a, b, _step in long.segments()]
+    assert steps[0] == 4_000 and max(steps[1:]) == max(steps) == config.CHUNK_LEN, steps
+    assert pipeline.largest_segment(long.n_fine, long.n_transient) == max(steps)
+
+
+def _imported(path: Path) -> set:
+    """Every module a file imports, by its full dotted name, however the import is written: ``import a.b``; ``from a
+    import b``, kept as ``a`` and as ``a.b``, for ``b`` may be a module or a name in it; a relative import, read from
+    the file's own package; and a name handed to ``importlib.import_module``."""
+    package = path.relative_to(REPO).with_suffix("").parts[:-1]
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = list(package[:len(package) - node.level + 1]) if node.level else []
+            module = ".".join(base + (node.module.split(".") if node.module else []))
+            names.add(module)
+            names.update(f"{module}.{alias.name}" for alias in node.names)
+        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+            called = getattr(node.func, "attr", getattr(node.func, "id", None))
+            if called == "import_module" and isinstance(node.args[0].value, str):
+                names.add(node.args[0].value)
+    return names
+
+
+def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
+    """STANDING, until a front end takes experiments. An entry point's step and exponential start at their onset and
+    take no offset (core/drives.py), where the forced mode's keep both, so the promise that nothing the window or the
+    command line runs computes anything different rests on core.drives being reached only through
+    core.SBI.recordings, and that through nothing under core/: under core/, only core/SBI/recordings.py imports
+    core.drives, and no file imports core.SBI.recordings, however the import is written."""
+    files = sorted((REPO / "core").rglob("*.py"))
+    assert len(files) >= 100, len(files)
+    imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
+    assert _imported(REPO / "core" / "SBI" / "recordings.py") >= {"core.drives", "core.SBI.clock", "core.SBI.pipeline"}
+    reach_the_drives = sorted(name for name, modules in imported.items() if "core.drives" in modules)
+    reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
+    assert (reach_the_drives, reach_the_path) == (["core/SBI/recordings.py"], []), (reach_the_drives, reach_the_path)

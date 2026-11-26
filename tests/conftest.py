@@ -114,12 +114,16 @@ def _no_plans_written(tmp_path_factory):
 
 @pytest.fixture(scope="session", autouse=True)
 def _no_inputs_written():
-    """The folder of the program's inputs a person edits by hand, ``Resources/Models``, holds at the end of the session
-    exactly what it held at its start, every model's folder whole: the same paths, and each file the same bytes. It
-    sits beside _no_sbi_logs for the same reason: the suites leave the repository as they found it. A file a test left
-    there would be read by the next launch as one of the person's own -- a model left there is listed among the
-    person's models, a plan among the model's plans -- and the bytes are compared, as _settings_home compares the real
-    settings file's, because a file written over leaves the listing as it was and cannot be brought back. The suites do
+    """The program's inputs a person edits by hand, everything under the inputs' root, ``Resources``
+    (``config.RESOURCES_ROOT``, which holds the folder of every model's, ``Resources/Models``, alone), hold at the end
+    of the session exactly what they held at its start, every model's folder whole: the same paths, and each file the
+    same bytes. The root is watched whole, not the folder of every model's alone, so that a file written beside that
+    folder, into a folder of the earlier layout such as ``Resources/Bounds`` by a path made from the root, fails the
+    run as one written into a model's folder does. It sits beside _no_sbi_logs for the same reason: the suites leave
+    the repository as they found it. A file a test left there would be read by the next launch as one of the person's
+    own -- a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
+    compared, as _settings_home compares the real settings file's, because a file written over leaves the listing as it
+    was and cannot be brought back. The suites do
     write there for a while: the test model (tests/_fixtures.py's ``install_sbitest``) and the throwaway models of the
     user models' suite are saved there, so that the program can be driven with real input files, and taken out as their
     tests end; a test that ends with one left fails the run, and so does a file saved there by hand while the run is
@@ -127,7 +131,7 @@ def _no_inputs_written():
     ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
-    folder = config.MODELS_PATH
+    folder = config.RESOURCES_ROOT
     held = _settings_folder.listing(folder)
     kept = {path: Path(path).read_bytes() for path in held or () if Path(path).is_file()}
     yield

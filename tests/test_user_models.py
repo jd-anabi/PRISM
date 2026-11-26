@@ -730,7 +730,9 @@ def test_the_additive_noise_cache_reads_the_noise_through_its_intermediates():
     it was read from. Computed from the noise as typed, at a zero state, an intermediate that reads the state would be
     evaluated where it may have no value: D = d0 + q - r, with q and r both 1/x, is d0 written out, and additive, but
     q - r at x = 0 is inf - inf. The eager model caches sqrt(2 d0), and the generated step, which evaluates the noise
-    as typed at the state, takes the eager model's step, so the computer and the card compute one model."""
+    as typed at the state, takes the eager model's step at the states here, each one where the noise as typed has a
+    value: the computer and the card compute one noise wherever the noise as typed has a value, and at x = 0, where it
+    has none, the card's would be no number."""
     from core.Models.user_model import build_compiled_step
     f64 = torch.float64
     compiled = parse_user_model([{"name": "x", "drift": "-k*x", "D": "d0 + q - r"}],
@@ -961,8 +963,10 @@ def test_a_channel_of_a_variable_is_that_variable():
     hair-bundle model, over a random trajectory of 4 rows of its 3 variables at 50 frames, the channels x, xa and c
     are the bundle's, the motor's and the channels' rows, each (4, 50), in float64 and in float32. The trajectory is
     (rows, the model's variables, frames) and the parameters one row of the model's for each of its rows: anything
-    else, the solver's (variables, rows, frames) among them, is a caller's mistake, a plain ValueError and no refusal,
-    rather than a channel read from the wrong columns."""
+    else whose shape tells it, a caller's mistake, is a plain ValueError and no refusal, rather than a channel read from
+    the wrong columns. The solver's (variables, rows, frames) is one such only where the rows are not as many as the
+    variables, as here, 4 rows against 3; with as many, no shape tells the two orders apart, and the recordings path
+    hands the channels its own order (tests/test_recordings.py)."""
     compiled = _typed_model()
     for dtype in (torch.float64, torch.float32):
         states, params = _trajectory(compiled, 4, 50, 0, dtype)
@@ -2014,13 +2018,15 @@ def test_a_save_writes_version_4():
         _remove_user_model(name)
 
 
-def test_a_model_with_a_drive_is_still_refused_by_inference():
+def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatch):
     """A model of one's own with a drive is registered but refused by parameter inference, whichever version declares
     it: a version-3 file with a drive, as the builder used to save it, whose drive is read as an entry point now, and
     which registering leaves on disk as it was; the same model saved now, as version 4 with its entry point; and a
     version-4 model that declares one. For each, user_model_has_forcing is True and is_sbi_user_model False; the same
-    model without its drive is admitted."""
+    model without its drive is admitted. Every model's folder is a folder of this test's own, the file written by hand
+    among them, so that the real inputs are never touched."""
     import json
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     names = ("UMTESTDRIVEN", "UMTESTRESAVED", "UMTESTENTRY", "UMTESTUNDRIVEN")
     on_disk = config.model_file(names[0])
     with_entry = {"schema_version": 4, "name": names[2],
@@ -2265,12 +2271,14 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
     status line says why. Save and Validate pressed all the same do nothing: the status line stays and nothing is
     saved. reset() makes the form editable again, and a model typed then validates. A version-3 file with a drive
     opens read-only too, its drive an entry point now, and neither file is rewritten. A model that uses every part
-    names the three."""
+    names the three. The two files are written by hand into a folder of models of this test's own, so that the real
+    inputs are never touched."""
     import json
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
     saves = []
     monkeypatch.setattr(model_store, "save_user_model", saves.append)
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     four, three = "UMTESTREADONLY", "UMTESTREADTHREE"
     paths = {name: config.model_file(name) for name in (four, three)}
     box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
@@ -2331,57 +2339,63 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
         "It is open read-only, so that a save cannot drop them.")
 
 
-def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
+def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing(tmp_path):
     """A version-4 file that uses none of the parts the builder cannot show opens for editing, as an older file does,
     the form assembling the document the file holds, and its Save writes version 4 again. An older file becomes
     version 4 only when it is saved there: a version-1 file, as an older builder wrote it, and a shipped model are
-    each opened without a byte or a modification time changing, and the first, saved, is version 4."""
+    each opened without a byte or a modification time changing, and the first, saved, is version 4. The two models
+    written here are written into a folder of models of this test's own, so that the real inputs are never touched;
+    the shipped model is only read, where it stands."""
     import json
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
     name, older = "UMTESTEDITFOUR", "UMTESTEDITONE"
-    json_path, older_path = (config.model_file(n) for n in (name, older))
     doc = {"schema_version": 4, "name": name,
            "variables": [{"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1},
                          {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}],
            "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
-    try:
-        for path in (json_path, older_path):
-            path.parent.mkdir(parents=True, exist_ok=True)
-        json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-        mb = build_part(ModelBuilderScreen)
-        mb.load_existing(name)
-        assert mb.status.text() == f"Editing '{name}'. Renaming saves a copy under the new name.", mb.status.text()
-        live = _live_inputs(mb)
-        assert {mb.name_edit, mb.vars_edit, mb._var_rows[0].drift} <= set(live)
-        assert mb.btn_validate in live and mb.btn_save in live
-        assert mb._assemble_doc() == doc
-        mb._save()
-        assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
-        assert json.loads(json_path.read_text(encoding="utf-8")) == doc
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(config, "MODELS_PATH", tmp_path / "Models")
+        json_path, older_path = (config.model_file(n) for n in (name, older))
+        try:
+            for path in (json_path, older_path):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            mb = build_part(ModelBuilderScreen)
+            mb.load_existing(name)
+            assert mb.status.text() == f"Editing '{name}'. Renaming saves a copy under the new name.", mb.status.text()
+            live = _live_inputs(mb)
+            assert {mb.name_edit, mb.vars_edit, mb._var_rows[0].drift} <= set(live)
+            assert mb.btn_validate in live and mb.btn_save in live
+            assert mb._assemble_doc() == doc
+            mb._save()
+            assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
+            assert json.loads(json_path.read_text(encoding="utf-8")) == doc
 
-        older_path.write_text(json.dumps(_doc(older), indent=2), encoding="utf-8")     # version 1
-        held = (older_path.read_bytes(), older_path.stat().st_mtime_ns)
-        mb.load_existing(older)
-        assert mb.status.text() == f"Editing '{older}'. Renaming saves a copy under the new name.", mb.status.text()
-        assert mb.name_edit in _live_inputs(mb)
-        assert (older_path.read_bytes(), older_path.stat().st_mtime_ns) == held, "opening a version-1 file rewrote it"
-        mb._save()
-        assert mb.status.text().startswith(f"Saved '{older}'"), mb.status.text()
-        written = json.loads(older_path.read_text(encoding="utf-8"))
-        assert written["schema_version"] == 4, written["schema_version"]
-        assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
+            older_path.write_text(json.dumps(_doc(older), indent=2), encoding="utf-8")     # version 1
+            held = (older_path.read_bytes(), older_path.stat().st_mtime_ns)
+            mb.load_existing(older)
+            assert mb.status.text() == f"Editing '{older}'. Renaming saves a copy under the new name.", (
+                mb.status.text())
+            assert mb.name_edit in _live_inputs(mb)
+            assert (older_path.read_bytes(), older_path.stat().st_mtime_ns) == held, (
+                "opening a version-1 file rewrote it")
+            mb._save()
+            assert mb.status.text().startswith(f"Saved '{older}'"), mb.status.text()
+            written = json.loads(older_path.read_text(encoding="utf-8"))
+            assert written["schema_version"] == 4, written["schema_version"]
+            assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
+        finally:
+            _remove_user_model(name)
+            _remove_user_model(older)
+            registry.load_user_models()
 
-        shipped = config.model_file("SHM")
-        held = (shipped.read_bytes(), shipped.stat().st_mtime_ns)
-        mb.load_existing("SHM")
-        assert mb.status.text() == "Editing 'SHM'. Renaming saves a copy under the new name.", mb.status.text()
-        assert mb.name_edit in _live_inputs(mb)
-        assert (shipped.read_bytes(), shipped.stat().st_mtime_ns) == held, "opening SHM rewrote it"
-    finally:
-        _remove_user_model(name)
-        _remove_user_model(older)
-        registry.load_user_models()
+    shipped = config.model_file("SHM")
+    held = (shipped.read_bytes(), shipped.stat().st_mtime_ns)
+    mb.load_existing("SHM")
+    assert mb.status.text() == "Editing 'SHM'. Renaming saves a copy under the new name.", mb.status.text()
+    assert mb.name_edit in _live_inputs(mb)
+    assert (shipped.read_bytes(), shipped.stat().st_mtime_ns) == held, "opening SHM rewrote it"
 
 
 def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fields():
@@ -2425,17 +2439,20 @@ def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fiel
     assert [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths] == held, "opening a model rewrote it"
 
 
-def test_a_random_start_opens_the_builder_read_only(monkeypatch):
+def test_a_random_start_opens_the_builder_read_only(tmp_path, monkeypatch):
     """The builder's form holds one number for a variable's start, so a model whose start is drawn at random opens
     read-only, as a model that uses another part the form cannot show: version_4_parts names its random starts, first,
     since the variables come first in the file, and builder_view's sentence carries them. Opened, the form shows a
     drawn start in words in its box and a number as it is; every input, Validate and Save are disabled, a press of
-    either does nothing, and the file is not rewritten. A model whose starts are all numbers names no random starts."""
+    either does nothing, and the file is not rewritten. A model whose starts are all numbers names no random starts.
+    The file is written by hand into a folder of models of this test's own, so that the real inputs are never
+    touched."""
     import json
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
     saves = []
     monkeypatch.setattr(model_store, "save_user_model", saves.append)
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     name = "UMTESTRANDOMSTART"
     path = config.model_file(name)
     box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
@@ -2532,9 +2549,11 @@ def test_stale_bounds_file_is_detected():
         registry.load_user_models()
 
 
-def test_registry_load_collects_errors_without_raising():
+def test_registry_load_collects_errors_without_raising(tmp_path, monkeypatch):
     """One valid + one corrupt file: the valid one registers, the corrupt one lands in load_errors --
-    a bad file must never brick startup."""
+    a bad file must never brick startup. Both are written into a folder of models of this test's own, the corrupt one
+    by hand, so that the real inputs are never touched."""
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
     name = "UMTESTOK"
     corrupt = config.model_file("UMTESTBAD")
     try:
