@@ -36,8 +36,10 @@ from .vt import StreamRouter
 # that woke before the reset waits on the old lock for good, and tqdm's handler at the interpreter's exit joins
 # it, so the process never ends. Set here, in the module whose writes raise inside a redraw, because it is
 # imported before any bar is made: by the run's controller and its worker, before any run starts in the window,
-# and while the suite collects, before any test runs. The monitor only repaints a bar gone quiet; nothing PRISM
-# computes or shows depends on it, and the run's progress readers (core/progress.py) do not read tqdm's frames.
+# and while the suite collects, before any test runs. The monitor repaints a bar gone quiet, and lowers that bar's
+# miniters, the iterations between two redraws, which tqdm raises while a bar runs fast, to 1; with it off, a bar
+# that slows sharply redraws, and so writes and takes a stop raised in its writes, only at its next miniters mark.
+# Nothing PRISM computes depends on it, and the run's progress readers (core/progress.py) do not read tqdm's frames.
 tqdm.std.tqdm.monitor_interval = 0
 
 PUMP_HZ = 15.0

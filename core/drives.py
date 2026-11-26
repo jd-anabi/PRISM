@@ -27,6 +27,12 @@ decaying for -1, and 0 before it. Neither has an offset, which would be a second
 keeps its own step and exponential, each with an offset and the step's onset named t0, in core/forcing.py, for the
 built-in models.
 
+A BOX'S OFFSETS. The forced mode adds a box's ``t_offset`` to its drive's times and takes the box's ``f_offset`` off
+its drive before dividing it by the force scale (core/forcing.py). A drive built here reads neither: an experiment
+shifts a drive in time by a tone's phase or a step's or an exponential's onset, and gives a constant force as a tone's
+offset. So a box that declares either column, which would be inferred and never read, is refused under the bounds
+whenever a drive of components is asked for, before any tensor is built (``entry_drive``).
+
 THE UNITS. A carrier reads a component's settings in the cell's units. ``component_in_cell_units`` converts them from
 their physical units -- the amplitude and a tone's offset in the entry point's unit (a length per time on the default
 scale), the frequency in hertz, onsets and time constants in seconds, the phase in radians -- and
@@ -72,6 +78,14 @@ _UNIT_FORCE_SCALE = {"t_scale": 0, "f_scale": 1}
 _FORCED_MODE_ONLY = {
     "t0": "Its onset is 'onset', not the forced mode's 't0'.",
     "offset": "It takes no 'offset': it is 0 before its onset, and an offset would be a second step at the onset.",
+}
+# The box's columns the forced mode applies to its drive and a drive built here never reads: what the forced mode does
+# with each, and how an experiment's condition says the same.
+_FORCED_MODE_OFFSETS = {
+    "t_offset": ("adds to its drive's times",
+                 "An experiment shifts a drive in time by a tone's phase, or by a step's or an exponential's onset."),
+    "f_offset": ("takes off its drive before dividing it by the force scale",
+                 "An experiment gives a constant force as a tone's offset."),
 }
 
 
@@ -273,6 +287,19 @@ def carrier(kind: str, settings: dict, t_dim: torch.Tensor, sign: float = 1.0) -
     return torch.where(started, value["amp"] * torch.exp(sign * since / value["tau"]), 0.0)
 
 
+def _refuse_forced_mode_offsets(rescale_idx: dict) -> None:
+    """Refuse under the bounds a box whose dimensional parameters, ``rescale_idx``, hold ``t_offset`` or ``f_offset``:
+    the forced mode applies each to its drive, and a drive built here reads neither, so the column would be inferred
+    and never read, and a recording driven otherwise than the forced mode's run at the same settings, with no sign of
+    it. The sentence names each such column, what the forced mode does with it, and how an experiment says the same."""
+    told = [f"The bounds file declares '{name}', which the forced mode {does}, and a drive built from an experiment's "
+            f"condition reads no '{name}': it would be inferred and never read. {instead} Take '{name}' out of the "
+            f"bounds file's dimensional parameters to drive a recording on this box."
+            for name, (does, instead) in _FORCED_MODE_OFFSETS.items() if name in rescale_idx]
+    if told:
+        raise Refusal(" ".join(told), field="bounds")
+
+
 def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, rescale, rescale_idx: dict,
                 constants: dict, t_dim: torch.Tensor, *, tokens=None) -> torch.Tensor:
     """The model's non-dimensional drive, ``(batch, n_drive_channels, T)``: the force a simulator of it is handed,
@@ -287,10 +314,12 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     Everything that can be refused is read before the drive or any carrier is built. A component naming no entry point
     of the model is a ValueError, and so is any component on a model without entry points, whose drive, one channel
     per variable added after that variable's drift, stays all zeros here; so are settings that are not a component's
-    kind's. The scale of every entry point a component drives is read (``scale_source``), and refused under the bounds
-    when the box gives it neither way; a derived one's inputs are checked against the cell's units, and refused under
-    the units when one is declared in another unit (``_check_inputs``); and each scale is refused under the bounds
-    when it is not a finite number above 0 in some row (``_scale``)."""
+    kind's. A box that declares ``t_offset`` or ``f_offset``, which the forced mode applies to its drive and this one
+    never reads, is refused under the bounds whenever a component is given (``_refuse_forced_mode_offsets``). The scale
+    of every entry point a component drives is read (``scale_source``), and refused under the bounds when the box gives
+    it neither way; a derived one's inputs are checked against the cell's units, and refused under the units when one
+    is declared in another unit (``_check_inputs``); and each scale is refused under the bounds when it is not a finite
+    number above 0 in some row (``_scale``)."""
     components = list(components)
     if compiled.implicit_drive and components:
         raise ValueError(f"This model declares no entry point, so its drive takes no component: it is one channel per "
@@ -302,6 +331,8 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
         raise ValueError(f"No entry point of this model is named {unknown}: its entry points are {list(entries)}.")
     for c in components:
         _setting_names(c.kind, c.settings)
+    if components:
+        _refuse_forced_mode_offsets(rescale_idx)
     on = {name: [c for c in components if c.entry == name] for name in entries}
     sources = {name: scale_source(entries[name], rescale_idx) for name, mine in on.items() if mine}
     for name, source in sources.items():

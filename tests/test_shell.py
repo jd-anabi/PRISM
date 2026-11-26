@@ -3393,11 +3393,12 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(monkeyp
     opens the builder on a blank form; "Back to your models" returns to the list and keeps what the form holds;
     Edit opens the builder on the model. The keyboard follows each move to the page's first stop, given as a move
     gives it, not as a key. A model saved in the builder, or deleted, is named in the list again and every list of
-    models in the panels is judged again; Delete asks first, and a question answered as the guard answers deletes
-    nothing. Opened again in the launch the part shows the page last shown, a form left half filled as it was left;
-    after the window is closed, the next launch opens on the list."""
+    models in the panels is judged again; Delete asks first, its words saying what the delete takes, the model's
+    bounds and cells folders with every file in them, and what stays, its plans and experiments, and a question
+    answered as the guard answers deletes nothing. Opened again in the launch the part shows the page last shown, a
+    form left half filled as it was left; after the window is closed, the next launch opens on the list."""
     from PySide6.QtWidgets import QGroupBox, QLabel, QWidget
-    from core import registry
+    from core import config, registry
     from core.Helpers import model_store
     from tests._fixtures import all_asked, choose, forget_asked
     qt_app()
@@ -3453,6 +3454,10 @@ def test_your_own_models_lists_the_models_and_opens_the_builder_and_back(monkeyp
     forget_asked()
     models._delete_user_model("DUFFING")
     assert [box.title for box in all_asked()] == ["Delete model"] and (deleted, judged) == ([], [3])
+    # The delete takes the two folders whole, every file a person put in them too, so the question names them.
+    taken = (f"{config.bounds_folder('DUFFING').name} and {config.cells_folder('DUFFING').name} folders",
+             "with every file in them", "plans", "experiments")
+    assert all(words in asked().beneath for words in taken), asked().beneath
     choose(monkeypatch, other=True)
     monkeypatch.setattr(registry, "unregister", lambda name: names.remove(name))
     models._delete_user_model("DUFFING")

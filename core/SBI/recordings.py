@@ -42,9 +42,11 @@ model's variables, intermediates and parameters (``compile_channel``'s refusal, 
 or offset by a parameter the box does not declare among its dimensional parameters: under the bounds, naming the channel
 and the parameter. Units that cannot express a condition's setting, the frame interval or a constant a drive needs:
 under the units. A settling of N_ND_MAX steps or more: under the experiment, naming the frame interval and the box's
-longest time scale. And whatever the drive of a recording's condition would be refused for on this box, a scale the box
-gives neither way or one that is not a finite number above 0 in some row (core/drives.py): each such drive is built at a
-single time before the first recording is simulated, so that its refusal comes before anything is spent.
+longest time scale. And whatever the drive of a recording's condition would be refused for on this box (core/drives.py):
+a box that declares t_offset or f_offset, which the forced mode applies to its drive and an experiment's drive never
+reads, a scale the box gives neither way, or one that is not a finite number above 0 in some row. Each such drive is
+built at a single time before the first recording is simulated, so that its refusal comes before anything is spent; a
+design of spontaneous recordings alone builds none, and is refused for none of them.
 """
 from __future__ import annotations
 
@@ -157,6 +159,9 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
         del trajectory
         channels = torch.stack([_channel(fn, channel, states, nd, rescale, rescale_idx, noise)
                                 for fn, channel in zip(channel_fns, experiment.channels)], dim=1)
+        # The channels are new tensors (helpers.rescale, torch.stack), so the kept states are let go now, rather than
+        # held through the next recording's simulation.
+        del states
         drive = _drive_at_frames(compiled, physical.get(recording.condition, ()), rows, n_frames,
                                  experiment.frame_interval, dtype, device)
         simulated.append(SimulatedRecording(recording.condition, recording.length, experiment.frame_interval,

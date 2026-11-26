@@ -17,7 +17,9 @@ WHAT THESE LOCK DOWN
       point the model does not declare, or any condition for a model that declares none, under the experiment, naming
       the condition, the entry point and the model; a channel scaled or offset by a parameter the box does not declare,
       under the bounds, naming the channel and the parameter; a channel's expression naming an entry point; units that
-      cannot express a setting; a drive whose scale the box gives neither way; and a settling too long to simulate.
+      cannot express a setting; a drive whose scale the box gives neither way; a box that declares t_offset or
+      f_offset, which the forced mode applies to its drive and an experiment's drive never reads, for a design that
+      drives a recording, under the bounds, naming the column; and a settling too long to simulate.
     * Each recording draws its own starts, in order, unless starts are given, and then every recording starts there.
     * Many rows run on the clock of a step per row, in one simulation of them all, each at its own time scale, with one
       count of frames.
@@ -111,11 +113,11 @@ def _run(spec, experiment, cfg, **given):
     """``simulate_recordings`` of ``experiment`` at the loaded cell of ``cfg``, one row from the cell's initial
     conditions, in the box's units, at its longest time scale and in the configuration's dtype, but for what ``given``
     says otherwise."""
-    kwargs = dict(nd=cfg.params_tensor, rescale=_cell_rescale(cfg), inits=cfg.inits_tensor, tokens=cfg.units_dict,
-                  t_scale_hi=cfg.t_scale_bounds[1], dtype=cfg.hw.dtype)
+    kwargs = dict(nd=cfg.params_tensor, rescale=_cell_rescale(cfg), rescale_idx=cfg.rescale_idx, inits=cfg.inits_tensor,
+                  tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], dtype=cfg.hw.dtype)
     kwargs.update(given)
-    nd, rescale = kwargs.pop("nd"), kwargs.pop("rescale")
-    return recordings.simulate_recordings(spec, experiment, nd, cfg.nd_idx, rescale, cfg.rescale_idx, **kwargs)
+    nd, rescale, rescale_idx = kwargs.pop("nd"), kwargs.pop("rescale"), kwargs.pop("rescale_idx")
+    return recordings.simulate_recordings(spec, experiment, nd, cfg.nd_idx, rescale, rescale_idx, **kwargs)
 
 
 def _closed(title, figure):
@@ -394,6 +396,29 @@ def test_a_channel_scale_the_box_lacks_is_refused(typed, monkeypatch):
             _run(typed, replace(acceptance, channels=(acceptance.channels[0], channel)), cfg)
         assert refused.value.field == "bounds"
         assert "'i'" in refused.value.message and f"'{named}'" in refused.value.message, refused.value.message
+
+
+def test_a_box_s_offsets_are_refused_for_a_driven_recording(typed, monkeypatch):
+    """The forced mode adds a box's t_offset to its drive's times and takes its f_offset off its drive; an experiment's
+    drive reads neither, so on a box that declares either the column would be inferred and never read, and a driven
+    recording driven otherwise than the forced mode's run at the same settings. The master box with t_offset, and then
+    with f_offset, among its dimensional parameters is refused under the bounds for a design that drives a recording,
+    the sentence naming the column, before anything is simulated, though a spontaneous recording comes first in the
+    design; and the same box with a design of a spontaneous recording alone, which no drive reads, simulates."""
+    cfg = _config("master.txt", "master_entrained.txt")
+    acceptance = _acceptance()
+    real = pipeline.gen_obs
+    for column in ("t_offset", "f_offset"):
+        box = dict(rescale=torch.cat([_cell_rescale(cfg), torch.zeros((1, 1), dtype=_F32)], dim=1),
+                   rescale_idx={**cfg.rescale_idx, column: len(cfg.rescale_idx)})
+        monkeypatch.setattr(pipeline, "gen_obs", _never)
+        with pytest.raises(Refusal) as refused:
+            _run(typed, acceptance, cfg, recordings=(Recording(None, 0.05), Recording("tone", 0.05)), **box)
+        assert refused.value.field == "bounds", refused.value.message
+        assert f"'{column}'" in refused.value.message and "experiment" in refused.value.message, refused.value.message
+        monkeypatch.setattr(pipeline, "gen_obs", real)
+        (spontaneous,) = _run(typed, acceptance, cfg, recordings=(Recording(None, 0.05),), **box)
+        assert spontaneous.channels.shape == (1, 1, 50) and bool(torch.isfinite(spontaneous.channels).all()), column
 
 
 def test_what_the_box_or_the_units_cannot_take_is_refused_before_anything_is_simulated(typed, monkeypatch):
