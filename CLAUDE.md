@@ -76,14 +76,13 @@ rules:
 - `tests/conftest.py` turns training checkpointing OFF for the session
   (`_checkpointing_off_unless_asked`, which rebinds `orchestrator.TRAINING_CHECKPOINT_EVERY`); it
   is the only session-wide KNOB default the suites install, and a test that wants a simulation
-  cache passes `checkpoint_every` explicitly. Four of the other guards bite from outside a test: the
+  cache passes `checkpoint_every` explicitly. Three of the other guards bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
-  runs fails the run with its `PRISM.lock`; `Resources/Plans` must hold the same files with the same
-  bytes, so a plan saved by hand while a suite runs fails it; `Resources/Bounds`, `Cells`, `Units`
-  and `Models` must too, so a model or an input file saved by hand while a suite runs fails it, and a
-  test model a killed run left there makes the next install of it refuse; and `<repo>/sbi-logs` must
-  not exist, checked at setup too, so a leftover tree makes every pytest run error before the first
-  test.
+  runs fails the run with its `PRISM.lock`; `Resources/Models` must hold the same files with the same
+  bytes, every model's folder whole, so a model, an input file, a plan or an experiment saved by hand
+  while a suite runs fails it, and a test model a killed run left there makes the next install of it
+  refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree makes every
+  pytest run error before the first test.
 - A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every
   fast gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a
   kept training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py` and one in
@@ -135,11 +134,13 @@ rules:
   restored. The plan picker is the one picker that is not remembered: it opens on "No plan" at every
   launch, and only the name of the plan last used with each model, and when, is kept, for the
   picker's hint.
-- `Resources/` holds the hand-edited inputs (`Bounds/`, `Cells/`, `Units/`, `Models/`, `Plans/`). The
-  bounds file declares WHICH parameters are inferred and in what order, and therefore the
-  observation mode; a cell's model comes from its parent folder; a run plan is
-  `Plans/<model>/<name>.txt`, read by `core/plans.py`, and like the bounds and cell files it is tracked
-  in git and committed before a long run, so that the run's records are not stamped as made from a
+- `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
+  `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
+  declares WHICH parameters are inferred and in what order, and therefore the observation mode; a
+  cell's model comes from the folder above its `cells/`; a run plan is
+  `Models/<model>/plans/<name>.txt`, read by `core/plans.py`, and an experiment
+  `Models/<model>/experiments/<name>.json`; like the bounds and cell files they are tracked in git
+  and committed before a long run, so that the run's records are not stamped as made from a
   changed tree (no plan is shipped; the first is saved from the window). Everything generated lives
   under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json` and a `log.txt` of that run's records
   — every `core` record and Python warning since the outermost public entry began, stamped
