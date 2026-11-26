@@ -96,8 +96,9 @@ when it holds nothing but a docstring.
   experiment's condition becomes its components through `condition_components`, their settings
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
-  `t_offset` and no `f_offset` column. Nothing in the window or the command line calls it yet; the
-  recordings path (`core.SBI.recordings`) and the suites do.
+  `t_offset` and no `f_offset` column, and `entry_drive` refuses a box that declares either, field
+  `bounds`, when it is handed a component. Nothing in the window or the command line calls it yet;
+  the recordings path (`core.SBI.recordings`) and the suites do.
 - `progress.py`: `SOLVER`, the step counter the solver publishes, which a run's page reads as the
   solver's sign of life.
 
@@ -1142,8 +1143,13 @@ stage without freezing, shows its output and stops it.
 - **Runs are not bitwise-reproducible on CUDA or across devices.** A kernel's reduction order is not
   fixed; the graphed path draws its noise in a different order from the ungraphed loop; and on a card
   the planner and the halving ladders split a batch by the memory free at that moment, which redraws
-  its noise in other blocks. A seed buys a repeatable experiment on one device, and a bitwise repeat
-  on the CPU only.
+  its noise in other blocks. And the first simulation of a step at a shape of state captures the
+  solver's CUDA graph, whose three warm-up passes draw from the card's generator before the capture
+  (`core.Solvers.sdeint._acquire_graph`), so under one seed a run that captures and one that replays
+  a graph already captured draw different noise: 43.2 nm apart at the largest, over 10 s of the typed
+  model's spontaneous recording. A seed buys a repeatable experiment on one device, on a card only
+  from one state of the graph cache, and a bitwise repeat on the CPU only
+  ([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility)).
 - **TorchScript is not bitwise-reproducible on its first runs.** Its profiling executor runs the first
   calls of a scripted step unoptimised, then fuses them, and the fused kernel differs by about one
   unit in the last place: three ungraphed runs of one deterministic model gave a first run that
@@ -1157,7 +1163,8 @@ stage without freezing, shows its output and stops it.
 what the recorded step costs in accuracy, is in
 [Nondimensionalisation](science.md#nondimensionalisation). Every simulation that makes a recording
 runs on one: training's rows, a simulated observation and its central trajectories, the posterior
-predictive check's bins, the Fisher rotation, the identifiability checks and the probe checks.
+predictive check's bins, the Fisher rotation, the identifiability checks, the probe checks and an
+experiment's recordings ([An experiment's recordings](#an-experiments-recordings)).
 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
   transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
@@ -1180,7 +1187,8 @@ predictive check's bins, the Fisher rotation, the identifiability checks and the
   `t_dim=` and adds each row's `t_offset` when the index it is handed names one, as a box's does
   when the bounds file declares it. For a drive at an entry point, `core.drives.carrier` hands them
   to the builder for a tone, at an index that names no `t_offset`, and evaluates a step and an
-  exponential on them itself, so that drive reads no `t_offset`. The builder's older path from model
+  exponential on them itself, so that drive reads no `t_offset`, and `core.drives.entry_drive`
+  refuses a box that declares one. The builder's older path from model
   time, `t_dim` left out, is taken by no caller under `core/` now, only by tests.
 - **`gen_obs` requires a clock (`clock=`) or a step (`dt=`)** and refuses a call with neither, or
   with both. With a clock, the grid's length, `steady_idx` and the segment count must be the clock's,
@@ -1219,20 +1227,26 @@ window or the command line calls it yet; `tests/test_recordings.py` does.
   `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from the experiment's frame
   interval in the cell's time unit and the box's longest time scale (`t_scale_hi`). One row runs on
   `clock.frame_clock`, so that one spontaneous recording of one row is the trace
-  `orchestrator.generate_observations` simulates of the same cell, bit for bit
-  (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`); more rows run
-  on `clock.rows_clock`, each at its own time scale, as the predictive check runs them.
+  `orchestrator.generate_observations` simulates of the same cell at the same count of frames, bit
+  for bit (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`): on the
+  CPU, and on the card when both start in the same state of the solver's graph cache
+  ([The solver, CUDA graphs and reproducibility](#the-solver-cuda-graphs-and-reproducibility)).
+  `generate_observations` counts its frames by truncation where this path rounds, so at a length
+  that divides to just under a whole number, 0.043 s at frames of 1 ms, its observation holds one
+  frame fewer. More rows run on `clock.rows_clock`, each at its own time scale, as the predictive
+  check runs them.
 - **Two drives, one for the simulator and one for the record.** The simulator is handed the
   non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a spontaneous
   recording, and for a driven one its condition's components put into the cell's units
   (`drives.component_in_cell_units`) and built at the entry points by `drives.entry_drive` at the
-  clock's drive times, through the settling, which for the same settings is the drive the forced
-  mode builds (bit for bit on the master box,
-  `tests/test_recordings.py::test_a_driven_recording_takes_today_s_forced_drive`). A
-  `SimulatedRecording` holds the other: its condition as the file gives it, evaluated by
-  `drives.carrier` in physical units at the frames' times, in seconds from the first frame, so in
-  each entry point's own unit, newtons for a force, and 0 for a spontaneous recording. Neither reads
-  a box's `t_offset`, which the forced mode adds
+  clock's drive times, through the settling. For a tone at the same settings, on a box that declares
+  neither `t_offset` nor `f_offset`, it is the drive the forced mode builds (bit for bit on the
+  master box, `tests/test_recordings.py::test_a_driven_recording_takes_today_s_forced_drive`); a box
+  that declares either is refused for a driven recording. A `SimulatedRecording` holds the other:
+  its condition as the file gives it, evaluated by `drives.carrier` in physical units at the frames'
+  times, in seconds from the first frame, so in each entry point's own unit, newtons for a force,
+  and 0 for a spontaneous recording. Neither reads a box's `t_offset` or `f_offset`, which the forced
+  mode applies to its drive
   ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
 - **The channels.** Every variable is kept (`var_idx=None`, which the memory planner counts as one
   row per variable), and each channel's expression is evaluated on the frames
@@ -1244,8 +1258,9 @@ window or the command line calls it yet; `tests/test_recordings.py` does.
 - **The order of random draws.** Recording by recording, in the design's order: its starts, unless
   `inits` gives every recording's (`user_prior.drawn_inits`, from the numpy generator `rng`, numpy's
   global one when none is given, as training draws its starts); then its simulation, from torch's
-  global generator; then its noise, channel by channel, from a `torch.Generator` of its own seeded
-  with `noise_seed`. A noise of 0 draws nothing, and a noise above 0 leaves the simulations' draws
+  global generator; then its noise, channel by channel, from one `torch.Generator` for the whole
+  call, seeded with `noise_seed`, which each recording's and each channel's noise draws on from where
+  the last left it. A noise of 0 draws nothing, and a noise above 0 leaves the simulations' draws
   as they would be without it. `noise_seed` is 0 unless given, so every call left on it draws the
   same noise.
 - **What is refused, before anything is simulated**, in this order: a condition with a component on
@@ -1256,9 +1271,10 @@ window or the command line calls it yet; `tests/test_recordings.py` does.
   dimensional parameters (field `bounds`, naming the channel and the parameter); units that cannot
   express the frame interval, a setting or a constant a drive needs (field `units`); a settling of
   `N_ND_MAX` fine steps or more (field `experiment`, naming the frame interval and the box's longest
-  time scale); and whatever a driven recording's drive would be refused for on the box (a scale the
-  box gives neither way, a derived scale's input declared in another unit than the cell's, a scale
-  that is not a finite number above 0 in some row), the drive of each condition the design records
+  time scale); and whatever a driven recording's drive would be refused for on the box (a box that
+  declares `t_offset` or `f_offset`, field `bounds`, naming the column; a scale the box gives
+  neither way, a derived scale's input declared in another unit than the cell's, a scale that is not
+  a finite number above 0 in some row), the drive of each condition the design records
   being built once, at a single time, before the first recording is simulated. A recording handed in
   that names no condition of the experiment or holds no whole number of frames, and parameters or
   starts of the wrong shape, are a `ValueError`, a caller's mistake.
@@ -1277,13 +1293,14 @@ module constants of `core.SBI.pipeline`.
     memory line reads the same formula.
   - The segment buffer is the largest segment the solver integrates in one go (`largest_segment`):
     the recorded part is cut into segments of at most `CHUNK_LEN` steps, but the settling is one
-    segment of `steady_idx + 1` rows however long it is, so the larger of the two, neither more than
-    the run's fine points. Counted as `CHUNK_LEN` alone, a settling longer than it (200,000 steps
-    on a box whose time scales are in seconds, as the boxes of the shipped models SHM and SHM2 are)
-    would be planned as a smaller buffer than it is. Every place that counts the buffer calls it:
+    segment of `steady_idx + 1` time points however long it is, so the larger of the two, neither
+    more than the run's fine points. Counted as `CHUNK_LEN` alone, a settling longer than it (200,000
+    steps on a box whose time scales are in seconds, as the boxes of the shipped models SHM and SHM2
+    are) would be planned as a smaller buffer than it is. Every place that counts the buffer calls it:
     `peak_sim_elements`, the charge an out-of-memory error teaches the learned cap
-    (`_gen_obs_retry`) and a training batch's cost per row (`_per_row`, in `gen_training_data`)
-    (`tests/test_recordings.py::test_the_settling_counts_as_one_segment`).
+    (`_gen_obs_retry`) and a training batch's cost per parameter row (`_per_row`, in
+    `gen_training_data`) (`tests/test_recordings.py::test_the_settling_counts_as_one_segment`, and
+    `::test_the_planner_counts_the_largest_segment_of_the_clock` against the record clock's own plan).
   - The budget is `sim_memory_budget_elements`: `config.memory_budget_elements` (the free memory plus
     the allocator's reusable cache, times `_SIM_MEM_FRACTION`, 0.85; a failed reading falls back to a
     small, safe 1 GiB), capped by the learned cap below, then by `vram_ceiling_gib()` when that is

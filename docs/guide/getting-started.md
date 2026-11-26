@@ -81,7 +81,12 @@ PRISM keeps its inputs apart from the records its runs generate.
   builder, under Your own models, writes a user model's definition, and a first bounds file, cell
   file and units file for that model, into the model's folder
   (`core.Helpers.model_store.save_user_model`). [Bringing recordings](recordings.md#input-files)
-  describes each format.
+  describes each format. An input where the earlier layout kept it, a model file directly in
+  `Resources/Models/` or a file in a `Bounds/`, `Cells/`, `Units/` or `Plans/` folder beside it (an
+  older clone, a backup, or a `PRISM_RESOURCES` root in that layout), is no longer read: move each
+  file into its model's folder, `Bounds/<model>/` into `Models/<model>/bounds/`, `Cells/<model>/`
+  into `cells/`, `Plans/<model>/` into `plans/`, `Units/<model>/units.txt` beside them, and
+  `Models/<NAME>.json` into `Models/<name>/`.
 - **Records**, what every stage and diagnostic writes, live under the records root
   (`Artifacts/` unless overridden), one directory per record:
   `<records root>/<kind directory>/<name>__<id>/`. [The artifact store](#the-artifact-store) below

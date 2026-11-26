@@ -746,7 +746,9 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   names, each written out in its place, and a noise that depends on no state, whose amplitude is
   computed once for every step, is computed in that written-out form too, so that an intermediate
   cancelled out of it (`q - r`, both `1/x`) is never read at a state where it has no value, and the
-  CPU's loop and the card's generated step compute the same noise. The typed model's channel noise
+  CPU's loop and the card's generated step compute the same noise wherever the noise as typed has a
+  value: the card's step evaluates it as typed, so where it has none, as `q - r` at `x = 0`, the
+  card's noise is no number and the CPU's is the written-out one's. The typed model's channel noise
   reads `p`, which depends on the bundle and the motor: its noise depends on the state, but no
   variable's on its own, so it takes the corrected step.
 - **The display scales** (`rescale`) are in nanometres and seconds, the builder's units, whatever
@@ -914,9 +916,10 @@ takes lines of its own:
 Its one channel is the bundle's position `x` times the box's `x_scale`, in nanometres. Its one
 condition, `tone`, is a sine of 2 pN at 31.64 Hz on the force `F`: the entrained cell's drive
 (`master_entrained.txt`'s `amp = 2` and `freq = 0.03164`, in piconewtons and per millisecond). One
-observation is four recordings of 10 s, two spontaneous and two driven at the tone. Its family holds
-tones alone, on `F`: an amplitude from 0.1 to 6 pN and a frequency from 2.26 to 226 Hz (the master
-box's frequencies), both on a log scale, a phase from 0 to 2π and an offset fixed at 0. Its designs
+observation is four recordings of 10 s, two spontaneous and two driven at the tone. Its family draws
+sines alone (`sin`, the one kind its `kinds` holds), on `F`: an amplitude from 0.1 to 6 pN and a
+frequency from 2.26 to 226 Hz (the master box's frequencies), both on a log scale, a phase from 0
+to 2π and an offset fixed at 0. Its designs
 hold up to 8 spontaneous recordings and up to 12 conditions, each condition recorded 1 to 6 times
 and made of 1 or 2 components, and 1 to 32 recordings in all, each 1 to 60 s long, on a log scale;
 and they always keep the one channel.
@@ -972,7 +975,10 @@ before it:
 
 A tone, a `sin` or a `triangular`, is the forced mode's drive: it runs from the start of the
 settling, its phase counted at the first frame. An exponential grows for a sign of 1 and decays for
-−1. A step and an exponential take no offset, which would be a second step at the onset.
+−1. A step and an exponential take no offset, which would be a second step at the onset. No drive
+reads a bounds file's `t_offset` or `f_offset`, which the forced mode applies to its own, so a
+bounds file that declares either is refused for a design that drives a recording
+([The reader's rules](#the-readers-rules)).
 
 ### The reader's rules
 
@@ -1033,7 +1039,11 @@ channels[0].noise: the measurement noise must be a finite number at least 0, in 
   that cannot express a setting are refused under the units; and a frame interval so short, against
   the bounds file's longest time scale, that each recording would settle for `N_ND_MAX` fine steps
   (300,000, `core/config.py`) or more before its first frame is refused under the experiment, naming
-  the frame interval and the time scale.
+  the frame interval and the time scale. A bounds file that declares `t_offset` or `f_offset`, which
+  the forced mode applies to its drive and an experiment's drive never reads, is refused under the
+  bounds for a design that drives a recording, naming the column: an experiment shifts a drive in
+  time by a tone's phase, or a step's or an exponential's onset, and gives a constant force as a
+  tone's offset. A design of spontaneous recordings alone is not refused for either.
 
 ### The writer and the default experiment
 
@@ -1046,6 +1056,9 @@ never written. The shipped file is its writer's text.
 experiment, named `default`: its first variable recorded at `x_scale`, with no offset and no noise;
 one spontaneous recording of 10 s, at frames of 1 ms; and a family of 1 to 8 recordings, all
 spontaneous, each from 1 to 60 s long on a log scale, with no condition. Its frame interval and its
-family's lengths are `core/config.py`'s `DT_EXP_S`, `T_MIN_EXP_S` and `T_MAX_EXP_S`, the camera's
-frame and the range of lengths a training draws its recordings from. Nothing writes it to a file
+family's lengths are numbers written in `core/experiments.py`, which reads no configuration, equal
+to `core/config.py`'s `DT_EXP_S`, `T_MIN_EXP_S` and `T_MAX_EXP_S`, the camera's frame and the range
+of lengths a training draws its recordings from: a test holds them equal
+(`tests/test_experiments.py::test_the_default_experiment_is_spontaneous_and_round_trips`), so a
+change to `config.py` fails that test rather than moving the default. Nothing writes it to a file
 yet.

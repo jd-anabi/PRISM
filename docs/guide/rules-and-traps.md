@@ -392,8 +392,9 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   `streams.reset_tqdm_lock` when the token fired. Pinned by
   `tests/test_worker_dispatch.py::test_cancel_token_latches_and_leaves_tqdm_usable`.
 - **Keep tqdm's monitor off.** A stop raised inside a redraw abandons tqdm's lock, and a monitor
-  that woke before the reset waited on it for good; tqdm's exit handler joins the monitor, so the
-  suite's process hung at exit, and a closed window could stay alive, unseen. Guard:
+  that wakes between the stop and the reset would wait on it for good; tqdm's exit handler joins the
+  monitor, so the process would hang at exit: the suite's, and a closed window's, which would stay
+  alive, unseen. Guard:
   `core.gui.streams` sets `tqdm.std.tqdm.monitor_interval` to 0 when it is imported, before any bar
   is made. Pinned by
   `tests/test_worker_dispatch.py::test_tqdm_monitor_is_off_once_the_streams_module_is_imported` and
@@ -749,12 +750,22 @@ how its recordings are simulated in
   of the longest length at the shortest time constant, named `family.boxes.exponential`. Pinned by
   `tests/test_experiments.py::test_an_onset_lies_inside_every_recording_of_its_condition` and
   `tests/test_experiments.py::test_a_growing_exponential_is_bounded`.
-- **An experiment's drive takes no `t_offset`.** The forced mode adds each row's `t_offset`, when
-  the bounds file declares one, to its drive's times (`core.forcing.build_nondim_force_tensor`). An
-  experiment's recordings do not: `core.drives.carrier` hands the force builder an index that names
-  no `t_offset`, and evaluates a step and an exponential on the clock's times itself. So on a box
-  that declared `t_offset`, a driven recording would be driven otherwise than the forced mode's run
-  of the same settings, and nothing would say so. No shipped bounds file declares one. No guard.
+- **An experiment's drive takes no `t_offset` and no `f_offset`.** The forced mode adds each row's
+  `t_offset`, when the bounds file declares one, to its drive's times, and takes each row's
+  `f_offset` off its drive before dividing it by the force scale
+  (`core.forcing.build_nondim_force_tensor`). An experiment's drive reads neither:
+  `core.drives.carrier` hands the force builder an index that names neither, and evaluates a step
+  and an exponential on the clock's times itself. So on a box that declared either, the column would
+  be inferred and never read, and a driven recording driven otherwise than the forced mode's run of
+  the same settings, with no sign of it. Guard: `core.drives.entry_drive` refuses (field `bounds`),
+  before it builds anything, a box that declares `t_offset` or `f_offset` whenever it is handed a
+  component, naming the column and how an experiment says the same: a shift in time is a tone's
+  phase, or a step's or an exponential's onset, and a constant force a tone's offset.
+  `simulate_recordings` builds each condition its design records once, before the first recording
+  is simulated, so a design that drives a recording on such a box is refused before anything is
+  spent, and a design of spontaneous recordings alone, which reads neither, is not. No shipped
+  bounds file declares either. Pinned by
+  `tests/test_recordings.py::test_a_box_s_offsets_are_refused_for_a_driven_recording`.
 
 ### The chi probe set and its Fisher
 
@@ -940,6 +951,15 @@ What a seed buys, and on which devices, is in
   change broke it.
   No guard in the code; the warm-up is shown in
   `tests/test_user_sbi.py::test_the_cuda_graph_step_matches_the_eager_step_bitwise`.
+- **Start both sides of a card comparison in the same state of the solver's graph cache.** The
+  first simulation of a step at a shape of state captures the solver's CUDA graph, and the capture's
+  three warm-up passes draw from the card's generator before it
+  (`core.Solvers.sdeint._acquire_graph`), so under one seed a run that captures and one that replays
+  a graph already captured draw different noise: 43.2 nm apart at the largest, over 10 s of the
+  typed model's spontaneous recording. Compare both sides capturing
+  (`core.Solvers.sdeint.drop_graph_cache()` before each) or both replaying (a run of the same shape
+  before them). No guard in the code; the reason is in
+  [The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility).
 - **The rotation is not reproducible across processes, so a resume reuses the stored one.** The
   Fisher draws its operating points from the caller's unseeded global stream, so a restarted process
   computes another rotation, and resumed rows would sit in a different coordinate from their stored

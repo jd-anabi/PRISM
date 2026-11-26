@@ -77,7 +77,8 @@ You have recordings of a hair bundle and want to know what they say about its pa
    first run in each front end.
 2. [Bringing recordings](recordings.md), read in order: the input files, among them the run plans
    that fill every step's settings in one press, the observation modes and what each
-   needs, drive frequencies, recording lengths, and the chi assumptions and how to check them.
+   needs, drive frequencies, recording lengths, the chi assumptions and how to check them, and the
+   experiment file, which says what is recorded of a model of your own and how.
 3. [probes](command-line.md#probes): check a preparation, described by its cell file, before you
    record: whether the configured chi band and drive hold for it, and how hard it can be driven.
 4. [infer](command-line.md#infer): run a trained posterior on your recordings.
@@ -134,7 +135,7 @@ You want to judge what a trained model can claim, and check it for yourself.
   models each screen supports.
 - [The command-line tool](command-line.md): every subcommand, mode and flag, with worked examples.
 - [Bringing recordings](recordings.md): the input files including run plans, observation modes,
-  recording lengths, the chi assumptions, and defining a model of your own.
+  recording lengths, the chi assumptions, defining a model of your own, and the experiment file.
 - [The science behind the settings](science.md): the reasoning behind each setting, what the last
   retrain measured, and the open questions.
 - [Architecture](architecture.md): how the code is put together, from the module map to memory

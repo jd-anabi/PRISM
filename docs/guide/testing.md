@@ -159,6 +159,16 @@ and the session guards).
   temperature boxes, and a short run on the record clock); it writes no file, registers the models
   of your own from their files as the window
   does, and takes out at its end those it registered.
+  `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
+  problem it names by its place, the reader's rules across the file's parts and against its family,
+  the writer, which reads its own text back, the default experiment and the shipped acceptance
+  experiment; it imports no torch at its top, and writes only into a folder of the test's own.
+  `tests/test_recordings.py`: an observation's recordings simulated from an experiment
+  (`core.SBI.recordings`), against the observation and the forced drive the simulated observation
+  makes today, with its refusals before anything is simulated, its noise and its draws, and the
+  memory planner's count of a long settling; it writes nothing but today's observations, into a
+  store of the test's own, and registers the models of your own from their files and takes out at
+  its end those it registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -192,12 +202,14 @@ and the session guards).
   - `_no_plans_written`: the window's own folder of plans is a folder of the session's, empty at the
     end, so that no test lists or writes the plans a person saved in the models' folders (a test that
     writes a plan binds a folder of its own with `monkeypatch`);
-  - `_no_inputs_written`: the folder of the program's inputs a person edits by hand,
-    `Resources/Models`, every model's folder whole, holds at the end of the session exactly what it held
-    at its start, the same paths with the same bytes, so that a model, an input file or a plan saved by
-    hand while a suite runs fails it, and so does a test model a test left there
-    ([Writing tests](#writing-tests)); a failure names the folder and the paths that changed, never
-    what a file holds;
+  - `_no_inputs_written`: the program's inputs a person edits by hand, everything under
+    `Resources/` (the inputs' root, `core.config.RESOURCES_ROOT`, which holds `Resources/Models`
+    alone), every model's folder whole, hold at the end of the session exactly what they held at its
+    start, the same paths with the same bytes, so that a model, an input file, a plan or an experiment
+    saved by hand while a suite runs fails it, and so does a test model a test left there
+    ([Writing tests](#writing-tests)), or a file a test wrote beside `Resources/Models`, in a folder
+    of the earlier layout such as `Resources/Bounds`; a failure names the root and the paths that
+    changed, never what a file holds;
   - `_no_sbi_logs`: `<repo>/sbi-logs` must not exist, checked at setup as well as teardown, so a
     leftover tree makes every run error before its first test.
 - **One session fixture is no guard and sets nothing**, `_long_lived_objects_set_aside`: it takes one
