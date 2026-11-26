@@ -78,11 +78,11 @@ rules:
   is the only session-wide KNOB default the suites install, and a test that wants a simulation
   cache passes `checkpoint_every` explicitly. Three of the other guards bite from outside a test: the
   real settings folder must hold at teardown exactly what it held, so a PRISM opened while a suite
-  runs fails the run with its `PRISM.lock`; `Resources/Models` must hold the same files with the same
-  bytes, every model's folder whole, so a model, an input file, a plan or an experiment saved by hand
-  while a suite runs fails it, and a test model a killed run left there makes the next install of it
-  refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree makes every
-  pytest run error before the first test.
+  runs fails the run with its `PRISM.lock`; everything under `Resources/` must hold the same files
+  with the same bytes, every model's folder whole, so a model, an input file, a plan or an experiment
+  saved by hand while a suite runs fails it, and a test model a killed run left there makes the next
+  install of it refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree
+  makes every pytest run error before the first test.
 - A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every
   fast gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a
   kept training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py` and one in
