@@ -158,18 +158,26 @@ def test_config_root_does_not_depend_on_the_working_directory(monkeypatch, tmp_p
 #: A commit of the earlier layout of the inputs, in which each kind of input had a folder of its own: the bounds files,
 #: the cells, the units files and the models' own files, each kind's folder holding one folder for each model.
 _EARLIER_LAYOUT = "f84224e9"
+#: The commit that moved every model's inputs into the model's own folder.
+_THE_MOVE = "183a9aec"
 
 
-def _git(*args) -> bytes:
-    """What git prints for ``args``, run in the repository; it fails the test when git fails."""
+def _objects_at(commit: str) -> dict:
+    """Every file under ``Resources/`` at ``commit``, by its path in the repository, with the id of the git object that
+    holds its content. Skips the test, naming what is missing, where git is not found or ``commit`` is not in this
+    repository's history, as in an exported tree or a shallow clone."""
+    import shutil
     import subprocess
-    return subprocess.run(["git", *args], cwd=str(config.REPO_ROOT), capture_output=True, timeout=120,
-                          check=True).stdout
-
-
-def _as_git_holds(data: bytes) -> bytes:
-    """A text file's bytes with its line ends as git holds them: a checkout may write them as the computer's own."""
-    return data.replace(b"\r\n", b"\n")
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not found, so the repository's history cannot be read")
+    known = subprocess.run([git, "cat-file", "-e", f"{commit}^{{commit}}"], cwd=str(config.REPO_ROOT),
+                           capture_output=True, timeout=120)
+    if known.returncode != 0:
+        pytest.skip(f"the commit {commit} is not in this repository's history (an exported tree, or a shallow clone)")
+    listed = subprocess.run([git, "ls-tree", "-r", commit, "--", "Resources"], cwd=str(config.REPO_ROOT),
+                            capture_output=True, text=True, timeout=120, check=True).stdout
+    return {path: meta.split()[2] for meta, path in (line.split("\t", 1) for line in listed.splitlines())}
 
 
 def test_a_path_recorded_before_the_move_resolves(tmp_path):
@@ -177,10 +185,9 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
     moved into the model's own folder names its files where they stood then, and each such path is read as the file's
     place now: a bounds file, a cell, a units file and a plan from the folder of its kind to the model's own folder of
     them, a model's file from the folder of every model's into its own; a path of the layout of now, and any other, is
-    joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. A file the suites'
-    records named so is there, holding what the file the record was made from held, so the hash recorded is still the
-    file's; and the readers of a record that compare its hashes, a kept training's Resume and the bounds file a prior
-    was built on, find it there."""
+    joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. The paths the
+    suites' records named so are files of the tree now; and two readers of a record, a kept training's Resume and the
+    bounds file a prior was built on, read such a path at the file's place now."""
     from types import SimpleNamespace
     from core.gui.panels.inference import prior_tab, resume
     root = config.RESOURCES_ROOT
@@ -198,10 +205,7 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
                           (str(tmp_path / "x.txt"), tmp_path / "x.txt")):
         assert config.resolve_recorded(recorded) == now, recorded
     for recorded in ("Bounds/nadrowski/master.txt", "Cells/nadrowski/master_weak.txt", "Units/nadrowski/units.txt"):
-        found = config.resolve_recorded(recorded)
-        assert found.is_file(), recorded
-        made_from = _git("show", f"{_EARLIER_LAYOUT}:Resources/{recorded}")
-        assert _as_git_holds(found.read_bytes()) == _as_git_holds(made_from), recorded
+        assert config.resolve_recorded(recorded).is_file(), recorded
     bounds = config.bounds_folder("NADROWSKI") / "master.txt"
     sha = prov.sha256_file(bounds)
     assert resume._input(SimpleNamespace(inputs={"bounds": {"path": "Bounds/nadrowski/master.txt", "sha256": sha}}),
@@ -211,26 +215,33 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
 
 
 def test_the_shipped_inputs_moved_unchanged():
-    """Every input file the program ships stood, at a commit of the earlier layout, in the folder of its kind, and each
-    now stands in its model's folder holding what it held then: the same bytes, line ends aside, which a checkout
-    writes as the computer's own. The folders of the earlier layout are gone. A file added to a model's folder since is
-    no part of this."""
-    moved = {"Bounds": lambda model, *rest: config.bounds_folder(model).joinpath(*rest),
-             "Cells": lambda model, *rest: config.cells_folder(model).joinpath(*rest),
-             "Units": lambda model, *rest: config.units_file(model) if rest == ("units.txt",) else None,
-             "Models": lambda name: config.model_file(Path(name).stem)}
-    listed = _git("ls-tree", "-r", "--name-only", _EARLIER_LAYOUT, "--", "Resources")
-    counted, wrong = {}, []
-    for old in listed.decode("utf-8").splitlines():
-        kind, *rest = Path(old).parts[1:]
+    """The move of every model's inputs into the model's own folder changed no file's content. Each of the 35 files
+    under ``Resources/`` at a commit of the earlier layout, every one in the folder of its kind, is at the commit that
+    moved them the same git object, its content as git holds it, at the place the configuration's folder functions
+    give it; and that commit holds nothing in the earlier layout's folders, nor a model's file outside its model's
+    folder. Read from fixed commits of the repository's history, so a later edit of an input is no part of this; the
+    test is skipped, naming what is missing, where git or either commit cannot be read."""
+    from pathlib import PurePosixPath
+    before, after = _objects_at(_EARLIER_LAYOUT), _objects_at(_THE_MOVE)
+
+    def moved_to(old: str):
+        kind, model, *rest = PurePosixPath(old).parts[1:]
+        now = {"Bounds": lambda: config.bounds_folder(model).joinpath(*rest),
+               "Cells": lambda: config.cells_folder(model).joinpath(*rest),
+               "Units": lambda: config.units_file(model) if rest == ["units.txt"] else None,
+               "Models": lambda: config.model_file(PurePosixPath(model).stem) if not rest else None}[kind]()
+        return None if now is None else f"Resources/Models/{now.relative_to(config.MODELS_PATH).as_posix()}"
+
+    counted = {}
+    for old in before:
+        kind = PurePosixPath(old).parts[1]
         counted[kind] = counted.get(kind, 0) + 1
-        now = moved[kind](*rest)
-        held = _as_git_holds(_git("show", f"{_EARLIER_LAYOUT}:{old}"))
-        if now is None or not now.is_file() or _as_git_holds(now.read_bytes()) != held:
-            wrong.append((old, now))
     assert counted == {"Bounds": 12, "Cells": 14, "Units": 6, "Models": 3}, counted
-    assert wrong == [], wrong
-    assert [kind for kind in ("Bounds", "Cells", "Units") if (config.RESOURCES_ROOT / kind).exists()] == []
+    changed = [(old, moved_to(old)) for old, blob in before.items() if after.get(moved_to(old)) != blob]
+    assert changed == [], changed
+    left = [path for path in after if PurePosixPath(path).parts[1] in ("Bounds", "Cells", "Units")
+            or PurePosixPath(path).parent == PurePosixPath("Resources/Models")]
+    assert left == [], left
 
 
 def test_sim_config_records_its_sources_and_the_feature_set_is_versioned():
