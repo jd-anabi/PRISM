@@ -1,11 +1,12 @@
 # Bringing recordings
 
-Checked against commit 2d8d2157.
+Checked against commit 58d46c00.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, the three observation modes and
 the recordings each needs, how long to record, what chi mode assumes about a cell and how to check
-it, and how to define a model of your own. Read [Getting started](getting-started.md) first. Every
+it, how to define a model of your own, and the experiment file, which says what is recorded of a
+model of your own and how. Read [Getting started](getting-started.md) first. Every
 flag is described in [The command-line tool](command-line.md), and every control of the window in
 [The window](window.md); the commands below are run from the repository root.
 
@@ -156,8 +157,14 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 `constants`. PRISM reads versions 1 to 4 and refuses any other
 ([The model file's version 4](#the-model-files-version-4)).
 
+**Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
+(`core.config.experiments_folder`), say what is recorded of a model of your own and under which
+drives. Only the typed 3D model's folder holds one, and nothing in the window or the command line
+reads one yet ([The experiment file](#the-experiment-file)).
+
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
-`cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells. The inference chain takes the
+`cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells, and an experiment that
+stands in a model's `experiments/` must name that model. The inference chain takes the
 model from the folder above the bounds file's `bounds/`, and `--model` overrides it
 ([Configuration flags](command-line.md#configuration-flags)). A record names each input by its path
 under `Resources/`, and one made before each model's inputs moved into the model's own folder names
@@ -217,7 +224,8 @@ hidden_features = 256          # Network width
   a plan with any problem is refused whole. A setting no plan can hold is refused with the reason: it
   is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
   run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
-  setting, is the folder the plan stands in (the model), or is no setting of the inference steps.
+  setting, is the folder the plan stands in (the model), is the experiment file, which is chosen
+  with the model and which a plan does not set yet, or is no setting of the inference steps.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
   in the model's bounds folder, with the same capitals, and that the units resolve.
 
@@ -602,8 +610,8 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
   files, which the next save overwrites, and never a model with a file missing. Deleting a model
   keeps the same order, its bounds and cells folders and its units file first and its JSON last, so
   an interrupted delete leaves the model registered and a second delete finishes it. What else
-  stands in the model's folder, its plans among it, stays there with the folder; with nothing else
-  in it, the folder goes too.
+  stands in the model's folder, its plans and its experiments among it, stays there with the folder;
+  with nothing else in it, the folder goes too.
 - **Not every part accepts every model.** Which parts take yours depends on whether it declares an
   entry point and on its parameters, as [Supported models](window.md#supported-models) sets out.
 
@@ -747,7 +755,10 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   in the units file's units. So the typed model's file says `t_scale` is 0.00373 s, where its cells
   say 3.73, in milliseconds.
 - **A drive at an entry point** (`core.drives.entry_drive`) is a sum of components, each one of the
-  four drive shapes (sinusoidal, triangular, step or exponential) with its settings. An entry
+  four drive shapes (sinusoidal, triangular, step or exponential) with its settings: a tone,
+  sinusoidal or triangular, runs through the settling before the first frame, as the forced mode's
+  drive does, and a step or an exponential starts at its onset and is 0 before it (each shape's
+  settings and formula are in [The kinds of component](#the-kinds-of-component)). An entry
   point's drive is the sum of its components, in the cell's units, divided by its scale; one that no
   component drives reads exactly 0. The bounds file chooses the scale: its column of the scale's name
   when it declares one; failing that, the derived expression, when it declares every input of it;
@@ -762,7 +773,7 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   Nothing in the window or the command line builds such a drive yet, and parameter inference
   refuses a model with an entry point ([Supported models](window.md#supported-models)): only the
   test suites drive one.
-- **A drive's units.** A component's settings are given in physical units: the amplitude and the
+- **A drive's units.** A component's settings are given in physical units: the amplitude and any
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
   an onset and a time constant in seconds, the phase in radians. Each is converted into the cell's
   units by its dimension, from the units file's tokens (`core.Helpers.units`): a length, a time and a
@@ -819,7 +830,8 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `nm ms pN kHz`.
   Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
   typed model's parameter order and every other section as the built-in's; the units file is the
-  built-in's.
+  built-in's. Its folder holds one input more, of its own, the acceptance experiment
+  `experiments/acceptance.json` ([The experiment file](#the-experiment-file)).
 - **It computes what the built-in computes.** At points drawn across the master box its drift, its
   noise and its two generated steps equal the built-in's to rounding, and it takes the corrected
   step. Its drive at `F` is the built-in's forced drive bit for bit on the master box, which declares
@@ -836,5 +848,204 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
-  model file and its input files, as for any model of your own; all of them are tracked in git,
-  which can bring them back.
+  model file, its bounds and cell files and its units file, as for any model of your own, and leaves
+  its experiment in its folder; all of them are tracked in git, which can bring them back.
+
+## The experiment file
+
+An experiment says what is recorded of a model of your own and how: the channels a recording holds,
+the drives a recording is made under, the recordings that make one observation, and the family of
+designs a training draws its recordings from. Each experiment is one JSON file,
+`Resources/Models/<model>/experiments/<name>.json`, in its model's folder
+(`core.config.experiments_folder`), and is named by its file's stem.
+`core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
+standard library alone. Nothing in the window or the command line reads an experiment yet, a run
+plan cannot name one, and nothing draws from a family yet: the test suites read the shipped
+experiment and simulate its recordings
+([An experiment's recordings](architecture.md#an-experiments-recordings)).
+
+The typed 3D model's acceptance experiment ships in its folder,
+`Resources/Models/hairbundlegatingspring3d/experiments/acceptance.json`. It is printed here with
+each short part on one line; the file itself is its writer's text, in which every list and object
+takes lines of its own:
+
+```json
+{
+  "schema_version": 1,
+  "model": "HAIRBUNDLEGATINGSPRING3D",
+  "about": "The typed 3D model's acceptance experiment: two spontaneous recordings and two driven at the entrained cell's tone.",
+  "frame_interval": 0.001,
+  "channels": [
+    {"name": "x", "expr": "x", "scale": "x_scale", "offset": 0.0, "noise": 0.0}
+  ],
+  "conditions": [
+    {"name": "tone", "components": [
+      {"kind": "sin", "entry_point": "F", "amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}
+    ]}
+  ],
+  "recordings": [
+    {"condition": null, "length": 10.0},
+    {"condition": null, "length": 10.0},
+    {"condition": "tone", "length": 10.0},
+    {"condition": "tone", "length": 10.0}
+  ],
+  "family": {
+    "spontaneous": [0, 8],
+    "conditions": [0, 12],
+    "repeats": [1, 6],
+    "components": [1, 2],
+    "recordings": [1, 32],
+    "kinds": {"sin": 1.0},
+    "entry_points": ["F"],
+    "boxes": {
+      "sin": {
+        "amp":    {"lo": 1e-13, "hi": 6e-12, "scale": "log"},
+        "freq":   {"lo": 2.26, "hi": 226.0, "scale": "log"},
+        "phase":  {"lo": 0.0, "hi": 6.283185307179586, "scale": "linear"},
+        "offset": {"value": 0.0}
+      }
+    },
+    "length": {"lo": 1.0, "hi": 60.0, "scale": "log"},
+    "keep": {"x": 1.0}
+  }
+}
+```
+
+Its one channel is the bundle's position `x` times the box's `x_scale`, in nanometres. Its one
+condition, `tone`, is a sine of 2 pN at 31.64 Hz on the force `F`: the entrained cell's drive
+(`master_entrained.txt`'s `amp = 2` and `freq = 0.03164`, in piconewtons and per millisecond). One
+observation is four recordings of 10 s, two spontaneous and two driven at the tone. Its family holds
+tones alone, on `F`: an amplitude from 0.1 to 6 pN and a frequency from 2.26 to 226 Hz (the master
+box's frequencies), both on a log scale, a phase from 0 to 2π and an offset fixed at 0. Its designs
+hold up to 8 spontaneous recordings and up to 12 conditions, each condition recorded 1 to 6 times
+and made of 1 or 2 components, and 1 to 32 recordings in all, each 1 to 60 s long, on a log scale;
+and they always keep the one channel.
+
+### The parts and their units
+
+A file holds exactly these keys, and may leave out `about`:
+
+- `schema_version`, 1, the version PRISM reads; `model`, the model's name; and `about`, a
+  description, as text.
+- `frame_interval`, the time from one frame to the next, in seconds.
+- `channels`, what a recording holds, at least one. A channel holds its `name` and `expr`, an
+  expression of the model's variables, intermediates and parameters, and may hold `scale`, a
+  parameter's name, left out for a scale of 1; `offset`, a number or a parameter's name, 0 when left
+  out; and `noise`, the standard deviation of white Gaussian measurement noise, 0 when left out. A
+  channel is its expression times its scale, plus its offset, plus its noise.
+- `conditions`, the drives, `[]` for none. A condition holds its `name` and its `components`, at
+  least one, whose drives add. A component holds its `kind`, the `entry_point` it drives and exactly
+  its kind's settings ([The kinds of component](#the-kinds-of-component)).
+- `recordings`, the recordings of one observation, in order, at least one. A recording holds its
+  `condition`, `null` for a spontaneous recording or a condition's name, and its `length`, in
+  seconds.
+- `family`, the designs a training draws from: the range `[lo, hi]` of each count, `spontaneous`
+  (the spontaneous recordings), `conditions`, `repeats` (the recordings of each condition),
+  `components` (the components of each condition) and `recordings` (the recordings in all);
+  `kinds`, each kind drawn and its weight; `entry_points`, the entry points drawn; `boxes`, a box
+  for each setting of each kind drawn; `length`, the box of recording lengths, in seconds; and
+  `keep`, each channel's chance of being kept.
+
+**The units** are physical, and the reader converts none of them: an amplitude and a tone's offset
+in the entry point's unit, newtons for a force entry point and a length per time, m/s, on the
+default scale; a frequency in hertz; a phase in radians; an onset, a time constant, a length and the
+frame interval in seconds. A channel's offset and noise are in the channel's own unit, its scale's
+as the bounds file holds it (nanometres for a channel at `x_scale` on a cell of nanometres), and in
+the model's own units for a channel without a scale. When the recordings are simulated, a
+component's settings and the frame interval are put into the cell's units by their dimension, from
+the units file's tokens, as every drive at an entry point is
+([The model file's version 4](#the-model-files-version-4)); a channel's offset and noise are taken
+as they stand.
+
+### The kinds of component
+
+Each kind's keys besides `kind` and `entry_point`, every one a finite number, and its drive at a
+time t, counted in seconds from the recording's first frame and negative through the settling
+before it:
+
+| kind | its keys | its drive |
+|---|---|---|
+| `sin` | `amp`, `freq` (above 0), `phase`, `offset` | amp · sin(2π · freq · t + phase) + offset |
+| `triangular` | `amp`, `freq` (above 0), `phase`, `offset` | amp · (2/π) · asin(sin(2π · freq · t + phase)) + offset |
+| `step` | `amp`, `onset` (at least 0) | amp from the onset on, 0 before it |
+| `exponential` | `amp`, `onset` (at least 0), `tau` (above 0), `sign` (1 or −1) | amp · exp(sign · (t − onset) / tau) from the onset on, 0 before it |
+
+A tone, a `sin` or a `triangular`, is the forced mode's drive: it runs from the start of the
+settling, its phase counted at the first frame. An exponential grows for a sign of 1 and decays for
+−1. A step and an exponential take no offset, which would be a second step at the onset.
+
+### The reader's rules
+
+`read_experiment` reads the whole file and refuses it whole, with every problem in one refusal
+(field `experiment`), each on a line of its own and opening with its place in the file. A file whose
+channel's noise is −1.0 is refused so:
+
+```text
+This experiment cannot be used: 1 problem in acceptance.json.
+channels[0].noise: the measurement noise must be a finite number at least 0, in the channel's unit; got -1.0.
+```
+
+- The file is UTF-8 text holding one JSON object, and a byte-order mark, which Notepad can write, is
+  read past. A key the format does not hold is refused, named, with the nearest known key when one
+  is close, and so is a key given twice, which JSON's own reader would settle by keeping the last
+  without a word. A value refused is not judged again by the rules that read it, so that one slip is
+  one problem.
+- `model` is the model whose folder holds the file's `experiments/`, case aside; a file that stands
+  in no folder of experiments is not judged by its folder.
+- Every number is finite: the frame interval, a length, a frequency and a time constant above 0, an
+  onset and a noise at least 0. A channel's or a condition's name is a letter or `_` and then
+  letters, digits and `_`, given once in its list.
+- **A recording holds whole frames.** Its length is a whole number of frame intervals, to within a
+  billionth of its count of frames, and at least two of them: a length between two frames would be
+  cut to the shorter one without a word. At frames of 1 ms, 10.0005 s and 0.001 s are refused, and
+  10 s and 0.002 s are read.
+- A recording names a condition the file holds, and every condition is named by a recording: one
+  that none names would mean nothing.
+- **An onset lies inside every recording of its condition.** A step's or an exponential's onset is
+  below the length of the shortest recording that names its condition, or it drives nothing that
+  recording holds.
+- **A growing exponential is bounded.** One that would grow by more than e^50, about 5·10^21, from
+  its onset to the end of its condition's longest recording is refused, and so is a family whose
+  boxes could draw one that would, from the earliest onset to the end of the longest length at the
+  shortest time constant, so that the drive stays a finite number.
+- **The family.** Each range is two whole numbers, lo at most hi, from 0 for `spontaneous` and
+  `conditions` and from 1 for the other three; each weight is a number above 0; and a family that
+  can draw a condition names at least one kind and one entry point. Each kind drawn has a box for
+  each of its settings, and an exponential one for its sign too. A box is `{"lo", "hi", "scale"}`,
+  lo below hi and the scale `linear` or `log`, which needs lo above 0, or a fixed `{"value"}`, and
+  it holds only what its setting may be; a sign's box is `{"value": 1}`, `{"value": -1}` or a
+  choice of the signs drawn, each once, `{"choice": [1, -1]}`. `keep` gives every channel, and no
+  other name, a chance above 0 and at most 1, and at least one channel 1.
+- **The experiment's own recordings are one of its family's designs**: their counts inside its
+  ranges, and every component's kind among `kinds`, its entry point among `entry_points`, each of
+  its settings, an exponential's sign among them, inside its box, and every length inside
+  `length`. Each such problem is named at the experiment's own place, and names the part of the
+  family it leaves.
+- **What the reader leaves to the simulation**: whether the model can take the file, which takes
+  the model, its bounds file and its units too. When the recordings are simulated, a condition with
+  a component on an entry point the model does not declare is refused under the experiment, naming
+  the condition, the entry point and the model, and so is any condition for a model that declares no
+  entry point. So is a channel's expression that names anything but the model's variables,
+  intermediates and parameters, the functions a model's texts may use and `pi` (an entry point, a
+  constant, `x_scale` and `t_scale` among them), naming the channel and the name. A channel whose
+  `scale`, or whose `offset` given as a name, is no parameter the bounds file declares among its
+  dimensional parameters is refused under the bounds, naming the channel and the parameter; units
+  that cannot express a setting are refused under the units; and a frame interval so short, against
+  the bounds file's longest time scale, that each recording would settle for `N_ND_MAX` fine steps
+  (300,000, `core/config.py`) or more before its first frame is refused under the experiment, naming
+  the frame interval and the time scale.
+
+### The writer and the default experiment
+
+**The writer.** `experiment_text` gives an experiment's text: canonical JSON, with a two-space
+indent, the keys in the order above and one line end at the end. It reads its own text back before
+it returns it, so that what the reader would refuse, or read back as something else, is refused and
+never written. The shipped file is its writer's text.
+
+**The default experiment.** `core.experiments.default_experiment` gives any model a first
+experiment, named `default`: its first variable recorded at `x_scale`, with no offset and no noise;
+one spontaneous recording of 10 s, at frames of 1 ms; and a family of 1 to 8 recordings, all
+spontaneous, each from 1 to 60 s long on a log scale, with no condition. Its frame interval and its
+family's lengths are `core/config.py`'s `DT_EXP_S`, `T_MIN_EXP_S` and `T_MAX_EXP_S`, the camera's
+frame and the range of lengths a training draws its recordings from. Nothing writes it to a file
+yet.

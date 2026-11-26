@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit b80b0065.
+Checked against commit 58d46c00.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -69,11 +69,15 @@ PRISM keeps its inputs apart from the records its runs generate.
   case (`core.config.model_folder`). A model's folder holds every input of that model: `bounds/`
   (which parameters are inferred, in what order and over what box), `cells/` (one cell's initial
   conditions and parameter values), `units.txt` (the unit system the model's files are written in),
-  `plans/` (run plans: the settings of the six steps) and, for a user-defined model, its definition,
-  `<NAME>.json`, named for the model in capitals. A model's `plans/` does not exist until its first
-  plan is saved from the window, and no plan ships. Bounds, cell, units and plan files are edited by
-  hand, and are tracked in git like the rest of the inputs: commit a plan you saved before a long
-  run, or every record the run writes is stamped as made from a changed tree. The window's model
+  `plans/` (run plans: the settings of the six steps), `experiments/` (one experiment per file,
+  `<name>.json`, `core.config.experiments_folder`: what is recorded of a model of your own, and
+  under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
+  model in capitals. A model's `plans/` does not exist until its first plan is saved from the
+  window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
+  acceptance experiment, and nothing in the window or the command line reads an experiment yet.
+  Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
+  rest of the inputs: commit a plan you saved before a long run, or every record the run writes is
+  stamped as made from a changed tree. The window's model
   builder, under Your own models, writes a user model's definition, and a first bounds file, cell
   file and units file for that model, into the model's folder
   (`core.Helpers.model_store.save_user_model`). [Bringing recordings](recordings.md#input-files)

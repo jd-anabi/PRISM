@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit ce9af6c4.
+Checked against commit 58d46c00.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -25,6 +25,10 @@ flag's entry here ends with the same clause. The examples are run from the repos
   The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
   `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
   tool's carries the key), so a refusal that names one is the window's and never the tool's.
+- **Experiment files.** The tool reads none: no subcommand takes an experiment yet
+  ([The experiment file](recordings.md#the-experiment-file)). So `experiment`, the key of an
+  experiment file's refusals and of what a model cannot take of one, maps to no flag in the tool's
+  table either, and no refusal of the tool's carries it.
 - **What goes where.** The tool's own framing lines (`[cfg]`, `[prism]`, `[smoke]`, and the `artifacts`
   family's listings and reports) are prints on stdout. They
   are not records, so no `log.txt` holds them. A stage's messages are records: information goes to

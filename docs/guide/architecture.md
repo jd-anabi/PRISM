@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit bf7714b4.
+Checked against commit 58d46c00.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -48,6 +48,21 @@ when it holds nothing but a docstring.
   every line, and its inverse, which reads its own text back before returning it. It imports the
   standard library and `core.refusals` only, so the window can read a plan on its own thread; no
   stage and no part of the command-line tool reads one ([Run plans](recordings.md#run-plans)).
+- `experiments.py`: experiment files (`read_experiment`, `experiment_text`, `default_experiment`,
+  `Experiment`, `ExperimentRefusal`): what is recorded of a model of one's own and how, at
+  `Resources/Models/<model>/experiments/<name>.json`, named by the file's stem: the frame interval,
+  the channels, the conditions (each a named sum of components, a carrier of a kind of `SETTINGS`
+  on one entry point), the recordings of one observation and the family of designs a training
+  draws from, all in physical units, none of which it converts. The reader is strict, as a run
+  plan's is: every problem is named by its place in the file (`channels[0].noise`), all of them in
+  one `ExperimentRefusal` (field `experiment`), and a value refused is not judged again. It checks
+  the parts against each other (a whole number of frames in every recording, an onset inside every
+  recording of its condition, a growing exponential within e^50, the stated design inside its
+  family) and leaves what the model can take to the recordings path
+  ([An experiment's recordings](#an-experiments-recordings)). The writer reads its own text back
+  before returning it. It imports the standard library and `core.refusals` only, so an experiment
+  can be read before torch is imported; nothing in the window or the command line reads one yet
+  ([The experiment file](recordings.md#the-experiment-file)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that
@@ -64,18 +79,25 @@ when it holds nothing but a docstring.
   definition's `n_drive_channels`) and the check that raises `RuntimeError` on an inferred rescale
   index (`require_simulator_index`).
 - `drives.py`: a typed model's drive, the drive at each entry point of a user model
-  (`entry_drive`): the sum of its components (`Component`, each a carrier of one of
-  `forcing.FORCE_KINDS`, which `carrier` builds with `forcing.build_nondim_force_tensor` at a force
-  scale of 1, so the four drive formulas are written once), divided by the entry point's scale,
+  (`entry_drive`): the sum of its components (`Component`, each a carrier of a kind of
+  `experiments.SETTINGS` with exactly that kind's settings), divided by the entry point's scale,
   which the bounds file chooses (`scale_source`: its column of the scale's name, else the derived
   expression when it declares every input of it, else `x_scale / t_scale` on the default scale; a
   named scale it gives neither way is refused, field `bounds`, before any tensor is built, a derived
   scale's input declared in another unit than the cell's for its dimension is refused, field `units`,
   from the units file's tokens, and a scale that is not a finite number above 0 in some row is
-  refused, field `bounds`, before any carrier is built); and a
-  component's settings and the model's constants put into the cell's units
-  (`component_in_cell_units`, `constants_in_cell_units`). It reads no `t_offset` and no `f_offset`
-  column. Nothing in the window or the command line calls it yet; the suites do.
+  refused, field `bounds`, before any carrier is built). `carrier` builds each component at the
+  drive's times, counted from the first kept frame: a tone, `sin` or `triangular`, with
+  `forcing.build_nondim_force_tensor` at a force scale of 1, so that it is the forced mode's drive,
+  written once, and runs through the settling; a `step`, its amplitude from its onset on, and an
+  `exponential`, `amp * exp(sign * (t - onset) / tau)` from its onset on, by itself, each 0 before
+  its onset and with no offset (the forced mode keeps its own step and exponential, each with an
+  offset and the step's onset named `t0`, in `core/forcing.py`, for the built-in models). An
+  experiment's condition becomes its components through `condition_components`, their settings
+  still in the file's physical units, and a component's settings and the model's constants are put
+  into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
+  `t_offset` and no `f_offset` column. Nothing in the window or the command line calls it yet; the
+  recordings path (`core.SBI.recordings`) and the suites do.
 - `progress.py`: `SOLVER`, the step counter the solver publishes, which a run's page reads as the
   solver's sign of life.
 
@@ -116,6 +138,9 @@ when it holds nothing but a docstring.
   fingerprint.
 - `prior_screen.py`: `gen_prior`, the entry to the stability screen.
 - `observations.py`: conditioning observations built from bench recordings, and `RecordingSet`.
+- `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
+  own (`simulate_recordings`, `SimulatedRecording`), through `gen_obs` on the record clock, writing
+  nothing ([An experiment's recordings](#an-experiments-recordings)).
 - `ppc.py`: the posterior predictive check's bin-by-bin simulation loop.
 - `overlay.py`: the figures that set posterior-predictive traces against the observation.
 - `analysis.py`: the calibration data generator (`gen_cal_data`), the predictive-check statistic and
@@ -167,8 +192,13 @@ when it holds nothing but a docstring.
   dimension is checked against the unit through `core.Helpers.units`) and the constants; `UserModel`,
   the torch model that meets the solver's contract, with one drive channel per entry point, read
   where the drifts name it, or, for a model that declares none, one per variable added after its
-  drift; its two generated TorchScript steps; and whether it admits the corrected step
-  (`self_dependent_noise`, read through the intermediates).
+  drift; its two generated TorchScript steps; whether it admits the corrected step
+  (`self_dependent_noise`, read through the intermediates); and `compile_channel`, which compiles
+  an experiment's recorded channel, an expression that may name the model's variables,
+  intermediates and parameters and no other name but the functions and `pi` (an entry point, a
+  constant, `x_scale` or `t_scale` is refused, field `experiment`), into a function of a whole
+  trajectory, `(rows, variables, frames)`, and its rows' parameters, which computes only the
+  intermediates the channel needs and returns `(rows, frames)`.
 
 ### `core/artifacts`
 
@@ -1131,11 +1161,11 @@ predictive check's bins, the Fisher rotation, the identifiability checks and the
 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
   transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
-  segment (`CHUNK_LEN`, handed in by the caller). From them it gives `n_fine` (the transient plus s
-  steps per frame), `segments()` (the transient as one segment, then the recorded part in segments of
-  at most `CHUNK_LEN` steps, the solver's plan), `frames(x)` (`x[..., ::s][..., :N]`, since `gen_obs`
-  already drops the transient), `nd_grid()` (the model time of every fine step, for a clock with one
-  step) and `drive_times()`.
+  recorded segment (`CHUNK_LEN`, handed in by the caller). From them it gives `n_fine` (the
+  transient plus s steps per frame), `segments()` (the transient as one segment, however long, then
+  the recorded part in segments of at most `CHUNK_LEN` steps, the solver's plan), `frames(x)`
+  (`x[..., ::s][..., :N]`, since `gen_obs` already drops the transient), `nd_grid()` (the model time
+  of every fine step, for a clock with one step) and `drive_times()`.
 - **The constructors.** `frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *,
   stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
   n_points, dt_nd_min, steady_idx, chunk_len)` gives several rows one stride, from the smallest of
@@ -1144,12 +1174,14 @@ predictive check's bins, the Fisher rotation, the identifiability checks and the
   and all its arms, each arm then on `frame_clock(..., stride=)`, so every arm takes the same number
   of steps and its seed gives it the same draws. A per-row step travels with its rows through
   `gen_obs`' split and its out-of-memory halving.
-- **The drive's times** are (j − n_tr) · `dt_nd_min` · t_scale through the transient and
-  (j − n_tr) · `dt_exp` / s after it, plus `t_offset`: zero at the first kept frame, negative before.
-  The drive builders take them as `t_dim=` (`core.forcing.build_nondim_force_tensor` and its sine
-  wrapper), and `core.drives.carrier` hands them on for a drive at an entry point. The builder's
-  older path from model time, `t_dim` left out, is taken by no caller under `core/` now, only by
-  tests.
+- **The drive's times** (`drive_times()`) are (j − n_tr) · `dt_nd_min` · t_scale through the
+  transient and (j − n_tr) · `dt_exp` / s after it: zero at the first kept frame, negative before.
+  The force builder (`core.forcing.build_nondim_force_tensor` and its sine wrapper) takes them as
+  `t_dim=` and adds each row's `t_offset` when the index it is handed names one, as a box's does
+  when the bounds file declares it. For a drive at an entry point, `core.drives.carrier` hands them
+  to the builder for a tone, at an index that names no `t_offset`, and evaluates a step and an
+  exponential on them itself, so that drive reads no `t_offset`. The builder's older path from model
+  time, `t_dim` left out, is taken by no caller under `core/` now, only by tests.
 - **`gen_obs` requires a clock (`clock=`) or a step (`dt=`)** and refuses a call with neither, or
   with both. With a clock, the grid's length, `steady_idx` and the segment count must be the clock's,
   so a call site handing a stale geometry fails there instead of running on a plausible step.
@@ -1166,6 +1198,71 @@ predictive check's bins, the Fisher rotation, the identifiability checks and the
   takes a new name, and the format with it: `"frame-exact/1"` was this clock with the plain step at
   every step.
 
+## An experiment's recordings
+
+`core.SBI.recordings.simulate_recordings` simulates what an experiment records of a model of one's
+own ([The experiment file](recordings.md#the-experiment-file)), through `pipeline.gen_obs` on the
+record clock as every other simulation of a recording runs, and writes nothing. Nothing in the
+window or the command line calls it yet; `tests/test_recordings.py` does.
+
+- **One call, one design.** `simulate_recordings(spec, experiment, nd, nd_idx, rescale,
+  rescale_idx, *, recordings=None, inits=None, rng=None, noise_seed=0, tokens, t_scale_hi,
+  device="cpu", dtype=torch.float32)` simulates one observation of the experiment's design, or of
+  the `recordings` handed in its place, for each row of a box's parameters: `nd` the model's own, in
+  its order, and `rescale` the box's dimensional ones, by the box's own index and in the cell's
+  units. It returns a `SimulatedRecording` for each recording, in the design's order. A `spec` that
+  is not a model of one's own is a `ValueError`.
+- **One recording at a time, each on a record clock of its own**
+  ([The record clock](#the-record-clock)) at its own length. Its frames are its length over the
+  frame interval, rounded, since a length that is a whole number of frames often divides to just
+  under it (0.043 s over 1 ms). The fine step and the settling are worked out as
+  `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from the experiment's frame
+  interval in the cell's time unit and the box's longest time scale (`t_scale_hi`). One row runs on
+  `clock.frame_clock`, so that one spontaneous recording of one row is the trace
+  `orchestrator.generate_observations` simulates of the same cell, bit for bit
+  (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`); more rows run
+  on `clock.rows_clock`, each at its own time scale, as the predictive check runs them.
+- **Two drives, one for the simulator and one for the record.** The simulator is handed the
+  non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a spontaneous
+  recording, and for a driven one its condition's components put into the cell's units
+  (`drives.component_in_cell_units`) and built at the entry points by `drives.entry_drive` at the
+  clock's drive times, through the settling, which for the same settings is the drive the forced
+  mode builds (bit for bit on the master box,
+  `tests/test_recordings.py::test_a_driven_recording_takes_today_s_forced_drive`). A
+  `SimulatedRecording` holds the other: its condition as the file gives it, evaluated by
+  `drives.carrier` in physical units at the frames' times, in seconds from the first frame, so in
+  each entry point's own unit, newtons for a force, and 0 for a spontaneous recording. Neither reads
+  a box's `t_offset`, which the forced mode adds
+  ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
+- **The channels.** Every variable is kept (`var_idx=None`, which the memory planner counts as one
+  row per variable), and each channel's expression is evaluated on the frames
+  (`user_model.compile_channel`), times its scale, plus its offset, by `helpers.rescale`, then its
+  noise is added. Each of the three makes a new tensor, since a channel of one variable is a view of
+  the kept states and one of a parameter a view of the parameters. A recording's channels are
+  `(rows, channels, frames)`, each in its unit, its scale's, which the box holds in the cell's
+  units; its drive is `(rows, entry points, frames)`.
+- **The order of random draws.** Recording by recording, in the design's order: its starts, unless
+  `inits` gives every recording's (`user_prior.drawn_inits`, from the numpy generator `rng`, numpy's
+  global one when none is given, as training draws its starts); then its simulation, from torch's
+  global generator; then its noise, channel by channel, from a `torch.Generator` of its own seeded
+  with `noise_seed`. A noise of 0 draws nothing, and a noise above 0 leaves the simulations' draws
+  as they would be without it. `noise_seed` is 0 unless given, so every call left on it draws the
+  same noise.
+- **What is refused, before anything is simulated**, in this order: a condition with a component on
+  an entry point the model does not declare, and any condition for a model that declares none, whose
+  drive is the one channel per variable that chi mode fills (field `experiment`, naming the
+  condition, the entry point and the model); a channel's expression that `compile_channel` refuses
+  (field `experiment`); a channel scaled or offset by a parameter the box does not declare among its
+  dimensional parameters (field `bounds`, naming the channel and the parameter); units that cannot
+  express the frame interval, a setting or a constant a drive needs (field `units`); a settling of
+  `N_ND_MAX` fine steps or more (field `experiment`, naming the frame interval and the box's longest
+  time scale); and whatever a driven recording's drive would be refused for on the box (a scale the
+  box gives neither way, a derived scale's input declared in another unit than the cell's, a scale
+  that is not a finite number above 0 in some row), the drive of each condition the design records
+  being built once, at a single time, before the first recording is simulated. A recording handed in
+  that names no condition of the experiment or holds no whole number of frames, and parameters or
+  starts of the wrong shape, are a `ValueError`, a caller's mistake.
+
 ## Memory planning and out-of-memory recovery
 
 Everything here is in `core.SBI.pipeline` unless named otherwise. The settings
@@ -1178,6 +1275,15 @@ module constants of `core.SBI.pipeline`.
   - The peak is `peak_sim_elements`: the solution buffer and the drive, which live throughout, plus
     the larger of the solver's segment buffer and the kept copy. It is public so the narrowing round's
     memory line reads the same formula.
+  - The segment buffer is the largest segment the solver integrates in one go (`largest_segment`):
+    the recorded part is cut into segments of at most `CHUNK_LEN` steps, but the settling is one
+    segment of `steady_idx + 1` rows however long it is, so the larger of the two, neither more than
+    the run's fine points. Counted as `CHUNK_LEN` alone, a settling longer than it (200,000 steps
+    on a box whose time scales are in seconds, as the boxes of the shipped models SHM and SHM2 are)
+    would be planned as a smaller buffer than it is. Every place that counts the buffer calls it:
+    `peak_sim_elements`, the charge an out-of-memory error teaches the learned cap
+    (`_gen_obs_retry`) and a training batch's cost per row (`_per_row`, in `gen_training_data`)
+    (`tests/test_recordings.py::test_the_settling_counts_as_one_segment`).
   - The budget is `sim_memory_budget_elements`: `config.memory_budget_elements` (the free memory plus
     the allocator's reusable cache, times `_SIM_MEM_FRACTION`, 0.85; a failed reading falls back to a
     small, safe 1 GiB), capped by the learned cap below, then by `vram_ceiling_gib()` when that is

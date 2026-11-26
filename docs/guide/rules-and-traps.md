@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 2d8d2157.
+Checked against commit 58d46c00.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table; and the traps: mistakes that once
@@ -162,7 +162,12 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   in the tool's table (`--chi` sets chi mode, but no refusal of the tool's carries the key): the tool
   reads no plan, so none of them is ever a refusal of the tool's. A rebuilt step names the row for
   every key it can receive, and a plan's own problems are told in the reader's sentences with their
-  line (`core.plans.PlanRefusal`).
+  line (`core.plans.PlanRefusal`);
+- `experiment`, the key of an experiment file's refusals and of what a model cannot take of one when
+  its recordings are simulated, maps to no flag in the tool's table and to no control in the
+  window's (`core/tool/fields.py`, `core/gui/fields.py`): nothing in either front end reads an
+  experiment file yet, since no subcommand takes one and no control of the window chooses one, so
+  neither is ever handed a refusal under it.
 
 How the tool prints each is in [Exit codes](command-line.md#exit-codes). Pinned by
 `tests/test_refusals.py::test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_registered`,
@@ -690,6 +695,66 @@ The rules themselves are in
   would bind a value to the wrong name with no error. No guard in the code:
   `tests/test_typed_hair_bundle.py` compares its files with the built-in's, and its starts, drift,
   noise, generated steps, drive and a short run with the built-in's, by name.
+
+### Experiments and their recordings
+
+What an experiment file holds is in [The experiment file](recordings.md#the-experiment-file), and
+how its recordings are simulated in
+[An experiment's recordings](architecture.md#an-experiments-recordings).
+
+- **A recording holds a whole number of frames, at least two, at a frame interval above 0.** A
+  length between two frames would be cut to the shorter one without a word. Guard:
+  `core.experiments.read_experiment` refuses (field `experiment`), when the file is read, a length
+  that is not a whole number of frame intervals, to within a billionth of its count of frames, or
+  that holds fewer than two, naming the recording's length by its place (`recordings[1].length`),
+  and a frame interval that is not a finite number above 0, naming `frame_interval`; and
+  `core.SBI.recordings.simulate_recordings` holds recordings handed in its place to the same rule,
+  and refuses one that breaks it as a caller's mistake, a `ValueError`, rather than cut it short.
+  Pinned by `tests/test_experiments.py::test_a_recording_is_a_whole_number_of_frames`,
+  `tests/test_experiments.py::test_every_problem_is_named_by_its_place` (its frame intervals of 0,
+  −1, NaN and infinity) and `tests/test_recordings.py::test_each_recording_has_its_own_length`.
+- **A condition drives only an entry point the model declares.** A model that declares none has the
+  drive chi mode fills, one channel per variable added after that variable's drift, which a
+  condition must never reach, and a component on an entry point the model does not declare has
+  nothing to drive. Guard: `core.SBI.recordings._refuse_conditions`, which `simulate_recordings`
+  runs before anything else it refuses and before any tensor is built, refuses (field
+  `experiment`) a condition with a component on an entry point the model does not declare, and any
+  condition for a model that declares none, naming the condition, the entry point and the model.
+  Pinned by `tests/test_recordings.py::test_a_condition_the_model_cannot_take_is_refused`.
+- **A channel is scaled and offset only by a parameter the bounds file declares.** Otherwise the
+  channel has no value to be multiplied or shifted by. Guard:
+  `recordings._refuse_channel_parameters` refuses (field `bounds`), before anything is simulated, a
+  channel whose `scale`, or whose `offset` given as a name, is no parameter the bounds file declares
+  among its dimensional parameters, naming the channel and the parameter. Pinned by
+  `tests/test_recordings.py::test_a_channel_scale_the_box_lacks_is_refused`.
+- **A measurement noise of 0 draws nothing, and no noise is below 0.** A noise of 0 that drew would
+  move the noise of every channel drawn after it, and a noise drawn from torch's global generator
+  would move every simulation after it. Guard: `recordings._channel` adds a channel's noise only
+  when it is above 0, from the noise's own generator (`recordings._noise_generator`, seeded with the
+  caller's `noise_seed`), never torch's global one, so a channel of noise 0 is the noiseless one,
+  bit for bit, and a noise above 0 leaves the simulations' draws as they were; and `read_experiment`
+  refuses (field `experiment`) a noise that is not a finite number at least 0, naming the channel's
+  `noise` by its place. The seed is 0 unless given, so calls left on it draw the same noise. Pinned
+  by `tests/test_recordings.py::test_noise_of_zero_draws_nothing` and
+  `tests/test_experiments.py::test_every_problem_is_named_by_its_place` (its negative and NaN
+  noises).
+- **An onset lies inside every recording of its condition, and a growing exponential is bounded.**
+  An onset at or past the end of a recording drives nothing that recording holds, and an exponential
+  grown too far is a drive that is no finite number. Guard: `read_experiment` refuses (field
+  `experiment`), when the file is read, a negative onset, named by its place
+  (`conditions[1].components[0].onset`); an onset at or past the end of the shortest recording of
+  its condition, naming the condition and that recording; a growing exponential that would grow by
+  more than e^50 from its onset to the end of its condition's longest recording, naming the
+  condition; and a family whose boxes could draw one that would, from the earliest onset to the end
+  of the longest length at the shortest time constant, named `family.boxes.exponential`. Pinned by
+  `tests/test_experiments.py::test_an_onset_lies_inside_every_recording_of_its_condition` and
+  `tests/test_experiments.py::test_a_growing_exponential_is_bounded`.
+- **An experiment's drive takes no `t_offset`.** The forced mode adds each row's `t_offset`, when
+  the bounds file declares one, to its drive's times (`core.forcing.build_nondim_force_tensor`). An
+  experiment's recordings do not: `core.drives.carrier` hands the force builder an index that names
+  no `t_offset`, and evaluates a step and an exponential on the clock's times itself. So on a box
+  that declared `t_offset`, a driven recording would be driven otherwise than the forced mode's run
+  of the same settings, and nothing would say so. No shipped bounds file declares one. No guard.
 
 ### The chi probe set and its Fisher
 
