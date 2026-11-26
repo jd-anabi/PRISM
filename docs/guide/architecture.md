@@ -30,7 +30,11 @@ when it holds nothing but a docstring.
 ### The top of `core`
 
 - `config.py`: the constants every default comes from, device detection (`detect_device`,
-  `cpu_device`), the inputs root and the records root, the memory-budget reading
+  `cpu_device`), the inputs root and the records root, the folders of a model's inputs, each a
+  function of the model's name that reads the folder of every model's when it is called
+  (`model_folder`, `bounds_folder`, `cells_folder`, `units_file`, `plans_folder`,
+  `experiments_folder`, `model_file`), the place now of an input a record named before every
+  model's inputs moved into the model's own folder (`resolve_recorded`), the memory-budget reading
   (`memory_budget_elements`) and the allocator policy; it re-exports `SimConfig`.
 - `sim_config.py`: the `SimConfig` data carrier: the box, the observation mode, the simulator's
   rescale index, the tier-1 helpers and `copy_for_run`.
@@ -40,10 +44,10 @@ when it holds nothing but a docstring.
 - `orchestrator.py`: the stages and the compositions that chain them
   ([Stages and compositions](#stages-and-compositions)).
 - `plans.py`: run plans (`read_plan`, `plan_text`, `Plan`, `PlanRefusal`): the reader of the text
-  file of the inference steps' settings at `Resources/Plans/<model>/<name>.txt`, strict about every
-  line, and its inverse, which reads its own text back before returning it. It imports the standard
-  library and `core.refusals` only, so the window can read a plan on its own thread; no stage and
-  no part of the command-line tool reads one ([Run plans](recordings.md#run-plans)).
+  file of the inference steps' settings at `Resources/Models/<model>/plans/<name>.txt`, strict about
+  every line, and its inverse, which reads its own text back before returning it. It imports the
+  standard library and `core.refusals` only, so the window can read a plan on its own thread; no
+  stage and no part of the command-line tool reads one ([Run plans](recordings.md#run-plans)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that

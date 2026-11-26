@@ -753,8 +753,8 @@ needs no posterior; its flags are in
 [identifiability jacobian](command-line.md#identifiability-jacobian). Run it once per mode:
 
 ```bash
-python -m core identifiability jacobian --no-chi --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_weak.txt --t-obs 4.5
-python -m core identifiability jacobian --chi --chi-k 6 --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --t-obs 4.5
+python -m core identifiability jacobian --no-chi --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
+python -m core identifiability jacobian --chi --chi-k 6 --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5
 ```
 
 - **Match T_obs across the pair.** The map is in signal-to-noise units, and the feature noise falls
@@ -930,7 +930,7 @@ simulations were driven at without its bounds file.
 f_scale (`core.SBI.derived.uses_derived_f_scale`); `master.txt`, the default master box, declares
 f_scale.
 
-- The tier-1 box has its own files, `Resources/Bounds/nadrowski/master_tier1.txt` and the cell
+- The tier-1 box has its own files, `Resources/Models/nadrowski/bounds/master_tier1.txt` and the cell
   `master_spont_tier1.txt` (T = 300), instead of an edited `master.txt`, so both boxes stay runnable
   side by side ([Input files](recordings.md#input-files)).
 - A prior built on `master.txt` loads under `master_tier1.txt`. A prior is checked against the

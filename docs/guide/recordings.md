@@ -11,14 +11,15 @@ flag is described in [The command-line tool](command-line.md), and every control
 
 ## Input files
 
-The hand-edited inputs live under `Resources/`, one folder per kind and, inside it, one folder per
-model ([Inputs and records](getting-started.md#inputs-and-records)). The bounds, cell and units
-files share one layout: a line that starts with `#` opens a section, and each line under it holds
-one entry, except in the units file, whose one line lists its tokens separated by spaces. The
-examples are the Nadrowski master files.
+The hand-edited inputs live under `Resources/Models/`, one folder for each model, named for it in
+lower case, which holds every input of that model
+([Inputs and records](getting-started.md#inputs-and-records)). The bounds, cell and units files share
+one layout: a line that starts with `#` opens a section, and each line under it holds one entry,
+except in the units file, whose one line lists its tokens separated by spaces. The examples are the
+Nadrowski master files.
 
-**Bounds files**, `Resources/Bounds/<model>/<name>.txt`, say which parameters are inferred, in what
-order, and over what box. This is `master.txt`:
+**Bounds files**, `Resources/Models/<model>/bounds/<name>.txt`, say which parameters are inferred, in
+what order, and over what box. This is `master.txt`:
 
 ```text
 # Non-dimensional Parameters
@@ -74,8 +75,8 @@ offset in (-50, 50)
   `f_scale`: the force scale is then derived from the temperature instead of inferred
   ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)).
 
-**Cell files**, `Resources/Cells/<model>/<name>.txt`, hold one preparation's values: its initial
-conditions and one value per parameter, as `name = value`. This is `master_weak.txt`:
+**Cell files**, `Resources/Models/<model>/cells/<name>.txt`, hold one preparation's values: its
+initial conditions and one value per parameter, as `name = value`. This is `master_weak.txt`:
 
 ```text
 # Non-dimensional Initial Conditions
@@ -116,7 +117,7 @@ offset = 0
   bounds file of the same name, which declares neither, simply ignores them.
 - A cell meant for the tier-1 box gives `T` instead of `f_scale`, as `master_spont_tier1.txt` does.
 
-**Units files**, `Resources/Units/<model>/units.txt`, hold a `# Units` header and the unit tokens.
+**Units files**, `Resources/Models/<model>/units.txt`, hold a `# Units` header and the unit tokens.
 This is the Nadrowski one:
 
 ```text
@@ -142,10 +143,11 @@ nm ms pN kHz
   here"), or a units file from any folder ("Choose a units file…"), which it reads at once and
   refuses in words if it holds no units ([The inference settings](window.md#the-inference-settings)).
 
-**Model files**, `Resources/Models/<NAME>.json`, define user models, one JSON file per model, named
-after it. The model builder writes them, together with a first bounds, cell and units
-file for the model ([Defining a model of your own](#defining-a-model-of-your-own)); a model file may
-also be written by hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
+**Model files**, `Resources/Models/<name>/<NAME>.json`, define user models, one JSON file per model,
+in the model's folder and named after it in capitals. The model builder writes them, together with
+a first bounds, cell and units file for the model
+([Defining a model of your own](#defining-a-model-of-your-own)); a model file may also be written by
+hand. A file of version 4, the version PRISM writes, holds `schema_version`, the
 model's `name`, its `variables` (each exactly a `name`, a `drift`, a noise strength `D` and an
 initial condition `init`, a number or a range the start is drawn from at random), its
 `params` (each a `value`, a box from `lo` to `hi`, and the `box`'s
@@ -154,18 +156,22 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 `constants`. PRISM reads versions 1 to 4 and refuses any other
 ([The model file's version 4](#the-model-files-version-4)).
 
-**A file's model is its folder.** A cell or bounds file belongs to the model its parent folder
-names: `Cells/nadrowski/` holds Nadrowski cells. The inference chain takes the model from the bounds
-file's folder, and `--model` overrides it
-([Configuration flags](command-line.md#configuration-flags)).
+**A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
+`cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells. The inference chain takes the
+model from the folder above the bounds file's `bounds/`, and `--model` overrides it
+([Configuration flags](command-line.md#configuration-flags)). A record names each input by its path
+under `Resources/`, and one made before each model's inputs moved into the model's own folder names
+it where it stood then, in a folder of its kind (`Bounds/<model>/`, `Cells/<model>/`,
+`Units/<model>/units.txt`, `Models/<NAME>.json`); PRISM reads such a path as the file's place now
+(`core.config.resolve_recorded`), so an older record's hashes are still checked against its files.
 
 ## Run plans
 
 A run plan is a text file of the science settings of the window's six steps, so that a
 training can be set up again, or set up the same way for another cell, in one press. It is an input
-like a bounds or cell file: it lives at `Resources/Plans/<model>/<name>.txt`, one folder per model with
-the model's name in lower case (`core.config.PLANS_PATH`), it is hand-edited, and it is tracked in git.
-No plan ships, and the folder is made when the first plan is saved. A plan saved from the window is
+like a bounds or cell file: it lives at `Resources/Models/<model>/plans/<name>.txt`, in the model's
+own folder (`core.config.plans_folder`), it is hand-edited, and it is tracked in git. No plan ships,
+and a model's folder of plans is made when its first plan is saved. A plan saved from the window is
 named with the letters a to z in either case, digits, `_` and `-`, at most 40 characters; a file
 named by hand is listed and read whatever its name. Only the window reads plans
 (`core.plans` is the reader, with the standard library alone); the command-line tool reads none, and
@@ -240,8 +246,8 @@ share one box. Step 5 reads the cell it is handed against the same rule and says
 its run starts.
 
 The tier-1 cell `master_spont_tier1.txt` goes with
-`--bounds Resources/Bounds/nadrowski/master_tier1.txt`, whose dimensional section infers `T` in
-`f_scale`'s place. Given `master.txt` instead, it is refused: `master.txt` infers `f_scale`, and a
+`--bounds Resources/Models/nadrowski/bounds/master_tier1.txt`, whose dimensional section infers `T`
+in `f_scale`'s place. Given `master.txt` instead, it is refused: `master.txt` infers `f_scale`, and a
 tier-1 cell has none ("Cell file is missing rescale parameters the bounds file requires: f_scale.").
 
 ## Observation modes
@@ -297,9 +303,9 @@ the recording paths and posterior names are placeholders, the forced drive is `m
 SI units, and the chi amplitude is the configured chi drive on a master cell:
 
 ```bash
-python -m core infer --bounds Resources/Bounds/nadrowski/master_spont.txt --posterior my_spont_posterior --spont passive.csv --t-obs 4.5
-python -m core infer --bounds Resources/Bounds/nadrowski/master.txt --posterior my_forced_posterior --spont passive.csv --forced driven.csv --drive amp=2e-13 --drive freq=31.64 --drive phase=0 --drive offset=0 --t-obs 4.5
-python -m core infer --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior my_chi_posterior --spont passive.csv --forced probe_a.csv@0.8 --forced probe_b.csv@2.4 --forced probe_c.csv@6.5 --f0-si 1.5e-12 --t-obs 4.5
+python -m core infer --bounds Resources/Models/nadrowski/bounds/master_spont.txt --posterior my_spont_posterior --spont passive.csv --t-obs 4.5
+python -m core infer --bounds Resources/Models/nadrowski/bounds/master.txt --posterior my_forced_posterior --spont passive.csv --forced driven.csv --drive amp=2e-13 --drive freq=31.64 --drive phase=0 --drive offset=0 --t-obs 4.5
+python -m core infer --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior my_chi_posterior --spont passive.csv --forced probe_a.csv@0.8 --forced probe_b.csv@2.4 --forced probe_c.csv@6.5 --f0-si 1.5e-12 --t-obs 4.5
 ```
 
 ## Recording files and drive frequencies
@@ -413,7 +419,7 @@ above it, every probe is used, and those at the top are truncated to the ceiling
 measures a whole degeneracy map:
 
 ```bash
-python -m core identifiability jacobian --chi --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_weak.txt --t-obs 4.5
+python -m core identifiability jacobian --chi --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
 ```
 
 The window's Plan the driven recordings… says how long a driven recording that is too short must be
@@ -458,7 +464,7 @@ verdict, and the physical drive in newtons, is only as good as the stand-in.
 **Do the band and the drive hold for this cell?**
 
 ```bash
-python -m core probes band --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name my_cell_band
+python -m core probes band --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name my_cell_band
 ```
 
 It drives an ensemble of the cell's own noisy runs at probe frequencies across the band, and one
@@ -476,7 +482,7 @@ capture.
 **How hard can you drive this cell?**
 
 ```bash
-python -m core probes drive --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name my_cell_drive
+python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name my_cell_drive
 ```
 
 The bounds file must have a Forcing section. The check drives the cell off its own peak at a range
@@ -489,7 +495,7 @@ chi drive, use [probes band](command-line.md#probes-band).
 **Why are training probes masked?**
 
 ```bash
-python -m core probes mask --bounds Resources/Bounds/nadrowski/master.txt --prior my_prior
+python -m core probes mask --bounds Resources/Models/nadrowski/bounds/master.txt --prior my_prior
 ```
 
 This check looks at a prior, not a cell. It runs a few batches of training's own generator over the
@@ -547,10 +553,10 @@ opens it on a saved model, and **Back to your models** returns to the list.
    and max, or auto) and the box's coordinate (linear, or log, which needs a minimum above 0).
 4. Under Display scales, `x_scale` is nanometres per model unit of length and `t_scale` seconds per
    model unit of time; `t_scale` must be below 1.5 s.
-5. **Validate** parses the model and runs a short integration; **Save model** writes its files:
-   `Resources/Models/<NAME>.json`, at version 4, a `default.txt` in `Bounds/<name>/` and in
-   `Cells/<name>/`, and `Units/<name>/units.txt`, which always declares `nm s`. The bounds file keeps
-   the boxes you set, and gives `x_scale` and `t_scale` boxes from half to twice their values; its
+5. **Validate** parses the model and runs a short integration; **Save model** writes its files, all
+   in the model's folder, `Resources/Models/<name>/`: `<NAME>.json`, at version 4, a `default.txt` in
+   `bounds/` and in `cells/`, and `units.txt`, which always declares `nm s`. The bounds file keeps the
+   boxes you set, and gives `x_scale` and `t_scale` boxes from half to twice their values; its
    Forcing section, like the cell file's, is the heading alone. Give that bounds file in step 2, and
    the cell is checked against it
    ([Which bounds file a cell is checked against](#which-bounds-file-a-cell-is-checked-against)).
@@ -594,8 +600,10 @@ The rules the builder keeps (`core.Models.user_model.parse_user_model`,
 - **A save is committed by its JSON.** The three text files are written first and the JSON last.
   PRISM knows a model by its JSON alone, so a save that fails part-way leaves at most stray text
   files, which the next save overwrites, and never a model with a file missing. Deleting a model
-  keeps the same order, its folders first and its JSON last, so an interrupted delete leaves the
-  model registered and a second delete finishes it.
+  keeps the same order, its bounds and cells folders and its units file first and its JSON last, so
+  an interrupted delete leaves the model registered and a second delete finishes it. What else
+  stands in the model's folder, its plans among it, stays there with the folder; with nothing else
+  in it, the folder goes too.
 - **Not every part accepts every model.** Which parts take yours depends on whether it declares an
   entry point and on its parameters, as [Supported models](window.md#supported-models) sets out.
 
@@ -605,10 +613,11 @@ A model file can declare more than the builder's form shows. Version 4 adds five
 your own may use: starts drawn at random, named intermediates, entry points through which a drive
 enters the drifts, derived scales and constants. The builder writes none of them, and opens a model
 that uses one read-only, so
-a model that uses them is written by hand, with its bounds, cell and units files in
-`Bounds/<name>/`, `Cells/<name>/` and `Units/<name>/`, the bounds file's non-dimensional section in
+a model that uses them is written by hand, with its bounds, cell and units files beside it in its
+folder, in `bounds/`, in `cells/` and as `units.txt`, the bounds file's non-dimensional section in
 the model's parameter order. This is the file of the typed 3D hair-bundle model, which ships with
-PRISM ([below](#the-typed-3d-hair-bundle-model)), `Resources/Models/HAIRBUNDLEGATINGSPRING3D.json`:
+PRISM ([below](#the-typed-3d-hair-bundle-model)),
+`Resources/Models/hairbundlegatingspring3d/HAIRBUNDLEGATINGSPRING3D.json`:
 
 ```json
 {
@@ -804,10 +813,10 @@ intermediates the channels' energy factor `a`, their open probability `p` and th
 extension `x_gs`; its one entry point the force `F`, in newtons, on the force scale `f_scale`; and
 its one constant Boltzmann's, for the force scale the bath temperature implies.
 
-- **Its input files** are copies of the built-in's eight: `master.txt`, `master_spont.txt` and
-  `master_tier1.txt` in `Bounds/hairbundlegatingspring3d/`; `master_entrained.txt`,
-  `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in
-  `Cells/hairbundlegatingspring3d/`; and `Units/hairbundlegatingspring3d/units.txt`, `nm ms pN kHz`.
+- **Its input files** are copies of the built-in's eight, in `Models/hairbundlegatingspring3d/`:
+  `master.txt`, `master_spont.txt` and `master_tier1.txt` in `bounds/`; `master_entrained.txt`,
+  `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in `cells/`; and `units.txt`,
+  `nm ms pN kHz`.
   Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
   typed model's parameter order and every other section as the built-in's; the units file is the
   built-in's.
@@ -827,5 +836,5 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
-  model file and its three folders of input files, as for any model of your own; all of them are
-  tracked in git, which can bring them back.
+  model file and its input files, as for any model of your own; all of them are tracked in git,
+  which can bring them back.

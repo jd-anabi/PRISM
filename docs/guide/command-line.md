@@ -241,8 +241,9 @@ Two more are set rather than read as settings:
   (`core.refusals.require_file`), once the model is known, and so is a line of a bounds file's three
   sections that is not a parameter with its two limits, named by its number, ending `(--bounds)`
   (`core.Helpers.file_manager.parse_bounds_file`). Without `--model`, the model is read from
-  the file's parent folder. So a `--bounds` that is blank or outside a `Bounds/<model>/` folder is
-  refused first as an unsupported model, ending `(--model)`. A refusal that carries no
+  the file's folder: the one above `bounds/` for a file in a model's `Models/<model>/bounds/`, else
+  its parent. So a `--bounds` that is blank or outside a model's folder is refused first as an
+  unsupported model, ending `(--model)`. A refusal that carries no
   flag ends at the message: a record
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
   mode's `<ref>`), `--resume require` with no cache to resume, a missing units file (the tool has no
@@ -451,7 +452,8 @@ prints:
 A repeat also needs four things:
 
 - the bounds file the calibration ran with, `inputs.bounds`, printed relative to the inputs root, so
-  put `Resources/` in front of it;
+  put `Resources/` in front of it; a record made before each model's inputs moved into the model's
+  own folder prints `Bounds/<model>/<file>`, which is now `Models/<model>/bounds/<file>`;
 - chi mode, given as `--chi`, when `config.chi_mode` is true;
 - the device the record names, `config.device`, given as `--device`: a seed repeats only on one
   device, and nothing checks the device;
@@ -1145,10 +1147,10 @@ run at sizes that show the chain working and mean nothing more.
 
 ```bash
 export PRISM_ARTIFACTS="$HOME/prism-scratch"    # PowerShell: $env:PRISM_ARTIFACTS = "$HOME\prism-scratch"
-python -m core prior    --chi --bounds Resources/Bounds/nadrowski/master.txt --name demo_prior
-python -m core train    --chi --bounds Resources/Bounds/nadrowski/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
-python -m core validate --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior demo_posterior --n-cal 100 --seed 7
-python -m core infer    --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior demo_posterior --cell Resources/Cells/nadrowski/master_spont.txt --t-obs 4.5 --name demo_inference
+python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name demo_prior
+python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
+python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --n-cal 100 --seed 7
+python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5 --name demo_inference
 python -m core artifacts summary inference demo_inference
 ```
 
@@ -1160,8 +1162,8 @@ prior and the simulation cache the posterior was trained from. Running `validate
 whether the configured chi band and drive hold for it, then how hard it can be driven:
 
 ```bash
-python -m core probes band  --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name spont_band
-python -m core probes drive --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name spont_drive
+python -m core probes band  --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_band
+python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_drive
 ```
 
 Each writes one diagnostic record; `python -m core artifacts show diagnostic spont_band` prints its

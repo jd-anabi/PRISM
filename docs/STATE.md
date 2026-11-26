@@ -4142,8 +4142,8 @@ only `--store-root`; the diagnostic card runs need it pointed at the same store.
 ````markdown
   ```powershell
   $py = ".\.venv\Scripts\python.exe"
-  $B  = "--bounds","Resources/Bounds/nadrowski/master.txt"
-  $C  = "--cell","Resources/Cells/nadrowski/master_spont.txt"
+  $B  = "--bounds","Resources/Models/nadrowski/bounds/master.txt"
+  $C  = "--cell","Resources/Models/nadrowski/cells/master_spont.txt"
   $S  = "<scratch>"
   # run 1: chi; builds and names smoke_prior/smoke_posterior; writes the simulation cache
   & $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke"
@@ -4152,9 +4152,9 @@ only `--store-root`; the diagnostic card runs need it pointed at the same store.
   # run 2b: one setting away; must exit 1 naming n_runs
   & $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --store-root "$S/smoke" --prior smoke_prior --stages prior,posterior --num-runs 2
   # run 3: forced mode, its own store
-  & $py -m core smoke --no-chi --t-obs 4.5 @B --cell Resources/Cells/nadrowski/master_weak.txt --checkpoint --save --store-root "$S/smoke_chi0"
+  & $py -m core smoke --no-chi --t-obs 4.5 @B --cell Resources/Models/nadrowski/cells/master_weak.txt --checkpoint --save --store-root "$S/smoke_chi0"
   # run 4: the tier-1 box (temperature inferred, the force scale derived) at the larger network, its own store
-  & $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Bounds/nadrowski/master_tier1.txt --cell Resources/Cells/nadrowski/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --save --store-root "$S/smoke_t1"
+  & $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --save --store-root "$S/smoke_t1"
   # run 5: a chi training ended like a power cut right after its third pass is saved, then resumed by the tool, its own store
   & $py tests/_fit_drill.py --end-after-pass 3 smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke_fit" --stages prior,posterior --max-epochs 30
   $env:PRISM_ARTIFACTS = "$S/smoke_fit"
@@ -4197,9 +4197,10 @@ only `--store-root`; the diagnostic card runs need it pointed at the same store.
   `$S/smoke`: `sbc --chi @B --posterior smoke_posterior --repeats 1 --n-cal 20`,
   `identifiability jacobian --chi @B @C --t-obs 4.5` and `ablation --chi @B --posterior
   smoke_posterior`. Against `$S/smoke_chi0`: `identifiability laplace --no-chi @B --posterior
-  smoke_posterior --cell Resources/Cells/nadrowski/master_weak.txt --t-obs 4.5`. Against
-  `$S/smoke_t1`: `identifiability jacobian --chi --bounds Resources/Bounds/nadrowski/master_tier1.txt
-  --cell Resources/Cells/nadrowski/master_spont_tier1.txt --t-obs 4.5` (its temperature column is a
+  smoke_posterior --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5`. Against
+  `$S/smoke_t1`: `identifiability jacobian --chi --bounds
+  Resources/Models/nadrowski/bounds/master_tier1.txt --cell
+  Resources/Models/nadrowski/cells/master_spont_tier1.txt --t-obs 4.5` (its temperature column is a
   measurement, not a failure). Against an empty scratch store: `probes band @B @C` and `probes drive
   @B @C`. Against `$S/smoke`: `probes mask @B --prior smoke_prior`. Each exits 0 and writes one
   record under `diagnostics/`. Delete `$S` afterwards.

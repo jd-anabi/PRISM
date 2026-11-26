@@ -58,23 +58,24 @@ PRISM's dependencies installed.
   launchers set it too. Neither front end needs anything set around it.
 - **The working directory does not matter** to PRISM's own folders: `core.config` finds them from its
   own location in the repository. It does matter to a path you type. A flag such as
-  `--bounds Resources/Bounds/nadrowski/master.txt` is read relative to where you are, so the examples
-  in this guide are run from the repository root.
+  `--bounds Resources/Models/nadrowski/bounds/master.txt` is read relative to where you are, so the
+  examples in this guide are run from the repository root.
 
 ## Inputs and records
 
 PRISM keeps its inputs apart from the records its runs generate.
 
-- **Inputs** live under `Resources/`, in five folders: `Bounds/` (which parameters are inferred, in
-  what order and over what box), `Cells/` (one cell's initial conditions and parameter values),
-  `Units/` (the unit system a model's files are written in), `Models/` (the definitions of
-  user-defined models) and `Plans/` (run plans: the settings of the six steps, one folder per
-  model). `Plans/` does not exist until the first plan is saved from the window, and no plan ships.
-  Bounds, cell, units and plan files are edited by hand, and are tracked in git like the rest of the
-  inputs: commit a plan you saved before a long run, or every record the run writes is stamped as made
-  from a changed tree. The window's model builder,
-  under Your own models, writes a user model's definition into `Models/`, and a first bounds file,
-  cell file and units file for that model into `Bounds/`, `Cells/` and `Units/`
+- **Inputs** live under `Resources/Models/`, one folder for each model, named for the model in lower
+  case (`core.config.model_folder`). A model's folder holds every input of that model: `bounds/`
+  (which parameters are inferred, in what order and over what box), `cells/` (one cell's initial
+  conditions and parameter values), `units.txt` (the unit system the model's files are written in),
+  `plans/` (run plans: the settings of the six steps) and, for a user-defined model, its definition,
+  `<NAME>.json`, named for the model in capitals. A model's `plans/` does not exist until its first
+  plan is saved from the window, and no plan ships. Bounds, cell, units and plan files are edited by
+  hand, and are tracked in git like the rest of the inputs: commit a plan you saved before a long
+  run, or every record the run writes is stamped as made from a changed tree. The window's model
+  builder, under Your own models, writes a user model's definition, and a first bounds file, cell
+  file and units file for that model, into the model's folder
   (`core.Helpers.model_store.save_user_model`). [Bringing recordings](recordings.md#input-files)
   describes each format.
 - **Records**, what every stage and diagnostic writes, live under the records root
@@ -268,7 +269,7 @@ runs an inference on a simulated cell. The training and the calibration run at t
 prior is built at its full default size, so the run takes several minutes even on a graphics card:
 
 ```bash
-python -m core smoke --chi --t-obs 4.5 --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt
+python -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt
 ```
 
 - **`--bounds`** is required by every subcommand of the inference chain: the five stages, the
@@ -289,10 +290,10 @@ that the chain runs, and that the run says nothing about calibration: at these s
 A real chain runs the stages one by one, each writing a record the next one names:
 
 ```bash
-python -m core prior    --chi --bounds Resources/Bounds/nadrowski/master.txt --name first_prior
-python -m core train    --chi --bounds Resources/Bounds/nadrowski/master.txt --prior first_prior --name first_posterior
-python -m core validate --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior first_posterior
-python -m core infer    --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior first_posterior --cell Resources/Cells/nadrowski/master_spont.txt --t-obs 4.5
+python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name first_prior
+python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior first_prior --name first_posterior
+python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior first_posterior
+python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior first_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5
 ```
 
 Keep `--chi` and `--bounds` the same along the chain: a posterior loads only under the observation

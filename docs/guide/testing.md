@@ -189,16 +189,15 @@ and the session guards).
   - `_no_folders_opened`: the window opens a file or a folder through one call, `QDesktopServices.openUrl`;
     for the whole session it is `tests/_dialogs.opener`, which keeps what would have been opened and
     opens nothing, so an "Open" button pressed in a test shows no window on the screen;
-  - `_no_plans_written`: the folder of saved plans, `Resources/Plans`, holds at the end of the session
-    exactly what it held at its start, the same paths with the same bytes, so that a plan saved by hand
-    while a suite runs fails it, and the window's own folder of plans is a folder of the session's,
-    empty, so that no test lists or writes the real one (a test that writes a plan binds a folder of
-    its own with `monkeypatch`);
-  - `_no_inputs_written`: the folders of the program's inputs a person edits by hand, `Resources/Bounds`,
-    `Cells`, `Units` and `Models`, hold at the end of the session exactly what each held at its start, the
-    same paths with the same bytes, so that a model or an input file saved by hand while a suite runs fails it,
-    and so does a test model a test left there ([Writing tests](#writing-tests)); a failure names each folder
-    and the paths that changed, never what a file holds;
+  - `_no_plans_written`: the window's own folder of plans is a folder of the session's, empty at the
+    end, so that no test lists or writes the plans a person saved in the models' folders (a test that
+    writes a plan binds a folder of its own with `monkeypatch`);
+  - `_no_inputs_written`: the folder of the program's inputs a person edits by hand,
+    `Resources/Models`, every model's folder whole, holds at the end of the session exactly what it held
+    at its start, the same paths with the same bytes, so that a model, an input file or a plan saved by
+    hand while a suite runs fails it, and so does a test model a test left there
+    ([Writing tests](#writing-tests)); a failure names the folder and the paths that changed, never
+    what a file holds;
   - `_no_sbi_logs`: `<repo>/sbi-logs` must not exist, checked at setup as well as teardown, so a
     leftover tree makes every run error before its first test.
 - **One session fixture is no guard and sets nothing**, `_long_lived_objects_set_aside`: it takes one
@@ -290,8 +289,8 @@ folder outside the repository.
 
 ```powershell
 $py = ".\.venv\Scripts\python.exe"
-$B  = "--bounds","Resources/Bounds/nadrowski/master.txt"
-$C  = "--cell","Resources/Cells/nadrowski/master_spont.txt"
+$B  = "--bounds","Resources/Models/nadrowski/bounds/master.txt"
+$C  = "--cell","Resources/Models/nadrowski/cells/master_spont.txt"
 $S  = "<scratch>"
 # run 1: chi; builds and names smoke_prior/smoke_posterior; writes the simulation cache
 & $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke"
@@ -300,9 +299,9 @@ $S  = "<scratch>"
 # run 2b: one setting away; must exit 1 naming n_runs
 & $py -m core smoke --chi --t-obs 4.5 @B @C --checkpoint --store-root "$S/smoke" --prior smoke_prior --stages prior,posterior --num-runs 2
 # run 3: forced mode, its own store
-& $py -m core smoke --no-chi --t-obs 4.5 @B --cell Resources/Cells/nadrowski/master_weak.txt --checkpoint --save --store-root "$S/smoke_chi0"
+& $py -m core smoke --no-chi --t-obs 4.5 @B --cell Resources/Models/nadrowski/cells/master_weak.txt --checkpoint --save --store-root "$S/smoke_chi0"
 # run 4: the tier-1 box (temperature inferred, the force scale derived) at the larger network, its own store
-& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Bounds/nadrowski/master_tier1.txt --cell Resources/Cells/nadrowski/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --save --store-root "$S/smoke_t1"
+& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --save --store-root "$S/smoke_t1"
 # run 5: a chi training ended like a power cut right after its third pass is saved, then resumed by the tool, its own store
 & $py tests/_fit_drill.py --end-after-pass 3 smoke --chi --t-obs 4.5 @B @C --checkpoint --save --store-root "$S/smoke_fit" --stages prior,posterior --max-epochs 30
 $env:PRISM_ARTIFACTS = "$S/smoke_fit"
@@ -345,9 +344,10 @@ diagnostic card, each command with `$env:PRISM_ARTIFACTS` set to the store named
 `$S/smoke`: `sbc --chi @B --posterior smoke_posterior --repeats 1 --n-cal 20`,
 `identifiability jacobian --chi @B @C --t-obs 4.5` and `ablation --chi @B --posterior
 smoke_posterior`. Against `$S/smoke_chi0`: `identifiability laplace --no-chi @B --posterior
-smoke_posterior --cell Resources/Cells/nadrowski/master_weak.txt --t-obs 4.5`. Against
-`$S/smoke_t1`: `identifiability jacobian --chi --bounds Resources/Bounds/nadrowski/master_tier1.txt
---cell Resources/Cells/nadrowski/master_spont_tier1.txt --t-obs 4.5` (its temperature column is a
+smoke_posterior --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5`. Against
+`$S/smoke_t1`: `identifiability jacobian --chi --bounds
+Resources/Models/nadrowski/bounds/master_tier1.txt --cell
+Resources/Models/nadrowski/cells/master_spont_tier1.txt --t-obs 4.5` (its temperature column is a
 measurement, not a failure). Against an empty scratch store: `probes band @B @C` and `probes drive
 @B @C`. Against `$S/smoke`: `probes mask @B --prior smoke_prior`. Each exits 0 and writes one
 record under `diagnostics/`. Delete `$S` afterwards.
@@ -393,7 +393,7 @@ What each run checks, and what passing looks like:
   them. Repeat it after a change to the resume path:
 
 ```powershell
-& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Bounds/nadrowski/master_tier1.txt --cell Resources/Cells/nadrowski/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --store-root "$S/smoke_t1" --prior smoke_prior --stages prior,posterior --resume require
+& $py -m core smoke --chi --t-obs 4.5 --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --hidden-features 256 --num-transforms 10 --checkpoint --store-root "$S/smoke_t1" --prior smoke_prior --stages prior,posterior --resume require
 ```
 
 **Why `--bounds` names the master box.** `smoke` always takes `--bounds`, and the choice matters:
@@ -506,9 +506,9 @@ $env:PRISM_ARTIFACTS = "$S/smoke"
 & $py -m core identifiability jacobian --chi @B @C --t-obs 4.5
 & $py -m core ablation --chi @B --posterior smoke_posterior
 $env:PRISM_ARTIFACTS = "$S/smoke_chi0"
-& $py -m core identifiability laplace --no-chi @B --posterior smoke_posterior --cell Resources/Cells/nadrowski/master_weak.txt --t-obs 4.5
+& $py -m core identifiability laplace --no-chi @B --posterior smoke_posterior --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
 $env:PRISM_ARTIFACTS = "$S/smoke_t1"
-& $py -m core identifiability jacobian --chi --bounds Resources/Bounds/nadrowski/master_tier1.txt --cell Resources/Cells/nadrowski/master_spont_tier1.txt --t-obs 4.5
+& $py -m core identifiability jacobian --chi --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --cell Resources/Models/nadrowski/cells/master_spont_tier1.txt --t-obs 4.5
 $env:PRISM_ARTIFACTS = "$S/probes"
 & $py -m core probes band @B @C
 & $py -m core probes drive @B @C
@@ -577,11 +577,11 @@ Then delete the scratch folder, as the recipe says.
   their other helpers in `tests/_window_helpers.py`.
 - **The test model lives in the real `Resources/` while it is installed.** `install_sbitest`
   (`tests/_fixtures.py`), which `build_tiny_run` calls, and `sbitest_installed`, through which
-  `tests/test_tool.py`'s module fixture installs it, write a one-variable model, SBITEST, into
-  `Resources/Bounds/sbitest/`, `Resources/Cells/sbitest/`, `Resources/Units/sbitest/` and
-  `Resources/Models/SBITEST.json`, so that the tool can be driven with real `--bounds` and `--cell`
-  files. Its teardown removes them in a `finally`, `sbitest_installed` takes them out however its block
-  ends, and an install that fails partway takes out what it wrote. An install registers every model
+  `tests/test_tool.py`'s module fixture installs it, write a one-variable model, SBITEST, into its own
+  folder, `Resources/Models/sbitest/`: `bounds/`, `cells/`, `units.txt` and `SBITEST.json`, so that
+  the tool can be driven with real `--bounds` and `--cell` files. Its teardown removes them in a
+  `finally`, and the folder with them, `sbitest_installed` takes them out however its block ends, and
+  an install that fails partway takes out what it wrote. An install registers every model
   file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
   so the shipped models of your own, SHM, SHM2 and the typed 3D hair-bundle model, stay registered
   for the rest of the process, and every model list a later test builds lists them, the typed model's

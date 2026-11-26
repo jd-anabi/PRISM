@@ -172,8 +172,9 @@ In this order. Nothing here trains, and any item can stop the run.
      0.999 and "Directions narrowed" 5, their usual values. The round takes nothing from step 3's
      form.
    - Back on step 1, under Model, **Save as a plan…**, a "Plan name" such as `retrain`, **Save**. The
-     file is `Resources/Plans/nadrowski/retrain.txt`. A plan writes only the settings that differ from
-     their usual values, so **Show what it holds** lists these and no others: Kind of observation; the
+     file is `Resources/Models/nadrowski/plans/retrain.txt`. A plan writes only the settings that
+     differ from their usual values, so **Show what it holds** lists these and no others: Kind of
+     observation; the
      bounds file; under Training, Batches, Network width, Network depth and "Expected epochs"; under
      Narrowing round, Batches, Network width and Network depth. Every setting left at its usual value
      above is not written, and filling from the plan sets it to that usual value.
@@ -574,7 +575,7 @@ Only what the window cannot do, one line each, from the repository root in Power
 - **The revision**: `git rev-parse HEAD`, and `git status --short`, which must print nothing (item 4
   of the [Pre-flight](#pre-flight) says how to clear an untracked folder). The window reads no git; it
   only stamps the revision into each record.
-- **The commit of the inputs**: `git add Resources/Plans/nadrowski/retrain.txt`, then `git commit`.
+- **The commit of the inputs**: `git add Resources/Models/nadrowski/plans/retrain.txt`, then `git commit`.
   The window saves a plan but commits nothing.
 - **The card's memory while a run is live**: `nvidia-smi --query-gpu=memory.used --format=csv`.
   Settings reads the free memory only while no run is live, and the run's health row gives the run's

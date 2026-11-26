@@ -215,18 +215,18 @@ Three examples, run from the repository root in one shell. The first line points
 
 ```bash
 export PRISM_ARTIFACTS="$HOME/prism-scratch"    # PowerShell: $env:PRISM_ARTIFACTS = "$HOME\prism-scratch"
-python -m core prior    --chi --bounds Resources/Bounds/nadrowski/master.txt --name demo_prior
-python -m core train    --chi --bounds Resources/Bounds/nadrowski/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
-python -m core validate --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior demo_posterior --n-cal 100 --seed 7
-python -m core infer    --chi --bounds Resources/Bounds/nadrowski/master.txt --posterior demo_posterior --cell Resources/Cells/nadrowski/master_spont.txt --t-obs 4.5 --name demo_inference
+python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name demo_prior
+python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
+python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --n-cal 100 --seed 7
+python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5 --name demo_inference
 python -m core artifacts summary inference demo_inference
 ```
 
 **A probe check on one cell.** Do the configured chi band and drive hold for it, and how hard can it be driven? Each writes one `diagnostic` record, and `python -m core artifacts show diagnostic spont_band` prints its manifest.
 
 ```bash
-python -m core probes band  --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name spont_band
-python -m core probes drive --bounds Resources/Bounds/nadrowski/master.txt --cell Resources/Cells/nadrowski/master_spont.txt --name spont_drive
+python -m core probes band  --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_band
+python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_drive
 ```
 
 [The command-line page](docs/guide/command-line.md) lists every subcommand, mode and flag with what each writes, refuses and prints. `python -m core <subcommand> --help` (`python -m core <family> <mode> --help` for a mode) lists a command's flags with their defaults, imports no torch and needs no graphics card.
