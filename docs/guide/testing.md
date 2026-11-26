@@ -70,10 +70,11 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit f84224e9, on 25 November 2026, in the uv environment, 4371 passed, 14 skipped
-  (the display-marked tests) and 3 deselected (the slow set) in 1 h 14 min 29 s, the card present, so
-  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit f91ac4c9, on
-  23 November, 4320 had taken 1 h 21 min 58 s, on an evening the computer ran slower: one of the
+  else running: at commit fa3704ea, on 26 November 2026, in the uv environment, 4482 passed, 14 skipped
+  (the display-marked tests) and 3 deselected (the slow set) in 1 h 25 min 30 s, the card present, so
+  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit f84224e9, on
+  25 November, 4371 had taken 1 h 14 min 29 s, and at commit f91ac4c9, on 23 November, 4320 had taken
+  1 h 21 min 58 s, on an evening the computer ran slower: one of the
   slowest, run in the conda environment and the uv environment back to back that evening, took 117 s
   in both, against 84 s on 21 November. Every simulation in it takes the corrected step, which costs
   about twice the plain step's arithmetic. At f91ac4c9, `--durations=15` named its slowest, all in
@@ -93,14 +94,14 @@ and the session guards).
   `tests/test_user_sbi.py::test_chi_mode_full_sbi_pipeline`,
   `tests/test_tier1.py::test_smoke_runs_every_stage_on_the_tier1_box` and
   `tests/test_diagnostics.py::test_probes_band_gives_the_same_criteria_on_the_master_cell_and_its_tier1_twin`.
-  At commit f84224e9, on 25 November 2026, in the uv environment, it ran in 2 h 45 min 4 s, and these
-  three took 7043 s (the chi pipeline), 2826 s (the tier-1 `smoke`) and 18 s (the probes' twin-cell
-  check), every simulation in them on the corrected step. At f91ac4c9, on 23 November, they had taken
-  4716 s, 3006 s and 18 s (2 h 9 min 12 s), and on 21 November, in the conda environment, 3948 s,
-  2012 s and 13 s (1 h 39 min 49 s). The chi pipeline runs on the processor, and its time follows the
-  computer's state more than the other two: nothing it runs differs between f91ac4c9 and f84224e9,
-  and its observation, timed four times on each of the two commits, alternated, took 17.1 s and 17.2 s
-  on average.
+  At commit fa3704ea, on 26 November 2026, in the uv environment, it ran in 2 h 39 min 18 s, and these
+  three took 6494 s (the chi pipeline), 3028 s (the tier-1 `smoke`) and 18 s (the probes' twin-cell
+  check), every simulation in them on the corrected step. At f84224e9, on 25 November, they had taken
+  7043 s, 2826 s and 18 s (2 h 45 min 4 s); at f91ac4c9, on 23 November, 4716 s, 3006 s and 18 s
+  (2 h 9 min 12 s); and on 21 November, in the conda environment, 3948 s, 2012 s and 13 s
+  (1 h 39 min 49 s). The chi pipeline runs on the processor, and its time follows the computer's state
+  more than the other two: nothing it runs differs between f91ac4c9 and f84224e9, and its observation,
+  timed four times on each of the two commits, alternated, took 17.1 s and 17.2 s on average.
 - **The markers**, registered in `pytest.ini` and turned into skips by the root `conftest.py`:
   - `slow`: left out of the fast gate;
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
@@ -487,6 +488,15 @@ of 704 probes masked (29.4 %), run 3 145 / 74 / 13 / 35 s and run 4 144 / 414 / 
 f91ac4c9 on 23 November: the built-in computes what it did. Run 2 exited 0 in 9 s and run 2b exited 1
 in 5 s; run 5's drill ran 443 s to its cut after pass 3, and its resume exited 0 in 13 s. The gate
 took 33 minutes; the diagnostic card was not run, since nothing under `core/diagnostics` changed.
+
+It ran again at commit fa3704ea, on 26 November 2026, once every model's inputs had moved into one
+folder per model and an observation's recordings could be simulated from an experiment file, and
+every check held: run 1 140 / 242 / 32 / 96 s with 207 of 704 probes masked (29.4 %), run 3
+145 / 72 / 13 / 34 s and run 4 145 / 394 / 43 / 106 s with 225 of 704 masked (32.0 %). Both counts
+are the ones commit f84224e9 gave on 25 November: the built-in computes what it did. Run 2 exited 0
+in 7 s and run 2b exited 1 in 5 s; run 5's drill ran 449 s to its cut after pass 3, and its resume
+exited 0 in 12 s. The gate took 33 minutes; the diagnostic card was not run, since nothing under
+`core/diagnostics` changed.
 
 sbi 0.26 warns when its calibration tests get fewer than 100 datasets, so runs 1, 3 and 4, which
 calibrate on 40, each log `Number of TARP samples should be on the order of 100s to give reliable results.`

@@ -1231,10 +1231,11 @@ window or the command line calls it yet; `tests/test_recordings.py` does.
   for bit (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`): on the
   CPU, and on the card when both start in the same state of the solver's graph cache
   ([The solver, CUDA graphs and reproducibility](#the-solver-cuda-graphs-and-reproducibility)).
-  `generate_observations` counts its frames by truncation where this path rounds, so at a length
-  that divides to just under a whole number, 0.043 s at frames of 1 ms, its observation holds one
-  frame fewer. More rows run on `clock.rows_clock`, each at its own time scale, as the predictive
-  check runs them.
+  `generate_observations` counts its frames by truncation where this path rounds, and divides the
+  length by the frame interval after putting both in the cell's time unit and over the cell's time
+  scale, so whether a length falls just under a whole number of frames there depends on the cell;
+  where it does, its observation holds one frame fewer. More rows run on `clock.rows_clock`, each at
+  its own time scale, as the predictive check runs them.
 - **Two drives, one for the simulator and one for the record.** The simulator is handed the
   non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a spontaneous
   recording, and for a driven one its condition's components put into the cell's units
