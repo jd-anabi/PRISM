@@ -46,6 +46,8 @@ BASE_KEYS = (
     "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
     # a run plan: the file to correct, and the three settings a plan holds that no stage's rule names
     "plan", "chi_mode", "reparam_rotate", "expected_epochs",
+    # an experiment file: the file to correct
+    "experiment",
 )
 # The keys the diagnostics refuse their own settings under, which the registry gained after its initial set: each
 # is named by a flag of the command line's diagnostics, and the window names those it offers on a check's form.
@@ -110,7 +112,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) == 97, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) == 98, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -135,6 +137,8 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     for key, what in (("plan", "the plan"), ("chi_mode", "the kind of observation"),
                       ("reparam_rotate", "the rotation"), ("expected_epochs", "the expected number of epochs")):
         assert FIELDS[key] == Field(key, what, None)
+    # an experiment file's problems, and what the model cannot take of it: the thing to correct is the file
+    assert FIELDS["experiment"] == Field("experiment", "the experiment file", None)
     with pytest.raises(KeyError):
         describe("t_obs_seconds")
     with pytest.raises(FrozenInstanceError):
@@ -1224,7 +1228,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "mask_run_size": "--run-size", "drive_t_obs": "--t-obs", "drive_repeats": "--repeats",
         "drive_detune": "--detune", "drive_strengths": "--strengths", "free_min": "--free-min",
         "captured_max": "--captured-max", "drive_peak_window": "--peak-window", "clarity_min": "--clarity-min",
-        "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
+        "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None, "experiment": None,
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

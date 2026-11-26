@@ -22,6 +22,7 @@ stays unnamed, and three keys of a run plan (``plan``, ``reparam_rotate``, ``exp
 reads no plan, so none of them is ever a refusal of the tool's, whatever flag sets the same setting. The
 plan's fourth, ``chi_mode``, the kind of observation, is a refusal of the tool's too: a kept training
 resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is the flag that answers it.
+``experiment``, the experiment file, has none either: no subcommand reads an experiment yet.
 One repeatable flag can carry several keys:
 ``--forced PATH[@HZ]`` is both the driven recording and a chi probe's, ``--drive NAME=VALUE`` is the
 amplitude, frequency and phase.
@@ -101,6 +102,8 @@ FLAG: dict[str, str | None] = {
     "chi_freq_bounds": None,
     # a run plan: the tool reads none; the kind of observation is also a kept training's, which --chi sets
     "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
+    # an experiment file: no subcommand reads one yet
+    "experiment": None,
     # the diagnostics' knobs
     "repeats": "--repeats",
     "n_points": "--n-points",

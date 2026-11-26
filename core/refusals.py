@@ -140,6 +140,9 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("chi_mode", "the kind of observation", None),
     Field("reparam_rotate", "the rotation", None),
     Field("expected_epochs", "the expected number of epochs", None),
+    # an experiment file (core/experiments.py): the thing to correct is the file, for its own problems and for a
+    # condition or a channel the model cannot take
+    Field("experiment", "the experiment file", None),
     # the random seed of a seeded calibration and of the command line's smoke run
     Field("seed", "the random seed", "none: one is drawn and recorded"),
     # the model builder. Window-only settings: core/tool/fields.py maps each to None.

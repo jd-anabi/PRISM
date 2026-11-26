@@ -21,8 +21,8 @@ Three shapes of entry:
   control in Records, whose list and Note box are not form rows, or a plan, whose file is what is
   corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
   as a box's sentence does.
-* ``None`` for a key the window has no control for: the device, which the window never exposes, and the
-  settings of the checks that no check's form offers.
+* ``None`` for a key the window has no control for: the device, which the window never exposes, the experiment
+  file, which no control chooses yet, and the settings of the checks that no check's form offers.
 
 Two settings stand only on the Training page, for its own run: the resume policy and the expected epochs; with no
 step named, no box is named for them (``ON_TRAINING_ALONE``).
@@ -144,6 +144,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # a run plan: the thing to correct is the file, so the sentence names no box
     "plan": "Correct the file, then choose the plan again.",
     "expected_epochs": ("training", "Expected epochs (for the time estimate only)"),
+    # an experiment file, which no control of the window chooses yet
+    "experiment": None,
     # the random seed of a check's run; the probe checks refuse theirs under a key of their own, under the same label,
     # and no check's form holds both
     "seed": ("checks", "Seed"),

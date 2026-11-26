@@ -88,6 +88,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "recording_spont", "recording_forced", "recording_probe",
                                     "drive_amplitude", "drive_frequency", "drive_phase"),
     "it is the folder the plan stands in": ("model",),
+    "an experiment is chosen with the model, which a plan does not set yet": ("experiment",),
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder
