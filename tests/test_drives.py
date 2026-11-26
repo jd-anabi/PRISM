@@ -1,8 +1,11 @@
 """A typed model's drive (core/drives.py) and the conversion of physical units into a cell's (core/Helpers/units.py).
 
 WHAT THESE LOCK DOWN
-    * Each carrier is today's drive formula: a component's carrier divided by a scale is, bit for bit, what
-      forcing.build_nondim_force_tensor gives with the same settings at that force scale, for every kind.
+    * A tone is the forced mode's drive: a sine's or a triangle's carrier divided by a scale is, bit for bit, what
+      forcing.build_nondim_force_tensor gives with the same settings at that force scale.
+    * A step and an exponential start at their onset: a step is its amplitude from the onset on, an exponential
+      amp * exp(sign * (t - onset) / tau), and each is 0 before it. Neither takes an offset, nor the forced mode's t0.
+    * An experiment's condition becomes its components, their settings still in the file's physical units.
     * The box chooses each entry point's scale: its column of the scale's name, else the derived expression when the
       box declares every input of it, and x_scale / t_scale for an entry point with neither unit nor scale. A box that
       gives a named scale neither way is refused under the bounds, before any tensor is built.
@@ -20,7 +23,7 @@ import math
 import pytest
 import torch
 
-from core import cli, config, drives, forcing, registry
+from core import cli, config, drives, experiments, forcing, registry
 from core.Helpers import file_manager, model_store, units
 from core.Models.user_model import EntryPoint, parse_user_model
 from core.refusals import Refusal
@@ -37,12 +40,15 @@ _MASTER = {"x_scale": 0, "t_scale": 1, "f_scale": 2}
 _TEMPERATURE = {"x_scale": 0, "t_scale": 1, "T": 2}
 _SPONTANEOUS = {"x_scale": 0, "t_scale": 1}
 
+# The typed 3D model, whose folder holds the entrained cell and the acceptance experiment.
+_TYPED = "HairBundleGatingSpring3D"
+
 # Each kind's settings in cell units: a list is one value per row, a number is shared by every row.
 _SETTINGS = {
     "sin":         {"amp": [1.0, 2.5, -0.7], "freq": 0.05, "phase": [0.0, 1.1, 6.0], "offset": 0.25},
     "triangular":  {"amp": 3.0, "freq": [0.02, 0.1, 0.0226], "phase": 0.4, "offset": [-1.0, 0.0, 2.0]},
-    "step":        {"amp": [2.0, -1.0, 0.5], "t0": [0.0, 7.5, 30.0], "offset": 0.1},
-    "exponential": {"amp": 1.5, "tau": [5.0, 20.0, 60.0], "offset": [0.0, -0.5, 0.25]},
+    "step":        {"amp": [2.0, -1.0, 0.5], "onset": [0.0, 7.5, 30.0]},
+    "exponential": {"amp": 1.5, "onset": [0.0, 7.5, 30.0], "tau": [5.0, 20.0, 60.0]},
 }
 
 
@@ -66,33 +72,151 @@ def _model():
         constants={"k_B": {"value": 1.380649e-23, "unit": "J/K"}})
 
 
-def test_each_carrier_is_todays_drive_formula():
-    """Every kind's carrier, divided by a scale, is bit for bit what today's drive builder gives with the same settings
-    at that force scale: on a record clock's times (one row of times shared by every row, and a row of times per row),
-    in float32 and float64, with settings shared by every row and given per row, the exponential growing and decaying.
-    The carrier is that builder's at a force scale of 1, which returns the drive itself, so the four formulas exist in
-    one place."""
-    assert set(_SETTINGS) == set(forcing.FORCE_KINDS)
+def _given(kind: str, dtype: torch.dtype) -> dict:
+    """``kind``'s settings of ``_SETTINGS`` in ``dtype``: a list as a ``(3,)`` tensor, one value per row, and a number
+    as it is, shared by every row."""
+    return {name: torch.tensor(value, dtype=dtype) if isinstance(value, list) else value
+            for name, value in _SETTINGS[kind].items()}
+
+
+def _drive_times(dtype: torch.dtype) -> tuple:
+    """A record clock's drive times in ``dtype``: one row of times shared by every row, at a time scale of 3.73, and a
+    row of times for each of three rows, at their own time scales. Both run through the settling first, at times below
+    0, to the first kept frame, at 0."""
+    shared = clock.frame_clock(1.0, 3.73, 120, 0.025, 200, config.CHUNK_LEN).drive_times(dtype)
+    per_row = clock.rows_clock(1.0, [3.73, 12.0, 30.0], 120, 0.025, 200, config.CHUNK_LEN).drive_times(dtype)
+    assert shared.dim() == 1 and per_row.shape[0] == 3 and float(shared[0]) < 0.0   # the settling runs first
+    return shared, per_row
+
+
+def _by_hand(kind: str, settings: dict, t: float, sign: float) -> float:
+    """A step's or an exponential's value at the time ``t``, worked out in Python's floats from its settings, each a
+    number: 0 before the onset, and from it on the step's amplitude or amp * exp(sign * (t - onset) / tau)."""
+    if t < settings["onset"]:
+        return 0.0
+    if kind == "step":
+        return settings["amp"]
+    return settings["amp"] * math.exp(sign * (t - settings["onset"]) / settings["tau"])
+
+
+def test_a_tone_is_today_s_forced_drive():
+    """A tone, a sine or a triangle, is the forced mode's drive, built by its builder: it runs from the start of the
+    settling, its phase counted at the first kept frame. At the entrained cell's settings, on the record clock of 0.2 s
+    of 1 ms frames at the cell's time scale, after the master box's settling of 4,000 steps, a tone's carrier is bit for
+    bit what forcing.build_nondim_force_tensor gives at a force scale of 1, in float64 and float32. And on a record
+    clock's times, shared by every row or a row of times per row, with settings shared by every row and given per row,
+    a tone's carrier divided by a scale is bit for bit the builder's at that force scale."""
+    _inits, _params, rescale, drive = file_manager.parse_values_file(
+        str(config.cells_folder(_TYPED) / "master_entrained.txt"))
+    entrained = clock.frame_clock(1.0, rescale["t_scale"], 200, 0.025, 4000, config.CHUNK_LEN)
+    for kind in ("sin", "triangular"):
+        names = experiments.SETTINGS[kind]
+        settings = {name: float(drive[name]) for name in names}
+        for dtype in (torch.float64, torch.float32):
+            times = entrained.drive_times(dtype)
+            want = forcing.build_nondim_force_tensor(torch.tensor([[settings[n] for n in names]], dtype=dtype), None,
+                                                     torch.ones((1, 2), dtype=dtype),
+                                                     {n: i for i, n in enumerate(names)}, {"t_scale": 0, "f_scale": 1},
+                                                     kind, t_dim=times)
+            got = drives.carrier(kind, settings, times)
+            assert got.shape == (1, entrained.n_fine) and got.dtype == dtype, (kind, dtype)
+            assert torch.equal(got, want[:, 0]) and float(got.abs().max()) > 0.0, (kind, dtype)
+
     for dtype in (torch.float32, torch.float64):
         scale = torch.tensor([10.0, 46.99, 0.37], dtype=dtype)
-        shared = clock.frame_clock(1.0, 3.73, 120, 0.025, 200, config.CHUNK_LEN).drive_times(dtype)
-        per_row = clock.rows_clock(1.0, [3.73, 12.0, 30.0], 120, 0.025, 200, config.CHUNK_LEN).drive_times(dtype)
-        assert shared.dim() == 1 and per_row.shape[0] == 3 and float(shared[0]) < 0.0   # the settling runs first
-        for times in (shared, per_row):
-            for kind, given in _SETTINGS.items():
-                names = forcing.FORCING_PARAM_NAMES[kind]
-                settings = {n: torch.tensor(v, dtype=dtype) if isinstance(v, list) else v for n, v in given.items()}
+        at_scale = torch.stack([torch.full((3,), 3.73, dtype=dtype), scale], dim=1)
+        for times in _drive_times(dtype):
+            for kind in ("sin", "triangular"):
+                names, settings = experiments.SETTINGS[kind], _given(kind, dtype)
                 columns = torch.stack([torch.as_tensor(settings[n], dtype=dtype).expand(3) for n in names], dim=1)
-                at_scale = torch.stack([torch.full((3,), 3.73, dtype=dtype), scale], dim=1)
+                got = drives.carrier(kind, settings, times)
+                want = forcing.build_nondim_force_tensor(columns, None, at_scale, {n: i for i, n in enumerate(names)},
+                                                         {"t_scale": 0, "f_scale": 1}, kind, t_dim=times)
+                assert got.shape == (3, times.shape[-1]) and want.shape == (3, 1, times.shape[-1])
+                assert torch.isfinite(got).all(), kind
+                assert torch.equal(got / scale.unsqueeze(1), want[:, 0]), (kind, dtype, tuple(times.shape))
+
+
+def test_a_step_and_an_exponential_are_zero_before_their_onset():
+    """A step is its amplitude from its onset on and 0 before it; an exponential is amp * exp(sign * (t - onset) / tau)
+    from its onset on, growing for a sign of 1 and decaying for -1, and 0 before it. On times from -1 to 1 with an onset
+    of 0.5, itself one of the times, both are exactly 0 before the onset, the step exactly its amplitude from it on, and
+    the exponential, at a time constant of 0.25, its formula within 1e-12 in float64. On a record clock's times, which
+    run through the settling before the first kept frame, shared by every row or a row of times per row, with settings
+    shared by every row and given per row, in float32 and float64, each row is its own settings' formula and exactly 0
+    before its own onset. Neither kind takes an offset, which would be a second step at the onset, nor the forced
+    mode's t0 for its onset: a step or an exponential given either is a ValueError naming the key and the kind, not a
+    refusal."""
+    assert set(_SETTINGS) == set(experiments.SETTINGS)
+    assert all(set(_SETTINGS[kind]) == set(names) for kind, names in experiments.SETTINGS.items())
+    t = torch.linspace(-1.0, 1.0, 201, dtype=torch.float64)
+    amp, onset, tau = 1.7, 0.5, 0.25
+    assert float(t[150]) == onset and not bool((t[:150] >= onset).any())       # the onset is one of the times
+    step = drives.carrier("step", {"amp": amp, "onset": onset}, t)
+    assert step.shape == (1, 201) and step.dtype == torch.float64
+    assert not step[0, :150].any() and torch.equal(step[0, 150:], torch.full((51,), amp, dtype=torch.float64))
+    for sign in (1.0, -1.0):
+        exponential = drives.carrier("exponential", {"amp": amp, "onset": onset, "tau": tau}, t, sign)
+        assert exponential.shape == (1, 201) and not exponential[0, :150].any(), sign
+        by_hand = torch.tensor([amp * math.exp(sign * (x - onset) / tau) for x in t[150:].tolist()],
+                               dtype=torch.float64)
+        torch.testing.assert_close(exponential[0, 150:], by_hand, rtol=1e-12, atol=0.0)
+        assert float(exponential[0, 150]) == amp, sign                           # exp(0) at the onset itself
+
+    for dtype in (torch.float32, torch.float64):
+        rtol = 1e-12 if dtype == torch.float64 else 1e-5
+        for times in _drive_times(dtype):
+            for kind in ("step", "exponential"):
+                settings = _given(kind, dtype)
                 for sign in ((1.0, -1.0) if kind == "exponential" else (1.0,)):
                     got = drives.carrier(kind, settings, times, sign)
-                    want = forcing.build_nondim_force_tensor(columns, None, at_scale,
-                                                             {n: i for i, n in enumerate(names)},
-                                                             {"t_scale": 0, "f_scale": 1}, kind, exp_sign=sign,
-                                                             t_dim=times)
-                    assert got.shape == (3, times.shape[-1]) and want.shape == (3, 1, times.shape[-1])
-                    assert torch.isfinite(got).all(), (kind, sign)
-                    assert torch.equal(got / scale.unsqueeze(1), want[:, 0]), (kind, sign, dtype, tuple(times.shape))
+                    assert got.shape == (3, times.shape[-1]) and got.dtype == dtype, (kind, dtype)
+                    for row in range(3):
+                        mine = {n: float(v[row]) if torch.is_tensor(v) else v for n, v in settings.items()}
+                        at = times if times.dim() == 1 else times[row]
+                        want = torch.tensor([_by_hand(kind, mine, x, sign) for x in at.tolist()], dtype=dtype)
+                        assert not got[row][at < mine["onset"]].any(), (kind, sign, row, dtype)
+                        torch.testing.assert_close(got[row], want, rtol=rtol, atol=0.0)
+
+    forced_mode = (("step", {"amp": amp, "t0": onset}, ("not the forced mode's 't0'",)),
+                   ("step", {"amp": amp, "onset": onset, "offset": 0.0}, ("no 'offset'",)),
+                   ("step", {"amp": amp, "t0": onset, "offset": 0.0}, ("not the forced mode's 't0'", "no 'offset'")),
+                   ("exponential", {"amp": amp, "t0": onset, "tau": tau}, ("not the forced mode's 't0'",)),
+                   ("exponential", {"amp": amp, "tau": tau, "offset": 0.0}, ("no 'offset'",)))
+    for kind, settings, needles in forced_mode:
+        with pytest.raises(ValueError) as wrong:
+            drives.carrier(kind, settings, t)
+        said = str(wrong.value)
+        assert not isinstance(wrong.value, Refusal), said
+        assert f"the kind '{kind}'" in said and all(needle in said for needle in needles), said
+
+
+def test_a_condition_becomes_its_components():
+    """An experiment's condition becomes its components, in its order: each a drive's component on the same entry point,
+    of the same kind, with the same settings, still in the file's physical units and in a dict of its own, and with its
+    sign as a float, -1 for a decaying exponential and 1 for every other kind. The acceptance experiment's one
+    condition, tone, is one sine on F of 2e-12 N at 31.64 Hz, its phase and its offset 0, which in the cell's units is
+    the entrained cell's drive."""
+    shipped = experiments.read_experiment(config.experiments_folder(_TYPED) / "acceptance.json")
+    (tone,) = shipped.conditions
+    (component,) = drives.condition_components(tone)
+    assert tone.name == "tone"
+    assert component == drives.Component("F", "sin", {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}, 1.0)
+    assert type(component.sign) is float and component.settings is not tone.components[0].settings
+    in_cell = drives.component_in_cell_units(component, _model().entry_points[0], _CELL)
+    cell = file_manager.parse_values_file(str(config.cells_folder(_TYPED) / "master_entrained.txt"))[3]
+    assert in_cell.settings == pytest.approx({name: float(cell[name]) for name in experiments.SETTINGS["sin"]},
+                                             rel=1e-12)
+
+    mixed = experiments.Condition("pulses", (
+        experiments.ComponentSpec("step", "F", {"amp": 1e-12, "onset": 0.5}),
+        experiments.ComponentSpec("exponential", "G", {"amp": 3e-12, "onset": 1.0, "tau": 0.25}, -1),
+        experiments.ComponentSpec("triangular", "F", {"amp": 1e-12, "freq": 10.0, "phase": 0.3, "offset": 0.0})))
+    got = drives.condition_components(mixed)
+    assert got == [drives.Component("F", "step", {"amp": 1e-12, "onset": 0.5}, 1.0),
+                   drives.Component("G", "exponential", {"amp": 3e-12, "onset": 1.0, "tau": 0.25}, -1.0),
+                   drives.Component("F", "triangular", {"amp": 1e-12, "freq": 10.0, "phase": 0.3, "offset": 0.0}, 1.0)]
+    assert all(type(c.sign) is float for c in got)
 
 
 def test_the_box_chooses_each_entry_points_scale(monkeypatch):
@@ -166,8 +290,7 @@ def test_a_drive_sums_its_components_and_divides_by_its_scale():
     assert torch.equal(named[:, 0], rescale[:, 2]) and torch.equal(named[:, 1], scales[:, 1])
 
     sine = drives.Component("F", "sin", {"amp": 2.0, "freq": 0.05, "phase": 0.3, "offset": 0.5})
-    step = drives.Component("F", "step", {"amp": torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64), "t0": 10.0,
-                                          "offset": -0.25})
+    step = drives.Component("F", "step", {"amp": torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64), "onset": 10.0})
     drive = drives.entry_drive(compiled, [sine, step], nd, nd_idx, rescale, _TEMPERATURE, constants, times,
                                tokens=_CELL)
     assert drive.shape == (3, compiled.n_drive_channels, 301) and compiled.n_drive_channels == 2
@@ -303,12 +426,12 @@ def test_physical_units_convert_into_the_cells_by_dimension():
     """A unit converts into the cell's by its dimension, from the units file's tokens: a length, a time and a force from
     the file, a mass as force x time^2 / length, a temperature in kelvin, a frequency per cell time, from the time token,
     whatever frequency token the file declares (kHz, Hz or none), a phase as its number of radians. Boltzmann's
-    constant, given in SI, becomes SimConfig.k_b_cell. A component's settings convert from their
-    physical units (the amplitude and the offset in the entry point's unit, a length per time on the default scale;
-    the frequency in hertz, onsets and time constants in seconds, the phase in radians), its entry, kind and sign kept;
-    in another entry point's units it is a ValueError. Units without a force unit express neither a force entry point's
-    newtons nor k_B's joules: each is refused under the units, before any setting's tensor is read, and so is a
-    dimension no cell has a unit for."""
+    constant, given in SI, becomes SimConfig.k_b_cell. A component's settings convert from their physical units (the
+    amplitude and a tone's offset in the entry point's unit, a length per time on the default scale; the frequency in
+    hertz, onsets and time constants in seconds, the phase in radians), its entry, kind and sign kept; in another entry
+    point's units it is a ValueError. Units without a force unit express neither a force entry point's newtons nor
+    k_B's joules: each is refused under the units, before any setting's tensor is read, and so is a dimension no cell
+    has a unit for."""
     for unit, factor in (("N", 1e12), ("Hz", 1e-3), ("s", 1e3), ("m/s", 1e6), ("kg", 1e9), ("J/K", 1e21)):
         assert units.to_cell(1.0, unit, _CELL) == pytest.approx(factor, rel=1e-12), unit
     assert [units.cell_unit(u, _CELL) for u in ("N", "Hz", "s", "m", "K")] == ["pN", "1 / ms", "ms", "nm", "K"]
@@ -333,11 +456,11 @@ def test_physical_units_convert_into_the_cells_by_dimension():
     torch.testing.assert_close(got.settings["offset"], torch.tensor([1.0, -3.0], dtype=torch.float64), rtol=1e-12,
                                atol=0.0)
     decay = drives.component_in_cell_units(
-        drives.Component("F", "exponential", {"amp": 1e-12, "tau": 0.01, "offset": 0.0}, sign=-1.0), force, _CELL)
+        drives.Component("F", "exponential", {"amp": 1e-12, "onset": 0.005, "tau": 0.01}, sign=-1.0), force, _CELL)
     assert decay.sign == -1.0 and decay.settings["tau"] == pytest.approx(10.0, rel=1e-12)
-    onset = drives.component_in_cell_units(drives.Component("G", "step", {"amp": 1e-3, "t0": 0.002, "offset": 0.0}),
-                                           default, _CELL)
-    assert onset.settings["amp"] == pytest.approx(1e3, rel=1e-12) and onset.settings["t0"] == pytest.approx(2.0)
+    assert decay.settings["amp"] == pytest.approx(1.0, rel=1e-12) and decay.settings["onset"] == pytest.approx(5.0)
+    step = drives.component_in_cell_units(drives.Component("G", "step", {"amp": 1e-3, "onset": 0.002}), default, _CELL)
+    assert step.settings["amp"] == pytest.approx(1e3, rel=1e-12) and step.settings["onset"] == pytest.approx(2.0)
     with pytest.raises(ValueError) as wrong:                        # in another entry point's units
         drives.component_in_cell_units(sine, default, _CELL)
     assert not isinstance(wrong.value, Refusal)

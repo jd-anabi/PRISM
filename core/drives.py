@@ -1,8 +1,8 @@
 """A typed model's drive: the drive at each of its entry points, built from components, on today's simulation path.
 
 A model of one's own that declares entry points takes one drive channel per entry point, in declared order, each read
-where the drifts name it (core/Models/user_model.py). A drive is a sum of components, each a carrier of one of
-``forcing.FORCE_KINDS`` with its settings, on one entry point. An entry point's drive is the sum of its components,
+where the drifts name it (core/Models/user_model.py). A drive is a sum of components, each a carrier of a kind of
+``experiments.SETTINGS`` with its settings, on one entry point. An entry point's drive is the sum of its components,
 in the cell's units, divided by the entry point's scale; an entry point no component drives reads exactly 0.
 
 THE SCALE. The box chooses it (``scale_source``): the box's column of the scale's name when it declares one; failing
@@ -17,21 +17,31 @@ must be a finite number above 0 in every row: divided by 0, by a number below it
 would be infinite, turned the other way or undefined, so such a scale is refused under the bounds, before any carrier
 is built (``_scale``).
 
-THE CARRIERS ARE TODAY'S. A component's carrier is built by ``forcing.build_nondim_force_tensor`` at a force scale of
-1, which returns the dimensional drive exactly, (F - 0) / 1, so the four drive formulas, in their operation order,
-are written in one place.
+THE CARRIERS. A drive's time is counted from the first kept frame, negative through the settling before it, as
+``FrameClock.drive_times`` gives it. A tone, ``sin`` or ``triangular``, is the forced mode's drive: its carrier is
+built by ``forcing.build_nondim_force_tensor`` at a force scale of 1, which returns the dimensional drive exactly,
+(F - 0) / 1, so a tone runs from the start of the settling, its phase counted at the first kept frame, and its two
+formulas, in their operation order, are written in one place. A ``step`` is its amplitude from its onset on and 0
+before it; an ``exponential`` is amp * exp(sign * (t - onset) / tau) from its onset on, growing for a sign of 1 and
+decaying for -1, and 0 before it. Neither has an offset, which would be a second step at the onset. The forced mode
+keeps its own step and exponential, each with an offset and the step's onset named t0, in core/forcing.py, for the
+built-in models.
 
-THE UNITS. A component's settings are in the cell's units here. ``component_in_cell_units`` converts them from their
-physical units -- the amplitude and the offset in the entry point's unit (a length per time on the default scale),
-the frequency in hertz, onsets and time constants in seconds, the phase in radians -- and ``constants_in_cell_units``
-converts the model's constants, Boltzmann's constant given in SI among them, both by dimension from the units file's
-tokens (``core.Helpers.units``). Units that cannot express a setting (no force unit, for a force entry point) are
-refused under the units, before any tensor is built.
+THE UNITS. A carrier reads a component's settings in the cell's units. ``component_in_cell_units`` converts them from
+their physical units -- the amplitude and a tone's offset in the entry point's unit (a length per time on the default
+scale), the frequency in hertz, onsets and time constants in seconds, the phase in radians -- and
+``constants_in_cell_units`` converts the model's constants, Boltzmann's constant given in SI among them, both by
+dimension from the units file's tokens (``core.Helpers.units``). Units that cannot express a setting (no force unit,
+for a force entry point) are refused under the units, before any tensor is built.
+
+AN EXPERIMENT'S CONDITION (core/experiments.py) becomes its components through ``condition_components``, their settings
+still in the file's physical units, for ``component_in_cell_units`` to convert.
 
 A model without entry points keeps its drive of one channel per variable, added after that variable's drift -- the
 drive chi mode fills -- and takes no component here.
 
-Kept light on purpose, like core/forcing.py: torch and the helpers, no GUI and no sbi import.
+Kept light on purpose, like core/forcing.py: torch, the helpers and core/experiments.py, which is standard library; no
+GUI and no sbi import.
 """
 from __future__ import annotations
 
@@ -40,30 +50,40 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from core import forcing
+from core import experiments, forcing
 from core.Helpers import units
 from core.refusals import Refusal
 
 if TYPE_CHECKING:                                  # the compiled model's types, named in the signatures only
     from core.Models.user_model import CompiledUserModel, EntryPoint
 
-# Each setting's physical unit, but the amplitude's and the offset's, which are the entry point's own.
-_SETTING_UNITS = {"freq": "Hz", "phase": "rad", "t0": "s", "tau": "s"}
+# Each setting's physical unit, but the amplitude's and a tone's offset's, which are the entry point's own.
+_SETTING_UNITS = {"freq": "Hz", "phase": "rad", "onset": "s", "tau": "s"}
 _AMPLITUDE_SETTINGS = ("amp", "offset")
 # The physical unit of a drive on the default scale, x_scale / t_scale: a length per time.
 _DEFAULT_SCALE_UNIT = "m/s"
+# The kinds whose carrier is the forced mode's drive, built by the force builder.
+_TONES = ("sin", "triangular")
 # The force builder's rescale index at a force scale of 1. The builder reads the t_scale column only to make a force
 # scale of x_scale / t_scale, which an index naming f_scale never asks for, and the drive's times are handed to it.
 _UNIT_FORCE_SCALE = {"t_scale": 0, "f_scale": 1}
+# What a kind that starts at its onset, a step or an exponential, is told of a setting the forced mode's step or
+# exponential takes and it does not: the forced mode names a step's onset t0, and gives both kinds an offset.
+_FORCED_MODE_ONLY = {
+    "t0": "Its onset is 'onset', not the forced mode's 't0'.",
+    "offset": "It takes no 'offset': it is 0 before its onset, and an offset would be a second step at the onset.",
+}
 
 
 @dataclass(frozen=True)
 class Component:
-    """One component of a drive: a carrier of ``kind`` (one of ``forcing.FORCE_KINDS``) on the entry point ``entry``.
+    """One component of a drive: a carrier of ``kind``, a kind of ``experiments.SETTINGS``, on the entry point
+    ``entry``.
 
-    ``settings`` holds exactly the names in ``forcing.FORCING_PARAM_NAMES[kind]``, each a float shared by every row or
-    a ``(batch,)`` tensor, one value per row, in the cell's units (``component_in_cell_units`` converts physical
-    ones). ``sign`` is an exponential's, +1 growing and -1 decaying; the other kinds do not read it."""
+    ``settings`` holds exactly the names in ``experiments.SETTINGS[kind]``, each a float shared by every row or a
+    ``(batch,)`` tensor, one value per row: in physical units as an experiment gives them (``condition_components``),
+    and in the cell's units wherever a carrier reads them (``component_in_cell_units`` converts them). ``sign`` is an
+    exponential's, +1 growing and -1 decaying; the other kinds do not read it."""
     entry: str
     kind: str
     settings: dict
@@ -71,13 +91,16 @@ class Component:
 
 
 def _setting_names(kind: str, settings: dict) -> tuple:
-    """``forcing.FORCING_PARAM_NAMES[kind]``, once ``kind`` is a kind and ``settings`` holds exactly its names. A
-    ValueError otherwise: a setting the carrier does not read would be dropped unseen."""
-    if kind not in forcing.FORCE_KINDS:
-        raise ValueError(f"Unknown drive kind '{kind}'. Valid: {forcing.FORCE_KINDS}.")
-    names = forcing.FORCING_PARAM_NAMES[kind]
+    """``experiments.SETTINGS[kind]``, once ``kind`` is a kind and ``settings`` holds exactly its names. A ValueError
+    otherwise, naming the kind: a setting the carrier does not read would be dropped unseen. A step or an exponential
+    given the forced mode's ``t0`` or an ``offset`` is told which of the two it was given and why it takes none."""
+    if kind not in experiments.SETTINGS:
+        raise ValueError(f"Unknown drive kind '{kind}'. Valid: {tuple(experiments.SETTINGS)}.")
+    names = experiments.SETTINGS[kind]
     if set(settings) != set(names):
-        raise ValueError(f"A {kind} component's settings are {list(names)}; got {sorted(settings)}.")
+        told = [why for key, why in _FORCED_MODE_ONLY.items() if key in settings and "onset" in names]
+        raise ValueError(" ".join([f"A component of the kind '{kind}' has the settings {list(names)}; got "
+                                   f"{sorted(settings)}.", *told]))
     return names
 
 
@@ -217,22 +240,37 @@ def entry_scales(compiled: CompiledUserModel, nd, nd_idx: dict, rescale, rescale
 
 
 def carrier(kind: str, settings: dict, t_dim: torch.Tensor, sign: float = 1.0) -> torch.Tensor:
-    """One component's carrier in the cell's units, ``(batch, T)``: today's drive formula for ``kind``, evaluated at
-    ``t_dim`` by ``forcing.build_nondim_force_tensor`` at a force scale of 1, which returns the dimensional drive
-    exactly.
+    """One component's carrier in the cell's units, ``(batch, T)``, at the drive's times ``t_dim``, counted from the
+    first kept frame and negative through the settling before it.
+
+    A tone, ``sin`` or ``triangular``, is the forced mode's drive, built by ``forcing.build_nondim_force_tensor`` at a
+    force scale of 1, which returns the dimensional drive exactly: it runs from the start of the settling, its phase
+    counted at the first kept frame. A ``step`` is ``amp * (t >= onset)``, its amplitude from its onset on and 0
+    before it; an ``exponential`` is ``amp * exp(sign * (t - onset) / tau)`` from its onset on and 0 before it,
+    ``sign`` +1 growing and -1 decaying.
 
     ``t_dim`` holds the drive's times in the cell's time unit, ``(T,)``, or ``(batch, T)`` for a time scale per row,
     as ``FrameClock.drive_times`` gives them. ``settings`` are a ``Component``'s; a float is shared by every row, so a
     carrier whose settings are all floats, on times shared by every row, is one row, ``(1, T)``, which whatever
-    divides it broadcasts. ``sign`` is an exponential's. Built in ``t_dim``'s dtype, on its device."""
+    divides it broadcasts. Built in ``t_dim``'s dtype, on its device."""
     names = _setting_names(kind, settings)
     columns = [torch.as_tensor(settings[name], dtype=t_dim.dtype, device=t_dim.device).reshape(-1) for name in names]
-    batch = max(column.shape[0] for column in columns)
-    forcing_params = torch.stack([column.expand(batch) for column in columns], dim=1)
-    unit_scale = torch.ones((batch, len(_UNIT_FORCE_SCALE)), dtype=t_dim.dtype, device=t_dim.device)
-    return forcing.build_nondim_force_tensor(forcing_params, None, unit_scale,
-                                             {name: k for k, name in enumerate(names)}, _UNIT_FORCE_SCALE, kind,
-                                             exp_sign=sign, t_dim=t_dim)[:, 0, :]
+    if kind in _TONES:
+        batch = max(column.shape[0] for column in columns)
+        forcing_params = torch.stack([column.expand(batch) for column in columns], dim=1)
+        unit_scale = torch.ones((batch, len(_UNIT_FORCE_SCALE)), dtype=t_dim.dtype, device=t_dim.device)
+        return forcing.build_nondim_force_tensor(forcing_params, None, unit_scale,
+                                                 {name: k for k, name in enumerate(names)}, _UNIT_FORCE_SCALE, kind,
+                                                 t_dim=t_dim)[:, 0, :]
+    times = t_dim if t_dim.dim() == 2 else t_dim.unsqueeze(0)                       # (1 or batch, T)
+    value = {name: column.unsqueeze(1) for name, column in zip(names, columns)}     # each (1 or batch, 1)
+    started = times >= value["onset"]
+    if kind == "step":
+        return value["amp"] * started.to(t_dim.dtype)
+    # The time since the onset, held at 0 before it, where the carrier is 0: a decaying exponential's value there, never
+    # kept, would otherwise overflow on a long settling.
+    since = (times - value["onset"]).clamp(min=0.0)
+    return torch.where(started, value["amp"] * torch.exp(sign * since / value["tau"]), 0.0)
 
 
 def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, rescale, rescale_idx: dict,
@@ -284,15 +322,24 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     return drive
 
 
+def condition_components(condition: experiments.Condition) -> list[Component]:
+    """An experiment's ``condition`` as the components of its drive, in its order: each on the same entry point, of the
+    same kind, with the same settings, still in the file's physical units for ``component_in_cell_units`` to convert,
+    and with its sign as a float, -1 for a decaying exponential and 1 for every other. Each holds a dict of its own, so
+    that the experiment stays as it was read."""
+    return [Component(spec.entry_point, spec.kind, dict(spec.settings), float(spec.sign))
+            for spec in condition.components]
+
+
 def component_in_cell_units(component: Component, entry: EntryPoint, tokens: tuple) -> Component:
     """``component``, its settings given in physical units, with every setting in the cell's units, its entry point,
     kind and sign kept.
 
-    The amplitude and the offset are in ``entry``'s unit (a length per time, m/s, on the default scale), the frequency
-    in hertz, an onset and a time constant in seconds, and the phase in radians; ``tokens`` are the units file's. A
-    float stays a float and a tensor is scaled. Every factor is found before any setting is converted, so units that
-    cannot express one (no force unit, for a force entry point) are refused under the units before any tensor is
-    built. A ValueError for a component on another entry point, or settings that are not its kind's."""
+    The amplitude and a tone's offset are in ``entry``'s unit (a length per time, m/s, on the default scale), the
+    frequency in hertz, an onset and a time constant in seconds, and the phase in radians; ``tokens`` are the units
+    file's. A float stays a float and a tensor is scaled. Every factor is found before any setting is converted, so
+    units that cannot express one (no force unit, for a force entry point) are refused under the units before any
+    tensor is built. A ValueError for a component on another entry point, or settings that are not its kind's."""
     if component.entry != entry.name:
         raise ValueError(f"The component drives entry point '{component.entry}', not '{entry.name}', whose units it was "
                          f"handed.")
