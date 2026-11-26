@@ -969,9 +969,11 @@ stage without freezing, shows its output and stops it.
     request again under its lock before it raises, so a withdraw and a raise are one decision.
   - tqdm's `refresh()` releases its write lock by hand, so a stop raised inside a redraw leaks the
     lock and the next bar would deadlock; `redirect_streams` calls `reset_tqdm_lock` when the token
-    fired.
-  - The token raises only on its owner thread: tqdm's monitor thread also writes to the stream, and
-    consuming the token there would lose the stop.
+    fired. tqdm's monitor thread is off (`core.gui.streams` sets its `monitor_interval` to 0 when
+    imported): one that woke before the reset would wait on the abandoned lock for good, and tqdm's
+    exit handler joins it, so the process would never end.
+  - The token raises only on its owner thread: the window's own thread also writes to the stream,
+    the redirect being process-wide, and consuming the token there would lose the stop.
   - A stop is deferred, never discarded, inside a `runs.cancel_deferred()` section and while the
     thread is handling an exception (`runs.cancel_is_deferred`), so it can neither split a checkpoint
     commit nor replace a crash that is still unwinding.

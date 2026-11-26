@@ -386,12 +386,20 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   cancel raised inside a redraw leaks it and the next bar deadlocks. Guard: `redirect_streams` calls
   `streams.reset_tqdm_lock` when the token fired. Pinned by
   `tests/test_worker_dispatch.py::test_cancel_token_latches_and_leaves_tqdm_usable`.
-- **Raise the cancel only on the owner thread, and never swallow it.** tqdm's monitor thread also
-  writes to the stream; consuming the token there would raise where nothing catches it and lose the
-  cancel. Guard: `CancelToken.check` raises only on the thread `arm()` recorded. `WorkerCancelled`
-  derives from `BaseException` so that it passes every `except Exception`; never catch it and carry
-  on: a handler that must see a cancel catches `BaseException` and re-raises, as the cache commit in
-  `pipeline.gen_training_data` does. Pinned by
+- **Keep tqdm's monitor off.** A stop raised inside a redraw abandons tqdm's lock, and a monitor
+  that woke before the reset waited on it for good; tqdm's exit handler joins the monitor, so the
+  suite's process hung at exit, and a closed window could stay alive, unseen. Guard:
+  `core.gui.streams` sets `tqdm.std.tqdm.monitor_interval` to 0 when it is imported, before any bar
+  is made. Pinned by
+  `tests/test_worker_dispatch.py::test_tqdm_monitor_is_off_once_the_streams_module_is_imported` and
+  `tests/test_worker_dispatch.py::test_a_run_stopped_inside_a_redraw_lets_the_process_end`.
+- **Raise the cancel only on the owner thread, and never swallow it.** The window's own thread also
+  writes to the stream, as tqdm's monitor thread did before it was turned off; consuming the token
+  there would raise where nothing catches it and lose the cancel. Guard: `CancelToken.check` raises
+  only on the thread `arm()` recorded. `WorkerCancelled` derives from `BaseException` so that it
+  passes every `except Exception`; never catch it and carry on: a handler that must see a cancel
+  catches `BaseException` and re-raises, as the cache commit in `pipeline.gen_training_data` does.
+  Pinned by
   `tests/test_worker_dispatch.py::test_cancel_is_not_consumed_by_a_non_worker_thread` and
   `tests/test_worker_dispatch.py::test_worker_cancelled_passes_through_except_exception`.
 
