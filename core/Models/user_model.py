@@ -15,6 +15,9 @@ core/Models/hopf_model.py (f(x, t) with the integer step index, g() returning a 
 settable public ``force`` (batch, channels, T) attribute, device/dtype applied to every param tensor). A model
 with entry points takes one drive channel per entry point and reads each where the drifts name it; a model with
 none keeps one channel per state variable, added after that variable's drift, the drive chi mode fills.
+``compile_channel`` compiles what an experiment records of a model, a recorded channel's expression over the compiled
+model's variables, intermediates and parameters, into a function of a whole simulated trajectory, which computes the
+intermediates it needs elementwise over the frames.
 
 Parsing is sandboxed: a token pre-filter rejects everything outside identifiers/numbers/operators, the
 sympy namespace is locked to an explicit whitelist, and evaluation of the parsed tree is a hand-rolled
@@ -742,6 +745,114 @@ def parse_user_model(variables: list, intermediates=(), entry_points=(), constan
                              intermediate_names=inter_names, intermediate_exprs=inter_exprs,
                              intermediate_fns=inter_fns, entry_points=compiled_entries,
                              constants=compiled_constants)
+
+
+# ── a recorded channel ───────────────────────────────────────────────────────
+#: A recorded channel's expression over a whole trajectory, as ``compile_channel`` makes it: ``fn(states, params)``,
+#: the states (rows, the model's variables, frames) and the parameters (rows, the model's parameters), returns
+#: (rows, frames).
+ChannelFn = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+
+# The rule every refusal of a name in a channel's expression ends on.
+_CHANNEL_NAMES = "may name only the model's variables, intermediates and parameters"
+
+
+def compile_channel(compiled: CompiledUserModel, name: str, expr: str) -> ChannelFn:
+    """Compile ``expr``, the expression of the recorded channel ``name``, over ``compiled``'s names into a function of a
+    whole simulated trajectory.
+
+    A channel is computed from the trajectory and the parameters alone, without the drive, in the model's own units,
+    its scale giving it a unit afterwards. Its expression is parsed as the model's own texts are, against the same
+    whitelist, and may name only the model's variables, intermediates and parameters besides the whitelist's functions
+    and pi: an entry point, a constant, x_scale, t_scale or any other name is refused, read in the text as typed, so
+    that one the expression cancels out is refused all the same. An expression that needs an intermediate reading an
+    entry point is refused too (the compiler never lets an intermediate read one), since the function is handed no
+    drive. Each refusal, the parser's own among them, is a ModelParseError keyed to the experiment; it names the
+    channel, and the name at fault where there is one.
+
+    The function takes ``states``, (rows, the model's variables, frames), and ``params``, (rows, the model's
+    parameters), each in the model's order and non-dimensional, as the solver takes and returns them; a parameter is
+    read as a column, (rows, 1), its row's value at every frame. It computes the intermediates the channel needs, those
+    its expression names and those they name in turn, and no others, in their declared order, elementwise over the
+    trajectory, by the model's own compiled functions, as a step computes them. It returns (rows, frames) in the states'
+    dtype and on their device, the parameters taken to them first, as UserModel takes its own; a channel of the
+    parameters alone, or of a number, holds its row's value at every frame. Nothing is copied that need not be: a
+    channel of one variable is a view of that variable's row of ``states``, and one of a parameter a view of its column
+    of ``params`` spread over the frames, so a caller that writes into a result copies it first. States or parameters
+    of another shape are a ValueError, a caller's mistake rather than a refusal."""
+    where = f"Channel '{name}'"
+
+    def refused(message: str) -> ModelParseError:
+        return ModelParseError(message, field="experiment")
+
+    model_names = compiled.var_names + compiled.param_names + compiled.intermediate_names
+    local_dict = {n: sympy.Symbol(n) for n in model_names}
+    local_dict.update({n: cls for n, (cls, _, _) in _FUNCS.items()})
+    local_dict.update(_CONSTANTS)
+    try:
+        parsed = _parse_one(expr, where, local_dict)
+    except ModelParseError as e:
+        raise refused(e.message) from e
+
+    for ident in _identifiers(expr.replace("^", "**")):
+        if ident in _SCALES:
+            raise refused(f"{where} names '{ident}', {_SCALES[ident][0]}, but a channel's expression is in the "
+                          f"model's own units, the channel's scale giving it a unit, and {_CHANNEL_NAMES}.")
+        if ident in model_names or ident in _FUNCS or ident in _CONSTANTS:
+            continue
+        if ident in compiled.entry_names:
+            raise refused(f"{where} names '{ident}', an entry point of the model, but a channel is computed without "
+                          f"the drive, and its expression {_CHANNEL_NAMES}.")
+        if ident in compiled.constants:
+            raise refused(f"{where} names '{ident}', a constant of the model, which only a derived scale may name; a "
+                          f"channel's expression {_CHANNEL_NAMES}.")
+        raise refused(f"{where} names '{ident}', which is not a variable, an intermediate or a parameter of the "
+                      f"model; a channel's expression may name only those.")
+
+    # The intermediates the channel needs: those it names and those they name in turn. Each reads only those listed
+    # before it, so a walk from the last to the first finds every one, each adding what it reads itself.
+    inter_syms = [sympy.Symbol(n) for n in compiled.intermediate_names]
+    needed = set(parsed.free_symbols)
+    for sym, inter_expr in zip(reversed(inter_syms), reversed(compiled.intermediate_exprs)):
+        if sym in needed:
+            needed |= inter_expr.free_symbols
+    for inter_name, sym, inter_expr in zip(compiled.intermediate_names, inter_syms, compiled.intermediate_exprs):
+        entries = [entry for entry in compiled.entry_names if sympy.Symbol(entry) in inter_expr.free_symbols]
+        if sym in needed and entries:
+            raise refused(f"{where} needs the intermediate '{inter_name}', which reads the entry point '{entries[0]}', "
+                          f"but a channel is computed without the drive, so it may need no entry point, even "
+                          f"through an intermediate.")
+    computed = [sym in needed for sym in inter_syms]
+
+    # The model's own argument layout, (*states, *params, *entries, *intermediates), which its intermediates' functions
+    # read by position: each entry point's place holds nothing, and so does each intermediate the channel does not need.
+    layout = compiled.var_names + compiled.param_names + compiled.entry_names + compiled.intermediate_names
+    try:
+        fn = _compile_tree(parsed, {sympy.Symbol(n): i for i, n in enumerate(layout)}, where)
+    except ModelParseError as e:
+        raise refused(e.message) from e
+    var_names, param_names = list(compiled.var_names), list(compiled.param_names)
+    inter_fns = list(compiled.intermediate_fns)
+    no_drive = (None,) * len(compiled.entry_points)
+
+    def channel(states: torch.Tensor, params: torch.Tensor) -> torch.Tensor:
+        if states.dim() != 3 or states.shape[1] != len(var_names):
+            raise ValueError(f"{where} reads states of shape (rows, {len(var_names)}, frames), the variables "
+                             f"{var_names} in the middle; got {tuple(states.shape)}.")
+        rows, frames = states.shape[0], states.shape[2]
+        if tuple(params.shape) != (rows, len(param_names)):
+            raise ValueError(f"{where} reads parameters of shape ({rows}, {len(param_names)}), one row of "
+                             f"{param_names} for each row of the states; got {tuple(params.shape)}.")
+        params = params.to(dtype=states.dtype, device=states.device)
+        args = torch.unbind(states, dim=1) + torch.unbind(params.unsqueeze(-1), dim=1) + no_drive
+        for inter_fn, wanted in zip(inter_fns, computed):
+            args = args + (inter_fn(args) if wanted else None,)
+        value = fn(args)
+        if not torch.is_tensor(value):
+            return torch.full((rows, frames), float(value), dtype=states.dtype, device=states.device)
+        return value.expand(rows, frames)
+
+    return channel
 
 
 class UserModel:

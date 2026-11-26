@@ -4,6 +4,10 @@ and the appearance: the palette and the sheet from the look's table, and the app
 WHAT THESE LOCK DOWN
     * The sympy parse -> torch compile path reproduces a hand-written model (HopfModel) numerically,
       rejects everything outside the locked-down namespace, and pins g = sqrt(2*D).
+    * A recorded channel's expression, compiled over a model's names, is evaluated over a whole
+      trajectory: a variable is its row, exactly; an intermediate is computed elementwise by the model's
+      own function, only those the channel needs; a parameter holds for its row; and a name that is no
+      variable, intermediate or parameter of the model is refused, keyed to the experiment.
     * pipeline.build_nondim_sin_force_tensor's refactor onto core/forcing.py stays NUMERICALLY
       IDENTICAL to the original math (SBI training data depends on it), and the new step/triangular/
       exponential kinds follow the same nondimensionalization.
@@ -21,6 +25,7 @@ Run:  pytest tests/test_user_models.py
       (or just: pytest tests/test_user_models.py)
 """
 import copy
+import dataclasses
 import math
 import os
 import sys
@@ -42,7 +47,7 @@ from core import config, forcing, registry                        # noqa: E402
 from core.Helpers import file_manager, model_store                # noqa: E402
 from core.Models.hopf_model import HopfModel                      # noqa: E402
 from core.Models.user_model import (ModelParseError, UserModel,   # noqa: E402
-                                    parse_user_model)
+                                    compile_channel, parse_user_model)
 from core.SBI import pipeline                                     # noqa: E402
 from tests._fixtures import build_part, build_window, qt_app      # noqa: E402
 
@@ -933,6 +938,138 @@ def test_parser_internal_names_are_rejected():
         pass
     else:
         raise AssertionError("variable named Integer not rejected")
+
+
+# ── a channel's expression over a trajectory ─────────────────────────────────────────────────────
+def _typed_model():
+    """The typed three-variable hair-bundle model, compiled from its model file as the registry compiles every model of
+    one's own, and registered nowhere."""
+    return model_store.compile_model(model_store.load_user_model(config.model_file("HairBundleGatingSpring3D")))
+
+
+def _trajectory(compiled, rows: int, frames: int, seed: int, dtype=torch.float64):
+    """A random trajectory of ``compiled``, (rows, its variables, frames), and its parameters for each row, (rows, its
+    parameters), each in [0.5, 1.5): drawn from a generator of their own, so torch's global stream is never seeded."""
+    generator = torch.Generator().manual_seed(seed)
+    states = torch.randn(rows, len(compiled.var_names), frames, generator=generator, dtype=dtype)
+    params = torch.rand(rows, len(compiled.param_names), generator=generator, dtype=dtype) + 0.5
+    return states, params
+
+
+def test_a_channel_of_a_variable_is_that_variable():
+    """A channel that is one of the model's variables is that variable's row of the trajectory, exactly: for the typed
+    hair-bundle model, over a random trajectory of 4 rows of its 3 variables at 50 frames, the channels x, xa and c
+    are the bundle's, the motor's and the channels' rows, each (4, 50), in float64 and in float32. The trajectory is
+    (rows, the model's variables, frames) and the parameters one row of the model's for each of its rows: anything
+    else, the solver's (variables, rows, frames) among them, is a caller's mistake, a plain ValueError and no refusal,
+    rather than a channel read from the wrong columns."""
+    compiled = _typed_model()
+    for dtype in (torch.float64, torch.float32):
+        states, params = _trajectory(compiled, 4, 50, 0, dtype)
+        for j, variable in enumerate(compiled.var_names):
+            got = compile_channel(compiled, variable, variable)(states, params)
+            assert got.shape == (4, 50) and got.dtype == dtype, (variable, dtype)
+            assert torch.equal(got, states[:, j, :]), (variable, dtype)
+    channel = compile_channel(compiled, "x", "x")
+    mistakes = {"a variable short": (states[:, :2], params),
+                "the solver's order": (states.transpose(0, 1), params),
+                "a parameter short": (states, params[:, 1:]),
+                "a row short": (states, params[:3])}
+    for what, (wrong_states, wrong_params) in mistakes.items():
+        with pytest.raises(ValueError) as mistaken:
+            channel(wrong_states, wrong_params)
+        assert type(mistaken.value) is ValueError, (what, mistaken.value)
+
+
+def test_a_channel_may_read_an_intermediate():
+    """A channel may read the model's intermediates, each computed over the whole trajectory, elementwise, by the
+    model's own compiled function. For the typed model, the open probability p equals
+    1/(1 + exp(delta_E + beta/2)*exp(-beta*(x - xa))) and the gating-spring extension x_gs equals x - xa - p, each
+    worked out by hand from its row's parameters, to 1e-12 in float64. Only the intermediates a channel needs are
+    computed, those it names and those they name in turn, in their declared order: none for x, the energy factor a
+    and then p for p, all three for x_gs, and a alone for k*x + a."""
+    compiled = _typed_model()
+    states, params = _trajectory(compiled, 4, 50, 1)
+    value = {name: params[:, [k]] for k, name in enumerate(compiled.param_names)}      # each (rows, 1)
+    x, xa = states[:, 0, :], states[:, 1, :]
+    p = 1 / (1 + torch.exp(value["delta_E"] + value["beta"] / 2) * torch.exp(-value["beta"] * (x - xa)))
+    torch.testing.assert_close(compile_channel(compiled, "p", "p")(states, params), p, rtol=1e-12, atol=0.0)
+    torch.testing.assert_close(compile_channel(compiled, "x_gs", "x_gs")(states, params), x - xa - p,
+                               rtol=1e-12, atol=1e-12)
+
+    computed = []
+
+    def watched(name, fn):
+        def spy(args):
+            computed.append(name)
+            return fn(args)
+        return spy
+
+    spied = dataclasses.replace(compiled, intermediate_fns=[
+        watched(name, fn) for name, fn in zip(compiled.intermediate_names, compiled.intermediate_fns)])
+    for expr, needs in {"x": [], "p": ["a", "p"], "x_gs": ["a", "p", "x_gs"], "k*x + a": ["a"]}.items():
+        computed.clear()
+        compile_channel(spied, "recorded", expr)(states, params)
+        assert computed == needs, (expr, computed)
+
+
+def test_a_channel_of_the_parameters_alone_is_one_value_per_row():
+    """A parameter is one value for each row of the trajectory, read as a column (rows, 1), so a channel of the
+    parameters alone, or of a number, still spans the trajectory, (rows, frames), each row holding its own value at
+    every frame: for the typed model, k, the energy factor a (an intermediate that reads the parameters alone,
+    exp(delta_E + beta/2)) and 2*pi. A channel is in the trajectory's dtype, its parameters taken to it: float32
+    parameters with a float64 trajectory give a float64 channel."""
+    compiled = _typed_model()
+    rows, frames = 3, 7
+    states, params = _trajectory(compiled, rows, frames, 2)
+    value = {name: params[:, [k]] for k, name in enumerate(compiled.param_names)}      # each (rows, 1)
+    per_row = {"k": value["k"], "a": torch.exp(value["delta_E"] + value["beta"] / 2),
+               "2*pi": torch.full((rows, 1), 2 * math.pi, dtype=torch.float64)}
+    for expr, want in per_row.items():
+        got = compile_channel(compiled, "recorded", expr)(states, params)
+        assert got.shape == (rows, frames) and got.dtype == torch.float64, expr
+        torch.testing.assert_close(got, want.expand(rows, frames), rtol=1e-15, atol=0.0)
+    single = params.to(torch.float32)
+    got = compile_channel(compiled, "recorded", "k")(states, single)
+    k = compiled.param_names.index("k")
+    assert got.dtype == torch.float64 and torch.equal(got, single[:, [k]].to(torch.float64).expand(rows, frames))
+
+
+def test_a_channel_names_only_state_intermediates_and_parameters():
+    """A channel is computed from the trajectory and the parameters alone, in the model's own units, its scale giving
+    it a unit afterwards, so its expression may name only the model's variables, intermediates and parameters. For the
+    typed model, a channel that names its entry point F (even where F cancels out), its constant k_B, the length scale
+    x_scale, the time scale t_scale, or y, which the model does not declare, is refused when it is compiled: a
+    ModelParseError keyed to the experiment, naming the channel and the name. So is x_scale in a model with a parameter
+    of that name, and so is an expression the model's own parser refuses, which names the channel. And a channel is
+    handed no drive, so one that needs an intermediate that reads an entry point is refused, naming the channel, the
+    intermediate and the entry point: the compiler never lets an intermediate read one, so the typed model's p is made
+    to read F by hand, after it is compiled; a channel that does not need p is not refused."""
+    compiled = _typed_model()
+
+    def refused_by(model, expr):
+        with pytest.raises(ModelParseError) as refused:
+            compile_channel(model, "recorded", expr)
+        assert refused.value.field == "experiment" and "'recorded'" in str(refused.value), (expr, refused.value)
+        return str(refused.value)
+
+    for name, expr in (("F", "x + F"), ("F", "x + F - F"), ("k_B", "k_B*x"), ("x_scale", "x*x_scale"),
+                       ("t_scale", "x/t_scale"), ("y", "y")):
+        assert f"'{name}'" in refused_by(compiled, expr), (name, expr)
+    own_scale = parse_user_model([{"name": "x", "drift": "-x_scale*x", "D": "d0"}])
+    assert own_scale.param_names == ["x_scale", "d0"]
+    assert "'x_scale'" in refused_by(own_scale, "x*x_scale")
+    for unparsed in ("", "x[0]", "foo(x)", "x.real"):
+        refused_by(compiled, unparsed)
+
+    drive = sympy.Symbol("F")
+    reads_the_drive = [expr + drive if name == "p" else expr
+                       for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs)]
+    driven = dataclasses.replace(compiled, intermediate_exprs=reads_the_drive)
+    for expr in ("p", "x_gs"):
+        said = refused_by(driven, expr)
+        assert "'p'" in said and "'F'" in said, (expr, said)
+    compile_channel(driven, "recorded", "a")
 
 
 # ── forcing ──────────────────────────────────────────────────────────────────────────────────────
