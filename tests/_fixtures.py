@@ -215,11 +215,11 @@ def page_lines(panel):
 def _nad_cfg(**over):
     """A real NADROWSKI SimConfig off the master bounds file, CPU device."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import VALID_LABELS, VALID_MODELS
     from core import config
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(BOUNDS_PATH / "nadrowski" / "master.txt"), **over)
+                              str(config.bounds_folder("NADROWSKI") / "master.txt"), **over)
     cfg.hw = config.cpu_device()
     return cfg
 
@@ -461,28 +461,28 @@ def _tiny_nadrowski_gen_prior(model, t, global_batch_size, local_batch_size, seg
 
 
 def install_sbitest():
-    """Register the SBITEST user model and emit its Bounds/Cells/Units triple; ``(bounds, cell, teardown)``.
+    """Register the SBITEST user model and emit its bounds/cells/units triple; ``(bounds, cell, teardown)``.
 
     A one-variable OU process with two ND parameters and no drive -- the smallest thing that can carry
-    a real prior, a real flow and a real observation. ``save_user_model`` writes
-    ``Resources/{Bounds,Cells,Units}/sbitest/`` and ``Resources/Models/SBITEST.json``, so the two paths
-    returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
+    a real prior, a real flow and a real observation. ``save_user_model`` writes the model's folder,
+    ``Resources/Models/sbitest/``: ``bounds/``, ``cells/``, ``units.txt`` and ``SBITEST.json``, so the
+    two paths returned are REAL INPUT FILES: that is what lets the command-line tool be driven with
     ``--bounds``/``--cell`` exactly as an operator would drive it, instead of against a hand-built
     config no flag could have produced. ``teardown`` removes exactly what this helper wrote (the
-    SBITEST bounds/cell/units files and the model JSON) and unregisters the model; call it from a
-    ``finally``, or install through ``sbitest_installed``, which does. An install that finds any of
-    those files there already -- a run killed partway leaves them -- refuses before it writes anything,
-    naming what it found, so that it never writes over them nor takes them out with its own; an
-    install that fails partway (its files written, the model not yet loaded) takes out what it wrote
-    before its failure goes on. The session's guard over the inputs' folders (tests/conftest.py's
-    ``_no_inputs_written``) fails a run that ends with any of it left.
+    SBITEST bounds/cell/units files and the model JSON, and with them the model's folder, left empty)
+    and unregisters the model; call it from a ``finally``, or install through ``sbitest_installed``,
+    which does. An install that finds any of those files there already -- a run killed partway leaves
+    them -- refuses before it writes anything, naming what it found, so that it never writes over them
+    nor takes them out with its own; an install that fails partway (its files written, the model not
+    yet loaded) takes out what it wrote before its failure goes on. The session's guard over the
+    inputs' folder (tests/conftest.py's ``_no_inputs_written``) fails a run that ends with any of it
+    left.
     """
     from core import config, registry
     from core.Helpers import model_store
     name = "SBITEST"
-    found = [str(path) for path in (config.MODELS_PATH / f"{name}.json",
-                                    *(base / name.lower() for base in (config.BOUNDS_PATH, config.CELL_PATH,
-                                                                       config.UNITS_PATH)))
+    found = [str(path) for path in (config.model_file(name), config.bounds_folder(name), config.cells_folder(name),
+                                    config.units_file(name))
              if path.exists()]
     if found:
         raise AssertionError(f"the test model's files are already among the program's inputs, most likely left by a "
@@ -505,8 +505,22 @@ def install_sbitest():
     except BaseException:
         teardown()
         raise
-    return (str(config.BOUNDS_PATH / name.lower() / "default.txt"),
-            str(config.CELL_PATH / name.lower() / "default.txt"), teardown)
+    return (str(config.bounds_folder(name) / "default.txt"), str(config.cells_folder(name) / "default.txt"),
+            teardown)
+
+
+def inputs_of_your_own(monkeypatch, root) -> Path:
+    """The program's inputs copied into ``root``, a folder of the test's own, every model's folder whole, and the
+    configuration's two roots, the inputs' and the models', bound there with ``monkeypatch``: the window and the stages
+    list, read, record and name the copies as they would the real files, so that a test can remove a file, add one or
+    give two models a file of one name with no real file changed. The folder of every model's copy, under ``root``."""
+    import shutil
+    from core import config
+    models = Path(root) / config.MODELS_PATH.relative_to(config.RESOURCES_ROOT)
+    shutil.copytree(config.MODELS_PATH, models)
+    monkeypatch.setattr(config, "RESOURCES_ROOT", Path(root))
+    monkeypatch.setattr(config, "MODELS_PATH", models)
+    return models
 
 
 @contextmanager

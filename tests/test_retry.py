@@ -1228,7 +1228,7 @@ def test_a_try_after_the_fit_ran_out_of_memory_resumes_the_kept_training(tmp_pat
     folder = _set(tmp_path, 10_000, complete=True)
     kept = build_fit_record(store, passes=2)
     base = {"name": "retrain_3", "num_runs": 10_000}
-    cfg = SimpleNamespace(sources={"bounds": "Resources/Bounds/nadrowski/master.txt"}, chi_mode=True,
+    cfg = SimpleNamespace(sources={"bounds": "Resources/Models/nadrowski/bounds/master.txt"}, chi_mode=True,
                           hw=SimpleNamespace(device=SimpleNamespace(type="cuda")))
     prior = SimpleNamespace(kind="prior", id="20261001T150211", name="retrain_prior")
     stand_in = StandIn()
@@ -1600,7 +1600,7 @@ def test_a_kept_round_is_offered_with_resume_and_no_command():
     from core.gui.texts import date_text
     kept = _kept("20261003T130500", region={"lo": [0.0]}, config={"chi_mode": False, "device": "cpu"},
                  saved="2026-10-03T10:12:00+00:00", passes=41, name="retrain_round1",
-                 inputs={"bounds": {"path": "Bounds/nadrowski/master weak.txt", "sha256": "0" * 64}},
+                 inputs={"bounds": {"path": "Models/nadrowski/bounds/master weak.txt", "sha256": "0" * 64}},
                  parents=_ROUND_PARENTS)
     found, _read = _offered((), [kept])
     offer, = found
@@ -1778,7 +1778,7 @@ def test_a_kept_training_is_rebuilt_as_its_set_was_made(case, store, monkeypatch
         own = tmp_path / "units of its own.txt"
         own.write_bytes(Path(cli.resolve_units_file(model)).read_bytes() + b"\n# the units of the lab's own rig\n")
         options = {**options, "units_override": str(own)}
-    folder = config.BOUNDS_PATH / model.lower()
+    folder = config.bounds_folder(model)
     labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(model)], registry.state_dep_drift(model)
     if bounds == "typed":
         params, rescale, _forcing, _ = file_manager.parse_bounds_file(str(folder / "master.txt"))
@@ -1893,7 +1893,7 @@ def test_a_kept_round_whose_records_have_moved_says_why_before_anything_is_read(
     if cause in ("bounds file changed", "a bounds line its reader refuses"):
         copy = tmp_path / "bounds" / "master copy.txt"
         copy.parent.mkdir()
-        shutil.copyfile(config.BOUNDS_PATH / "nadrowski" / "master.txt", copy)
+        shutil.copyfile(config.bounds_folder("nadrowski") / "master.txt", copy)
         cfg = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
                                   registry.state_dep_drift("NADROWSKI"), str(copy), hw=config.cpu_device())
     if cause == "a bounds line its reader refuses":

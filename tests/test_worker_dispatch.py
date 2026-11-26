@@ -486,6 +486,7 @@ def test_inference_config_restore_with_a_stale_model_does_not_desync_the_bounds_
     """A corrupt/version-skewed .ini with an unknown model must not leave the (Prior-tab) bounds picker
     pointing at a nonexistent folder while the Config combo shows a real default. The picker is repointed
     when the model is APPLIED, so drive that path."""
+    from core import config
     from core.gui import settings as st
 
     qt_app()
@@ -500,7 +501,7 @@ def test_inference_config_restore_with_a_stale_model_does_not_desync_the_bounds_
     assert model in ("BP", "NADROWSKI", "HOPF"), model
     screen.config_panel._build_config()                 # apply -> new_draft -> repoint the picker
     picker = screen.prior_panel.bounds_picker
-    assert picker.base_path.name == model.lower()
+    assert picker.base_path == config.bounds_folder(model)
     assert picker.combo.count() > 0, "the bounds picker was left empty by a stale model"
 
 # ── error dialogs ────────────────────────────────────────────────────────────────────────────────

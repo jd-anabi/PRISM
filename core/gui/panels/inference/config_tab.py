@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSize
 
 from core import cli, config, registry
 from core import plans as engine_plans
-from core.config import BOUNDS_PATH, CHI_K_MAX, CHI_MIN_CYCLES, VALID_LABELS, VALID_MODELS
+from core.config import CHI_K_MAX, CHI_MIN_CYCLES, VALID_LABELS, VALID_MODELS
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause
 
@@ -715,11 +715,10 @@ class ConfigPanel(StepPage):
         self.units_line.set_text(UNITS_FROM.format(words, where) if words else NO_UNITS_FILE.format(trouble))
 
     def _units_folder(self) -> str:
-        """The folder the chooser of a units file opens at: the units folder of the model shown, else the folder of
-        every model's units."""
-        units = Path(config.UNITS_PATH)
-        shown = units / self.model_combo.currentText().lower()
-        return str(shown if shown.is_dir() else units)
+        """The folder the chooser of a units file opens at: the folder of the model shown, which holds its units file,
+        else the folder of every model's."""
+        shown = config.model_folder(self.model_combo.currentText())
+        return str(shown if shown.is_dir() else config.MODELS_PATH)
 
     def _choose_units_file(self) -> None:
         """"Choose a units file…": a units file of any folder, chosen in the system's file chooser and read at once with
@@ -999,7 +998,7 @@ class ConfigPanel(StepPage):
             return
         try:
             self._shown_plan = plans.read_checked(plans.plan_path(folder, name),
-                                                  bounds_folder=BOUNDS_PATH / self.model_combo.currentText().lower())
+                                                  bounds_folder=config.bounds_folder(self.model_combo.currentText()))
         except engine_plans.PlanRefusal as refused:
             self._shown_plan = refused
 
@@ -1162,7 +1161,7 @@ class ConfigPanel(StepPage):
             return False
         if prior.waiting_file() is not None:
             return prior.waiting_model() != self.model_combo.currentText()
-        shown = BOUNDS_PATH / self.model_combo.currentText().lower()
+        shown = config.bounds_folder(self.model_combo.currentText())
         return bool(prior.bounds_picker.key()) and Path(prior.bounds_picker.base_path) != Path(shown)
 
     def _fill_pressed(self) -> None:
@@ -1233,7 +1232,7 @@ class ConfigPanel(StepPage):
                 raise engine_plans.PlanRefusal("", tuple(engine_plans.PlanProblem(None, None, None, said)
                                                          for said in wrong))
             text = engine_plans.plan_text(values, "", remarks)
-            checked = plans.window_problems(values, bounds_folder=BOUNDS_PATH / self.model_combo.currentText().lower())
+            checked = plans.window_problems(values, bounds_folder=config.bounds_folder(self.model_combo.currentText()))
             if checked:
                 raise engine_plans.PlanRefusal("", tuple(checked))
         except engine_plans.PlanRefusal as refused:

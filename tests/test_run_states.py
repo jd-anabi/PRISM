@@ -2529,20 +2529,21 @@ def test_what_a_history_cannot_hold_costs_the_run_nothing(tmp_path):
         stand_in.release()
         turn_until(app, lambda: not held.is_live())
 
-    settings = {"bounds": Path("Bounds/master.txt"), "pair": (1, 2), "batches": numpy.int64(3),
+    settings = {"bounds": Path("Models/nadrowski/bounds/master.txt"), "pair": (1, 2), "batches": numpy.int64(3),
                 "rate": numpy.float32(0.5), "on": numpy.bool_(True), "limits": numpy.arange(3.0), "kinds": {"chi"},
                 (1, 2): "a key", "at": _at(8, 19, 2).replace(tzinfo=None), "dtype": numpy.dtype("float32"),
                 "frozen": frozenset({"chi"}), "array of paths": numpy.array([Path("a")], dtype=object)}
-    plain = {"bounds": str(Path("Bounds/master.txt")), "pair": [1, 2], "batches": 3, "rate": 0.5, "on": True,
-             "limits": [0.0, 1.0, 2.0], "kinds": ["chi"], "(1, 2)": "a key", "at": "2026-10-08T19:02:00",
+    plain = {"bounds": str(Path("Models/nadrowski/bounds/master.txt")), "pair": [1, 2], "batches": 3, "rate": 0.5,
+             "on": True, "limits": [0.0, 1.0, 2.0], "kinds": ["chi"], "(1, 2)": "a key", "at": "2026-10-08T19:02:00",
              "dtype": "float32", "frozen": ["chi"], "array of paths": [str(Path("a"))]}
-    stand_in, path = run_of(_training(plan={"path": Path("Plans/retrain.txt")}, settings=settings))
+    stand_in, path = run_of(_training(plan={"path": Path("Models/nadrowski/plans/retrain.txt")}, settings=settings))
     first = history.read(path)
-    assert (first["plan"], first["settings"]) == ({"path": str(Path("Plans/retrain.txt"))}, plain), first
+    assert (first["plan"], first["settings"]) == (
+        {"path": str(Path("Models/nadrowski/plans/retrain.txt"))}, plain), first
     end(stand_in)
     last = history.read(path)
     assert (last["outcome"], last["plan"], last["settings"]) == (
-        "finished", {"path": str(Path("Plans/retrain.txt"))}, plain), last
+        "finished", {"path": str(Path("Models/nadrowski/plans/retrain.txt"))}, plain), last
     assert (history.plain(None), history.plain(plain)) == (None, plain)
 
     pages_own, plan_own = {"rows": [{"value": 1e-9}], "name": "retrain_3"}, {"name": "retrain"}
@@ -3345,82 +3346,83 @@ def test_a_test_that_ends_with_a_windows_request_standing_fails(request):
         "core/gui/this_computer.py": list(_WINDOWS_CALLS)}, "a file under core/ but this_computer.py calls Windows"
 
 
-def test_a_plan_written_into_the_suites_own_folder_fails_the_session(request, tmp_path, monkeypatch):
+def test_a_plan_written_into_the_suites_own_folder_fails_the_session(request):
     """The folder of plans the session binds for every window holds nothing at the session's end: a plan written there
-    while the run went fails it, by its path, once the folder bound before is in force again."""
-    from core import config
+    while the run went, in its model's folder of plans, fails it, by its path, once the folder bound before is in force
+    again."""
     from core.gui import plans
-    monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path / "inputs")
     began = plans.PLAN_FOLDER
     around_the_run = _guards(request)._no_plans_written.__wrapped__      # the function the fixture was made from
     run = around_the_run(request.getfixturevalue("tmp_path_factory"))
     next(run)
-    bound = plans.PLAN_FOLDER
-    (bound / "nadrowski").mkdir()
-    (bound / "nadrowski" / "left.txt").write_text("# Training\n", encoding="utf-8")
+    folder = plans.model_folder(plans.PLAN_FOLDER, "NADROWSKI")
+    folder.mkdir(parents=True)
+    (folder / "left.txt").write_text("# Training\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="the suites' own folder of plans was written to") as failed:
         next(run)
     assert "left.txt" in str(failed.value) and plans.PLAN_FOLDER == began, failed.value
 
 
 def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, monkeypatch):
-    """The plans a person saves live in a folder of the program's inputs, and no test may add a path to it, take one
-    from it, write over one or make the folder where there is none: a file left there would be read by the next launch
-    as one of the person's own, and a plan written over cannot be brought back. The session's guard keeps that folder's
-    listing and its files' bytes as the run begins and checks them as the run ends. Its own function is driven here as
-    the test runner drives it, with the program's inputs put in a folder of this test's own: a plan made where there
-    was no folder fails at the end of the run, a run that changes nothing passes, a subfolder beside the plan, and a
-    plan rewritten under its own name fails, named. ``check_plans_kept`` of tests/conftest.py, which the guard calls,
-    is then tried on folders of this test's own: a folder that is not there and stays so passes, and so does one that
-    holds a plan the person saved before the run, unchanged; a file added beside it, a plan rewritten, a plan taken
-    away, the folder alone made where there was none, a file in it and the folder alone gone each fail the check. A
-    failure names what changed: a path, a plan rewritten marked so and ahead of the paths that came or went, or the
-    folder itself, so that a folder empty before or after is not read as nothing; and it says that a plan saved by
-    hand during the run fails the same way. The guard stands for the whole session, by itself."""
+    """The plans a person saves live among the program's inputs, each model's in the folder of plans of the model's own
+    folder, and no test may add a path there, take one away, write over one or make a folder where there is none: a
+    file left there would be read by the next launch as one of the person's own, and a plan written over cannot be
+    brought back. The session's guard over the inputs keeps the listing of every model's folder and its files' bytes as
+    the run begins and checks them as the run ends. Its own function is driven here as the test runner drives it, with
+    the program's inputs put in a folder of this test's own: a plan made where the model had no folder of plans fails
+    at the end of the run, a run that changes nothing passes, a subfolder beside the plan, and a plan rewritten under
+    its own name fails, named. ``check_inputs_kept`` of tests/conftest.py, which the guard calls, is then tried on
+    folders of this test's own: a folder that is not there and stays so passes, and so does one that holds a plan the
+    person saved before the run, unchanged; a file added beside it, a plan rewritten, a plan taken away, the folder
+    alone made where there was none, a file in it and the folder alone gone each fail the check. A failure names what
+    changed: a path, a plan rewritten marked so and ahead of the paths that came or went, or the folder itself, so that
+    a folder empty before or after is not read as nothing; and it says that a file saved by hand during the run fails
+    the same way. The guard stands for the whole session, by itself, and so does the binding of the window's folder of
+    plans to one of the session's own."""
     from core import config
     from tests import _settings_folder
-    words = "the suite changed what the real plans folder"
-    monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path / "inputs")
-    plans = tmp_path / "inputs" / "Plans"
+    words = "the suite changed what the real inputs folder"
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "inputs" / "Models")
+    plans = config.plans_folder("NADROWSKI")
     plan = plans / "usual.txt"
-    around_the_run = _guards(request)._no_plans_written.__wrapped__      # the function the fixture was made from
-    session = request.getfixturevalue("tmp_path_factory")               # where it makes the window's folder of plans
-    run = around_the_run(session)
-    next(run)                                                            # as the run begins, no folder
-    plans.mkdir(parents=True)
+    config.model_folder("NADROWSKI").mkdir(parents=True)
+    around_the_run = _guards(request)._no_inputs_written.__wrapped__     # the function the fixture was made from
+    run = around_the_run()
+    next(run)                                                            # as the run begins, no folder of plans
+    plans.mkdir()
     plan.write_text("the person's", encoding="utf-8")
     with pytest.raises(AssertionError, match=words):
         next(run)                                                        # as it ends, a plan in a new folder
     (plans / "older").mkdir()
-    run = around_the_run(session)
+    run = around_the_run()
     next(run)
     with pytest.raises(StopIteration):
         next(run)                                                        # nothing changed: the run passes
-    run = around_the_run(session)
+    run = around_the_run()
     next(run)
     plan.write_text("a test's", encoding="utf-8")
     with pytest.raises(AssertionError, match=words) as failed:
         next(run)
     assert repr(f"{plan} (rewritten)") in str(failed.value), f"the guard did not name {plan}: {failed.value}"
 
-    check = _guards(request).check_plans_kept
-    folder = tmp_path / "Plans"
+    check = _guards(request).check_inputs_kept
+    folder = tmp_path / "Models"
     check(folder, _settings_folder.listing(folder), {})                  # not there, and still not there
-    folder.mkdir()
-    usual = folder / "usual.txt"
+    usual = folder / "nadrowski" / "plans" / "usual.txt"
+    usual.parent.mkdir(parents=True)
     usual.write_text("the person's", encoding="utf-8")                   # a plan the person saved before the run
     held, kept = _settings_folder.listing(folder), {str(usual): usual.read_bytes()}
     check(folder, held, kept)
-    added = folder / "new.txt"
+    added = usual.parent / "new.txt"
     added.write_text("", encoding="utf-8")
     with pytest.raises(AssertionError, match=words) as failed:
         check(folder, held, kept)
     assert repr(str(added)) in str(failed.value), f"the check did not name {added}: {failed.value}"
-    assert "a plan was saved by hand while the run was going" in str(failed.value), (
+    assert "saved by hand while the run was going" in str(failed.value), (
         f"the check did not say a person can cause this too: {failed.value}")
     added.unlink()
     usual.write_text("a test's", encoding="utf-8")
-    others = [folder / f"{number}.txt" for number in range(6)]           # more than are named, sorted ahead of the plan
+    others = [usual.parent / f"{number}.txt" for number in range(6)]     # more than are named, sorted ahead of the plan
     for other in others:
         other.write_text("", encoding="utf-8")
     with pytest.raises(AssertionError, match=words) as failed:
@@ -3450,37 +3452,46 @@ def test_a_plan_written_into_the_real_folder_fails_the_run(request, tmp_path, mo
     assert "['the folder itself (gone)']" in str(failed.value), f"the check did not name the folder: {failed.value}"
 
     tree = ast.parse((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"))
-    guard, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_no_plans_written"]
-    assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
+    for name in ("_no_inputs_written", "_no_plans_written"):
+        guard, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+        assert [ast.unparse(one) for one in guard.decorator_list] == ["pytest.fixture(scope='session', autouse=True)"]
 
 
 def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, monkeypatch):
-    """The folders of the program's inputs a person edits by hand -- the bounds, the cells, the units and the models --
-    hold at the run's end what they held as it began: the same paths, and each file the same bytes. A file left there
-    would be read by the next launch as one of the person's own, a model among the person's models, and a file written
-    over cannot be brought back. The session's guard keeps each folder's listing and its files' bytes as the run begins
-    and checks them as it ends; its own function is driven here as the test runner drives it, with the program's inputs
-    put in a folder of this test's own. A run that changes nothing passes, and so does one whose test model came and
-    went; a file added in each of the four folders, a file rewritten under its own name, a file taken away and a folder
-    made where there was none each fail it, and so does a run that changes two folders, which names both. A failure
-    names the folder and the path, a file rewritten marked so, and says that a file saved by hand during the run fails
-    the same way; it never says what a file holds. The guard stands for the whole session, by itself."""
+    """The folder of the program's inputs a person edits by hand -- every model's folder, with its bounds files, its
+    cells, its units file and a model's own file, in the folder of every model's -- holds at the run's end what it held
+    as it began: the same paths, and each file the same bytes. A file left there would be read by the next launch as
+    one of the person's own, a model among the person's models, and a file written over cannot be brought back. The
+    session's guard keeps the folder's listing and its files' bytes as the run begins and checks them as it ends; its
+    own function is driven here as the test runner drives it, with the program's inputs put in a folder of this test's
+    own. A run that changes nothing passes, and so does one whose test model came and went; a file added in a model's
+    folder of bounds files, in its folder of cells, in its own folder and in the folder of every model's, a file
+    rewritten under its own name, a file taken away and the folder made where there was none each fail it, and so does
+    a run that changes two models' folders, which names both. A failure names the folder and the path, a file rewritten
+    marked so, and says that a file saved by hand during the run fails the same way; it never says what a file holds.
+    The guard stands for the whole session, by itself."""
     import shutil
     from core import config
     words = "the suite changed what the real inputs folder"
-    inputs = tmp_path / "inputs"
-    monkeypatch.setattr(config, "RESOURCES_ROOT", inputs)
-    folders = ("Bounds", "Cells", "Units", "Models")                     # written out here, not read off the guard
-    for name in folders:
-        (inputs / name).mkdir(parents=True)
-    cell = inputs / "Cells" / "own.txt"
-    cell.write_text("the person's own words", encoding="utf-8")
+    models = tmp_path / "inputs" / "Models"
+    monkeypatch.setattr(config, "MODELS_PATH", models)
+    # Written out here, not read off the guard: the folders of a model's own and the folder of every model's.
+    folders = (config.bounds_folder("NADROWSKI"), config.cells_folder("NADROWSKI"), config.model_folder("NADROWSKI"),
+               models)
+    cell = config.cells_folder("NADROWSKI") / "own.txt"
+
+    def the_person_s() -> None:
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+        cell.write_text("the person's own words", encoding="utf-8")
+
+    the_person_s()
     around_the_run = _guards(request)._no_inputs_written.__wrapped__     # the function the fixture was made from
     run = around_the_run()
     next(run)                                                            # as the run begins
-    (inputs / "Bounds" / "sbitest").mkdir()
-    (inputs / "Bounds" / "sbitest" / "default.txt").write_text("a test model's bounds", encoding="utf-8")
-    shutil.rmtree(inputs / "Bounds" / "sbitest")                         # a test model that came and went
+    config.bounds_folder("SBITEST").mkdir(parents=True)
+    (config.bounds_folder("SBITEST") / "default.txt").write_text("a test model's bounds", encoding="utf-8")
+    shutil.rmtree(config.model_folder("SBITEST"))                        # a test model that came and went
     with pytest.raises(StopIteration):
         next(run)                                                        # nothing left changed: the run passes
 
@@ -3496,23 +3507,24 @@ def test_a_file_written_into_the_real_inputs_fails_the_run(request, tmp_path, mo
         assert "words" not in said.replace(words, ""), f"the check said what a file holds: {said}"
         return said
 
-    for name in folders:
-        added = inputs / name / "left.txt"
+    for folder in folders:
+        added = folder / "left.txt"
         said = failure(lambda: added.write_text("a test's words", encoding="utf-8"))
-        assert f"{words} {inputs / name} holds" in said and repr(str(added)) in said, (name, said)
+        assert f"{words} {models} holds" in said and repr(str(added)) in said, (folder, said)
         added.unlink()
     said = failure(lambda: cell.write_text("a test's words", encoding="utf-8"))
-    assert f"{words} {inputs / 'Cells'} holds" in said and repr(f"{cell} (rewritten)") in said, said
+    assert f"{words} {models} holds" in said and repr(f"{cell} (rewritten)") in said, said
     said = failure(cell.unlink)
-    assert f"{words} {inputs / 'Cells'} holds" in said and repr(str(cell)) in said, said
-    cell.write_text("the person's own words", encoding="utf-8")
-    (inputs / "Models").rmdir()
-    said = failure(lambda: (inputs / "Models").mkdir())
-    assert f"{words} {inputs / 'Models'} holds" in said and "['the folder itself (made)']" in said, said
-    both = (inputs / "Bounds" / "one.txt", inputs / "Models" / "two.txt")
+    assert f"{words} {models} holds" in said and repr(str(cell)) in said, said
+    shutil.rmtree(models)
+    said = failure(models.mkdir)
+    assert f"{words} {models} holds" in said and "['the folder itself (made)']" in said, said
+    the_person_s()
+    both = (config.bounds_folder("NADROWSKI") / "one.txt", config.model_folder("SHM") / "two.txt")
+    config.model_folder("SHM").mkdir()
     said = failure(lambda: [path.write_text("a test's words", encoding="utf-8") for path in both])
-    assert all(f"{words} {path.parent} holds" in said and repr(str(path)) in said for path in both), (
-        f"the failure did not name both folders: {said}")
+    assert f"{words} {models} holds" in said and all(repr(str(path)) in said for path in both), (
+        f"the failure did not name both models' folders: {said}")
 
     tree = ast.parse((REPO / "tests" / "conftest.py").read_text(encoding="utf-8"))
     guard, = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_no_inputs_written"]
@@ -3532,9 +3544,7 @@ def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch
     from core import config, registry
     from tests._fixtures import install_sbitest, sbitest_installed
     inputs = tmp_path / "inputs"
-    for name, folder in (("BOUNDS_PATH", "Bounds"), ("CELL_PATH", "Cells"), ("UNITS_PATH", "Units"),
-                         ("MODELS_PATH", "Models")):
-        monkeypatch.setattr(config, name, inputs / folder)
+    monkeypatch.setattr(config, "MODELS_PATH", inputs / "Models")
     monkeypatch.setattr(registry, "load_errors", [])
     assert registry.get("SBITEST") is None, "the test model is registered already: this test would take it out"
 
@@ -3561,21 +3571,22 @@ def test_the_test_model_is_taken_out_however_its_test_ends(tmp_path, monkeypatch
         install_sbitest()
     assert (left(), registry.get("SBITEST")) == ([], None), "an install that failed partway left what it wrote"
 
-    for leftover in (inputs / "Models" / "SBITEST.json",
-                     *(inputs / folder / "sbitest" / "default.txt" for folder in ("Bounds", "Cells", "Units"))):
+    own = config.model_folder("SBITEST")
+    for leftover in (config.model_file("SBITEST"), config.units_file("SBITEST"),
+                     config.bounds_folder("SBITEST") / "default.txt", config.cells_folder("SBITEST") / "default.txt"):
         leftover.parent.mkdir(parents=True, exist_ok=True)
         leftover.write_bytes(b"the bytes found there")
         with pytest.raises(AssertionError, match="already among the program's inputs") as refused:
             install_sbitest()
         said = str(refused.value)
-        assert repr(str(leftover if leftover.suffix == ".json" else leftover.parent)) in said, said
+        assert repr(str(leftover if leftover.parent == own else leftover.parent)) in said, said
         assert "bytes found" not in said, f"the refusal said what a file holds: {said}"
         found = (left(), leftover.read_bytes())
         assert found == ([leftover.relative_to(inputs).as_posix()], b"the bytes found there"), (
             f"the refused install wrote over what it found: {found[0]}")
         assert registry.get("SBITEST") is None, "the refused install registered the test model"
         leftover.unlink()
-        if leftover.suffix != ".json":
+        if leftover.parent != own:
             leftover.parent.rmdir()
 
 

@@ -181,9 +181,9 @@ def test_what_a_bounds_file_is_is_said_in_one_line(mode, reads):
 def test_a_bounds_file_with_no_scale_names_none():
     """A bounds file with no section of scales, as each of Bp's, says its parameters are all the model's, and names no
     scale."""
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.Helpers import file_manager
-    params, scales, forcing, _ = file_manager.parse_bounds_file(str(BOUNDS_PATH / "bp" / "cell_1.txt"))
+    params, scales, forcing, _ = file_manager.parse_bounds_file(str(bounds_folder("bp") / "cell_1.txt"))
     assert (len(params), len(scales), len(forcing)) == (17, 0, 0)
     said = bounds_words(list(params), list(scales), bool(forcing), "spontaneous")
     assert said == (f"17 parameters, all of the model ({', '.join(params)}). It has no forcing section. With the kind "

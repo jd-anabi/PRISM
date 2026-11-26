@@ -79,25 +79,13 @@ def _changed(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -
     return changed
 
 
-def check_plans_kept(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -> None:
-    """Fail, by raising, when ``folder``, where the plans a person saves are kept, does not hold what it held at the
-    start of the run: ``held`` is its listing then (tests/_settings_folder.listing) and ``kept`` its files' bytes then.
-    The message names the first five of what changed, as ``_changed`` orders them, a plan rewritten under its own name
-    marked so. A plan the person saved before the run is in both and does no harm; one saved by hand while the run was
-    going fails the same way, and the message says so.
-    Raised rather than asserted, so the check survives a run with assertions switched off."""
-    changed = _changed(folder, held, kept)
-    if changed:
-        raise AssertionError(f"the suite changed what the real plans folder {folder} holds, or a plan was saved by "
-                             f"hand while the run was going, so look at the paths before blaming the code: "
-                             f"{changed[:5]}")
-
-
 def check_inputs_kept(folder: Path, held: "list[str] | None", kept: "dict[str, bytes]") -> None:
-    """Fail, by raising, when ``folder``, one of the folders of the program's inputs a person edits by hand, does not
-    hold what it held at the start of the run, read as ``check_plans_kept`` reads the plans' folder: the message names
-    the folder and the first five of what changed, and says that a file saved there by hand while the run was going
-    fails the same way. Raised rather than asserted, so the check survives a run with assertions switched off."""
+    """Fail, by raising, when ``folder``, the folder of the program's inputs a person edits by hand, does not hold what
+    it held at the start of the run: ``held`` is its listing then (tests/_settings_folder.listing) and ``kept`` its
+    files' bytes then. The message names the folder and the first five of what changed, as ``_changed`` orders them, a
+    file rewritten under its own name marked so. A file the person saved before the run, a plan or an experiment among
+    them, is in both and does no harm; one saved there by hand while the run was going fails the same way, and the
+    message says so. Raised rather than asserted, so the check survives a run with assertions switched off."""
     changed = _changed(folder, held, kept)
     if changed:
         raise AssertionError(f"the suite changed what the real inputs folder {folder} holds, or a file in it was "
@@ -107,68 +95,43 @@ def check_inputs_kept(folder: Path, held: "list[str] | None", kept: "dict[str, b
 
 @pytest.fixture(scope="session", autouse=True)
 def _no_plans_written(tmp_path_factory):
-    """The folder of saved plans, ``Resources/Plans``, holds at the end of the session exactly what it held at its
-    start: the same paths, and each file the same bytes. It sits beside _no_sbi_logs for the same reason: the suites
-    leave the repository as they found it. A plan a test wrote there would be read by the next launch as one of the
-    person's own, and the bytes are compared, as _settings_home compares the real settings file's, because a plan
-    written over leaves the listing as it was and cannot be brought back. The folder may be absent (it is until a plan
-    is saved), and a plan the person saved before the run is kept here as it stands and does no harm; a folder that
-    appears fails the run, and so does a plan saved by hand while the run is going. The listing is
-    tests/_settings_folder.py's and the check is ``check_plans_kept`` above. For the session the window's folder of
-    plans is one of the session's own, empty, so that a window built by any test lists there, and the real one is never
-    read; it is put back at the end, and it must hold nothing then: a test that writes a plan binds a folder of its own
-    with ``monkeypatch``, which puts this one back as the test ends, and ``_streams_put_back`` fails a test that left
-    another bound."""
-    from core import config
+    """For the session the window's folder of plans is one of the session's own, empty, so that a window built by any
+    test lists and writes there, and the plans a person saved, each in its model's folder, are never read; it is put
+    back at the end, and it must hold nothing then: a test that writes a plan binds a folder of its own with
+    ``monkeypatch``, which puts this one back as the test ends, and ``_streams_put_back`` fails a test that left
+    another bound. The plans a person saved are kept as they were, with every other input, by
+    ``_no_inputs_written``."""
     from core.gui import plans
-    from tests import _settings_folder
-    folder = config.RESOURCES_ROOT / "Plans"
-    held = _settings_folder.listing(folder)
-    kept = {path: Path(path).read_bytes() for path in held or () if Path(path).is_file()}
     real, plans.PLAN_FOLDER = plans.PLAN_FOLDER, tmp_path_factory.mktemp("plans")
     session = plans.PLAN_FOLDER
     try:
         yield
     finally:
         plans.PLAN_FOLDER = real
-    check_plans_kept(folder, held, kept)
     written = sorted(str(path.relative_to(session)) for path in session.rglob("*"))
     assert not written, f"the suites' own folder of plans was written to: {written}"
 
 
-#: The folders of the program's inputs a person edits by hand, under ``Resources/``, beside the plans' folder, which has
-#: a guard of its own.
-_INPUT_FOLDERS = ("Bounds", "Cells", "Units", "Models")
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _no_inputs_written():
-    """The folders of the program's inputs a person edits by hand, ``Resources/Bounds``, ``Cells``, ``Units`` and
-    ``Models``, hold at the end of the session exactly what each held at its start: the same paths, and each file the
-    same bytes. It sits beside _no_plans_written for the same reason: the suites leave the repository as they found it.
-    A file a test left there would be read by the next launch as one of the person's own -- a model left in ``Models``
-    is listed among the person's models -- and a file written over cannot be brought back. The suites do write there
-    for a while: the test model (tests/_fixtures.py's ``install_sbitest``) and the throwaway models of the user
-    models' suite are saved there, so that the program can be driven with real input files, and taken out as their
+    """The folder of the program's inputs a person edits by hand, ``Resources/Models``, holds at the end of the session
+    exactly what it held at its start, every model's folder whole: the same paths, and each file the same bytes. It
+    sits beside _no_sbi_logs for the same reason: the suites leave the repository as they found it. A file a test left
+    there would be read by the next launch as one of the person's own -- a model left there is listed among the
+    person's models, a plan among the model's plans -- and the bytes are compared, as _settings_home compares the real
+    settings file's, because a file written over leaves the listing as it was and cannot be brought back. The suites do
+    write there for a while: the test model (tests/_fixtures.py's ``install_sbitest``) and the throwaway models of the
+    user models' suite are saved there, so that the program can be driven with real input files, and taken out as their
     tests end; a test that ends with one left fails the run, and so does a file saved there by hand while the run is
-    going. Each folder is compared as the plans' folder is, by ``check_inputs_kept`` above, and every folder that
-    changed is named with the paths that changed, never with what a file holds."""
+    going, a model, an input file, a plan or an experiment. The listing is tests/_settings_folder.py's and the check is
+    ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
-    held = {}
-    for name in _INPUT_FOLDERS:
-        folder = config.RESOURCES_ROOT / name
-        listed = _settings_folder.listing(folder)
-        held[folder] = (listed, {path: Path(path).read_bytes() for path in listed or () if Path(path).is_file()})
+    folder = config.MODELS_PATH
+    held = _settings_folder.listing(folder)
+    kept = {path: Path(path).read_bytes() for path in held or () if Path(path).is_file()}
     yield
-    failed = []
-    for folder, (listed, kept) in held.items():
-        try:
-            check_inputs_kept(folder, listed, kept)
-        except AssertionError as error:
-            failed.append(str(error))
-    if failed:
-        raise AssertionError("; ".join(failed))
+    check_inputs_kept(folder, held, kept)
 
 
 @pytest.fixture

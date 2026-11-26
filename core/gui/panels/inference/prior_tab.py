@@ -20,7 +20,7 @@ model step 1 applies next has it selected by name in that model's folder.
 """
 import math
 from datetime import datetime
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import Path, PurePath
 from types import SimpleNamespace
 
 from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
@@ -28,7 +28,6 @@ from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 from core import config, orchestrator
 from core.artifacts import default_store
 from core.artifacts.provenance import file_ref
-from core.config import BOUNDS_PATH
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
 from core.SBI import training_checkpoint
@@ -129,7 +128,7 @@ def bounds_in_use(cfg) -> "str | None":
     path = (getattr(cfg, "sources", None) or {}).get("bounds")
     if not path:
         return ""
-    folder = Path(BOUNDS_PATH) / str(getattr(cfg, "model", "")).lower()
+    folder = config.bounds_folder(getattr(cfg, "model", ""))
     try:
         return str(PurePath(Path(path).resolve().relative_to(folder.resolve())))
     except (ValueError, OSError):
@@ -142,13 +141,18 @@ def _named(key: str) -> str:
 
 
 def recorded_file(bounds) -> "str | None":
-    """The bounds file a record's inputs name, as the list names it: its path under its model's folder of bounds files;
-    None for limits typed by hand."""
+    """The bounds file a record's inputs name, as the list names it: its path under its model's folder of bounds files,
+    the record's path read where its file is now (``config.resolve_recorded``), a record's from before the inputs moved
+    into each model's own folder too; a file in no model's folder of bounds files as the record names it; None for
+    limits typed by hand."""
     path = bounds.get("path") if isinstance(bounds, dict) else None
     if not path:
         return None
-    parts = PurePosixPath(str(path).replace("\\", "/")).parts
-    return "/".join(parts[2:]) if len(parts) > 2 and parts[0] == config.BOUNDS_PATH.name else str(path)
+    where = config.resolve_recorded(str(path))
+    for folder in where.parents:
+        if folder == config.bounds_folder(folder.parent.name):
+            return where.relative_to(folder).as_posix()
+    return str(path)
 
 
 def _limits(cfg) -> tuple:
@@ -265,7 +269,7 @@ class PriorPanel(StepPage):
         self.switch_button = QPushButton()
         self.switch_button.clicked.connect(self._switch)
         self.head.add_action(self.switch_button)
-        self.bounds_picker = ArtifactPicker(BOUNDS_PATH / "nadrowski", parent=self, keeps_selection=True,
+        self.bounds_picker = ArtifactPicker(config.bounds_folder("NADROWSKI"), parent=self, keeps_selection=True,
                                             hint=CHOOSE_BOUNDS)
         self.prior_picker = StorePicker("prior", parent=self, keeps_selection=True, hint=CHOOSE_PRIOR)
         self.typed_tick = QCheckBox()
@@ -420,7 +424,8 @@ class PriorPanel(StepPage):
         keys = (key for key, _ in _KNOB_RULES) if self.view == "build" else ()
         built = self.bounds_built()
         if self._pending is not None and isinstance(built, str) and not self._on_the_plans_folder():
-            built = plans.FileIn(built, Path(self.bounds_picker.base_path).name)
+            # The model's folder holds the folder of its bounds files the list stands in.
+            built = plans.FileIn(built, Path(self.bounds_picker.base_path).parent.name)
         return {"bounds": built, **{key: fields_[key].value() for key in keys}}
 
     def _on_the_plans_folder(self) -> bool:
@@ -428,7 +433,7 @@ class PriorPanel(StepPage):
         on step 1's form: with nothing applied the list stands in Nadrowski's."""
         shown = getattr(getattr(self._screen, "config_panel", None), "model_combo", None)
         model = self._pending_model or (shown.currentText() if shown is not None else None)
-        return model is not None and Path(self.bounds_picker.base_path) == BOUNDS_PATH / model.lower()
+        return model is not None and Path(self.bounds_picker.base_path) == config.bounds_folder(model)
 
     def bounds_built(self):
         """The bounds a build reads now: the limits typed by hand, the file the list selects by its name with forward
@@ -709,8 +714,11 @@ class PriorPanel(StepPage):
         path = self.bounds_picker.selected_path()
         if path and isinstance(recorded, dict) and self._read["built_on"] is not None:
             try:
+                # The same file when both paths name one place now: a record's path from before the inputs moved
+                # into each model's own folder names the file where it stood then.
                 selected = file_ref(path, relative_to=config.RESOURCES_ROOT)
-                self._read["edited"] = (selected["path"] == recorded.get("path")
+                self._read["edited"] = (config.resolve_recorded(selected["path"])
+                                        == config.resolve_recorded(str(recorded["path"]))
                                         and selected["sha256"] != recorded.get("sha256"))
             except Exception:                # noqa: BLE001 -- a file gone since it was listed
                 self._read["edited"] = False
@@ -837,7 +845,7 @@ class PriorPanel(StepPage):
         before either, and said in the plan's words when it is not there; for another model it is let go, unsaid; the
         limits typed by hand follow."""
         model = getattr(draft, "model", None)
-        folder = BOUNDS_PATH / str(model or "nadrowski").lower()
+        folder = config.bounds_folder(model or "nadrowski")
         pending = self._pending if self._pending_model == model else None
         self._stop_waiting()
         key = self.bounds_picker.key() if Path(folder) == Path(self.bounds_picker.base_path) else ""

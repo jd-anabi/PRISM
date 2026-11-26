@@ -75,9 +75,11 @@ each sets its own observation mode. `artifacts` takes none of them.
   is checked against it before anything is spent
   ([The artifact store](architecture.md#the-artifact-store) lists every check each loader makes). A
   prior's mode is not checked, so one prior serves every mode over the same box.
-- `--model NAME` — the model. Without it, the bounds file's parent folder, upper-cased:
-  `Bounds/nadrowski/` gives NADROWSKI. A name that is neither a built-in model nor a user model
-  eligible for inference is refused (`core.tool.config_args.make_cfg`).
+- `--model NAME` — the model. Without it, the model folder the bounds file is in, upper-cased: a
+  file in `Models/nadrowski/bounds/` gives NADROWSKI, the folder above `bounds/`, and a file in a
+  folder of any other name, such as `elsewhere/shm/`, gives that folder's, SHM. A name that is
+  neither a built-in model nor a user model eligible for inference is refused
+  (`core.tool.config_args.make_cfg`).
 - `--chi` / `--no-chi` — chi mode on or off. The default is `core.config.CHI_MODE`, which is off, so
   every chi command passes `--chi`. A posterior loads only in the mode it was trained in, so keep the
   flag the same along a chain.
@@ -278,7 +280,7 @@ fitted to the accepted sets, with as many components as HDBSCAN finds clusters a
 it finds none).
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -317,7 +319,7 @@ Fisher rotation when the configuration rotates (`core.config.REPARAM_ROTATE`, on
 training rows batch by batch, and fits the flow.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode it sets the Fisher rotation's probe count, and the posterior's record keeps it (`identifiability rotation` reports it as the probes supplied), while the training rows draw their own (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -405,7 +407,7 @@ prior and simulated, then the rank-uniformity test (SBC) for every parameter and
 test (TARP), ending on one verdict.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -470,7 +472,7 @@ Runs a posterior on one observation: simulated from a cell's ground truth (`--ce
 measured recordings (`--spont` and its companions).
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode, the probes a simulated cell is measured at, while recordings bring their own count, one per `--forced` (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -532,7 +534,7 @@ Fisher directions, then trains a new posterior on the parent's prior restricted 
 result is valid only near that observation.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode the observation's own probe count replaces it (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -600,7 +602,7 @@ measure how far its KS p-values vary from run to run. A single flat SBC can be a
 repeats tell sampling noise from a real miscalibration.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -660,7 +662,7 @@ scale, both derive the force scale from the temperature as training does
 Decomposes a trained posterior's Fisher eigenbasis. It reads the record and simulates nothing.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -697,7 +699,7 @@ from the posterior's own training prior: whether the data could pin each paramet
 whatever the posterior learned.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags). It must declare a Forcing section.
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags); this mode refuses chi mode (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -736,7 +738,7 @@ parameter moves the features the posterior conditions on, and which parameters m
 needs no posterior.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags); this mode takes the Nadrowski model only (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags); this mode takes the Nadrowski model only (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode, the probes the map is measured at (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -782,7 +784,7 @@ real range, from the 1st to the 99th percentile of the rows the posterior was tr
 measures how far the flow's embedding moves; it reads the records and simulates nothing.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
@@ -840,7 +842,7 @@ share of the cell's own peak power that survives the drive. Only capture is phys
 other thresholds are conventions.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
@@ -878,7 +880,7 @@ is checked against the generator's own masked-probe warning, and every batch and
 reach the audit.
 
 - `--bounds PATH` — required: the bounds file the prior was built with; the store refuses a prior whose model, parameter order, box or log-box mask differs. See [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
@@ -904,7 +906,7 @@ keep inside the own-peak window: free-running at the free-running threshold or m
 captured threshold or less, in between otherwise.
 
 - `--bounds PATH` — required: it must declare a Forcing section, the section this check suggests values for. See [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
@@ -950,7 +952,7 @@ after changing code that moves tensors; [The card smoke gate](testing.md#the-car
 the command lines and what each must print.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the bounds file's parent folder, upper-cased).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
 - `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).

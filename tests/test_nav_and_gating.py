@@ -366,7 +366,7 @@ def test_inference_pickers_repoint_from_draft_and_config():
     inf = build_inference()
 
     inf.new_draft(ConfigDraft(model="HOPF", labels=[], state_dep_drift=False))
-    assert inf.prior_panel.bounds_picker.base_path.name == "hopf"
+    assert inf.prior_panel.bounds_picker.base_path == config.bounds_folder("HOPF")
     assert inf.session.cfg is None, "a draft alone must not produce a config"
 
     class Cfg:
@@ -381,7 +381,7 @@ def test_inference_pickers_repoint_from_draft_and_config():
 
     install_config(inf, Cfg())
     inf.infer_panel.read_facts()                 # the page reads the model in use as it reads, never handed it
-    assert inf.infer_panel.cell_picker.base_path.name == "hopf"
+    assert inf.infer_panel.cell_picker.base_path == config.cells_folder("HOPF")
     assert inf.session.draft is not None, "a configuration set in place must not wipe the draft/session"
 
 def test_chi_probe_table_is_variable_length_and_capped_by_the_posteriors_slots():
@@ -624,7 +624,7 @@ def test_the_planner_fills_a_blank_frequency_box_and_never_a_typed_zero(tmp_path
 def test_config_units_control_declares_units_and_validates_them():
     """Units DECLARE what the numbers in the files mean (never converting them). Typed units must reach
     the built config, and unusable tokens must be rejected when the model is applied -- not mid-run."""
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
 
     qt_app()
     screen = build_inference()
@@ -642,7 +642,7 @@ def test_config_units_control_declares_units_and_validates_them():
     draft = screen.session.draft
     assert draft is not None and draft.units_override == ("nm", "s", "pN", "Hz")
 
-    bounds = BOUNDS_PATH / "nadrowski" / "master.txt"
+    bounds = bounds_folder("nadrowski") / "master.txt"
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert (cfg.time_unit, cfg.freq_unit) == ("s", "Hz")
@@ -663,13 +663,13 @@ def test_direct_entry_grids_round_trip_their_files():
     """Hand-entered bounds/values must reproduce the parsed file exactly (same names, same ORDER --
     simulators bind parameter columns positionally), and must refuse unparseable or inverted input."""
     from collections import OrderedDict
-    from core.config import BOUNDS_PATH, CELL_PATH
+    from core.config import bounds_folder, cells_folder
     from core.Helpers import file_manager
     from core.gui.widgets.param_grid import BoundsGrid, ValuesGrid
 
     qt_app()
-    bounds = BOUNDS_PATH / "nadrowski" / "master.txt"
-    cell = CELL_PATH / "nadrowski" / "master_weak.txt"
+    bounds = bounds_folder("nadrowski") / "master.txt"
+    cell = cells_folder("nadrowski") / "master_weak.txt"
     if not (bounds.exists() and cell.exists()):
         return                                                   # environment without Resources: skip
 
@@ -1490,7 +1490,7 @@ def test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config():
     command-line tool does. The help and the config.py comment stop inviting the edit."""
     from pathlib import Path
     from core import config
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui.panels.inference.help_text import HELP
     from core.SBI.run_guards import _assert_chi_config_is_deliberate
     from tests._fixtures import qt_app
@@ -1519,7 +1519,7 @@ def test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config():
         f"Frequency response, {config.CHI_N_FREQS} driven recordings in {config.CHI_K_PAD} slots, lock-in limit "
         f"{config.CHI_MAX_CYCLES:g} drive cycles.")
 
-    bounds = BOUNDS_PATH / "nadrowski" / "master.txt"
+    bounds = bounds_folder("nadrowski") / "master.txt"
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert cfg.chi_f0 == config.CHI_F0 and tuple(cfg.chi_freq_bounds) == tuple(config.CHI_FREQ_BOUNDS)
@@ -3650,7 +3650,7 @@ def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch):
         registry.unregister("UMTESTSTEP")
     window._on_user_models_changed()
     assert page.model_combo.currentText() == "NADROWSKI" and heard == ["NADROWSKI"], heard
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Units/nadrowski/units.txt"
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/nadrowski/units.txt"
 
 
 def test_typed_units_stand_through_a_change_of_model():
@@ -3690,17 +3690,17 @@ def test_the_units_line_is_sorted_and_names_the_file(monkeypatch):
     from tests._fixtures import qt_app
     qt_app()
     page = build_inference().config_panel
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Units/nadrowski/units.txt"
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/nadrowski/units.txt"
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: ("pN", "nm", "ms", "kHz"))
     page._units_read.clear()
     page.model_combo.setCurrentText("HOPF")
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Units/hopf/units.txt"
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hopf/units.txt"
     page.model_combo.setCurrentText("BP")
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Units/bp/units.txt"
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/bp/units.txt"
     page._units_read.clear()
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: ("ms", "nm"))
     page.model_combo.setCurrentText("NADROWSKI")
-    assert page.units_line.plain_text() == "ms nm, from Units/nadrowski/units.txt"
+    assert page.units_line.plain_text() == "ms nm, from Models/nadrowski/units.txt"
     from core import cli
     from core.refusals import Refusal
 

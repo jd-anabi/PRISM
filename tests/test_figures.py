@@ -659,10 +659,10 @@ def test_labels_pretty_gui_and_forcing(monkeypatch):
 def test_simconfig_units_and_inferred_labels_are_latex():
     from pathlib import Path
     from core import cli
-    from core.config import BOUNDS_PATH, CELL_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
 
-    cell = CELL_PATH / "nadrowski" / "master_weak.txt"
-    bounds = BOUNDS_PATH / "nadrowski" / "master.txt"
+    cell = cells_folder("nadrowski") / "master_weak.txt"
+    bounds = bounds_folder("nadrowski") / "master.txt"
     if not (cell.exists() and bounds.exists()):
         return                                                             # environment without Resources: skip
     cfg = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")], True, str(bounds))
@@ -676,7 +676,7 @@ def test_simconfig_units_and_inferred_labels_are_latex():
     assert all(l.startswith("$") for l in labels), labels
     assert any("nm/ND" in l for l in labels), "x_scale should carry nm/ND"
 
-    bp_bounds = BOUNDS_PATH / "bp" / "cell_1.txt"
+    bp_bounds = bounds_folder("bp") / "cell_1.txt"
     if bp_bounds.exists():                                                 # BP declares no force/freq unit
         bp = cli.make_sim_config("BP", VALID_LABELS[VALID_MODELS.index("BP")], False, str(bp_bounds))
         assert bp.force_unit is None and bp.length_unit == "nm"

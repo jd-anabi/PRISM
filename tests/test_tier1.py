@@ -36,8 +36,8 @@ from core.sim_config import SimConfig
 from tests._fixtures import (_FakeDP, _nad_cfg, _prior_artifact, _tiny_nadrowski_gen_prior,
                              only_masked_probe_warnings, stand_in_gen_obs, stub_calibration_battery)
 
-TIER1_BOX = config.BOUNDS_PATH / "nadrowski" / "master_tier1.txt"
-TIER1_CELL = config.CELL_PATH / "nadrowski" / "master_spont_tier1.txt"
+TIER1_BOX = config.bounds_folder("nadrowski") / "master_tier1.txt"
+TIER1_CELL = config.cells_folder("nadrowski") / "master_spont_tier1.txt"
 
 
 def _close(title, fig):
@@ -334,7 +334,7 @@ def test_for_simulation_derives_the_force_scale_on_a_tier1_box_and_passes_every_
     assert float(sim[0, 2]) == pytest.approx(derived_force_scale(cfg), rel=1e-5)
     assert torch.equal(sim[:, :2], res[:, :2]) and float(res[0, 2]) == 300.0   # the input is not written
     master = _nad_cfg()
-    cli.load_and_validate_gt(master, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(master, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     res_m = _res(master).unsqueeze(0)
     sim_m, idx_m = derived.for_simulation(master, master.params_tensor, res_m)
     assert sim_m is res_m and idx_m == master.rescale_idx
@@ -595,7 +595,7 @@ def test_a_tier1_box_whose_units_name_no_force_is_refused_before_the_sweep(store
     with pytest.raises(_Reached):
         orchestrator.build_prior(tier1_cfg(), None, True, store=store, fig_sink=_close)
     master = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                 str(config.BOUNDS_PATH / "nadrowski" / "master.txt"), units_override=("nm", "ms"),
+                                 str(config.bounds_folder("nadrowski") / "master.txt"), units_override=("nm", "ms"),
                                  chi_mode=True, hw=config.cpu_device())
     with pytest.raises(_Reached):
         orchestrator.build_prior(master, None, True, store=store, fig_sink=_close)
@@ -623,15 +623,15 @@ def test_a_simulated_observation_records_a_declared_force_scale_and_none_on_a_bo
     it is recorded all the same; a box whose simulator has no force scale at all records none."""
     monkeypatch.setattr(pipeline, "gen_obs", stand_in_gen_obs)
     master = _nad_cfg(chi_mode=False)
-    cli.load_and_validate_gt(master, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(master, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     master.T_obs = 1000.0
     obs = orchestrator.generate_observations(master, fig_sink=_close, store=store)
     assert obs.manifest.config["simulated_f_scale"] == 10.0
     labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
     spont = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"), chi_mode=False,
+                                str(config.bounds_folder("nadrowski") / "master_spont.txt"), chi_mode=False,
                                 hw=config.cpu_device())
-    cli.load_and_validate_gt(spont, str(config.CELL_PATH / "nadrowski" / "master_spont.txt"))
+    cli.load_and_validate_gt(spont, str(config.cells_folder("nadrowski") / "master_spont.txt"))
     spont.T_obs = 1000.0
     assert "f_scale" not in spont.sim_rescale_idx
     obs = orchestrator.generate_observations(spont, fig_sink=_close, store=store)

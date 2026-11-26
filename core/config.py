@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import torch
 
@@ -173,16 +173,76 @@ SIM_VRAM_CEILING_GIB = 0.0
 
 
 # === PATHS ===
-# Inputs (the hand-edited Bounds / Cells / Units / Models) live at <repo-root>/Resources, resolved
+# Inputs (the hand-edited files, one folder for each model) live at <repo-root>/Resources, resolved
 # from THIS FILE'S location -- never from the working directory, which used to decide it and moved
 # the store with whatever directory the app was launched from. PRISM_RESOURCES overrides.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RESOURCES_ROOT = Path(os.environ.get("PRISM_RESOURCES") or (REPO_ROOT / "Resources"))
-CELL_PATH    = RESOURCES_ROOT / "Cells"
-BOUNDS_PATH  = RESOURCES_ROOT / "Bounds"
-UNITS_PATH   = RESOURCES_ROOT / "Units"
-MODELS_PATH  = RESOURCES_ROOT / "Models"      # user-defined model definitions (see core/registry.py)
-PLANS_PATH   = RESOURCES_ROOT / "Plans"       # plan files, one folder per model
+# The folder of every model's folder. Each model's inputs are in Resources/Models/<model>/, the folder
+# named for the model in lower case: its model file (a model of one's own; the built-ins have none),
+# units.txt, and the folders bounds/, cells/, plans/ and experiments/. The functions below name them
+# and read MODELS_PATH when they are called, so a test moves every input by rebinding this one name.
+MODELS_PATH = RESOURCES_ROOT / "Models"
+
+
+def model_folder(model) -> Path:
+    """The folder of every input of ``model``: under MODELS_PATH, named for the model in lower case."""
+    return MODELS_PATH / str(model).lower()
+
+
+def bounds_folder(model) -> Path:
+    """The folder of ``model``'s bounds files."""
+    return model_folder(model) / "bounds"
+
+
+def cells_folder(model) -> Path:
+    """The folder of ``model``'s cell files."""
+    return model_folder(model) / "cells"
+
+
+def units_file(model) -> Path:
+    """``model``'s units file."""
+    return model_folder(model) / "units.txt"
+
+
+def plans_folder(model) -> Path:
+    """The folder of ``model``'s run plans."""
+    return model_folder(model) / "plans"
+
+
+def experiments_folder(model) -> Path:
+    """The folder of ``model``'s experiment files."""
+    return model_folder(model) / "experiments"
+
+
+def model_file(name) -> Path:
+    """The model file of the model of one's own ``name``: in its folder, named for the model in capitals."""
+    return model_folder(name) / f"{str(name).upper()}.json"
+
+
+#: The folder each kind of input stood in before every model's inputs moved into the model's own folder, each holding
+#: one folder for each model, and the folder of that kind in a model's folder now.
+_EARLIER_FOLDERS = {"Bounds": "bounds", "Cells": "cells", "Plans": "plans"}
+
+
+def resolve_recorded(path: str) -> Path:
+    """The file a record names by ``path``, where it is now. A record names an input by its path relative to
+    RESOURCES_ROOT, and one written before every model's inputs moved into the model's own folder names it where it
+    stood then: ``Bounds/<model>/<file>`` is now ``Models/<model>/bounds/<file>``, and likewise a cell under
+    ``Cells/`` and a plan under ``Plans/``; ``Units/<model>/units.txt`` is ``Models/<model>/units.txt``; and
+    ``Models/<NAME>.json`` is ``Models/<name>/<NAME>.json``. Read so, an earlier record's hashes are compared with the
+    file it was made from. A path of the layout of now, and any other, is joined onto RESOURCES_ROOT as a record's
+    paths always were, an absolute one staying itself. Either separator is read."""
+    parts = PurePosixPath(str(path).replace("\\", "/")).parts
+    if len(parts) > 2 and parts[0] in _EARLIER_FOLDERS:
+        moved = ("Models", parts[1], _EARLIER_FOLDERS[parts[0]], *parts[2:])
+    elif len(parts) == 3 and parts[0] == "Units" and parts[2] == "units.txt":
+        moved = ("Models", parts[1], parts[2])
+    elif len(parts) == 2 and parts[0] == "Models" and PurePosixPath(parts[1]).suffix.lower() == ".json":
+        moved = ("Models", PurePosixPath(parts[1]).stem.lower(), parts[1])
+    else:
+        return RESOURCES_ROOT / path
+    return RESOURCES_ROOT.joinpath(*moved)
 
 
 def artifacts_root() -> Path:

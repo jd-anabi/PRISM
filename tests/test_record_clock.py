@@ -259,7 +259,7 @@ def _master_cfg(t_scale=None, t_obs=200.0):
     from core import cli
     from tests._fixtures import _nad_cfg
     cfg = _nad_cfg()
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     if t_scale is not None:
         cfg.rescale_params["t_scale"] = (float(t_scale), cfg.rescale_params["t_scale"][1])
     cfg.T_obs = float(t_obs)

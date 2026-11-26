@@ -718,6 +718,17 @@ def test_an_unsupported_model_is_a_refusal_naming_the_model_flag(tool_env, tmp_p
     assert sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*")) == before
 
 
+def test_a_bounds_file_names_its_model_from_the_folder_above():
+    """Without --model, a bounds file names its model by where it stands, read from its path alone: in a model's
+    folder of bounds files, by the model's folder above that one; anywhere else, by the folder it is in, as a bounds
+    file kept elsewhere always did; either upper-cased. --model, when it is given, is the model whatever the path."""
+    from core.tool.config_args import model_from_path
+    assert model_from_path(None, "Models/nadrowski/bounds/master.txt") == "NADROWSKI"
+    assert model_from_path(None, str(config.bounds_folder("HOPF") / "cell.txt")) == "HOPF"
+    assert model_from_path(None, "C:/elsewhere/shm/x.txt") == "SHM"
+    assert model_from_path("hopf", "Models/nadrowski/bounds/master.txt") == "HOPF"
+
+
 def test_train_resume_fit_continues_a_kept_training_and_names_the_flag_of_what_differs(tool_run, monkeypatch,
                                                                                          capsys):
     """A training stopped by Ctrl-C while its flow trains is kept, and the interrupt's advice names
@@ -1007,7 +1018,7 @@ def test_the_sbc_subcommand_forwards_every_knob_as_a_keyword(tmp_path, monkeypat
 
     monkeypatch.setattr(tool_diag, "load_posterior_and_prior", _fake_pair)
     monkeypatch.setattr("core.diagnostics.sbc_repeats", _fake_sbc)
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
     rc = tool.main(["sbc", "--bounds", bounds, "--device", "cpu", "--posterior", "tpost",
                     "--repeats", "3", "--n-cal", "40", "--posterior-samples", "70",
                     "--cal-n-scales", "2", "--seed", "5", "--accept-truncated",
@@ -1067,9 +1078,9 @@ def test_identifiability_is_a_nested_subcommand_whose_modes_do_not_share_flags(t
 
     for fn in ("identifiability_rotation", "identifiability_laplace", "identifiability_jacobian"):
         monkeypatch.setattr(f"core.diagnostics.{fn}", _recorder(fn))
-    # master.txt: there is no Bounds/nadrowski/master_weak.txt (master_weak is a cell).
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
-    cell = str(config.CELL_PATH / "nadrowski" / "master_weak.txt")
+    # master.txt: there is no Models/nadrowski/bounds/master_weak.txt (master_weak is a cell).
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
 
     assert tool.main(["identifiability", "rotation", "--bounds", bounds, "--device", "cpu",
                       "--posterior", "p", "--n-worst", "2", "--top-n", "5"]) == 0
@@ -1171,7 +1182,7 @@ def test_the_ablation_subcommand_forwards_its_knobs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tool_diag, "load_posterior_and_prior", _pair)
     monkeypatch.setattr("core.diagnostics.channel_ablation", _rec)
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
     assert tool.main(["ablation", "--bounds", bounds, "--device", "cpu", "--posterior", "p",
                       "--rows", "500", "--n-sweep", "9", "--accept-truncated", "--name", "a1"]) == 0
     assert set(seen["kw"]) == {"name", "note", "fig_sink", "store", "rows", "n_sweep"}
@@ -1198,7 +1209,7 @@ def test_the_input_use_refusal_names_the_posterior_flag(tmp_path, monkeypatch, c
     store, cfg = ArtifactStore(tmp_path / "A"), _nad_cfg()
     loaded = store.load_posterior(cfg, _posterior_artifact(store, cfg, name="no_cache_post").id)
     monkeypatch.setattr(tool_diag, "load_posterior_and_prior", lambda c, ref, accept, s: (loaded, None))
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
     assert tool.main(["ablation", "--bounds", bounds, "--device", "cpu", "--posterior", "no_cache_post"]) == 1
     err = capsys.readouterr().err
     assert _refused_lines(err) == [
@@ -1218,8 +1229,8 @@ def test_the_across_the_prior_refusal_names_the_posterior_flag(tmp_path, monkeyp
     no_prior = SimpleNamespace(name="no_prior_post", id="20260910T110000", latent=SimpleNamespace(prior=None),
                                posterior=SimpleNamespace(T=None))
     monkeypatch.setattr(tool_diag, "load_posterior_and_prior", lambda c, ref, accept, s: (no_prior, None))
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
-    cell = str(config.CELL_PATH / "nadrowski" / "master_weak.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
     assert tool.main(["identifiability", "laplace", "--bounds", bounds, "--device", "cpu", "--cell", cell,
                       "--t-obs", "4.5", "--posterior", "no_prior_post", "--n-points", "2"]) == 1
     err = capsys.readouterr().err
@@ -1628,7 +1639,7 @@ def _card_stages(monkeypatch, cfg, *, writes=False):
 
 
 def _weak_cell() -> str:
-    return str(config.CELL_PATH / "nadrowski" / "master_weak.txt")
+    return str(config.cells_folder("nadrowski") / "master_weak.txt")
 
 
 def test_the_card_test_step_calls_the_four_stages_with_the_smoke_commands_keywords(monkeypatch):
@@ -3214,8 +3225,8 @@ def test_the_tools_root_sink_routes_a_core_record_as_the_console_handlers_would(
 
 def _probe_band_argv():
     """``probes band`` on the master box and its spontaneous cell, CPU."""
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
-    cell = str(config.CELL_PATH / "nadrowski" / "master_spont.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_spont.txt")
     return ["probes", "band", "--bounds", bounds, "--device", "cpu", "--cell", cell]
 
 
@@ -3257,7 +3268,7 @@ def test_probes_band_builds_a_chi_config_with_the_cell_and_forwards_every_knob(t
 
 def _probe_mask_argv(prior="mp"):
     """``probes mask`` on the master box against a prior by reference, CPU."""
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
     return ["probes", "mask", "--bounds", bounds, "--device", "cpu", "--prior", prior]
 
 
@@ -3381,8 +3392,8 @@ def test_each_probes_mode_takes_exactly_its_own_flags():
 
 def _probe_drive_argv():
     """``probes drive`` on the master box and its spontaneous cell, CPU."""
-    bounds = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
-    cell = str(config.CELL_PATH / "nadrowski" / "master_spont.txt")
+    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_spont.txt")
     return ["probes", "drive", "--bounds", bounds, "--device", "cpu", "--cell", cell]
 
 

@@ -1,7 +1,7 @@
 """Run plans: a hand-edited text file of science settings for the inference steps.
 
-A plan stands at ``Resources/Plans/<model>/<name>.txt``, one folder per model, and reads like its
-neighbours the cell files: ``#`` heading lines and ``name = value`` lines, each name a key of the refusal
+A plan stands at ``Resources/Models/<model>/plans/<name>.txt``, in the model's own folder, and reads like
+its neighbours the cell files: ``#`` heading lines and ``name = value`` lines, each name a key of the refusal
 registry. What stands under the first heading is free text, read back as the plan's description, and what
 follows white space and ``#`` on a setting line is a remark, never read:
 

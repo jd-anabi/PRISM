@@ -648,7 +648,7 @@ def test_a_whole_number_of_absurd_length_is_a_problem_and_no_traceback(tmp_path)
     assert problems[0].message == f"line 2: {_what('num_runs')} must be a whole number; got '{digits}'."
 
 
-@pytest.mark.parametrize("name", ["../../Cells/nadrowski/x.txt", "C:/x.txt", "C:x.txt", "/x.txt", "//server/x.txt",
+@pytest.mark.parametrize("name", ["../cells/x.txt", "C:/x.txt", "C:x.txt", "/x.txt", "//server/x.txt",
                                   "sub/../../x.txt", "..", "./master.txt", "sub//master.txt", "sub/./master.txt",
                                   "sub/"])
 def test_a_bounds_name_that_leaves_the_folder_is_a_problem(tmp_path, name):
@@ -709,21 +709,52 @@ def test_the_plan_reader_imports_neither_torch_nor_the_toolkit_nor_the_configura
     assert result.returncode == 0, result.stderr
 
 
-def test_the_plans_folder_stands_beside_the_other_inputs():
-    """The one line the configuration gains. It names the folder and is read by nothing in the engine."""
+#: The names of the earlier layout's folders, one for each kind of input, which no code may name again.
+_EARLIER_FOLDERS = ("CELL_PATH", "BOUNDS_PATH", "UNITS_PATH", "PLANS_PATH")
+
+
+def test_every_input_of_a_model_lives_in_its_folder(tmp_path, monkeypatch):
+    """Every input of a model is in the model's own folder, named for the model in lower case under the folder of every
+    model's: its model file, named for it in capitals, its units file, and its folders of bounds files, cells, plans
+    and experiments. Each is a function of the model's name that reads the root when it is called, so that a test
+    moves every input by binding that one name, which the configuration assigns on one line; the names of the earlier
+    layout, one folder for each kind of input, are gone, and no code names them."""
     from core import config
-    assert config.PLANS_PATH == config.RESOURCES_ROOT / "Plans"
-    source = (REPO / "core" / "config.py").read_text(encoding="utf-8")
-    assert len([line for line in source.splitlines() if "PLANS_PATH" in line]) == 1
+    from tests._fixtures import CODE_FILES, CODE_ROOTS
+    assert config.MODELS_PATH == config.RESOURCES_ROOT / "Models"
+    for root in (config.MODELS_PATH, tmp_path):
+        monkeypatch.setattr(config, "MODELS_PATH", root)
+        for model, folder in (("NADROWSKI", "nadrowski"), ("HairBundleGatingSpring3D", "hairbundlegatingspring3d")):
+            own = root / folder
+            assert [config.model_folder(model), config.bounds_folder(model), config.cells_folder(model),
+                    config.units_file(model), config.plans_folder(model), config.experiments_folder(model),
+                    config.model_file(model)] == [
+                own, own / "bounds", own / "cells", own / "units.txt", own / "plans", own / "experiments",
+                own / f"{model.upper()}.json"], (root, model)
+    tree = ast.parse((REPO / "core" / "config.py").read_text(encoding="utf-8"))
+    assigned = [node.lineno for node in ast.walk(tree)
+                if isinstance(node, ast.Name) and node.id == "MODELS_PATH" and isinstance(node.ctx, ast.Store)]
+    assert len(assigned) == 1, assigned
+    assert [name for name in _EARLIER_FOLDERS if hasattr(config, name)] == []
+    sources = [path for root in CODE_ROOTS for path in sorted((REPO / root).rglob("*.py"))]
+    sources += [REPO / name for name in CODE_FILES] + sorted((REPO / "tests").rglob("*.py"))
+    named = []
+    for path in sources:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            used = (node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute)
+                    else node.name if isinstance(node, ast.alias) else None)
+            if used in _EARLIER_FOLDERS:
+                named.append(f"{path.relative_to(REPO).as_posix()}:{getattr(node, 'lineno', '?')} {used}")
+    assert len(sources) >= 20 and named == [], named
 
 
 def _names_a_plan(path) -> bool:
-    """Whether a file names the plans folder or imports the reader, however the import is written."""
+    """Whether a file names a model's folder of plans or imports the reader, however the import is written."""
     source = path.read_text(encoding="utf-8")
     imports = [node for node in ast.walk(ast.parse(source)) if isinstance(node, (ast.Import, ast.ImportFrom))]
     modules = [*(alias.name for node in imports for alias in node.names),
                *(getattr(node, "module", None) or "" for node in imports)]
-    return "PLANS_PATH" in source or any(module.split(".")[-1] == "plans" for module in modules)
+    return "plans_folder" in source or any(module.split(".")[-1] == "plans" for module in modules)
 
 
 def test_nothing_outside_the_window_reads_a_plan():
@@ -837,12 +868,18 @@ def _the_plans(tmp_path, monkeypatch, files=None, model="nadrowski") -> Path:
     from core.gui import plans as window_plans
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
-    folder = root / model
+    folder = window_plans.model_folder(root, model)
     if files:
         folder.mkdir(parents=True)
         for name, text in files.items():
             _plan(folder, text, name)
     return folder
+
+
+def _beside(folder, model) -> Path:
+    """The folder of ``model``'s plans beside ``folder``, another model's, in the same folder of plans."""
+    from core.gui import plans as window_plans
+    return window_plans.model_folder(folder.parent.parent, model)
 
 
 def _the_window(tmp_path, monkeypatch, files=None, *, clock=None):
@@ -958,24 +995,18 @@ OTHER_BOUNDS = ("The bounds list holds another model's files, not those of the m
                 "bounds file.")
 
 
-def _bounds_of_your_own(tmp_path, monkeypatch) -> Path:
-    """A folder of bounds files of the test's own, Nadrowski's copied, bound where both pages read it: so that a test
-    can remove a file, or give two models a file of one name, and no real file changes. Bound before the window is
-    built."""
-    import shutil
-    from core.config import BOUNDS_PATH
-    from core.gui.panels.inference import config_tab, prior_tab
-    bounds = tmp_path / BOUNDS_PATH.name
-    shutil.copytree(BOUNDS_PATH / "nadrowski", bounds / "nadrowski")
-    monkeypatch.setattr(config_tab, "BOUNDS_PATH", bounds)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", bounds)
-    return bounds
+def _bounds_of_your_own(tmp_path, monkeypatch) -> None:
+    """The bounds files of the test's own, every model's inputs copied and bound where the pages read them
+    (``inputs_of_your_own``): so that a test can remove a file, or give two models a file of one name, and no real file
+    changes. Bound before the window is built."""
+    from tests._fixtures import inputs_of_your_own
+    inputs_of_your_own(monkeypatch, tmp_path / "inputs")
 
 
 def _a_plan_of_hopf(folder) -> Path:
     """Beside the test's own folder of plans for Nadrowski, Hopf's, holding one plan that names its bounds file."""
-    hopf = folder.parent / "hopf"
-    hopf.mkdir()
+    hopf = _beside(folder, "HOPF")
+    hopf.mkdir(parents=True)
     return _plan(hopf, "# Prior\nbounds = cell.txt\n", "hopf_bounds")
 
 
@@ -1133,7 +1164,7 @@ def test_the_picker_opens_on_no_plan_and_says_what_was_last_used(tmp_path, monke
     from tests._look_helpers import _settle
     from tests._window_helpers import shown_off_screen
     used = datetime(2026, 10, 5, 14, 2).astimezone()
-    _the_plans(tmp_path, monkeypatch, {"retrain": RETRAIN})
+    plans_of = _the_plans(tmp_path, monkeypatch, {"retrain": RETRAIN})
 
     def opened(remembered):
         qs = settings.settings()
@@ -1160,7 +1191,6 @@ def test_the_picker_opens_on_no_plan_and_says_what_was_last_used(tmp_path, monke
         "Last used: retrain")
     assert opened({LAST_USED_KEY.format("nadrowski"): "", LAST_USED_AT_KEY.format("nadrowski"): ""})[1] == ""
     assert opened({LAST_USED_KEY.format("hopf"): "zz_hopf"})[1] == ""
-    plans_of = tmp_path / "plans" / "nadrowski"
     (plans_of / "retrain.txt").rename(plans_of / "Retrain.txt")
     assert opened({LAST_USED_KEY.format("nadrowski"): "retrain", LAST_USED_AT_KEY.format("nadrowski"): used.isoformat()
                    })[1] == "Last used: Retrain, 5 Oct 2026, 14:02", "a plan renamed in another case was said gone"
@@ -1212,14 +1242,14 @@ def test_a_fill_starts_nothing_applies_nothing_and_replaces_no_session(tmp_path,
     forms the fill changed now differ from what step 1 and step 2 hold, and the rows that compare them say so: "Changed,
     not applied" under the kind of observation and the bounds file, in the rail and in the chain Home reads."""
     from types import SimpleNamespace
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui import chain
     from core.gui.run.controller import RunController
     from core.gui.screens.inference_screen import InferenceScreen
     from core.gui.session import SbiSession
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
-    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(BOUNDS_PATH / "nadrowski" / "master.txt")},
+    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
                           params_dict={}, rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
                           check_unit_consistency=lambda: [])
     prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior", manifest=None)
@@ -1608,17 +1638,16 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     the other model naming its own file of that name is filled: the file the build reads is the applied model's, named
     with its folder, so "Before you start" and the plan line count it as a change, and the press builds on it."""
     import shutil
-    from core import orchestrator
+    from core import config, orchestrator
     from core.gui.run.controller import controller
     from tests._fixtures import qt_app
     from tests._runs import StandIn, turn_until
     app = qt_app()
-    bounds = _bounds_of_your_own(tmp_path, monkeypatch)
-    (bounds / "hopf").mkdir()
-    shutil.copy(bounds / "nadrowski" / "master.txt", bounds / "hopf" / "master.txt")
+    _bounds_of_your_own(tmp_path, monkeypatch)
+    shutil.copy(config.bounds_folder("NADROWSKI") / "master.txt", config.bounds_folder("HOPF") / "master.txt")
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    (folder.parent / "hopf").mkdir()
-    _plan(folder.parent / "hopf", "# Prior\nbounds = master.txt\n", "same_name")
+    _beside(folder, "HOPF").mkdir(parents=True)
+    _plan(_beside(folder, "HOPF"), "# Prior\nbounds = master.txt\n", "same_name")
     page.foot.main_button.click()
     prior = screen.prior_panel
     _set(screen, {("prior", "bounds"): "master.txt"})
@@ -1640,7 +1669,7 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     built = stand_in.calls[-1][0][0]
     stand_in.fail(RuntimeError("ended by the test"))
     turn_until(app, lambda: not controller().is_live(), 10.0)
-    assert Path(built.sources["bounds"]).parent.name == "nadrowski", built.sources
+    assert Path(built.sources["bounds"]).parent == config.bounds_folder("NADROWSKI"), built.sources
 
 
 def test_limits_typed_take_the_place_of_a_waiting_file(tmp_path, monkeypatch, store):
@@ -1706,18 +1735,13 @@ def test_a_waiting_file_goes_with_the_model_it_was_filled_for(tmp_path, monkeypa
 def test_a_plans_bounds_file_gone_by_the_apply_is_said_in_the_plans_words(tmp_path, monkeypatch, store):
     """A plan's bounds file that is no longer in its model's folder when step 1 applies that model, removed since the
     fill, is said in the plan's own words, never as the file used last time, and the list does not select it."""
-    import shutil
-    from core.config import BOUNDS_PATH
-    from core.gui.panels.inference import config_tab, prior_tab
-    bounds = tmp_path / BOUNDS_PATH.name
-    shutil.copytree(BOUNDS_PATH / "nadrowski", bounds / "nadrowski")
-    monkeypatch.setattr(config_tab, "BOUNDS_PATH", bounds)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", bounds)
+    from core import config
+    _bounds_of_your_own(tmp_path, monkeypatch)
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
     _press_fill(page, monkeypatch, answer="Fill the forms")
     assert prior._pending == "master_tier1.txt"
-    (bounds / "nadrowski" / "master_tier1.txt").unlink()
+    (config.bounds_folder("NADROWSKI") / "master_tier1.txt").unlink()
     page.foot.main_button.click()
     assert prior.bounds_picker.key() != "master_tier1.txt" and not prior.gone_line.isHidden()
     assert _said(prior.gone_line) == "The plan's bounds file, master_tier1.txt, is not in this model's bounds folder."
@@ -1730,11 +1754,11 @@ def test_the_windows_two_checks_are_listed_as_the_readers_are(tmp_path, monkeypa
     form, under the refusal's own sentence, its field the plan. A plan the reader refuses is refused with the reader's
     problems alone."""
     from core import plans as engine_plans
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui import plans as window_plans
     two = "# Model and options\nunits = kHz notaunit\n\n# Prior\nbounds = nothere.txt\n"
     folder = _the_plans(tmp_path, monkeypatch, {"two": two, "case": "# Prior\nbounds = MASTER.TXT\n"})
-    bounds = BOUNDS_PATH / "nadrowski"
+    bounds = bounds_folder("nadrowski")
     if sys.platform == "win32":
         assert (bounds / "MASTER.TXT").is_file(), "Windows no longer finds a name in another case"
     with pytest.raises(engine_plans.PlanRefusal) as refused:
@@ -1764,8 +1788,8 @@ def test_another_model_on_the_form_and_back_keeps_the_plan_in_use(tmp_path, monk
     meantime, and nothing is lost: the plan line, the origins, the plan a training's history keeps and the plan last
     used."""
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    hopf = folder.parent / "hopf"
-    hopf.mkdir()
+    hopf = _beside(folder, "HOPF")
+    hopf.mkdir(parents=True)
     _plan(hopf, "# Training\nnum_runs = 3000\n", "hopf_plan")
     _press_fill(page, monkeypatch, answer="Fill the forms")
     before = ([_said(one.plan_line) for one in screen.step_pages()], _origins(screen), screen.plan_entry(),
@@ -1826,19 +1850,15 @@ def test_a_waiting_file_is_selected_only_for_the_model_it_was_filled_for(then, t
     the plan's place, and the file goes with its plan. Applied with Hopf, then or at once, step 2 selects no file of
     that name in Hopf's folder, though one stands there, and says nothing of the plan's file."""
     import shutil
-    from core.config import BOUNDS_PATH
-    from core.gui.panels.inference import config_tab, prior_tab
+    from core import config
     from tests._dialogs import all_asked, choose, forget_asked
-    bounds = tmp_path / BOUNDS_PATH.name
-    for model in ("nadrowski", "hopf"):
-        shutil.copytree(BOUNDS_PATH / model, bounds / model)
-    shutil.copyfile(bounds / "nadrowski" / "master_tier1.txt", bounds / "hopf" / "master_tier1.txt")
-    monkeypatch.setattr(config_tab, "BOUNDS_PATH", bounds)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", bounds)
+    _bounds_of_your_own(tmp_path, monkeypatch)
+    shutil.copyfile(config.bounds_folder("NADROWSKI") / "master_tier1.txt",
+                    config.bounds_folder("HOPF") / "master_tier1.txt")
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
-    hopf = folder.parent / "hopf"
-    hopf.mkdir()
+    hopf = _beside(folder, "HOPF")
+    hopf.mkdir(parents=True)
     _plan(hopf, "# Training\nnum_runs = 3000\n", "hopf_plan")
     _press_fill(page, monkeypatch, answer="Fill the forms")
     page.model_combo.setCurrentText("HOPF")
@@ -2232,7 +2252,7 @@ def test_a_fill_with_what_was_put_back_kept_leaves_it_and_says_where_it_came_fro
     """Filled keeping what was put back, a value put back from last time and not touched since is left as it is: it
     reads "changed from the plan" where the plan holds the setting and something else, and "kept from last time" where
     the plan does not hold it. Every other row is filled."""
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui import plans as window_plans
     from core.gui import settings
     from core.gui.remembered import NUM_RUNS_KEY, RUN_SIZE_KEY
@@ -2242,7 +2262,7 @@ def test_a_fill_with_what_was_put_back_kept_leaves_it_and_says_where_it_came_fro
     qs.setValue(RUN_SIZE_KEY, "64")
     qs.sync()
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    plan = window_plans.read_checked(folder / "retrain.txt", bounds_folder=BOUNDS_PATH / "nadrowski")
+    plan = window_plans.read_checked(folder / "retrain.txt", bounds_folder=bounds_folder("nadrowski"))
     values = {pair: value for pair, value in plan.values.items() if pair[0] in window_plans.FILLED}
     window_plans.fill_forms(screen, values, window_plans.PlanSource("plan", "retrain", plan.path, plan.sha256,
                                                                     at(8, 12, 4), values), keep_remembered=True)
@@ -2299,12 +2319,12 @@ def test_a_plans_number_of_batches_has_no_ceiling_and_is_filled_as_it_is(tmp_pat
 
 
 def test_the_process_holds_the_suites_own_folder_of_plans(tmp_path):
-    """For the whole run of the suites the window's folder of plans is the session's own, not the real one beside the
-    other inputs, and the process's state names it."""
+    """For the whole run of the suites the window's folder of plans is the session's own, not the folder of every
+    model's inputs, which holds the real ones, and the process's state names it."""
     from core import config
     from core.gui import plans as window_plans
     from tests._fixtures import process_state, qt_app
-    assert window_plans.PLAN_FOLDER != config.PLANS_PATH and window_plans.PLAN_FOLDER.is_dir()
+    assert window_plans.PLAN_FOLDER != config.MODELS_PATH and window_plans.PLAN_FOLDER.is_dir()
     assert process_state(qt_app())["plans folder"] == window_plans.PLAN_FOLDER
 
 
@@ -2766,8 +2786,8 @@ def test_a_gone_plan_is_not_chosen_again_in_another_models_list(tmp_path, monkey
     is not chosen in its list unasked, and the plan in use, the other model's, stays until step 1 is applied."""
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
-    hopf = folder.parent / "hopf"
-    hopf.mkdir()
+    hopf = _beside(folder, "HOPF")
+    hopf.mkdir(parents=True)
     _plan(hopf, "# Prior\nbounds = cell.txt\n", "retrain")
     (folder / "retrain.txt").unlink()
     page.read_facts()
@@ -2791,14 +2811,9 @@ def test_the_save_refuses_what_its_own_window_would_refuse(tmp_path, monkeypatch
     """Before it writes, the save holds what it would write to the window's two checks against the model shown: typed
     units that do not resolve, and a bounds file not in the model's bounds folder (a plan's file removed since its
     fill), are told in the save's refusal with the checks' own sentences, and nothing is written."""
-    import shutil
-    from core.config import BOUNDS_PATH
-    from core.gui.panels.inference import config_tab, prior_tab
+    from core import config
     from tests._dialogs import all_asked, answer_in_turn
-    bounds = tmp_path / BOUNDS_PATH.name
-    shutil.copytree(BOUNDS_PATH / "nadrowski", bounds / "nadrowski")
-    monkeypatch.setattr(config_tab, "BOUNDS_PATH", bounds)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", bounds)
+    _bounds_of_your_own(tmp_path, monkeypatch)
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.units_choice.setCurrentIndex(page.units_choice.findData("typed"))
     page.units_text.setText("nm notaunit")
@@ -2810,7 +2825,7 @@ def test_the_save_refuses_what_its_own_window_would_refuse(tmp_path, monkeypatch
     page.units_choice.setCurrentIndex(page.units_choice.findData(None))
     _press_fill(page, monkeypatch, answer="Fill the forms")
     assert screen.prior_panel.waiting_file() == "master_tier1.txt"
-    (bounds / "nadrowski" / "master_tier1.txt").unlink()
+    (config.bounds_folder("NADROWSKI") / "master_tier1.txt").unlink()
     answer_in_turn(monkeypatch, ("Save", "zz_saved"))
     page.save_button.click()
     told = all_asked()[-1]
@@ -2961,11 +2976,11 @@ def test_the_rotations_three_are_no_departure_while_unused(tmp_path, monkeypatch
     """With the rotation off in the configuration held, Training's run reads none of the rotation's three settings: one
     set off its usual value is no departure."""
     from types import SimpleNamespace
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui.session import SbiSession
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch)
     page.foot.main_button.click()
-    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(BOUNDS_PATH / "nadrowski" / "master.txt")},
+    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
                           params_dict={}, rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
                           check_unit_consistency=lambda: [], reparam_rotate=False)
     prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior", manifest=None)
@@ -3009,7 +3024,7 @@ def test_a_plan_under_the_inputs_is_recorded_by_its_path_under_them(tmp_path, mo
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
     monkeypatch.setattr(config, "RESOURCES_ROOT", tmp_path)
-    assert screen.plan_entry()["path"] == "plans/nadrowski/retrain.txt", screen.plan_entry()
+    assert screen.plan_entry()["path"] == "plans/nadrowski/plans/retrain.txt", screen.plan_entry()
 
 
 def test_a_trainings_start_writes_the_keys_of_the_model_held(tmp_path, monkeypatch, store):
@@ -3043,14 +3058,17 @@ def test_two_plans_alike_in_moment_and_size_keep_their_own_hashes(tmp_path):
 
 
 def test_a_models_plans_are_listed_and_a_taken_name_is_found_without_case(tmp_path):
-    """The plans of a model's folder, one folder for each model in lower case, are its .txt files, a suffix in capitals
-    too, by their names in the order of the alphabet without regard to case; a folder not there lists none. A plan's
-    file is the folder's own, and the plan a save would replace is found whatever the case of the name typed."""
+    """The plans of a model's folder of plans, in the model's own folder, one for each model in lower case, are its .txt
+    files, a suffix in capitals too, by their names in the order of the alphabet without regard to case; a folder not
+    there lists none. A plan's file is the folder's own, and the plan a save would replace is found whatever the case
+    of the name typed. Under the folder of every model's inputs, the folder of plans is the model's own."""
+    from core import config
     from core.gui import plans as window_plans
     folder = window_plans.model_folder(tmp_path, "NADROWSKI")
-    assert folder == tmp_path / "nadrowski"
+    assert folder == tmp_path / "nadrowski" / "plans"
+    assert window_plans.model_folder(config.MODELS_PATH, "NADROWSKI") == config.plans_folder("NADROWSKI")
     assert window_plans.list_plans(folder) == () and window_plans.taken(folder, "retrain") is None
-    folder.mkdir()
+    folder.mkdir(parents=True)
     for name in ("retrain.txt", "Zeta.TXT", "another.txt", "notes.md"):
         (folder / name).write_bytes(b"# Training\n")
     (folder / "sub.txt").mkdir()
@@ -3104,7 +3122,7 @@ def test_save_plan_writes_beside_its_file_and_moves_it_into_place(tmp_path, monk
     kept = os.replace
     monkeypatch.setattr(os, "replace", lambda source, target: (moved.append((Path(source), Path(target))),
                                                                 kept(source, target))[1])
-    folder = tmp_path / "plans" / "nadrowski"
+    folder = window_plans.model_folder(tmp_path / "plans", "NADROWSKI")
     path = window_plans.save_plan(folder, "retrain", "# Training\nnum_runs = 7000\n")
     assert path == folder / "retrain.txt" and path.read_bytes() == b"# Training\nnum_runs = 7000\n"
     assert len(moved) == 1 and moved[0][1] == path and moved[0][0].parent == folder and moved[0][0] != path

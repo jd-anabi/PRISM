@@ -148,26 +148,104 @@ def test_env_records_versions_and_device():
 
 def test_config_root_does_not_depend_on_the_working_directory(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    assert config.RESOURCES_ROOT.name == "Resources" and (config.RESOURCES_ROOT / "Bounds").is_dir()
+    assert config.RESOURCES_ROOT.name == "Resources" and config.bounds_folder("NADROWSKI").is_dir()
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
     assert config.artifacts_root() == tmp_path / "A"
     monkeypatch.delenv("PRISM_ARTIFACTS")
     assert config.artifacts_root() == config.RESOURCES_ROOT.parent / "Artifacts"
 
 
+#: A commit of the earlier layout of the inputs, in which each kind of input had a folder of its own: the bounds files,
+#: the cells, the units files and the models' own files, each kind's folder holding one folder for each model.
+_EARLIER_LAYOUT = "f84224e9"
+
+
+def _git(*args) -> bytes:
+    """What git prints for ``args``, run in the repository; it fails the test when git fails."""
+    import subprocess
+    return subprocess.run(["git", *args], cwd=str(config.REPO_ROOT), capture_output=True, timeout=120,
+                          check=True).stdout
+
+
+def _as_git_holds(data: bytes) -> bytes:
+    """A text file's bytes with its line ends as git holds them: a checkout may write them as the computer's own."""
+    return data.replace(b"\r\n", b"\n")
+
+
+def test_a_path_recorded_before_the_move_resolves(tmp_path):
+    """A record names each input file by its path under the inputs' folder. One written before each model's inputs
+    moved into the model's own folder names its files where they stood then, and each such path is read as the file's
+    place now: a bounds file, a cell, a units file and a plan from the folder of its kind to the model's own folder of
+    them, a model's file from the folder of every model's into its own; a path of the layout of now, and any other, is
+    joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. A file the suites'
+    records named so is there, holding what the file the record was made from held, so the hash recorded is still the
+    file's; and the readers of a record that compare its hashes, a kept training's Resume and the bounds file a prior
+    was built on, find it there."""
+    from types import SimpleNamespace
+    from core.gui.panels.inference import prior_tab, resume
+    root = config.RESOURCES_ROOT
+    for recorded, now in (("Bounds/nadrowski/master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
+                          ("Bounds/nadrowski/sub/x.txt", config.bounds_folder("NADROWSKI") / "sub" / "x.txt"),
+                          ("Bounds\\nadrowski\\master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
+                          ("Cells/nadrowski/master_weak.txt", config.cells_folder("NADROWSKI") / "master_weak.txt"),
+                          ("Units/nadrowski/units.txt", config.units_file("NADROWSKI")),
+                          ("Plans/nadrowski/retrain.txt", config.plans_folder("NADROWSKI") / "retrain.txt"),
+                          ("Models/SHM.json", config.model_file("SHM")),
+                          ("Models/nadrowski/bounds/master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
+                          ("Models/shm/SHM.json", config.model_file("SHM")),
+                          ("Units/nadrowski/other.txt", root / "Units" / "nadrowski" / "other.txt"),
+                          ("Elsewhere/x.txt", root / "Elsewhere" / "x.txt"),
+                          (str(tmp_path / "x.txt"), tmp_path / "x.txt")):
+        assert config.resolve_recorded(recorded) == now, recorded
+    for recorded in ("Bounds/nadrowski/master.txt", "Cells/nadrowski/master_weak.txt", "Units/nadrowski/units.txt"):
+        found = config.resolve_recorded(recorded)
+        assert found.is_file(), recorded
+        made_from = _git("show", f"{_EARLIER_LAYOUT}:Resources/{recorded}")
+        assert _as_git_holds(found.read_bytes()) == _as_git_holds(made_from), recorded
+    bounds = config.bounds_folder("NADROWSKI") / "master.txt"
+    sha = prov.sha256_file(bounds)
+    assert resume._input(SimpleNamespace(inputs={"bounds": {"path": "Bounds/nadrowski/master.txt", "sha256": sha}}),
+                         "bounds") == (bounds, sha)
+    for recorded in ("Bounds/nadrowski/master.txt", "Models/nadrowski/bounds/master.txt"):
+        assert prior_tab.recorded_file({"path": recorded}) == "master.txt", recorded
+
+
+def test_the_shipped_inputs_moved_unchanged():
+    """Every input file the program ships stood, at a commit of the earlier layout, in the folder of its kind, and each
+    now stands in its model's folder holding what it held then: the same bytes, line ends aside, which a checkout
+    writes as the computer's own. The folders of the earlier layout are gone. A file added to a model's folder since is
+    no part of this."""
+    moved = {"Bounds": lambda model, *rest: config.bounds_folder(model).joinpath(*rest),
+             "Cells": lambda model, *rest: config.cells_folder(model).joinpath(*rest),
+             "Units": lambda model, *rest: config.units_file(model) if rest == ("units.txt",) else None,
+             "Models": lambda name: config.model_file(Path(name).stem)}
+    listed = _git("ls-tree", "-r", "--name-only", _EARLIER_LAYOUT, "--", "Resources")
+    counted, wrong = {}, []
+    for old in listed.decode("utf-8").splitlines():
+        kind, *rest = Path(old).parts[1:]
+        counted[kind] = counted.get(kind, 0) + 1
+        now = moved[kind](*rest)
+        held = _as_git_holds(_git("show", f"{_EARLIER_LAYOUT}:{old}"))
+        if now is None or not now.is_file() or _as_git_holds(now.read_bytes()) != held:
+            wrong.append((old, now))
+    assert counted == {"Bounds": 12, "Cells": 14, "Units": 6, "Models": 3}, counted
+    assert wrong == [], wrong
+    assert [kind for kind in ("Bounds", "Cells", "Units") if (config.RESOURCES_ROOT / kind).exists()] == []
+
+
 def test_sim_config_records_its_sources_and_the_feature_set_is_versioned():
     from core import cli, registry
-    from core.config import BOUNDS_PATH, CELL_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
     from core.SBI.statistics import FEATURE_SET_VERSION
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(BOUNDS_PATH / "nadrowski" / "master.txt"))
+                              str(bounds_folder("nadrowski") / "master.txt"))
     assert cfg.sources["bounds"].endswith("master.txt") and cfg.sources["units"].endswith("units.txt")
-    cli.load_and_validate_gt(cfg, str(CELL_PATH / "nadrowski" / "master_spont.txt"))
+    cli.load_and_validate_gt(cfg, str(cells_folder("nadrowski") / "master_spont.txt"))
     assert cfg.sources["cell"].endswith("master_spont.txt")
     inputs = prov.inputs_from_cfg(cfg)
     assert inputs["model"] == "NADROWSKI" and len(inputs["bounds"]["sha256"]) == 64
-    assert inputs["bounds"]["path"] == "Bounds/nadrowski/master.txt"       # relative to Resources/
+    assert inputs["bounds"]["path"] == "Models/nadrowski/bounds/master.txt"       # relative to Resources/
     assert isinstance(FEATURE_SET_VERSION, int) and FEATURE_SET_VERSION >= 1
     block = mf.conditioning_block(cfg)
     assert block["feature_set_version"] == FEATURE_SET_VERSION and block["width"] == block["input_dim"] + block["forcing_dim"]
@@ -846,7 +924,7 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
     from core.diagnostics import ablation, identifiability, probes, sbc
     from tests._fixtures import check_results, write_calibration, write_diagnostic
     made = datetime(2026, 10, 3, 9, 30, 15, tzinfo=timezone(timedelta(hours=-7)))
-    cell = config.CELL_PATH / "nadrowski" / "master_spont.txt"
+    cell = config.cells_folder("nadrowski") / "master_spont.txt"
     named = {key: _CHECK_PARENTS[key] for key in parents}
     given = check_results(check)
     with pytest.raises(TypeError):
@@ -907,7 +985,8 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
         assert (loaded.diagnostic, loaded.variant) == (diagnostic, variant)
         assert loaded.settings == given["settings"] and loaded.results == given["results"]
         assert manifest.config == given["settings"]
-        assert manifest.inputs["cell"] == {"path": "Cells/nadrowski/master_spont.txt", "sha256": prov.sha256_file(cell)}
+        assert manifest.inputs["cell"] == {"path": "Models/nadrowski/cells/master_spont.txt",
+                                           "sha256": prov.sha256_file(cell)}
     if check == "band":
         assert check_results("band", band_holds=False)["results"]["band_holds"] is False
         assert check_results("band", repeats=5)["settings"]["repeats"] == 5
@@ -966,7 +1045,7 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     assert default.body["x_obs_digest"] == "0123456789abcdef" and default.body["mode"] == "spontaneous"
     labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
     spontaneous = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                      str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                                      str(config.bounds_folder("nadrowski") / "master_spont.txt"))
     for mode, cfg in (("spontaneous", spontaneous), ("forced", _nad_cfg()), ("chi", _nad_cfg(chi_mode=True))):
         assert cfg.observation_mode == mode
         body = store.get("observation", write_observation(store, None, mode=mode)).body
@@ -1325,7 +1404,8 @@ def test_build_prior_auto_persists_and_loads_back(store, monkeypatch):
     m = lp.manifest
     assert m.body["gmm"]["param_keys"] == list(cfg.params_dict) and m.config["num_iterations"] == 1
     assert m.body["gmm"]["box"]["log_mask"] == nd_log_mask(cfg, log_params=_log_params_for(cfg)).tolist()
-    assert m.inputs["bounds"]["path"] == "Bounds/nadrowski/master.txt" and m.fingerprints["gmm"] == lp.fingerprint
+    assert m.inputs["bounds"]["path"] == "Models/nadrowski/bounds/master.txt"
+    assert m.fingerprints["gmm"] == lp.fingerprint
     again = orchestrator.build_prior(cfg, lp.id, False, fig_sink=_close)
     assert again.id == lp.id and again.fingerprint == lp.fingerprint
     store.rename("prior", lp.id, "master_prior")
@@ -1828,9 +1908,9 @@ def test_a_torn_posterior_write_leaves_no_half_artifact(store):
 
 def _forced_cfg():
     from core import cli
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _nad_cfg()                                         # master.txt declares a drive -> forced mode
-    cli.load_and_validate_gt(cfg, str(CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(cells_folder("nadrowski") / "master_weak.txt"))
     cfg.T_obs = 200.0                                        # cell units: 200 frames at dt_exp = 1
     return cfg
 
@@ -1843,7 +1923,7 @@ def test_generate_observations_writes_an_artifact_that_reinstalls_its_context(st
     assert obs.name == "cell" and obs.mode == "forced" and obs.width == obs.x_obs.shape[-1]
     assert seen == ["Ground-truth trace"] and obs.manifest.figures == ["figures/ground_truth_trace.png"]
     src = obs.manifest.body["source"]
-    assert src["kind"] == "simulated" and src["cell"]["path"] == "Cells/nadrowski/master_weak.txt"
+    assert src["kind"] == "simulated" and src["cell"]["path"] == "Models/nadrowski/cells/master_weak.txt"
     assert src["params"] == {k: float(v) for k, (v, _) in cfg.params_dict.items()}
     assert obs.manifest.fingerprints["x_obs"] == obs.digest == mf.tensor_digest(obs.x_obs)
     fresh = _nad_cfg()
@@ -2692,9 +2772,9 @@ def test_make_sim_config_takes_the_device_as_an_argument():
     detect_device(). A hard-coded detect_device() inside the builder made the CPU unreachable without
     mutating the config afterwards, and the device is part of the simulation identity."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    bounds = str(BOUNDS_PATH / "nadrowski" / "master.txt")
+    bounds = str(bounds_folder("nadrowski") / "master.txt")
     hw = config.cpu_device()
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), bounds, hw=hw)
     assert cfg.hw is hw and cfg.hw.device.type == "cpu"
@@ -3374,9 +3454,9 @@ def test_the_width_is_read_in_every_state_the_configuration_can_give_it(store, m
 def _cfg_of(bounds: str, chi: bool):
     """A real NADROWSKI config off a bounds file of the model, as ``_nad_cfg`` builds one off the master."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     cfg = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
-                              registry.state_dep_drift("NADROWSKI"), str(BOUNDS_PATH / "nadrowski" / bounds),
+                              registry.state_dep_drift("NADROWSKI"), str(bounds_folder("nadrowski") / bounds),
                               chi_mode=chi)
     cfg.hw = config.cpu_device()
     return cfg
@@ -3520,10 +3600,10 @@ def _spont_cfg():
     """NADROWSKI off master_spont.txt: 12 inferred parameters, no f_scale and no Forcing section, so a
     forced cell loaded against it has values the bounds deliberately ignore."""
     from core import cli, config, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                              str(bounds_folder("nadrowski") / "master_spont.txt"))
     cfg.hw = config.cpu_device()
     return cfg
 
@@ -3535,9 +3615,9 @@ def test_simulated_inference_warns_about_ignored_values_t_obs_and_an_out_of_dist
     pane at WARNING severity while a print lands at info, and the T_obs range check reached the GUI for
     the first time here."""
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _spont_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")      # a FORCED cell: f_scale + a drive
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")      # a FORCED cell: f_scale + a drive
     made = []
     monkeypatch.setattr(orchestrator, "generate_observations", lambda c, **k: made.append(k) or "OBS")
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: "INF")
@@ -3581,9 +3661,9 @@ def test_a_judgement_points_at_the_caller_not_at_the_run_boundary(store, monkeyp
     import core.diagnostics.ablation as ablation
     import core.diagnostics.identifiability as identifiability
     import core.diagnostics.sbc as sbc
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _spont_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     monkeypatch.setattr(orchestrator, "generate_observations", lambda c, **k: "OBS")
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: "INF")
     with pytest.warns(orchestrator.PreflightWarning) as rec:
@@ -3631,10 +3711,10 @@ def test_simulated_inference_refuses_a_non_amortized_posterior_before_it_simulat
     be the observation a region was drawn around."""
     from core import orchestrator
     from core.artifacts import Accept
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI import reparam, truncate
     cfg = _nad_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     made = []
     monkeypatch.setattr(orchestrator, "generate_observations", lambda c, **k: made.append(1) or "OBS")
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: "INF")
@@ -3667,9 +3747,9 @@ def test_hand_entered_values_replace_the_recorded_cell(store, monkeypatch):
     dropped from THAT copy: the pin reads the config the stubbed generate_observations received, and
     the caller's config still names the cell it loaded."""
     from core import cli, orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _nad_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     cli.load_and_validate_gt(cfg, cell)                          # the session's earlier inference
     assert cfg.sources["cell"].endswith("master_weak.txt")
     gt = (dict(cfg.inits_dict),
@@ -3694,7 +3774,7 @@ def test_a_taken_inference_name_is_refused_before_the_observation_is_simulated(s
     """assert_name_free used to run inside infer_and_visualize, which is after generate_observations
     has simulated and written an observation nothing will ever name."""
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _forced_cfg()
     with store.create("inference", cfg, name="taken") as w:
         w.body = {"results": {}}
@@ -3703,7 +3783,7 @@ def test_a_taken_inference_name_is_refused_before_the_observation_is_simulated(s
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: "INF")
     with pytest.raises(st.StoreError, match="already exists"):
         orchestrator.simulated_inference(cfg, _sim_post(), 1.0, name="taken", store=store,
-                                         cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                         cell=str(cells_folder("nadrowski") / "master_weak.txt"))
     assert made == [] and store.list("observation") == []
 
 
@@ -3715,7 +3795,7 @@ def _observation_made_on(path, store, monkeypatch, tmp_path, **kw):
     inference record come back, with the observation the inference was made on."""
     import numpy as np
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.observations import RecordingSet
     from core.SBI.statistics import SUMMARY_WIDTH
     made_on = []
@@ -3730,7 +3810,7 @@ def _observation_made_on(path, store, monkeypatch, tmp_path, **kw):
     monkeypatch.setattr(orchestrator, "infer_and_visualize", _inference)
     if path == "a simulated cell":                 # a forced cell on the forced bounds: no value is left out
         obs, inf = orchestrator.simulated_inference(_nad_cfg(), _sim_post(), 1.0, fig_sink=_close, store=store,
-                                                    cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"), **kw)
+                                                    cell=str(cells_folder("nadrowski") / "master_weak.txt"), **kw)
     else:
         def _features(c, x_spont, t_obs_s):
             c.set_observation_context(t_obs_s * c.get_unit_conversion_factor("s"), {})
@@ -3843,7 +3923,7 @@ def test_an_observations_name_taken_during_the_run_is_refused_under_the_observat
     under the name's field; the composition says it under the observation's own name, the one a front end points at
     and not the inference's, and makes no inference."""
     from core import cli, orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.observations import RecordingSet
     inferred = []
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: inferred.append(1) or "INF")
@@ -3861,7 +3941,7 @@ def test_an_observations_name_taken_during_the_run_is_refused_under_the_observat
     if path == "a simulated cell":
         def call():
             return orchestrator.simulated_inference(_nad_cfg(), _sim_post(), 1.0, store=store,
-                                                    cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"),
+                                                    cell=str(cells_folder("nadrowski") / "master_weak.txt"),
                                                     observation_name="cell_obs")
     else:
         def call():
@@ -3885,7 +3965,7 @@ def test_a_taken_observation_name_is_refused_before_the_cell_is_read(store, monk
     import warnings
     from types import SimpleNamespace
     from core import cli, orchestrator
-    from core.config import CELL_PATH, SimConfig
+    from core.config import cells_folder, SimConfig
     from core.Helpers import file_manager
     from core.SBI.observations import RecordingSet
     from tests._fixtures import write_observation
@@ -3906,7 +3986,7 @@ def test_a_taken_observation_name_is_refused_before_the_cell_is_read(store, monk
                         (orchestrator, "build_experiment_observation"), (orchestrator, "infer_and_visualize"),
                         (store, "create")):
         monkeypatch.setattr(owner, attr, _tripwire(attr))
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")      # a forced cell: values these bounds ignore
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")      # a forced cell: values these bounds ignore
     prior = SimpleNamespace(prior=None, force_prior=None)
     calls = {
         "a simulated cell": lambda **k: orchestrator.simulated_inference(
@@ -3939,7 +4019,7 @@ def test_the_inferences_own_name_is_refused_before_the_observations(store, monke
     """With both names taken the inference's own is refused first, on both compositions, as it was before the
     observation could be named; nothing is spent before either."""
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.observations import RecordingSet
     from tests._fixtures import write_observation
     cfg = _spont_cfg()
@@ -3951,7 +4031,7 @@ def test_the_inferences_own_name_is_refused_before_the_observations(store, monke
     monkeypatch.setattr(orchestrator, "build_experiment_observation",
                         lambda c, r, **k: spent.append("exp") or "OBS")
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: spent.append("inf") or "INF")
-    cell = str(CELL_PATH / "nadrowski" / "master_spont.txt")
+    cell = str(cells_folder("nadrowski") / "master_spont.txt")
     for call in (lambda: orchestrator.simulated_inference(cfg, _sim_post(), 1.0, cell=cell, name="taken",
                                                           observation_name="taken", store=store),
                  lambda: orchestrator.experimental_inference(cfg, _sim_post(), RecordingSet(spont="spont.npy",
@@ -4029,17 +4109,23 @@ def test_installing_a_simulated_observation_puts_back_its_own_verified_cell(stor
     Leaving cfg.sources["cell"] alone meant a TSNPE round around observation A, run after an inference
     on cell B, recorded cell B (and B's hash) as its input while naming A as its parent. A recorded cell
     that no longer hashes to its record is dropped rather than restored, because build_posterior hashes
-    sources after the Fisher and a moved cell would become a refusal after the spend."""
+    sources after the Fisher and a moved cell would become a refusal after the spend. A record written
+    before each model's inputs moved into the model's own folder names its cell where it stood then,
+    and the cell is put back from where it is now."""
     from matplotlib import pyplot as plt
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _forced_cfg()
     obs = orchestrator.generate_observations(cfg, fig_sink=lambda title, fig: plt.close(fig))
-    cfg.sources["cell"] = str(CELL_PATH / "nadrowski" / "master_spont.txt")   # a later inference's cell
+    cfg.sources["cell"] = str(cells_folder("nadrowski") / "master_spont.txt")   # a later inference's cell
     obs.install(cfg)
     assert cfg.sources["cell"].endswith("master_weak.txt"), cfg.sources["cell"]
+    obs.manifest.body["source"]["cell"]["path"] = "Cells/nadrowski/master_weak.txt"   # as recorded before the move
+    cfg.sources["cell"] = str(cells_folder("nadrowski") / "master_spont.txt")
+    obs.install(cfg)
+    assert cfg.sources["cell"] == str(cells_folder("nadrowski") / "master_weak.txt"), cfg.sources["cell"]
     obs.manifest.body["source"]["cell"]["sha256"] = "0" * 64                 # the file no longer matches
-    cfg.sources["cell"] = str(CELL_PATH / "nadrowski" / "master_spont.txt")
+    cfg.sources["cell"] = str(cells_folder("nadrowski") / "master_spont.txt")
     obs.install(cfg)
     assert "cell" not in cfg.sources, cfg.sources
 
@@ -4122,7 +4208,7 @@ def test_zero_posterior_samples_or_calibration_points_are_refused_before_any_spe
     and WROTE an observation nothing would name, then failed at samples.median."""
     from types import SimpleNamespace
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.observations import RecordingSet
     made = []
     monkeypatch.setattr(orchestrator, "_calibration_prior", lambda c, p, q: (None, None, None))
@@ -4139,7 +4225,7 @@ def test_zero_posterior_samples_or_calibration_points_are_refused_before_any_spe
         ("n_cal", lambda: orchestrator.validate_calibration(cfg, _sim_post(), prior, store=store, n_cal=0)),
         ("n_samples", lambda: orchestrator.simulated_inference(
             cfg, _sim_post(), 1.0, store=store, n_samples=0,
-            cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"))),
+            cell=str(cells_folder("nadrowski") / "master_weak.txt"))),
         ("n_samples", lambda: orchestrator.experimental_inference(
             cfg, _sim_post(), RecordingSet(spont="passive.npy"), store=store, n_samples=0)),
         ("n_samples", lambda: orchestrator.infer_and_visualize(cfg, _sim_post(), None, store=store,
@@ -4166,7 +4252,7 @@ def test_the_compositions_forward_every_keyword_unchanged(store, monkeypatch):
     compared with == against the caller's: the composition wrote on its copy."""
     from core import orchestrator
     from core.artifacts import Accept
-    from core.config import CELL_PATH, SimConfig
+    from core.config import cells_folder, SimConfig
     from core.SBI.observations import RecordingSet
     seen = {}
     monkeypatch.setattr(orchestrator, "generate_observations",
@@ -4181,7 +4267,7 @@ def test_the_compositions_forward_every_keyword_unchanged(store, monkeypatch):
     sink = lambda title, fig: None                                 # noqa: E731
     orchestrator.simulated_inference(cfg, _sim_post(), 1.0, accept=acc, n_samples=7, name="n1",
                                      note="t1", observation_name="o1", fig_sink=sink, store=store,
-                                     cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                     cell=str(cells_folder("nadrowski") / "master_weak.txt"))
     assert seen["gen"] == {"name": "o1", "fig_sink": sink, "store": store}
     fwd = seen["args"][0]
     assert isinstance(fwd, SimConfig) and fwd is not cfg and seen["args"][2] == "OBS"
@@ -4205,7 +4291,7 @@ def test_the_compositions_forward_every_keyword_unchanged(store, monkeypatch):
     orchestrator.experimental_inference(cfg, _sim_post(), rec, name="n3", fig_sink=sink, store=store)
     assert seen["exp"] == {"name": "", "fig_sink": sink, "store": store}
     orchestrator.simulated_inference(cfg, _sim_post(), 1.0, name="n4", fig_sink=sink, store=store,
-                                     cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                     cell=str(cells_folder("nadrowski") / "master_weak.txt"))
     assert seen["gen"] == {"name": "", "fig_sink": sink, "store": store}
     assert seen["inf"]["name"] == "n4"
 
@@ -4516,7 +4602,7 @@ def _leg_infer_and_visualize(case, monkeypatch, tmp_path):
 
 def _leg_simulated_inference(case, monkeypatch, tmp_path):
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     cfg = _nad_cfg()
 
     def _gen(c, **k):
@@ -4529,7 +4615,7 @@ def _leg_simulated_inference(case, monkeypatch, tmp_path):
     monkeypatch.setattr(orchestrator, "infer_and_visualize", lambda *a, **k: "INF")
     kw = {"n_samples": 0} if case == "refusal" else {}
     return cfg, lambda: orchestrator.simulated_inference(cfg, _sim_post(), 2.0,
-                                                         cell=str(CELL_PATH / "nadrowski" / "master_weak.txt"),
+                                                         cell=str(cells_folder("nadrowski") / "master_weak.txt"),
                                                          store=_EntryStore(case), **kw)
 
 
@@ -4636,7 +4722,7 @@ def _leg_probe_band(case, monkeypatch, tmp_path):
     from core import cli
     from core.diagnostics import probes
     cfg = _nad_cfg(chi_mode=True)
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_spont.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_spont.txt"))
     monkeypatch.setattr(probes, "_simulate", _body_done)
     repeats = 1 if case == "refusal" else 2
     return cfg, lambda: probes.probe_band(cfg, lengths=[1.0], multipliers=[0.1], repeats=repeats,
@@ -4656,7 +4742,7 @@ def _leg_probe_drive(case, monkeypatch, tmp_path):
     from core import cli
     from core.diagnostics import probes
     cfg = _nad_cfg()
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_spont.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_spont.txt"))
     monkeypatch.setattr(probes, "_simulate", _body_done)
     return cfg, lambda: probes.probe_drive(cfg, repeats=1 if case == "refusal" else 2, strengths=[0.1],
                                            store=_EntryStore(case))
@@ -5267,9 +5353,9 @@ def test_the_compositions_refuse_t_obs_at_or_below_zero_before_any_spend(store, 
     is parsed, any recording is built or anything simulated. Outside the training range stays a
     judgement: the experimental path now gives the same PreflightWarning the simulated one always did."""
     from core import cli, orchestrator
-    from core.config import CELL_PATH, T_MIN_EXP_S
+    from core.config import cells_folder, T_MIN_EXP_S
     from core.SBI.observations import RecordingSet
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     spent = []
     # cfg BEFORE the monkeypatches: _forced_cfg() calls the real cli.load_and_validate_gt to install its
     # own ground truth, and that setup call must not count as spend from the compositions under test.
@@ -5435,7 +5521,7 @@ def test_each_artifact_gets_the_log_of_the_entry_that_wrote_it(store, monkeypatc
 
     from core import orchestrator
     from core.artifacts.store import LOG_FILE
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     log = logging.getLogger("core.orchestrator")
 
     def _gen(c, **k):
@@ -5455,7 +5541,7 @@ def test_each_artifact_gets_the_log_of_the_entry_that_wrote_it(store, monkeypatc
     monkeypatch.setattr(orchestrator, "generate_observations", _gen)
     monkeypatch.setattr(orchestrator, "infer_and_visualize", _inf)
     cfg = _spont_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     with pytest.warns(orchestrator.PreflightWarning):
         obs, inf = orchestrator.simulated_inference(cfg, _sim_post(), 0.5, cell=cell, name="logged", store=store)
     obs_log = (obs.dir / LOG_FILE).read_text(encoding="utf-8")
@@ -5939,7 +6025,7 @@ def test_write_fit_manifest_keeps_who_began_the_training_and_replaces_its_body(s
                          "prism": {"git_rev": "0" * 40, "git_dirty": True, "branch": "another-branch"},
                          "env": {**first.env, "hostname": "another-machine", "device_type": "cuda",
                                  "device_name": "another card"},
-                         "inputs": {"bounds": {"path": "Bounds/nadrowski/master.txt", "sha256": "a" * 64},
+                         "inputs": {"bounds": {"path": "Models/nadrowski/bounds/master.txt", "sha256": "a" * 64},
                                     "cell": None, "units": None, "model": "nadrowski"},
                          "fingerprints": {"gmm": "b" * 16}})
     for key in ("prism", "env", "inputs", "fingerprints"):
@@ -6654,7 +6740,7 @@ def test_render_manifest_names_every_fact_the_manifest_holds(store):
     for line in (f"id:      {p.id}", "name:    rep_prior", f"created: {m.created}", "note:    (none)"):
         assert f"\n{line}\n" in text, line
     # the input files WITH their hashes, relative to Resources/ exactly as file_ref records them
-    assert f"\n  bounds: Bounds/nadrowski/master.txt  sha256 {m.inputs['bounds']['sha256']}\n" in text
+    assert f"\n  bounds: Models/nadrowski/bounds/master.txt  sha256 {m.inputs['bounds']['sha256']}\n" in text
     assert "\n  cell: (none)\n" in text, "a bounds-built config has no cell, and the report says so"
     # the payload with its digest, and the GMM fingerprint
     assert f"\n  prior.pt  sha256 {m.payloads['prior.pt']}\n" in text
@@ -6697,7 +6783,7 @@ def test_render_lineage_walks_the_chain_and_prints_a_missing_parent(store):
     assert text.count(f"[{ids['prior']}]  created ") == 1
     assert f"parents: prior={ids['prior']}, simulation={ids['simulation']}" in text
     # the step's own facts: its inputs with their hashes, its knobs, its Accept
-    assert "    bounds: Bounds/nadrowski/master.txt  sha256 " in text
+    assert "    bounds: Models/nadrowski/bounds/master.txt  sha256 " in text
     assert "model=NADROWSKI" in text, "the knobs the prior ran under"
     assert "\n  accepted: other_observation\n" in text, "the escape hatch the inference recorded"
     assert "\n  knobs:\n    (none)\n" in text, "a manifest written with no config says so"
@@ -6931,7 +7017,7 @@ def test_the_choice_for_a_taken_name_reaches_only_the_record_written_at_the_end(
     given, so the stage's own default stays the one place it is written down, and each refuses a choice it
     does not know at its entry, before anything is simulated, drawn or trained."""
     from core import orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.observations import RecordingSet
     seen = {}
     monkeypatch.setattr(orchestrator, "generate_observations", lambda c, **k: seen.update(observation=k) or "OBS")
@@ -6941,7 +7027,7 @@ def test_the_choice_for_a_taken_name_reaches_only_the_record_written_at_the_end(
     monkeypatch.setattr(orchestrator, "build_truncation_region", lambda *a, **k: seen.update(region=k) or "REGION")
     monkeypatch.setattr(orchestrator, "build_posterior", lambda *a, **k: seen.update(training=k) or "CHILD")
     cfg = _nad_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     rec = RecordingSet(spont="x.npy", T_obs_s=1.0)
     calls = (
         (lambda **k: orchestrator.simulated_inference(cfg, _sim_post(), 1.0, cell=cell, store=store, **k),

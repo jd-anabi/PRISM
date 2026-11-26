@@ -50,7 +50,7 @@ def add_config_flags(p, *, chi: bool = True, bounds_help: "str | None" = None) -
     """
     p.add_argument("--bounds", required=True, metavar="PATH", help=bounds_help or BOUNDS_HELP)
     p.add_argument("--model", default=None, metavar="NAME",
-                   help="model name" + default_text("the bounds file's parent folder, upper-cased"))
+                   help="model name" + default_text("the model folder the bounds file is in, upper-cased"))
     if chi:
         p.add_argument("--chi", dest="chi_mode", default=None, action=argparse.BooleanOptionalAction,
                        help="chi(omega) observation mode" + default_text("--no-chi"))
@@ -141,15 +141,20 @@ def add_resume_flags(p) -> None:
 
 
 def model_from_path(model, path) -> str:
-    """``model``, else ``path``'s parent folder upper-cased (the ``<kind>/<model>/`` layout every
-    input folder shares -- ``Bounds/<model>/``, ``Cells/<model>/``). The rule ``model_for`` applies
-    to ``--bounds``, written once so that a second path flag would not restate it."""
-    return str(model or Path(path).parent.name).upper()
+    """``model``, else the model ``path`` names by where it stands, upper-cased: every input of a model
+    is in the model's own folder, so a file in a folder named ``bounds`` (``Models/<model>/bounds/``)
+    names the folder above that one, and a file in a folder of any other name names that folder, as a
+    bounds file kept elsewhere always did. Read from the path alone. The rule ``model_for`` applies to
+    ``--bounds``, written once so that a second path flag would not restate it."""
+    folder = Path(path).parent
+    if folder.name.lower() == "bounds":
+        folder = folder.parent
+    return str(model or folder.name).upper()
 
 
 def model_for(args) -> str:
-    """``--model``, else the ``--bounds`` parent folder upper-cased (the ``Bounds/<model>/`` layout --
-    the same rule cells resolve by, so a command never has to hard-code a model name)."""
+    """``--model``, else the model whose folder holds the ``--bounds`` file, upper-cased (the folder
+    above ``Models/<model>/bounds/``), so a command never has to hard-code a model name."""
     return model_from_path(args.model, args.bounds)
 
 
@@ -188,8 +193,8 @@ def make_cfg(args):
         raise Refusal(
             f"'{model}' is not a model this command can run: it is neither a built-in "
             f"{list(VALID_MODELS)[:3]} nor a registered user model eligible for inference (one saved "
-            f"in Resources/Models/, with spontaneous dynamics and at least one ND parameter). Pass "
-            f"--model, or point --bounds at Bounds/<model>/.", field="model")
+            f"in its folder under Resources/Models/, with spontaneous dynamics and at least one ND parameter). "
+            f"Pass --model, or point --bounds at a file in Models/<model>/bounds/.", field="model")
     labels = (VALID_LABELS[VALID_MODELS.index(model)] if model in VALID_MODELS
               else registry.get(model).labels)
     if args.device == "cuda":

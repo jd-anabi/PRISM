@@ -68,7 +68,7 @@ def _held(**over) -> Held:
     return Held(**fields)
 
 
-def _record(check: str, *, created=None, ident=None, parents=None, config=None, cell="Cells/nadrowski/a.txt",
+def _record(check: str, *, created=None, ident=None, parents=None, config=None, cell="Models/nadrowski/cells/a.txt",
             body=None, **given) -> RecordRead:
     """One record of the check ``check`` as the store writes its manifest: its kind, its check and its form, its
     parents (the posterior and the prior in use for a record of a posterior, the prior for an audit), the configuration
@@ -406,22 +406,26 @@ def test_the_newest_record_decides_and_says_when_an_earlier_one_differed():
 def test_the_band_is_judged_by_its_worst_cell():
     """The frequency band is judged on each cell by that cell's newest record that counts, and reads the worst of the
     cells, dated by the record that decides it: a newer record of the same cell replaces an older one, and a cell's
-    record never stands for another cell's."""
-    a_passed = _record("band", created=_at(12, 9, 0), cell="Cells/nadrowski/a.txt")
-    b_failed = _record("band", created=_at(11, 9, 0), cell="Cells/nadrowski/b.txt", band_holds=False)
+    record never stands for another cell's. A record written before each model's inputs moved into the model's own
+    folder names its cell where it stood then, and is a record of that cell all the same."""
+    a_passed = _record("band", created=_at(12, 9, 0), cell="Models/nadrowski/cells/a.txt")
+    b_failed = _record("band", created=_at(11, 9, 0), cell="Models/nadrowski/cells/b.txt", band_holds=False)
     row = _row(check_lineage.rows(_held(), [a_passed, b_failed], ()), "band")
     assert (row.state, row.record, row.when) == ("Failed", b_failed, _at(11, 9, 0))
-    b_passed = _record("band", created=_at(13, 9, 0), cell="Cells/nadrowski/b.txt")
+    b_passed = _record("band", created=_at(13, 9, 0), cell="Models/nadrowski/cells/b.txt")
     row = _row(check_lineage.rows(_held(), [a_passed, b_failed, b_passed], ()), "band")
     assert (row.state, row.record) == ("Passed", b_passed), row
     row = _row(check_lineage.rows(_held(), [b_failed, a_passed, b_passed], ()), "band")
     assert row.earlier == (a_passed.manifest["id"], b_failed.manifest["id"]), "the earlier records not newest first"
-    a_look = _record("band", created=_at(14, 9, 0), cell="Cells/nadrowski/a.txt", drive_holds=None)
+    a_look = _record("band", created=_at(14, 9, 0), cell="Models/nadrowski/cells/a.txt", drive_holds=None)
     row = _row(check_lineage.rows(_held(), [a_passed, b_failed, b_passed, a_look], ()), "band")
     assert (row.state, row.record) == ("Look closer", a_look), row
-    small = _record("band", created=_at(15, 9, 0), cell="Cells/nadrowski/c.txt", repeats=8, band_holds=False)
+    small = _record("band", created=_at(15, 9, 0), cell="Models/nadrowski/cells/c.txt", repeats=8, band_holds=False)
     row = _row(check_lineage.rows(_held(), [a_passed, small], ()), "band")
     assert (row.state, row.record) == ("Passed", a_passed), "a cell with no record that counts was judged"
+    earlier = _record("band", created=_at(11, 9, 0), cell="Cells/nadrowski/b.txt", band_holds=False)
+    row = _row(check_lineage.rows(_held(), [a_passed, earlier, b_passed], ()), "band")
+    assert (row.state, row.record) == ("Passed", b_passed), "a record from before the move stood for a cell of its own"
 
 
 # ── the headline ──
@@ -1013,9 +1017,9 @@ def test_each_earlier_run_says_its_cell_its_number_and_why_it_does_not_count():
     band, audit = check_results("band"), check_results("audit")
     other = {**band, "settings": {**band["settings"], "cv_max": 0.3}}
     fixed = {**audit, "settings": {**audit["settings"], "chi_k_fixed": 4}}
-    records = [_record("band", created=_at(13, 9, 0), cell="Cells/nadrowski/a.txt"),
-               _record("band", created=_at(12, 9, 0), cell="Cells/nadrowski/b.txt"),
-               _record("band", created=_at(11, 9, 0), cell="Cells/nadrowski/a.txt", body=other),
+    records = [_record("band", created=_at(13, 9, 0), cell="Models/nadrowski/cells/a.txt"),
+               _record("band", created=_at(12, 9, 0), cell="Models/nadrowski/cells/b.txt"),
+               _record("band", created=_at(11, 9, 0), cell="Models/nadrowski/cells/a.txt", body=other),
                _record("audit", created=_at(13, 9, 0)), _record("audit", created=_at(12, 9, 0), body=fixed),
                _record("fixed_number", created=_at(13, 9, 0)),
                _record("fixed_number", created=_at(12, 9, 0), chi_k_fixed=4)]
@@ -1444,7 +1448,7 @@ def test_the_checks_read_the_model_and_the_forcing_section_of_the_configuration_
     from core.gui.session import SbiSession
     folder = {"NADROWSKI": "nadrowski", "HOPF": "hopf"}[model]
     cfg = cli.make_sim_config(model, config.VALID_LABELS[config.VALID_MODELS.index(model)],
-                              registry.state_dep_drift(model), str(config.BOUNDS_PATH / folder / bounds))
+                              registry.state_dep_drift(model), str(config.bounds_folder(folder) / bounds))
     cfg.hw = config.cpu_device()
     with _checks_page(tmp_path, chi=False, shown=False) as (_window, screen, _page, _store):
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=screen.session.inf_prior,
@@ -1603,7 +1607,7 @@ def test_the_foot_with_no_check_open_offers_the_next_check(tmp_path):
 def _cell_file() -> Path:
     """A cell file the store can record a record was made on: the master's spontaneous cell, read and never written."""
     from core import config
-    return Path(config.RESOURCES_ROOT) / "Cells" / "nadrowski" / "master_spont.txt"
+    return config.cells_folder("NADROWSKI") / "master_spont.txt"
 
 
 #: The fields a record holds the engine's own words in: its verdicts and readings, its reasons, summary and caveats,

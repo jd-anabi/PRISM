@@ -14,7 +14,7 @@ opens read-only (``model_store.builder_view``): a save writes only what the form
 Everything here is light (sympy parse + a 100-step batch-1 smoke integration, milliseconds), so it all
 runs on the GUI thread -- no run host, no dispatch. Saving is refused while a task runs anywhere in the
 app (refreshing the model combos mid-run would fight the app-wide control lock), and persistence goes
-through core/Helpers/model_store.py (the JSON + the Bounds/Cells/Units triple).
+through core/Helpers/model_store.py (the JSON + the bounds/cells/units triple, in the model's own folder).
 """
 import math
 
@@ -179,7 +179,7 @@ class ModelBuilderScreen(QWidget):
     """The user-model builder: equations, variables, parameters, validate + save.
 
     Drives sympy compilation, a short on-thread smoke integration, and model_store persistence (the
-    Bounds/Cells/Units triple plus the registry JSON -- written triple-first, JSON last, since the
+    bounds/cells/units triple plus the registry JSON -- written triple-first, JSON last, since the
     JSON is the commit point). Persists no QSettings of its own; a saved model IS the artifact.
     """
 
@@ -474,7 +474,7 @@ class ModelBuilderScreen(QWidget):
             return
         if doc is None:
             return
-        json_path = config.MODELS_PATH / f"{doc['name']}.json"
+        json_path = config.model_file(doc["name"])
         if doc["name"] != self._editing_name and json_path.exists():
             self._set_status(f"A model named '{doc['name']}' already exists -- edit it from Your own models "
                              "or pick another name.", error=True)
@@ -499,7 +499,7 @@ class ModelBuilderScreen(QWidget):
         file lists them rather than detected from its equations (which name parts the form does not hold), and
         every input, Validate and Save are disabled, until ``reset`` or the opening of another model. The file
         is only read either way."""
-        doc, reason = model_store.builder_view(config.MODELS_PATH / f"{str(name).upper()}.json")
+        doc, reason = model_store.builder_view(config.model_file(name))
         self._set_read_only(False)
         self._editing_name = doc["name"]
         self.name_edit.setText(doc["name"])

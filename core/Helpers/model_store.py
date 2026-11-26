@@ -1,9 +1,9 @@
 """Persistence for user-defined models.
 
-The source of truth is ``Resources/Models/<NAME>.json`` (schema below). Saving ALSO emits the
-decoupled ``Bounds/<name_lower>/default.txt`` + ``Cells/<name_lower>/default.txt`` +
-``Units/<name_lower>/units.txt`` triple so the config path (``cli.make_sim_config``) consumes a user
-model exactly like a built-in: its units file is found by the folder's name.
+The source of truth is the model file ``Resources/Models/<name_lower>/<NAME>.json`` (schema below), in the model's own
+folder. Saving ALSO emits the decoupled ``bounds/default.txt`` + ``cells/default.txt`` + ``units.txt`` triple into that
+folder, so the config path (``cli.make_sim_config``) consumes a user model exactly like a built-in: its units file is
+found by the folder's name.
 
 JSON schema (schema_version 4):
     {
@@ -39,7 +39,7 @@ part is never read as one left out -- a model read without its entry points woul
 variable, the one chi mode fills. Only the shapes are checked there; the expressions, the names they use and the
 units are the compiler's (``compile_model``, ``core.Models.user_model.parse_user_model``).
 
-Schema history. Every migration runs IN MEMORY on every load and save, so existing ``Resources/Models/*.json`` keep
+Schema history. Every migration runs IN MEMORY on every load and save, so existing ``Resources/Models/*/*.json`` keep
 working across every bump, and reading a file never rewrites it: an older file becomes version 4 only when it is
 saved.
 
@@ -114,7 +114,7 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 BOX_KINDS = ("linear", "log")
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,23}$")
 _BUILTIN_NAMES = frozenset({"BP", "NADROWSKI", "HOPF"})
-# Windows reserved device names: creating Bounds/<name>/... would half-fail (mkdir 'nul' silently
+# Windows reserved device names: creating Models/<name>/... would half-fail (mkdir 'nul' silently
 # does nothing on Windows), leaving a registered-but-broken model.
 _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
                               | {f"COM{i}" for i in range(1, 10)}
@@ -156,10 +156,14 @@ def _finite(value, label: str) -> float:
 
 
 def list_user_models() -> list:
-    """Saved user-model JSON paths, sorted by name. Empty if the folder doesn't exist yet."""
+    """Saved user-model JSON paths, sorted by name: in each model's folder, the JSON file named for that folder, the
+    model's name in capitals (``config.model_file``); a JSON file named for another folder is no model file. Sorted by
+    the file's name as the system compares names, as they were when every model file stood in one folder. Empty if the
+    folder doesn't exist yet."""
     if not config.MODELS_PATH.is_dir():
         return []
-    return sorted(config.MODELS_PATH.glob("*.json"))
+    found = [path for path in config.MODELS_PATH.glob("*/*.json") if path.stem.lower() == path.parent.name.lower()]
+    return sorted(found, key=lambda path: Path(path.name))
 
 
 def _fmt(v: float) -> str:
@@ -236,7 +240,7 @@ def _normalize(doc: dict) -> dict:
     intervening version. Anything else -- a version-3 doc, or one malformed -- is passed through untouched
     for ``_check_schema`` to check, or to reject with a user-facing message rather than an AttributeError
     here. Called before ``_check_schema`` on every load and save of a file older than version 4, which is
-    what lets old Resources/Models/*.json survive every schema bump; ``to_version_4`` takes it from there.
+    what lets old Resources/Models/*/*.json survive every schema bump; ``to_version_4`` takes it from there.
 
       v1 -> v2   scalar params become {value, lo, hi}, taking the placeholder box ``nd_bounds``
                  auto-generated at the time, so a migrated model keeps its exact previous behaviour.
@@ -646,7 +650,8 @@ def builder_view(path) -> tuple:
 
 
 def save_user_model(doc: dict) -> Path:
-    """Validate, compile-check, and persist a model as version 4: the JSON + the Bounds/Cells/Units triple.
+    """Validate, compile-check, and persist a model as version 4, into its own folder (``config.model_folder``): the
+    JSON + the bounds/cells/units triple.
 
     ``doc`` may be of any version the reader takes: an older one is checked by its version's rules and migrated
     first, so the file written is always version 4. The bounds and cell files declare no drive parameter: their
@@ -664,11 +669,10 @@ def save_user_model(doc: dict) -> Path:
     if missing:
         raise ValueError(f"Missing value(s) for parameter(s): {missing}.")
 
-    name_lower = name.lower()
     x_scale = float(doc["rescale"]["x_scale"])
     t_scale = float(doc["rescale"]["t_scale"])
 
-    # ── Bounds/<name_lower>/default.txt ──
+    # ── bounds/default.txt ──
     lines = ["# Non-dimensional Parameters"]
     for p in compiled.param_names:
         entry = doc["params"][p]
@@ -679,7 +683,7 @@ def save_user_model(doc: dict) -> Path:
     lines.append("# Forcing Parameters")                         # no drive parameter: the heading alone
     bounds_text = "\n".join(lines) + "\n"
 
-    # ── Cells/<name_lower>/default.txt ──
+    # ── cells/default.txt ──
     # A cell is one preparation, with one starting point, so a start drawn at random writes its range's lo: a start
     # the draw can give, in a file that is a template for the user to edit.
     lines = ["# Non-dimensional Initial Conditions"]
@@ -701,33 +705,48 @@ def save_user_model(doc: dict) -> Path:
     # Write the triple FIRST and the JSON LAST: the registry loads models from the JSON alone, so the
     # JSON write is the commit point -- a failure mid-way leaves at worst orphan text files (fixed by
     # re-saving), never a registered model whose triple is missing or stale.
-    for base, text in ((config.BOUNDS_PATH, bounds_text), (config.CELL_PATH, cells_text)):
-        folder = base / name_lower
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / "default.txt", "w", encoding="utf-8") as fh:
+    for path, text in ((config.bounds_folder(name) / "default.txt", bounds_text),
+                       (config.cells_folder(name) / "default.txt", cells_text),
+                       (config.units_file(name), units_text)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-    units_folder = config.UNITS_PATH / name_lower
-    units_folder.mkdir(parents=True, exist_ok=True)
-    with open(units_folder / "units.txt", "w", encoding="utf-8") as fh:
-        fh.write(units_text)
-    config.MODELS_PATH.mkdir(parents=True, exist_ok=True)
-    json_path = config.MODELS_PATH / f"{name}.json"
+    json_path = config.model_file(name)
     with open(json_path, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=2)
     return json_path
 
 
 def delete_user_model(name: str) -> None:
-    """Remove a user model's emitted Bounds/Cells/Units folders, then its JSON. Built-ins are refused.
+    """Remove a user model's emitted bounds and cells folders and its units file, then its JSON, then its folder when
+    nothing else is in it. Built-ins are refused.
 
-    The JSON goes LAST (mirror of save_user_model's commit order): if a folder rmtree fails (e.g. a
-    file held open on Windows), the JSON survives, the model stays registered, and a retry converges
-    -- deleting the JSON first would orphan the folders with no UI path to remove them."""
+    The JSON goes LAST of the model's own files (mirror of save_user_model's commit order): if a folder rmtree fails
+    (e.g. a file held open on Windows), the JSON survives, the model stays registered, and a retry converges --
+    deleting the JSON first would orphan the folders with no UI path to remove them. What the person put in the
+    model's folder stays, the folder with it: its plans and its experiments, and any other file. With no file left in
+    it, the folder goes too, its empty folders with it, so that a later save of the same name finds no folder of an
+    earlier model in its way."""
     name = validate_name(name)                                  # also blocks the built-in names/folders
-    for base in (config.BOUNDS_PATH, config.CELL_PATH, config.UNITS_PATH):
-        folder = base / name.lower()
+    for folder in (config.bounds_folder(name), config.cells_folder(name)):
         if folder.is_dir():
             shutil.rmtree(folder)
-    json_path = config.MODELS_PATH / f"{name}.json"
+    config.units_file(name).unlink(missing_ok=True)
+    json_path = config.model_file(name)
     if json_path.exists():
         json_path.unlink()
+    _remove_if_empty(config.model_folder(name))
+
+
+def _remove_if_empty(folder: Path) -> None:
+    """``folder`` and the folders in it, the deepest first, when no file is left anywhere in it; nothing when one is.
+    Only empty folders are removed, each by itself, so that a file is never taken with them. The model is deleted by
+    then, so a folder that cannot be removed (one held open on Windows) is left where it is, unsaid."""
+    if not folder.is_dir() or any(not path.is_dir() for path in folder.rglob("*")):
+        return
+    try:
+        for path in sorted(folder.rglob("*"), key=lambda path: len(path.parts), reverse=True):
+            path.rmdir()
+        folder.rmdir()
+    except OSError:
+        pass

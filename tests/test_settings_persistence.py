@@ -36,11 +36,11 @@ import pytest                                                      # noqa: E402
 def test_missing_picker_key_restores_to_default_not_blank():
     """A saved selection whose file is gone must leave the picker at its default, never blank it via
     setCurrentIndex(-1)."""
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.gui.widgets.artifact_picker import ArtifactPicker
 
     qt_app()
-    picker = ArtifactPicker(CELL_PATH / "nadrowski")
+    picker = ArtifactPicker(cells_folder("nadrowski"))
     picker.restore_key("nadrowski/does_not_exist.txt")
     assert picker.combo.currentIndex() >= 0, "a stale key blanked the combo"
     picker.deleteLater()
@@ -988,7 +988,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     remembered as it was."""
     from types import SimpleNamespace
     from core import orchestrator
-    from core.config import BOUNDS_PATH
+    from core.config import bounds_folder
     from core.gui import settings as st
     from core.gui.remembered import BOUNDS_KEY, PRIOR_KEY
     from core.gui.run.controller import controller
@@ -1016,7 +1016,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     stand_in.release(SimpleNamespace(kind="prior", id="20261008T120400", name="retrain_prior", manifest=None))
     turn_until(app, lambda: not controller().is_live(), 10.0)
     assert remembered() == ("master_tier1.txt", "20261008T120400")
-    assert screen.session.cfg.sources["bounds"] == str(BOUNDS_PATH / "nadrowski" / "master_tier1.txt")
+    assert screen.session.cfg.sources["bounds"] == str(bounds_folder("nadrowski") / "master_tier1.txt")
     page.typed_tick.setChecked(True)
     page.names.name.setText("retrain_prior_2")
     page.read_facts()
@@ -1065,20 +1065,27 @@ def _last_time(store, tmp_path, monkeypatch, **changed) -> dict:
     zz_retrain trained with it, a plan zz_last in the test's own folder of plans, each remembered as in use last time
     with the kind the bounds file sets. ``changed`` names keys of the settings file to write otherwise (None leaves one
     out). The records, the plans folder and what was written, by key."""
+    from core.gui import plans as window_plans
     from core.gui import remembered
     from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact
     cfg = _nad_cfg()
     prior = _prior_artifact(store, cfg, name="").id
     posterior = _posterior_artifact(store, cfg, name="zz_retrain", parents={"prior": prior}).id
     plans = tmp_path / "plans"
-    (plans / "nadrowski").mkdir(parents=True)
-    (plans / "nadrowski" / "zz_last.txt").write_bytes(_LAST_PLAN.encode("utf-8"))
+    window_plans.model_folder(plans, "NADROWSKI").mkdir(parents=True)
+    (window_plans.model_folder(plans, "NADROWSKI") / "zz_last.txt").write_bytes(_LAST_PLAN.encode("utf-8"))
     written = {remembered.MODEL_KEY: "NADROWSKI", remembered.KIND_KEY: "false", remembered.BOUNDS_KEY: "master.txt",
                remembered.BOUNDS_MODEL_KEY: "NADROWSKI", remembered.PRIOR_KEY: prior,
                remembered.POSTERIOR_KEY: posterior, remembered.LAST_USED_KEY.format("nadrowski"): "zz_last"}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
     return {"prior": prior, "posterior": posterior, "plans": plans, "written": written}
+
+
+def _plans_of(held, model) -> Path:
+    """The folder of ``model``'s plans in the folder of plans of a launch before this one (``_last_time``)."""
+    from core.gui import plans as window_plans
+    return window_plans.model_folder(held["plans"], model)
 
 
 def _phrase(store, kind, ident) -> str:
@@ -1147,10 +1154,10 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     elif case == "the plan of another model":
         changed[remembered.LAST_USED_KEY.format("nadrowski")] = "zz_hopf"
     held = _last_time(store, tmp_path, monkeypatch, **changed)
-    folder = held["plans"] / "nadrowski"
+    folder = _plans_of(held, "NADROWSKI")
     if case == "a prior made on another bounds file":
         tier1 = _nad_cfg()
-        tier1.sources = {**tier1.sources, "bounds": str(config.BOUNDS_PATH / "nadrowski" / "master_tier1.txt")}
+        tier1.sources = {**tier1.sources, "bounds": str(config.bounds_folder("nadrowski") / "master_tier1.txt")}
         other = _prior_artifact(store, tier1, name="zz_tier1").id
         remembered.put(remembered.PRIOR_KEY, other)
     elif case == "a prior made for another model":
@@ -1181,11 +1188,11 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
                                                  f"{_LAST_PLAN}".encode("utf-8"))
     elif case == "Hopf, from its own places":
         hopf = _nad_cfg()
-        hopf.sources = {**hopf.sources, "bounds": str(config.BOUNDS_PATH / "hopf" / "cell.txt")}
+        hopf.sources = {**hopf.sources, "bounds": str(config.bounds_folder("hopf") / "cell.txt")}
         held["prior"] = _prior_artifact(store, hopf, name="", model="HOPF").id
         held["posterior"] = _posterior_artifact(store, hopf, name="zz_hopf", parents={"prior": held["prior"]}).id
-        (held["plans"] / "hopf").mkdir()
-        (held["plans"] / "hopf" / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
+        _plans_of(held, "HOPF").mkdir(parents=True)
+        (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
         remembered.put_many([(remembered.MODEL_KEY, "HOPF"), (remembered.BOUNDS_KEY, "cell.txt"),
                              (remembered.BOUNDS_MODEL_KEY, "HOPF"), (remembered.PRIOR_KEY, held["prior"]),
                              (remembered.POSTERIOR_KEY, held["posterior"]),
@@ -1197,8 +1204,8 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     elif case == "the plan under another spelling":
         (folder / "zz_last.txt").rename(folder / "ZZ_Last.txt")
     elif case == "the plan of another model":
-        (held["plans"] / "hopf").mkdir()
-        (held["plans"] / "hopf" / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
+        _plans_of(held, "HOPF").mkdir(parents=True)
+        (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
     found = remembered.remembered_picks(store=store, plans_folder=held["plans"])
     prior, posterior = held["prior"], held["posterior"]
     whole = remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior, "zz_last",
@@ -1266,7 +1273,7 @@ def test_a_picks_reading_writes_nothing(store, tmp_path, monkeypatch):
     monkeypatch.setattr(QSettings, "setValue", lambda qs, key, value: (written.append(key), kept(qs, key, value))[1])
     for _ in range(3):
         assert remembered.remembered_picks(store=store, plans_folder=held["plans"]).model == "NADROWSKI"
-    (held["plans"] / "nadrowski" / "zz_last.txt").unlink()
+    (_plans_of(held, "NADROWSKI") / "zz_last.txt").unlink()
     assert remembered.remembered_picks(store=store, plans_folder=held["plans"]).plan is None
     assert (path.read_bytes(), os.stat(path).st_mtime_ns) == before and written == []
 

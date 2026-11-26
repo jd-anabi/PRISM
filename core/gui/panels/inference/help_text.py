@@ -9,9 +9,9 @@ HELP = {
              "for; HOPF and BP are alternatives. User-defined models are inferable too if they have no "
              "forcing (spontaneous dynamics) and at least one parameter — but their calibration is not "
              "pre-tuned, so validate SBC/TARP per model.",
-    "bounds": "Parameter-bounds file (Resources/Bounds/<model>) defining the inference box: which "
+    "bounds": "Parameter-bounds file (Resources/Models/<model>/bounds) defining the inference box: which "
               "parameters are inferred and the prior range of each.",
-    "cell": "A cell file (Resources/Cells/<model>) whose parameter values are the ground truth — the "
+    "cell": "A cell file (Resources/Models/<model>/cells) whose parameter values are the ground truth — the "
             "simulator uses them to generate a synthetic observation.",
     "n_samples": "How many draws are taken from the posterior for the estimates, the corner plot and the check of "
                  "what it predicts. More draws make the percentiles steadier and the run longer.",
@@ -154,7 +154,7 @@ HELP = {
              "rather than rescaling them. Plot axes and unit labels follow this choice. Frequency is "
              "special: the pipeline consumes a drive frequency as inverse cell TIME, so for an `ms` cell "
              "the frequency unit must be kHz — a mismatch is reported when the config is built.",
-    "units_mode": "Take the units from the model's units file (Resources/Units/<model>/units.txt), or "
+    "units_mode": "Take the units from the model's units file (Resources/Models/<model>/units.txt), or "
                   "type them directly as space-separated tokens.",
     "units_text": "Space-separated unit tokens, one per physical dimension — e.g. “nm ms pN kHz”. Any "
                   "unit pint understands works; they are matched to quantities by DIMENSION, not order.",

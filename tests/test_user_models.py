@@ -8,7 +8,7 @@ WHAT THESE LOCK DOWN
       IDENTICAL to the original math (SBI training data depends on it), and the new step/triangular/
       exponential kinds follow the same nondimensionalization.
     * registry appends user models WITHOUT moving the built-ins (positional VALID_LABELS consumers),
-      and model_store's emitted Bounds/Cells/Units triple round-trips through the untouched config path.
+      and model_store's emitted bounds/cells/units triple round-trips through the untouched config path.
     * model_store reads the model file's versions 1 to 4 -- an older file checked by the rules it has
       always been checked by, then migrated in memory, nothing on disk rewritten; a version-4 file
       checked strictly -- and writes version 4; the builder opens a model that uses a part it cannot
@@ -1009,7 +1009,7 @@ def _doc(name="UMTEST", forcing_entry=None):
 
 
 def test_model_store_round_trip_emits_a_parseable_triple():
-    """Save -> the emitted Bounds/Cells/Units parse through file_manager, param order follows the
+    """Save -> the emitted bounds/cells/units parse through file_manager, param order follows the
     discovery order, the t_scale lower bound stays strictly positive (t_nd_max divides by it), and
     delete removes every artifact. The model saved has a drive on x: its JSON is version 4, the drive
     an entry point F_x, and its bounds file declares no drive parameter."""
@@ -1018,18 +1018,18 @@ def test_model_store_round_trip_emits_a_parseable_triple():
     try:
         model_store.save_user_model(_doc(name, sin))
         b_params, b_rescale, b_forcing, _ = file_manager.parse_bounds_file(
-            str(config.BOUNDS_PATH / folder / "default.txt"))
+            str(config.bounds_folder(folder) / "default.txt"))
         assert list(b_params) == ["k1", "d0"]
         assert list(b_forcing) == [], "a drive parameter was emitted"
         lo, hi = b_rescale["t_scale"][1]
         assert lo == 0.005 and hi == 0.02                          # (v/2, 2v), strictly positive
         inits, _, v_rescale, _ = file_manager.parse_values_file(
-            str(config.CELL_PATH / folder / "default.txt"))
+            str(config.cells_folder(folder) / "default.txt"))
         assert list(inits) == ["x_init", "y_init"]
         assert v_rescale == {"x_scale": 10.0, "t_scale": 0.01}
-        assert set(file_manager.parse_units_file(str(config.UNITS_PATH / folder / "units.txt"))) == {"nm", "s"}
+        assert set(file_manager.parse_units_file(str(config.units_file(folder)))) == {"nm", "s"}
 
-        doc = model_store.load_user_model(config.MODELS_PATH / f"{name}.json")
+        doc = model_store.load_user_model(config.model_file(name))
         # the version-1 _doc migrated all the way to version 4 on save, its drive an entry point
         assert doc["name"] == name and doc["schema_version"] == 4
         assert doc["entry_points"] == [{"name": "F_x"}]
@@ -1045,9 +1045,54 @@ def test_model_store_round_trip_emits_a_parseable_triple():
             raise AssertionError("built-in name not refused")
     finally:
         _remove_user_model(name)
-    assert not (config.MODELS_PATH / f"{name}.json").exists()
-    for base in (config.BOUNDS_PATH, config.CELL_PATH, config.UNITS_PATH):
-        assert not (base / folder).exists()
+    assert not config.model_file(name).exists() and not config.model_folder(folder).exists()
+
+
+def test_deleting_a_model_keeps_its_plans_and_experiments(tmp_path, monkeypatch):
+    """A model of one's own is saved into its own folder, named for it in lower case: its bounds file, its cell and
+    its units file, then its model file, named for it in capitals, which is how the model is listed; a file in a
+    model's folder named for another, or one in the folder of every model's, is no model. Deleting the model takes out
+    what its save wrote. What a person put in the folder stays: a plan or an experiment keeps the folder, both folders
+    and every file in them; and with neither the folder goes whole, so that nothing stands in the way of a later save
+    of the same name. Tried with every model's folder in a folder of this test's own, the real inputs never touched."""
+    models = tmp_path / "Models"
+    monkeypatch.setattr(config, "MODELS_PATH", models)
+    name = "UMTESTKEEP"
+    folder = models / "umtestkeep"
+
+    def held() -> list:
+        return sorted(path.relative_to(models).as_posix() for path in models.rglob("*"))
+
+    model_store.save_user_model(_doc(name))
+    assert held() == ["umtestkeep", "umtestkeep/UMTESTKEEP.json", "umtestkeep/bounds", "umtestkeep/bounds/default.txt",
+                      "umtestkeep/cells", "umtestkeep/cells/default.txt", "umtestkeep/units.txt"]
+    (models / "other").mkdir()
+    for stray in (models / "other" / "UMTESTKEEP.json", models / "UMTESTKEEP.json"):
+        stray.write_text((folder / "UMTESTKEEP.json").read_text(encoding="utf-8"), encoding="utf-8")
+    assert model_store.list_user_models() == [config.model_file(name)]
+    for stray in (models / "other" / "UMTESTKEEP.json", models / "UMTESTKEEP.json"):
+        stray.unlink()
+    (models / "other").rmdir()
+    plan, experiment = config.plans_folder(name) / "retrain.txt", config.experiments_folder(name) / "bench.json"
+    typed = {plan: b"# Training\nnum_runs = 10\n", experiment: b"{}\n"}
+    for kept in ((plan, experiment), (plan,), (experiment,)):
+        model_store.save_user_model(_doc(name))
+        for path in typed:
+            path.parent.mkdir(exist_ok=True)
+        for path in kept:
+            path.write_bytes(typed[path])
+        model_store.delete_user_model(name)
+        assert held() == sorted({"umtestkeep", "umtestkeep/experiments", "umtestkeep/plans",
+                                 *(path.relative_to(models).as_posix() for path in kept)}), kept
+        assert [path.read_bytes() for path in kept] == [typed[path] for path in kept], kept
+        for path in kept:
+            path.unlink()
+    model_store.save_user_model(_doc(name))               # both folders there, neither holding a file
+    model_store.delete_user_model(name)
+    assert held() == []
+    model_store.save_user_model(_doc(name))               # neither folder there
+    model_store.delete_user_model(name)
+    assert held() == [] and not folder.exists()
 
 
 def _doc_v2(name="UMTESTV2", params=None):
@@ -1104,10 +1149,10 @@ def test_custom_param_bounds_emitted_verbatim():
     name, folder = "UMTESTBND", "umtestbnd"
     try:
         model_store.save_user_model(_doc_v2(name))
-        b_params, _, _, _ = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / folder / "default.txt"))
+        b_params, _, _, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.txt"))
         assert b_params["k1"][1] == (0.5, 1.5)                     # custom box, not _nd_bounds(1.0)=(0,2)
         assert b_params["d0"][1] == (0.01, 0.1)                    # not _nd_bounds(0.05)=(-0.95,1.05)
-        _, vals, _, _ = file_manager.parse_values_file(str(config.CELL_PATH / folder / "default.txt"))
+        _, vals, _, _ = file_manager.parse_values_file(str(config.cells_folder(folder) / "default.txt"))
         assert vals["k1"] == 1.0 and vals["d0"] == 0.05
     finally:
         _remove_user_model(name)
@@ -1126,13 +1171,13 @@ def test_param_bounds_validation_rejects_bad_boxes():
             assert needle in str(e), e
         else:
             raise AssertionError(f"bad box not refused: {params}")
-    assert not (config.MODELS_PATH / f"{name}.json").exists()
+    assert not config.model_file(name).exists()
 
 
 def test_v1_params_migrate_to_placeholder_boxes():
     """schema_version-1 scalar params migrate IN MEMORY to placeholder boxes (non-mutating), and a
     version-3 doc, the normaliser's own version, is returned unchanged. This is what keeps old
-    Resources/Models/*.json working across the schema bumps: every older file is checked as version 3
+    Resources/Models/*/*.json working across the schema bumps: every older file is checked as version 3
     before it is read as version 4."""
     v1 = {"schema_version": 1, "name": "X", "variables": [], "params": {"k": 2.0, "d0": 0.05},
           "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
@@ -1180,7 +1225,7 @@ def test_box_kind_is_validated_and_a_log_box_needs_a_positive_lower_bound():
             assert needle in str(e), e
         else:
             raise AssertionError(f"bad box not refused: {params}")
-    assert not (config.MODELS_PATH / f"{name}.json").exists()
+    assert not config.model_file(name).exists()
 
 
 def test_a_log_box_reaches_the_registry_and_the_prior_mask():
@@ -1212,7 +1257,7 @@ def test_a_log_box_reaches_the_registry_and_the_prior_mask():
         from core import cli as _cli
         from core.SBI.reparam import nd_log_mask
         cfg = _cli.make_sim_config(name, list(registry.get(name).labels), False,
-                                   str(config.BOUNDS_PATH / name.lower() / "default.txt"))
+                                   str(config.bounds_folder(name.lower()) / "default.txt"))
         order = list(cfg.params_dict)                       # discovery order == compiled.param_names
         mask = nd_log_mask(cfg, log_params=orchestrator._log_params_for(cfg)).tolist()
         assert mask == [n == "k1" for n in order], (order, mask)
@@ -1237,7 +1282,7 @@ def test_a_zero_drive_frequency_is_refused():
         assert "freq must be > 0" in str(e), e
     else:
         raise AssertionError("freq = 0 not refused")
-    assert not (config.MODELS_PATH / f"{name}.json").exists()
+    assert not config.model_file(name).exists()
 
 
 def test_builder_param_row_preserves_and_defaults():
@@ -1457,7 +1502,7 @@ def test_the_builder_refuses_at_validate_what_save_would_refuse():
                 assert box.beneath == gui_fields.fix_sentence(field), box.beneath
                 assert needle in box.sentence, box.sentence
                 assert box.sentence in mb.status.text(), mb.status.text()
-            assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
+            assert not config.model_file(name).exists(), "a refused model was saved"
 
         # a t_scale AT the ceiling: the rule is "below", so the ceiling itself is refused
         mb.t_scale.setText(repr(model_store.T_SCALE_MAX_S))
@@ -1477,7 +1522,7 @@ def test_a_negative_drive_amplitude_is_refused_at_load(tmp_path):
     said = model_store.forcing_value_problem("x", "amp", -0.5)
     assert said and said.startswith("Variable 'x': forcing amp must be >= 0 (got -0.5)"), said
 
-    doc = json.loads((config.MODELS_PATH / "SHM.json").read_text(encoding="utf-8"))
+    doc = json.loads(config.model_file("SHM").read_text(encoding="utf-8"))
     doc["variables"][0]["forcing"] = {"kind": "sin", "params": {"amp": -0.5, "freq": 10.0,
                                                                 "phase": 0.0, "offset": 0.0}}
     saved = tmp_path / "SHM.json"                  # a copy: nothing under Resources/ is written
@@ -1532,7 +1577,7 @@ def test_a_version_3_file_is_checked_by_todays_rules_before_it_migrates(tmp_path
     amplitude, or a sinusoidal drive missing three of its settings, it is refused at load with the sentence it has
     always been refused with."""
     import json
-    shm = json.loads((config.MODELS_PATH / "SHM.json").read_text(encoding="utf-8"))
+    shm = json.loads(config.model_file("SHM").read_text(encoding="utf-8"))
     saved = tmp_path / "SHM.json"                  # a copy: nothing under Resources/ is written
 
     def load_with(drive):
@@ -1579,7 +1624,7 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
                 with pytest.raises(ModelParseError) as refused:
                     read()
                 assert str(refused.value) == today, (drift, str(refused.value))
-            assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
+            assert not config.model_file(name).exists(), "a refused model was saved"
 
         undriven = _doc_version_3(name)
         undriven["variables"][0]["drift"] = "-k1*x) + (y"
@@ -1603,7 +1648,7 @@ def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
     files = []
     for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2"):
         copied = tmp_path / f"{name}.json"
-        shutil.copy2(config.MODELS_PATH / f"{name}.json", copied)
+        shutil.copy2(config.model_file(name), copied)
         files.append(copied)
     assert json.loads(files[0].read_text(encoding="utf-8"))["schema_version"] == 4
     driven = tmp_path / "UMTESTTHREE.json"
@@ -1744,9 +1789,9 @@ def test_a_variable_may_start_at_random_from_a_range(tmp_path):
     assert lowest <= float(drawn[:, 1].min()) < float(drawn[:, 1].max()) <= highest, drawn[:, 1]
     try:
         model_store.save_user_model(starting(x=whole, xa=uniform))
-        written = json.loads((config.MODELS_PATH / "UMTESTSTART.json").read_text(encoding="utf-8"))
+        written = json.loads(config.model_file("UMTESTSTART").read_text(encoding="utf-8"))
         assert [v["init"] for v in written["variables"]] == [whole, uniform, 0.5], written["variables"]
-        cell = file_manager.parse_values_file(str(config.CELL_PATH / "umteststart" / "default.txt"))[0]
+        cell = file_manager.parse_values_file(str(config.cells_folder("umteststart") / "default.txt"))[0]
         assert cell == {"x_init": 0.0, "xa_init": -0.5, "c_init": 0.5}, cell
     finally:
         _remove_user_model("UMTESTSTART")
@@ -1794,9 +1839,8 @@ def test_unknown_versions_are_refused(tmp_path):
                 read(path if read is model_store.load_user_model else doc)
             said = str(refused.value)
             assert "versions 1 to 4" in said and repr(version) in said, (version, read.__name__, said)
-    assert not (config.MODELS_PATH / f"{name}.json").exists(), "a refused model was saved"
-    for base in (config.BOUNDS_PATH, config.CELL_PATH, config.UNITS_PATH):
-        assert not (base / name.lower()).exists(), base
+    assert not config.model_file(name).exists(), "a refused model was saved"
+    assert not config.model_folder(name).exists(), "a refused model's folder was made"
 
 
 def test_a_save_writes_version_4():
@@ -1806,14 +1850,14 @@ def test_a_save_writes_version_4():
     Forcing section's heading, empty, as the files of a model without a drive always have."""
     import json
     name, folder = "UMTESTSAVED", "umtestsaved"
-    json_path = config.MODELS_PATH / f"{name}.json"
+    json_path = config.model_file(name)
 
     def files_have_no_drive():
-        _, _, declared, _ = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / folder / "default.txt"))
+        _, _, declared, _ = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / "default.txt"))
         assert list(declared) == [], declared
-        for base in (config.BOUNDS_PATH, config.CELL_PATH):
-            lines = (base / folder / "default.txt").read_text(encoding="utf-8").splitlines()
-            assert lines[-1] == "# Forcing Parameters" and lines[-2].startswith("t_scale"), (base, lines)
+        for kind in (config.bounds_folder(folder), config.cells_folder(folder)):
+            lines = (kind / "default.txt").read_text(encoding="utf-8").splitlines()
+            assert lines[-1] == "# Forcing Parameters" and lines[-2].startswith("t_scale"), (kind, lines)
 
     try:
         model_store.save_user_model(_doc(name))
@@ -1841,12 +1885,13 @@ def test_a_model_with_a_drive_is_still_refused_by_inference():
     model without its drive is admitted."""
     import json
     names = ("UMTESTDRIVEN", "UMTESTRESAVED", "UMTESTENTRY", "UMTESTUNDRIVEN")
-    on_disk = config.MODELS_PATH / f"{names[0]}.json"
+    on_disk = config.model_file(names[0])
     with_entry = {"schema_version": 4, "name": names[2],
                   "variables": [{"name": "x", "drift": "-k1*x + F", "D": "d0", "init": 0.1}],
                   "entry_points": [{"name": "F"}],
                   "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     try:
+        on_disk.parent.mkdir(parents=True, exist_ok=True)
         on_disk.write_text(json.dumps(_doc_version_3(names[0], _SIN_DRIVE), indent=2), encoding="utf-8")
         held = (on_disk.read_bytes(), on_disk.stat().st_mtime_ns)
         model_store.save_user_model(_doc_version_3(names[1], _SIN_DRIVE))
@@ -1950,7 +1995,7 @@ def test_a_fixed_start_is_unchanged(monkeypatch):
     monkeypatch.setattr(registry, "make_user_simulator", simulator)
     try:
         model_store.save_user_model(_doc_version_3(name))              # its bounds, cell and units files
-        (config.MODELS_PATH / f"{name}.json").write_text(json.dumps(_doc_version_3(name), indent=2), encoding="utf-8")
+        config.model_file(name).write_text(json.dumps(_doc_version_3(name), indent=2), encoding="utf-8")
         registry.load_user_models()
         assert [p.name for p, _ in registry.load_errors if p.stem in ("SHM", name)] == [], registry.load_errors
         t = torch.linspace(0.0, 2.0, 41)
@@ -1959,7 +2004,7 @@ def test_a_fixed_start_is_unchanged(monkeypatch):
             for dtype in (torch.float32, torch.float64):
                 hw = config.DeviceConfig(device=cpu, dtype=dtype, batch_size=8)
                 cfg = cli.make_sim_config(model, spec.labels, spec.state_dep_drift,
-                                          str(config.BOUNDS_PATH / model.lower() / "default.txt"), hw=hw)
+                                          str(config.bounds_folder(model.lower()) / "default.txt"), hw=hw)
                 assert not cfg.inits_dict, "the premise: a configuration made with no cell"
                 places = (("drawn_inits", 16, lambda: drawn_inits(spec, 16, np.random, dtype=dtype, device=cpu)),
                           ("training", 16, lambda: pipeline._training_inits(model, 16, 2, dtype, cpu)),
@@ -2090,7 +2135,7 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
     saves = []
     monkeypatch.setattr(model_store, "save_user_model", saves.append)
     four, three = "UMTESTREADONLY", "UMTESTREADTHREE"
-    paths = {name: config.MODELS_PATH / f"{name}.json" for name in (four, three)}
+    paths = {name: config.model_file(name) for name in (four, three)}
     box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
     with_intermediate = {"schema_version": 4, "name": four,
                          "variables": [{"name": "x", "drift": "-k*q", "D": "d0", "init": 0.1}],
@@ -2099,6 +2144,8 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
                                     "c0": dict(box)},
                          "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     try:
+        for path in paths.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
         paths[four].write_text(json.dumps(with_intermediate, indent=2), encoding="utf-8")
         paths[three].write_text(json.dumps(_doc_version_3(three, _SIN_DRIVE), indent=2), encoding="utf-8")
         held = {name: (path.read_bytes(), path.stat().st_mtime_ns) for name, path in paths.items()}
@@ -2137,8 +2184,8 @@ def test_the_builder_opens_a_model_that_uses_version_4_parts_read_only(tmp_path,
         mb._validate_clicked()
         assert mb.status.text().startswith("'UMTESTAFTER' is valid"), mb.status.text()
     finally:
-        for path in paths.values():
-            path.unlink(missing_ok=True)
+        for name in paths:
+            _remove_user_model(name)
 
     every = tmp_path / "UMTESTFOUR.json"
     every.write_text(json.dumps(_doc_version_4()), encoding="utf-8")
@@ -2156,12 +2203,14 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     qt_app()
     name, older = "UMTESTEDITFOUR", "UMTESTEDITONE"
-    json_path, older_path = (config.MODELS_PATH / f"{n}.json" for n in (name, older))
+    json_path, older_path = (config.model_file(n) for n in (name, older))
     doc = {"schema_version": 4, "name": name,
            "variables": [{"name": "x", "drift": "-k1*x", "D": "d0", "init": 0.1},
                          {"name": "y", "drift": "-y + x", "D": "0", "init": 0.0}],
            "params": _doc_version_3()["params"], "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     try:
+        for path in (json_path, older_path):
+            path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
         mb = build_part(ModelBuilderScreen)
         mb.load_existing(name)
@@ -2186,7 +2235,7 @@ def test_the_builder_opens_a_version_4_file_without_those_parts_for_editing():
         assert written["schema_version"] == 4, written["schema_version"]
         assert [sorted(v) for v in written["variables"]] == [["D", "drift", "init", "name"]] * 2, written
 
-        shipped = config.MODELS_PATH / "SHM.json"
+        shipped = config.model_file("SHM")
         held = (shipped.read_bytes(), shipped.stat().st_mtime_ns)
         mb.load_existing("SHM")
         assert mb.status.text() == "Editing 'SHM'. Renaming saves a copy under the new name.", mb.status.text()
@@ -2214,7 +2263,7 @@ def test_a_model_opened_after_a_read_only_one_is_editable_and_shows_its_own_fiel
         return sorted((type(w).__name__, w.currentText() if isinstance(w, QComboBox) else w.text())
                       for w in _live_inputs(builder))
 
-    paths = [config.MODELS_PATH / f"{name}.json" for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM2")]
+    paths = [config.model_file(name) for name in ("HAIRBUNDLEGATINGSPRING3D", "SHM2")]
     held = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
     models = build_part(ModelsScreen, on_saved=lambda name: None)
     builder = models.builder
@@ -2251,7 +2300,7 @@ def test_a_random_start_opens_the_builder_read_only(monkeypatch):
     saves = []
     monkeypatch.setattr(model_store, "save_user_model", saves.append)
     name = "UMTESTRANDOMSTART"
-    path = config.MODELS_PATH / f"{name}.json"
+    path = config.model_file(name)
     box = {"value": 1.0, "lo": 0.5, "hi": 2.0, "box": "linear"}
     drawn = {"draw": "uniform", "lo": -1.0, "hi": 1.0}
     doc = {"schema_version": 4, "name": name,
@@ -2267,6 +2316,7 @@ def test_a_random_start_opens_the_builder_read_only(monkeypatch):
     reason = ("This model uses random starts, which the model builder cannot show yet. It is open read-only, so that a "
               "save cannot drop them.")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
         held = (path.read_bytes(), path.stat().st_mtime_ns)
         assert model_store.builder_view(path)[1] == reason
@@ -2282,7 +2332,7 @@ def test_a_random_start_opens_the_builder_read_only(monkeypatch):
         assert saves == []
         assert (path.read_bytes(), path.stat().st_mtime_ns) == held, "opening the model rewrote it"
     finally:
-        path.unlink(missing_ok=True)
+        _remove_user_model(name)
 
 
 def test_model_store_rejects_unusable_values_and_names():
@@ -2310,7 +2360,7 @@ def test_model_store_rejects_unusable_values_and_names():
             assert "reserved Windows device name" in str(e), e
         else:
             raise AssertionError(f"reserved device name {name} not refused")
-    assert not (config.MODELS_PATH / "UMTESTVAL.json").exists()   # nothing persisted by the refusals
+    assert not config.model_file("UMTESTVAL").exists()   # nothing persisted by the refusals
 
 
 def test_stale_bounds_file_is_detected():
@@ -2327,13 +2377,13 @@ def test_stale_bounds_file_is_detected():
            "rescale": {"x_scale": 10.0, "t_scale": 0.01}}
     try:
         model_store.save_user_model(doc)
-        json_path = config.MODELS_PATH / f"{name}.json"
+        json_path = config.model_file(name)
         stale = _json.loads(json_path.read_text(encoding="utf-8"))
         stale["variables"][0]["drift"] = "-nu*x^3 + mu*x"          # same math, swapped discovery order
         json_path.write_text(_json.dumps(stale), encoding="utf-8")
         registry.load_user_models()
         cfg = cli.make_sim_config(name, list(registry.get(name).labels), registry.state_dep_drift(name),
-                                  str(config.BOUNDS_PATH / name.lower() / "default.txt"))
+                                  str(config.bounds_folder(name.lower()) / "default.txt"))
         try:
             run_guards._assert_user_model_in_sync(cfg)
         except ValueError as e:
@@ -2349,16 +2399,16 @@ def test_registry_load_collects_errors_without_raising():
     """One valid + one corrupt file: the valid one registers, the corrupt one lands in load_errors --
     a bad file must never brick startup."""
     name = "UMTESTOK"
-    config.MODELS_PATH.mkdir(parents=True, exist_ok=True)
-    corrupt = config.MODELS_PATH / "UMTESTBAD.json"
+    corrupt = config.model_file("UMTESTBAD")
     try:
         model_store.save_user_model(_doc(name))
+        corrupt.parent.mkdir(parents=True, exist_ok=True)
         corrupt.write_text("{ not json", encoding="utf-8")
         registry.load_user_models()
         assert name in config.VALID_MODELS
         assert any(p.name == "UMTESTBAD.json" for p, _ in registry.load_errors)
     finally:
-        corrupt.unlink(missing_ok=True)
+        _remove_user_model("UMTESTBAD")
         _remove_user_model(name)
         registry.load_user_models()                                # leave a clean registry behind
     assert name not in config.VALID_MODELS

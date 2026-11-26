@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from PySide6.QtWidgets import QLineEdit
 
 from core import config
-from core.config import CELL_PATH
 from core.refusals import Refusal, require_at_least, require_between, require_positive
 from core.rng import SEED_MAX, require_seed
 
@@ -241,7 +240,7 @@ def _field(row: FormRow, form: Form):
     if row.kind == "ticked_count":
         return TickedField(IntField(row.usual, grouped=True), MIXED_WORDS, None)
     if row.kind == "cell":
-        form.cell_picker = ArtifactPicker(CELL_PATH / "nadrowski", parent=form, keeps_selection=True,
+        form.cell_picker = ArtifactPicker(config.cells_folder("NADROWSKI"), parent=form, keeps_selection=True,
                                           hint=CHOOSE_CELL)
         return form.cell_picker.combo
     raise ValueError(f"no field of the kind {row.kind!r}")

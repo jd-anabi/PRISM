@@ -18,7 +18,6 @@ from types import SimpleNamespace
 from PySide6.QtCore import QSettings
 
 from core import config
-from core.config import BOUNDS_PATH
 
 from . import settings
 
@@ -171,7 +170,7 @@ def last_plan(model: str, name: str, *, plans_folder=None):
     if path is None:
         return None
     try:
-        return plans.read_checked(path, bounds_folder=BOUNDS_PATH / model.lower())
+        return plans.read_checked(path, bounds_folder=config.bounds_folder(model))
     except engine_plans.PlanRefusal:
         return None
 
@@ -200,7 +199,7 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     kind = _KINDS.get(str(qs.value(KIND_KEY, "")).strip().lower())
     bounds = prior = posterior = None
     prior_words = posterior_words = ""
-    key, folder = settings.get_str(qs, BOUNDS_KEY, ""), BOUNDS_PATH / model.lower()
+    key, folder = settings.get_str(qs, BOUNDS_KEY, ""), config.bounds_folder(model)
     if (key and (settings.get_str(qs, BOUNDS_MODEL_KEY, "") or model) == model and Path(folder).is_dir()
             and key in file_manager.list_dir(str(folder))):
         bounds = key

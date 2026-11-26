@@ -3675,7 +3675,7 @@ def test_no_line_of_a_step_that_wraps_is_drawn_shorter_than_its_words():
             if session == "configuration":
                 inference.config_panel.model_combo.setCurrentText("NADROWSKI")
                 inference.config_panel.foot.main_button.click()    # the first step's own button: a model
-                bounds = config.BOUNDS_PATH / "nadrowski" / "master.txt"
+                bounds = config.bounds_folder("nadrowski") / "master.txt"
                 install_config(inference, inference.session.draft.make_config(bounds_path=str(bounds)))
             for step, page in pages:
                 window.go_to("inference", step)
@@ -7700,8 +7700,8 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, kind=False, plan=None, nar
     on master.txt and a posterior zz_trained trained with it, of the frequency response when ``kind`` says so, from a
     narrowing round when ``narrowed`` does, both in the test's store; each remembered as in use last time with that
     kind; and, with ``plan``, the plan zz_last holding that text in the test's own folder of plans, remembered as last
-    used. ``changed`` writes keys of the settings file otherwise (None leaves one out). The records' ids and the
-    model's folder of plans."""
+    used. ``changed`` writes keys of the settings file otherwise (None leaves one out). The records' ids, the model's
+    folder of plans and the test's own folder of plans it stands in."""
     from core.gui import plans as window_plans
     from core.gui import remembered
     from core.SBI import reparam, truncate
@@ -7719,16 +7719,17 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, kind=False, plan=None, nar
                                     region=region, over={("mode",): "chi"} if kind else None).id
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
+    folder = window_plans.model_folder(root, "NADROWSKI")
     if plan is not None:
-        (root / "nadrowski").mkdir(parents=True)
-        (root / "nadrowski" / "zz_last.txt").write_bytes(plan.encode("utf-8"))
+        folder.mkdir(parents=True)
+        (folder / "zz_last.txt").write_bytes(plan.encode("utf-8"))
     written = {remembered.MODEL_KEY: "NADROWSKI", remembered.KIND_KEY: "true" if kind else "false",
                remembered.BOUNDS_KEY: "master.txt", remembered.BOUNDS_MODEL_KEY: "NADROWSKI",
                remembered.PRIOR_KEY: prior, remembered.POSTERIOR_KEY: posterior,
                remembered.LAST_USED_KEY.format("nadrowski"): "zz_last" if plan is not None else None}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
-    return SimpleNamespace(prior=prior, posterior=posterior, folder=root / "nadrowski")
+    return SimpleNamespace(prior=prior, posterior=posterior, folder=folder, root=root)
 
 
 def _the_loads(monkeypatch, store, held, *, release=True):
@@ -7951,7 +7952,7 @@ def test_the_press_during_a_run_reads_nothing_and_changes_nothing(store, tmp_pat
     window, _home = _home_of_last_time(tmp_path)
     app = qt_app()
     inference = window.part("inference")
-    picks = remembered.remembered_picks(store=store, plans_folder=held.folder.parent)
+    picks = remembered.remembered_picks(store=store, plans_folder=held.root)
     assert picks.plan == "zz_last"
     forms = [(page.step, {key: row.value() for key, row in page.plan_fields().items()})
              for page in inference.step_pages()]
@@ -8257,8 +8258,9 @@ def test_one_press_with_hopf_last_time_fills_hopfs_own_plan(store, tmp_path, mon
     _prior_artifact(store, _nad_cfg(), name="zz_made")
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
-    (root / "hopf").mkdir(parents=True)
-    (root / "hopf" / "zz_hopf.txt").write_bytes(b"# Prior\nbounds = cell.txt\n# Training\nnum_runs = 7000\n")
+    folder = window_plans.model_folder(root, "HOPF")
+    folder.mkdir(parents=True)
+    (folder / "zz_hopf.txt").write_bytes(b"# Prior\nbounds = cell.txt\n# Training\nnum_runs = 7000\n")
     remembered.put_many([(remembered.MODEL_KEY, "HOPF"), (remembered.KIND_KEY, "false"),
                          (remembered.LAST_USED_KEY.format("hopf"), "zz_hopf")])
     window, home = _home_of_last_time(tmp_path)
@@ -9066,7 +9068,7 @@ def test_a_kept_training_whose_files_have_moved_says_why_before_anything_is_read
     goes_on = cause == "bounds renamed in its capitals"
     prior_load, posterior_load = _the_loads(monkeypatch, store, held, release=goes_on)
     copy, units = tmp_path / "bounds" / "master copy.txt", tmp_path / "units" / "units copy.txt"
-    for made, source in ((copy, config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+    for made, source in ((copy, config.bounds_folder("nadrowski") / "master.txt"),
                          (units, cli.resolve_units_file("NADROWSKI"))):
         made.parent.mkdir()
         shutil.copyfile(source, made)
@@ -9685,7 +9687,7 @@ def _a_configuration(model, bounds, tmp_path, **options):
     from pathlib import Path
     from core import cli, config, registry
     from core.Helpers import file_manager
-    folder = config.BOUNDS_PATH / model.lower()
+    folder = config.bounds_folder(model)
     labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(model)], registry.state_dep_drift(model)
     if bounds == "typed":
         params, rescale, _forcing, _ = file_manager.parse_bounds_file(str(folder / "master.txt"))
@@ -9726,11 +9728,11 @@ def _put_back(case, store, tmp_path):
     if bounds == "elsewhere":
         bounds = tmp_path / "bounds" / "master of the rig.txt"
         bounds.parent.mkdir()
-        shutil.copyfile(config.BOUNDS_PATH / "nadrowski" / "master.txt", bounds)
+        shutil.copyfile(config.bounds_folder("nadrowski") / "master.txt", bounds)
     cfg = _a_configuration(model, bounds, tmp_path, **options)
     prior = _prior_artifact(store, cfg, name=f"prior_of_{model.lower()}").id
     listed = (bounds if isinstance(bounds, str) and bounds != "typed" else
-              sorted((config.BOUNDS_PATH / model.lower()).glob("*.txt"))[0].name if bounds is None else "")
+              sorted(config.bounds_folder(model).glob("*.txt"))[0].name if bounds is None else "")
     typed = options.get("units_override") if isinstance(options.get("units_override"), tuple) else None
     return cfg, prior, model, listed, units, typed
 
@@ -10662,8 +10664,7 @@ def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store
     from tests._dialogs import forget_asked
     held = _a_launch_before(store, tmp_path, monkeypatch, plan="# Training\nnum_runs = 9000\n")
     _the_loads(monkeypatch, store, held)
-    folder = tmp_path / "plans" / "nadrowski"
-    (folder / "other.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
+    (held.folder / "other.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
     window, home = _home_of_last_time(tmp_path)
     app = qt_app()
     inference = window.part("inference")
@@ -10728,9 +10729,10 @@ def test_continue_with_these_asks_nothing_with_nothing_chosen_on_the_forms(shown
 def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan(store, tmp_path, monkeypatch):
     """With no plan used last time, Hopf on step 1's form and a plan of Hopf shown in its list, neither applied: the
     press puts Nadrowski on the form, whose list shows "No plan", and asks first, naming the model and the plan."""
+    from core.gui import plans as window_plans
     held = _a_launch_before(store, tmp_path, monkeypatch)
     _the_loads(monkeypatch, store, held)
-    hopf = held.folder.parent / "hopf"
+    hopf = window_plans.model_folder(held.root, "HOPF")
     hopf.mkdir(parents=True)
     (hopf / "hopf_plan.txt").write_bytes(b"# Training\nnum_runs = 3000\n")
     window, home = _home_of_last_time(tmp_path)
@@ -10928,7 +10930,7 @@ def test_a_chain_stopped_at_a_model_step_one_cannot_take_says_why_itself(model, 
     import shutil
     from core import config, registry
     bounds = tmp_path / "bounds of the model.txt"
-    shutil.copyfile(config.BOUNDS_PATH / "nadrowski" / "master.txt", bounds)
+    shutil.copyfile(config.bounds_folder("nadrowski") / "master.txt", bounds)
     name = "GONE_SINCE" if model == "no longer listed" else "HOPF"
     if name == "HOPF":
         monkeypatch.setattr(registry, "is_user_model", lambda named: named == "HOPF")
@@ -11017,7 +11019,7 @@ def test_continue_pressed_again_says_nothing_of_what_the_first_press_found(again
     view.continue_button.click()
     said = "Continue from batch 236 cannot start: the bounds file bounds of the rig.txt is no longer there."
     assert (view.notice.text(), inference.notice_on("training")) == (said, said), view.notice.text()
-    shutil.copyfile(config.BOUNDS_PATH / "nadrowski" / "master.txt", bounds)
+    shutil.copyfile(config.bounds_folder("nadrowski") / "master.txt", bounds)
     choose(monkeypatch, words="Keep this session")
     if again == "on Home":
         window.go_to("home")

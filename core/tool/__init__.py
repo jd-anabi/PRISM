@@ -25,8 +25,8 @@ from .fields import fix_sentence
 
 EPILOG = """\
 environment -- the only variables PRISM reads; none stands in for a flag:
-  PRISM_RESOURCES         the inputs root: Bounds/ Cells/ Units/ Models/
-                          (default <repo>/Resources)
+  PRISM_RESOURCES         the inputs root, one folder for each model under
+                          Models/ (default <repo>/Resources)
   PRISM_ARTIFACTS         the artifacts root (default <repo>/Artifacts). Every
                           subcommand writes here except smoke, which makes a
                           fresh temporary root for each run, or the one its

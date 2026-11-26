@@ -86,13 +86,13 @@ def read_offers(store, folder) -> tuple:
 
 
 def _input(kept, key: str) -> "tuple[Path, str | None] | None":
-    """The input file ``key`` the kept training was made from, where it is now and the hash it had; None for none."""
+    """The input file ``key`` the kept training was made from, where it is now and the hash it had; None for none. The
+    record's path is read where its file is now (``config.resolve_recorded``), a record's from before the inputs moved
+    into each model's own folder too."""
     held = (getattr(kept, "inputs", None) or {}).get(key)
     if not isinstance(held, dict) or not isinstance(held.get("path"), str) or not held["path"]:
         return None
-    path = Path(held["path"])
-    if not path.is_absolute():
-        path = Path(config.RESOURCES_ROOT) / path
+    path = config.resolve_recorded(held["path"])
     sha = held.get("sha256")
     return path, sha if isinstance(sha, str) and sha else None
 
@@ -289,7 +289,7 @@ def bounds_key(kept) -> "str | None":
     bounds = _input(kept, "bounds")
     if bounds is None:
         return None
-    folder = Path(config.BOUNDS_PATH) / str((getattr(kept, "config", None) or {}).get("model", "")).lower()
+    folder = config.bounds_folder((getattr(kept, "config", None) or {}).get("model", ""))
     try:
         return PurePath(bounds[0].resolve().relative_to(folder.resolve())).as_posix()
     except (ValueError, OSError):

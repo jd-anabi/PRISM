@@ -119,7 +119,7 @@ def test_the_diagnostic_guards_refuse_naming_no_flag_or_file():
     from core.config import VALID_LABELS, VALID_MODELS
     from core.diagnostics import feature_sets as fs
     banned = ("--no-chi", "--bounds", "--cell", "python -m core", "master.txt", "master_weak.txt",
-              str(config.BOUNDS_PATH), str(config.CELL_PATH))
+              str(config.MODELS_PATH))
 
     chi_cfg = _nad_cfg(chi_mode=True, chi_n_freqs=4)
     with pytest.raises(Refusal, match="has not been generalised to chi") as e:
@@ -139,7 +139,7 @@ def test_the_diagnostic_guards_refuse_naming_no_flag_or_file():
 
     spont = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
                                 registry.state_dep_drift("NADROWSKI"),
-                                str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                                str(config.bounds_folder("nadrowski") / "master_spont.txt"))
     assert not spont.has_forcing, "master_spont.txt declares no Forcing section"
     with pytest.raises(Refusal, match="no amp/freq/phase to read") as e:
         fs.assert_forced(spont, "identifiability jacobian")
@@ -827,12 +827,12 @@ def _forced_nad_cfg():
     from core import cli, config, registry
     from core.config import VALID_LABELS, VALID_MODELS
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    cell = str(config.CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
     # master.txt is the FORCED box (it declares amp/freq/phase/offset, which is what assert_forced
-    # reads); there is no Bounds/nadrowski/master_weak.txt -- master_weak is a CELL only, and every
+    # reads); there is no Models/nadrowski/bounds/master_weak.txt -- master_weak is a CELL only, and every
     # existing suite pairs that cell with these bounds.
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
     cfg.hw = config.cpu_device()
     cli.load_and_validate_gt(cfg, cell)
     return cfg
@@ -970,7 +970,7 @@ def test_the_laplace_guards_refuse_before_anything_is_created(store, monkeypatch
 
     spont = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
                                 registry.state_dep_drift("NADROWSKI"),
-                                str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                                str(config.bounds_folder("nadrowski") / "master_spont.txt"))
     spont.hw = config.cpu_device()
     Ps = len(spont.params_dict) + len(spont.rescale_params)
     ws = _posterior_artifact(store, spont, name="spont_post", V=torch.eye(Ps, dtype=torch.float64),
@@ -1238,13 +1238,13 @@ def test_identifiability_jacobian_is_chi_aware(store, monkeypatch):
     from core.config import VALID_LABELS, VALID_MODELS
     from core.diagnostics import identifiability, identifiability_jacobian
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    cell = str(config.CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
     # The smallest HONEST setup -- chi mode ignores the cell's own drive entirely (assert_forced
     # is skipped for chi in identifiability_jacobian), but cfg.ground_truth still needs a loaded cell
     # for the pre-spend refusal to pass, so this reuses the SAME forced cell/bounds pairing every
     # other test here uses rather than inventing a new bounds/cell file just for this one assertion.
     chi_cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"), chi_mode=True)
+                                  str(config.bounds_folder("nadrowski") / "master.txt"), chi_mode=True)
     chi_cfg.hw = config.cpu_device()
     cli.load_and_validate_gt(chi_cfg, cell)
     names = list(chi_cfg.params_dict) + list(chi_cfg.rescale_params)
@@ -1286,7 +1286,7 @@ def test_identifiability_jacobian_refuses_wrong_model_or_spontaneous_cfg(store):
 
     spont = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
                                 registry.state_dep_drift("NADROWSKI"),
-                                str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                                str(config.bounds_folder("nadrowski") / "master_spont.txt"))
     spont.hw = config.cpu_device()
     with pytest.raises(ValueError, match="no amp/freq/phase to read"):
         identifiability_jacobian(spont, t_obs_s=2.0, name="jac_spont")
@@ -1815,7 +1815,7 @@ def test_channel_ablation_writes_a_non_finite_displacement_as_an_explicit_verdic
     # is tier-2 mode-detected as "spontaneous" by reparam.posterior_mode, which store.load_posterior
     # then checks against the manifest's own mode -- only a genuinely spontaneous cfg agrees.
     spont = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                                str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                                str(config.bounds_folder("nadrowski") / "master_spont.txt"))
     spont.hw = config.cpu_device()
     width = SUMMARY_WIDTH + 1
     post = _ablation_posterior_with_cache(store, spont, name="abl_nan_post", net_input_dim=width,
@@ -1917,7 +1917,7 @@ def test_the_recording_geometry_is_the_training_batchs_clock():
     from core import cli, config
     from core.diagnostics import probe_math
     cfg = _nad_cfg()
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     pairs = [(1.0, 3.7300000190734863), (5.0, 3.7300000190734863), (26.909, 3.7300000190734863), (2.5, 1.0),
              (7.3, 40.0), (5.0, 30.0)]
     clocks = _batch_loop_clocks(cfg, pairs)
@@ -2012,9 +2012,9 @@ def _probe_cfg(bounds="master.txt", cell="master_spont.txt", *, chi=True):
     from core.config import VALID_LABELS, VALID_MODELS
     cfg = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
                               registry.state_dep_drift("NADROWSKI"),
-                              str(config.BOUNDS_PATH / "nadrowski" / bounds), chi_mode=chi)
+                              str(config.bounds_folder("nadrowski") / bounds), chi_mode=chi)
     cfg.hw = config.cpu_device()
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / cell))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / cell))
     return cfg
 
 
@@ -2556,7 +2556,7 @@ def test_the_mask_audit_agrees_with_the_production_warnings_on_real_training_row
     from core.SBI import pipeline
     from tests._fixtures import only_masked_probe_warnings, stand_in_gen_obs
     cfg = _nad_cfg(chi_mode=True)
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     monkeypatch.setattr(pipeline, "gen_obs", stand_in_gen_obs)
     truth = cfg.ground_truth_tensor.reshape(1, -1)
 

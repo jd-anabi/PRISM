@@ -1236,10 +1236,10 @@ def test_the_round_reads_this_observations_truth_and_no_other():
     from types import SimpleNamespace
     from core import cli, orchestrator
     from core.artifacts import LoadedObservation
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from tests._fixtures import _nad_cfg
     cfg = _nad_cfg()
-    cell = str(CELL_PATH / "nadrowski" / "master_weak.txt")
+    cell = str(cells_folder("nadrowski") / "master_weak.txt")
     cli.load_and_validate_gt(cfg, cell)                      # the session's earlier simulated inference
     cfg.T_obs = 200.0
     assert cfg.has_ground_truth
@@ -1306,12 +1306,12 @@ def test_a_narrowing_round_reports_and_records_whether_the_truth_lies_inside_eac
     posterior. A truth inside raises no warning; a truth outside keeps the one warning that names the
     direction."""
     from core import cli, orchestrator
-    from core.config import CELL_PATH
+    from core.config import cells_folder
     from core.SBI.run_guards import _log_params_for
     from tests._fixtures import stubbed_training
     h = stubbed_training(store, monkeypatch)
     cfg, P = h.cfg, h.P
-    cli.load_and_validate_gt(cfg, str(CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(cells_folder("nadrowski") / "master_weak.txt"))
     assert cfg.has_ground_truth
     T = reparam.build_inferred_bijection(cfg, log_params=_log_params_for(cfg))
     with torch.no_grad():
@@ -1362,7 +1362,7 @@ def test_a_round_on_a_simulated_observation_reports_truth_containment_without_a_
                              manifest=store.get("posterior", fresh.id))
 
     cell = copy.deepcopy(h.cfg)
-    cli.load_and_validate_gt(cell, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cell, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     source = {"kind": "simulated", "cell": None,
               "params": {k: float(v) for k, (v, _) in cell.params_dict.items()},
               "rescale": {k: float(v) for k, (v, _) in cell.rescale_params.items()},

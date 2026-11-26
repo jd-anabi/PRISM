@@ -25,8 +25,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from core import cli, orchestrator
-from core.config import CELL_PATH
+from core import cli, config, orchestrator
 from core.diagnostics import ablation, identifiability, probes, sbc
 from core.Helpers import labels
 from core.refusals import Refusal, require_at_least
@@ -839,7 +838,7 @@ class ValidatePanel(StepPage):
             return
         infer = getattr(getattr(self._screen, "infer_panel", None), "cell_picker", None)
         theirs = infer.key() if infer is not None else ""
-        folder = CELL_PATH / model.lower()
+        folder = config.cells_folder(model)
         for page in self.check_pages.values():
             picker = check_forms.cell_picker(page.form)
             if picker is None:

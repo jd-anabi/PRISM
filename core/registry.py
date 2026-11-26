@@ -1,4 +1,4 @@
-"""Runtime model registry: the three built-ins plus user-defined models (Resources/Models/*.json).
+"""Runtime model registry: the three built-ins plus user-defined models (Resources/Models/<name>/<NAME>.json).
 
 The many existing consumers of ``config.VALID_MODELS`` / ``config.VALID_LABELS`` index the two lists
 positionally, so user models are APPENDED IN PLACE to those live lists -- the built-ins keep indices
@@ -33,7 +33,7 @@ class ModelSpec:
     n_vars: int = 0
     variables: list = field(default_factory=list)   # user models: [{name, drift, D, init}]
     compiled: object = None            # user models: user_model.CompiledUserModel
-    spec_path: Path | None = None      # user models: the Resources/Models/<name>.json source
+    spec_path: Path | None = None      # user models: the Resources/Models/<name>/<NAME>.json source
     # ND parameter NAMES this model asks to be boxed in log space -- the per-model counterpart of
     # config.REPARAM_LOG_PARAMS, read by orchestrator.build_prior. Carried on the spec because the
     # saved doc is otherwise read and discarded at load time, leaving nothing downstream to ask.

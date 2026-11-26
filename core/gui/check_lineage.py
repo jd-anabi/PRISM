@@ -19,7 +19,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import check_readings, step_facts
 from .check_catalogue import CHECKS, DECIDING, entry
@@ -335,9 +335,17 @@ def _decided(one, belonging: Sequence[RecordRead], *, reason: str = "") -> Check
 
 
 def _cell(record: RecordRead):
+    """The cell file a record was made on, as a record written now names it, so that the band of one cell is judged on
+    every record of it: one written before each model's inputs moved into the model's own folder names its cell
+    ``Cells/<model>/<file>``, where it stood then, which is ``Models/<model>/cells/<file>`` now (the reading
+    ``core.config.resolve_recorded`` makes of it). None for a record that names no cell."""
     inputs = record.manifest.get("inputs")
     cell = inputs.get("cell") if isinstance(inputs, Mapping) else None
-    return cell.get("path") if isinstance(cell, Mapping) else None
+    path = cell.get("path") if isinstance(cell, Mapping) else None
+    parts = PurePosixPath(path.replace("\\", "/")).parts if isinstance(path, str) else ()
+    if len(parts) > 2 and parts[0] == "Cells":
+        return PurePosixPath("Models", parts[1], "cells", *parts[2:]).as_posix()
+    return path
 
 
 def _band(one, held: Held, records, _histories, _made) -> CheckRow:

@@ -624,7 +624,6 @@ class InferenceScreen(QWidget):
         """What a Continue's chain would find gone, each in a few words: the run's prior, no longer in Records, and its
         bounds file, no longer in the model's bounds folder (or where its path names it). Read with no run live."""
         from core.artifacts import default_store
-        from ..panels.inference.prior_tab import BOUNDS_PATH
         found = []
         try:
             if not isinstance(prior, str) or not prior:
@@ -632,7 +631,7 @@ class InferenceScreen(QWidget):
             default_store().get("prior", prior)
         except Exception:                    # noqa: BLE001 -- deleted, torn, or never named
             found.append(CONTINUE_PRIOR_GONE)
-        path = Path(bounds) if Path(bounds).is_absolute() else BOUNDS_PATH / model.lower() / bounds
+        path = Path(bounds) if Path(bounds).is_absolute() else config.bounds_folder(model) / bounds
         if not path.is_file():
             found.append(CONTINUE_BOUNDS_GONE.format(Path(bounds).name))
         return found

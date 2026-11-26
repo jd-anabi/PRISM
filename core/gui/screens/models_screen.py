@@ -123,7 +123,8 @@ class ModelsScreen(QWidget):
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle("Delete model")
         box.setText(f"Delete the user-defined model '{name}'?")
-        box.setInformativeText("This removes its definition and its generated Bounds/Cells/Units files.")
+        box.setInformativeText("This removes its definition and its generated bounds, cell and units files. Its plans, "
+                               "and any other file kept in its folder, stay.")
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         box.setDefaultButton(QMessageBox.No)
         if box.exec() != QMessageBox.Yes:

@@ -2719,14 +2719,14 @@ def test_a_parameters_unit_is_its_kinds_in_the_configuration():
     kelvin, and a parameter of the model has none: read off the master box and its tier-1 twin as built, nanometres,
     milliseconds and piconewtons; the model's own temperature ratio has no unit."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     from core.gui.step_facts import parameter_units
     from core.Helpers import labels
     model_labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     said = {}
     for box in ("master.txt", "master_tier1.txt"):
         cfg = cli.make_sim_config("NADROWSKI", model_labels, registry.state_dep_drift("NADROWSKI"),
-                                  str(BOUNDS_PATH / "nadrowski" / box))
+                                  str(bounds_folder("nadrowski") / box))
         kinds = {name: labels.RESCALE_KIND.get(name) for name in cfg.rescale_idx}
         units = {"length": cfg.length_unit, "time": cfg.time_unit, "force": cfg.force_unit}
         said[box] = parameter_units(kinds, units, cfg.assumed_params)

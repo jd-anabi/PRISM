@@ -7,8 +7,8 @@ Each flag that takes a value is in exactly one of three classes.
   state one default two ways. X is, in this order: the parser's own default, when it is neither None
   nor ''; else the literal this table pins for that subcommand and flag; else the refusal registry's
   default for the flag's field key, found by reading ``core/tool/fields.py``'s FLAG in reverse.
-- BEHAVIOUR: what happens without the flag is not a value but a rule ("the bounds file's parent
-  folder, upper-cased"), and the help ends with "(default <that phrase>)".
+- BEHAVIOUR: what happens without the flag is not a value but a rule ("the model folder the bounds
+  file is in, upper-cased"), and the help ends with "(default <that phrase>)".
 - NONE: no default clause at all. A required flag, a flag that only names an input, and --name and
   --note, whose help says instead what an empty value means ("unnamed", "no note").
 
@@ -44,7 +44,7 @@ def _none(*flags) -> dict:
 
 # the groups the shared flag helpers add (core/tool/config_args.py)
 _CONFIG = {"--bounds": (NONE, None),                       # add_config_flags
-           "--model": (BEHAVIOUR, "the bounds file's parent folder, upper-cased"),
+           "--model": (BEHAVIOUR, "the model folder the bounds file is in, upper-cased"),
            "--chi": (VALUE, "--no-chi"), "--chi-k": (VALUE, None), "--device": (VALUE, None)}
 _CONFIG_NO_CHI = {f: e for f, e in _CONFIG.items() if f not in ("--chi", "--chi-k")}   # chi=False
 _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}

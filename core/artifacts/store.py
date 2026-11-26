@@ -215,9 +215,10 @@ class LoadedObservation(Loaded):
             # The cell is part of the context: a round drawn around this observation must not record
             # the cell a later inference loaded. Restored only when the file still hashes to the
             # record -- build_posterior hashes sources after the Fisher, so an unchecked path that has
-            # moved or changed would turn into a refusal after the spend.
+            # moved or changed would turn into a refusal after the spend. The recorded path is read where
+            # its file is now, a record's from before the inputs moved into each model's folder too.
             ref = src.get("cell")
-            p = config.RESOURCES_ROOT / ref["path"] if ref else None
+            p = config.resolve_recorded(ref["path"]) if ref else None
             if p is not None and p.is_file() and prov.sha256_file(p) == ref.get("sha256"):
                 cfg.sources["cell"] = str(p)
             else:

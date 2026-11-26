@@ -280,7 +280,7 @@ def list_dir(files_dir: str, keep: Callable[[str], bool] | None = None) -> list[
     ``gui.streams.redirect_streams`` installs for a running worker. The
     ``return_list`` flag went with the print it was paired with: the listing is the only output.
 
-    Relative paths, so subfoldered layouts (``Bounds/<model>/<cell>.txt``) resolve and same-named files
+    Relative paths, so subfoldered layouts (``bounds/<sub>/<cell>.txt``) resolve and same-named files
     across subfolders do not collide; for a flat directory that is the basename, so callers doing
     ``PATH / result[i]`` are unaffected.
 

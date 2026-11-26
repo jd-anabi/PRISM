@@ -57,8 +57,8 @@ def test_no_forcing_user_model_full_sbi_pipeline(tmp_path):
         assert registry.is_sbi_user_model(name) is True
 
         cfg = cli.make_sim_config(name, registry.get(name).labels, registry.state_dep_drift(name),
-                                  str(config.BOUNDS_PATH / name.lower() / "default.txt"))
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / name.lower() / "default.txt"))
+                                  str(config.bounds_folder(name.lower()) / "default.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder(name.lower()) / "default.txt"))
         cfg.hw = config.cpu_device()
         cfg.hw.batch_size = 8
         cfg.T_obs = 1.0
@@ -109,8 +109,8 @@ def test_a_failing_tiny_run_build_undoes_its_install(tmp_path, monkeypatch):
     from core import config as _config
     from core.artifacts import ArtifactStore, use_store
     from tests._fixtures import build_tiny_run
-    bounds_dir = _config.BOUNDS_PATH / "sbitest"
-    assert not bounds_dir.exists(), "SBITEST is already installed: the undo below would remove it"
+    own = _config.model_folder("SBITEST")
+    assert not own.exists(), "SBITEST is already installed: the undo below would remove it"
     original = orchestrator.pipeline.gen_prior
 
     class _Boom(RuntimeError):
@@ -125,12 +125,12 @@ def test_a_failing_tiny_run_build_undoes_its_install(tmp_path, monkeypatch):
             with pytest.raises(_Boom):
                 build_tiny_run(s)
         stub_left = orchestrator.pipeline.gen_prior is not original
-        files_left = bounds_dir.exists()
+        files_left = own.exists()
         model_left = registry.get("SBITEST") is not None
     finally:
         # never leave either behind, even when the fixture under test does
         orchestrator.pipeline.gen_prior = original
-        if (_config.MODELS_PATH / "SBITEST.json").exists() or bounds_dir.exists():
+        if own.exists():
             model_store.delete_user_model("SBITEST")
         registry.unregister("SBITEST")
     assert not stub_left, "the gen_prior stub stayed installed on core.orchestrator"
@@ -142,8 +142,8 @@ def test_builtin_forcing_path_unperturbed():
     conditioning vector [S(49) | log(T) | forcing] with Group G populated by the drive response."""
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     cfg.T_obs = 1000.0                                            # ms units -> 1 s of data
     assert cfg.has_forcing is True
@@ -168,7 +168,7 @@ def test_train_and_validate_without_a_loaded_cell():
     sink = lambda title, fig: plt.close(fig)                      # noqa: E731 -- closing: no leaked figures
     try:
         cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+                                  str(config.bounds_folder("nadrowski") / "master.txt"),
                                   reparam_rotate=False)           # the Fisher rotation is far too slow here
         cfg.hw = config.cpu_device()
         cfg.hw.batch_size = 8
@@ -201,8 +201,8 @@ def test_out_of_distribution_drive_is_flagged():
     passes -- forcing is deliberately not range-checked. An in-distribution drive must NOT be flagged."""
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     force_prior = orchestrator.build_forcing_prior(cfg)      # cheap: no simulation involved
 
@@ -262,8 +262,8 @@ def test_observation_modes_and_conditioning_widths():
 
         def build(bounds, cell, **kw):
             cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                      str(config.BOUNDS_PATH / "nadrowski" / f"{bounds}.txt"), **kw)
-            cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / f"{cell}.txt"))
+                                      str(config.bounds_folder("nadrowski") / f"{bounds}.txt"), **kw)
+            cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / f"{cell}.txt"))
             cfg.hw = config.cpu_device()
             cfg.T_obs = 500.0
             return cfg
@@ -294,8 +294,8 @@ def test_observation_modes_and_conditioning_widths():
         # This is what lets ONE master cell serve every mode -- master_spont.txt carries f_scale and a
         # zeroed Forcing section precisely so chi mode (which needs f_scale inferred) can use it too.
         mixed = cli.make_sim_config("NADROWSKI", labels, True,
-                                    str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
-        ignored = cli.load_and_validate_gt(mixed, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                    str(config.bounds_folder("nadrowski") / "master_spont.txt"))
+        ignored = cli.load_and_validate_gt(mixed, str(config.cells_folder("nadrowski") / "master_weak.txt"))
         assert mixed.observation_mode == "spontaneous"
         assert "f_scale (rescale)" in ignored and any(n.endswith("(forcing)") for n in ignored)
 
@@ -332,9 +332,9 @@ def test_chi_fisher_rotation_builds_over_the_chi_feature_set():
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     K = 2
     cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+                              str(config.bounds_folder("nadrowski") / "master.txt"),
                               chi_mode=True, chi_n_freqs=K)
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     cfg.T_obs = 100.0
     assert cfg.observation_mode == "chi"
@@ -382,8 +382,8 @@ def test_spontaneous_fisher_rotation_is_orthogonal():
     from core.SBI.reparam import build_inferred_bijection
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_spont.txt"))
+                              str(config.bounds_folder("nadrowski") / "master_spont.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_spont.txt"))
     cfg.hw = config.cpu_device()
     cfg.T_obs = 500.0
     assert cfg.observation_mode == "spontaneous"
@@ -402,9 +402,9 @@ def test_chi_mode_observation_width():
     try:
         config.CHI_MODE, config.CHI_N_FREQS = True, 3
         cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
+                                  str(config.bounds_folder("nadrowski") / "master.txt"))
         assert cfg.chi_mode is True
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
         cfg.hw = config.cpu_device()
         cfg.T_obs = 1000.0                                        # ms units -> 1 s of data
         obs_stats = orchestrator.generate_observations(cfg).x_obs
@@ -428,8 +428,8 @@ def test_chi_mode_full_sbi_pipeline(tmp_path):
     try:
         config.CHI_MODE, config.CHI_N_FREQS = True, 3
         cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                  str(config.bounds_folder("nadrowski") / "master.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
         cfg.hw = config.cpu_device()
         cfg.hw.batch_size = 8
         cfg.T_obs = 1000.0
@@ -605,8 +605,8 @@ def test_zero_force_tensor_channel_width():
                                        ("HOPF", "hopf", "cell", "cell")):
         sdd = registry.state_dep_drift(model)
         cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], sdd,
-                                  str(config.BOUNDS_PATH / sub / f"{b_stem}.txt"))
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / sub / f"{c_stem}.txt"))
+                                  str(config.bounds_folder(sub) / f"{b_stem}.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder(sub) / f"{c_stem}.txt"))
         cfg.hw = config.cpu_device()
         n_vars = cfg.inits_tensor.shape[-1]
         n_ch = forcing.n_force_channels(model, cfg.forcing_idx, n_vars)
@@ -635,9 +635,9 @@ def test_chi_mode_drives_every_channel_the_model_reads():
         config.CHI_N_FREQS = 3
         labels = VALID_LABELS[VALID_MODELS.index("HOPF")]
         cfg = cli.make_sim_config("HOPF", labels, registry.state_dep_drift("HOPF"),
-                                  str(config.BOUNDS_PATH / "hopf" / "cell.txt"),
+                                  str(config.bounds_folder("hopf") / "cell.txt"),
                                   chi_mode=True, chi_n_freqs=3)
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "hopf" / "cell.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder("hopf") / "cell.txt"))
         cfg.hw = config.cpu_device()
         cfg.T_obs = 200.0
         assert cfg.observation_mode == "chi" and cfg.inits_tensor.shape[-1] == 2
@@ -686,8 +686,8 @@ def test_chi_batch_never_outruns_the_nd_time_grid():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
 
     class _FixedPrior:                      # stands in for the trained prior
@@ -763,8 +763,8 @@ def test_chi_k_fixed_holds_the_probe_count_for_a_stratified_calibration():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
 
     class _FixedPrior:
@@ -861,8 +861,8 @@ def test_lock_in_duration_is_capped_at_chi_max_cycles():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     dtype = cfg.hw.dtype
 
@@ -939,7 +939,7 @@ def test_chi_max_cycles_must_clear_the_min_cycles_floor():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+                              str(config.bounds_folder("nadrowski") / "master.txt"),
                               chi_mode=True)
     for bad in (config.CHI_MIN_CYCLES, config.CHI_MIN_CYCLES / 2):
         try:
@@ -975,8 +975,8 @@ def test_solver_failure_raises_instead_of_killing_the_process():
     model = "NADROWSKI"
     sdd = registry.state_dep_drift(model)
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], sdd,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     n_ch = forcing.n_force_channels(model, cfg.forcing_idx, cfg.inits_tensor.shape[-1])
 
@@ -1074,8 +1074,8 @@ def _oom_gen_obs_setup():
     model, B, n = "NADROWSKI", 8, 80
     sdd = registry.state_dep_drift(model)
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], sdd,
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     inits = cfg.inits_tensor.expand(B, -1).contiguous()
     n_ch = forcing.n_force_channels(model, cfg.forcing_idx, inits.shape[-1])
@@ -1347,8 +1347,8 @@ def test_gen_training_data_recovers_from_an_oom_outside_the_simulator():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
 
     class _FixedPrior:
@@ -1547,8 +1547,8 @@ def test_split_gen_obs_concatenates_correctly():
         model, B, n = "NADROWSKI", 8, 80
         sdd = registry.state_dep_drift(model)
         cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], sdd,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                                  str(config.bounds_folder("nadrowski") / "master.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
         cfg.hw = config.cpu_device()
         params = cfg.params_tensor.expand(B, -1).contiguous()
         inits = cfg.inits_tensor.expand(B, -1).contiguous()
@@ -2426,8 +2426,8 @@ def _td_cfg():
     model = "NADROWSKI"
     cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
                               registry.state_dep_drift(model),
-                              str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
-    cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+                              str(config.bounds_folder("nadrowski") / "master.txt"))
+    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
     cfg.hw = config.cpu_device()
     return cfg
 
@@ -3328,7 +3328,7 @@ def test_a_rebuilt_prior_routes_to_a_different_checkpoint():
     from core.SBI import training_checkpoint as tc
     m = "NADROWSKI"
     cfg = _cli.make_sim_config(m, VALID_LABELS[VALID_MODELS.index(m)], _reg.state_dep_drift(m),
-                               str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
+                               str(config.bounds_folder("nadrowski") / "master.txt"))
 
     def _gmm(seed):                       # same box, different fit -- exactly the rebuild case
         torch.manual_seed(seed)
@@ -3389,7 +3389,7 @@ def test_the_training_budget_routes_to_a_different_checkpoint():
     from core.SBI import training_checkpoint as tc
     m = "NADROWSKI"
     cfg = _cli.make_sim_config(m, VALID_LABELS[VALID_MODELS.index(m)], _reg.state_dep_drift(m),
-                               str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
+                               str(config.bounds_folder("nadrowski") / "master.txt"))
     torch.manual_seed(0)
     mix = torch.distributions.Categorical(probs=torch.rand(3))
     comp = torch.distributions.MultivariateNormal(torch.randn(3, 13),
@@ -3422,7 +3422,7 @@ def test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest
     from core.SBI import training_checkpoint as tc, truncate as _tr
     m = "NADROWSKI"
     cfg = _cli.make_sim_config(m, VALID_LABELS[VALID_MODELS.index(m)], _reg.state_dep_drift(m),
-                               str(config.BOUNDS_PATH / "nadrowski" / "master.txt"))
+                               str(config.bounds_folder("nadrowski") / "master.txt"))
     cfg.hw = config.cpu_device()                    # the device is in the identity; pin it for the golden digest
     with torch.random.fork_rng():                   # this test's seed must not shift its neighbours' streams
         torch.manual_seed(3)
@@ -3533,7 +3533,7 @@ def test_a_tsnpe_round_reuses_the_parents_basis_and_refuses_every_mismatch(caplo
     saved_train_nn = pipeline_mod.train_nn
     try:
         cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+                                  str(config.bounds_folder("nadrowski") / "master.txt"),
                                   reparam_rotate=True)
         cfg.hw = config.cpu_device()
         cfg.hw.batch_size = 8
@@ -3718,7 +3718,7 @@ def test_a_tsnpe_round_reuses_the_parents_basis_and_refuses_every_mismatch(caplo
 
         # (v) the loaded cell's truth outside the box: a loud warning, and the round continues;
         # inside the box: silence
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / "nadrowski" / "master_weak.txt"))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_weak.txt"))
         with torch.no_grad():
             z0 = float(T_train.inv(cfg.ground_truth_tensor.reshape(1, -1))[0, 0])
         lo, hi = ((w0.quantile(0.6), w0.quantile(0.9)) if z0 <= float(w0.median())
@@ -3809,7 +3809,7 @@ def test_calibration_theta_star_lies_inside_the_region_when_one_is_given(tmp_pat
                  plot_tarp=lambda *a, **k: None)
     try:
         cfg = cli.make_sim_config("NADROWSKI", labels, True,
-                                  str(config.BOUNDS_PATH / "nadrowski" / "master.txt"),
+                                  str(config.bounds_folder("nadrowski") / "master.txt"),
                                   reparam_rotate=False)
         cfg.hw = config.cpu_device()
         cfg.hw.batch_size = 8

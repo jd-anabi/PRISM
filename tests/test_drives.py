@@ -319,7 +319,7 @@ def test_physical_units_convert_into_the_cells_by_dimension():
 
     compiled = _model()
     labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    cfg = cli.make_sim_config("NADROWSKI", labels, True, str(config.BOUNDS_PATH / "nadrowski" / "master_tier1.txt"),
+    cfg = cli.make_sim_config("NADROWSKI", labels, True, str(config.bounds_folder("nadrowski") / "master_tier1.txt"),
                               units_override=_CELL, hw=config.cpu_device())
     assert drives.constants_in_cell_units(compiled, _CELL) == pytest.approx({"k_B": cfg.k_b_cell}, rel=1e-12)
 
@@ -357,10 +357,10 @@ def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does():
     bit, for the units file of every model shipped (nm ms pN kHz, nm ms, nm s): per cell time, from the time token,
     whatever frequency token the file declares. So a drive built from a converted frequency has the phase forced mode
     gives it at the same frequency. The files are only read."""
-    files = sorted(config.UNITS_PATH.glob("*/units.txt"))
+    files = sorted(config.MODELS_PATH.glob("*/units.txt"))
     assert len(files) >= 3, files
     labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    box = str(config.BOUNDS_PATH / "nadrowski" / "master.txt")
+    box = str(config.bounds_folder("nadrowski") / "master.txt")
     seen = set()
     for path in files:
         tokens = file_manager.parse_units_file(str(path))

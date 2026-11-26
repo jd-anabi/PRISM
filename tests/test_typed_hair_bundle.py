@@ -70,7 +70,7 @@ def typed():
         spec = registry.get(_NAME)
         errors = [message for path, message in registry.load_errors if path.stem.upper() == _NAME]
         assert spec is not None and spec.is_user_model and not errors, (
-            f"{_NAME} is not registered from {config.MODELS_PATH / (_NAME + '.json')}: {errors}")
+            f"{_NAME} is not registered from {config.model_file(_NAME)}: {errors}")
         yield spec
     finally:
         for name in set(registry.user_model_names()) - before:
@@ -79,7 +79,7 @@ def typed():
 
 def _box(folder: str, name: str = "master.txt") -> tuple[dict, dict]:
     """A bounds file's non-dimensional and dimensional boxes, each name -> (lo, hi), in the file's order."""
-    nd, rescale, _forcing, _units = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / folder / name))
+    nd, rescale, _forcing, _units = file_manager.parse_bounds_file(str(config.bounds_folder(folder) / name))
     return {p: limits for p, (_value, limits) in nd.items()}, {p: limits for p, (_value, limits) in rescale.items()}
 
 
@@ -117,10 +117,10 @@ def _config(model: str, folder: str, bounds: str, cell: str | None = None, *, dt
     on the CPU in ``dtype``, with the cell ``cell`` of the same folder put in when one is named."""
     labels = config.VALID_LABELS[config.VALID_MODELS.index(model)]
     hw = config.DeviceConfig(device=_CPU, dtype=dtype, batch_size=batch)
-    cfg = cli.make_sim_config(model, labels, registry.state_dep_drift(model), str(config.BOUNDS_PATH / folder / bounds),
+    cfg = cli.make_sim_config(model, labels, registry.state_dep_drift(model), str(config.bounds_folder(folder) / bounds),
                               hw=hw)
     if cell is not None:
-        cli.load_and_validate_gt(cfg, str(config.CELL_PATH / folder / cell))
+        cli.load_and_validate_gt(cfg, str(config.cells_folder(folder) / cell))
     return cfg
 
 
@@ -128,7 +128,7 @@ def _entrained() -> tuple[dict, drives.Component]:
     """The master_entrained cell's drive, in the cell's units (an amplitude of 2 pN at a frequency of 0.03164 per
     millisecond, its phase and its offset zero): its settings by name, and the same settings as a sinusoidal component
     on the typed model's entry point F."""
-    settings = dict(file_manager.parse_values_file(str(config.CELL_PATH / _BUILT_IN / "master_entrained.txt"))[3])
+    settings = dict(file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / "master_entrained.txt"))[3])
     return settings, drives.Component("F", "sin", {name: float(settings[name])
                                                    for name in forcing.FORCING_PARAM_NAMES["sin"]})
 
@@ -141,7 +141,7 @@ def _columns(values: dict, names, dtype: torch.dtype) -> torch.Tensor:
 def _drive_clocks(cfg, t_scales: torch.Tensor):
     """The record clocks a drive is compared on: one at the master cell's time scale, whose times every row shares,
     and one at each row's own time scale, ``t_scales``."""
-    cell_t_scale = file_manager.parse_values_file(str(config.CELL_PATH / _BUILT_IN / "master_spont.txt"))[2]["t_scale"]
+    cell_t_scale = file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / "master_spont.txt"))[2]["t_scale"]
     return (clock.frame_clock(cfg.dt_exp, cell_t_scale, _FRAMES, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN),
             clock.rows_clock(cfg.dt_exp, t_scales, _FRAMES, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN))
 
@@ -157,7 +157,7 @@ def test_the_typed_model_loads_with_its_parts(typed):
     naming its random starts with its other parts, and parameter inference refuses it, as it refuses every model with a
     drive."""
     compiled = typed.compiled
-    assert _NAME in config.VALID_MODELS and typed.spec_path == config.MODELS_PATH / f"{_NAME}.json"
+    assert _NAME in config.VALID_MODELS and typed.spec_path == config.model_file(_NAME)
     assert compiled.var_names == ["x", "xa", "c"] and typed.n_vars == 3
     assert [v["init"] for v in typed.variables] == [_DRAWN, _DRAWN, 0]
     assert model_store.builder_view(typed.spec_path)[1] == (
@@ -195,25 +195,25 @@ def test_its_input_files_are_the_built_ins_by_name(typed):
     order = typed.compiled.param_names
     configs = {}
     for name in _BOUNDS:
-        mine = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / _FOLDER / name))
-        theirs = file_manager.parse_bounds_file(str(config.BOUNDS_PATH / _BUILT_IN / name))
+        mine = file_manager.parse_bounds_file(str(config.bounds_folder(_FOLDER) / name))
+        theirs = file_manager.parse_bounds_file(str(config.bounds_folder(_BUILT_IN) / name))
         assert list(mine[0]) == order and dict(mine[0]) == dict(theirs[0]), name
         assert mine[1:] == theirs[1:], name
         configs[name] = _config(_NAME, _FOLDER, name)
         run_guards._assert_user_model_in_sync(configs[name])
         assert configs[name].units_dict == _CELL_UNITS, name
     for name, bounds in _CELLS.items():
-        mine = file_manager.parse_values_file(str(config.CELL_PATH / _FOLDER / name))
-        theirs = file_manager.parse_values_file(str(config.CELL_PATH / _BUILT_IN / name))
+        mine = file_manager.parse_values_file(str(config.cells_folder(_FOLDER) / name))
+        theirs = file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / name))
         assert list(mine[1]) == order and dict(mine[1]) == dict(theirs[1]), name
         assert (mine[0], mine[2], mine[3]) == (theirs[0], theirs[2], theirs[3]), name
         assert list(mine[0]) == [f"{v}_init" for v in typed.compiled.var_names], name
-        assert cli.validate_gt_file(configs[bounds], str(config.CELL_PATH / _FOLDER / name)) == [], (name, bounds)
-    assert file_manager.parse_units_file(str(config.UNITS_PATH / _FOLDER / "units.txt")) == _CELL_UNITS
+        assert cli.validate_gt_file(configs[bounds], str(config.cells_folder(_FOLDER) / name)) == [], (name, bounds)
+    assert file_manager.parse_units_file(str(config.units_file(_FOLDER))) == _CELL_UNITS
 
     doc = model_store.load_user_model(typed.spec_path)
     _inits, values, _rescale, _forcing = file_manager.parse_values_file(
-        str(config.CELL_PATH / _BUILT_IN / "master_spont.txt"))
+        str(config.cells_folder(_BUILT_IN) / "master_spont.txt"))
     box = _box(_BUILT_IN)[0]
     assert list(doc["params"]) == order
     assert doc["params"] == {p: {"value": values[p], "lo": box[p][0], "hi": box[p][1], "box": "linear"}
@@ -281,7 +281,7 @@ def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
     monkeypatch.setattr(registry, "make_user_simulator", typed_spy)
     monkeypatch.setattr(nadrowski_simulator, "NadrowskiSimulator", built_in_spy)
     batch, t, box = 64, torch.linspace(0.0, 2.0, 41), _box(_BUILT_IN)[0]
-    master = file_manager.parse_values_file(str(config.CELL_PATH / _BUILT_IN / "master_spont.txt"))[1]
+    master = file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / "master_spont.txt"))[1]
     for model, prior, order in ((_NAME, UserPrior(typed), typed.compiled.param_names),
                                 ("NADROWSKI", NadrowskiPrior(), list(box))):
         prior.sweep_device = _CPU                          # what construct_prior resolves on a computer without a card
@@ -365,7 +365,7 @@ def test_it_takes_the_corrected_step(typed, monkeypatch):
     doc = model_store.load_user_model(typed.spec_path)
     count, n = 4, 41
     params = torch.tensor([[doc["params"][p]["value"] for p in typed.compiled.param_names]], dtype=_F64)
-    cell = file_manager.parse_values_file(str(config.CELL_PATH / _FOLDER / "master_spont.txt"))[0]
+    cell = file_manager.parse_values_file(str(config.cells_folder(_FOLDER) / "master_spont.txt"))[0]
     inits = torch.tensor([list(cell.values())], dtype=_F64)             # the master cell's initial conditions
     simulator = registry.make_user_simulator(typed, params.expand(count, -1), torch.zeros(count, 1, n, dtype=_F64),
                                              inits.expand(count, -1), torch.zeros(n, dtype=_F64), batch_size=count,

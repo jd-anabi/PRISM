@@ -248,7 +248,7 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     page.refresh_local_gates()
     assert len(reads) == read + 1, "a drawing read the units file of the model held"
     _pick(page.model_combo, "HOPF")
-    assert page.units_line.plain_text() == "ms nm pN s, from Units/hopf/units.txt"
+    assert page.units_line.plain_text() == "ms nm pN s, from Models/hopf/units.txt"
     assert page.units_text.text() == "ms nm pN s"
 
 
@@ -570,16 +570,17 @@ def _units_row(page) -> tuple:
 def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_units_folder(tmp_path, monkeypatch):
     """"Choose a units file…" stands under the units row, last, as wide as its words, and the Tab key reaches it after
     the list and the box of typed units. Pressed, it opens the system's chooser of a file to open, titled "Choose a units
-    file", units files first and every file offered, at the units folder of the model shown on the form, read from the
-    resources' folder of units as it is pressed, else at that folder itself. Cancelled, the row stands as it stood, and
-    nothing is written to the settings. While a run is live, none opens."""
+    file", units files first and every file offered, at the folder of the model shown on the form, which holds its units
+    file, read from the folder of every model's as it is pressed, else at that folder itself. Cancelled, the row stands
+    as it stood, and nothing is written to the settings. While a run is live, none opens."""
+    import shutil
     from PySide6.QtWidgets import QSizePolicy
     from core import config
     from core.gui import settings
     from tests._dialogs import CHOOSER_CALLS, ChooserCall, answer_chooser
     from tests._runs import running
-    units = tmp_path / "Units"
-    (units / "hopf").mkdir(parents=True)
+    models = tmp_path / "inputs" / "Models"
+    shutil.copytree(config.model_folder("HOPF"), models / "hopf")    # Hopf's folder alone: Nadrowski has none here
     _screen, page = _first_step()
     _apply(page)
     page.form.fold.set_open(True)
@@ -588,18 +589,18 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     assert button.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Maximum
     assert row.stops() == [page.units_choice, page.units_text, button]
     remembered = sorted(settings.settings().allKeys())
-    monkeypatch.setattr(config, "UNITS_PATH", units)
-    before = _units_row(page)
+    monkeypatch.setattr(config, "RESOURCES_ROOT", models.parent)
+    monkeypatch.setattr(config, "MODELS_PATH", models)
     answer_chooser(monkeypatch, "")
-    _pick(page.model_combo, "HOPF")
-    button.click()
-    _pick(page.model_combo, "NADROWSKI")
-    button.click()
+    for model in ("HOPF", "NADROWSKI"):
+        _pick(page.model_combo, model)
+        before = _units_row(page)
+        button.click()
+        assert _units_row(page) == before, model
     chooser = ("open", "Choose a units file")
     filter_ = "Units file (*.txt);;All files (*)"
-    assert CHOOSER_CALLS == [ChooserCall(*chooser, str(units / "hopf"), filter_, ""),
-                             ChooserCall(*chooser, str(units), filter_, "")], CHOOSER_CALLS
-    assert _units_row(page) == before
+    assert CHOOSER_CALLS == [ChooserCall(*chooser, str(models / "hopf"), filter_, ""),
+                             ChooserCall(*chooser, str(models), filter_, "")], CHOOSER_CALLS
     assert sorted(settings.settings().allKeys()) == remembered
     with running():
         page._choose_units_file()
@@ -646,7 +647,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     assert sorted(page.plan_read(True)["units"].split()) == ["Hz", "nm", "pN", "s"]
     assert screen.posterior_panel.settings_entry()["options"]["units_override"] == str(rig)
     assert sorted(settings.settings().allKeys()) == remembered, "a file chosen, or its folder, was remembered"
-    folder = config.BOUNDS_PATH / model.lower()
+    folder = config.bounds_folder(model)
     bounds_file = folder / (bounds or sorted(path.name for path in folder.glob("*.txt"))[0])
     cfg = cli.make_sim_config(draft.model, draft.labels, draft.state_dep_drift, str(bounds_file),
                               units_override=draft.units_override, chi_mode=draft.chi_mode, hw=config.cpu_device())
@@ -1234,15 +1235,16 @@ def test_only_a_press_by_the_keyboard_hands_it_on_to_the_next_step(tmp_path, mon
 # ── the second step: a prior comes into use when its run returns ──
 def _held_records():
     """A configuration, a prior, a posterior and an observation, as stand-ins that say what a page reads of each."""
-    from core.config import BOUNDS_PATH
-    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(BOUNDS_PATH / "nadrowski" / "master.txt")},
+    from core.config import bounds_folder
+    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
                           params_dict={},
                           rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
                           check_unit_consistency=lambda: [])
     prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior",
-                            manifest=SimpleNamespace(created="2026-10-01T22:29:00+00:00",
-                                                     inputs={"bounds": {"path": "Bounds/nadrowski/master.txt"}},
-                                                     config={"param_keys": ["k", "x_scale"]}))
+                            manifest=SimpleNamespace(
+                                created="2026-10-01T22:29:00+00:00",
+                                inputs={"bounds": {"path": "Models/nadrowski/bounds/master.txt"}},
+                                config={"param_keys": ["k", "x_scale"]}))
     posterior = SimpleNamespace(kind="posterior", id="post_old", name="retrain")
     observation = SimpleNamespace(kind="observation", id="obs_old", name="cell_a")
     return cfg, prior, posterior, observation
@@ -1389,9 +1391,10 @@ def test_a_prior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypatch)
         assert not hasattr(later, "on_config_built"), "step 5 is still handed the configuration"
         later.read_facts()                                    # step 5 read once, before the prior comes back
         made = SimpleNamespace(kind="prior", id=written, name="retrain_2",
-                               manifest=SimpleNamespace(created="2026-10-08T12:04:00+00:00",
-                                                        inputs={"bounds": {"path": "Bounds/nadrowski/master.txt"}},
-                                                        config={"param_keys": ["k"] * 13}))
+                               manifest=SimpleNamespace(
+                                   created="2026-10-08T12:04:00+00:00",
+                                   inputs={"bounds": {"path": "Models/nadrowski/bounds/master.txt"}},
+                                   config={"param_keys": ["k"] * 13}))
         taken = []
 
         def take(cfg, loaded, kept=screen.take_prior):
@@ -1643,8 +1646,8 @@ def test_the_bounds_file_changed_reads_changed_not_applied(tmp_path, monkeypatch
         page.show_view("saved")
         page.prior_picker.combo.addItem("old_prior", "p_old")
         page.prior_picker.restore_key("p_old")
-        from core.config import BOUNDS_PATH
-        screen.session.cfg.sources = {"bounds": str(BOUNDS_PATH / "nadrowski" / "master.txt")}
+        from core.config import bounds_folder
+        screen.session.cfg.sources = {"bounds": str(bounds_folder("nadrowski") / "master.txt")}
         page.redraw()
         assert _line(page, "prior") == ("", "") and page.nothing_to_apply() is True
         page.prior_picker.combo.addItem("other_prior", "p_two")
@@ -2371,19 +2374,14 @@ def test_a_bounds_file_edited_since_it_came_into_use_can_be_applied_again(tmp_pa
     apply. A drawing before that reading says nothing of the edit, for the page has not read it. A prior used from
     Records is loaded on the file as it stands, as the button loads it, so a later edit is said of it alike."""
     import os
-    import shutil
+    from core import config
     from core.artifacts import default_store
-    from core.config import BOUNDS_PATH
-    from core.gui.panels.inference import prior_tab
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _nad_cfg, _prior_artifact, inputs_of_your_own
     from tests._runs import turn_until
     app = qt_app()
-    folder = tmp_path / "Bounds" / "nadrowski"
-    folder.mkdir(parents=True)
-    path = folder / "master.txt"
-    shutil.copyfile(BOUNDS_PATH / "nadrowski" / "master.txt", path)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", tmp_path / "Bounds")
+    inputs_of_your_own(monkeypatch, tmp_path / "inputs")
+    path = config.bounds_folder("NADROWSKI") / "master.txt"
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         made = _prior_artifact(default_store(), _nad_cfg(), name="on_the_file").id
         page.main_pressed()
@@ -3214,13 +3212,13 @@ def _a_posterior_of_unnamed_records() -> tuple:
     from datetime import datetime
     from core import cli, config, registry
     from core.artifacts import default_store
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     from core.SBI import reparam, truncate
     from core.SBI.training_checkpoint import bijection_probe
     from tests._fixtures import _posterior_artifact, _prior_artifact
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
     cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(BOUNDS_PATH / "nadrowski" / "master_spont.txt"))
+                              str(bounds_folder("nadrowski") / "master_spont.txt"))
     cfg.hw = config.cpu_device()
     store = default_store()
     prior = _prior_artifact(store, cfg, name="", seed=2).id
@@ -4646,14 +4644,13 @@ def test_a_bounds_file_in_a_subfolder_of_its_models_folder_is_selected_by_a_chai
     with the computer's own separator, as a file at the top of the folder is; Home's own press selects it too."""
     import os
     import shutil
-    from core.config import BOUNDS_PATH
+    from core import config
     from core.gui import remembered
-    from core.gui.panels.inference import prior_tab
-    folder = tmp_path / "Bounds" / "nadrowski"
-    (folder / "sub").mkdir(parents=True)
-    for path in (folder / "master.txt", folder / "sub" / "x.txt"):
-        shutil.copyfile(BOUNDS_PATH / "nadrowski" / "master.txt", path)
-    monkeypatch.setattr(prior_tab, "BOUNDS_PATH", tmp_path / "Bounds")
+    from tests._fixtures import inputs_of_your_own
+    inputs_of_your_own(monkeypatch, tmp_path / "inputs")
+    folder = config.bounds_folder("NADROWSKI")
+    (folder / "sub").mkdir()
+    shutil.copyfile(folder / "master.txt", folder / "sub" / "x.txt")
     screen = build_inference()
     beneath, selected = os.path.join("sub", "x.txt"), []
     for named in ("master.txt", "sub/x.txt", "master.txt", beneath, "master.txt"):
@@ -5309,7 +5306,7 @@ def test_the_inference_page_reads_the_model_in_use_alone(tmp_path, monkeypatch):
     Hopf's and the remembered cell is not chosen; the drive's rows are Hopf's, its second amplitude among them. Back to
     Nadrowski, its own again: its cells, the cell remembered for it, and its drive."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
     from core.gui.remembered import CELL_KEY, CELL_MODEL_KEY
     from core.gui import settings as st
     held = st.settings()
@@ -5317,10 +5314,10 @@ def test_the_inference_page_reads_the_model_in_use_alone(tmp_path, monkeypatch):
     held.setValue(CELL_MODEL_KEY, "NADROWSKI")
     held.sync()
     hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
-                               str(BOUNDS_PATH / "hopf" / "cell.txt"))
+                               str(bounds_folder("hopf") / "cell.txt"))
     with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, _runs):
         nadrowski = screen.session.cfg
-        assert (page.cell_picker.base_path.name, page.cell_picker.key()) == ("nadrowski", "master_spont.txt")
+        assert (page.cell_picker.base_path, page.cell_picker.key()) == (cells_folder("NADROWSKI"), "master_spont.txt")
         for cfg, model, cells, chosen, drives in (
                 (hopf, "hopf", ["cell.txt"], "", {"drive_amplitude", "drive_amp_y", "drive_frequency", "drive_phase",
                                                   "drive_offset"}),
@@ -5333,7 +5330,8 @@ def test_the_inference_page_reads_the_model_in_use_alone(tmp_path, monkeypatch):
             page.read_facts()
             combo = page.cell_picker.combo
             listed = [combo.itemData(at) for at in range(combo.count())]
-            assert page.cell_picker.base_path.name == model and (cells is None or listed == cells), (model, listed)
+            assert page.cell_picker.base_path == cells_folder(model) and (cells is None or listed == cells), (
+                model, listed)
             assert page.cell_picker.key() == chosen, (model, page.cell_picker.key())
             page.modes.set_value("recordings")
             shown = {key for key in _shown(page) if key.startswith("drive_")}
@@ -5981,9 +5979,9 @@ def test_the_round_reads_the_model_in_use_alone(tmp_path, monkeypatch):
     """With a Hopf configuration in use beside Nadrowski's observations none of them is listed, an observation of
     another model's width being of no use to it; back to Nadrowski, they are listed again."""
     from core import cli, registry
-    from core.config import BOUNDS_PATH, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
-                               str(BOUNDS_PATH / "hopf" / "cell.txt"))
+                               str(bounds_folder("hopf") / "cell.txt"))
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
         nadrowski = screen.session.cfg
         screen.session.cfg = hopf

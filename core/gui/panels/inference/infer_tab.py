@@ -35,7 +35,6 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QRadi
 
 from core import cli, config, orchestrator
 from core.artifacts import Accept, default_store
-from core.config import CELL_PATH
 from core.artifacts.store import slug
 from core.Helpers import file_manager, labels
 from core.refusals import Refusal, require_at_least, require_file, require_finite, require_positive
@@ -338,7 +337,8 @@ class InferPanel(StepPage):
         form.add("infer_mode", self.modes, usual="simulated", label=RUN_ON)
         self.reads_line = form.add_sentence("", under="infer_mode")
         self.reads_line.setVisible(False)
-        self.cell_picker = ArtifactPicker(CELL_PATH / "nadrowski", parent=self, keeps_selection=True, hint=CHOOSE_CELL)
+        self.cell_picker = ArtifactPicker(config.cells_folder("NADROWSKI"), parent=self, keeps_selection=True,
+                                          hint=CHOOSE_CELL)
         form.add("cell", self.cell_picker.combo, help_text=HELP["cell"])
         # The draws first in the fold, which stands in both modes; the values typed by hand after them, in the first.
         draws = _draws()
@@ -596,7 +596,7 @@ class InferPanel(StepPage):
         draft = getattr(getattr(self._screen, "session", None), "draft", None)
         model = getattr(draft, "model", None) or getattr(cfg, "model", None)
         if isinstance(model, str) and model:
-            folder = CELL_PATH / model.lower()
+            folder = config.cells_folder(model)
             if folder != self.cell_picker.base_path or not self._cell_looked:
                 # The list of another model's cells, or the first reading: the choice made in this folder stands, else
                 # the cell remembered for this model, and for no other.

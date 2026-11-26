@@ -1,4 +1,4 @@
-"""Artifact-identity tests: the master Bounds/Cells triple, and the guards that stop a prior or a
+"""Artifact-identity tests: the master bounds/cells triple, and the guards that stop a prior or a
 posterior being used against a configuration it does not belong to.
 
 WHAT THESE LOCK DOWN
@@ -16,7 +16,7 @@ WHAT THESE LOCK DOWN
     through the wrong box edges, and the only way to establish what had actually happened was to
     compare GMM component counts against the prior files on disk after the fact.
 
-    Also pinned here: the master Bounds/Cells triple that replaced the five per-cell boxes. Its whole
+    Also pinned here: the master bounds/cells triple that replaced the five per-cell boxes. Its whole
     point is that ONE box serves every cell, so "the two bounds files agree" and "every cell sits
     strictly inside" are invariants, not incidental facts.
 
@@ -35,7 +35,7 @@ import torch
 import pytest
 
 from core import cli, config, orchestrator, registry
-from core.config import BOUNDS_PATH, CELL_PATH, VALID_LABELS, VALID_MODELS
+from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
 from core.Helpers import file_manager
 from core.SBI import reparam, run_guards
 from core.refusals import Refusal
@@ -49,18 +49,18 @@ _MASTER_CELLS = ("master_spont", "master_weak", "master_entrained")
 
 def _cfg(bounds="master.txt", **kw):
     cfg = cli.make_sim_config("NADROWSKI", _LABELS, registry.state_dep_drift("NADROWSKI"),
-                              str(BOUNDS_PATH / _NAD / bounds), **kw)
+                              str(bounds_folder(_NAD) / bounds), **kw)
     cfg.hw = config.cpu_device()
     return cfg
 
 
-# ── the master Bounds/Cells triple ────────────────────────────────────────────────────────────────
+# ── the master bounds/cells triple ────────────────────────────────────────────────────────────────
 def test_master_bounds_pair_share_one_nd_section():
     """master_spont.txt exists ONLY to drop f_scale and the Forcing section (mode 1 drops f_scale
     because it only ever divides a force). Its ND block must be byte-for-byte the same box, or the
     two modes are quietly inferring over different parameter spaces."""
-    forced = file_manager.parse_bounds_file(str(BOUNDS_PATH / _NAD / "master.txt"))
-    spont = file_manager.parse_bounds_file(str(BOUNDS_PATH / _NAD / "master_spont.txt"))
+    forced = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master.txt"))
+    spont = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master_spont.txt"))
     assert list(forced[0].items()) == list(spont[0].items()), "ND sections differ"
     assert list(forced[1]) == ["x_scale", "t_scale", "f_scale"], list(forced[1])
     assert list(spont[1]) == ["x_scale", "t_scale"], list(spont[1])
@@ -73,7 +73,7 @@ def test_every_master_cell_is_strictly_interior_to_the_master_box():
     Strictly interior, with no exceptions, is the property the master cells were built to have."""
     for cell in _MASTER_CELLS:
         cfg = _cfg()
-        cli.load_and_validate_gt(cfg, str(CELL_PATH / _NAD / f"{cell}.txt"))
+        cli.load_and_validate_gt(cfg, str(cells_folder(_NAD) / f"{cell}.txt"))
         for name, (val, (lo, hi)) in list(cfg.params_dict.items()) + list(cfg.rescale_params.items()):
             assert lo < val < hi, f"{cell}: {name}={val} is not strictly inside ({lo}, {hi})"
 
@@ -86,26 +86,26 @@ def test_every_master_cell_injects_under_every_mode():
     for bounds, chi in (("master.txt", False), ("master.txt", True), ("master_spont.txt", False)):
         for cell in _MASTER_CELLS:
             cfg = _cfg(bounds, chi_mode=chi, chi_n_freqs=4)
-            problems = cli.validate_gt_file(cfg, str(CELL_PATH / _NAD / f"{cell}.txt"))
+            problems = cli.validate_gt_file(cfg, str(cells_folder(_NAD) / f"{cell}.txt"))
             assert not problems, f"{bounds} + {cell}: {problems}"
-            cli.load_and_validate_gt(cfg, str(CELL_PATH / _NAD / f"{cell}.txt"))
+            cli.load_and_validate_gt(cfg, str(cells_folder(_NAD) / f"{cell}.txt"))
             seen.add(cfg.observation_mode)
     assert seen == {"spontaneous", "forced", "chi"}, seen
 
 
-# Every cell file shipped for the models PRISM ships, with the bounds file it is meant for: (model, cell, bounds), each
-# path under its folder of Resources. A model's cell with a bounds file of its own name goes with it; the Nadrowski
-# cells of one box go with the folder's master box, the spontaneous one with its own, and the tier-1 cell with the
-# tier-1 box.
+# Every cell file shipped for the models PRISM ships, with the bounds file it is meant for: (model, cell, bounds), the
+# cell in the model's folder of cells and the bounds file in its folder of bounds files. A model's cell with a bounds
+# file of its own name goes with it; the Nadrowski cells of one box go with the folder's master box, the spontaneous
+# one with its own, and the tier-1 cell with the tier-1 box.
 _SHIPPED_CELLS = (
-    ("BP", "bp/cell_1.txt", "bp/cell_1.txt"),
-    ("BP", "bp/cell_2.txt", "bp/cell_2.txt"),
-    ("BP", "bp/cell_3.txt", "bp/cell_3.txt"),
-    ("HOPF", "hopf/cell.txt", "hopf/cell.txt"),
-    ("NADROWSKI", "nadrowski/master_entrained.txt", "nadrowski/master.txt"),
-    ("NADROWSKI", "nadrowski/master_spont.txt", "nadrowski/master_spont.txt"),
-    ("NADROWSKI", "nadrowski/master_spont_tier1.txt", "nadrowski/master_tier1.txt"),
-    ("NADROWSKI", "nadrowski/master_weak.txt", "nadrowski/master.txt"),
+    ("BP", "cell_1.txt", "cell_1.txt"),
+    ("BP", "cell_2.txt", "cell_2.txt"),
+    ("BP", "cell_3.txt", "cell_3.txt"),
+    ("HOPF", "cell.txt", "cell.txt"),
+    ("NADROWSKI", "master_entrained.txt", "master.txt"),
+    ("NADROWSKI", "master_spont.txt", "master_spont.txt"),
+    ("NADROWSKI", "master_spont_tier1.txt", "master_tier1.txt"),
+    ("NADROWSKI", "master_weak.txt", "master.txt"),
 )
 
 
@@ -114,21 +114,21 @@ def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
     step reads a cell it is handed (``cli.validate_gt_file``), with no complaint; the table holds every such file, so
     a cell added to one of those folders fails here until it is paired. The tier-1 cell handed the forced master box
     is refused under ``cell``: that box infers f_scale, which a tier-1 cell does not carry."""
-    shipped = sorted(path.relative_to(CELL_PATH).as_posix() for model in VALID_MODELS[:3]
-                     for path in (CELL_PATH / model.lower()).glob("*.txt"))
-    assert shipped == [cell for _model, cell, _bounds in _SHIPPED_CELLS], shipped
+    shipped = sorted((model, path.relative_to(cells_folder(model)).as_posix()) for model in VALID_MODELS[:3]
+                     for path in cells_folder(model).glob("*.txt"))
+    assert shipped == [(model, cell) for model, cell, _bounds in _SHIPPED_CELLS], shipped
 
     def configuration(model, bounds):
         cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], registry.state_dep_drift(model),
-                                  str(BOUNDS_PATH / bounds))
+                                  str(bounds_folder(model) / bounds))
         cfg.hw = config.cpu_device()
         return cfg
 
     for model, cell, bounds in _SHIPPED_CELLS:
-        assert cli.validate_gt_file(configuration(model, bounds), str(CELL_PATH / cell)) == [], (cell, bounds)
+        assert cli.validate_gt_file(configuration(model, bounds), str(cells_folder(model) / cell)) == [], (cell, bounds)
     with pytest.raises(Refusal) as refused:
-        cli.load_and_validate_gt(configuration("NADROWSKI", "nadrowski/master.txt"),
-                                 str(CELL_PATH / "nadrowski" / "master_spont_tier1.txt"))
+        cli.load_and_validate_gt(configuration("NADROWSKI", "master.txt"),
+                                 str(cells_folder("nadrowski") / "master_spont_tier1.txt"))
     assert refused.value.field == "cell" and "f_scale" in str(refused.value), (refused.value.field, refused.value)
 
 
@@ -181,9 +181,9 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
     mended) the file reads as before. Headers, blank lines, square brackets, a unit after a name, spaces, CRLF and
     lines under a header that names no section are read as before, strictly too."""
     from core.refusals import Refusal
-    master = (BOUNDS_PATH / "nadrowski" / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    master = (bounds_folder("nadrowski") / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
     labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    shipped = file_manager.parse_bounds_file(str(BOUNDS_PATH / "nadrowski" / "master.txt"))
+    shipped = file_manager.parse_bounds_file(str(bounds_folder("nadrowski") / "master.txt"))
     for line, lenient_k in (("k in (a, b)", (None, ())), ("k in (0.01, )", (None, (0.01,))),
                             ("k in (1, 2, 3)", (None, (1.0, 2.0, 3.0))), ("k 0.01 5", None), ("k = 0.5", None),
                             ("k in (0.01, 5) # a remark", None), ("k: (0.01, 5)", None)):
@@ -217,9 +217,9 @@ def test_a_bounds_cell_or_units_file_saved_with_a_byte_order_mark_reads_as_any_o
     it were read under no section, so they were dropped without a word: a bounds file lost the parameters of its first
     section, which decides what is inferred, a cell file its initial conditions, and a units file its units. Each file
     here is a shipped one's own bytes with the mark before them."""
-    for shipped, read in ((BOUNDS_PATH / _NAD / "master.txt", file_manager.parse_bounds_file),
-                          (CELL_PATH / _NAD / "master_weak.txt", file_manager.parse_values_file),
-                          (config.UNITS_PATH / _NAD / "units.txt", file_manager.parse_units_file)):
+    for shipped, read in ((bounds_folder(_NAD) / "master.txt", file_manager.parse_bounds_file),
+                          (cells_folder(_NAD) / "master_weak.txt", file_manager.parse_values_file),
+                          (config.units_file(_NAD), file_manager.parse_units_file)):
         marked = tmp_path / shipped.name
         marked.write_bytes(b"\xef\xbb\xbf" + shipped.read_bytes())
         plain = read(str(shipped))

@@ -46,9 +46,10 @@ from .run.controller import controller
 from .step_facts import Fact, origin_words
 from .widgets.form import TickedField
 
-#: The folder whose sub-folders, one for each model, hold the plans. A test hands the screen a folder of its own, and
-#: the suites' session binds this one to a folder of their own.
-PLAN_FOLDER: Path = config.PLANS_PATH
+#: The folder of the models' folders, in each of which the folder ``plans`` holds that model's plans
+#: (``model_folder``): the folder of every model's inputs. A test hands the screen a folder of its own, and the suites'
+#: session binds this one to a folder of their own.
+PLAN_FOLDER: Path = config.MODELS_PATH
 #: The heading of a plan each step's form takes its values from, by the step's key: the checks' form a plan fills is the
 #: calibration's.
 HEADING_OF = {"model": "Model and options", "prior": "Prior", "training": "Training", "checks": "Calibration",
@@ -149,8 +150,9 @@ class PlanSource:
 
 # ── the folder and the file ──
 def model_folder(root, model: str) -> Path:
-    """The folder of ``model``'s plans under ``root``: one folder for each model, named in lower case."""
-    return Path(root) / str(model).lower()
+    """The folder of ``model``'s plans under ``root``, a folder of models' folders: where ``config.plans_folder`` puts
+    it under the folder of every model's inputs, the folder ``plans`` in the model's own, named in lower case."""
+    return Path(root) / config.plans_folder(model).relative_to(config.MODELS_PATH)
 
 
 def _plan_files(folder: Path) -> dict:
