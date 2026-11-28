@@ -1,6 +1,6 @@
 # PRISM — state
 
-**Last updated:** 2026-11-27, 23:35 by the clock (phase 2's design approved: the spike said go; the spec `89ac9745` and the plan `939f832e` committed; phase 2's build next). The weekly bar is at 66 %, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
+**Last updated:** 2026-11-28, 06:45 by the clock (`main` pushed through `c7f9e435` at the owner's ask; the build's prompt written); before that 2026-11-27, 23:35 (phase 2's design approved: the spike said go; the spec `89ac9745` and the plan `939f832e` committed; phase 2's build next). The weekly bar was at 66 % then and at 67 % on the morning of the 28th, resetting on 29 November at 04:00 UTC; extra usage is switched on, and nothing has been spent.
 
 PHASE 2'S DESIGN IS DONE AND APPROVED. A throwaway spike generated a simulator from a typed model's grammar and ran it as one fused CUDA kernel, compiled while PRISM runs by the NVRTC library torch already ships (no new library for the card): one thread a recording, the record clock inside the kernel, Philox normals in registers, the drive inline with its phase formed exactly, only the frames written. **Go**, at the owner's threshold of ten times a call. Nothing under `core/` or `tests/` changed; nothing under `Artifacts/` was written; every check had the card to itself.
 
@@ -18,10 +18,10 @@ PHASE 2'S DESIGN IS DONE AND APPROVED. A throwaway spike generated a simulator f
   - `registry.load_user_models` builds the TorchScript steps on the window's thread (at startup and after a builder save). No C or C++ compiler is installed on this machine (nvcc 12.9 is, without a host compiler). `config.cpu_device`'s docstring still names FDT.
 - **Calls made without the owner:** the spec's section 10 and the plan's four calls (among them: no disk cache for the card's kernels; the kernel chosen where frames are made; the clock as today's; the gates unchanged in phase 2, the kernel's checks joining the fast gate and a half-minute law check there; the processor copy's bar at ten times today's processor path).
 - **For the owner, in order:**
-  1. Push.
+  1. Push: done through `c7f9e435` on 28 November, 06:43 by the clock, at the owner's ask.
   2. The earlier steps, unchanged: G68, G69 and G70 on a real screen; before the next full-size training, the warm-up at slow, still parameter values; the double-click check; the sign-out check before the first long run; Anaconda's removal last.
-- **NEXT:** phase 2's build, from `docs/superpowers/plans/2026-11-27-observation-design-phase-2.md` (approved with `CLAUDE.md`'s two passages as proposed), Task 1 first, in its own session: one Opus builder per task, two readers (Sonnet, Opus), the three-reader review at the end, one fix wave, the gates. Task 3 adds `ziglang` with `uv add` (no suite or window running). The three comments phase 1 parked go to Task 4.
-- **Unpushed:** everything after `b2aad7b9`, the last push from this checkout.
+- **NEXT:** phase 2's build, from `docs/superpowers/plans/2026-11-27-observation-design-phase-2.md` (approved with `CLAUDE.md`'s two passages as proposed), Task 1 first, in its own session (its prompt `docs/superpowers/prompts/2026-11-28-observation-design-phase-2-build.md`, or the card the design session left: one or the other, never both): one Opus builder per task, two readers (Sonnet, Opus), the three-reader review at the end, one fix wave, the gates. Task 3 adds `ziglang` with `uv add` (no suite or window running). The three comments phase 1 parked go to Task 4.
+- **Pushed:** through `c7f9e435`, on 28 November at 06:43 by the clock, at the owner's ask; `git status` shows what came after.
 
 What follows is the head as the afternoon of 26 November left it:
 
