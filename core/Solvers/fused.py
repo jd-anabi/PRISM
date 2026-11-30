@@ -70,10 +70,11 @@ drive tensor. Its outputs are its result, so a call is held whole, in one launch
 what it holds. Before allocating anything, ``simulate`` checks the call against the budget today's planner plans
 against on the kernel's device (``pipeline.sim_memory_budget_elements``: on the card the free memory reported, less its
 headroom, on the processor a fixed budget, either within the learned cap and the memory limit); over it, the call
-raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the rows that fit, and allocates nothing. The split to fit is the caller's: it sizes its calls by ``rows_that_fit``,
-splitting a batch by rows, each call at its rows' global place (``row0``), which changes no number, and it halves a call
-that meets an out-of-memory as today's halving does. An out-of-memory in allocating a call, where the free memory was
-read too high, is noted in the learned cap with the call's elements and raised; nothing else here touches that cap.
+raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the rows that fit, and allocates nothing.
+The split to fit is the caller's: it sizes its calls by ``rows_that_fit``, splitting a batch by rows, each call at its
+rows' global place (``row0``), which changes no number, and it halves a call that meets an out-of-memory as today's
+halving does. An out-of-memory in allocating a call, where the free memory was read too high, is noted in the learned
+cap with the call's elements and raised; nothing else here touches that cap.
 """
 from __future__ import annotations
 
