@@ -34,5 +34,7 @@ scikit-learn==1.7.2
 corner==2.2.3
 hdbscan==0.8.41
 PySide6==6.9.3
+# Zig's C compiler, which compiles the simulation kernel for the processor.
+ziglang==0.17.1
 # Test runner. Fast gate: pytest -m "not slow"; full: pytest.
 pytest==9.1.1

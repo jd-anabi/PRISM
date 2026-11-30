@@ -25,6 +25,7 @@ dependencies = [
     "corner==2.2.3",
     "hdbscan==0.8.41",
     "PySide6==6.9.3",
+    "ziglang==0.17.1",
 ]
 
 [dependency-groups]
