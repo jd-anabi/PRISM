@@ -1,0 +1,721 @@
+"""The fused simulator for typed models: every recording of a call simulated by one thread of one kernel, generated from
+the model's grammar and compiled at run time, on the card through NVIDIA's runtime compiler (core.Solvers.nvrtc).
+
+ONE THREAD A RECORDING. A thread reads its row's parameters into registers, its start, its drive's settings and its
+row's recorded step, and runs the whole record clock (core/SBI/clock.py) in registers: the settling, ``n_transient``
+steps of ``transient_step``, then ``stride`` steps of its row's ``step`` before each frame after the first, and no step
+past the last frame (today's solver integrates ``stride - 1`` more, which no frame keeps). At each frame it writes each
+recorded channel, ``scale * value + offset`` for its row plus its measurement noise, and the drive at that fine point;
+at the end, its final state. The frames are written frame-major, (frames, channels, recordings), so that the writes of
+a warp are coalesced, and returned as views, (recordings, channels, frames).
+
+THE STEPS are today's compiled steps' arithmetic, in their order of operations (``build_compiled_step`` and
+``build_corrected_step``, core/Models/user_model.py):
+    plain      x' = (x + f dt) + (g dW) sqdt
+    corrected  e0 = (g dW) sqdt;  xp = (x + f dt) + e0;  x' = (x + (0.5 (f + f_end)) dt) + 0.5 (e0 + (g_end dW) sqdt)
+with f and g the model's drift and noise amplitude as core/Models/cuda_model.py prints them, the drive read at the
+step's start and, for the corrected step, at its end; the step and its square root each rounded once to single
+precision from double, as ``sdeint.step_tensors`` rounds them. Compiled with the compiler's default contraction into
+fused multiply-adds, as today's compiled step is fused on the card, the plain step is today's to the bit wherever the
+printed expressions are the ones torch's fuser computes, as in every shipped model. A power of exactly 4 is not: the
+fuser computes it as the square of a square, where the printer writes powf, as torch's own kernels compute it, and the
+two round apart in the last place.
+
+THE NOISE is Philox4x32-10, a counter-based generator, its words drawn in registers and turned into normals by
+Box-Muller in single precision. The counter is four words: the fine step, counted from the settling's first; the block
+of four normals within that step; the recording's global index; and the stream, 0 for the dynamics, under the call's
+``key``, and 1 for the measurement noise, under ``noise_key``, its first word the frame. So a recording's normals depend
+only on the key, its global index and the step, never on how a batch is split or on which recordings run beside it.
+THE GLOBAL INDEX of the recording in slot ``s`` of the call's row ``r`` is ``(row0 + r) * recordings_per_row + s``: the
+recordings of a row are contiguous, and a row run alone at ``row0 = k`` draws what row ``k`` of the batch draws. A
+caller that makes several calls under one key (recordings of other lengths, launched apart) must give each call global
+indices no other call under that key uses, or two recordings would draw the same normals. A key is two unsigned 32-bit
+words, drawn from torch's processor generator (``draw_key``), so that two calls differ and restoring the generator
+reproduces a call, or made from a seed (``key_from_seed``).
+
+THE DRIVE is evaluated inline at every fine step from each recording's packed components (``pack_drive``): at each
+entry point the sum of its components, in their order, divided by that entry point's scale for the row. A component's
+time is counted from the first kept frame, negative through the settling, as ``FrameClock.drive_times`` counts it, and
+its form is exact where today's single-precision times drift: a tone's phase is formed in cycles, from its cycles a
+fine step (recorded and settling) computed in double on the host and split into a float and the float of the rest, its
+product by the step's count rounded explicitly and taken with its exact error, then reduced to a fraction of a cycle,
+right to about 1e-7 of a cycle while the count stays below ``MAX_FINE_STEPS``; a triangle is formed from the same
+fraction; a step switches on at the first fine point at or after its onset, that point found in double on the host; and
+an exponential's exponent counts from its exact onset, formed as a tone's phase is. No component and no drive is ever
+skipped because an amplitude is 0.
+
+THE TARGETS. The text a kernel is compiled from is a target's prelude, then ``template`` (the model's two functions,
+the random numbers, the drive and ``prism_record``, the body of one recording, all of it C that compiles both as CUDA
+C++ under NVRTC and as plain C), then the target's own entry point, which calls ``prism_record`` once for each recording
+with that recording's global index and its place in the outputs. A target's prelude defines what
+core/Models/cuda_model.py asks of one (PRISM_FN, prism_sq, prism_cube, prism_sign and rsqrtf) and
+    prism_umulhi(a, b)        the high 32 bits of the 64-bit product of two unsigned 32-bit words;
+    prism_mul_rn(a, b)        a * b, rounded once and never contracted into what follows it;
+    prism_sub_rn(a, b)        a - b, rounded once and never contracted;
+    prism_sinpi(a)            sin(pi a), its argument reduced exactly;
+    prism_sincospi(a, s, c)   sin(pi a) into *s and cos(pi a) into *c, likewise;
+and the template calls C's float functions besides (sqrtf, logf, expf, floorf, fmaf). ``CARD_PRELUDE`` is the card's,
+on NVIDIA's intrinsics; the card's entry point runs one thread a recording, in blocks of 128.
+
+MEMORY. A call holds its outputs and its starts (``peak_elements``): no time segments, no buffer of fine points and no
+drive tensor. The outputs are allocated once, for every row of the call, before the first launch, so that the result is
+views of them however the rows are launched: in parts of as many rows as the budget today's planner reads holds
+(``rows_that_fit``), never a row's recordings apart; a part that meets an out-of-memory is halved and launched again,
+today's way, and any other failure is raised at once. No split changes a number.
+"""
+from __future__ import annotations
+
+import logging
+import math
+from dataclasses import dataclass
+
+import torch
+
+from core import drives, experiments
+from core.Models import cuda_model
+from core.Models.user_model import CompiledUserModel
+from core.refusals import Refusal
+from core.SBI.clock import FrameClock
+from core.Solvers import nvrtc
+
+log = logging.getLogger(__name__)
+
+#: The fine steps a recording may take on either side of its first frame, exclusive: below 2^24 a count of them in
+#: single precision is exact, and so is the drive's phase, to about 1e-7 of a cycle.
+MAX_FINE_STEPS = 2 ** 24
+#: The simulator, as the records of what it simulates name it; raised by hand when the simulated law changes, as the
+#: record clock's name is (``clock.RECORD_CLOCK``).
+SIMULATOR_VERSION = "fused/1"
+
+#: A call's Philox key: two unsigned 32-bit words.
+Key = tuple[int, int]
+
+_NAME = "prism_simulate"
+_BLOCK = 128
+# The floats one component of a packed drive takes (``pack_drive``), and each kind's code among them; 0 is an empty
+# place, which a recording with fewer components than the call's most leaves.
+_WIDTH = 9
+_KINDS = {"sin": 1, "triangular": 2, "step": 3, "exponential": 4}
+
+#: The card's prelude: the printer's own (core/Models/cuda_model.py), and NVIDIA's intrinsics under the names the
+#: template calls.
+CARD_PRELUDE = cuda_model.CARD_PRELUDE + """\
+PRISM_FN unsigned int prism_umulhi(unsigned int a, unsigned int b) { return __umulhi(a, b); }
+PRISM_FN float prism_mul_rn(float a, float b) { return __fmul_rn(a, b); }
+PRISM_FN float prism_sub_rn(float a, float b) { return __fsub_rn(a, b); }
+PRISM_FN float prism_sinpi(float a) { return sinpif(a); }
+PRISM_FN void prism_sincospi(float a, float* s, float* c) { sincospif(a, s, c); }
+"""
+
+#: The random numbers, target-neutral: Philox4x32-10, with Random123's constants, and Box-Muller.
+RANDOM_SOURCE = """\
+typedef unsigned int prism_u32;
+typedef struct { prism_u32 x, y, z, w; } prism_u4;
+/* Ten rounds of Philox4x32 on the counter c under the key (k0, k1). */
+PRISM_FN prism_u4 prism_philox(prism_u4 c, prism_u32 k0, prism_u32 k1) {
+  int r;
+  for (r = 0; r < 10; ++r) {
+    const prism_u32 hi0 = prism_umulhi(0xD2511F53u, c.x), lo0 = 0xD2511F53u * c.x;
+    const prism_u32 hi1 = prism_umulhi(0xCD9E8D57u, c.z), lo1 = 0xCD9E8D57u * c.z;
+    prism_u4 n;
+    n.x = hi1 ^ c.y ^ k0;
+    n.y = lo1;
+    n.z = hi0 ^ c.w ^ k1;
+    n.w = lo0;
+    c = n;
+    k0 += 0x9E3779B9u;
+    k1 += 0xBB67AE85u;
+  }
+  return c;
+}
+/* Two normals from two words: u in (0, 1] from the first, as curand maps a word, v in (0, 2] from the second, and
+   sqrt(-2 log u) times the cosine and the sine of pi v, in single precision. */
+PRISM_FN void prism_box_muller(prism_u32 a, prism_u32 b, float* z0, float* z1) {
+  const float u = (float)a * 2.3283064365386963e-10f + 1.1641532182693481e-10f;
+  const float v = (float)b * 4.6566128730773926e-10f + 2.3283064365386963e-10f;
+  const float s = sqrtf(-2.0f * logf(u));
+  float sn, cs;
+  prism_sincospi(v, &sn, &cs);
+  *z0 = s * cs;
+  *z1 = s * sn;
+}
+/* Four normals at the counter (step, block, recording, stream) under the key (k0, k1). */
+PRISM_FN void prism_normals4(prism_u32 step, prism_u32 block, prism_u32 recording, prism_u32 stream, prism_u32 k0,
+                             prism_u32 k1, float* z) {
+  prism_u4 c;
+  prism_u4 r;
+  c.x = step;
+  c.y = block;
+  c.z = recording;
+  c.w = stream;
+  r = prism_philox(c, k0, k1);
+  prism_box_muller(r.x, r.y, z, z + 1);
+  prism_box_muller(r.z, r.w, z + 2, z + 3);
+}
+"""
+
+#: The drive, target-neutral: a component's value at a fine step, and the drive at each entry point.
+DRIVE_SOURCE = f"""\
+#define PRISM_DW {_WIDTH}
+/* The fraction of a cycle that n (hi + lo) cycles pass a whole number by, n a whole number below 2^24 in size: the
+   product n hi rounded once, its exact error by a fused multiply-add, the product's fraction (exact for a product at or
+   above 0, within 3e-8 of a cycle just below it), and the small terms added to that fraction. */
+PRISM_FN float prism_cycles(float n, float hi, float lo) {{
+  const float p = prism_mul_rn(n, hi);
+  const float e = fmaf(n, hi, -p);
+  const float r = prism_sub_rn(p, floorf(p));
+  const float c = r + (e + n * lo);
+  return c - floorf(c);
+}}
+/* (2 / pi) asin(sin(2 pi x)) at the fraction of a cycle x: a triangle from -1 to 1. */
+PRISM_FN float prism_triangle(float x) {{
+  if (x < 0.25f) return 4.0f * x;
+  if (x < 0.75f) return 2.0f - 4.0f * x;
+  return 4.0f * x - 4.0f;
+}}
+/* A component's value at fine step n from the first kept frame, negative through the settling, from its settings d:
+   d[0] its kind and d[1] its amplitude. A tone, 1 a sine and 2 a triangle: d[2] its offset, d[3] its phase in cycles,
+   d[5] and d[6] its cycles a recorded step, d[7] and d[8] its cycles a settling step, each pair a float and the float
+   of the rest. A step, 3: d[2] the first fine step at or after its onset. An exponential, 4: d[2] likewise, d[3] and
+   d[4] its onset over its time constant, d[5] to d[8] a recorded and a settling step over its time constant, each
+   times its sign. */
+PRISM_FN float prism_component(const float* d, int n) {{
+  const int kind = (int)d[0];
+  const float fn = (float)n;
+  const float hi = n > 0 ? d[5] : d[7];
+  const float lo = n > 0 ? d[6] : d[8];
+  if (kind == 1 || kind == 2) {{
+    float x = prism_cycles(fn, hi, lo) + d[3];
+    x = x - floorf(x);
+    return d[1] * (kind == 1 ? prism_sinpi(2.0f * x) : prism_triangle(x)) + d[2];
+  }}
+  if (n < (int)d[2]) return 0.0f;
+  if (kind == 3) return d[1];
+  {{
+    const float p = prism_mul_rn(fn, hi);
+    const float e = fmaf(fn, hi, -p);
+    return d[1] * expf(prism_sub_rn(p, d[3]) + ((e + fn * lo) - d[4]));
+  }}
+}}
+/* The drive at fine step n into f, at each of the entries entry points, from one recording's settings: for each entry
+   point its scale, then nk components, those of kind 0 empty; the others summed in their order and the sum divided by
+   the scale. */
+PRISM_FN void prism_drive(int n, const float* settings, int entries, int nk, float* f) {{
+  int e, k;
+  for (e = 0; e < entries; ++e) {{
+    const float* d = settings + e * (1 + nk * PRISM_DW);
+    float sum = 0.0f;
+    int any = 0;
+    for (k = 0; k < nk; ++k) {{
+      const float* c = d + 1 + k * PRISM_DW;
+      if (c[0] != 0.0f) {{
+        const float v = prism_component(c, n);
+        sum = any ? sum + v : v;
+        any = 1;
+      }}
+    }}
+    f[e] = sum / d[0];
+  }}
+}}
+"""
+
+
+def _record_source(compiled: CompiledUserModel, n_channels: int, *, corrected: bool, normals_from_buffer: bool) -> str:
+    """``prism_record``: one recording's whole run, on the corrected or the plain step, its unit normals drawn or read
+    from a buffer, (fine steps, recordings, variables). Its pointers ``p``, ``x0``, ``drv``, ``cs`` and ``co`` are the
+    recording's own (its row's parameters, its start, its drive's settings, its row's channel scales and offsets); it
+    writes its frames and its drive at column ``col`` of the frame-major outputs, ``pitch`` columns wide, and its final
+    state at row ``col`` of ``xf``."""
+    nv, ne = len(compiled.var_names), len(compiled.entry_points)
+    nd, npar = compiled.n_drive_channels, len(compiled.param_names)
+    nc, blocks, channel_blocks = n_channels, (nv + 3) // 4, max(1, (n_channels + 3) // 4)
+    arrays = [f"x[{nv}]", f"pr[{max(npar, 1)}]", f"f[{nd}]", f"dx[{nv}]", f"g[{nv}]", f"dw[{nv}]"]
+    if corrected:
+        arrays += [f"fe[{nd}]", f"xp[{nv}]", f"e0[{nv}]", f"dxe[{nv}]", f"ge[{nv}]"]
+    if not normals_from_buffer:
+        arrays.append(f"z[{4 * blocks}]")
+    if normals_from_buffer:
+        normals = f"for (v = 0; v < {nv}; ++v) dw[v] = normals[((long long)j * pitch + col) * {nv} + v];"
+    else:
+        normals = (f"for (b = 0; b < {blocks}; ++b) prism_normals4((prism_u32)j, (prism_u32)b, gid, 0u, k0, k1, "
+                   f"z + 4 * b);\n"
+                   f"      for (v = 0; v < {nv}; ++v) dw[v] = z[v];")
+    if corrected:
+        step = f"""if (nk > 0) prism_drive(j + 1 - n_tr, drv, {ne}, nk, fe);
+      prism_eval(x, f, pr, dx, g, (float*)0, (float*)0);
+      for (v = 0; v < {nv}; ++v) {{
+        e0[v] = (g[v] * dw[v]) * sq;
+        xp[v] = (x[v] + dx[v] * dt) + e0[v];
+      }}
+      prism_eval(xp, fe, pr, dxe, ge, (float*)0, (float*)0);
+      for (v = 0; v < {nv}; ++v) x[v] = (x[v] + (0.5f * (dx[v] + dxe[v])) * dt) + 0.5f * (e0[v] + (ge[v] * dw[v]) * sq);
+      for (e = 0; e < {nd}; ++e) f[e] = fe[e];"""
+        start = f"for (e = 0; e < {nd}; ++e) {{ f[e] = 0.0f; fe[e] = 0.0f; }}"
+    else:
+        step = f"""prism_eval(x, f, pr, dx, g, (float*)0, (float*)0);
+      for (v = 0; v < {nv}; ++v) x[v] = (x[v] + dx[v] * dt) + (g[v] * dw[v]) * sq;
+      if (nk > 0) prism_drive(j + 1 - n_tr, drv, {ne}, nk, f);"""
+        start = f"for (e = 0; e < {nd}; ++e) f[e] = 0.0f;"
+    return f"""\
+PRISM_FN void prism_record(prism_u32 gid, long long col, long long pitch, const float* p, const float* x0,
+                           const float* drv, int nk, const float* cs, const float* co, const float* mn,
+                           const float* normals, int n_tr, float dt_tr, float sq_tr, float h, float sq_h, int stride,
+                           int n_frames, prism_u32 k0, prism_u32 k1, prism_u32 m0, prism_u32 m1, float* out,
+                           float* drive_out, float* xf) {{
+  float {", ".join(arrays)};
+  int v, k, e, c, b, fr, j = 0;
+  for (k = 0; k < {npar}; ++k) pr[k] = p[k];
+  for (v = 0; v < {nv}; ++v) x[v] = x0[v];
+  {start}
+  if (nk > 0) prism_drive(-n_tr, drv, {ne}, nk, f);
+  for (fr = 0; fr < n_frames; ++fr) {{
+    const int steps = fr == 0 ? n_tr : stride;
+    const float dt = fr == 0 ? dt_tr : h;
+    const float sq = fr == 0 ? sq_tr : sq_h;
+    for (k = 0; k < steps; ++k, ++j) {{
+      {normals}
+      {step}
+    }}
+    {{
+      float ch[{max(nc, 1)}], mz[{4 * channel_blocks}];
+      int noisy = 0;
+      prism_channels(x, pr, ch);
+      for (c = 0; c < {nc}; ++c) noisy = noisy || mn[c] > 0.0f;
+      if (noisy) for (b = 0; b < {channel_blocks}; ++b) prism_normals4((prism_u32)fr, (prism_u32)b, gid, 1u, m0, m1,
+                                                                      mz + 4 * b);
+      for (c = 0; c < {nc}; ++c) {{
+        float value = cs[c] * ch[c] + co[c];
+        if (mn[c] > 0.0f) value = value + mn[c] * mz[c];
+        out[((long long)fr * {nc} + c) * pitch + col] = value;
+      }}
+      for (e = 0; e < {ne}; ++e) drive_out[((long long)fr * {ne} + e) * pitch + col] = f[e];
+    }}
+  }}
+  for (v = 0; v < {nv}; ++v) xf[col * {nv} + v] = x[v];
+}}
+"""
+
+
+def template(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool,
+             normals_from_buffer: bool = False) -> str:
+    """The target-neutral C a kernel of ``compiled`` is compiled from, between a target's prelude and its entry point:
+    the model's two functions recording ``channels`` ((name, expression) pairs, in their order), the random numbers,
+    the drive, and ``prism_record``, one recording's run on the corrected or the plain step, its unit normals drawn or,
+    with ``normals_from_buffer`` (a check's mode), read from a buffer. A constant the printer refuses is refused here
+    (``cuda_model.model_source``), before anything is compiled."""
+    return (cuda_model.model_source(compiled, channels) + RANDOM_SOURCE + DRIVE_SOURCE
+            + _record_source(compiled, len(channels), corrected=corrected, normals_from_buffer=normals_from_buffer))
+
+
+def _card_entry(compiled: CompiledUserModel, n_channels: int) -> str:
+    """The card's entry point: thread ``t`` of a launch runs the recording ``t`` places after the first of its row
+    ``first``, whose global index the counter takes."""
+    nv, ne, npar = len(compiled.var_names), len(compiled.entry_points), len(compiled.param_names)
+    return f"""\
+extern "C" __global__ void {_NAME}(
+    const float* __restrict__ params, const float* __restrict__ starts, const float* __restrict__ steps,
+    const float* __restrict__ drive, const float* __restrict__ scale, const float* __restrict__ offset,
+    const float* __restrict__ noise, const float* __restrict__ normals, float* __restrict__ out,
+    float* __restrict__ drive_out, float* __restrict__ final_state, int first, int count, int recordings,
+    unsigned int row0, int nk, int n_tr, float dt_tr, float sq_tr, int stride, int n_frames, int pitch,
+    unsigned int k0, unsigned int k1, unsigned int m0, unsigned int m1) {{
+  const int t = blockIdx.x * blockDim.x + threadIdx.x;
+  if (t < count) {{
+    const int row = first + t / recordings;
+    const int slot = t % recordings;
+    const long long col = (long long)row * recordings + slot;
+    const float* drv = nk > 0 ? drive + col * ({ne} * (1 + nk * PRISM_DW)) : drive;
+    prism_record((row0 + (unsigned int)row) * (unsigned int)recordings + (unsigned int)slot, col, pitch,
+                 params + (long long)row * {npar}, starts + col * {nv}, drv, nk, scale + (long long)row * {n_channels},
+                 offset + (long long)row * {n_channels}, noise, normals, n_tr, dt_tr, sq_tr, steps[2 * row],
+                 steps[2 * row + 1], stride, n_frames, k0, k1, m0, m1, out, drive_out, final_state);
+  }}
+}}
+"""
+
+
+@dataclass(frozen=True)
+class Kernel:
+    """A typed model's simulation kernel, loaded on the card: its generated ``source`` and its ``ptx``, the
+    ``function`` launched and the ``device`` it runs on; the step it takes (``corrected``), whether it was compiled
+    with fused multiply-adds (``fmad``) and whether it reads its unit normals from a buffer
+    (``normals_from_buffer``); and its sizes: the model's variables, parameters and entry points, and the channels it
+    records."""
+    source: str
+    ptx: bytes
+    function: nvrtc.Function
+    device: torch.device
+    corrected: bool
+    fmad: bool
+    normals_from_buffer: bool
+    n_vars: int
+    n_params: int
+    n_entries: int
+    n_channels: int
+
+
+# Every kernel built in this process, by its source, its contraction and its card: one kernel is compiled once.
+_BUILT: dict[tuple[str, bool, int], Kernel] = {}
+
+
+def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool = True,
+          normals_from_buffer: bool = False) -> Kernel:
+    """The simulation kernel of ``compiled`` recording ``channels`` ((name, expression) pairs, in their order), on the
+    corrected step or the plain one, compiled for torch's current card (with fused multiply-adds unless ``fmad`` is
+    off) and loaded there; its unit normals drawn, or read from a buffer with ``normals_from_buffer``, a check's mode.
+    Kept for the process: a second call with the same generated source returns the same kernel.
+
+    A ValueError for ``corrected`` on a model that keeps the plain step: one whose noise names its own variable, which
+    averaging over a step would integrate as another equation than the one typed. What the printer refuses (a constant
+    with no value in single precision) is refused under the model before anything is compiled, or under the
+    experiment when it stands in a recorded channel."""
+    if corrected and compiled.self_dependent_noise:
+        raise ValueError("This model keeps the plain step: some variable's noise names that variable, and averaging such "
+                         "a noise over a step integrates another equation than the one typed. Build it with "
+                         "corrected=False.")
+    channels = [(str(name), str(text)) for name, text in channels]
+    source = (CARD_PRELUDE + template(compiled, channels, corrected=corrected, normals_from_buffer=normals_from_buffer)
+              + _card_entry(compiled, len(channels)))
+    device = torch.device("cuda", torch.cuda.current_device())
+    key = (source, bool(fmad), device.index)
+    kernel = _BUILT.get(key)
+    if kernel is None:
+        ptx = nvrtc.compile_ptx(source, _NAME, fmad=fmad)
+        kernel = Kernel(source=source, ptx=ptx, function=nvrtc.load(ptx, _NAME), device=device,
+                        corrected=bool(corrected), fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer),
+                        n_vars=len(compiled.var_names), n_params=len(compiled.param_names),
+                        n_entries=len(compiled.entry_points), n_channels=len(channels))
+        _BUILT[key] = kernel
+    return kernel
+
+
+# ── keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def draw_key() -> Key:
+    """A call's key: two 32-bit words drawn from torch's processor generator, so that two calls draw different noise and
+    restoring that generator's state reproduces a call. The words reach the kernel by value: the card waits for
+    nothing."""
+    words = torch.randint(0, 2 ** 32, (2,), dtype=torch.int64)
+    return int(words[0]), int(words[1])
+
+
+def key_from_seed(seed: int) -> Key:
+    """The key a fixed set of simulations is made from: the two words a generator of its own, seeded at ``seed``, draws
+    as ``draw_key`` draws them. torch's own generators are left as they were."""
+    generator = torch.Generator().manual_seed(int(seed))
+    words = torch.randint(0, 2 ** 32, (2,), generator=generator, dtype=torch.int64)
+    return int(words[0]), int(words[1])
+
+
+# ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _per_row(value, rows: int) -> torch.Tensor:
+    """A setting or a clock's value as one double for each of ``rows`` rows, on the processor: a number shared by every
+    row, or a tensor of one value or of one value a row. A ValueError for a tensor of another length."""
+    column = (value.detach().to(device="cpu", dtype=torch.float64) if torch.is_tensor(value)
+              else torch.tensor(float(value), dtype=torch.float64)).reshape(-1)
+    if column.numel() == 1:
+        return column.expand(rows)
+    if column.numel() != rows:
+        raise ValueError(f"A value for each row is one value, or {rows} for {rows} rows; got {column.numel()}.")
+    return column
+
+
+def _split(value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """``value``, in double, as its nearest float32 and the float32 of what is left, both held as doubles: the two the
+    kernel reads, whose sum is ``value`` to about 2^-48 of it."""
+    high = value.to(torch.float32).to(torch.float64)
+    return high, (value - high).to(torch.float32).to(torch.float64)
+
+
+def _first_at_or_after(onset: torch.Tensor, clk: FrameClock, t_scale: torch.Tensor) -> torch.Tensor:
+    """For each row, the first fine step, counted from the first kept frame, whose time is at or after ``onset``, with
+    the times formed in double exactly as ``FrameClock.drive_times`` forms them: the settling's first step,
+    ``-n_transient``, when every step's is; one past the last frame's step when none is (an onset past the run, or one
+    that is not a number). A whole number, as a double."""
+    first, last = -int(clk.n_transient), int(clk.stride) * (int(clk.n_points) - 1)
+    recorded = clk.dt_exp / clk.stride
+
+    def time(n: torch.Tensor) -> torch.Tensor:
+        return torch.where(n > 0, n * recorded, (n * clk.transient_step) * t_scale)
+
+    guess = torch.where(onset > 0, torch.ceil(onset / recorded), torch.ceil(onset / (clk.transient_step * t_scale)))
+    guess = torch.nan_to_num(guess, nan=last + 1.0, posinf=last + 1.0, neginf=float(first)).clamp(first, last + 1)
+    # The quotient is off the first step by one at most, at an onset the steps' times straddle by their rounding.
+    for _ in range(4):
+        earlier = (guess > first) & (time(guess - 1) >= onset)
+        later = (guess <= last) & (time(guess) < onset)
+        guess = guess - earlier.to(torch.float64) + later.to(torch.float64)
+    return guess
+
+
+def _settings(component: drives.Component, clk: FrameClock, t_scale: torch.Tensor, rows: int) -> torch.Tensor:
+    """One component's settings for the kernel, ``(rows, 9)`` in double, each the float32 the kernel reads (the layout
+    of ``prism_component``): its kind and amplitude; a tone's offset, its phase in cycles, and its cycles a recorded and
+    a settling step, each split in two; a step's or an exponential's first fine step at or after its onset; and an
+    exponential's onset, recorded step and settling step over its time constant, times its sign, each split in two."""
+    value = {name: _per_row(component.settings[name], rows) for name in experiments.SETTINGS[component.kind]}
+    out = torch.zeros((rows, _WIDTH), dtype=torch.float64)
+    out[:, 0] = float(_KINDS[component.kind])
+    out[:, 1] = value["amp"]
+    recorded = clk.dt_exp / clk.stride               # the drive's time a recorded fine step, as drive_times takes it
+    settling = clk.transient_step * t_scale          # and a settling step's, for each row
+    if component.kind in ("sin", "triangular"):
+        out[:, 2] = value["offset"]
+        out[:, 3] = torch.remainder(value["phase"] / (2.0 * math.pi), 1.0)
+        out[:, 5], out[:, 6] = _split(value["freq"] * recorded)
+        out[:, 7], out[:, 8] = _split(value["freq"] * settling)
+        return out
+    out[:, 2] = _first_at_or_after(value["onset"], clk, t_scale)
+    if component.kind == "exponential":
+        sign = float(component.sign)
+        out[:, 3], out[:, 4] = _split(sign * value["onset"] / value["tau"])
+        out[:, 5], out[:, 6] = _split(sign * recorded / value["tau"])
+        out[:, 7], out[:, 8] = _split(sign * settling / value["tau"])
+    return out
+
+
+def pack_drive(compiled: CompiledUserModel, conditions: list[list[drives.Component] | None], scales: torch.Tensor,
+               clk: FrameClock, rows: int, recordings_per_row: int) -> torch.Tensor:
+    """Each recording's drive, packed for the kernel: ``(rows * recordings_per_row, entry points, 1 + K * 9)``,
+    float32 on ``scales``' device, the recordings in the order of their global index (row-major, slot within row).
+
+    ``conditions`` holds one condition for each recording slot of a row, the same for every row: a list of
+    ``drives.Component`` in the cell's units (``drives.component_in_cell_units``), sin, triangular, step or
+    exponential, each setting a number shared by every row or a tensor of one value a row; or None, a spontaneous
+    recording. ``scales`` is ``(rows, entry points)``, each entry point's scale for each row, as ``drives.entry_scales``
+    gives them; ``clk`` is the record clock the recordings run on. At each entry point a recording holds its scale and
+    then its components there, in their order: K, the most components any recording has at one entry point, a place
+    each, an empty place of kind 0. An entry point no component drives holds the scale 1, which its sum of 0 is divided
+    by. A tone holds its cycles a fine step, recorded and settling, computed in double and split into a float and the
+    float of the rest; a step and an exponential the first fine step at or after their onset, found in double on the
+    clock's times; an exponential its onset and its steps over its time constant, times its sign, split likewise.
+
+    A ValueError for conditions that are not one for each slot, scales that are not one for each row and entry point,
+    a component on an entry point the model does not declare (any component, on a model that declares none, whose
+    drive is the one channel per variable that chi mode fills), or one whose settings are not its kind's."""
+    rows, recordings = int(rows), int(recordings_per_row)
+    entries = compiled.entry_names
+    if len(conditions) != recordings:
+        raise ValueError(f"A packed drive takes one condition for each of the {recordings} recordings of a row; got "
+                         f"{len(conditions)}.")
+    if tuple(scales.shape) != (rows, len(entries)):
+        raise ValueError(f"The scales are one for each row and entry point, {(rows, len(entries))}; got "
+                         f"{tuple(scales.shape)}.")
+    for condition in conditions:
+        for component in condition or ():
+            if component.entry not in entries:
+                raise ValueError(f"No entry point of this model is named '{component.entry}': its entry points are "
+                                 f"{entries}.")
+            if component.kind not in _KINDS or set(component.settings) != set(experiments.SETTINGS[component.kind]):
+                raise ValueError(f"A component of the kind '{component.kind}' has the settings "
+                                 f"{list(experiments.SETTINGS.get(component.kind, ()))}; got "
+                                 f"{sorted(component.settings)}.")
+    on = [[[c for c in (condition or ()) if c.entry == name] for name in entries] for condition in conditions]
+    most = max((len(mine) for slot in on for mine in slot), default=0)
+    width = 1 + most * _WIDTH
+    pack = torch.zeros((rows, recordings, len(entries), width), dtype=torch.float64)
+    pack[..., 0] = 1.0
+    scale = scales.detach().to(device="cpu", dtype=torch.float64)
+    t_scale = _per_row(clk.t_scale, rows)
+    for s, slot in enumerate(on):
+        for e, mine in enumerate(slot):
+            if mine:
+                pack[:, s, e, 0] = scale[:, e]
+            for k, component in enumerate(mine):
+                pack[:, s, e, 1 + k * _WIDTH:1 + (k + 1) * _WIDTH] = _settings(component, clk, t_scale, rows)
+    return pack.reshape(rows * recordings, len(entries), width).to(device=scales.device, dtype=torch.float32)
+
+
+# ── memory ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def peak_elements(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int) -> int:
+    """The elements a call of ``rows`` rows of ``recordings`` recordings holds on the card: for each recording its
+    channels and its drive at every frame, its start and its final state. The parameters and the drive's settings, a
+    few numbers a row, are left out."""
+    return int(rows) * int(recordings) * ((int(channels) + int(entries)) * int(frames) + 2 * int(n_vars))
+
+
+def rows_that_fit(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int,
+                  device: torch.device | str, dtype: torch.dtype = torch.float32) -> int:
+    """The most of ``rows`` rows whose ``peak_elements`` fit the budget today's planner plans against
+    (``pipeline.sim_memory_budget_elements``: the free memory reported, its headroom, the learned cap and the ceiling),
+    never fewer than today's smallest part (``pipeline._MIN_SIM_CHUNK``, read from the module), nor than ``rows``
+    when they are fewer; every row off the card, where the budget is not read."""
+    from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
+
+    rows, device = int(rows), torch.device(device)
+    if device.type != "cuda" or rows <= 1:
+        return rows
+    per_row = peak_elements(1, recordings, channels, entries, frames, n_vars)
+    budget = pipeline.sim_memory_budget_elements(device, dtype)
+    if per_row * rows <= budget:
+        return rows
+    return min(rows, max(pipeline._MIN_SIM_CHUNK, int(budget // max(per_row, 1))))
+
+
+# ── a call ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Result:
+    """A call's recordings, float32 on the card, in the order of their global index. ``channels``, (recordings,
+    channels, frames): each recorded channel, ``scale * value + offset`` for its row plus its measurement noise.
+    ``drive``, (recordings, entry points, frames): the drive the model read at each frame, each entry point's sum of
+    components over its scale, 0 for a spontaneous recording. ``final``, (recordings, variables): the state at the last
+    frame."""
+    channels: torch.Tensor
+    drive: torch.Tensor
+    final: torch.Tensor
+
+
+@dataclass(frozen=True)
+class _Arguments:
+    """A call's arguments to the kernel but the launch's own: those before its first row and its count, the recordings
+    of a row, and those after."""
+    before: tuple
+    recordings: int
+    after: tuple
+
+
+def _refuse_past_the_guard(clk: FrameClock) -> None:
+    """Refuse under the experiment a recording whose fine steps reach ``MAX_FINE_STEPS`` on either side of its first
+    frame: past it a count of them in single precision is not exact, and neither is the drive's phase. A ValueError for
+    a clock of no frame."""
+    if int(clk.n_points) < 1:
+        raise ValueError(f"A recording holds one frame at least; this clock holds {clk.n_points}.")
+    after, before = int(clk.stride) * (int(clk.n_points) - 1), int(clk.n_transient)
+    if after < MAX_FINE_STEPS and before < MAX_FINE_STEPS:
+        return
+    if after >= MAX_FINE_STEPS:
+        raise Refusal(f"This recording would take {after:,} fine steps after its first frame ({clk.n_points:,} frames, "
+                      f"{clk.stride} fine steps apart), and the simulator takes fewer than {MAX_FINE_STEPS:,} (2^24): "
+                      f"past that, a single-precision count of its steps is not exact, nor is its drive's phase. "
+                      f"Shorten the recording, or narrow the box's time scales: a row whose time scale is short against "
+                      f"the box's longest takes more fine steps a frame.", field="experiment")
+    raise Refusal(f"This recording would settle for {before:,} fine steps before its first frame, and the simulator "
+                  f"takes fewer than {MAX_FINE_STEPS:,} (2^24): past that, a single-precision count of its steps is not "
+                  f"exact, nor is its drive's phase. Lengthen the frame interval, or shorten the box's longest time "
+                  f"scale.", field="experiment")
+
+
+def _check(kernel: Kernel, *, rows: int, recordings: int, given: dict, drive, normals, n_steps: int, row0: int) -> None:
+    """A ValueError, before anything is launched, for what the kernel would read out of bounds or misread."""
+    if rows < 1 or recordings < 1:
+        raise ValueError(f"A call simulates one row of one recording at least; got {rows} rows of {recordings}.")
+    n = rows * recordings
+    if n >= 2 ** 31:
+        raise ValueError(f"A call holds fewer than 2^31 recordings, the kernel's count of them; got {n:,}.")
+    if row0 < 0 or (row0 + rows) * recordings > 2 ** 32:
+        raise ValueError(f"The recordings' global indices, (row0 + row) * recordings_per_row + slot, must stay below "
+                         f"2^32, or two recordings would draw the same normals; rows {row0} to {row0 + rows - 1} of "
+                         f"{recordings} recordings pass it.")
+    want = {"params": (rows, kernel.n_params), "inits": (n, kernel.n_vars), "channel_scale": (rows, kernel.n_channels),
+            "channel_offset": (rows, kernel.n_channels), "measurement_noise": (kernel.n_channels,)}
+    for name, shape in want.items():
+        if tuple(given[name].shape) != shape:
+            raise ValueError(f"{name} is {shape} for {rows} rows of {recordings} recordings of this kernel; got "
+                             f"{tuple(given[name].shape)}.")
+    if drive is not None and (drive.dim() != 3 or tuple(drive.shape[:2]) != (n, kernel.n_entries)
+                              or (drive.shape[2] - 1) % _WIDTH != 0):
+        raise ValueError(f"The drive is packed for {n} recordings and {kernel.n_entries} entry points "
+                         f"(pack_drive); got {tuple(drive.shape)}.")
+    if kernel.normals_from_buffer != (normals is not None):
+        raise ValueError("A kernel built to read its unit normals from a buffer is handed them, and only such a kernel: "
+                         f"this one {'reads' if kernel.normals_from_buffer else 'draws'} its own.")
+    if normals is not None and tuple(normals.shape) != (n_steps, n, kernel.n_vars):
+        raise ValueError(f"The unit normals are one for each fine step, recording and variable, "
+                         f"{(n_steps, n, kernel.n_vars)}; got {tuple(normals.shape)}.")
+
+
+def _launch_part(kernel: Kernel, arguments: _Arguments, first: int, rows: int) -> None:
+    """One launch: ``rows`` rows of the call from its row ``first``, every recording of each."""
+    count = rows * arguments.recordings
+    kernel.function(((count + _BLOCK - 1) // _BLOCK, 1, 1), (_BLOCK, 1, 1),
+                    [*arguments.before, first, count, arguments.recordings, *arguments.after])
+
+
+def _launch_rows(kernel: Kernel, arguments: _Arguments, first: int, rows: int, sizes: tuple) -> None:
+    """``rows`` rows of the call from its row ``first``, halved on an out-of-memory as today's simulator halves a batch
+    (``pipeline._gen_obs_retry``): the failure noted in the learned cap and in a warning record, the memory released,
+    each half launched in turn, down to today's smallest part. Any other failure, and one at the floor, is raised at
+    once."""
+    from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
+
+    try:
+        _launch_part(kernel, arguments, first, rows)
+        return
+    except RuntimeError as err:
+        # Read from the module, as today's halving reads it, so that the floor is one number with one meaning.
+        if rows < 2 * pipeline._MIN_SIM_CHUNK or not pipeline._is_oom(err):
+            raise
+        note = pipeline._short_err(err)
+        pipeline._budget_note_oom(peak_elements(rows, *sizes))
+    # Outside the except clause, where the failed launch's frames no longer hold anything.
+    half = rows // 2
+    log.warning(f"Out of memory launching the simulation kernel on {rows:,} rows; launching them in halves of "
+                f"{half:,}{pipeline._free_gib_note(kernel.device)}. Original: {note}")
+    pipeline._release_device_memory(kernel.device)
+    _launch_rows(kernel, arguments, first, half, sizes)
+    _launch_rows(kernel, arguments, first + half, rows - half, sizes)
+
+
+def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: FrameClock, recordings_per_row: int,
+             drive: torch.Tensor | None, channel_scale: torch.Tensor, channel_offset: torch.Tensor,
+             measurement_noise: torch.Tensor, key: Key, noise_key: Key, row0: int = 0,
+             normals: torch.Tensor | None = None) -> Result:
+    """Simulate ``params.shape[0]`` rows of ``recordings_per_row`` recordings each on the record clock ``clk``: a
+    ``Result``, float32 on the kernel's card.
+
+    ``params`` is (rows, the model's parameters), one row's for each row; ``inits`` (rows * recordings, variables),
+    each recording's start, the recordings of a row together; ``drive`` the recordings' packed drive (``pack_drive``),
+    or None for every recording spontaneous; ``channel_scale`` and ``channel_offset`` (rows, channels), each channel's
+    scale and offset for each row; ``measurement_noise`` (channels,), each channel's standard deviation, 0 for none, a
+    channel at 0 never touched by it. ``key`` keys the dynamics' noise and ``noise_key`` the measurement noise's;
+    ``row0`` is the global place of the first row; ``normals``, (fine steps, recordings, variables), are the unit
+    normals a kernel built with ``normals_from_buffer`` reads in place of drawing its own. ``clk``'s step is one, or
+    one for each row. The rows are launched in parts of as many rows as ``rows_that_fit`` gives, every recording of a
+    row in one part, and a part that meets an out-of-memory is halved and launched again; neither changes a number.
+
+    Refused under the experiment, before anything is allocated or launched: a clock whose fine steps reach
+    ``MAX_FINE_STEPS`` on either side of its first frame. A ValueError, before any launch, for inputs the kernel would
+    read out of bounds or misread (``_check``), or a key that is not two unsigned 32-bit words."""
+    _refuse_past_the_guard(clk)
+    device = kernel.device
+    rows, recordings, row0 = int(params.shape[0]), int(recordings_per_row), int(row0)
+    n, n_frames = rows * recordings, int(clk.n_points)
+    n_steps = int(clk.n_transient) + int(clk.stride) * (n_frames - 1)
+    given = {"params": params, "inits": inits, "channel_scale": channel_scale, "channel_offset": channel_offset,
+             "measurement_noise": measurement_noise}
+    _check(kernel, rows=rows, recordings=recordings, given=given, drive=drive, normals=normals, n_steps=n_steps,
+           row0=row0)
+    words = [nvrtc.U32(int(word)) for word in (*key, *noise_key)]
+    if len(words) != 4:
+        raise ValueError(f"A key is two unsigned 32-bit words; got {key!r} and {noise_key!r}.")
+    step = _per_row(clk.step, rows)
+    steps = torch.stack([step, torch.sqrt(step)], dim=1).to(torch.float32).to(device).contiguous()
+
+    def on_card(tensor: torch.Tensor) -> torch.Tensor:
+        return tensor.to(device=device, dtype=torch.float32).contiguous()
+
+    placeholder = torch.zeros(1, dtype=torch.float32, device=device)
+
+    def pointer(tensor: torch.Tensor) -> torch.Tensor:
+        # An empty tensor has no storage to point to; the kernel never reads where it would be.
+        return tensor if tensor.numel() else placeholder
+
+    inputs = {name: on_card(tensor) for name, tensor in given.items()}
+    packed = None if drive is None else on_card(drive)
+    nk = 0 if packed is None else (packed.shape[2] - 1) // _WIDTH
+    out = torch.empty((n_frames, kernel.n_channels, n), dtype=torch.float32, device=device)
+    drive_out = torch.empty((n_frames, kernel.n_entries, n), dtype=torch.float32, device=device)
+    final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
+    arguments = _Arguments(
+        before=(pointer(inputs["params"]), pointer(inputs["inits"]), steps,
+                placeholder if packed is None else pointer(packed), pointer(inputs["channel_scale"]),
+                pointer(inputs["channel_offset"]), pointer(inputs["measurement_noise"]),
+                placeholder if normals is None else on_card(normals), pointer(out), pointer(drive_out),
+                pointer(final)),
+        recordings=recordings,
+        after=(nvrtc.U32(row0), nk, int(clk.n_transient), float(clk.transient_step),
+               math.sqrt(float(clk.transient_step)), int(clk.stride), n_frames, n, *words))
+    sizes = (recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars)
+    per_launch = rows_that_fit(rows, *sizes, device)
+    for first in range(0, rows, per_launch):
+        _launch_rows(kernel, arguments, first, min(per_launch, rows - first), sizes)
+    return Result(channels=out.permute(2, 1, 0), drive=drive_out.permute(2, 1, 0), final=final)
