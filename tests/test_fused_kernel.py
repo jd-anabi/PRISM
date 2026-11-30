@@ -8,8 +8,11 @@ driven.
 
 THE RANDOM NUMBERS. Philox4x32-10 gives Random123's published answers; two calls draw different noise, and so do the
 recordings of one row; a key drawn again after torch's processor generator is restored, or made from a seed, reproduces
-a call bit for bit; a batch the planner splits by rows, or halves on an out-of-memory, equals the batch run whole; and a
-row run alone at its place equals that row of the batch.
+a call bit for bit; a batch its caller splits by rows into calls at their global places equals the batch run whole; and
+a row run alone at its place equals that row of the batch.
+
+MEMORY. A call is held whole: one over the memory budget is refused by an out-of-memory error before anything is
+allocated, and an allocation that fails is noted in the planner's learned cap.
 
 THE DRIVE. Each kind of component follows its exact form over a long recording, where today's single-precision tone
 drifts; an offset with no amplitude still drives the model; and the drive written at the frames is the one the model
@@ -23,8 +26,8 @@ Every test runs on the card. Nothing here writes a file: the shipped models are 
 """
 import functools
 import json
-import logging
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -158,19 +161,6 @@ def _probe(pack: torch.Tensor, clk: clock.FrameClock) -> torch.Tensor:
     return out
 
 
-def _spy_launches(monkeypatch) -> list:
-    """Every launch ``simulate`` makes, as (its first row, its rows), each still launched."""
-    seen = []
-    real = fused._launch_part
-
-    def spy(kernel, arguments, first, rows):
-        seen.append((first, rows))
-        return real(kernel, arguments, first, rows)
-
-    monkeypatch.setattr(fused, "_launch_part", spy)
-    return seen
-
-
 # ── the random numbers ────────────────────────────────────────────────────────────────────────────────────────────────
 _KNOWN_ANSWERS = [((0, 0, 0, 0), (0, 0), (0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8)),
                   ((0xFFFFFFFF,) * 4, (0xFFFFFFFF,) * 2, (0x408f276d, 0x41c83b0e, 0xa20bc7c6, 0x6d5451fd)),
@@ -248,27 +238,31 @@ def test_a_seed_reproduces_a_call_bit_for_bit(typed):
 
 
 def test_a_split_batch_equals_the_whole(typed, monkeypatch):
-    """With the memory budget forced below the batch through the planner's learned cap, simulate launches the rows in
-    parts of as many rows as fit, whole rows each, never a row's recordings apart, in order; and since a recording's
-    noise depends only on the key, its global index and the step, the parts equal the batch run whole, bit for bit,
-    driven recordings included."""
+    """A call is held whole, so a batch over the memory budget (forced below it here through the planner's learned
+    cap) is refused as one call, and its caller splits it: calls of as many rows as fit (``rows_that_fit``), each at
+    its rows' global place (``row0``), whole rows each, never a row's recordings apart. Since a recording's noise
+    depends only on the key, its global index and the step, the calls equal the batch run whole, bit for bit, driven
+    recordings included."""
     spec, kernel = typed
     rows, recordings, clk = 600, 3, _clock()
     key = fused.key_from_seed(5)
-    pack = fused.pack_drive(spec.compiled, _conditions(), torch.full((rows, 1), 10.0, device=_CARD), clk, rows,
-                            recordings)
-    launches = _spy_launches(monkeypatch)
-    whole = _simulate(kernel, spec, rows, recordings, key=key, drive=pack, clk=clk)
-    assert launches == [(0, rows)]
-    launches.clear()
+    scales = torch.full((rows, 1), 10.0, device=_CARD)
+
+    def call(first: int, count: int) -> fused.Result:
+        pack = fused.pack_drive(spec.compiled, _conditions(), scales[first:first + count], clk, count, recordings)
+        return _simulate(kernel, spec, count, recordings, key=key, row0=first, drive=pack, clk=clk)
+
+    whole = call(0, rows)
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
     monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(250, recordings, *sizes))
     fit = fused.rows_that_fit(rows, recordings, *sizes, _CARD)
-    assert 0 < fit < rows
-    split = _simulate(kernel, spec, rows, recordings, key=key, drive=pack, clk=clk)
-    assert len(launches) > 1
-    assert launches == [(first, min(fit, rows - first)) for first in range(0, rows, fit)]
-    _assert_same(split, whole)
+    assert fit == 250
+    with pytest.raises(torch.OutOfMemoryError):
+        call(0, rows)
+    parts = [call(first, min(fit, rows - first)) for first in range(0, rows, fit)]
+    assert [part.final.shape[0] for part in parts] == [250 * recordings, 250 * recordings, 100 * recordings]
+    for name in ("channels", "drive", "final"):
+        assert torch.equal(torch.cat([getattr(part, name) for part in parts]), getattr(whole, name)), name
 
 
 def test_a_row_run_alone_at_its_place_equals_that_row(typed):
@@ -286,43 +280,64 @@ def test_a_row_run_alone_at_its_place_equals_that_row(typed):
         assert torch.equal(getattr(alone, name), getattr(whole, name)[k * recordings:(k + 1) * recordings]), name
 
 
-def test_an_out_of_memory_halves_the_rows_and_changes_nothing(typed, monkeypatch, caplog):
-    """A launch that meets an out-of-memory is halved by rows, today's way: the failure is noted in the planner's
-    learned cap and in a warning record, the halves are launched in turn, and the result is the batch's, bit for bit.
-    The next call is planned within the learned cap; and any other failure is raised at once, the launch never
-    retried."""
+class _Launched(Exception):
+    """A launch that a test forbids was reached."""
+
+
+def _no_launch(self, grid, block, args):
+    """In place of a kernel's launch, for a test that forbids one."""
+    raise _Launched(self.name)
+
+
+def test_a_call_over_the_memory_budget_is_refused_before_anything_is_allocated(typed, monkeypatch):
+    """A call whose outputs would pass the memory budget today's planner plans against (forced below the call here,
+    through the learned cap) raises an out-of-memory error today's halving recognises, naming the rows asked for and
+    the rows that fit, before anything is allocated or launched; it notes nothing in the learned cap, which only an
+    allocation that fails feeds."""
     spec, kernel = typed
-    key = fused.key_from_seed(11)
-    whole = _simulate(kernel, spec, 1024, 2, key=key)
-    real, seen = fused._launch_part, []
+    rows, recordings, clk = 64, 2, _clock()
+    sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
+    cap = fused.peak_elements(40, recordings, *sizes)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", cap)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
+    assert fused.rows_that_fit(rows, recordings, *sizes, _CARD) == 40
+    given = dict(params=_params(spec, rows), inits=_starts(rows, recordings), clk=clk, recordings_per_row=recordings,
+                 drive=None, channel_scale=torch.ones((rows, 1), device=_CARD),
+                 channel_offset=torch.zeros((rows, 1), device=_CARD), measurement_noise=torch.zeros(1, device=_CARD),
+                 key=(1, 2), noise_key=(3, 4))
+    torch.cuda.synchronize()
+    held = torch.cuda.memory_allocated(_CARD)
+    with pytest.raises(RuntimeError) as caught:
+        fused.simulate(kernel, **given)
+    assert pipeline._is_oom(caught.value)
+    assert re.search(r"\b64 rows\b", str(caught.value)) and re.search(r"\b40 rows\b", str(caught.value))
+    assert torch.cuda.memory_allocated(_CARD) == held
+    assert pipeline._BUDGET_CAP_ELEMENTS == cap
 
-    def short_of_memory(kernel_, arguments, first, rows):
-        seen.append((first, rows))
-        if rows > 512:
-            raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
-        return real(kernel_, arguments, first, rows)
 
-    monkeypatch.setattr(fused, "_launch_part", short_of_memory)
+def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, monkeypatch):
+    """Where the free memory was read too high, as on a card that drives a desktop, a call within the budget can still
+    fail to allocate its outputs: that out-of-memory is noted in the planner's learned cap, the call's own elements the
+    ones that failed, so that the next plan is lower, and raised for the caller to halve; nothing is launched."""
+    spec, kernel = typed
+    rows, recordings, clk = 64, 2, _clock()
+    sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
     monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
     monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
-    with caplog.at_level(logging.WARNING, logger="core"):
-        halved = _simulate(kernel, spec, 1024, 2, key=key)
-    assert seen == [(0, 1024), (0, 512), (512, 512)]
-    _assert_same(halved, whole)
-    assert pipeline._BUDGET_CAP_ELEMENTS is not None
-    assert [r.levelno for r in caplog.records if r.name == fused.__name__] == [logging.WARNING]
+    monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
+    allocate = torch.empty
 
-    seen.clear()
+    def short_of_memory(*args, **kwargs):
+        if torch.device(kwargs.get("device", "cpu")).type == "cuda":
+            raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB")
+        return allocate(*args, **kwargs)
 
-    def broken(kernel_, arguments, first, rows):
-        seen.append((first, rows))
-        raise RuntimeError("CUDA could not launch prism_simulate: CUDA_ERROR_LAUNCH_FAILED (unspecified launch failure).")
-
-    monkeypatch.setattr(fused, "_launch_part", broken)
-    with pytest.raises(RuntimeError, match="LAUNCH_FAILED"):
-        _simulate(kernel, spec, 1024, 2, key=key)
-    planned = fused.rows_that_fit(1024, 2, kernel.n_channels, kernel.n_entries, _clock().n_points, kernel.n_vars, _CARD)
-    assert planned < 1024 and seen == [(0, planned)]
+    monkeypatch.setattr(torch, "empty", short_of_memory)
+    with pytest.raises(torch.OutOfMemoryError):
+        _simulate(kernel, spec, rows, recordings, key=(1, 2), clk=clk)
+    failed = fused.peak_elements(rows, recordings, *sizes)
+    assert pipeline._BUDGET_CAP_ELEMENTS == int(failed * pipeline._BUDGET_OOM_BACKOFF)
 
 
 # ── the step, against today's compiled step ───────────────────────────────────────────────────────────────────────────
@@ -514,20 +529,12 @@ def test_the_drive_at_the_frames_is_the_one_simulated(typed):
 
 
 # ── what is refused, and what blows up ────────────────────────────────────────────────────────────────────────────────
-class _Launched(Exception):
-    """A launch that a test forbids was reached."""
-
-
 def test_a_recording_past_the_guard_is_refused(specs, monkeypatch):
     """A recording whose fine steps from its first frame reach 2^24, where the drive's phase stops being exact and a
     single-precision step count stops counting, is refused under the experiment before anything is launched, and so
     is a settling as long; a recording one step short of it reaches the launch."""
     kernel = fused.build(specs["SHM"].compiled, [("x", "x")], corrected=True)
-
-    def no_launch(self, grid, block, args):
-        raise _Launched(self.name)
-
-    monkeypatch.setattr(nvrtc.Function, "__call__", no_launch)
+    monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
 
     def run(stride: int, n_points: int, n_transient: int):
         clk = clock.FrameClock(stride=stride, step=0.01, t_scale=1.0, n_transient=n_transient, transient_step=0.01,
@@ -674,11 +681,7 @@ def test_what_the_kernel_would_misread_is_refused_before_the_launch(typed, monke
     where two recordings would draw the same normals."""
     spec, kernel = typed
     rows, recordings, clk = 4, 2, _clock()
-
-    def no_launch(self, grid, block, args):
-        raise _Launched(self.name)
-
-    monkeypatch.setattr(nvrtc.Function, "__call__", no_launch)
+    monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
     good = dict(params=_params(spec, rows), inits=_starts(rows, recordings), clk=clk, recordings_per_row=recordings,
                 drive=None, channel_scale=torch.ones((rows, 1), device=_CARD),
                 channel_offset=torch.zeros((rows, 1), device=_CARD), measurement_noise=torch.zeros(1, device=_CARD),

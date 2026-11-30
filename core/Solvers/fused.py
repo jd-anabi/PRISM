@@ -63,14 +63,17 @@ and the template calls C's float functions besides (sqrtf, logf, expf, floorf, f
 on NVIDIA's intrinsics; the card's entry point runs one thread a recording, in blocks of 128.
 
 MEMORY. A call holds its outputs and its starts (``peak_elements``): no time segments, no buffer of fine points and no
-drive tensor. The outputs are allocated once, for every row of the call, before the first launch, so that the result is
-views of them however the rows are launched: in parts of as many rows as the budget today's planner reads holds
-(``rows_that_fit``), never a row's recordings apart; a part that meets an out-of-memory is halved and launched again,
-today's way, and any other failure is raised at once. No split changes a number.
+drive tensor. Its outputs are its result, so a call is held whole, in one launch: no split inside a call could lower
+what it holds. Before allocating anything, ``simulate`` checks the call against the budget today's planner plans
+against (``pipeline.sim_memory_budget_elements``: the free memory reported, less its headroom, within the learned cap
+and the memory limit); over it, the call raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the
+rows that fit, and allocates nothing. The split to fit is the caller's: it sizes its calls by ``rows_that_fit``,
+splitting a batch by rows, each call at its rows' global place (``row0``), which changes no number, and it halves a call
+that meets an out-of-memory as today's halving does. An out-of-memory in allocating a call, where the free memory was
+read too high, is noted in the learned cap with the call's elements and raised; nothing else here touches that cap.
 """
 from __future__ import annotations
 
-import logging
 import math
 from dataclasses import dataclass, field
 
@@ -82,8 +85,6 @@ from core.Models.user_model import CompiledUserModel
 from core.refusals import Refusal
 from core.SBI.clock import FrameClock
 from core.Solvers import nvrtc
-
-log = logging.getLogger(__name__)
 
 #: The fine steps a recording may take on either side of its first frame, exclusive: below 2^24 a count of them in
 #: single precision is exact, and so is the drive's phase, to about 1e-7 of a cycle.
@@ -331,8 +332,8 @@ def template(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, co
 
 
 def _card_entry(compiled: CompiledUserModel, n_channels: int, components: int) -> str:
-    """The card's entry point: thread ``t`` of a launch runs the recording ``t`` places after the first of its row
-    ``first``, whose global index the counter takes."""
+    """The card's entry point: thread ``t`` of a call's one launch runs the call's recording ``t``, in slot
+    ``t % recordings`` of row ``t // recordings``, whose global index the counter takes."""
     nv, ne, npar = len(compiled.var_names), len(compiled.entry_points), len(compiled.param_names)
     nk = _components(compiled, components)
     drive = f"drive + col * {ne * (1 + nk * _WIDTH)}" if nk else "drive"      # a spontaneous layout reads none
@@ -341,12 +342,12 @@ extern "C" __global__ void {_NAME}(
     const float* __restrict__ params, const float* __restrict__ starts, const float* __restrict__ steps,
     const float* __restrict__ drive, const float* __restrict__ scale, const float* __restrict__ offset,
     const float* __restrict__ noise, const float* __restrict__ normals, float* __restrict__ out,
-    float* __restrict__ drive_out, float* __restrict__ final_state, int first, int count, int recordings,
-    unsigned int row0, int n_tr, float dt_tr, float sq_tr, int stride, int n_frames, int pitch, unsigned int k0,
-    unsigned int k1, unsigned int m0, unsigned int m1) {{
+    float* __restrict__ drive_out, float* __restrict__ final_state, int count, int recordings, unsigned int row0,
+    int n_tr, float dt_tr, float sq_tr, int stride, int n_frames, int pitch, unsigned int k0, unsigned int k1,
+    unsigned int m0, unsigned int m1) {{
   const int t = blockIdx.x * blockDim.x + threadIdx.x;
   if (t < count) {{
-    const int row = first + t / recordings;
+    const int row = t / recordings;
     const int slot = t % recordings;
     const long long col = (long long)row * recordings + slot;
     prism_record((row0 + (unsigned int)row) * (unsigned int)recordings + (unsigned int)slot, col, pitch,
@@ -597,19 +598,23 @@ def peak_elements(rows: int, recordings: int, channels: int, entries: int, frame
 def rows_that_fit(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int,
                   device: torch.device | str, dtype: torch.dtype = torch.float32) -> int:
     """The most of ``rows`` rows whose ``peak_elements`` fit the budget today's planner plans against
-    (``pipeline.sim_memory_budget_elements``: the free memory reported, its headroom, the learned cap and the ceiling),
-    never fewer than today's smallest part (``pipeline._MIN_SIM_CHUNK``, read from the module), nor than ``rows``
-    when they are fewer; every row off the card, where the budget is not read."""
+    (``pipeline.sim_memory_budget_elements``: the free memory reported, less its headroom, within the learned cap and
+    the memory limit), the budget ``simulate`` checks a call against before it allocates anything; 0 when not even one
+    row fits. This is how a caller sizes its calls: a batch split by rows into calls of at most this many, each at its
+    rows' global place (``row0``), is the batch run whole, bit for bit. Off the card no budget is read, and every row
+    fits."""
     from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
 
     rows, device = int(rows), torch.device(device)
-    if device.type != "cuda" or rows <= 1:
+    if device.type != "cuda":
         return rows
-    per_row = peak_elements(1, recordings, channels, entries, frames, n_vars)
-    budget = pipeline.sim_memory_budget_elements(device, dtype)
-    if per_row * rows <= budget:
-        return rows
-    return min(rows, max(pipeline._MIN_SIM_CHUNK, int(budget // max(per_row, 1))))
+    return _fitting(rows, peak_elements(1, recordings, channels, entries, frames, n_vars),
+                    pipeline.sim_memory_budget_elements(device, dtype))
+
+
+def _fitting(rows: int, per_row: int, budget: int) -> int:
+    """The most of ``rows`` rows, ``per_row`` elements each, that ``budget`` elements hold."""
+    return max(0, min(int(rows), int(budget) // int(per_row)))
 
 
 # ── a call ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -623,15 +628,6 @@ class Result:
     channels: torch.Tensor
     drive: torch.Tensor
     final: torch.Tensor
-
-
-@dataclass(frozen=True)
-class _Arguments:
-    """A call's arguments to the kernel but the launch's own: those before its first row and its count, the recordings
-    of a row, and those after."""
-    before: tuple
-    recordings: int
-    after: tuple
 
 
 def _refuse_past_the_guard(clk: FrameClock) -> None:
@@ -684,36 +680,22 @@ def _check(kernel: Kernel, *, rows: int, recordings: int, given: dict, drive, no
                          f"{(n_steps, n, kernel.n_vars)}; got {tuple(normals.shape)}.")
 
 
-def _launch_part(kernel: Kernel, arguments: _Arguments, first: int, rows: int) -> None:
-    """One launch: ``rows`` rows of the call from its row ``first``, every recording of each."""
-    count = rows * arguments.recordings
-    kernel.function(((count + _BLOCK - 1) // _BLOCK, 1, 1), (_BLOCK, 1, 1),
-                    [*arguments.before, first, count, arguments.recordings, *arguments.after])
-
-
-def _launch_rows(kernel: Kernel, arguments: _Arguments, first: int, rows: int, sizes: tuple) -> None:
-    """``rows`` rows of the call from its row ``first``, halved on an out-of-memory as today's simulator halves a batch
-    (``pipeline._gen_obs_retry``): the failure noted in the learned cap and in a warning record, the memory released,
-    each half launched in turn, down to today's smallest part. Any other failure, and one at the floor, is raised at
-    once."""
-    from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
-
-    try:
-        _launch_part(kernel, arguments, first, rows)
-        return
-    except RuntimeError as err:
-        # Read from the module, as today's halving reads it, so that the floor is one number with one meaning.
-        if rows < 2 * pipeline._MIN_SIM_CHUNK or not pipeline._is_oom(err):
-            raise
-        note = pipeline._short_err(err)
-        pipeline._budget_note_oom(peak_elements(rows, *sizes))
-    # Outside the except clause, where the failed launch's frames no longer hold anything.
-    half = rows // 2
-    log.warning(f"Out of memory launching the simulation kernel on {rows:,} rows; launching them in halves of "
-                f"{half:,}{pipeline._free_gib_note(kernel.device)}. Original: {note}")
-    pipeline._release_device_memory(kernel.device)
-    _launch_rows(kernel, arguments, first, half, sizes)
-    _launch_rows(kernel, arguments, first + half, rows - half, sizes)
+def _refuse_past_the_budget(kernel: Kernel, rows: int, recordings: int, n_frames: int, pipeline) -> int:
+    """The elements a call holds (``peak_elements``), once they are within the budget a call is checked against
+    (``pipeline.sim_memory_budget_elements``). Over it, an out-of-memory error, ``torch.OutOfMemoryError``, which
+    ``pipeline._is_oom`` recognises, so that a caller's halving retry treats it as today's halving treats a batch that
+    did not fit; it names the rows asked for and the rows that fit, and nothing has been allocated."""
+    per_row = peak_elements(1, recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars)
+    budget = pipeline.sim_memory_budget_elements(kernel.device, torch.float32)
+    if per_row * rows <= budget:
+        return per_row * rows
+    fit = _fitting(rows, per_row, budget)
+    raise torch.OutOfMemoryError(
+        f"Out of memory: a call of {rows:,} rows of {recordings} recordings would hold {per_row * rows:,} elements on "
+        f"the card ({per_row * rows * 4 / 2 ** 30:.2f} GiB), past its memory budget of {budget:,} elements (the free "
+        f"memory reported, less its headroom, within the learned cap and the memory limit), which holds {fit:,} rows "
+        f"of them. Simulate the rows in calls of at most that many (rows_that_fit), each at its rows' global place "
+        f"(row0).")
 
 
 def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: FrameClock, recordings_per_row: int,
@@ -730,12 +712,17 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
     channel at 0 never touched by it. ``key`` keys the dynamics' noise and ``noise_key`` the measurement noise's;
     ``row0`` is the global place of the first row; ``normals``, (fine steps, recordings, variables), are the unit
     normals a kernel built with ``normals_from_buffer`` reads in place of drawing its own. ``clk``'s step is one, or
-    one for each row. The rows are launched in parts of as many rows as ``rows_that_fit`` gives, every recording of a
-    row in one part, and a part that meets an out-of-memory is halved and launched again; neither changes a number.
+    one for each row. The call is held whole, in one launch: its outputs are its result.
 
     Refused under the experiment, before anything is allocated or launched: a clock whose fine steps reach
-    ``MAX_FINE_STEPS`` on either side of its first frame. A ValueError, before any launch, for inputs the kernel would
-    read out of bounds or misread (``_check``), or a key that is not two unsigned 32-bit words."""
+    ``MAX_FINE_STEPS`` on either side of its first frame. A ValueError, before anything is allocated, for inputs the
+    kernel would read out of bounds or misread (``_check``), or a key that is not two unsigned 32-bit words. An
+    out-of-memory error (``torch.OutOfMemoryError``), before anything is allocated, for a call whose ``peak_elements``
+    pass the budget ``rows_that_fit`` reads, naming the rows that fit, for the caller to split or halve the call; and
+    an out-of-memory in allocating the call is noted in the planner's learned cap (``pipeline._budget_note_oom``), the
+    call's elements the ones that failed, and raised."""
+    from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
+
     _refuse_past_the_guard(clk)
     device = kernel.device
     rows, recordings, row0 = int(params.shape[0]), int(recordings_per_row), int(row0)
@@ -749,34 +736,36 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
     if len(words) != 4:
         raise ValueError(f"A key is two unsigned 32-bit words; got {key!r} and {noise_key!r}.")
     step = _per_row(clk.step, rows)
-    steps = torch.stack([step, torch.sqrt(step)], dim=1).to(torch.float32).to(device).contiguous()
+    held = _refuse_past_the_budget(kernel, rows, recordings, n_frames, pipeline)
+    layout = _with_components(kernel, 0 if drive is None else (drive.shape[2] - 1) // _WIDTH)
 
     def on_card(tensor: torch.Tensor) -> torch.Tensor:
         return tensor.to(device=device, dtype=torch.float32).contiguous()
 
-    placeholder = torch.zeros(1, dtype=torch.float32, device=device)
+    try:
+        placeholder = torch.zeros(1, dtype=torch.float32, device=device)
+        steps = torch.stack([step, torch.sqrt(step)], dim=1).to(torch.float32).to(device).contiguous()
+        inputs = {name: on_card(tensor) for name, tensor in given.items()}
+        packed = placeholder if drive is None else on_card(drive)
+        unit_normals = placeholder if normals is None else on_card(normals)
+        out = torch.empty((n_frames, kernel.n_channels, n), dtype=torch.float32, device=device)
+        drive_out = torch.empty((n_frames, kernel.n_entries, n), dtype=torch.float32, device=device)
+        final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
+    except RuntimeError as err:
+        # The free memory was read too high (on a card that drives a desktop it counts the desktop's as free): the
+        # learned cap is what makes the next plan, this caller's and today's planner's, lower.
+        if pipeline._is_oom(err):
+            pipeline._budget_note_oom(held)
+        raise
 
     def pointer(tensor: torch.Tensor) -> torch.Tensor:
         # An empty tensor has no storage to point to; the kernel never reads where it would be.
         return tensor if tensor.numel() else placeholder
 
-    inputs = {name: on_card(tensor) for name, tensor in given.items()}
-    packed = None if drive is None else on_card(drive)
-    layout = _with_components(kernel, 0 if packed is None else (packed.shape[2] - 1) // _WIDTH)
-    out = torch.empty((n_frames, kernel.n_channels, n), dtype=torch.float32, device=device)
-    drive_out = torch.empty((n_frames, kernel.n_entries, n), dtype=torch.float32, device=device)
-    final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
-    arguments = _Arguments(
-        before=(pointer(inputs["params"]), pointer(inputs["inits"]), steps,
-                placeholder if packed is None else pointer(packed), pointer(inputs["channel_scale"]),
-                pointer(inputs["channel_offset"]), pointer(inputs["measurement_noise"]),
-                placeholder if normals is None else on_card(normals), pointer(out), pointer(drive_out),
-                pointer(final)),
-        recordings=recordings,
-        after=(nvrtc.U32(row0), int(clk.n_transient), float(clk.transient_step), math.sqrt(float(clk.transient_step)),
-               int(clk.stride), n_frames, n, *words))
-    sizes = (recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars)
-    per_launch = rows_that_fit(rows, *sizes, device)
-    for first in range(0, rows, per_launch):
-        _launch_rows(layout, arguments, first, min(per_launch, rows - first), sizes)
+    layout.function(((n + _BLOCK - 1) // _BLOCK, 1, 1), (_BLOCK, 1, 1),
+                    [pointer(inputs["params"]), pointer(inputs["inits"]), steps, pointer(packed),
+                     pointer(inputs["channel_scale"]), pointer(inputs["channel_offset"]),
+                     pointer(inputs["measurement_noise"]), unit_normals, pointer(out), pointer(drive_out),
+                     pointer(final), n, recordings, nvrtc.U32(row0), int(clk.n_transient), float(clk.transient_step),
+                     math.sqrt(float(clk.transient_step)), int(clk.stride), n_frames, n, *words])
     return Result(channels=out.permute(2, 1, 0), drive=drive_out.permute(2, 1, 0), final=final)
