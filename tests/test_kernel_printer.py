@@ -6,13 +6,18 @@ torch's own rule for its exponent; each whitelisted function prints as its float
 single precision is refused under the model (under the experiment in a recorded channel); and no name a user typed
 reaches the printed text.
 
-On the card, the printed text compiled by NVIDIA's runtime compiler: every intermediate, drift, noise strength, noise
-amplitude and channel of each shipped typed model, and of a synthetic model that uses every function and every power
-of the grammar, evaluated at random points of its box (the first at plus and minus zero and at the smallest numbers
-either side) against the closures the model is interpreted by today, equal to the bit when compiled without
-contraction into fused multiply-adds and within float32's tolerance with it; no double precision in a model's code but
-the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the compiler's log; and each kind
-of argument reaching a kernel as given, from a thread that has run nothing on the card as from any other.
+On the card, the printed text compiled by NVIDIA's runtime compiler, its arithmetic today's compiled step's: every
+intermediate, drift, noise strength, noise amplitude and channel of each shipped typed model, and of a synthetic model
+that uses every function and every power of the grammar, evaluated at random points of its box (the first at plus and
+minus zero and at the smallest numbers either side) against the reference, the closures of the forms the compiled step
+computes (each number intermediate written into its readers, a noise strength that is a number doubled in double),
+which are checked equal to the step's own sources. Equal to the bit when compiled without contraction into fused
+multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
+value, agree wherever writing a number in changes no rounding, as in every shipped model; the synthetic model holds a
+place where they part, a number intermediate that joins a run of numbers once written in. Besides: no double precision
+in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the
+compiler's log; and each kind of argument reaching a kernel as given, from a thread that has run nothing on the card as
+from any other.
 """
 import json
 import math
@@ -39,13 +44,15 @@ _OUTPUTS = ("intermediates", "drift", "D", "g", "channels")
 class _Synthetic:
     """A model typed for the check alone, using what no shipped model does: every whitelisted function, every case of a
     power the printer tells apart (0.5, -0.5, -1, 1, 2, 3, -2, an exponent a hair from 2 and one a hair from 0.5, a
-    general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a number
-    intermediate read by a drift, a noise strength that goes negative and one that goes NaN."""
+    general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a noise strength
+    that goes negative and one that goes NaN, and two number intermediates: k1, read by a drift as a factor, where
+    writing it in changes no rounding, and z, which joins a run of numbers once written in, read by a drift and by the
+    channel run, where the compiled step's forms and the model's own closures part."""
 
     def __init__(self):
         self.compiled = user_model.parse_user_model(
             variables=[{"name": "x", "drift": "u - w + 0.001*q + k1*x", "D": "s*x"},
-                       {"name": "y", "drift": "r - b*y + sign(y - 1)", "D": "log(x)"}],
+                       {"name": "y", "drift": "r - b*y + sign(y - 1) + x + z + 1", "D": "log(x)"}],
             intermediates=[
                 {"name": "k1", "expr": "exp(2) + pi"},
                 {"name": "u", "expr": "1 + pi + x"},
@@ -54,8 +61,10 @@ class _Synthetic:
                                       " + x^1.0 + y^2.0000000001 + Abs(x)^0.5000000001"},
                 {"name": "r", "expr": "sin(x) + cos(y) + tan(0.3*x) + asin(0.1*tanh(y)) + acos(0.2*tanh(x)) + atan(x)"
                                       " + sinh(0.1*y) + cosh(0.1*x) + exp(0.1*y) + log(Abs(y) + 1) + sign(x)"
-                                      " + Abs(y)"}])
+                                      " + Abs(y)"},
+                {"name": "z", "expr": "pi"}])
         self.box = [(0.5, 2.0)] * len(self.compiled.param_names)
+        self.channels = [("run", "x + z + 1")]
 
 
 @pytest.fixture(scope="module")
@@ -104,40 +113,117 @@ def _points(spec, n: int, seed: int):
 
 
 def _channels(spec) -> list[tuple[str, str]]:
-    """Each variable as a recorded channel, and each intermediate."""
+    """Each variable as a recorded channel, each intermediate, and the synthetic model's own channels."""
     compiled = spec.compiled
     return ([(f"v_{name}", name) for name in compiled.var_names]
-            + [(f"i_{name}", name) for name in compiled.intermediate_names])
+            + [(f"i_{name}", name) for name in compiled.intermediate_names]
+            + (spec.channels if isinstance(spec, _Synthetic) else []))
+
+
+def _folded(compiled) -> dict:
+    """Each intermediate whose value is a number, by symbol, as today's compiled step writes it into its readers
+    (``user_model._step_sources``): one that reads nothing, or only intermediates that are numbers, is that number."""
+    numbers: dict = {}
+    for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
+        folded = expr.xreplace(numbers)
+        if folded.is_number:
+            numbers[sympy.Symbol(name)] = folded
+    return numbers
+
+
+def _arguments(compiled, states, params, drives) -> tuple:
+    """The closures' flat arguments before the intermediates: each variable's column, each parameter's, and each entry
+    point's drive."""
+    args = tuple(states[:, j] for j in range(len(compiled.var_names))) + tuple(params.unbind(1))
+    return args + (tuple(drives.unbind(1)) if compiled.entry_points else ())
+
+
+def _column(value, n: int) -> torch.Tensor:
+    """A closure's value as a column of ``n`` float32s: a number rounded once to float32, as torch rounds it."""
+    return value if torch.is_tensor(value) else torch.full((n,), float(value), device=_CARD)
 
 
 def _reference(spec, channels, states, params, drives) -> dict:
-    """The closures' values: each intermediate, each drift (a model without entry points adding its drive after it),
-    each noise strength as typed, its amplitude by the compiled step's noise law, and each channel."""
+    """The reference: the closures (``_compile_tree``) of the forms today's compiled step computes, on float32 tensors
+    on the card. Each number intermediate is written into its readers as the step writes it; a model without entry
+    points adds its drive after each drift, and a model with entry points anchors a drift that is a number with + 0;
+    each noise strength is as typed, and its amplitude takes the step's noise law, 2 D + 0, a strength that is a number
+    doubled as Python float arithmetic, in double, as the step doubles it; each channel is written as the drifts are."""
     compiled = spec.compiled
     n = states.shape[0]
-    args = tuple(states[:, j] for j in range(len(compiled.var_names))) + tuple(params.unbind(1))
-    args = args + (tuple(drives.unbind(1)) if compiled.entry_points else ())
-    for fn in compiled.intermediate_fns:
-        args = args + (fn(args),)
-
-    def column(value):
-        return value if torch.is_tensor(value) else torch.full((n,), float(value), device=_CARD)
-
-    inter = (torch.stack([column(v) for v in args[len(args) - len(compiled.intermediate_fns):]], dim=1)
-             if compiled.intermediate_fns else torch.zeros((n, 0), device=_CARD))
-    drift = []
-    for j, fn in enumerate(compiled.drift_fns):
-        value = column(fn(args))
-        drift.append(value + drives[:, j] if compiled.implicit_drive else value)
+    numbers = _folded(compiled)
     layout = compiled.var_names + compiled.param_names + compiled.entry_names + compiled.intermediate_names
     index = {sympy.Symbol(name): i for i, name in enumerate(layout)}
-    strength = [column(user_model._compile_tree(expr, index, "D")(args)) for expr in compiled.diff_exprs]
+
+    def closure(expr):
+        return user_model._compile_tree(expr.xreplace(numbers), index, "the reference")
+
+    args = _arguments(compiled, states, params, drives)
+    for expr in compiled.intermediate_exprs:
+        args = args + (closure(expr)(args),)
+    inter = (torch.stack([_column(v, n) for v in args[len(args) - len(compiled.intermediate_exprs):]], dim=1)
+             if compiled.intermediate_exprs else torch.zeros((n, 0), device=_CARD))
+    drift = []
+    for j, expr in enumerate(compiled.drift_exprs):
+        value = _column(closure(expr)(args), n)
+        if compiled.implicit_drive:
+            value = value + drives[:, j]
+        elif expr.xreplace(numbers).is_number:
+            value = value + torch.zeros_like(states[:, 0])
+        drift.append(value)
+    strength = [closure(expr)(args) for expr in compiled.diff_exprs]
     two_d = [2.0 * d + torch.zeros_like(states[:, 0]) for d in strength]
     g = [torch.sqrt(torch.clamp(v, min=0.0)) if compiled.state_dep_noise else torch.sqrt(v) for v in two_d]
-    chans = [user_model.compile_channel(compiled, name, text)(states.unsqueeze(-1), params)[:, 0]
-             for name, text in channels]
-    return {"intermediates": inter, "drift": torch.stack(drift, dim=1), "D": torch.stack(strength, dim=1),
-            "g": torch.stack(g, dim=1), "channels": torch.stack(chans, dim=1)}
+    local = {name: sympy.Symbol(name) for name in compiled.var_names + compiled.param_names
+             + compiled.intermediate_names}
+    local.update({name: cls for name, (cls, _, _) in user_model._FUNCS.items()})
+    local.update(user_model._CONSTANTS)
+    chans = [_column(closure(user_model._parse_one(text, name, local))(args), n) for name, text in channels]
+    return {"intermediates": inter, "drift": torch.stack(drift, dim=1),
+            "D": torch.stack([_column(d, n) for d in strength], dim=1), "g": torch.stack(g, dim=1),
+            "channels": torch.stack(chans, dim=1)}
+
+
+def _compiled_step(compiled, states, params, drives) -> dict:
+    """Today's compiled step's own sources (``user_model._step_sources``, from which ``build_compiled_step`` writes the
+    step), evaluated eagerly on the same tensors: each intermediate that keeps a line, by its index; each drift with
+    the drive added after it, or its anchor, as the step writes it; each noise strength; and its amplitude by the
+    step's noise law."""
+    inter_src, drift_src, drift_number, diff_src = user_model._step_sources(compiled)
+    n = states.shape[0]
+    scope = {"torch": torch, "math": math}
+    scope.update({f"x{j}": states[:, j] for j in range(len(compiled.var_names))})
+    scope.update({f"p{k}": params[:, k] for k in range(len(compiled.param_names))})
+    scope.update({f"f{k}": drives[:, k] for k in range(len(compiled.entry_points))})
+    inter = {}
+    for m, src in inter_src:
+        inter[m] = scope[f"i{m}"] = eval(src, scope)
+    zeros = torch.zeros_like(states[:, 0])
+    drift = []
+    for j, (src, number) in enumerate(zip(drift_src, drift_number)):
+        value = eval(src, scope)
+        if compiled.implicit_drive:
+            value = value + drives[:, j]
+        elif number:
+            value = value + zeros
+        drift.append(_column(value, n))
+    strength = [eval(src, scope) for src in diff_src]
+    two_d = [2.0 * d + zeros for d in strength]
+    g = [torch.sqrt(torch.clamp(v, min=0.0)) if compiled.state_dep_noise else torch.sqrt(v) for v in two_d]
+    return {"intermediates": inter, "drift": torch.stack(drift, dim=1),
+            "D": torch.stack([_column(d, n) for d in strength], dim=1), "g": torch.stack(g, dim=1)}
+
+
+def _assert_same_bits(got: torch.Tensor, want: torch.Tensor, what) -> None:
+    """``got`` is ``want`` bit for bit, the sign of a zero included (one over it is an infinity of that sign), and NaN
+    where ``want`` is NaN."""
+    assert got.shape == want.shape, what
+    nan = torch.isnan(want)
+    assert torch.equal(torch.isnan(got), nan), what
+    bits_got = got.masked_fill(nan, 0.0).view(torch.int32)
+    bits_want = want.masked_fill(nan, 0.0).view(torch.int32)
+    assert torch.equal(bits_got, bits_want), (what, int((bits_got != bits_want).sum()),
+                                              (got - want).abs().nan_to_num(0.0).max().item())
 
 
 def _evaluation_source(compiled, n_channels: int) -> str:
@@ -284,29 +370,23 @@ def test_no_users_name_is_printed(specs):
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", POINTWISE)
 def test_printed_expressions_equal_the_closures_without_contraction(specs, name):
-    """Without fused multiply-adds every printed operation rounds once, in the closures' order, through the same float
-    functions torch's kernels call, so the evaluation kernel's values are the closures' bit for bit, the sign of a zero
-    included (one over it is an infinity of that sign), and NaN where they are NaN."""
+    """Without fused multiply-adds every printed operation rounds once, in the reference's order, through the same
+    float functions torch's kernels call, so the evaluation kernel's values are the reference's (the closures of the
+    forms today's compiled step computes) bit for bit, the sign of a zero included, and NaN where they are NaN."""
     spec = specs[name]
     channels = _channels(spec)
     states, params, drives = _points(spec, 4096, seed=1)
     want = _reference(spec, channels, states, params, drives)
     got = _evaluate(spec.compiled, channels, states, params, drives, fmad=False)
     for key in _OUTPUTS:
-        assert got[key].shape == want[key].shape, key
-        nan = torch.isnan(want[key])
-        assert torch.equal(torch.isnan(got[key]), nan), key
-        bits_got = got[key].masked_fill(nan, 0.0).view(torch.int32)
-        bits_want = want[key].masked_fill(nan, 0.0).view(torch.int32)
-        assert torch.equal(bits_got, bits_want), (key, int((bits_got != bits_want).sum()),
-                                                  (got[key] - want[key]).abs().nan_to_num(0.0).max().item())
+        _assert_same_bits(got[key], want[key], key)
 
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", POINTWISE)
 def test_printed_expressions_match_the_closures_with_contraction(specs, name):
-    """With fused multiply-adds, the compiler's default, a value may round otherwise, by a few float32 units of its
-    column's own size (a sum that cancels keeps the size of its terms)."""
+    """With fused multiply-adds, the compiler's default, a value may round otherwise than the reference's, by a few
+    float32 units of its column's own size (a sum that cancels keeps the size of its terms)."""
     spec = specs[name]
     channels = _channels(spec)
     states, params, drives = _points(spec, 4096, seed=2)
@@ -324,6 +404,75 @@ def test_printed_expressions_match_the_closures_with_contraction(specs, name):
             scale = w.abs().max().clamp(min=1e-30)
             assert ((v - w).abs() <= 1e-5 * w.abs() + 1e-6 * scale).all(), (
                 key, c, (v - w).abs().max().item(), scale.item())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", POINTWISE)
+def test_the_reference_is_the_compiled_steps_own_arithmetic(specs, name):
+    """The reference the printed text is held to is today's compiled step's arithmetic, not a copy of it: its
+    intermediates, drifts, noise strengths and amplitudes are those of the step's own sources evaluated on the same
+    tensors, bit for bit; an intermediate whose value is a number, which keeps no line of the step's, is the float32 of
+    the number the step writes into its readers."""
+    spec = specs[name]
+    compiled = spec.compiled
+    states, params, drives = _points(spec, 4096, seed=1)
+    want = _reference(spec, _channels(spec), states, params, drives)
+    step = _compiled_step(compiled, states, params, drives)
+    numbers = _folded(compiled)
+    n = states.shape[0]
+    for m, inter in enumerate(compiled.intermediate_names):
+        value = step["intermediates"][m] if m in step["intermediates"] else float(numbers[sympy.Symbol(inter)])
+        _assert_same_bits(want["intermediates"][:, m], _column(value, n), inter)
+    for key in ("drift", "D", "g"):
+        _assert_same_bits(want[key], step[key], key)
+
+
+@pytest.mark.gpu
+def test_a_number_intermediate_joining_a_run_of_numbers_is_folded_as_the_compiled_step_folds_it(specs):
+    """Written into its readers, the synthetic model's z = pi joins the run of numbers beside it, in y's drift and in
+    the channel run, x + z + 1: the compiled step folds 1 + pi in double and rounds it once, 4.1415925 + x, where the
+    model's own closures, and compile_channel's, read z after the first tensor, (1 + x) + 3.1415927. The printed
+    values are the step's bit for bit, and the closures differ from them there, so a change on either side is seen."""
+    spec = specs["SYNTHETIC"]
+    compiled = spec.compiled
+    channels = _channels(spec)
+    run = [name for name, _ in channels].index("run")
+    assert f"  _ch[{run}] = (4.1415925f + x0);" in cuda_model.model_source(compiled, channels).splitlines()
+    states, params, drives = _points(spec, 4096, seed=3)
+    got = _evaluate(compiled, channels, states, params, drives, fmad=False)
+    want = _reference(spec, channels, states, params, drives)
+    args = _arguments(compiled, states, params, drives)
+    for fn in compiled.intermediate_fns:
+        args = args + (fn(args),)
+    typed_drift = compiled.drift_fns[1](args) + drives[:, 1]
+    typed_run = user_model.compile_channel(compiled, "run", "x + z + 1")(states.unsqueeze(-1), params)[:, 0]
+    for printed, folded, typed, what in ((got["drift"][:, 1], want["drift"][:, 1], typed_drift, "the drift of y"),
+                                         (got["channels"][:, run], want["channels"][:, run], typed_run, "the run")):
+        _assert_same_bits(printed, folded, what)
+        finite = torch.isfinite(folded) & torch.isfinite(typed)
+        assert (typed[finite] != folded[finite]).any(), what
+
+
+@pytest.mark.gpu
+def test_a_noise_strength_that_is_a_number_is_doubled_in_double_as_the_compiled_step_doubles_it():
+    """Today's compiled step doubles a noise strength that is a number as Python float arithmetic, in double, and
+    rounds the product once where it meets a tensor, under either noise law. At D = 1e-40, below float32's smallest
+    normal number, that gives g = 1.4142147e-20, where twice the strength's float32 would give 1.4142097e-20."""
+    want = np.sqrt(np.float32(2e-40))
+    assert want != np.sqrt(np.float32(2.0) * np.float32(1e-40))
+    for variables in ([{"name": "x", "drift": "-x", "D": "1e-40"}],
+                      [{"name": "x", "drift": "-x", "D": "1e-40"}, {"name": "y", "drift": "-y", "D": "x^2"}]):
+        compiled = user_model.parse_user_model(variables=variables)
+        assert compiled.state_dep_noise == (len(variables) == 2)
+        n, nv = 4, len(variables)
+        zeros = torch.zeros((n, nv), device=_CARD)
+        step = user_model.build_compiled_step(compiled)
+        for _ in range(3):                                   # past the profiling runs, onto the graph a run replays
+            stepped = step(zeros, zeros, torch.ones_like(zeros), torch.zeros((n, 1), device=_CARD),
+                           torch.ones((n, 1), device=_CARD))   # x + drift dt + g dW sqrt(dt): g, at x = 0 and dt = 0
+        got = _evaluate(compiled, [("trace", "x")], zeros, torch.zeros((n, 0), device=_CARD), zeros, fmad=False)
+        _assert_same_bits(got["g"][:, 0], stepped[:, 0], variables)
+        assert got["g"][0, 0].item() == float(want)
 
 
 _ONE_THREAD = """
