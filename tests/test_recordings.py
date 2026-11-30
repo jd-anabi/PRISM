@@ -39,8 +39,8 @@ ON THE KERNELS
     * Each row is put on its own time scale and recorded at its own channel scales and offsets, from the box.
     * The starts are drawn as on today's simulator, recording by recording in the design's order, and each recording
       starts at its own.
-    * A seed fixes the recordings, bit for bit; recordings of different lengths are launched apart and draw different
-      noise.
+    * A seed fixes the recordings, bit for bit; the measurement noise is keyed by its own seed and never moves the
+      dynamics; recordings of different lengths are launched apart and draw different noise.
     * Before anything is spent: a recording past the fine-step guard is refused under the experiment, a constant the
       printer refuses in a channel under the experiment, and a kernel is built and test-launched. A card's kernel that
       cannot be built sends a small job to the processor's copy with one warning record, or is refused under the model
@@ -816,6 +816,29 @@ def test_a_seed_fixes_the_recordings(typed):
     assert not any(torch.equal(one.channels, other.channels) for one, other in zip(first, eight))
     unseeded = [_run(typed, _acceptance(), cfg, rng=np.random.RandomState(5), **box) for _call in range(2)]
     assert not any(torch.equal(one.channels, other.channels) for one, other in zip(*unseeded))
+
+
+def test_the_measurement_noise_is_keyed_by_its_own_seed(typed):
+    """On the processor's copy, the measurement noise is drawn under a key of its own, made from noise_seed. With x
+    recorded twice, with a noise of 2.0 nm and without, two calls of one seed and one noise seed are the same bit for
+    bit; another noise seed changes the noisy channel and leaves the noiseless one, and so the dynamics, bit for bit as
+    they were; and the noisy channel less the noiseless one, the noise, has a mean near 0 and a spread near 2.0 nm over
+    four rows of 500 frames."""
+    cfg = _config("master.txt", "master_entrained.txt")
+    acceptance = _acceptance()
+    x = acceptance.channels[0]
+    experiment = replace(acceptance, channels=(replace(x, name="noisy", noise=2.0), replace(x, name="quiet")))
+    rows = 4
+    box = dict(recordings=(Recording(None, 0.5),), nd=cfg.params_tensor.expand(rows, -1),
+               rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1), engine="processor",
+               seed=3)
+    (one,), (again,), (other,) = (_run(typed, experiment, cfg, noise_seed=noise_seed, **box)
+                                  for noise_seed in (7, 7, 8))
+    assert torch.equal(one.channels, again.channels)
+    assert torch.equal(one.channels[:, 1], other.channels[:, 1]), "the measurement noise moved the dynamics"
+    assert not torch.equal(one.channels[:, 0], other.channels[:, 0]), "the noise seed did not change the noise"
+    noise = (one.channels[:, 0] - one.channels[:, 1]).double()
+    assert abs(float(noise.mean())) < 0.2 and abs(float(noise.std()) - 2.0) < 0.15, (noise.mean(), noise.std())
 
 
 def test_recordings_of_different_lengths_draw_different_noise(typed, monkeypatch):
