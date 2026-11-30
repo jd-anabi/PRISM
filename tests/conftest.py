@@ -123,12 +123,12 @@ def _no_inputs_written():
     the repository as they found it. A file a test left there would be read by the next launch as one of the person's
     own -- a model left there is listed among the person's models, a plan among the model's plans -- and the bytes are
     compared, as _settings_home compares the real settings file's, because a file written over leaves the listing as it
-    was and cannot be brought back. The suites do
-    write there for a while: the test model (tests/_fixtures.py's ``install_sbitest``) and the throwaway models of the
-    user models' suite are saved there, so that the program can be driven with real input files, and taken out as their
-    tests end; a test that ends with one left fails the run, and so does a file saved there by hand while the run is
-    going, a model, an input file, a plan or an experiment. The listing is tests/_settings_folder.py's and the check is
-    ``check_inputs_kept`` above, which names the paths that changed, never what a file holds."""
+    was and cannot be brought back. The suites do write there for a while: the test model (tests/_fixtures.py's
+    ``install_sbitest``) and the throwaway models of the user models' suite are saved there, so that the program can be
+    driven with real input files, and taken out as their tests end; a test that ends with one left fails the run, and
+    so does a file saved there by hand while the run is going, a model, an input file, a plan or an experiment. The
+    listing is tests/_settings_folder.py's and the check is ``check_inputs_kept`` above, which names the paths that
+    changed, never what a file holds."""
     from core import config
     from tests import _settings_folder
     folder = config.RESOURCES_ROOT

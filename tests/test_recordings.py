@@ -549,10 +549,11 @@ def test_the_settling_counts_as_one_segment(models):
     scale) and at its longest (the longest length at its shortest time scale): exactly as it was, the earlier count
     written out here, wherever its settling fits in a segment, steady_idx + 1 at most CHUNK_LEN, and never smaller where
     it does not. The shipped boxes are among them: every one but those of the test models SHM and SHM2 fits, and those
-    two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, in a
-    model's folder of their own or of a shipped model, is held to the same rule. The boxes of the built-in BP model
-    declare no time scale, so no record clock is ever planned on them. And each of the three places the planner counts
-    the largest segment counts it so."""
+    two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, to the
+    folder of a model the registry knows, is planned by the same rule; one in a folder the registry does not know, or
+    one the bounds reader cannot read, fails the test, as it always has. The boxes of the built-in BP model declare no
+    time scale, so no record clock is ever planned on them. And each of the three places the planner counts the largest
+    segment counts it so."""
     n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
     assert pipeline.largest_segment(n_fine, steady) == steady + 1
     for n_out in (1, n_vars):
