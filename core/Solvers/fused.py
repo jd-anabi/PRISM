@@ -42,12 +42,17 @@ product by the step's count rounded explicitly and taken with its exact error, t
 right to about 1e-7 of a cycle while the count stays below ``MAX_FINE_STEPS``; a triangle is formed from the same
 fraction; a step switches on at the first fine point at or after its onset, that point found in double on the host; and
 an exponential's exponent counts from its exact onset, formed as a tone's phase is. No component and no drive is ever
-skipped because an amplitude is 0.
+skipped because an amplitude is 0. A kernel serves one drive layout, the most components a recording has at one entry
+point, compiled in as a number so that each recording's settings are held in registers through its run: ``build`` gives
+the spontaneous layout, which evaluates no drive at all, and a driven call launches its pack's layout, built from it
+the first time a call asks for it (``_with_components``).
 
 THE TARGETS. The text a kernel is compiled from is a target's prelude, then ``template`` (the model's two functions,
 the random numbers, the drive and ``prism_record``, the body of one recording, all of it C that compiles both as CUDA
 C++ under NVRTC and as plain C), then the target's own entry point, which calls ``prism_record`` once for each recording
-with that recording's global index and its place in the outputs. A target's prelude defines what
+with that recording's global index, its own inputs (its row's parameters, its start, its drive's settings, which a
+spontaneous layout never reads, and its row's channel scales and offsets) and its place in the outputs, as the card's
+entry point does (``_card_entry``). A target's prelude defines what
 core/Models/cuda_model.py asks of one (PRISM_FN, prism_sq, prism_cube, prism_sign and rsqrtf) and
     prism_umulhi(a, b)        the high 32 bits of the 64-bit product of two unsigned 32-bit words;
     prism_mul_rn(a, b)        a * b, rounded once and never contracted into what follows it;
@@ -67,7 +72,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -220,18 +225,32 @@ PRISM_FN void prism_drive(int n, const float* settings, int entries, int nk, flo
 """
 
 
-def _record_source(compiled: CompiledUserModel, n_channels: int, *, corrected: bool, normals_from_buffer: bool) -> str:
+def _components(compiled: CompiledUserModel, components: int) -> int:
+    """The components a recording may have at one entry point in a kernel of ``compiled``: ``components``, or none for
+    a model that declares no entry point, whose drive no component reaches."""
+    return int(components) if compiled.entry_points else 0
+
+
+def _record_source(compiled: CompiledUserModel, n_channels: int, *, corrected: bool, normals_from_buffer: bool,
+                   components: int) -> str:
     """``prism_record``: one recording's whole run, on the corrected or the plain step, its unit normals drawn or read
     from a buffer, (fine steps, recordings, variables). Its pointers ``p``, ``x0``, ``drv``, ``cs`` and ``co`` are the
     recording's own (its row's parameters, its start, its drive's settings, its row's channel scales and offsets); it
     writes its frames and its drive at column ``col`` of the frame-major outputs, ``pitch`` columns wide, and its final
-    state at row ``col`` of ``xf``."""
+    state at row ``col`` of ``xf``. With ``components`` above 0 the recording's drive settings, ``components`` places
+    at each entry point, are copied into registers before its run, the drive's loops then of known lengths; with none
+    the recording is spontaneous, and no drive is evaluated at all."""
     nv, ne = len(compiled.var_names), len(compiled.entry_points)
     nd, npar = compiled.n_drive_channels, len(compiled.param_names)
     nc, blocks, channel_blocks = n_channels, (nv + 3) // 4, max(1, (n_channels + 3) // 4)
+    nk = _components(compiled, components)
+    width = ne * (1 + nk * _WIDTH)
+    driven = corrected and nk > 0                  # whether the step's end has a drive of its own
     arrays = [f"x[{nv}]", f"pr[{max(npar, 1)}]", f"f[{nd}]", f"dx[{nv}]", f"g[{nv}]", f"dw[{nv}]"]
     if corrected:
-        arrays += [f"fe[{nd}]", f"xp[{nv}]", f"e0[{nv}]", f"dxe[{nv}]", f"ge[{nv}]"]
+        arrays += [f"xp[{nv}]", f"e0[{nv}]", f"dxe[{nv}]", f"ge[{nv}]"] + ([f"fe[{nd}]"] if driven else [])
+    if nk:
+        arrays.append(f"dl[{width}]")
     if not normals_from_buffer:
         arrays.append(f"z[{4 * blocks}]")
     if normals_from_buffer:
@@ -240,34 +259,36 @@ def _record_source(compiled: CompiledUserModel, n_channels: int, *, corrected: b
         normals = (f"for (b = 0; b < {blocks}; ++b) prism_normals4((prism_u32)j, (prism_u32)b, gid, 0u, k0, k1, "
                    f"z + 4 * b);\n"
                    f"      for (v = 0; v < {nv}; ++v) dw[v] = z[v];")
+    end = "fe" if driven else "f"
     if corrected:
-        step = f"""if (nk > 0) prism_drive(j + 1 - n_tr, drv, {ne}, nk, fe);
+        step = f"""{f"prism_drive(j + 1 - n_tr, dl, {ne}, {nk}, fe);" if driven else ""}
       prism_eval(x, f, pr, dx, g, (float*)0, (float*)0);
       for (v = 0; v < {nv}; ++v) {{
         e0[v] = (g[v] * dw[v]) * sq;
         xp[v] = (x[v] + dx[v] * dt) + e0[v];
       }}
-      prism_eval(xp, fe, pr, dxe, ge, (float*)0, (float*)0);
+      prism_eval(xp, {end}, pr, dxe, ge, (float*)0, (float*)0);
       for (v = 0; v < {nv}; ++v) x[v] = (x[v] + (0.5f * (dx[v] + dxe[v])) * dt) + 0.5f * (e0[v] + (ge[v] * dw[v]) * sq);
-      for (e = 0; e < {nd}; ++e) f[e] = fe[e];"""
-        start = f"for (e = 0; e < {nd}; ++e) {{ f[e] = 0.0f; fe[e] = 0.0f; }}"
+      {f"for (e = 0; e < {nd}; ++e) f[e] = fe[e];" if driven else ""}"""
     else:
         step = f"""prism_eval(x, f, pr, dx, g, (float*)0, (float*)0);
       for (v = 0; v < {nv}; ++v) x[v] = (x[v] + dx[v] * dt) + (g[v] * dw[v]) * sq;
-      if (nk > 0) prism_drive(j + 1 - n_tr, drv, {ne}, nk, f);"""
-        start = f"for (e = 0; e < {nd}; ++e) f[e] = 0.0f;"
+      {f"prism_drive(j + 1 - n_tr, dl, {ne}, {nk}, f);" if nk else ""}"""
+    start = f"for (e = 0; e < {nd}; ++e) f[e] = 0.0f;"
+    if nk:
+        start += (f"\n  for (q = 0; q < {width}; ++q) dl[q] = drv[q];"
+                  f"\n  prism_drive(-n_tr, dl, {ne}, {nk}, f);")
     return f"""\
 PRISM_FN void prism_record(prism_u32 gid, long long col, long long pitch, const float* p, const float* x0,
-                           const float* drv, int nk, const float* cs, const float* co, const float* mn,
-                           const float* normals, int n_tr, float dt_tr, float sq_tr, float h, float sq_h, int stride,
-                           int n_frames, prism_u32 k0, prism_u32 k1, prism_u32 m0, prism_u32 m1, float* out,
-                           float* drive_out, float* xf) {{
+                           const float* drv, const float* cs, const float* co, const float* mn, const float* normals,
+                           int n_tr, float dt_tr, float sq_tr, float h, float sq_h, int stride, int n_frames,
+                           prism_u32 k0, prism_u32 k1, prism_u32 m0, prism_u32 m1, float* out, float* drive_out,
+                           float* xf) {{
   float {", ".join(arrays)};
-  int v, k, e, c, b, fr, j = 0;
+  int v, k, e, c, b, fr, j = 0{", q" if nk else ""};
   for (k = 0; k < {npar}; ++k) pr[k] = p[k];
   for (v = 0; v < {nv}; ++v) x[v] = x0[v];
   {start}
-  if (nk > 0) prism_drive(-n_tr, drv, {ne}, nk, f);
   for (fr = 0; fr < n_frames; ++fr) {{
     const int steps = fr == 0 ? n_tr : stride;
     const float dt = fr == 0 ? dt_tr : h;
@@ -297,38 +318,42 @@ PRISM_FN void prism_record(prism_u32 gid, long long col, long long pitch, const 
 
 
 def template(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool,
-             normals_from_buffer: bool = False) -> str:
+             normals_from_buffer: bool = False, components: int = 0) -> str:
     """The target-neutral C a kernel of ``compiled`` is compiled from, between a target's prelude and its entry point:
     the model's two functions recording ``channels`` ((name, expression) pairs, in their order), the random numbers,
     the drive, and ``prism_record``, one recording's run on the corrected or the plain step, its unit normals drawn or,
-    with ``normals_from_buffer`` (a check's mode), read from a buffer. A constant the printer refuses is refused here
-    (``cuda_model.model_source``), before anything is compiled."""
+    with ``normals_from_buffer`` (a check's mode), read from a buffer, and its drive packed with ``components`` places
+    at each entry point (``pack_drive``), none for spontaneous recordings. A constant the printer refuses is refused
+    here (``cuda_model.model_source``), before anything is compiled."""
     return (cuda_model.model_source(compiled, channels) + RANDOM_SOURCE + DRIVE_SOURCE
-            + _record_source(compiled, len(channels), corrected=corrected, normals_from_buffer=normals_from_buffer))
+            + _record_source(compiled, len(channels), corrected=corrected, normals_from_buffer=normals_from_buffer,
+                             components=components))
 
 
-def _card_entry(compiled: CompiledUserModel, n_channels: int) -> str:
+def _card_entry(compiled: CompiledUserModel, n_channels: int, components: int) -> str:
     """The card's entry point: thread ``t`` of a launch runs the recording ``t`` places after the first of its row
     ``first``, whose global index the counter takes."""
     nv, ne, npar = len(compiled.var_names), len(compiled.entry_points), len(compiled.param_names)
+    nk = _components(compiled, components)
+    drive = f"drive + col * {ne * (1 + nk * _WIDTH)}" if nk else "drive"      # a spontaneous layout reads none
     return f"""\
 extern "C" __global__ void {_NAME}(
     const float* __restrict__ params, const float* __restrict__ starts, const float* __restrict__ steps,
     const float* __restrict__ drive, const float* __restrict__ scale, const float* __restrict__ offset,
     const float* __restrict__ noise, const float* __restrict__ normals, float* __restrict__ out,
     float* __restrict__ drive_out, float* __restrict__ final_state, int first, int count, int recordings,
-    unsigned int row0, int nk, int n_tr, float dt_tr, float sq_tr, int stride, int n_frames, int pitch,
-    unsigned int k0, unsigned int k1, unsigned int m0, unsigned int m1) {{
+    unsigned int row0, int n_tr, float dt_tr, float sq_tr, int stride, int n_frames, int pitch, unsigned int k0,
+    unsigned int k1, unsigned int m0, unsigned int m1) {{
   const int t = blockIdx.x * blockDim.x + threadIdx.x;
   if (t < count) {{
     const int row = first + t / recordings;
     const int slot = t % recordings;
     const long long col = (long long)row * recordings + slot;
-    const float* drv = nk > 0 ? drive + col * ({ne} * (1 + nk * PRISM_DW)) : drive;
     prism_record((row0 + (unsigned int)row) * (unsigned int)recordings + (unsigned int)slot, col, pitch,
-                 params + (long long)row * {npar}, starts + col * {nv}, drv, nk, scale + (long long)row * {n_channels},
-                 offset + (long long)row * {n_channels}, noise, normals, n_tr, dt_tr, sq_tr, steps[2 * row],
-                 steps[2 * row + 1], stride, n_frames, k0, k1, m0, m1, out, drive_out, final_state);
+                 params + (long long)row * {npar}, starts + col * {nv}, {drive},
+                 scale + (long long)row * {n_channels}, offset + (long long)row * {n_channels}, noise, normals, n_tr,
+                 dt_tr, sq_tr, steps[2 * row], steps[2 * row + 1], stride, n_frames, k0, k1, m0, m1, out, drive_out,
+                 final_state);
   }}
 }}
 """
@@ -338,9 +363,10 @@ extern "C" __global__ void {_NAME}(
 class Kernel:
     """A typed model's simulation kernel, loaded on the card: its generated ``source`` and its ``ptx``, the
     ``function`` launched and the ``device`` it runs on; the step it takes (``corrected``), whether it was compiled
-    with fused multiply-adds (``fmad``) and whether it reads its unit normals from a buffer
-    (``normals_from_buffer``); and its sizes: the model's variables, parameters and entry points, and the channels it
-    records."""
+    with fused multiply-adds (``fmad``), whether it reads its unit normals from a buffer (``normals_from_buffer``), and
+    its drive layout: ``components`` places at each entry point a recording, none for spontaneous recordings; its sizes,
+    the model's variables, parameters and entry points and the channels it records; and what it was built from, the
+    model and the channels, from which its other layouts are built."""
     source: str
     ptx: bytes
     function: nvrtc.Function
@@ -348,14 +374,58 @@ class Kernel:
     corrected: bool
     fmad: bool
     normals_from_buffer: bool
+    components: int
     n_vars: int
     n_params: int
     n_entries: int
     n_channels: int
+    compiled: CompiledUserModel = field(repr=False, compare=False)
+    channels: tuple = field(repr=False, compare=False)
 
 
-# Every kernel built in this process, by its source, its contraction and its card: one kernel is compiled once.
+# Every kernel built in this process, by its source, its contraction and its card: one kernel is compiled once. And
+# each kernel's other drive layouts, by the kernel's own source, contraction and card and the layout's components, so
+# that a call finds its layout without generating a source.
 _BUILT: dict[tuple[str, bool, int], Kernel] = {}
+_LAYOUTS: dict[tuple[str, bool, int, int], Kernel] = {}
+
+
+def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool,
+            normals_from_buffer: bool, components: int, device: torch.device) -> Kernel:
+    """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process."""
+    components = _components(compiled, components)
+    source = (CARD_PRELUDE
+              + template(compiled, channels, corrected=corrected, normals_from_buffer=normals_from_buffer,
+                         components=components)
+              + _card_entry(compiled, len(channels), components))
+    key = (source, bool(fmad), device.index)
+    kernel = _BUILT.get(key)
+    if kernel is None:
+        with torch.cuda.device(device):
+            ptx = nvrtc.compile_ptx(source, _NAME, fmad=fmad)
+            function = nvrtc.load(ptx, _NAME)
+        kernel = Kernel(source=source, ptx=ptx, function=function, device=device, corrected=bool(corrected),
+                        fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer), components=components,
+                        n_vars=len(compiled.var_names), n_params=len(compiled.param_names),
+                        n_entries=len(compiled.entry_points), n_channels=len(channels), compiled=compiled,
+                        channels=tuple(channels))
+        _BUILT[key] = kernel
+    return kernel
+
+
+def _with_components(kernel: Kernel, components: int) -> Kernel:
+    """``kernel``'s drive layout for recordings of ``components`` places at each entry point: the same model,
+    channels, step and noise, built once in the process, the first time a call asks for it."""
+    components = _components(kernel.compiled, components)
+    if components == kernel.components:
+        return kernel
+    key = (kernel.source, kernel.fmad, kernel.device.index, components)
+    layout = _LAYOUTS.get(key)
+    if layout is None:
+        layout = _kernel(kernel.compiled, list(kernel.channels), corrected=kernel.corrected, fmad=kernel.fmad,
+                         normals_from_buffer=kernel.normals_from_buffer, components=components, device=kernel.device)
+        _LAYOUTS[key] = layout
+    return layout
 
 
 def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool = True,
@@ -363,7 +433,9 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
     """The simulation kernel of ``compiled`` recording ``channels`` ((name, expression) pairs, in their order), on the
     corrected step or the plain one, compiled for torch's current card (with fused multiply-adds unless ``fmad`` is
     off) and loaded there; its unit normals drawn, or read from a buffer with ``normals_from_buffer``, a check's mode.
-    Kept for the process: a second call with the same generated source returns the same kernel.
+    Kept for the process: a second call with the same generated source returns the same kernel. The kernel returned is
+    its spontaneous layout; a call driven by a packed drive launches the layout of its components
+    (``_with_components``), built from it the first time a call asks for it.
 
     A ValueError for ``corrected`` on a model that keeps the plain step: one whose noise names its own variable, which
     averaging over a step would integrate as another equation than the one typed. What the printer refuses (a constant
@@ -373,20 +445,9 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
         raise ValueError("This model keeps the plain step: some variable's noise names that variable, and averaging such "
                          "a noise over a step integrates another equation than the one typed. Build it with "
                          "corrected=False.")
-    channels = [(str(name), str(text)) for name, text in channels]
-    source = (CARD_PRELUDE + template(compiled, channels, corrected=corrected, normals_from_buffer=normals_from_buffer)
-              + _card_entry(compiled, len(channels)))
-    device = torch.device("cuda", torch.cuda.current_device())
-    key = (source, bool(fmad), device.index)
-    kernel = _BUILT.get(key)
-    if kernel is None:
-        ptx = nvrtc.compile_ptx(source, _NAME, fmad=fmad)
-        kernel = Kernel(source=source, ptx=ptx, function=nvrtc.load(ptx, _NAME), device=device,
-                        corrected=bool(corrected), fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer),
-                        n_vars=len(compiled.var_names), n_params=len(compiled.param_names),
-                        n_entries=len(compiled.entry_points), n_channels=len(channels))
-        _BUILT[key] = kernel
-    return kernel
+    return _kernel(compiled, [(str(name), str(text)) for name, text in channels], corrected=corrected, fmad=fmad,
+                   normals_from_buffer=normals_from_buffer, components=0,
+                   device=torch.device("cuda", torch.cuda.current_device()))
 
 
 # ── keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -701,7 +762,7 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
 
     inputs = {name: on_card(tensor) for name, tensor in given.items()}
     packed = None if drive is None else on_card(drive)
-    nk = 0 if packed is None else (packed.shape[2] - 1) // _WIDTH
+    layout = _with_components(kernel, 0 if packed is None else (packed.shape[2] - 1) // _WIDTH)
     out = torch.empty((n_frames, kernel.n_channels, n), dtype=torch.float32, device=device)
     drive_out = torch.empty((n_frames, kernel.n_entries, n), dtype=torch.float32, device=device)
     final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
@@ -712,10 +773,10 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
                 placeholder if normals is None else on_card(normals), pointer(out), pointer(drive_out),
                 pointer(final)),
         recordings=recordings,
-        after=(nvrtc.U32(row0), nk, int(clk.n_transient), float(clk.transient_step),
-               math.sqrt(float(clk.transient_step)), int(clk.stride), n_frames, n, *words))
+        after=(nvrtc.U32(row0), int(clk.n_transient), float(clk.transient_step), math.sqrt(float(clk.transient_step)),
+               int(clk.stride), n_frames, n, *words))
     sizes = (recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars)
     per_launch = rows_that_fit(rows, *sizes, device)
     for first in range(0, rows, per_launch):
-        _launch_rows(kernel, arguments, first, min(per_launch, rows - first), sizes)
+        _launch_rows(layout, arguments, first, min(per_launch, rows - first), sizes)
     return Result(channels=out.permute(2, 1, 0), drive=drive_out.permute(2, 1, 0), final=final)

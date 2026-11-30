@@ -620,23 +620,42 @@ def test_measurement_noise_is_its_own_stream(specs):
 @pytest.mark.parametrize("name", SHIPPED)
 def test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry(specs, name, corrected):
     """Single precision only, as today's simulator computes on the card: the whole kernel of each shipped model, its
-    noise drawn or read from a buffer, holds no double-precision instruction but the three inside NVIDIA's own sin, cos
-    and tan."""
+    noise drawn or read from a buffer, spontaneous and, for a model with an entry point, with one and with three
+    components a recording, holds no double-precision instruction but the three inside NVIDIA's own sin, cos and tan."""
     compiled = specs[name].compiled
     channels = [(f"v_{variable}", variable) for variable in compiled.var_names]
     for from_buffer in (False, True):
         kernel = fused.build(compiled, channels, corrected=corrected, normals_from_buffer=from_buffer)
-        assert nvrtc.unexpected_double_precision(kernel.ptx) == [], (name, corrected, from_buffer)
+        layouts = [kernel] + ([fused._with_components(kernel, k) for k in (1, 3)] if compiled.entry_points else [])
+        for layout in layouts:
+            assert nvrtc.unexpected_double_precision(layout.ptx) == [], (name, corrected, from_buffer, layout.components)
 
 
-def test_a_kernel_is_built_once_for_its_source_and_refuses_what_it_cannot_build(specs):
-    """A kernel is compiled once a process for its generated source, and built again only for another; a model whose
-    noise names its own variable keeps the plain step, so asking it for the corrected one is a ValueError; and a model
-    holding a constant single precision cannot hold is refused under the model, before anything is compiled."""
-    compiled = specs[_TYPED].compiled
+def test_a_kernel_is_built_once_for_its_source_and_refuses_what_it_cannot_build(specs, monkeypatch):
+    """A kernel is compiled once a process for its generated source, and built again only for another; so is each of
+    its drive layouts, a kernel for recordings of so many components at an entry point, which ``build`` leaves at none
+    and a driven call compiles on its first use, its second compiling nothing. A model whose noise names its own
+    variable keeps the plain step, so asking it for the corrected one is a ValueError; and a model holding a constant
+    single precision cannot hold is refused under the model, before anything is compiled."""
+    spec = specs[_TYPED]
+    compiled = spec.compiled
     first = fused.build(compiled, [("x", "x")], corrected=True)
-    assert fused.build(compiled, [("x", "x")], corrected=True) is first
+    assert fused.build(compiled, [("x", "x")], corrected=True) is first and first.components == 0
     assert fused.build(compiled, [("x", "x")], corrected=False) is not first
+    two = fused._with_components(first, 2)
+    assert two.components == 2 and fused._with_components(first, 2) is two and fused._with_components(two, 0) is first
+    compiles, real = [], nvrtc.compile_ptx
+    monkeypatch.setattr(nvrtc, "compile_ptx", lambda *args, **kwargs: compiles.append(args[1]) or real(*args, **kwargs))
+    clk = _clock()
+    pack = fused.pack_drive(compiled, [[drives.Component("F", "sin", dict(_TONE)),
+                                        drives.Component("F", "step", {"amp": 0.5, "onset": 7.0}),
+                                        drives.Component("F", "sin", dict(_TONE, freq=0.05)),
+                                        drives.Component("F", "step", {"amp": 0.25, "onset": 9.0})]],
+                            torch.full((4, 1), 10.0, device=_CARD), clk, 4, 1)
+    _simulate(first, spec, 4, 1, key=(1, 2), drive=pack, clk=clk)
+    after_first = len(compiles)
+    _simulate(first, spec, 4, 1, key=(1, 2), drive=pack, clk=clk)
+    assert after_first <= 1 and len(compiles) == after_first
     own_noise = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "x^2"}])
     assert own_noise.self_dependent_noise
     with pytest.raises(ValueError, match="plain step"):
