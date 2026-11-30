@@ -1247,8 +1247,8 @@ does.
 - **The engine** is one of `recordings.ENGINES`. `"auto"`, the default, is the fused simulator's
   kernel on the card when `device` is a CUDA device and its copy on the processor for any other
   device ([The fused simulator](#the-fused-simulator)); `"card"` and `"processor"` name one of the
-  two; and `"today"` is today's simulator, through `pipeline.gen_obs` as every other simulation of a
-  recording runs, which runs only when it is asked for by name: no failure falls back to it. The
+  two; and `"today"` is today's simulator, through `pipeline.gen_obs` on the record clock, which
+  runs only when it is asked for by name: no failure falls back to it. The
   kernels simulate in single precision alone, and their recordings are moved to the device asked
   for. An engine none of the four, a `dtype` other than `torch.float32` on a kernel, and a `seed` on
   today's simulator, which draws from torch's global generators and has no key a seed could make,
