@@ -359,6 +359,35 @@ def test_a_call_past_the_processors_budget_is_refused_before_anything_is_allocat
     assert torch.isfinite(_run(kernel, spec, 40, recordings, key=(1, 2), clk=clk).channels).all()
 
 
+def test_an_allocation_the_processor_refuses_is_an_out_of_memory_error_that_leaves_the_cap(specs, monkeypatch):
+    """Where the processor's memory holds less than its fixed budget, torch's processor allocator refuses a call's
+    outputs in a plain RuntimeError, which today's halving does not recognise. The copy raises it as an out-of-memory
+    error, chained from torch's own, so that a caller halves the call as on the card; and it leaves the planner's
+    learned cap as it was, the card's cap, which a refusal of the processor's memory says nothing about. Nothing is
+    run. Here each output asks torch's allocator for 4 PiB, which it refuses as it refuses any request past the
+    memory."""
+    spec = specs[_TYPED]
+    kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    cap = pipeline._budget_cap()
+    allocate = torch.empty
+
+    def short_of_memory(*args, **kwargs):
+        return allocate((2 ** 50,), dtype=torch.float32)
+
+    def launched(*args, **kwargs):
+        raise AssertionError("a call whose outputs were refused was run")
+
+    monkeypatch.setattr(torch, "empty", short_of_memory)
+    monkeypatch.setattr(cpu_kernel, "_launch", launched)
+    with pytest.raises(torch.OutOfMemoryError) as caught:
+        _run(kernel, spec, 64, 2, key=(1, 2))
+    assert pipeline._is_oom(caught.value)
+    assert isinstance(caught.value.__cause__, RuntimeError) and not pipeline._is_oom(caught.value.__cause__)
+    assert pipeline._budget_cap() == cap
+
+
 def test_a_source_zig_cannot_compile_raises_its_report():
     """Zig's C compiler runs here, the copy's one dependency. A source it cannot compile raises CompileError, whose text
     and log hold the compiler's own report, the bad token in it."""
@@ -367,6 +396,31 @@ def test_a_source_zig_cannot_compile_raises_its_report():
         cpu_kernel.load(cpu_kernel.PRELUDE + "PRISM_EXPORT void broken(void) { prism_stray_token; }\n")
     assert "prism_stray_token" in caught.value.log
     assert "prism_stray_token" in str(caught.value)
+
+
+def test_every_failure_to_build_the_copy_is_a_compile_error(tmp_path, monkeypatch):
+    """Every failure to build or load the copy is a CompileError, chained from its cause, the one error a caller turns
+    into a refusal: here the process's folder cannot be made, its temporary folder being a file; and then, a folder
+    made, Zig's compiler cannot be started."""
+    monkeypatch.setattr(cpu_kernel, "_BUILT", {})
+    monkeypatch.setattr(cpu_kernel, "_LAYOUTS", {})
+    compiled, _ = _decaying()
+    blocked = tmp_path / "a file"
+    blocked.write_text("not a folder\n", encoding="utf-8")
+    monkeypatch.setattr(tempfile, "tempdir", str(blocked))
+    monkeypatch.setattr(cpu_kernel, "_WORKSPACE", None)
+    with pytest.raises(cpu_kernel.CompileError) as caught:
+        cpu_kernel.build(compiled, [("x", "x")], corrected=True)
+    assert isinstance(caught.value.__cause__, OSError) and cpu_kernel._WORKSPACE is None
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(cpu_kernel, "_python", lambda: str(tmp_path / "no python here.exe"))
+    try:
+        with pytest.raises(cpu_kernel.CompileError) as caught:
+            cpu_kernel.build(compiled, [("x", "x")], corrected=True)
+        assert isinstance(caught.value.__cause__, OSError)
+    finally:
+        if cpu_kernel._WORKSPACE is not None:
+            cpu_kernel._WORKSPACE.close()
 
 
 def test_a_compile_past_its_time_is_stopped(tmp_path, monkeypatch):

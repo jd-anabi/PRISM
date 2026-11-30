@@ -73,8 +73,11 @@ headroom, on the processor a fixed budget, either within the learned cap and the
 raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the rows that fit, and allocates nothing.
 The split to fit is the caller's: it sizes its calls by ``rows_that_fit``, splitting a batch by rows, each call at its
 rows' global place (``row0``), which changes no number, and it halves a call that meets an out-of-memory as today's
-halving does. An out-of-memory in allocating a call, where the free memory was read too high, is noted in the learned
-cap with the call's elements and raised; nothing else here touches that cap.
+halving does. On the card, an out-of-memory in allocating a call, where the free memory was read too high, is noted in
+the learned cap with the call's elements and raised; nothing else here touches that cap, which is the card's. On the
+processor, torch's allocator refuses in a plain RuntimeError, which ``pipeline._is_oom`` does not recognise: a call's
+allocation it refuses is raised as an out-of-memory error, chained from torch's own, so that a caller halves the call as
+on the card, and the learned cap is left as it was, since the processor's memory says nothing about the card's.
 """
 from __future__ import annotations
 
@@ -102,6 +105,8 @@ Key = tuple[int, int]
 
 _NAME = "prism_simulate"
 _BLOCK = 128
+# The name torch's processor allocator gives itself in the RuntimeError with which it refuses a request.
+_PROCESSOR_ALLOCATOR = "DefaultCPUAllocator"
 # The floats one component of a packed drive takes (``pack_drive``), and each kind's code among them; 0 is an empty
 # place, which a recording with fewer components than the call's most leaves.
 _WIDTH = 9
@@ -762,9 +767,10 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
     """``simulate`` on either target, everything but the launch, for a kernel of the card (``Kernel``) or of the
     processor (core/Solvers/cpu_kernel.py): the call refused, checked and held against the budget of the kernel's
     device before anything is allocated, as ``simulate`` describes; the kernel of its drive layout built,
-    ``layout_of(kernel, components)``; its inputs and outputs allocated on the kernel's device, contiguous float32; and
-    then ``launch(layout, count, args)``, ``count`` its recordings and ``args`` the arguments of the entry point in the
-    order of ``_ENTRY_PARAMETERS``, an empty tensor's place taken by a placeholder the kernel never reads. The result's
+    ``layout_of(kernel, components)``; its inputs and outputs allocated on the kernel's device, contiguous float32 (an
+    allocation that fails raised as the module docstring's MEMORY says for each target); and then
+    ``launch(layout, count, args)``, ``count`` its recordings and ``args`` the arguments of the entry point in the order
+    of ``_ENTRY_PARAMETERS``, an empty tensor's place taken by a placeholder the kernel never reads. The result's
     outputs are on the kernel's device."""
     from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
 
@@ -797,11 +803,22 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
         drive_out = torch.empty((n_frames, kernel.n_entries, n), dtype=torch.float32, device=device)
         final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
     except RuntimeError as err:
-        # The free memory was read too high (on a card that drives a desktop it counts the desktop's as free), or the
-        # processor's memory holds less than its fixed budget: the learned cap is what makes the next plan, this
-        # caller's and today's planner's, lower.
-        if pipeline._is_oom(err):
-            pipeline._budget_note_oom(held)
+        if device.type == "cuda":
+            # The free memory was read too high (on a card that drives a desktop it counts the desktop's as free): the
+            # learned cap is what makes the next plan, this caller's and today's planner's, lower.
+            if pipeline._is_oom(err):
+                pipeline._budget_note_oom(held)
+            raise
+        if pipeline._is_oom(err) or _PROCESSOR_ALLOCATOR in str(err):
+            # The processor's memory held less than its fixed budget, which torch's processor allocator says in a plain
+            # RuntimeError. Raised as an out-of-memory error, a caller halves the call as on the card. The learned cap
+            # is the card's, and a refusal of the processor's memory says nothing about the card's: it is left as it
+            # was.
+            raise torch.OutOfMemoryError(
+                f"Out of memory: a call of {rows:,} rows of {recordings} recordings, {held:,} elements "
+                f"({held * 4 / 2 ** 30:.2f} GiB), could not be allocated in the processor's memory, though within its "
+                f"fixed budget. Simulate the rows in smaller calls, each at its rows' global place (row0). The "
+                f"processor's allocator: {err}") from err
         raise
 
     def pointer(tensor: torch.Tensor) -> torch.Tensor:

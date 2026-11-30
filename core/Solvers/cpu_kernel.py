@@ -125,9 +125,11 @@ PRISM_FN float prism_sinpi(float a) {
 
 
 class CompileError(RuntimeError):
-    """Zig's C compiler could not compile a source for the processor, did not finish in time, or made a library that
-    could not be loaded. ``log`` is the compiler's own report, each error with its file, line and the line itself;
-    empty when the failure came before the compiler wrote one."""
+    """The copy could not be built or loaded, whatever the cause, so that a caller has one error to turn into a
+    refusal: the process's folder or a source in it could not be made or written, Zig's C compiler could not be
+    started, could not compile the source or did not finish in time, or the library it made could not be loaded. An
+    error of the system's is chained as the cause. ``log`` is the compiler's own report, each error with its file, line
+    and the line itself; empty when the failure came before the compiler wrote one."""
 
     def __init__(self, message: str, log: str = ""):
         super().__init__(message)
@@ -149,8 +151,9 @@ def _stop(process: subprocess.Popen) -> None:
     """Stop ``process`` and every process it started: on Windows by ending its tree, elsewhere its session."""
     if os.name == "nt":
         taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
-        subprocess.run([str(taskkill), "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW, check=False)
+        with contextlib.suppress(OSError):
+            subprocess.run([str(taskkill), "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_NO_WINDOW, check=False)
     else:
         with contextlib.suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
@@ -160,11 +163,15 @@ def _stop(process: subprocess.Popen) -> None:
 
 def _run_zig(arguments: list[str], *, timeout: float, cwd: Path | None = None,
              env: dict[str, str] | None = None) -> tuple[int, str]:
-    """Zig run as ``python -m ziglang`` with ``arguments``: its exit code and its report, all it wrote, as text. Still
-    running after ``timeout`` seconds, it is stopped with every process it started, and a CompileError raised."""
-    process = subprocess.Popen([_python(), "-m", "ziglang", *arguments], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW,
-                               start_new_session=os.name != "nt")
+    """Zig run as ``python -m ziglang`` with ``arguments``: its exit code and its report, all it wrote, as text. A
+    CompileError when it cannot be started, and when it is still running after ``timeout`` seconds, stopped then with
+    every process it started."""
+    try:
+        process = subprocess.Popen([_python(), "-m", "ziglang", *arguments], cwd=cwd, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   creationflags=_NO_WINDOW, start_new_session=os.name != "nt")
+    except OSError as err:
+        raise CompileError(f"Zig's C compiler could not be started: {err}") from err
     try:
         output, _ = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -187,11 +194,15 @@ def available() -> bool:
 
 def _compile(source: str, folder: Path) -> ctypes.CDLL:
     """``source`` compiled by Zig's C compiler into a library in ``folder``, where Zig keeps its caches too, and the
-    library loaded by its full path. A CompileError carrying the compiler's report when it cannot be compiled, does not
-    finish within ``COMPILE_SECONDS``, or cannot be loaded."""
+    library loaded by its full path. A CompileError when the source cannot be written, when Zig cannot be started,
+    when it cannot compile the source (carrying its report) or does not finish within ``COMPILE_SECONDS``, or when the
+    library cannot be loaded."""
     name = hashlib.sha256(source.encode("utf-8")).hexdigest()[:16]
     c_file, library = folder / f"{name}.c", folder / f"{name}{_SUFFIX}"
-    c_file.write_text(source, encoding="utf-8")
+    try:
+        c_file.write_text(source, encoding="utf-8")
+    except OSError as err:
+        raise CompileError(f"The kernel's source could not be written for the processor's compiler: {err}") from err
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(folder / "zig-global"),
                ZIG_LOCAL_CACHE_DIR=str(folder / "zig-local"))
     code, report = _run_zig(["cc", *_FLAGS, "-o", str(library), str(c_file)], timeout=COMPILE_SECONDS, cwd=folder,
@@ -238,10 +249,12 @@ def _ended(folder: Path) -> bool:
 
 
 def _sweep(root: Path) -> None:
-    """Remove from ``root`` the folders of processes that ended without removing theirs."""
-    for folder in root.glob(_PREFIX + "*"):
-        if folder.is_dir() and not folder.is_symlink() and _ended(folder):
-            shutil.rmtree(folder, ignore_errors=True)
+    """Remove from ``root`` the folders of processes that ended without removing theirs, as far as it can: a folder
+    that cannot be read is left, and the build goes on."""
+    with contextlib.suppress(OSError):
+        for folder in root.glob(_PREFIX + "*"):
+            if folder.is_dir() and not folder.is_symlink() and _ended(folder):
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def _release(library: ctypes.CDLL) -> None:
@@ -259,10 +272,18 @@ class _Workspace:
     counted (``running``), so that the release at exit never takes a library from under a call."""
 
     def __init__(self):
+        """A CompileError, the system's error chained, when the folder cannot be made or held."""
         root = Path(tempfile.gettempdir())
         _sweep(root)
-        self.folder = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=root))
-        self._alive = _hold(self.folder / _ALIVE)
+        try:
+            self.folder = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=root))
+        except OSError as err:
+            raise CompileError(f"The processor's kernels have no folder to be compiled in under {root}: {err}") from err
+        try:
+            self._alive = _hold(self.folder / _ALIVE)
+        except OSError as err:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            raise CompileError(f"The processor's kernels' folder {self.folder} could not be held: {err}") from err
         self._owner = os.getpid()
         self._libraries: dict[str, ctypes.CDLL] = {}
         self._compiling = threading.Lock()
@@ -345,8 +366,9 @@ atexit.register(_at_exit)
 
 def load(source: str) -> ctypes.CDLL:
     """``source``, C for the processor (``PRELUDE`` first, the functions to be called marked PRISM_EXPORT), compiled by
-    Zig's C compiler in the process's folder and loaded: once a process for each source. A CompileError carrying the
-    compiler's report when it cannot be compiled, does not finish within ``COMPILE_SECONDS``, or cannot be loaded."""
+    Zig's C compiler in the process's folder and loaded: once a process for each source. A CompileError for any failure
+    to compile or load it (``CompileError`` names them), carrying the compiler's report when the source cannot be
+    compiled."""
     return _workspace().load(source)
 
 
@@ -443,8 +465,8 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
 
     A ValueError for ``corrected`` on a model that keeps the plain step (``fused._check_step``). What the printer
     refuses (a constant with no value in single precision) is refused under the model before anything is compiled, or
-    under the experiment when it stands in a recorded channel. A CompileError carrying Zig's own report when the text
-    cannot be compiled, is not compiled within ``COMPILE_SECONDS``, or cannot be loaded."""
+    under the experiment when it stands in a recorded channel. A CompileError for any failure to build or load the copy
+    (``CompileError`` names them), carrying Zig's own report when the text cannot be compiled."""
     fused._check_step(compiled, corrected)
     return _kernel(compiled, [(str(name), str(text)) for name, text in channels], corrected=corrected, components=0)
 
@@ -495,8 +517,11 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
     record clock ``clk``, a ``fused.Result``, float32 on the processor, its recordings shared out over the processor's
     cores. The arguments are ``fused.simulate``'s, on any device (they are moved to the processor), and so are the
     refusals, the checks and the memory budget, read for the processor: a fixed budget there, within the learned cap
-    and the memory limit, against which ``fused.rows_that_fit`` sizes a caller's calls. The copy draws its own unit
-    normals, so ``normals`` is refused; it is a parameter only so that a call is the card's call."""
+    and the memory limit, against which ``fused.rows_that_fit`` sizes a caller's calls. A call whose allocation the
+    processor's memory refuses, though within that budget, raises an out-of-memory error (``torch.OutOfMemoryError``,
+    chained from torch's own), as on the card, and leaves the learned cap as it was, that cap being the card's. The
+    copy draws its own unit normals, so ``normals`` is refused; it is a parameter only so that a call is the card's
+    call."""
     return fused._simulated(kernel, _with_components, _launch, params=params, inits=inits, clk=clk,
                             recordings_per_row=recordings_per_row, drive=drive, channel_scale=channel_scale,
                             channel_offset=channel_offset, measurement_noise=measurement_noise, key=key,
