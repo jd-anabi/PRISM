@@ -1,0 +1,417 @@
+"""The simulation kernel on the processor: the card kernel's printed C compiled for the processor by Zig's C compiler,
+loaded with ctypes and run on every core.
+
+THE ARITHMETIC. The printed model compiled for the processor follows the closures of the forms today's compiled step
+computes, on the processor's float32 tensors, within a float32 tolerance, at the points of the printer's check on the
+card, for every shipped typed model and the synthetic model: each operation rounds once, but the maths library is the
+processor's C library, not torch's.
+
+THE RANDOM NUMBERS. The copy draws the card's Philox words, Random123's published answers among them; two calls draw
+different noise, a key made from a seed reproduces a call bit for bit, and a batch its caller splits by rows into calls
+at their global places equals the batch run whole, however the recordings fall into the threads' slices.
+
+THE CARD. Under one key the copy draws the card's words, turned into normals by its own maths library, so over the
+card's short integration of the typed 3D model its frames follow the card kernel's within 1e-4, on both steps,
+spontaneous and driven.
+
+AND: the copy compiles, loads and runs under a temporary folder whose path holds a space and a letter outside ASCII; a
+process that ends leaves no folder of its own, and a process's first build removes the folders of those that ended
+without removing theirs, never one whose process runs; a call past the processor's memory budget is refused before
+anything is allocated; a source Zig cannot compile, or does not compile in time, raises an error carrying its report;
+and a copy is compiled once a process for its source.
+
+The tests that compare with the card are marked for it; the others run on the processor alone. A process's first
+compile builds Zig's C library for the processor into the process's own folder, which takes several seconds; so does
+the first compile of the test of the accented path and of the child process, each in a folder of its own.
+"""
+import ctypes
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+import torch
+
+from core import config, drives
+from core.Models import cuda_model, user_model
+from core.refusals import Refusal
+from core.SBI import clock, pipeline
+from core.Solvers import cpu_kernel, fused, nvrtc
+from tests._kernels import (_CARD, _KNOWN_ANSWERS, _OUTPUTS, _PHILOX, _TONE, _TYPED, POINTWISE, _assert_same, _channels,
+                            _clock, _conditions, _params, _points, _reference, _shared_normals_case, _starts,
+                            shipped_models)
+
+_PROCESSOR = torch.device("cpu")
+
+
+@pytest.fixture(scope="module")
+def specs():
+    """The shipped typed models, registered from their files as the window and the command line register them, and the
+    printer's synthetic model. The models this registered are taken out again when the module ends."""
+    with shipped_models() as found:
+        yield found
+
+
+# ── the arithmetic ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _evaluation_entry(compiled, n_channels: int) -> str:
+    """The processor's evaluation entry point: for each of ``n`` points, the model's two functions called and everything
+    they compute written out, as the card's evaluation kernel does for one thread. Every array holds one element at
+    least, since C has no array of none."""
+    nv, ne = len(compiled.var_names), compiled.n_drive_channels
+    npar, ni = len(compiled.param_names), len(compiled.intermediate_names)
+    return f"""
+PRISM_EXPORT void prism_evaluate(const float* X, const float* P, const float* F, float* IM, float* DX, float* DD,
+                                 float* G, float* CH, int n) {{
+  int t, v, k, e, m, c;
+  for (t = 0; t < n; ++t) {{
+    float x[{nv}], p[{max(npar, 1)}], f[{ne}], dx[{nv}], g[{nv}], dd[{nv}], im[{max(ni, 1)}], ch[{max(n_channels, 1)}];
+    for (v = 0; v < {nv}; ++v) x[v] = X[(long long)t * {nv} + v];
+    for (k = 0; k < {npar}; ++k) p[k] = P[(long long)t * {npar} + k];
+    for (e = 0; e < {ne}; ++e) f[e] = F[(long long)t * {ne} + e];
+    prism_eval(x, f, p, dx, g, dd, im);
+    prism_channels(x, p, ch);
+    for (m = 0; m < {ni}; ++m) IM[(long long)t * {ni} + m] = im[m];
+    for (v = 0; v < {nv}; ++v) {{
+      DX[(long long)t * {nv} + v] = dx[v];
+      DD[(long long)t * {nv} + v] = dd[v];
+      G[(long long)t * {nv} + v] = g[v];
+    }}
+    for (c = 0; c < {n_channels}; ++c) CH[(long long)t * {n_channels} + c] = ch[c];
+  }}
+}}
+"""
+
+
+def _evaluate(compiled, channels, states, params, drives) -> dict:
+    """The printed model's values at each point, compiled for the processor: (points, ...) float32."""
+    library = cpu_kernel.load(cpu_kernel.PRELUDE + cuda_model.model_source(compiled, channels)
+                              + _evaluation_entry(compiled, len(channels)))
+    evaluate = library.prism_evaluate
+    evaluate.argtypes, evaluate.restype = [ctypes.c_void_p] * 8 + [ctypes.c_int], None
+    n, nv = states.shape[0], len(compiled.var_names)
+    out = {"intermediates": torch.empty((n, len(compiled.intermediate_names))), "drift": torch.empty((n, nv)),
+           "D": torch.empty((n, nv)), "g": torch.empty((n, nv)), "channels": torch.empty((n, len(channels)))}
+    given = [t.contiguous() for t in (states, params, drives)]
+    evaluate(*(t.data_ptr() for t in given + [out[key] for key in _OUTPUTS]), n)
+    return out
+
+
+@pytest.mark.parametrize("name", POINTWISE)
+def test_printed_expressions_match_the_closures_on_the_processor(specs, name):
+    """Compiled for the processor, every intermediate, drift, noise strength, noise amplitude and channel of each
+    shipped typed model and of the synthetic model, at the printer's check's points (the first at plus and minus zero
+    and at the smallest numbers either side), follows the reference, the closures of the forms today's compiled step
+    computes on the processor's float32 tensors (its columns contiguous, where torch takes a power as the card does):
+    not a number, and infinite with its sign, where the reference is, and otherwise within 1e-5 of the value and 1e-6
+    of its column's largest. Each operation rounds once, no product fused into a sum, but the maths library is the
+    processor's C library, not the one torch's kernels call."""
+    spec = specs[name]
+    channels = _channels(spec)
+    states, params, drives = _points(spec, 4096, seed=2, device=_PROCESSOR)
+    want = _reference(spec, channels, states, params, drives)
+    got = _evaluate(spec.compiled, channels, states, params, drives)
+    for key in _OUTPUTS:
+        assert got[key].shape == want[key].shape, key
+        assert torch.equal(torch.isnan(got[key]), torch.isnan(want[key])), key
+        infinite = torch.isinf(want[key])
+        assert torch.equal(torch.isinf(got[key]), infinite), key
+        assert torch.equal(got[key][infinite], want[key][infinite]), key
+        for c in range(want[key].shape[1]):
+            finite = torch.isfinite(want[key][:, c])
+            if not finite.any():
+                continue
+            w, v = want[key][finite, c], got[key][finite, c]
+            bound = 1e-5 * w.abs() + 1e-6 * w.abs().max().clamp(min=1e-30)
+            assert ((v - w).abs() <= bound).all(), (key, c, ((v - w).abs() / bound).max().item())
+
+
+# ── the random numbers ────────────────────────────────────────────────────────────────────────────────────────────────
+_WORDS = r"""
+PRISM_EXPORT void philox_words(const unsigned int* in, unsigned int* out, int count) {
+  int i;
+  for (i = 0; i < count; ++i) {
+    prism_u4 c;
+    prism_u4 r;
+    c.x = in[6 * i]; c.y = in[6 * i + 1]; c.z = in[6 * i + 2]; c.w = in[6 * i + 3];
+    r = prism_philox(c, in[6 * i + 4], in[6 * i + 5]);
+    out[4 * i] = r.x; out[4 * i + 1] = r.y; out[4 * i + 2] = r.z; out[4 * i + 3] = r.w;
+  }
+}
+"""
+
+
+@pytest.mark.gpu
+def test_the_copy_draws_the_cards_philox_words():
+    """Philox4x32-10 compiled for the processor gives Random123's three published (counter, key, result) vectors, and,
+    at 1,000 counters and keys drawn at random, the card's own words, word for word: for the same call the copy draws
+    what the card draws."""
+    library = cpu_kernel.load(cpu_kernel.PRELUDE + fused.RANDOM_SOURCE + _WORDS)
+    words = library.philox_words
+    words.argtypes, words.restype = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int], None
+    drawn = torch.randint(0, 2 ** 32, (1000, 6), generator=torch.Generator().manual_seed(11), dtype=torch.int64)
+    given = [w for counter, key, _ in _KNOWN_ANSWERS for w in (*counter, *key)] + drawn.flatten().tolist()
+    count = len(given) // 6
+    signed = torch.tensor([w - 2 ** 32 if w >= 2 ** 31 else w for w in given], dtype=torch.int32)
+    on_processor = torch.zeros(4 * count, dtype=torch.int32)
+    words(signed.data_ptr(), on_processor.data_ptr(), count)
+    got = [w % 2 ** 32 for w in on_processor.tolist()]
+    assert [tuple(got[4 * k:4 * k + 4]) for k in range(len(_KNOWN_ANSWERS))] == [want for _, _, want in _KNOWN_ANSWERS]
+    card = nvrtc.load(nvrtc.compile_ptx(fused.CARD_PRELUDE + fused.RANDOM_SOURCE + _PHILOX, "known_answers"),
+                      "known_answers")
+    on_card = torch.zeros(4 * count, dtype=torch.int32, device=_CARD)
+    card((1, 1, 1), (count, 1, 1), [signed.to(_CARD), on_card])
+    torch.cuda.synchronize()
+    assert on_processor.tolist() == on_card.cpu().tolist()
+
+
+def _run(kernel, spec, rows: int, recordings: int, *, key, row0: int = 0, drive=None, clk=None) -> fused.Result:
+    """The copy ``kernel`` over ``rows`` rows of the typed 3D model at its file's values, from the starts the card's
+    checks start from, each channel at a scale of 1 and an offset of 0, with no measurement noise."""
+    channels = kernel.n_channels
+    return cpu_kernel.simulate(kernel, params=_params(spec, rows, _PROCESSOR),
+                               inits=_starts(rows, recordings, row0, _PROCESSOR), clk=_clock() if clk is None else clk,
+                               recordings_per_row=recordings, drive=drive, channel_scale=torch.ones((rows, channels)),
+                               channel_offset=torch.zeros((rows, channels)), measurement_noise=torch.zeros(channels),
+                               key=key, noise_key=(0, 0), row0=row0)
+
+
+def test_the_copy_keeps_the_random_contract(specs, monkeypatch):
+    """The copy keeps the card's contract for its noise. Two calls, each drawing its key from torch's processor
+    generator, differ at every frame; a key made from a seed reproduces a call bit for bit, and another seed gives
+    other noise. A batch its caller splits by rows into calls at their global places equals the batch run whole, bit
+    for bit, driven recordings included, however its recordings fall into the threads' slices: the whole batch shared
+    over every core, each part over as many, and the whole batch on one thread alone."""
+    spec = specs[_TYPED]
+    kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
+    a, b = _run(kernel, spec, 64, 2, key=fused.draw_key()), _run(kernel, spec, 64, 2, key=fused.draw_key())
+    assert torch.isfinite(a.channels).all() and torch.isfinite(b.channels).all()
+    assert (a.channels != b.channels).float().mean() > 0.99
+    seven = _run(kernel, spec, 64, 2, key=fused.key_from_seed(7))
+    _assert_same(_run(kernel, spec, 64, 2, key=fused.key_from_seed(7)), seven)
+    assert (_run(kernel, spec, 64, 2, key=fused.key_from_seed(8)).channels != seven.channels).float().mean() > 0.99
+
+    rows, recordings, clk, key = 48, 3, _clock(), fused.key_from_seed(5)
+    scales = torch.full((rows, 1), 10.0)
+
+    def call(first: int, count: int) -> fused.Result:
+        pack = fused.pack_drive(spec.compiled, _conditions(), scales[first:first + count], clk, count, recordings)
+        return _run(kernel, spec, count, recordings, key=key, row0=first, drive=pack, clk=clk)
+
+    whole = call(0, rows)
+    parts = [call(first, count) for first, count in ((0, 20), (20, 17), (37, 11))]
+    for name in ("channels", "drive", "final"):
+        assert torch.equal(torch.cat([getattr(part, name) for part in parts]), getattr(whole, name)), name
+    monkeypatch.setattr(cpu_kernel, "_threads", lambda count: 1)
+    _assert_same(call(0, rows), whole)
+
+
+# ── against the card ──────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+@pytest.mark.parametrize("driven", [False, True])
+@pytest.mark.parametrize("corrected", [False, True])
+def test_the_copy_follows_the_card_on_shared_normals(specs, corrected, driven):
+    """The card's short integration of the typed 3D model (a settling of 100 steps of 0.025, then 51 frames 4 steps
+    apart at a recorded step for each row; starts drawn in its box; spontaneous, and driven by two tones and a decaying
+    exponential at a scale for each row), 256 rows on the plain and on the corrected step, under one key, with a
+    measurement noise on one channel under another. The copy draws the card's words for the same counters and turns
+    them into normals with its own maths library, so its frames, the drive at them and the final states follow the
+    card kernel's within 1e-4."""
+    spec = specs[_TYPED]
+    compiled = spec.compiled
+    clk, params, starts, _, pack = _shared_normals_case(spec, driven, rows=256)
+    channels = [(f"v_{name}", name) for name in compiled.var_names]
+    rows, noise = params.shape[0], torch.tensor([0.0, 0.25, 0.0])
+
+    def run(target, kernel, device) -> fused.Result:
+        return target.simulate(kernel, params=params.to(device), inits=starts.to(device), clk=clk, recordings_per_row=1,
+                               drive=None if pack is None else pack.to(device),
+                               channel_scale=torch.ones((rows, len(channels)), device=device),
+                               channel_offset=torch.zeros((rows, len(channels)), device=device),
+                               measurement_noise=noise.to(device), key=fused.key_from_seed(41),
+                               noise_key=fused.key_from_seed(43))
+
+    card = run(fused, fused.build(compiled, channels, corrected=corrected), _CARD)
+    copy = run(cpu_kernel, cpu_kernel.build(compiled, channels, corrected=corrected), _PROCESSOR)
+    assert torch.isfinite(card.channels).all() and (card.channels[..., 1:] != card.channels[..., :1]).any()
+    for name in ("channels", "drive", "final"):
+        torch.testing.assert_close(getattr(copy, name), getattr(card, name).cpu(), rtol=1e-4, atol=1e-4)
+
+
+# ── the process's folder ──────────────────────────────────────────────────────────────────────────────────────────────
+def _decaying() -> tuple:
+    """A variable decaying to 0 with noise, recorded as itself, and a record clock of 32 frames 4 steps apart after a
+    settling of 10 steps."""
+    compiled = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "0.5"}])
+    clk = clock.FrameClock(stride=4, step=0.01, t_scale=1.0, n_transient=10, transient_step=0.01, n_points=32,
+                           dt_exp=0.04, chunk_len=config.CHUNK_LEN)
+    return compiled, clk
+
+
+def test_the_copy_compiles_under_a_path_with_spaces_and_accents(tmp_path, monkeypatch):
+    """A user's temporary folder may sit under a profile whose name holds a space or a letter outside ASCII. With the
+    temporary folder at "temp folder é", a process's first build makes its folder there and compiles there, Zig's
+    caches with it, and loads its library from there: one recording runs, its frames finite and moving; released, the
+    folder is removed."""
+    accented = tmp_path / "temp folder é"
+    accented.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(accented))
+    # A process whose first build this is: no folder of its own yet, and no kernel built.
+    monkeypatch.setattr(cpu_kernel, "_WORKSPACE", None)
+    monkeypatch.setattr(cpu_kernel, "_BUILT", {})
+    monkeypatch.setattr(cpu_kernel, "_LAYOUTS", {})
+    compiled, clk = _decaying()
+    kernel = cpu_kernel.build(compiled, [("x", "x")], corrected=True)
+    workspace = cpu_kernel._WORKSPACE
+    try:
+        assert workspace.folder.parent == accented
+        result = cpu_kernel.simulate(kernel, params=torch.zeros((1, 0)), inits=torch.ones((1, 1)), clk=clk,
+                                     recordings_per_row=1, drive=None, channel_scale=torch.ones((1, 1)),
+                                     channel_offset=torch.zeros((1, 1)), measurement_noise=torch.zeros(1),
+                                     key=(1, 2), noise_key=(3, 4))
+        assert result.channels.shape == (1, 1, 32) and torch.isfinite(result.channels).all()
+        assert (result.channels[0, 0, 1:] != result.channels[0, 0, :1]).all()
+    finally:
+        workspace.close()
+    assert not workspace.folder.exists()
+
+
+_CHILD = """
+import torch
+from core import config
+from core.Models import user_model
+from core.SBI import clock
+from core.Solvers import cpu_kernel
+compiled = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "0.5"}])
+clk = clock.FrameClock(stride=4, step=0.01, t_scale=1.0, n_transient=10, transient_step=0.01, n_points=32,
+                       dt_exp=0.04, chunk_len=config.CHUNK_LEN)
+kernel = cpu_kernel.build(compiled, [("x", "x")], corrected=True)
+result = cpu_kernel.simulate(kernel, params=torch.zeros((1, 0)), inits=torch.ones((1, 1)), clk=clk,
+                             recordings_per_row=1, drive=None, channel_scale=torch.ones((1, 1)),
+                             channel_offset=torch.zeros((1, 1)), measurement_noise=torch.zeros(1), key=(1, 2),
+                             noise_key=(3, 4))
+assert bool(torch.isfinite(result.channels).all())
+print(cpu_kernel._WORKSPACE.folder)
+"""
+
+
+def test_a_finished_process_leaves_no_folder_behind(tmp_path):
+    """A loaded library cannot be deleted until it is released or its process ends: so the copy releases its libraries
+    and removes its folder as its process exits, and a process's first build removes the folders of processes that
+    ended without removing theirs (one stopped by force), never one whose process still runs. A child process whose
+    temporary folder holds a folder such a stopped process left and one a running process holds builds and runs a
+    kernel and exits: its own folder is gone, and so is the stopped process's, while the running one's is kept."""
+    temp = tmp_path / "temp"
+    stopped, running = temp / f"{cpu_kernel._PREFIX}stopped", temp / f"{cpu_kernel._PREFIX}running"
+    for folder in (stopped, running):
+        folder.mkdir(parents=True)
+        (folder / "left.c").write_text("int left;\n", encoding="utf-8")
+    (stopped / "alive").write_bytes(b"")
+    held = open(running / "alive", "wb")                # as the running process holds it
+    try:
+        if os.name != "nt":
+            import fcntl
+            fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        env = dict(os.environ, TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), KMP_DUPLICATE_LIB_OK="TRUE")
+        done = subprocess.run([sys.executable, "-c", _CHILD], cwd=str(config.REPO_ROOT), env=env, capture_output=True,
+                              text=True, timeout=600)
+        assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-4000:]
+        own = Path(done.stdout.strip().splitlines()[-1])
+        assert own.parent == temp and own.name.startswith(cpu_kernel._PREFIX)
+        assert not own.exists()
+        assert not stopped.exists()
+        assert (running / "left.c").exists()
+    finally:
+        held.close()
+
+
+# ── memory, failures and the build ────────────────────────────────────────────────────────────────────────────────────
+class _Allocated(Exception):
+    """An allocation that a test forbids was reached."""
+
+
+def test_a_call_past_the_processors_budget_is_refused_before_anything_is_allocated(specs, monkeypatch):
+    """The copy holds a call whole, as the card's kernel does, against the budget today's planner plans against on the
+    processor (a fixed 4 GiB there, within the learned cap and the memory limit; forced here below the call through
+    the learned cap): rows_that_fit gives the rows that fit it on the processor too, and a call past it raises an
+    out-of-memory error today's halving recognises, naming the rows asked for and the rows that fit, before anything
+    is allocated or run. The rows that fit then run."""
+    spec = specs[_TYPED]
+    kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
+    rows, recordings, clk = 64, 2, _clock()
+    sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(40, recordings, *sizes))
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    assert fused.rows_that_fit(rows, recordings, *sizes, _PROCESSOR) == 40
+    allocate = torch.empty
+
+    def forbidden(*args, **kwargs):
+        raise _Allocated
+
+    monkeypatch.setattr(torch, "empty", forbidden)
+    with pytest.raises(RuntimeError) as caught:
+        _run(kernel, spec, rows, recordings, key=(1, 2), clk=clk)
+    assert pipeline._is_oom(caught.value)
+    assert re.search(r"\b64 rows\b", str(caught.value)) and re.search(r"\b40 rows\b", str(caught.value))
+    monkeypatch.setattr(torch, "empty", allocate)
+    assert torch.isfinite(_run(kernel, spec, 40, recordings, key=(1, 2), clk=clk).channels).all()
+
+
+def test_a_source_zig_cannot_compile_raises_its_report():
+    """Zig's C compiler runs here, the copy's one dependency. A source it cannot compile raises CompileError, whose text
+    and log hold the compiler's own report, the bad token in it."""
+    assert cpu_kernel.available()
+    with pytest.raises(cpu_kernel.CompileError) as caught:
+        cpu_kernel.load(cpu_kernel.PRELUDE + "PRISM_EXPORT void broken(void) { prism_stray_token; }\n")
+    assert "prism_stray_token" in caught.value.log
+    assert "prism_stray_token" in str(caught.value)
+
+
+def test_a_compile_past_its_time_is_stopped(tmp_path, monkeypatch):
+    """A compile still running when its time is up is stopped, with every process it started, and raises CompileError
+    saying so. Here the time is one second, and the compile a process's first, which builds Zig's C library."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(cpu_kernel, "_WORKSPACE", None)
+    monkeypatch.setattr(cpu_kernel, "COMPILE_SECONDS", 1.0)
+    try:
+        with pytest.raises(cpu_kernel.CompileError, match="did not finish"):
+            cpu_kernel.load(cpu_kernel.PRELUDE + "PRISM_EXPORT int one(void) { return 1; }\n")
+    finally:
+        cpu_kernel._WORKSPACE.close()
+
+
+def test_a_copy_is_built_once_for_its_source_and_refuses_what_it_cannot_build(specs, monkeypatch):
+    """A copy is compiled once a process for its generated source, and again only for another; so is each of its drive
+    layouts, which ``build`` leaves at none and a driven call compiles on its first use, its second compiling nothing.
+    A model whose noise names its own variable keeps the plain step, so asking it for the corrected one is a
+    ValueError; and a model holding a constant single precision cannot hold is refused under the model, before
+    anything is compiled."""
+    spec = specs[_TYPED]
+    compiled = spec.compiled
+    first = cpu_kernel.build(compiled, [("x", "x")], corrected=True)
+    assert cpu_kernel.build(compiled, [("x", "x")], corrected=True) is first and first.components == 0
+    assert cpu_kernel.build(compiled, [("x", "x")], corrected=False) is not first
+    two = cpu_kernel._with_components(first, 2)
+    assert two.components == 2 and cpu_kernel._with_components(first, 2) is two
+    assert cpu_kernel._with_components(two, 0) is first
+    compiles, real = [], cpu_kernel._compile
+    monkeypatch.setattr(cpu_kernel, "_compile", lambda source, folder: compiles.append(source) or real(source, folder))
+    clk = _clock()
+    pack = fused.pack_drive(compiled, [[drives.Component("F", "sin", dict(_TONE)),
+                                        drives.Component("F", "step", {"amp": 0.5, "onset": 7.0}),
+                                        drives.Component("F", "sin", dict(_TONE, freq=0.05)),
+                                        drives.Component("F", "step", {"amp": 0.25, "onset": 9.0})]],
+                            torch.full((4, 1), 10.0), clk, 4, 1)
+    _run(first, spec, 4, 1, key=(1, 2), drive=pack, clk=clk)
+    after_first = len(compiles)
+    _run(first, spec, 4, 1, key=(1, 2), drive=pack, clk=clk)
+    assert after_first <= 1 and len(compiles) == after_first
+    own_noise = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x", "D": "x^2"}])
+    with pytest.raises(ValueError, match="plain step"):
+        cpu_kernel.build(own_noise, [("x", "x")], corrected=True)
+    too_large = user_model.parse_user_model(variables=[{"name": "x", "drift": "-x*1e39", "D": "0"}])
+    with pytest.raises(Refusal) as caught:
+        cpu_kernel.build(too_large, [("x", "x")], corrected=False)
+    assert caught.value.field == "model" and len(compiles) == after_first

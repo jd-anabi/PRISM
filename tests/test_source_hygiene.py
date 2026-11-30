@@ -66,6 +66,9 @@ ALLOW_TOKENS = frozenset({"F0", "L2", "F1", "F6"})  # a force amplitude, a norm,
 ALLOW_PER_FILE: dict[str, frozenset[str]] = {
     "core/SBI/statistics.py": FEATURE_IDS,
     "core/SBI/summaries.py": FEATURE_IDS,
+    # The C compiler's flag for its level of optimisation, written as two literals so that this module passes its own
+    # scan.
+    "core/Solvers/cpu_kernel.py": frozenset({"O" "2"}),
 }
 ALLOW_SHAPES: tuple[re.Pattern, ...] = (
     re.compile(r"U\+[0-9A-F]{4}"),                  # Unicode code points
