@@ -1513,7 +1513,12 @@ do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, 
   ([Memory planning](#memory-planning-and-out-of-memory-recovery)). On the processor, torch's
   allocator refuses in a plain `RuntimeError`, which `pipeline._is_oom` does not recognise, so a
   call's allocation it refuses is raised as an out-of-memory error, chained from torch's own, and the
-  learned cap, which is the card's, is left as it was.
+  learned cap, which is the card's, is left as it was. The kernel's one caller holds more: a call of
+  `simulate_recordings` cuts each recording out of a launch's frame-major outputs as a tensor of its
+  own while those outputs are still held, so at its peak it holds them about twice (measured on 30
+  November 2026 on an RTX 5070 Ti: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32
+  recordings of 6,809 frames), where `fused.peak_elements`, by which `rows_that_fit` sizes a call and
+  `simulate` checks it, counts the kernel's own hold alone.
 - **The guard.** A recording whose fine steps reach `fused.MAX_FINE_STEPS`, 2^24, on either side of
   its first frame is refused under the experiment, before anything is allocated or launched, saying
   how to bring it under the bound (`fused._refuse_past_the_guard`): below 2^24 a single-precision

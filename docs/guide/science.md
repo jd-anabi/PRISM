@@ -1316,6 +1316,10 @@ today's simulator. What it computes, set against today's:
   the settling (`tests/test_fused_kernel.py::test_each_drive_kind_follows_its_exact_form`, which
   also holds today's tone off its exact form by more than that and by less than 2 % of its
   amplitude, and `::test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling`).
+  In the full-size comparison below, over 10 s at 31.64 Hz, the drive the card's kernel recorded at
+  the frames differed from today's simulator's, whose record evaluates the tone at the frames' times
+  in single precision, by at most 1.81e-4 of its amplitude, and the processor's copy's from the
+  card's by at most 1.08e-7 of it.
 - **The law, against today's.**
   `tests/test_recordings.py::test_the_kernel_records_what_today_records_in_law`, marked for the
   card and so run in every fast gate that has one, simulates the typed 3D model at three parameter
@@ -1332,6 +1336,18 @@ today's simulator. What it computes, set against today's:
   drawn sets, spontaneous) and 3.27 for the copy against the card (the log power from 12.7 to
   21.2 Hz, the same set, at the tone). The copy is set against the card on samples of its own
   because under the card's key it draws the card's Philox words, and would agree with it trivially.
+  The same comparison was made at full size, through `simulate_recordings`, on 30 November 2026 on
+  an RTX 5070 Ti: the typed 3D model at eight parameter sets (the master cell's, and seven drawn from
+  the master box that the built-in Nadrowski model's stability screen kept), on the master box at
+  the master cell's scales, the acceptance experiment's channel x with no measurement noise, in two
+  recordings of 10 s, spontaneous and at the tone, 2,048 recordings a side for each set and
+  condition, each side's starts and noise drawn under seeds of its own. Its statistics were finer:
+  the log of the spectrum in 24 bands from 1 to 450 Hz; the quantiles 0.01, 0.05, 0.25, 0.5, 0.75,
+  0.95 and 0.99; the mean; the standard deviation; and at the tone the lock-in's amplitude and phase.
+  The card's kernel against today's simulator gave 544 statistics, the largest 3.818 in size (the log
+  power from 58.7 to 75.7 Hz of a spontaneous recording), and every one of the 65,536 recordings
+  finite; the processor's copy against the card's kernel, at the master cell's set with 256
+  recordings a side, 68 statistics, the largest 1.963 in size. Both are below the bar of 4.5.
 - **The card and the processor's copy.** For one key the copy draws the card's Philox words, word
   for word (`tests/test_cpu_kernel.py::test_the_copy_draws_the_cards_philox_words`), and turns them
   into normals with its own maths library: sin and cos of π times a number by their series in
