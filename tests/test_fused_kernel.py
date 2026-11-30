@@ -15,8 +15,8 @@ MEMORY. A call is held whole: one over the memory budget is refused by an out-of
 allocated, and an allocation that fails is noted in the planner's learned cap.
 
 THE DRIVE. Each kind of component follows its exact form over a long recording, where today's single-precision tone
-drifts; an offset with no amplitude still drives the model; and the drive written at the frames is the one the model
-was driven by.
+drifts, and on a clock of a time scale for each row with onsets inside the settling; an offset with no amplitude still
+drives the model; and the drive written at the frames is the one the model was driven by.
 
 AND: a recording past the fine-step guard is refused before anything is launched; a recording that blows up spoils its
 own frames alone; the measurement noise is a stream of its own; a kernel carries no double precision but NVIDIA's own
@@ -490,6 +490,39 @@ def test_each_drive_kind_follows_its_exact_form(specs):
     assert int(torch.nonzero(got[2])[0, 0]) == first and bool((got[2, first:] == amp / scale).all())
     today = drives.carrier("sin", tone, clk.drive_times(torch.float32))[0, :got.shape[1]].double() / scale
     assert 2e-6 * amp / scale < float((today - exact[0]).abs().max()) < 0.02 * amp / scale
+
+
+def test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling(specs):
+    """On a clock of a time scale for each row (``clock.rows_clock``, the clock every call of several rows runs on),
+    two rows at 3.55 and 12 ms share one stride and a settling of 4,000 steps, each at its own time scale: the settling
+    spans 0.355 s before the first frame in one row and 1.2 s in the other. A tone with an offset and a phase for each
+    row, a step and a decaying exponential whose onsets fall inside both rows' settlings, each row at a scale of its
+    own, follow their exact forms on the clock's double-precision times, row by row, within 2e-6 of the amplitude over
+    the scale at every fine point; and the step switches on at each row's first fine point at or after its onset."""
+    compiled = specs[_TYPED].compiled
+    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000, config.CHUNK_LEN)
+    assert clk.per_row and clk.stride == 12
+    amp, phases = 2.0, torch.tensor([1.0, 2.5], dtype=torch.float64)
+    tone = {"amp": amp, "freq": 0.226, "phase": phases, "offset": 0.5}
+    step = {"amp": amp, "onset": -123.4567}
+    decay = {"amp": amp, "onset": -234.5678, "tau": 500.0}
+    scales = torch.tensor([[4.0], [7.0]], device=_CARD)
+    conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "step", step)],
+                  [drives.Component("F", "exponential", decay, -1.0)]]
+    got = _probe(fused.pack_drive(compiled, conditions, scales, clk, 2, 3), clk)[:, 0].double().cpu().reshape(2, 3, -1)
+    t = clk.drive_times(torch.float64)[:, :got.shape[-1]]
+    for row in range(2):
+        assert t[row, 0] < decay["onset"] < step["onset"] < 0.0, row        # both onsets inside the row's settling
+    scale = scales.double().cpu().unsqueeze(-1)
+    exact = torch.stack([
+        amp * torch.sin(2 * math.pi * tone["freq"] * t + phases.unsqueeze(1)) + tone["offset"],
+        amp * (t >= step["onset"]).double(),
+        torch.where(t >= decay["onset"], amp * torch.exp(-(t - decay["onset"]) / decay["tau"]), 0.0)], dim=1) / scale
+    error = (got - exact).abs().amax(dim=-1)
+    assert (error <= 2e-6 * amp / scale[:, :, 0]).all(), error.tolist()
+    for row in range(2):
+        first = int(torch.nonzero(t[row] >= step["onset"])[0, 0])
+        assert int(torch.nonzero(got[row, 1])[0, 0]) == first and bool((got[row, 1, first:] != 0).all()), row
 
 
 def test_an_offset_alone_drives_the_model(typed):
