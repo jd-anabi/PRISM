@@ -84,17 +84,18 @@ rules:
   saved by hand while a suite runs fails it, and a test model a killed run left there makes the next
   install of it refuse; and `<repo>/sbi-logs` must not exist, checked at setup too, so a leftover tree
   makes every pytest run error before the first test.
-- A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every
-  fast gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a
-  kept training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py` and one in
-  `tests/test_diagnostics.py`), but they are not a substitute: nothing at real size, no real bounds or
-  cell files. After touching code that moves tensors, run the
-  card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends
-  a training like a power cut right after a chosen pass is saved), from the repo root — and check
-  `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also
-  run the diagnostic card. The block (the command lines, the drill and every pass criterion) is in
-  `docs/guide/testing.md`, "The card smoke gate", and `docs/STATE.md`'s gate table carries it word
-  for word: change both together. The last result, with its stage timings, is in that table.
+- A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every fast
+  gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a kept
+  training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py`, one in
+  `tests/test_diagnostics.py`, 19 in `tests/test_kernel_printer.py`, 33 in `tests/test_fused_kernel.py`,
+  5 in `tests/test_cpu_kernel.py` and 8 in `tests/test_recordings.py`), but they are not a substitute:
+  nothing at real size, no real bounds or cell files. After touching code that moves tensors, run the
+  card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends a
+  training like a power cut right after a chosen pass is saved), from the repo root — and check
+  `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also run
+  the diagnostic card. The block (the command lines, the drill and every pass criterion) is in
+  `docs/guide/testing.md`, "The card smoke gate", and `docs/STATE.md`'s gate table carries it word for
+  word: change both together. The last result, with its stage timings, is in that table.
 - A foreground `python` check that imports torch and touches the prior or checkpoint machinery
   can hang the tool call for good. Write such checks to a script and run them with a timeout.
 - Do not pipe large Python or Markdown through a bash heredoc (`cat <<EOF`); it dies on
