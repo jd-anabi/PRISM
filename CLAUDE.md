@@ -7,11 +7,12 @@ what is on disk, the last gate). Update it at the end of every session.
 
 - Interpreter: the repository's uv environment, `.venv\Scripts\python.exe`, which `uv sync` builds from
   `pyproject.toml` and `uv.lock` on uv's own CPython 3.12.12 (torch 2.9.0+cu130, PySide6 6.9.3, sbi 0.26.1
-  with skorch and tabulate, nflows 0.14, and every other library held at the version the conda env
-  `biophys-env` ran). The `python` on PATH is NOT this env and has none of the dependencies. No `uv sync`,
-  `uv lock`, `uv add` or `uv run` (which syncs first) while a suite or the window runs from `.venv`: it rewrites the environment under
-  them. `requirements.txt` is the pip route, held equal to the lock by a test. uv is installed by winget;
-  a shell older than that install finds it at
+  with skorch and tabulate, nflows 0.14, `ziglang` 0.17.1 (Zig's C compiler, which compiles the simulation
+  kernel for the processor; nothing to install by hand), and every other library held at the version the
+  conda env `biophys-env` ran). The `python` on PATH is NOT this env and has none of the dependencies. No
+  `uv sync`, `uv lock`, `uv add` or `uv run` (which syncs first) while a suite or the window runs from
+  `.venv`: it rewrites the environment under them. `requirements.txt` is the pip route, held equal to the
+  lock by a test. uv is installed by winget; a shell older than that install finds it at
   `%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\uv.exe`.
 - Anything that imports torch needs `KMP_DUPLICATE_LIB_OK=TRUE` (torch ships Intel's OpenMP runtime;
   with a second copy loaded beside it, as MKL's was under conda, the first simulation aborts with OMP
