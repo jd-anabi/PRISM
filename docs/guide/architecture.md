@@ -140,8 +140,10 @@ when it holds nothing but a docstring.
 - `prior_screen.py`: `gen_prior`, the entry to the stability screen.
 - `observations.py`: conditioning observations built from bench recordings, and `RecordingSet`.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
-  own (`simulate_recordings`, `SimulatedRecording`), through `gen_obs` on the record clock, writing
-  nothing ([An experiment's recordings](#an-experiments-recordings)).
+  own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: by default the
+  fused simulator's kernel, on the card or as its copy on the processor, and today's simulator,
+  through `gen_obs`, only when it is asked for by name; it writes nothing
+  ([An experiment's recordings](#an-experiments-recordings)).
 - `ppc.py`: the posterior predictive check's bin-by-bin simulation loop.
 - `overlay.py`: the figures that set posterior-predictive traces against the observation.
 - `analysis.py`: the calibration data generator (`gen_cal_data`), the predictive-check statistic and
@@ -180,6 +182,22 @@ when it holds nothing but a docstring.
   (`euler`, a Python loop, and `euler_compiled`, a TorchScript step replayed from CUDA graphs where it
   can be) and the corrected step, stochastic Heun (`heun` and `heun_compiled`, the same two forms); all
   take the step from their caller (`step_tensors`).
+- `Solvers/nvrtc.py`: PRISM's binding, through ctypes, to NVIDIA's runtime compiler and to the CUDA
+  driver, over the libraries torch ships: CUDA C++ compiled to PTX at run time (`compile_ptx`, whose
+  failure is a `CompileError` holding the compiler's log), the PTX loaded into the context torch
+  computes in (`load`), a kernel launched on torch's current stream (`Function`, which refuses an
+  argument the kernel would misread before the launch), and the scan of a kernel's PTX for double
+  precision (`unexpected_double_precision`).
+- `Solvers/fused.py`: the fused simulator on the card, for a model of one's own: every recording of
+  a call simulated by one thread of one kernel, generated from the model and compiled at run time
+  (`build`, `simulate`, `Result`), with its keys (`draw_key`, `key_from_seed`), its packed drive
+  (`pack_drive`), its memory (`peak_elements`, `rows_that_fit`), its guard (`MAX_FINE_STEPS`) and the
+  name its recordings carry (`SIMULATOR_VERSION`) ([The fused simulator](#the-fused-simulator)).
+- `Solvers/cpu_kernel.py`: the fused simulator's kernel on the processor: the card's kernel's text
+  compiled by Zig's C compiler, which the `ziglang` package ships, loaded with ctypes and run over the
+  processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
+  temporary folder; `available` asks whether the compiler runs, and every failure to build or load a
+  copy is a `CompileError`.
 - `Models/nadrowski_model.py`: the Nadrowski model's drift and noise, its two TorchScript steps
   (`compiled_step`, `compiled_corrected_step`) and its declaration that it admits the corrected step
   (`admits_corrected_step`).
@@ -200,6 +218,11 @@ when it holds nothing but a docstring.
   constant, `x_scale` or `t_scale` is refused, field `experiment`), into a function of a whole
   trajectory, `(rows, variables, frames)`, and its rows' parameters, which computes only the
   intermediates the channel needs and returns `(rows, frames)`.
+- `Models/cuda_model.py`: a model of one's own printed as C in single precision, for the fused
+  simulator: its drifts, noise amplitudes, intermediates and recorded channels as two functions
+  (`model_source`, through the printer `print_c`), in the arithmetic of the model's compiled step,
+  one text that compiles both for the card and for the processor after a prelude of the target's
+  own (`CARD_PRELUDE` is the card's).
 
 ### `core/artifacts`
 
@@ -1209,76 +1232,310 @@ experiment's recordings ([An experiment's recordings](#an-experiments-recordings
 ## An experiment's recordings
 
 `core.SBI.recordings.simulate_recordings` simulates what an experiment records of a model of one's
-own ([The experiment file](recordings.md#the-experiment-file)), through `pipeline.gen_obs` on the
-record clock as every other simulation of a recording runs, and writes nothing. Nothing in the
-window or the command line calls it yet; `tests/test_recordings.py` does.
+own ([The experiment file](recordings.md#the-experiment-file)), on the engine the call names, and
+writes nothing. Nothing in the window or the command line calls it yet; `tests/test_recordings.py`
+does.
 
 - **One call, one design.** `simulate_recordings(spec, experiment, nd, nd_idx, rescale,
   rescale_idx, *, recordings=None, inits=None, rng=None, noise_seed=0, tokens, t_scale_hi,
-  device="cpu", dtype=torch.float32)` simulates one observation of the experiment's design, or of
-  the `recordings` handed in its place, for each row of a box's parameters: `nd` the model's own, in
-  its order, and `rescale` the box's dimensional ones, by the box's own index and in the cell's
-  units. It returns a `SimulatedRecording` for each recording, in the design's order. A `spec` that
-  is not a model of one's own is a `ValueError`.
-- **One recording at a time, each on a record clock of its own**
-  ([The record clock](#the-record-clock)) at its own length. Its frames are its length over the
-  frame interval, rounded, since a length that is a whole number of frames often divides to just
-  under it (0.043 s over 1 ms). The fine step and the settling are worked out as
-  `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from the experiment's frame
-  interval in the cell's time unit and the box's longest time scale (`t_scale_hi`). One row runs on
-  `clock.frame_clock`, so that one spontaneous recording of one row is the trace
-  `orchestrator.generate_observations` simulates of the same cell at the same count of frames, bit
-  for bit (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`): on the
-  CPU, and on the card when both start in the same state of the solver's graph cache
+  device="cpu", dtype=torch.float32, engine="auto", fallback=True, seed=None)` simulates one
+  observation of the experiment's design, or of the `recordings` handed in its place, for each row
+  of a box's parameters: `nd` the model's own, in its order, and `rescale` the box's dimensional
+  ones, by the box's own index and in the cell's units. It returns a `SimulatedRecording` for each
+  recording, in the design's order, on `device` and in `dtype`. A `spec` that is not a model of
+  one's own is a `ValueError`.
+- **The engine** is one of `recordings.ENGINES`. `"auto"`, the default, is the fused simulator's
+  kernel on the card when `device` is a CUDA device and its copy on the processor for any other
+  device ([The fused simulator](#the-fused-simulator)); `"card"` and `"processor"` name one of the
+  two; and `"today"` is today's simulator, through `pipeline.gen_obs` as every other simulation of a
+  recording runs, which runs only when it is asked for by name: no failure falls back to it. The
+  kernels simulate in single precision alone, and their recordings are moved to the device asked
+  for. An engine none of the four, a `dtype` other than `torch.float32` on a kernel, and a `seed` on
+  today's simulator, which draws from torch's global generators and has no key a seed could make,
+  are each a `ValueError`, a caller's mistake. Each recording names the simulator that made it
+  (`SimulatedRecording.simulator`): `fused.SIMULATOR_VERSION`, `"fused/1"`, on either kernel, and
+  `"today"` on today's.
+- **Each recording on a record clock of its own** ([The record clock](#the-record-clock)) at its own
+  length. Its frames are its length over the frame interval, rounded, since a length that is a whole
+  number of frames often divides to just under it (0.043 s over 1 ms). The fine step and the
+  settling are worked out as `SimConfig.dt_nd_min` and `SimConfig.steady_idx` work out theirs, from
+  the experiment's frame interval in the cell's time unit and the box's longest time scale
+  (`t_scale_hi`). One row runs on `clock.frame_clock`, so that one spontaneous recording of one row
+  on today's simulator is the trace `orchestrator.generate_observations` simulates of the same cell
+  at the same count of frames, bit for bit
+  (`tests/test_recordings.py::test_one_spontaneous_recording_is_today_s_observation`): on the CPU,
+  and on the card when both start in the same state of the solver's graph cache
   ([The solver, CUDA graphs and reproducibility](#the-solver-cuda-graphs-and-reproducibility)).
   `generate_observations` counts its frames by truncation where this path rounds, and divides the
   length by the frame interval after putting both in the cell's time unit and over the cell's time
   scale, so whether a length falls just under a whole number of frames there depends on the cell;
   where it does, its observation holds one frame fewer. More rows run on `clock.rows_clock`, each at
-  its own time scale, as the predictive check runs them.
-- **Two drives, one for the simulator and one for the record.** The simulator is handed the
-  non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a spontaneous
-  recording, and for a driven one its condition's components put into the cell's units
+  its own time scale, as the predictive check runs them. Today's simulator simulates the recordings
+  one at a time, in the design's order. On a kernel the recordings that share a count of frames share
+  a clock and are simulated in one launch, each row's recordings together, in the design's order, and
+  recordings of another length are launched apart, in the order the design first names their length.
+- **Two drives, one for the simulator and one for the record.** On today's simulator the simulator is
+  handed the non-dimensional drive: `forcing.zero_force`, as wide as the model reads one, for a
+  spontaneous recording, and for a driven one its condition's components put into the cell's units
   (`drives.component_in_cell_units`) and built at the entry points by `drives.entry_drive` at the
   clock's drive times, through the settling. For a tone at the same settings, on a box that declares
   neither `t_offset` nor `f_offset`, it is the drive the forced mode builds (bit for bit on the
   master box, `tests/test_recordings.py::test_a_driven_recording_takes_today_s_forced_drive`); a box
-  that declares either is refused for a driven recording. A `SimulatedRecording` holds the other:
-  its condition as the file gives it, evaluated by `drives.carrier` in physical units at the frames'
-  times, in seconds from the first frame, so in each entry point's own unit, newtons for a force,
-  and 0 for a spontaneous recording. Neither reads a box's `t_offset` or `f_offset`, which the forced
-  mode applies to its drive
+  that declares either is refused for a driven recording. On a kernel the same components, in the
+  cell's units, are packed for it (`fused.pack_drive`), each entry point's scale read as
+  `drives.entry_drive` reads it, and evaluated inside it at every fine step, a tone's phase formed
+  exactly; a spontaneous recording evaluates no drive. A `SimulatedRecording` holds the drive at its
+  frames, in each entry point's own unit, newtons for a force, and 0 for a spontaneous recording: on
+  today's simulator its condition as the file gives it, evaluated by `drives.carrier` in physical
+  units at the frames' times, in seconds from the first frame; on a kernel the drive the kernel read
+  at each frame, each entry point's sum over its scale, times that scale and put back into the entry
+  point's unit, in double and rounded once. Neither engine reads a box's `t_offset` or `f_offset`,
+  which the forced mode applies to its drive
   ([Experiments and their recordings](rules-and-traps.md#experiments-and-their-recordings)).
-- **The channels.** Every variable is kept (`var_idx=None`, which the memory planner counts as one
-  row per variable), and each channel's expression is evaluated on the frames
+- **The channels.** On today's simulator every variable is kept (`var_idx=None`, which the memory
+  planner counts as one row per variable), and each channel's expression is evaluated on the frames
   (`user_model.compile_channel`), times its scale, plus its offset, by `helpers.rescale`, then its
   noise is added. Each of the three makes a new tensor, since a channel of one variable is a view of
-  the kept states and one of a parameter a view of the parameters. A recording's channels are
-  `(rows, channels, frames)`, each in its unit, its scale's, which the box holds in the cell's
-  units; its drive is `(rows, entry points, frames)`.
-- **The order of random draws.** Recording by recording, in the design's order: its starts, unless
-  `inits` gives every recording's (`user_prior.drawn_inits`, from the numpy generator `rng`, numpy's
-  global one when none is given, as training draws its starts); then its simulation, from torch's
-  global generator; then its noise, channel by channel, from one `torch.Generator` for the whole
-  call, seeded with `noise_seed`, which each recording's and each channel's noise draws on from where
-  the last left it. A noise of 0 draws nothing, and a noise above 0 leaves the simulations' draws
-  as they would be without it. `noise_seed` is 0 unless given, so every call left on it draws the
-  same noise.
-- **What is refused, before anything is simulated**, in this order: a condition with a component on
-  an entry point the model does not declare, and any condition for a model that declares none, whose
-  drive is the one channel per variable that chi mode fills (field `experiment`, naming the
-  condition, the entry point and the model); a channel's expression that `compile_channel` refuses
-  (field `experiment`); a channel scaled or offset by a parameter the box does not declare among its
-  dimensional parameters (field `bounds`, naming the channel and the parameter); units that cannot
-  express the frame interval, a setting or a constant a drive needs (field `units`); a settling of
-  `N_ND_MAX` fine steps or more (field `experiment`, naming the frame interval and the box's longest
-  time scale); and whatever a driven recording's drive would be refused for on the box (a box that
-  declares `t_offset` or `f_offset`, field `bounds`, naming the column; a scale the box gives
-  neither way, a derived scale's input declared in another unit than the cell's, a scale that is not
-  a finite number above 0 in some row), the drive of each condition the design records
-  being built once, at a single time, before the first recording is simulated. A recording handed in
-  that names no condition of the experiment or holds no whole number of frames, and parameters or
-  starts of the wrong shape, are a `ValueError`, a caller's mistake.
+  the kept states and one of a parameter a view of the parameters. On a kernel each channel is
+  computed inside it at every frame, times its row's scale plus its row's offset, taken from the box
+  as today's arithmetic takes them (`recordings._channel_columns`), then its noise is added. A
+  recording's channels are `(rows, channels, frames)`, each in its unit, its scale's, which the box
+  holds in the cell's units; its drive is `(rows, entry points, frames)`.
+- **The order of random draws.** On today's simulator, recording by recording, in the design's
+  order: its starts, unless `inits` gives every recording's (`user_prior.drawn_inits`, from the
+  numpy generator `rng`, numpy's global one when none is given, as training draws its starts); then
+  its simulation, from torch's global generator; then its noise, channel by channel, from one
+  `torch.Generator` for the whole call, seeded with `noise_seed`, which each recording's and each
+  channel's noise draws on from where the last left it. On a kernel, once the kernel is built and
+  test-launched, which draws nothing: every recording's starts, in the same order from the same
+  generator; then the call's key, made from `seed` (`fused.key_from_seed`), a fixed set, or without
+  one drawn from torch's processor generator (`fused.draw_key`). Each recording's dynamics draw from
+  that key at counters of their own, and its measurement noise from a key of its own made from
+  `noise_seed`, so that the noise never moves the dynamics; and every launch of a call draws at
+  global indices none of the call's earlier launches took, so that no two recordings of a call draw
+  the same normals ([The fused simulator](#the-fused-simulator)). On either engine a noise of 0 draws
+  nothing, and a noise above 0 leaves the simulations' draws as they would be without it.
+  `noise_seed` is 0 unless given, so every call left on it draws the same noise; and on a kernel two
+  calls with one `seed` from the same starts give the same recordings, bit for bit
+  (`tests/test_recordings.py::test_a_seed_fixes_the_recordings`).
+- **What is refused, before anything is simulated**, in this order, on every engine: a condition
+  with a component on an entry point the model does not declare, and any condition for a model that
+  declares none, whose drive is the one channel per variable that chi mode fills (field
+  `experiment`, naming the condition, the entry point and the model); a channel's expression that
+  `compile_channel` refuses (field `experiment`); a channel scaled or offset by a parameter the box
+  does not declare among its dimensional parameters (field `bounds`, naming the channel and the
+  parameter); units that cannot express the frame interval, a setting or a constant a drive needs
+  (field `units`); a settling of `N_ND_MAX` fine steps or more (field `experiment`, naming the frame
+  interval and the box's longest time scale); and whatever a driven recording's drive would be
+  refused for on the box (a box that declares `t_offset` or `f_offset`, field `bounds`, naming the
+  column; a scale the box gives neither way, a derived scale's input declared in another unit than
+  the cell's, a scale that is not a finite number above 0 in some row), the drive of each condition
+  the design records being built once, at a single time, before the first recording is simulated.
+  Then, on a kernel, before anything is spent or drawn: a recording whose fine steps reach
+  `fused.MAX_FINE_STEPS`, 2^24, on either side of its first frame, whichever recording of the
+  design it is (field `experiment`); and a kernel that cannot be built and test-launched, below. A
+  recording handed in that names no condition of the experiment or holds no whole number of frames,
+  and parameters or starts of the wrong shape, are a `ValueError`, a caller's mistake.
+- **Built and test-launched before anything is spent.** `recordings._ready` builds the kernel from
+  the call's own model and channels, on the step today's simulator takes for the model (the
+  corrected step unless some variable's noise names that variable,
+  `CompiledUserModel.self_dependent_noise`), and test-launches it (`recordings._test_launch`) on two
+  rows of the call's first row's parameters, from starts of 0, every channel at a scale of 1 and an
+  offset of 0 with the call's measurement noise, every entry point at a scale of 1, under keys of 0,
+  on a clock of one settling step and two frames, once for each launch the call will make, so that
+  each launch's drive layout is compiled and run. The test-launch draws from no generator, and on the
+  card it waits for its launches, so that a fault in one is raised there.
+- **When a kernel cannot be built.**
+  - The card's kernel that cannot be built or test-launched (no CUDA device, NVRTC refusing its
+    source, the driver refusing to load or launch it: a `RuntimeError` or an `OSError` from the
+    build or the test-launch) sends the call to the processor's copy when `fallback` allows, as it
+    does unless the caller turns it off: the call logs one warning record saying why, and its
+    recordings are simulated on the copy, so that a small job, such as an observation's
+    recordings, still runs without the card
+    (`tests/test_recordings.py::test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job`).
+    Without `fallback` the call is refused under the model (field `model`), saying why, before any
+    start is drawn (`::test_a_card_kernel_that_cannot_be_built_refuses_without_fallback`).
+  - The processor's copy that cannot be built or test-launched (Zig's C compiler missing or refusing
+    its source, its library not loading, its test-launch failing) is refused under the model,
+    saying why, and naming the card's failure too when it came after one
+    (`::test_a_processor_copy_that_cannot_be_built_is_refused`). Nothing falls back to today's
+    simulator.
+  - A constant the printer refuses is no failure of a kernel's: it is refused as the printer refuses
+    it, on either target, under the model, or under the experiment in a recorded channel, before
+    anything is compiled
+    (`::test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated`).
+- **When a launch fails.** Once the kernel was built and test-launched, a launch that fails stops the
+  call with `SimulationError` (`core.Simulator.simulator`), naming the engine it failed on, the error
+  chained. An out-of-memory error (`pipeline._is_oom`) reaches the caller as it is, for it to
+  simulate fewer rows, and so does a refusal
+  (`::test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine`). A launch is
+  held whole, every row of it at once: one whose outputs pass the memory budget raises an
+  out-of-memory error, naming the rows that fit, before anything is allocated
+  ([The fused simulator](#the-fused-simulator)); `simulate_recordings` does not split it.
+
+## The fused simulator
+
+`core.Solvers.fused`, on the card, and `core.Solvers.cpu_kernel`, on the processor, simulate the
+recordings of a model of one's own in one kernel, generated from the model's grammar and compiled at
+run time, over `core.Models.cuda_model`, which prints the model as C, and `core.Solvers.nvrtc`, which
+compiles and launches that C on the card. Under `core/`, only `simulate_recordings` runs them
+([An experiment's recordings](#an-experiments-recordings)): everything a user runs today, training,
+the observation, the prior's screen, the predictive check, chi and the forced mode, keeps today's
+simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator leaves as it was.
+`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment` holds
+that line: under `core/`, the files that import `core.drives`, directly or through other files that
+do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, and no file imports
+`core.SBI.recordings`; so no other file under `core/` imports the fused simulator.
+
+- **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
+  and its row's recorded step into registers, and runs the whole record clock there
+  ([The record clock](#the-record-clock)): the settling, `n_transient` steps of `transient_step`,
+  then `stride` steps of its row's step before each frame after the first, and no step past the last
+  frame (today's solver integrates `stride - 1` more, which no frame keeps). At each frame it writes
+  each recorded channel, `scale * value + offset` for its row plus its measurement noise, and the
+  drive at that fine point; at the end, its final state. It keeps no time segment, no buffer of fine
+  points and no drive tensor. The frames are written frame-major, so that the writes of a warp are
+  coalesced, and a call returns them as views (`fused.Result`: `channels`,
+  `(recordings, channels, frames)`; `drive`, `(recordings, entry points, frames)`; and `final`,
+  `(recordings, variables)`), the recordings in the order of their global index.
+- **The model, printed** (`cuda_model.model_source`): its drifts and noise amplitudes, with the
+  intermediates they read, as `prism_eval`, and its recorded channels as `prism_channels`, two C
+  functions in single precision. Their arithmetic is today's compiled step's, the TorchScript step
+  today's simulator integrates on the card: each expression in the form that step computes, each
+  intermediate whose value is a number written into its readers as the step writes it, a noise
+  strength that is a number doubled in double, and the step's noise law, `sqrt(2 D + 0)`, taken as
+  `sqrt(max(2 D + 0, 0))` with a NaN kept for a model whose noise reads its state
+  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays) says what
+  that equals). The printer (`cuda_model.print_c`) writes a number as the float32 torch rounds it
+  to, with an `f` suffix; folds a leading run of numbers in a sum or a product in double, as the
+  closures fold it; writes a symbol as its slot, never as the name the user typed; and writes a power
+  by torch's own rule for its exponent. A constant with no value in single precision is refused
+  before anything is compiled, under the model, or under the experiment in a recorded channel. The
+  text is C that compiles both as CUDA C++ under NVRTC and as plain C, and each target's prelude
+  defines the few helpers it spells its own way.
+- **The steps** are today's compiled steps' arithmetic, in their order of operations: the plain step
+  `x' = (x + f dt) + (g dW) sqdt`, and the corrected step `e0 = (g dW) sqdt`,
+  `xp = (x + f dt) + e0`, `x' = (x + (0.5 (f + f_end)) dt) + 0.5 (e0 + (g_end dW) sqdt)`, where `f`
+  and `g` are the drift and the noise amplitude as printed, `f_end` and `g_end` the same at `xp`
+  under the drive at the step's end, and `sqdt` the step's square root; the step and its square root
+  are each rounded once to single precision from double, as `sdeint.step_tensors` rounds them.
+  `simulate_recordings` builds a kernel on the step its model takes on today's simulator, the
+  corrected one unless some variable's noise names that variable; asking `build` for the corrected
+  step on such a model is a `ValueError`. On the card the kernel is compiled with the compiler's
+  default contraction into fused multiply-adds, as today's compiled step is fused there.
+- **The random numbers.** Philox4x32-10, a counter-based generator, with Random123's constants, its
+  words drawn in registers and turned into normals by Box-Muller in single precision. The counter is
+  four words: the fine step, counted from the settling's first; the block of four normals within
+  that step; the recording's global index; and the stream, 0 for the dynamics, under the call's
+  `key`, and 1 for the measurement noise, under `noise_key`, its first word then the frame. So a
+  recording's normals depend only on the key, its global index and the step, never on how a batch is
+  split or on which recordings run beside it. The global index of the recording in slot `s` of the
+  call's row `r` is `(row0 + r) * recordings_per_row + s`: a row's recordings are contiguous, and a
+  row run alone at `row0 = k` draws what row `k` of the batch draws. A caller that makes several
+  calls under one key must give each call global indices no other call under that key uses, or two
+  recordings would draw the same normals; `simulate_recordings` does so for the launches of one
+  call. A key is two unsigned 32-bit words, drawn from torch's processor generator
+  (`fused.draw_key`), so that two calls draw different noise and restoring that generator
+  reproduces a call, or made from a seed (`fused.key_from_seed`), which draws nothing from torch's
+  generators. A key made from a seed reproduces a call bit for bit
+  (`tests/test_fused_kernel.py::test_a_seed_reproduces_a_call_bit_for_bit`), and the copy on the
+  processor keeps the same contract however a call's recordings fall into its threads' slices
+  (`tests/test_cpu_kernel.py::test_the_copy_keeps_the_random_contract`).
+- **The drive** is evaluated inside the kernel at every fine step from each recording's packed
+  components (`fused.pack_drive`): at each entry point the sum of its components, in their order,
+  divided by that entry point's scale for the row; an entry point no component drives holds the
+  scale 1 and reads 0. A component's time is counted from the first kept frame, negative through the
+  settling, as `FrameClock.drive_times` counts it, and its form is exact where today's
+  single-precision times drift: a tone's phase is formed in cycles, from its cycles a fine step,
+  computed in double on the host and split into a float and the float of the rest; a step switches
+  on at the first fine point at or after its onset, that point found in double on the host; and an
+  exponential counts from its exact onset
+  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays) has the
+  measurement). A component is marked by its kind, an empty place by kind 0, and none is skipped
+  because its amplitude is 0. A kernel serves one drive layout, the most components a recording has
+  at one entry point, compiled in as a number so that each recording's settings are held in
+  registers through its run: `build` gives the spontaneous layout, which evaluates no drive at all,
+  and a driven call compiles its layout the first time a call asks for it in the process.
+- **Two targets, one text.** A kernel's source is a target's prelude, then `fused.template` (the
+  model's two functions, the random numbers, the drive and `prism_record`, one recording's whole
+  run), then the target's own entry point, which runs `prism_record` for each recording it is given,
+  with that recording's global index, its own inputs and its places in the outputs. On the card,
+  `fused.build` compiles it with NVRTC to PTX for the card's architecture, as C++17 and never with
+  fast maths, and loads it into the context torch computes in, made current for the load and for
+  each launch, so that a thread that has run nothing on the card, as a run's worker that builds its
+  kernel first has not, can build and launch one (`core.Solvers.nvrtc`); a call is one launch, one
+  thread a recording in blocks of 128, queued on torch's current stream. On the processor,
+  `cpu_kernel.build` compiles the same text after a prelude in plain C with Zig's C compiler, which
+  the `ziglang` package installs with the environment: optimised for the machine's own instruction
+  set, with no product contracted into a sum unless the text asks for it and without fast maths. It
+  loads the library with ctypes and shares a call's recordings out in contiguous slices over
+  `os.cpu_count()` threads. The host's work around a launch is one code path for both
+  (`fused._simulated`): the same guard, refusals and checks, the same memory budget, the same
+  `Result`. Each target compiles a kernel once a process for its generated source, and keeps it.
+- **The card and its copy.** For one key the copy draws the card's Philox words, word for word, and
+  turns them into normals with its own maths library: sin and cos of pi times a number by their
+  series in double, rounded once, and the other functions from the C library Zig links. So the two
+  are not each other to the bit: over the card's short integration of the typed 3D model the copy's
+  frames, the drive at them and its final states follow the card's within 1e-4
+  (`tests/test_cpu_kernel.py::test_the_copy_draws_the_cards_philox_words`,
+  `::test_the_copy_follows_the_card_on_shared_normals`), and over recordings of seconds the two are
+  compared in law ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)).
+- **The processor's folder.** ctypes loads a library from a file, so each process compiles into a
+  folder of its own under the system's temporary folder (`tempfile.gettempdir()`), named
+  `prism-kernels-` and eight random characters and made at its first build: each source and its
+  library, Zig's two caches, and a file, `alive`, held open while the process runs. Nothing persists
+  between processes, so a process's first build also builds Zig's C library for the processor,
+  about 15 s, and leaves the folder at about 70 MiB; a later source takes well under a second. A
+  compile still running after `cpu_kernel.COMPILE_SECONDS`, 300 s, is stopped, with every process it
+  started. As the process exits its libraries are released and its folder is removed, unless a call
+  or a compile is still running; a process that ends otherwise, stopped by force, leaves its folder,
+  and the next process's first build removes every folder whose `alive` is no longer held, never one
+  whose process runs (`tests/test_cpu_kernel.py::test_a_finished_process_leaves_no_folder_behind`).
+  Zig is run as `python -m ziglang` with its arguments as a list, which no shell reads, and the
+  library is loaded by its full path, so a temporary folder under a path that holds spaces or
+  letters outside ASCII is no different
+  (`::test_the_copy_compiles_under_a_path_with_spaces_and_accents`). Nothing is added to the
+  configuration's roots.
+- **Memory.** A call holds its outputs and its starts (`fused.peak_elements`: for each recording its
+  channels and its drive at every frame, its start and its final state; the parameters and the
+  drive's settings, a few numbers a row, are left out). Its outputs are its result, so a call is held
+  whole, in one launch: no split inside a call could lower what it holds. Before allocating anything,
+  `simulate` checks the call against the budget today's planner plans against on the kernel's device
+  (`pipeline.sim_memory_budget_elements`: on the card the free memory reported less its headroom, on
+  the processor a fixed 4 GiB, either within the learned cap and the memory limit); over it, it
+  raises `torch.OutOfMemoryError`, which `pipeline._is_oom` recognises, naming the rows asked for and
+  the rows that fit, having allocated nothing and noted nothing. The split to fit is the caller's: it
+  sizes its calls by `fused.rows_that_fit`, splitting a batch by whole rows, each call at its rows'
+  global place (`row0`), which changes no number
+  (`tests/test_fused_kernel.py::test_a_split_batch_equals_the_whole`). On the card, an out-of-memory
+  in allocating a call, where the free memory was read too high, is noted in the learned cap with the
+  call's elements and raised
+  ([Memory planning](#memory-planning-and-out-of-memory-recovery)). On the processor, torch's
+  allocator refuses in a plain `RuntimeError`, which `pipeline._is_oom` does not recognise, so a
+  call's allocation it refuses is raised as an out-of-memory error, chained from torch's own, and the
+  learned cap, which is the card's, is left as it was.
+- **The guard.** A recording whose fine steps reach `fused.MAX_FINE_STEPS`, 2^24, on either side of
+  its first frame is refused under the experiment, before anything is allocated or launched, saying
+  how to bring it under the bound (`fused._refuse_past_the_guard`): below 2^24 a single-precision
+  count of the steps is exact, and so is a tone's phase, to about 1e-7 of a cycle.
+- **When a build fails.** On the card, NVRTC's failure is an `nvrtc.CompileError` holding the
+  compiler's log, and the driver's failure to load or launch a kernel a `RuntimeError` naming the
+  driver's error. On the processor every failure to build or load the copy (its folder or its source
+  not made or written, Zig not started, not compiling or not finishing in time, the library not
+  loading) is a `cpu_kernel.CompileError`, chained from the system's error, which carries Zig's own
+  report when the text cannot be compiled. `simulate_recordings` turns each into a fallback or a
+  refusal ([An experiment's recordings](#an-experiments-recordings)).
+- **No double precision but NVIDIA's trigonometry.** A card computes double precision at a small
+  fraction of its single-precision rate, and today's simulator computes in single precision, so a
+  double literal or function slipped into a kernel would make it slower and compute otherwise,
+  unseen. `nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a double,
+  but the three instructions inside NVIDIA's own sinf, cosf and tanf, on a branch taken only for an
+  argument past about 105,000. Nothing scans a kernel as it is built: the suites hold every shipped
+  model's kernel to the scan
+  ([The fused simulator](rules-and-traps.md#the-fused-simulator) in Rules and traps).
+- **The name on its recordings.** Every recording a kernel makes names its simulator,
+  `fused.SIMULATOR_VERSION`, `"fused/1"`, raised by hand when the simulated law changes, as the
+  record clock's name is (`clock.RECORD_CLOCK`).
 
 ## Memory planning and out-of-memory recovery
 

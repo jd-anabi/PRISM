@@ -10,6 +10,7 @@ Start with the guide in [docs/guide/](docs/guide/): it explains how to use, run 
 
 - **uv**, which builds PRISM's environment: it downloads Python 3.12.12 itself, one of uv's own builds, and installs the libraries at the versions `uv.lock` holds, so no other Python, and no conda, is needed. Each platform's section below installs it.
 - **git** to clone the repository.
+- **No compiler for PRISM's kernel:** Zig's C compiler, with which PRISM compiles its simulation kernel for the processor, comes with `uv sync` as one of the libraries, the `ziglang` package `uv.lock` pins (`requirements.txt` pins it too). A process's first build of that kernel takes about 15 s, while Zig builds its C library into a temporary folder of the process's own, removed when the process ends. (The C compiler the Linux section asks for builds hdbscan, not the kernel.)
 - **GPU note:** on Windows/Linux the environment gets the CUDA (`+cu130`) PyTorch build for NVIDIA GPUs; on macOS it gets the CPU/MPS build (there is no CUDA on Mac). See the per-platform notes below.
 
 Clone the repository first (all platforms):

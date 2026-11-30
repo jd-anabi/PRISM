@@ -60,6 +60,16 @@ PRISM's dependencies installed.
   own location in the repository. It does matter to a path you type. A flag such as
   `--bounds Resources/Models/nadrowski/bounds/master.txt` is read relative to where you are, so the
   examples in this guide are run from the repository root.
+- **Zig's C compiler comes with the environment.** The fused simulator, on which an experiment's
+  recordings are simulated, compiles its kernel for the processor with Zig's C compiler, which the
+  `ziglang` package installs into `.venv` with the rest, at the version `uv.lock` and
+  `requirements.txt` pin: there is no compiler to install. A process's first build of that kernel
+  takes about 15 s, since Zig first builds its C library for the processor, into a folder of the
+  process's own under the system's temporary folder (`prism-kernels-` and eight random characters),
+  which is removed when the process ends; a later build in the same process takes well under a
+  second. A process stopped by force leaves its folder, and the next process's first build removes
+  it. Nothing in the window or the command line simulates on the fused simulator yet
+  ([The fused simulator](architecture.md#the-fused-simulator)).
 
 ## Inputs and records
 

@@ -730,10 +730,12 @@ how its recordings are simulated in
   `tests/test_recordings.py::test_a_channel_scale_the_box_lacks_is_refused`.
 - **A measurement noise of 0 draws nothing, and no noise is below 0.** A noise of 0 that drew would
   move the noise of every channel drawn after it, and a noise drawn from torch's global generator
-  would move every simulation after it. Guard: `recordings._channel` adds a channel's noise only
-  when it is above 0, from the noise's own generator (`recordings._noise_generator`, seeded with the
-  caller's `noise_seed`), never torch's global one, so a channel of noise 0 is the noiseless one,
-  bit for bit, and a noise above 0 leaves the simulations' draws as they were; and `read_experiment`
+  would move every simulation after it. Guard: on today's simulator, `recordings._channel` adds a
+  channel's noise only when it is above 0, from the noise's own generator
+  (`recordings._noise_generator`, seeded with the caller's `noise_seed`), never torch's global one,
+  so a channel of noise 0 is the noiseless one, bit for bit, and a noise above 0 leaves the
+  simulations' draws as they were; on a kernel, the kernel draws it from a stream of its own, keyed
+  by `noise_seed` ([The fused simulator](#the-fused-simulator), below); and `read_experiment`
   refuses (field `experiment`) a noise that is not a finite number at least 0, naming the channel's
   `noise` by its place. The seed is 0 unless given, so calls left on it draw the same noise. Pinned
   by `tests/test_recordings.py::test_noise_of_zero_draws_nothing` and
@@ -755,9 +757,11 @@ how its recordings are simulated in
   `f_offset` off its drive before dividing it by the force scale
   (`core.forcing.build_nondim_force_tensor`). An experiment's drive reads neither:
   `core.drives.carrier` hands the force builder an index that names neither, and evaluates a step
-  and an exponential on the clock's times itself. So on a box that declared either, the column would
-  be inferred and never read, and a driven recording driven otherwise than the forced mode's run of
-  the same settings, with no sign of it. Guard: `core.drives.entry_drive` refuses (field `bounds`),
+  and an exponential on the clock's times itself, and the fused simulator's packed drive
+  (`core.Solvers.fused.pack_drive`) holds only the components' settings and each entry point's
+  scale. So on a box that declared either, the column would be inferred and never read, and a
+  driven recording driven otherwise than the forced mode's run of the same settings, with no sign of
+  it. Guard: `core.drives.entry_drive` refuses (field `bounds`),
   before it builds anything, a box that declares `t_offset` or `f_offset` whenever it is handed a
   component, naming the column and how an experiment says the same: a shift in time is a tone's
   phase, or a step's or an exponential's onset, and a constant force a tone's offset.
@@ -766,6 +770,77 @@ how its recordings are simulated in
   spent, and a design of spontaneous recordings alone, which reads neither, is not. No shipped
   bounds file declares either. Pinned by
   `tests/test_recordings.py::test_a_box_s_offsets_are_refused_for_a_driven_recording`.
+
+### The fused simulator
+
+How its kernel is built and run is in [The fused simulator](architecture.md#the-fused-simulator),
+and what it computes against today's simulator in
+[The fused simulator against today's](science.md#the-fused-simulator-against-todays).
+
+- **A recording that blows up spoils its own frames alone.** A state that reaches a division by 0 or
+  an overflow gives frames that are not finite, as today's simulator gives them; in a kernel that
+  simulates a whole batch it must leave every other recording of the call as it would be without it,
+  and neither crash nor hang. Guard: each recording is one thread's (`core.Solvers.fused`'s entry
+  point runs `prism_record` for it), its state held in that thread's registers and run for the
+  clock's fixed count of steps whatever its values, with no test of a value that could stop it or
+  touch another recording. Pinned by
+  `tests/test_fused_kernel.py::test_a_recording_that_blows_up_spoils_only_itself`, which also checks
+  that the frames that are not finite are those today's compiled step makes not finite on the same
+  normals, and that the rows that stay finite equal, bit for bit, those rows run without the others.
+- **An offset alone drives the model.** A tone of amplitude 0 with an offset, or any component whose
+  amplitude is 0, is still a drive: a shortcut that took an amplitude of 0 for no drive would drop
+  the offset, and the condition would drive nothing, without a word. Guard:
+  `core.Solvers.fused.pack_drive` marks each component by its kind, never by its amplitude, and the
+  kernel's drive (`prism_drive`, in `fused.DRIVE_SOURCE`) sums every place whose kind is not 0, an
+  empty place being kind 0. Pinned by
+  `tests/test_fused_kernel.py::test_an_offset_alone_drives_the_model`, in which a tone of amplitude
+  0 and offset 0.5 drives the model bit for bit as a step of 0.5 switched on before the run does.
+- **A batch is split by whole rows, each at its global place.** A call is held whole, so a batch too
+  large for the memory is split by its caller; a part run at another place, or a row's recordings
+  run apart, would draw other normals and give other recordings, with nothing to show it. Guard:
+  `core.Solvers.fused.simulate` takes rows of `recordings_per_row` recordings, so a call is cut only
+  between rows, and refuses one over the memory budget before anything is allocated, naming the rows
+  that fit (`fused.rows_that_fit` sizes a call in whole rows); a recording's normals depend only on
+  the key, its global index, `(row0 + r) * recordings_per_row + s`, and the step, so a part run at its
+  rows' `row0` draws what those rows drew in the whole; and `core.SBI.recordings.simulate_recordings`
+  gives each launch of a call global indices none of its earlier launches took. Pinned by
+  `tests/test_fused_kernel.py::test_a_split_batch_equals_the_whole` and
+  `::test_a_row_run_alone_at_its_place_equals_that_row`, bit for bit, driven recordings included;
+  on the processor by `tests/test_cpu_kernel.py::test_the_copy_keeps_the_random_contract`; and, for
+  the launches of one call, by
+  `tests/test_recordings.py::test_recordings_of_different_lengths_draw_different_noise`.
+- **The measurement noise is a stream of its own.** It is the instrument's noise, not the cell's:
+  drawn at the dynamics' counters it would repeat normals the dynamics drew, and a channel without
+  noise must stay exactly the noiseless one. Guard: the kernel (`prism_record`, in
+  `fused.template`) draws it at stream 1 of the counter, under `noise_key`, at the frame and the
+  recording's global index, only when some channel's noise is above 0, and adds it only to a channel
+  whose noise is above 0; the dynamics draw at stream 0 under the call's key. `simulate_recordings`
+  makes `noise_key` from the caller's `noise_seed` (`fused.key_from_seed`), whatever key the dynamics
+  take. Pinned by `tests/test_fused_kernel.py::test_measurement_noise_is_its_own_stream` (a channel
+  without noise bit for bit the noiseless one beside a channel with a noise of 2.0, whose standard
+  deviation is within 3 % of 2.0, and the final states bit for bit) and
+  `tests/test_recordings.py::test_the_measurement_noise_is_keyed_by_its_own_seed`.
+- **The processor's copy compiles under a path with spaces and accents.** A user's temporary folder
+  may sit under a profile whose name holds a space or a letter outside ASCII, and a compile that
+  failed there would fail on that machine alone. Guard: `core.Solvers.cpu_kernel._run_zig` runs Zig
+  as `python -m ziglang` with its arguments as a list, which no shell reads; `cpu_kernel._compile`
+  writes the source in UTF-8 and loads the library by its full path. Pinned by
+  `tests/test_cpu_kernel.py::test_the_copy_compiles_under_a_path_with_spaces_and_accents`, whose
+  temporary folder is `temp folder é`.
+- **No double precision in a kernel but the three instructions inside NVIDIA's sin, cos and tan.**
+  A card computes double precision at a small fraction of its single-precision rate, and today's
+  simulator computes in single precision, so a double literal or function slipped into a kernel makes
+  it slower and computes otherwise, unseen. Guard: the printer writes every number as a float32
+  literal with an `f` suffix (`core.Models.cuda_model.f32_literal`); and
+  `core.Solvers.nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a
+  double, but the conversion, the product and the conversion back inside NVIDIA's own sinf, cosf and
+  tanf, once for each call, which torch's own sin runs too. Nothing scans a kernel as it is built;
+  the suites do. Pinned by
+  `tests/test_kernel_printer.py::test_no_double_precision_but_nvidias_trigonometry` (each model's
+  printed code, and the scan finding a slip, alone or beside a sine) and
+  `tests/test_fused_kernel.py::test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry`
+  (every shipped model's whole kernel, on both steps, its noise drawn or read from a buffer,
+  spontaneous and with one and with three components a recording).
 
 ### The chi probe set and its Fisher
 

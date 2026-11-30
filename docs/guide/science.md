@@ -1262,6 +1262,89 @@ not: its time grows with the rows. The two budget numbers are therefore not inte
   sets: the second has twice the operating points, each simulated half as often. Both numbers are
   part of the simulation cache's identity.
 
+## The fused simulator against today's
+
+An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
+thread of one kernel, generated from a model of one's own and compiled at run time, on the card or,
+as a copy of the same text, on the processor
+([The fused simulator](architecture.md#the-fused-simulator)). Nothing else simulates on it:
+training, the observation, the prior's screen, the predictive check, chi and the forced mode keep
+today's simulator. What it computes, set against today's:
+
+- **The printed arithmetic is today's compiled step's.** `core.Models.cuda_model` prints the model's
+  drifts, noise amplitudes, intermediates and channels in the arithmetic of the TorchScript step
+  today's simulator integrates on the card: each expression in the form that step computes, each
+  intermediate whose value is a number written into its readers as the step writes it, and a noise
+  strength that is a number doubled as the step doubles it, in double, and rounded once. That equals
+  the model's own functions, which read an intermediate as its own value and double a strength's
+  float32, wherever writing the number in changes no rounding, as in every shipped model. The two
+  part by float32's rounding where a number intermediate joins a run of numbers once written in, the
+  run then folded in double, and in the noise amplitude of a strength that is a number below
+  float32's smallest normal number. Compiled without contraction into fused multiply-adds, every
+  printed intermediate, drift, noise strength, noise amplitude and channel of each shipped typed
+  model, and of a synthetic model that uses every function and every power of the grammar, is that
+  arithmetic to the bit at random points of its box; with the contraction a kernel is compiled
+  with, it is within 1e-5 of the value and 1e-6 of its column's largest
+  (`tests/test_kernel_printer.py`, which also holds that arithmetic to the step's own sources, bit
+  for bit).
+- **The step, on shared normals.** Handed the same unit normals and the same drive as today's
+  compiled step, each shipped typed model's kernel steps as that step does, over a settling and then
+  frames, spontaneous and, for the typed 3D model, driven: the plain step to the bit at every frame
+  and in the final state, and the corrected step within 1e-4
+  (`tests/test_fused_kernel.py::test_the_plain_step_is_todays_to_the_bit`,
+  `::test_the_corrected_step_follows_todays`). Measured on 512 rows over 300 fine steps, the
+  corrected step of SHM and SHM2 was bit for bit too, and the typed 3D model's equal to the bit at
+  about 78 % of its frames, the rest within 2.3e-6. A power of exactly 4 is the one known exception
+  to the plain step's equality: torch's fuser computes it as the square of a square, where the
+  printer writes `powf`, as torch's own kernels compute it, and the two round apart in the last
+  place, so for a model with one the kernel differs from today's card path by float32's rounding.
+  Measured on the drift −x + 0.1 x⁴, 99.92 % of the frames were equal to the bit, the largest
+  difference 1.5e-8, while the powers 2, 3, 5, −2, 0.5, −0.5, 2.5 and 2.0000000001 were all equal
+  to the bit. No shipped model has a power of 4.
+- **The drive's phase, formed exactly.** Today's tone is built in single precision on the clock's
+  single-precision times (`drives.carrier`, through `forcing.build_nondim_force_tensor`), and its
+  phase drifts as the time grows: over a recording of 60 s at 226 Hz, at a time scale of 3.55 ms
+  (12 fine steps a 1 ms frame), it is off its exact form by up to 0.82 % of its amplitude. The kernel
+  forms a tone's phase in cycles: its cycles a fine step, computed in double on the host and split
+  into a float and the float of the rest, times the step's count, the product rounded explicitly
+  and taken with its exact error, then reduced to a fraction of a cycle, right to about 1e-7 of a
+  cycle while the count stays below 2^24, the bound on the fine steps a recording may take on
+  either side of its first frame. A step switches on at the first fine point at or after its onset,
+  found in double on the host, and an exponential counts from its exact onset. Every fine point of
+  a tone, a triangle, a step and an exponential then lies off its exact form by at most 2e-6 of its
+  amplitude, on that clock over 60 s, and on a clock of a time scale for each row with onsets inside
+  the settling (`tests/test_fused_kernel.py::test_each_drive_kind_follows_its_exact_form`, which
+  also holds today's tone off its exact form by more than that and by less than 2 % of its
+  amplitude, and `::test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling`).
+- **The law, against today's.**
+  `tests/test_recordings.py::test_the_kernel_records_what_today_records_in_law`, marked for the
+  card and so run in every fast gate that has one, simulates the typed 3D model at three parameter
+  sets (the master cell's, and two drawn from the master box that the stability screen keeps):
+  1,024 recordings of 4 s a side, spontaneous and at the acceptance experiment's tone, 2 pN at
+  31.64 Hz, at the master cell's scales on the master box, each side's starts and noise drawn under
+  a seed of its own, so that the sides are independent samples. For each recording it takes the log
+  of its spectrum (Welch's, Hann windows of 1 s overlapping by half) in 12 bands spaced evenly in log
+  frequency from 1 to 450 Hz, five quantiles, its mean and its spread, and at the tone the amplitude
+  and the phase of its lock-in. For each statistic the difference of the two sides' means over its
+  standard error must be below 4.5 in size, for the card's kernel against today's simulator and for
+  the processor's copy against the card's kernel: 240 statistics. When it was written the largest in
+  size was 2.67 for the card against today (the log power from 270 to 450 Hz, the first of the two
+  drawn sets, spontaneous) and 3.27 for the copy against the card (the log power from 12.7 to
+  21.2 Hz, the same set, at the tone). The copy is set against the card on samples of its own
+  because under the card's key it draws the card's Philox words, and would agree with it trivially.
+- **The card and the processor's copy.** For one key the copy draws the card's Philox words, word
+  for word (`tests/test_cpu_kernel.py::test_the_copy_draws_the_cards_philox_words`), and turns them
+  into normals with its own maths library: sin and cos of π times a number by their series in
+  double, rounded once, and the other functions from the C library Zig links, neither NVIDIA's nor
+  those torch's kernels call. Its printed arithmetic, each operation rounded once and no product
+  contracted into a sum, follows the same reference as the card's, within 1e-5 of the value and
+  1e-6 of its column's largest
+  (`::test_printed_expressions_match_the_closures_on_the_processor`); and over the card's short
+  integration of the typed 3D model its frames, the drive at them and its final states follow the
+  card kernel's within 1e-4, on both steps, spontaneous and driven
+  (`::test_the_copy_follows_the_card_on_shared_normals`). Measured over 256 rows, 47 to 55 % of its
+  frames were the card's to the bit, the rest within 5.4e-6.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.
