@@ -25,42 +25,30 @@ trigonometry; and what the kernel would misread is refused before the launch.
 Every test runs on the card. Nothing here writes a file: the shipped models are registered in memory and taken out again.
 """
 import functools
-import json
 import math
 import re
-from pathlib import Path
 
 import pytest
 import torch
 
-from core import config, drives, registry
+from core import config, drives
 from core.Models import user_model
 from core.refusals import Refusal
 from core.SBI import clock, pipeline
 from core.Solvers import fused, nvrtc, sdeint
+from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _clock, _conditions,
+                            _params, _shared_normals_case, _starts, shipped_models)
 
 pytestmark = pytest.mark.gpu
-
-SHIPPED = ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2")
-_TYPED = "HAIRBUNDLEGATINGSPRING3D"
-_CARD = torch.device("cuda")
-# A tone on the typed 3D model's entry point, in the cell's units (pN, per ms, radians).
-_TONE = {"amp": 2.0, "freq": 0.226, "phase": 0.3, "offset": 0.1}
 
 
 @pytest.fixture(scope="module")
 def specs():
     """The shipped typed models, registered from their files as the window and the command line register them, which
-    builds today's compiled steps. The models this registered are taken out again when the module ends."""
-    before = set(registry.user_model_names())
-    registry.load_user_models()
-    try:
-        found = {name: registry.get(name) for name in SHIPPED}
-        assert all(spec is not None for spec in found.values()), registry.load_errors
+    builds today's compiled steps (and the printer's synthetic model with them, which this module does not use). The
+    models this registered are taken out again when the module ends."""
+    with shipped_models() as found:
         yield found
-    finally:
-        for name in set(registry.user_model_names()) - before:
-            registry.unregister(name)
 
 
 @pytest.fixture(scope="module")
@@ -68,32 +56,6 @@ def typed(specs):
     """The typed 3D model and its kernel recording x, on the corrected step the model takes, its normals drawn."""
     spec = specs[_TYPED]
     return spec, fused.build(spec.compiled, [("x", "x")], corrected=True)
-
-
-def _values(spec) -> list[float]:
-    """The model file's parameter values, in the compiled order (a version-4 file holds each as a box with its value)."""
-    params = json.loads(Path(spec.spec_path).read_text(encoding="utf-8")).get("params", {})
-    return [float(params[name]["value"]) if isinstance(params[name], dict) else float(params[name])
-            for name in spec.compiled.param_names]
-
-
-def _params(spec, rows: int) -> torch.Tensor:
-    """``rows`` rows of the model file's parameter values, float32 on the card."""
-    values = torch.tensor(_values(spec), dtype=torch.float32, device=_CARD)
-    return values.reshape(1, -1).repeat(rows, 1)
-
-
-def _starts(rows: int, recordings: int, row0: int = 0) -> torch.Tensor:
-    """The typed 3D model's starts, one per recording: the entrained cell's (x = -0.11, xa = -1.32, c = 0.5), with x
-    moved by 0.001 for each global row, so that every row starts apart and the recordings of a row together."""
-    g = torch.arange(row0, row0 + rows, dtype=torch.float32, device=_CARD).repeat_interleave(recordings)
-    return torch.stack([-0.11 + 0.001 * g, torch.full_like(g, -1.32), torch.full_like(g, 0.5)], dim=1)
-
-
-def _clock(n_points: int = 64) -> clock.FrameClock:
-    """A record clock of 1 ms frames at a time scale of 3.73 ms: a settling of 40 steps of 0.025, then 11 steps a
-    frame."""
-    return clock.frame_clock(1.0, 3.73, n_points, 0.025, 40, config.CHUNK_LEN)
 
 
 def _simulate(kernel, spec, rows: int, recordings: int, *, key, row0: int = 0, drive=None, clk=None, noise=None,
@@ -108,21 +70,6 @@ def _simulate(kernel, spec, rows: int, recordings: int, *, key, row0: int = 0, d
                           channel_offset=torch.zeros((rows, channels), device=_CARD),
                           measurement_noise=torch.zeros(channels, device=_CARD) if noise is None else noise,
                           key=key, noise_key=noise_key, row0=row0)
-
-
-def _assert_same(got: fused.Result, want: fused.Result) -> None:
-    """Two results bit for bit: the channels, the drive at the frames and the final states."""
-    for name in ("channels", "drive", "final"):
-        assert torch.equal(getattr(got, name), getattr(want, name)), name
-
-
-def _conditions() -> list:
-    """Three recording slots: spontaneous; one tone; and a tone, a decaying exponential and a step on one entry point."""
-    return [None,
-            [drives.Component("F", "sin", dict(_TONE))],
-            [drives.Component("F", "sin", {"amp": 1.5, "freq": 0.0731, "phase": 2.0, "offset": -0.2}),
-             drives.Component("F", "exponential", {"amp": 3.0, "onset": 25.0, "tau": 9.0}, -1.0),
-             drives.Component("F", "step", {"amp": 0.7, "onset": 40.0})]]
 
 
 # The kernel's drive function run alone, at every fine point of a run, for each recording of a packed drive: the device
@@ -162,23 +109,6 @@ def _probe(pack: torch.Tensor, clk: clock.FrameClock) -> torch.Tensor:
 
 
 # ── the random numbers ────────────────────────────────────────────────────────────────────────────────────────────────
-_KNOWN_ANSWERS = [((0, 0, 0, 0), (0, 0), (0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8)),
-                  ((0xFFFFFFFF,) * 4, (0xFFFFFFFF,) * 2, (0x408f276d, 0x41c83b0e, 0xa20bc7c6, 0x6d5451fd)),
-                  ((0x243f6a88, 0x85a308d3, 0x13198a2e, 0x03707344), (0xa4093822, 0x299f31d0),
-                   (0xd16cfe09, 0x94fdcceb, 0x5001e420, 0x24126ea1))]
-
-_PHILOX = r"""
-extern "C" __global__ void known_answers(const unsigned int* in, unsigned int* out) {
-  const int i = threadIdx.x;
-  prism_u4 c;
-  prism_u4 r;
-  c.x = in[6 * i]; c.y = in[6 * i + 1]; c.z = in[6 * i + 2]; c.w = in[6 * i + 3];
-  r = prism_philox(c, in[6 * i + 4], in[6 * i + 5]);
-  out[4 * i] = r.x; out[4 * i + 1] = r.y; out[4 * i + 2] = r.z; out[4 * i + 3] = r.w;
-}
-"""
-
-
 def test_philox_gives_random123s_known_answers():
     """Philox4x32-10, as the kernel draws its words, at Random123's three published (counter, key, result) vectors."""
     kernel = nvrtc.load(nvrtc.compile_ptx(fused.CARD_PRELUDE + fused.RANDOM_SOURCE + _PHILOX, "known_answers"),
@@ -342,41 +272,6 @@ def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, m
 
 # ── the step, against today's compiled step ───────────────────────────────────────────────────────────────────────────
 _STEPPED = [(_TYPED, False), (_TYPED, True), ("SHM", False), ("SHM2", False)]
-
-
-def _shared_normals_case(spec, driven: bool, rows: int = 512):
-    """The geometry the step is checked on: ``rows`` rows, a settling of 100 steps of 0.025 and then 51 frames 4 steps
-    apart (300 fine steps), at a recorded step for each row between 0.015 and 0.02 (its time scale the frame's 0.25 ms
-    over its four steps); the starts drawn for each row, and for SHM2 its two parameters, within its box; unit normals
-    for every step; and, ``driven``, two tones and a decaying exponential on the entry point, each row at its own
-    scale. Returns the clock, the parameters, the starts, the normals and the drive's pack (None, spontaneous)."""
-    compiled = spec.compiled
-    generator = torch.Generator(device=_CARD).manual_seed(7)
-    step = torch.linspace(0.015, 0.02, rows, dtype=torch.float64)
-    clk = clock.FrameClock(stride=4, step=step, t_scale=0.0625 / step, n_transient=100, transient_step=0.025,
-                           n_points=51, dt_exp=0.25, chunk_len=config.CHUNK_LEN)
-    n_vars = len(compiled.var_names)
-    if spec.name == "SHM2":
-        params = 0.5 + 1.5 * torch.rand((rows, 2), generator=generator, device=_CARD)
-    else:
-        params = _params(spec, rows)
-    if spec.name == _TYPED:
-        low = torch.tensor([-1.0, -2.0, 0.0], device=_CARD)
-        starts = low + torch.rand((rows, 3), generator=generator, device=_CARD) * torch.tensor([2.0, 2.0, 1.0],
-                                                                                                 device=_CARD)
-    else:
-        starts = -1.0 + 2.0 * torch.rand((rows, n_vars), generator=generator, device=_CARD)
-    n_steps = clk.n_transient + clk.stride * (clk.n_points - 1)
-    normals = torch.randn((n_steps, rows, n_vars), generator=generator, device=_CARD)
-    pack = None
-    if driven:
-        phases = torch.linspace(0.0, 6.0, rows, dtype=torch.float64)
-        components = [drives.Component("F", "sin", dict(_TONE, phase=phases)),
-                      drives.Component("F", "triangular", {"amp": 0.8, "freq": 0.05, "phase": 1.0, "offset": 0.0}),
-                      drives.Component("F", "exponential", {"amp": 1.0, "onset": 3.0, "tau": 4.0}, -1.0)]
-        scales = torch.linspace(8.0, 12.0, rows, device=_CARD).unsqueeze(1)
-        pack = fused.pack_drive(compiled, [components], scales, clk, rows, 1)
-    return clk, params, starts, normals, pack
 
 
 def _todays_frames(step_fn, corrected: bool, clk, params, starts, normals, force):

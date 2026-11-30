@@ -19,169 +19,28 @@ in a model's code but the three instructions inside NVIDIA's own sin, cos and ta
 compiler's log; and each kind of argument reaching a kernel as given, from a thread that has run nothing on the card as
 from any other.
 """
-import json
 import math
 import re
 import threading
-from pathlib import Path
 
 import numpy as np
 import pytest
 import sympy
 import torch
 
-from core import registry
 from core.Models import cuda_model, user_model
 from core.refusals import Refusal
 from core.Solvers import nvrtc
-
-SHIPPED = ("HAIRBUNDLEGATINGSPRING3D", "SHM", "SHM2")
-POINTWISE = SHIPPED + ("SYNTHETIC",)
-_CARD = torch.device("cuda")
-_OUTPUTS = ("intermediates", "drift", "D", "g", "channels")
-
-
-class _Synthetic:
-    """A model typed for the check alone, using what no shipped model does: every whitelisted function, every case of a
-    power the printer tells apart (0.5, -0.5, -1, 1, 2, 3, -2, an exponent a hair from 2 and one a hair from 0.5, a
-    general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a noise strength
-    that goes negative and one that goes NaN, and two number intermediates: k1, read by a drift as a factor, where
-    writing it in changes no rounding, and z, which joins a run of numbers once written in, read by a drift and by the
-    channel run, where the compiled step's forms and the model's own closures part."""
-
-    def __init__(self):
-        self.compiled = user_model.parse_user_model(
-            variables=[{"name": "x", "drift": "u - w + 0.001*q + k1*x", "D": "s*x"},
-                       {"name": "y", "drift": "r - b*y + sign(y - 1) + x + z + 1", "D": "log(x)"}],
-            intermediates=[
-                {"name": "k1", "expr": "exp(2) + pi"},
-                {"name": "u", "expr": "1 + pi + x"},
-                {"name": "w", "expr": "2*pi*a*y"},
-                {"name": "q", "expr": "x^0.5 + x^(-0.5) + y^(-1) + y^2 + x^3 + y^(-2) + Abs(x)^2.5 + Abs(y)^a + 2^x"
-                                      " + x^1.0 + y^2.0000000001 + Abs(x)^0.5000000001"},
-                {"name": "r", "expr": "sin(x) + cos(y) + tan(0.3*x) + asin(0.1*tanh(y)) + acos(0.2*tanh(x)) + atan(x)"
-                                      " + sinh(0.1*y) + cosh(0.1*x) + exp(0.1*y) + log(Abs(y) + 1) + sign(x)"
-                                      " + Abs(y)"},
-                {"name": "z", "expr": "pi"}])
-        self.box = [(0.5, 2.0)] * len(self.compiled.param_names)
-        self.channels = [("run", "x + z + 1")]
+from tests._kernels import (POINTWISE, SHIPPED, _CARD, _OUTPUTS, _arguments, _channels, _column, _folded, _points,
+                            _reference, shipped_models)
 
 
 @pytest.fixture(scope="module")
 def specs():
     """The shipped typed models, registered from their files as the window and the command line register them, and the
     synthetic model. The models this registered are taken out again when the module ends."""
-    before = set(registry.user_model_names())
-    registry.load_user_models()
-    try:
-        found = {name: registry.get(name) for name in SHIPPED}
-        assert all(spec is not None for spec in found.values()), registry.load_errors
-        found["SYNTHETIC"] = _Synthetic()
+    with shipped_models() as found:
         yield found
-    finally:
-        for name in set(registry.user_model_names()) - before:
-            registry.unregister(name)
-
-
-def _box(spec) -> list[tuple[float, float]]:
-    """The parameter box of a model, (lo, hi) for each parameter in the compiled order."""
-    if isinstance(spec, _Synthetic):
-        return spec.box
-    params = json.loads(Path(spec.spec_path).read_text(encoding="utf-8")).get("params", {})
-    out = []
-    for name in spec.compiled.param_names:
-        bound = params.get(name)
-        # a version-4 model file holds a box, an older one a bare value: SHM2's box is its bounds file's, 0 to 2
-        out.append((float(bound["lo"]), float(bound["hi"])) if isinstance(bound, dict) else (0.0, 2.0))
-    return out
-
-
-def _points(spec, n: int, seed: int):
-    """Random states, parameters and drives on the card in float32: the state in (-3, 10), each parameter uniform in its
-    box, each drive in (-1, 1); the first four rows' states at the edges where sign and Abs turn, plus and minus zero
-    and the smallest numbers either side."""
-    compiled = spec.compiled
-    generator = torch.Generator().manual_seed(seed)
-    states = -3.0 + 13.0 * torch.rand((n, len(compiled.var_names)), generator=generator, dtype=torch.float64)
-    states[:4, :] = torch.tensor([0.0, -0.0, 1e-30, -1e-30], dtype=torch.float64).unsqueeze(1)
-    box = _box(spec)
-    u = torch.rand((n, len(box)), generator=generator, dtype=torch.float64)
-    params = (torch.stack([lo + (hi - lo) * u[:, k] for k, (lo, hi) in enumerate(box)], dim=1) if box else
-              torch.zeros((n, 0), dtype=torch.float64))
-    drives = -1.0 + 2.0 * torch.rand((n, compiled.n_drive_channels), generator=generator, dtype=torch.float64)
-    return tuple(t.to(_CARD, torch.float32) for t in (states, params, drives))
-
-
-def _channels(spec) -> list[tuple[str, str]]:
-    """Each variable as a recorded channel, each intermediate, and the synthetic model's own channels."""
-    compiled = spec.compiled
-    return ([(f"v_{name}", name) for name in compiled.var_names]
-            + [(f"i_{name}", name) for name in compiled.intermediate_names]
-            + (spec.channels if isinstance(spec, _Synthetic) else []))
-
-
-def _folded(compiled) -> dict:
-    """Each intermediate whose value is a number, by symbol, as today's compiled step writes it into its readers
-    (``user_model._step_sources``): one that reads nothing, or only intermediates that are numbers, is that number."""
-    numbers: dict = {}
-    for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
-        folded = expr.xreplace(numbers)
-        if folded.is_number:
-            numbers[sympy.Symbol(name)] = folded
-    return numbers
-
-
-def _arguments(compiled, states, params, drives) -> tuple:
-    """The closures' flat arguments before the intermediates: each variable's column, each parameter's, and each entry
-    point's drive."""
-    args = tuple(states[:, j] for j in range(len(compiled.var_names))) + tuple(params.unbind(1))
-    return args + (tuple(drives.unbind(1)) if compiled.entry_points else ())
-
-
-def _column(value, n: int) -> torch.Tensor:
-    """A closure's value as a column of ``n`` float32s: a number rounded once to float32, as torch rounds it."""
-    return value if torch.is_tensor(value) else torch.full((n,), float(value), device=_CARD)
-
-
-def _reference(spec, channels, states, params, drives) -> dict:
-    """The reference: the closures (``_compile_tree``) of the forms today's compiled step computes, on float32 tensors
-    on the card. Each number intermediate is written into its readers as the step writes it; a model without entry
-    points adds its drive after each drift, and a model with entry points anchors a drift that is a number with + 0;
-    each noise strength is as typed, and its amplitude takes the step's noise law, 2 D + 0, a strength that is a number
-    doubled as Python float arithmetic, in double, as the step doubles it; each channel is written as the drifts are."""
-    compiled = spec.compiled
-    n = states.shape[0]
-    numbers = _folded(compiled)
-    layout = compiled.var_names + compiled.param_names + compiled.entry_names + compiled.intermediate_names
-    index = {sympy.Symbol(name): i for i, name in enumerate(layout)}
-
-    def closure(expr):
-        return user_model._compile_tree(expr.xreplace(numbers), index, "the reference")
-
-    args = _arguments(compiled, states, params, drives)
-    for expr in compiled.intermediate_exprs:
-        args = args + (closure(expr)(args),)
-    inter = (torch.stack([_column(v, n) for v in args[len(args) - len(compiled.intermediate_exprs):]], dim=1)
-             if compiled.intermediate_exprs else torch.zeros((n, 0), device=_CARD))
-    drift = []
-    for j, expr in enumerate(compiled.drift_exprs):
-        value = _column(closure(expr)(args), n)
-        if compiled.implicit_drive:
-            value = value + drives[:, j]
-        elif expr.xreplace(numbers).is_number:
-            value = value + torch.zeros_like(states[:, 0])
-        drift.append(value)
-    strength = [closure(expr)(args) for expr in compiled.diff_exprs]
-    two_d = [2.0 * d + torch.zeros_like(states[:, 0]) for d in strength]
-    g = [torch.sqrt(torch.clamp(v, min=0.0)) if compiled.state_dep_noise else torch.sqrt(v) for v in two_d]
-    local = {name: sympy.Symbol(name) for name in compiled.var_names + compiled.param_names
-             + compiled.intermediate_names}
-    local.update({name: cls for name, (cls, _, _) in user_model._FUNCS.items()})
-    local.update(user_model._CONSTANTS)
-    chans = [_column(closure(user_model._parse_one(text, name, local))(args), n) for name, text in channels]
-    return {"intermediates": inter, "drift": torch.stack(drift, dim=1),
-            "D": torch.stack([_column(d, n) for d in strength], dim=1), "g": torch.stack(g, dim=1),
-            "channels": torch.stack(chans, dim=1)}
 
 
 def _compiled_step(compiled, states, params, drives) -> dict:
