@@ -11,16 +11,18 @@ recordings of one row; a key drawn again after torch's processor generator is re
 a call bit for bit; a batch its caller splits by rows into calls at their global places equals the batch run whole; and
 a row run alone at its place equals that row of the batch.
 
-MEMORY. A call is held whole: one over the memory budget is refused by an out-of-memory error before anything is
-allocated, and an allocation that fails is noted in the planner's learned cap.
+MEMORY. A call is held whole: one over the memory budget, its packed drive counted, is refused by an out-of-memory
+error before anything is allocated, and an allocation that fails is noted in the planner's learned cap.
 
 THE DRIVE. Each kind of component follows its exact form over a long recording, where today's single-precision tone
-drifts, and on a clock of a time scale for each row with onsets inside the settling; an offset with no amplitude still
-drives the model; and the drive written at the frames is the one the model was driven by.
+drifts, and on a clock of a time scale for each row with onsets inside the settling (the checks the processor's copy is
+held to as well); an offset with no amplitude still drives the model; and the drive written at the frames is the one
+the model was driven by.
 
 AND: a recording past the fine-step guard is refused before anything is launched; a recording that blows up spoils its
-own frames alone; the measurement noise is a stream of its own; a kernel carries no double precision but NVIDIA's own
-trigonometry; and what the kernel would misread is refused before the launch.
+own frames alone; the measurement noise is a stream of its own, normal in shape; a kernel carries no double precision
+but NVIDIA's own trigonometry, and one whose PTX does is refused as it is built, before it is loaded; and what the
+kernel would misread is refused before the launch.
 
 Every test runs on the card. Nothing here writes a file: the shipped models are registered in memory and taken out again.
 """

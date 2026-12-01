@@ -252,8 +252,12 @@ class Function:
     """A kernel loaded on the card, launched as ``fn(grid, block, args)``: ``grid`` the blocks and ``block`` the threads
     a block, each three ints, and ``args`` the kernel's arguments in its order, each a tensor on the kernel's card and
     contiguous (passed as a pointer to its data), an int (a signed 32-bit word), a float (a float32) or ``nvrtc.U32``
-    (an unsigned 32-bit word). An argument the kernel would misread is refused before anything is launched. The launch is
-    queued on torch's current stream for the card and returns at once, as torch's own kernels do."""
+    (an unsigned 32-bit word). Before anything is launched it refuses a tensor away from the kernel's card or not
+    contiguous, an int past a signed 32-bit word, and anything that is none of the four. It cannot know the kernel's
+    parameters, so an argument of another type or size than the parameter in its place (a float64 tensor, a tensor too
+    short), or too few or too many arguments, reach the launch: its caller hands it the kernel's own
+    (``core.Solvers.fused``). The launch is queued on torch's current stream for the card and returns at once, as
+    torch's own kernels do."""
 
     def __init__(self, name: str, device: int, context: ctypes.c_void_p, function: ctypes.c_void_p):
         self.name = name

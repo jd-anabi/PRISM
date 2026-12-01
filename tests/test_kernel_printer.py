@@ -16,8 +16,9 @@ multiply-adds, within float32's tolerance with it. The model's own closures, whi
 value, agree wherever writing a number in changes no rounding, as in every shipped model; the synthetic model holds a
 place where they part, a number intermediate that joins a run of numbers once written in. Besides: no double precision
 in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the
-compiler's log; and each kind of argument reaching a kernel as given, from a thread that has run nothing on the card as
-from any other.
+compiler's log; a library the binding cannot load, the compiler or the driver, raised as the binding's own error,
+which needs no card; and each kind of argument reaching a kernel as given, from a thread that has run nothing on the
+card as from any other.
 """
 import math
 import re

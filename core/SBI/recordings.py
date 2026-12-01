@@ -73,7 +73,10 @@ from ``seed`` (``fused.key_from_seed``), a fixed set, or without one drawn from 
 (``fused.draw_key``). Each recording's dynamics draw from that key at counters of its own, the fine step and its global
 index, and its measurement noise from the key ``noise_seed`` makes, at the frame and its global index, so that the
 noise never moves the dynamics. On either engine a noise of 0 draws nothing, and a noise above 0 leaves the
-simulations' draws as they would be without it.
+simulations' draws as they would be without it. On a kernel every call's launches take their global indices from 0, so
+two calls under one seed draw the same normals at the same places: a seeded set is one call, or parts under seeds of
+their own. And on either engine ``noise_seed`` is 0 unless given, so every call left at it draws the same measurement
+noise at the same places.
 
 WHAT IS REFUSED, BEFORE ANYTHING IS SIMULATED. A condition on an entry point the model does not declare, and any
 condition for a model that declares none, whose drive is the one channel per variable that chi mode fills: under the
@@ -168,6 +171,15 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     copy on any other), "card", "processor" or "today". On a kernel ``fallback`` lets a call whose card's kernel cannot
     be built or test-launched run on the processor's copy, and ``seed`` makes the dynamics' key, a fixed set
     (``fused.key_from_seed``); without it the key is drawn from torch's processor generator.
+
+    What fixes a set, and what a call returns. On a kernel ``seed`` fixes a set of recordings only with its starts
+    fixed too (``inits``, or a seeded ``rng``) and its ``noise_seed``, which is 0 unless given, so that every call left
+    at it draws the same measurement noise at the same places. Every call's launches take their recordings' global
+    indices from 0, so two calls under one seed draw the same normals at the same places: a seeded set is simulated in
+    one call, or in parts under seeds of their own. A call returns the recordings alone, no final state
+    (``fused.simulate``'s ``Result.final`` holds a kernel's). On the processor the memory budget is a fixed 4 GiB,
+    within the learned cap and the memory limit, which are the card's: a cap the card learned, or the operator's
+    limit, lowers a processor call's budget too.
 
     Everything the model, the box or the units cannot take is refused before anything is simulated, and on a kernel a
     recording past the fine-step guard and a kernel that cannot be built or test-launched, as the module says. A

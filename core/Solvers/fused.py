@@ -841,7 +841,10 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
         raise
 
     def pointer(tensor: torch.Tensor) -> torch.Tensor:
-        # An empty tensor has no storage to point to; the kernel never reads where it would be.
+        # An empty tensor has no storage to point to; the kernel never reads where it would be. Every empty tensor, and
+        # a drive or unit normals not handed, takes the placeholder's place, so several parameters the entry point
+        # declares __restrict__ may share its one pointer: sound, since the kernel reads none of them and never writes
+        # an output that is empty (a model without entry points writes no drive).
         return tensor if tensor.numel() else placeholder
 
     launch(layout, n, [pointer(inputs["params"]), pointer(inputs["inits"]), steps, pointer(packed),

@@ -33,20 +33,28 @@ ON EVERY ENGINE, the default among them
 
 ON THE KERNELS
     * The card's kernel records what today's simulator records, in law, and so does the processor's copy against the
-      card's: the typed 3D model at three parameter sets, spontaneous and at the tone, statistic by statistic.
+      card's: the typed 3D model at three parameter sets, spontaneous and at the tone, statistic by statistic, the
+      card's side on the card's kernel, with no fallback.
     * The default engine is the card's kernel on a CUDA device and the processor's copy on any other, and a kernel's
       recordings are on the device asked for.
-    * Each row is put on its own time scale and recorded at its own channel scales and offsets, from the box.
+    * A kernel takes the step today's simulator takes for its model: the corrected step, unless a variable's noise
+      names that variable.
+    * Each row is put on its own time scale and recorded at its own channel scales and offsets, from the box; a launch
+      that mixes a tone and a spontaneous recording is read slot by slot.
     * The starts are drawn as on today's simulator, recording by recording in the design's order, and each recording
       starts at its own.
-    * A seed fixes the recordings, bit for bit; the measurement noise is keyed by its own seed and never moves the
-      dynamics; recordings of different lengths are launched apart and draw different noise.
+    * A seed fixes the recordings, bit for bit; the measurement noise is keyed by its own seed, never moves the
+      dynamics and is normal in shape; recordings of different lengths are launched apart, at global indices that do
+      not meet, and draw different noise.
     * Before anything is spent: a recording past the fine-step guard is refused under the experiment, a constant the
-      printer refuses in a channel under the experiment, and a kernel is built and test-launched. A card's kernel that
-      cannot be built sends a small job to the processor's copy with one warning record, or is refused under the model
-      without the fallback; a processor's copy that cannot be built is refused under the model, naming both failures
-      after a fallback. A launch that fails after that stops the call, naming its engine, and an out-of-memory error
-      reaches the caller as it is.
+      printer refuses in a channel under the experiment, the whole call is counted against the memory budget, and a
+      kernel is built and test-launched for every launch. A call past the budget raises an out-of-memory error
+      before anything is built or drawn, counted on the processor's budget after a fallback, and on the card a call
+      holds no more than its count. A card's kernel that cannot be built, whose PTX the scan refuses or whose
+      test-launch fails sends a small job to the processor's copy with one warning record, logged once the copy runs,
+      or is refused under the model without the fallback; a processor's copy that cannot be built is refused under the
+      model, naming both failures after a fallback, with no warning. A launch that fails after that stops the call,
+      naming its engine, and an out-of-memory error or a ValueError reaches the caller as it was raised.
 
 AND ELSEWHERE
     * The memory planner counts the settling as the one segment it is: a run's settling is integrated in one segment of
@@ -59,12 +67,13 @@ AND ELSEWHERE
       fused simulator it runs import core.drives, directly or through each other, and nothing imports
       core.SBI.recordings.
 
-Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own.
-The models of one's own are registered from their files, as the window registers them, and the one model written here
-is registered in memory; each is taken out again. Where what is simulated does not matter, a stand-in for gen_obs
-simulates nothing, and the tests stay fast. The tests that run the card's kernel are marked for the card; the
-processor's copy runs everywhere, its first compile in a process building Zig's C library for the processor, which
-takes several seconds.
+Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
+and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
+process's own under the temporary folder, removed as the process exits. The models of one's own are registered from
+their files, as the window registers them, and the models written here are registered in memory; each is taken out
+again. Where what is simulated does not matter, a stand-in for gen_obs simulates nothing, and the tests stay fast. The
+tests that run the card's kernel are marked for the card; the processor's copy runs everywhere, its first compile in a
+process building Zig's C library for the processor, which takes several seconds.
 """
 import ast
 import contextlib
