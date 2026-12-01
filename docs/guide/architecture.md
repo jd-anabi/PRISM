@@ -1559,9 +1559,10 @@ do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, 
   bound the processor's budget too. The kernel's one caller holds more, and takes longer: a call of
   `simulate_recordings` cuts each recording out of a launch's frame-major outputs as a tensor of its
   own while those outputs are still held, and puts its drive into its unit through double, so at its
-  peak it holds them about twice (measured on 30 November 2026 on an RTX 5070 Ti, under a memory
-  limit of 6 GiB: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32 recordings of 6,809
-  frames), and it costs 1.12 to 2.79 times its kernel's launch, the most at many recordings a row
+  peak it holds them about twice (measured on 30 November 2026 on an RTX 5070 Ti, before the call was
+  counted whole: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32 recordings of 6,809
+  frames, past the memory limit of 6 GiB it ran under, which now refuses such a call before it
+  starts), and it costs 1.12 to 2.79 times its kernel's launch, the most at many recordings a row
   (154.7 ms against 55.5 ms there): the cut about 0.2 ms a million recording-frames, and a set-up of
   6.5 to 14 ms a call, mostly unit conversions. `fused.peak_elements`, by which `rows_that_fit`
   sizes a call and `simulate` checks it, counts the kernel's own hold alone, so

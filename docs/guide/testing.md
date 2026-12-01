@@ -74,10 +74,11 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit fa3704ea, on 26 November 2026, in the uv environment, 4482 passed, 14 skipped
-  (the display-marked tests) and 3 deselected (the slow set) in 1 h 25 min 30 s, the card present, so
-  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit f84224e9, on
-  25 November, 4371 had taken 1 h 14 min 29 s, and at commit f91ac4c9, on 23 November, 4320 had taken
+  else running: at commit 187fcfc6, on 30 November 2026, in the uv environment, 4599 passed, 14 skipped
+  (the display-marked tests) and 3 deselected (the slow set) in 1 h 25 min 43 s, the card present, so
+  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit fa3704ea, on
+  26 November, 4482 had taken 1 h 25 min 30 s; at commit f84224e9, on 25 November, 4371 had taken
+  1 h 14 min 29 s; and at commit f91ac4c9, on 23 November, 4320 had taken
   1 h 21 min 58 s, on an evening the computer ran slower: one of the
   slowest, run in the conda environment and the uv environment back to back that evening, took 117 s
   in both, against 84 s on 21 November. Every simulation in it takes the corrected step, which costs
@@ -545,6 +546,14 @@ are the ones commit f84224e9 gave on 25 November: the built-in computes what it 
 in 7 s and run 2b exited 1 in 5 s; run 5's drill ran 449 s to its cut after pass 3, and its resume
 exited 0 in 12 s. The gate took 33 minutes; the diagnostic card was not run, since nothing under
 `core/diagnostics` changed.
+
+It ran again at commit 187fcfc6, on 30 November 2026, once typed models had the fused simulator,
+which nothing the gate runs reaches, and every check held: run 1 147 / 242 / 32 / 96 s with 207 of
+704 probes masked (29.4 %), run 3 142 / 72 / 13 / 34 s and run 4 143 / 397 / 43 / 106 s with 225 of
+704 masked (32.0 %). Both counts are the ones commit fa3704ea gave on 26 November: the built-in
+computes what it did. Run 2 exited 0 in 7 s and run 2b exited 1 in 4 s; run 5's drill ran 443 s to
+its cut after pass 3, and its resume exited 0 in 11 s. The gate took 33 minutes; the diagnostic card
+was not run, since nothing under `core/diagnostics` changed.
 
 sbi 0.26 warns when its calibration tests get fewer than 100 datasets, so runs 1, 3 and 4, which
 calibrate on 40, each log `Number of TARP samples should be on the order of 100s to give reliable results.`
