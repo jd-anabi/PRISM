@@ -46,6 +46,7 @@ idea, raised before the spec was checked.
 | 4 | The trainer's simulation call | A new call for training beside phase 2's `simulate_recordings`, which keeps its job (an observation's recordings, a check) and takes its carried fixes. |
 | 5 | What the posterior reads | A choice of named, versioned statistic sets plugging in the same way: the learned part (it can be switched off), the generic statistics, today's features (groups A to F, or any of them one by one, the groups as shortcuts); the hybrid the default. Phase 4 carries today's features into the new design instead of deleting them. **User-written statistics** come later, as a piece of their own after the observation design's phases; whether as Python files beside the model or as a small statistics language compiled like typed models is decided then. |
 | 6 | Today's features through the new trainer | Yes, as a control: groups A to F on the fixed set, three seeds, reported beside the bar (decision 5 of the observation design said they are trained once; the owner chose this check of their carry-over). |
+| 7 | The generic set's speed, over its budget at every length once built (12.2, 18.5 and 95.8 µs a recording at 1,000, 10,000 and 60,000 frames, against the encoder's forward pass of about 1, 10 and 60) | Asked during the build, with a recommendation; the answer was the recommendation: **keep all 47**, the speed accepted as measured and reported in the comparison; the budget below is no longer a requirement. |
 
 ## 3. Approaches considered
 
@@ -99,7 +100,8 @@ design's 6F).
 
 *Budget:* no more per recording than the hybrid's own encoder's forward pass at the same length and batch (1,024
 recordings, as M1 measured), measured at 1,000, 10,000 and 60,000 frames and recorded with the phase's gates; a
-statistic over it is made cheaper or cut before it ships, and the owner told.
+statistic over it is made cheaper or cut before it ships, and the owner told. (Missed at every length once built; the
+owner's decision 7 keeps all 47 and reports the speed instead.)
 
 *Checks, written first and red* (the observation design's list, for one channel and no drive): each statistic against
 an independent float64 computation in numpy or scipy (a direct sum where the module uses an FFT, `scipy.signal.hilbert`
