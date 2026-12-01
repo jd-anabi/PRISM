@@ -21,10 +21,10 @@ PHASE 2 OF THE OBSERVATION DESIGN IS DONE. Typed models have a simulator generat
   - Found: the call costs 1.12 to 2.79 times its kernel and held about twice the kernel's memory (6,972 against 3,405 MiB, past the 6 GiB limit). The fix wave counts the whole call before anything is spent, so the limit now refuses such a call before it starts.
 - **Calls made without the owner:** Rulings 1 to 24 in the ledger, each with its cost if wrong, in the owner's report (the chat, and `owner-report.md` in the workspace). Ruling 20 withdraws the plan's "call 2": `simulate_recordings` is not, as built, the call phase 3's trainer makes (no final states, no `row0`); phase 3 designs that call, its prompt carrying what is open. Ruling 23 carries to phase 3 an out-of-memory error met in the card's two-row test-launch, still taken as a failure of the card's kernel; Ruling 24 three minors of the last read (two docstrings that leave out a launch's out-of-memory error passing through, a plural in the scan's message, and a 1 GiB fallback budget that now meets the count before the fallback).
 - **For the owner, in order:**
-  1. Push: `main` is 35 commits ahead of `origin/main` (`fcd07624`) with this entry.
+  1. Push: done through `36ed1abb` on 1 December at 09:53:29 (the reflog of `origin/main`), by the owner.
   2. The earlier steps: G68, G69 and G70 DONE, all three passed on a real screen on 1 December (the checklist's rows; Ctrl+4 reopening the builder page left open is the part keeping its page within a launch, as intended); left: before the next full-size training, the warm-up at slow, still parameter values; the double-click check; the sign-out check before the first long run; Anaconda's removal last.
 - **NEXT:** phase 3, the hybrid representation on one spontaneous recording, designed with the owner and then built in the same session, from `docs/superpowers/prompts/2026-11-30-observation-design-phase-3.md`.
-- **Pushed:** through `fcd07624`, on 28 November at 06:46, at the owner's ask; `git status` shows what came after.
+- **Pushed:** through `36ed1abb`, on 1 December at 09:53:29 (the reflog of `origin/main`), by the owner; `git status` shows what came after.
 
 What follows is the head as the morning of 28 November left it:
 
