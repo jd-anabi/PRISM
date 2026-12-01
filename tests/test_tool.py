@@ -2155,8 +2155,10 @@ def test_the_gate_lines_keep_their_text_and_stream(capsys):
 
 
 # Every module whose in-stage prints were converted to logging records: file_manager.list_dir, the
-# orchestrator, core/SBI and the solver, the diagnostics and the plot helpers.
-_CONVERTED = ("core/orchestrator.py", "core/SBI", "core/Solvers/sdeint.py", "core/diagnostics",
+# orchestrator, core/SBI, the solvers (today's and the fused simulator's, its binding to the card's compiler
+# and its copy for the processor), the fused simulator's printer of a model, the diagnostics and the plot
+# helpers.
+_CONVERTED = ("core/orchestrator.py", "core/SBI", "core/Solvers", "core/Models/cuda_model.py", "core/diagnostics",
               "core/Helpers/visualizers.py", "core/Helpers/file_manager.py")
 
 
