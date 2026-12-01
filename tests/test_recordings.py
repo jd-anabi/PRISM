@@ -970,6 +970,114 @@ def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_eng
         _run(typed, _acceptance(), cfg, **box)
 
 
+def _budget(monkeypatch, elements: list) -> list:
+    """The memory budget every call and every launch is checked against, on any device, made ``elements[0]`` by a
+    stand-in for ``pipeline.sim_memory_budget_elements``, so that a test may change it between calls. The list returned
+    keeps each device the budget was read for, in order."""
+    asked = []
+
+    def budget(device, dtype):
+        asked.append(torch.device(device))
+        return elements[0]
+
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", budget)
+    return asked
+
+
+def test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent(typed, monkeypatch, caplog):
+    """On a kernel the whole call is counted before anything is built, drawn or launched, against the budget its
+    kernel's own check reads on the kernel's device (pipeline.sim_memory_budget_elements, made small here by a
+    stand-in): the largest of its launches while it runs and its recordings are cut from it (its outputs, starts, final
+    states and packed drive, and one slot's channels copied and its drive twice in double), with every recording once
+    cut and every start drawn, which are kept on that device. Four rows of a tone recording of 0.05 s and a spontaneous
+    one of 0.2 s, on the processor's copy, hold 1,912 elements a row at the call's peak: the spontaneous launch's 406
+    (its channel and its drive at 200 frames, its start and its final state) and 1,000 while it is cut (200 frames of
+    one channel and of a drive twice in double), and 500 elements of kept recordings and 6 of starts. One element short
+    of four such rows the call raises an out-of-memory error today's halving recognises, naming the 4 rows asked for and
+    the 3 that fit, though its longest launch alone fits the kernel's own count: nothing is built or simulated, no start
+    is drawn, torch's processor generator is as it was, the budget is read for the processor alone, and the learned
+    cap, which only an allocation that fails feeds, is untouched. At four rows' count the call runs, in its two
+    launches. And a call whose card's kernel cannot be built, here for want of a card, is counted against the
+    processor's budget, where its fallback would run it, the error naming the card's failure, with no warning that its
+    recordings were simulated there."""
+    cfg = _config("master.txt", "master_entrained.txt")
+    rows, channels, entries, n_vars = 4, 1, 1, 3
+    tone, quiet = 50, 200                                                 # the frames of the call's two launches
+    # Each launch's hold while it runs and is cut (the tone's packs one component), and what the call keeps.
+    quiet_launch = (channels + entries) * quiet + 2 * n_vars + quiet * (channels + 4 * entries)
+    tone_launch = (channels + entries) * tone + 2 * n_vars + entries * (1 + 9) + tone * (channels + 4 * entries)
+    kept = (channels + entries) * (tone + quiet) + 2 * n_vars
+    per_row = max(quiet_launch, tone_launch) + kept
+    assert (quiet_launch, tone_launch, kept, per_row) == (1406, 366, 506, 1912)
+    elements = [rows * per_row - 1]
+    asked = _budget(monkeypatch, elements)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    box = dict(recordings=(Recording("tone", 0.05), Recording(None, 0.2)), nd=cfg.params_tensor.expand(rows, -1),
+               rescale=_cell_rescale(cfg).expand(rows, -1), inits=None)
+    generator, torch_state = np.random.RandomState(3), torch.get_rng_state()
+    held = generator.get_state()
+    with monkeypatch.context() as guarded:
+        _nothing_simulated(guarded)
+        with pytest.raises(torch.OutOfMemoryError) as refused:
+            _run(typed, _acceptance(), cfg, rng=generator, engine="processor", **box)
+    assert pipeline._is_oom(refused.value)
+    assert re.search(r"\b4 rows\b", str(refused.value)) and re.search(r"\b3 rows\b", str(refused.value)), refused.value
+    assert asked == [_CPU], asked
+    now = generator.get_state()
+    assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
+    assert torch.equal(torch.get_rng_state(), torch_state) and pipeline._BUDGET_CAP_ELEMENTS is None
+    assert fused.rows_that_fit(rows, 1, channels, entries, quiet, n_vars, _CPU) == rows
+
+    elements[0] = rows * per_row
+    launches = _launches(monkeypatch, rows)
+    got = _run(typed, _acceptance(), cfg, rng=np.random.RandomState(3), engine="processor", **box)
+    assert [launch["clk"].n_points for launch in launches] == [tone, quiet]
+    assert all(bool(torch.isfinite(recording.channels).all()) for recording in got)
+
+    elements[0] = rows * per_row - 1
+    reason = _card_fails(monkeypatch, at="absent")
+    asked.clear()
+    with monkeypatch.context() as guarded, caplog.at_level(logging.INFO, logger="core"):
+        _nothing_simulated(guarded)
+        with pytest.raises(torch.OutOfMemoryError) as refused:
+            _run(typed, _acceptance(), cfg, rng=np.random.RandomState(3), engine="card", **box)
+    assert asked == [_CPU], asked
+    assert reason in str(refused.value) and re.search(r"\b3 rows\b", str(refused.value)), refused.value
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert said == [], [record.getMessage() for record in said]
+
+
+@pytest.mark.gpu
+def test_a_call_holds_no_more_on_the_card_than_its_count(typed, monkeypatch):
+    """The whole call's count bounds what a call holds on the card, where its kernel's own count does not. For 64 rows
+    of a tone recording of 1 s, a spontaneous one of 1 s and a tone recording of 0.5 s on the card, kept there, the
+    count is read from the out-of-memory error a budget of 0 raises; then, the kernel and its layouts built by a first
+    call, the peak of the memory allocated over a second (torch.cuda.max_memory_allocated, above what was allocated
+    before it) passes the kernel's own count of its larger launch (its outputs, starts, final states and packed drive),
+    since the call cuts each recording out of that launch's outputs while they are held, and stays within the call's."""
+    cfg = _config("master.txt", "master_entrained.txt")
+    rows = 64
+    box = dict(recordings=(Recording("tone", 1.0), Recording(None, 1.0), Recording("tone", 0.5)),
+               nd=cfg.params_tensor.expand(rows, -1), rescale=_cell_rescale(cfg).expand(rows, -1),
+               inits=cfg.inits_tensor.expand(rows, -1), device=_CARD, engine="card", fallback=False, seed=5)
+    with monkeypatch.context() as small:
+        small.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 0)
+        with pytest.raises(torch.OutOfMemoryError) as refused:
+            _run(typed, _acceptance(), cfg, **box)
+    counted = int(re.search(r"would hold ([\d,]+) elements", str(refused.value)).group(1).replace(",", ""))
+    _run(typed, _acceptance(), cfg, **box)
+    torch.cuda.synchronize(_CARD)
+    torch.cuda.reset_peak_memory_stats(_CARD)
+    before = torch.cuda.memory_allocated(_CARD)
+    got = _run(typed, _acceptance(), cfg, **box)
+    torch.cuda.synchronize(_CARD)
+    peak = torch.cuda.max_memory_allocated(_CARD) - before
+    kernel = fused.peak_elements(rows, 2, 1, 1, 1000, 3, components=1)    # the larger launch: two slots of 1,000 frames
+    assert 4 * kernel < peak <= 4 * counted, (kernel, peak // 4, counted)
+    assert all(recording.channels.device.type == "cuda" for recording in got)
+
+
 # ── the law ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 # Three parameter sets of the typed 3D model: the master cell's, and two drawn from the master box that the stability
 # screen of the built-in 3D model keeps.

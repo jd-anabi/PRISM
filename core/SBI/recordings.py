@@ -48,11 +48,20 @@ ON A KERNEL, the recordings that share a count of frames share a clock and are s
 recordings together, in the design's order; recordings of another length are launched apart, in the order the design
 first names their length. Every launch of a call draws from counters no other launch of it uses: the global indices of
 its recordings, ``(row0 + row) * recordings + slot`` (core/Solvers/fused.py), begin at or past the end of those the
-call's earlier launches took, so that no two recordings of a call draw the same normals. A launch is held whole, every
-row of it at once: one past the memory budget raises an out-of-memory error before anything is allocated, which reaches
-the caller as it is, for it to simulate fewer rows, as a ValueError does, a refusal or a caller's mistake. Any other
-failure of a launch, once the kernel was built and test-launched, stops the call with ``SimulationError``, naming the
-engine, the error chained.
+call's earlier launches took, so that no two recordings of a call draw the same normals.
+
+THE CALL'S MEMORY. Before anything is built, drawn or launched, a call on a kernel is counted whole against the budget
+its kernel's own check reads on the kernel's device (``_CallPeak``, against ``pipeline.sim_memory_budget_elements``: on
+the card the free memory reported, less its headroom; on the processor a fixed budget; either within the learned cap and
+the memory limit, which are the card's, so that a cap the card learned or the operator's limit lowers a processor call's
+budget too). The count is the most any launch holds while it runs and its recordings are cut from it, each recording
+copied out of the launch's frame-major outputs while those are held and its drive put into its unit through double, and,
+when the recordings are kept on that device, every recording once cut and every start; at its peak a call holds about
+twice what its kernel's own check counts. Past the budget the call raises an out-of-memory error, naming the rows that
+fit the whole call, which reaches the caller as it is, for it to simulate fewer rows: nothing splits a call. A launch is
+held whole too, every row of it at once (``fused.simulate``). A ValueError from a launch, a refusal or a caller's
+mistake, reaches the caller as it was raised; any other failure of a launch, once the kernel was built and
+test-launched, stops the call with ``SimulationError``, naming the engine, the error chained.
 
 THE ORDER OF RANDOM DRAWS. The starts, unless the caller gives them, recording by recording in the design's order, each
 recording's for every row (``user_prior.drawn_inits``, from the numpy generator given, numpy's global one by default,
@@ -81,14 +90,16 @@ design of spontaneous recordings alone builds none, and is refused for none of t
 
 AND ON A KERNEL, after those and before anything is spent or drawn: a recording whose fine steps reach
 ``fused.MAX_FINE_STEPS`` on either side of its first frame, under the experiment, whichever recording of the design it
-is. Then the kernel is built, from the call's own model, channels and step, and test-launched on two rows, once for each
-launch the call will make, so that each launch's drive layout is built and run (``_test_launch``). The card's kernel
-that cannot be built or test-launched (no CUDA device, NVRTC refusing its source, the driver refusing to load or launch
-it) sends the call to the processor's copy with ``fallback``, and the call logs one warning record saying why once the
-copy is built and test-launched; without ``fallback`` the call is refused under the model, saying why. The processor's copy that cannot be built or test-launched
-(Zig's C compiler missing, or refusing its source) is refused under the model, saying why, and naming the card's
-failure too when it came after one. A constant the printer refuses is refused as the printer refuses it, on either
-target: under the model, or under the experiment in a recorded channel.
+is. Then the call is counted whole against the budget of the device its kernel runs on, an out-of-memory error past it
+(THE CALL'S MEMORY). Then the kernel is built, from the call's own model, channels and step, and test-launched on two
+rows, once for each launch the call will make, so that each launch's drive layout is built and run (``_test_launch``).
+The card's kernel that cannot be built or test-launched (no CUDA device, NVRTC refusing its source, the driver refusing
+to load or launch it) sends the call to the processor's copy with ``fallback``, counted again against the processor's
+budget, and the call logs one warning record saying why once the copy is built and test-launched; without ``fallback``
+the call is refused under the model, saying why. The processor's copy that cannot be built or test-launched (Zig's C
+compiler missing, or refusing its source) is refused under the model, saying why, and naming the card's failure too
+when it came after one. A constant the printer refuses is refused as the printer refuses it, on either target: under
+the model, or under the experiment in a recorded channel.
 """
 from __future__ import annotations
 
@@ -163,8 +174,10 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     ValueError, a caller's mistake rather than a refusal, for a ``spec`` that is not a model of one's own, an engine
     none of ``ENGINES``, a ``dtype`` other than single precision on a kernel, a ``seed`` on today's simulator,
     parameters or starts of the wrong shape, or a recording that names no condition of the experiment or holds no whole
-    number of frames. On a kernel, a launch past the memory budget raises an out-of-memory error, a ValueError from a
-    launch reaches the caller as it was raised, and any other failure of a launch raises ``SimulationError``."""
+    number of frames. On a kernel, a call whose whole peak, counted before anything is built or drawn, passes the
+    memory budget raises an out-of-memory error naming the rows that fit, as the module says, and is never split; a
+    ValueError from a launch reaches the caller as it was raised, and any other failure of a launch raises
+    ``SimulationError``."""
     compiled = getattr(spec, "compiled", None)
     if not getattr(spec, "is_user_model", False) or compiled is None:
         raise ValueError(f"The recordings of an experiment are simulated for a model of one's own, compiled from its "
@@ -237,8 +250,9 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
                                                 channels, drive, TODAY))
         return simulated
 
-    # On a kernel: every recording within the fine-step guard, and the kernel built and test-launched for each launch,
-    # before anything is spent or drawn. A launch for each count of frames, its recordings in the design's order.
+    # On a kernel: every recording within the fine-step guard, then the whole call counted against the memory budget,
+    # and the kernel built and test-launched for each launch, before anything is spent or drawn. A launch for each count
+    # of frames, its recordings in the design's order.
     for clk in clocks.values():
         fused._refuse_past_the_guard(clk)
     launches: dict[int, list[int]] = {}
@@ -248,7 +262,11 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
                              for slot in slots] for n_frames, slots in launches.items()}
     recorded = [(channel.name, channel.expr) for channel in experiment.channels]
     noise = torch.tensor([float(channel.noise) for channel in experiment.channels], dtype=torch.float32)
-    run, kernel = _ready(engine, fallback, compiled, model, recorded, list(conditions.values()), nd[:1], noise, device)
+    peak = _CallPeak(rows, tuple((n_frames, len(slots), _most_components(compiled, conditions[n_frames]))
+                                 for n_frames, slots in launches.items()),
+                     len(design), len(recorded), len(compiled.entry_points), len(compiled.var_names), device)
+    run, kernel = _ready(engine, fallback, compiled, model, recorded, list(conditions.values()), nd[:1], noise, device,
+                         peak)
 
     starts = [drawn_inits(spec, rows, draws, dtype=dtype, device=device) if inits is None else inits
               for _recording in design]
@@ -435,31 +453,112 @@ def _drive_at_frames(compiled, components, rows: int, n_frames: int, frame_inter
 
 
 # ── on a kernel ───────────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class _CallPeak:
+    """What a call on a kernel holds at its peak, counted before anything is built, drawn or launched: ``rows`` rows of
+    the design's ``recordings`` recordings, simulated in ``launches``, each (its frames, its recordings a row, the most
+    components one of them has at an entry point, the places ``fused.pack_drive`` packs its drive in), on a kernel of
+    ``channels`` channels, ``entries`` entry points and ``n_vars`` variables, the recordings put on ``device``."""
+    rows: int
+    launches: tuple[tuple[int, int, int], ...]
+    recordings: int
+    channels: int
+    entries: int
+    n_vars: int
+    device: torch.device
+
+    def per_row(self, on: torch.device) -> int:
+        """The elements a row of the call holds at the call's peak on ``on``, the device its kernel runs on: the most
+        any of its launches holds while it runs and its recordings are cut from it (``fused.peak_elements``: its
+        outputs, its starts and final states and its packed drive; and, while one of its slots is cut, that slot's
+        channels copied and its drive held twice in double, the copy and its product by the units), and, when the
+        recordings are kept on that device, every launch's recordings once cut and every recording's start, drawn
+        before the first launch. Left out: the parameters, the scales and the steps, a few numbers a row, as
+        ``fused.peak_elements`` leaves them out; and a packed drive's making, in double on the processor, with the pack
+        of the launch before still held, which outruns what the count holds to spare only in recordings of a few
+        frames driven by several components."""
+        largest = max(fused.peak_elements(1, per_row, self.channels, self.entries, frames, self.n_vars,
+                                          components=components) + frames * (self.channels + 4 * self.entries)
+                      for frames, per_row, components in self.launches)
+        if on.type != self.device.type:
+            return largest
+        kept = sum(per_row * (self.channels + self.entries) * frames for frames, per_row, _ in self.launches)
+        return largest + kept + self.recordings * self.n_vars
+
+    def refuse_past_the_budget(self, on: torch.device, card_failure: BaseException | None = None) -> None:
+        """Nothing when the call's peak (``per_row``) is within the budget its kernel's own check reads on ``on``
+        (``pipeline.sim_memory_budget_elements``, as ``fused.simulate`` reads it). Past it, ``torch.OutOfMemoryError``,
+        which ``pipeline._is_oom`` recognises, naming the rows asked for and the rows that fit the whole call, and the
+        card's failure, ``card_failure``, when it sends the call to the processor's copy; before anything is built,
+        drawn or allocated, and with nothing noted in the learned cap, since no allocation failed."""
+        per_row = self.per_row(on)
+        budget = pipeline.sim_memory_budget_elements(on, torch.float32)
+        held = per_row * self.rows
+        if held <= budget:
+            return
+        fit = max(0, min(self.rows, budget // per_row))
+        n = len(self.launches)
+        where, reading = (("on the card", "the free memory reported, less its headroom") if on.type == "cuda"
+                          else ("in the processor's memory", "the processor's fixed budget"))
+        fallen = ("" if card_failure is None else f" The card's simulation kernel could not be built and test-launched "
+                  f"({_why(card_failure)}), so the call would run on the processor's copy.")
+        raise torch.OutOfMemoryError(
+            f"Out of memory: a call of {self.rows:,} rows of {self.recordings} recordings, in {n} "
+            f"launch{'' if n == 1 else 'es'}, would hold {held:,} elements {where} at its peak "
+            f"({held * 4 / 2 ** 30:.2f} GiB: a launch's outputs while its recordings are cut from them"
+            f"{', and every recording once cut' if on.type == self.device.type else ''}), past its memory budget of "
+            f"{budget:,} elements ({reading}, within the learned cap and the memory limit), which holds {fit:,} "
+            f"rows of them.{fallen} Simulate the rows in calls of at most that many; a seeded set split so takes a "
+            f"seed for each call, since two calls under one seed draw the same normals at the same places.")
+
+
+def _most_components(compiled, slots: list) -> int:
+    """The places at each entry point ``fused.pack_drive`` packs a launch's drive in: the most components one recording
+    of ``slots`` (each a list of components, or None for a spontaneous recording) has at one entry point; 0 for a launch
+    of spontaneous recordings, which packs none."""
+    return max((sum(component.entry == name for component in slot) for slot in slots if slot
+                for name in compiled.entry_names), default=0)
+
+
 def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tuple[str, str]], conditions: list,
-           params: torch.Tensor, noise: torch.Tensor, device: torch.device):
+           params: torch.Tensor, noise: torch.Tensor, device: torch.device, peak: _CallPeak):
     """The function that simulates the call, ``fused.simulate`` for the card's kernel or ``cpu_kernel.simulate`` for
     the processor's copy, and its kernel, built from ``compiled`` recording ``channels`` on the step the model takes,
     and test-launched for each of the call's launches (``conditions``, each launch's slots' conditions;
     ``_test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, built
     on that device or on torch's current one; the processor's copy otherwise, and when the card's cannot be built or
     test-launched and ``fallback`` allows, with one warning record saying why, logged once the copy is built and
-    test-launched. Refused under the model, saying why, when the kernel the call runs on cannot be built or
+    test-launched. Before either kernel is built, the whole call, ``peak``, is counted against the budget of the device
+    that kernel runs on, and past it an out-of-memory error is raised as it is (``_CallPeak.refuse_past_the_budget``),
+    which no fallback takes. Refused under the model, saying why, when the kernel the call runs on cannot be built or
     test-launched, naming the card's failure too when the processor's copy was the fallback."""
     corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
     failed_on_the_card = None
     if engine == "card" or (engine == "auto" and device.type == "cuda"):
+        card = None
         try:
             if not torch.cuda.is_available():
                 raise RuntimeError("no CUDA device is available here")
             with torch.cuda.device(device if device.type == "cuda" else None):
-                kernel = fused.build(compiled, channels, corrected=corrected)
-            _test_launch(fused.simulate, kernel, compiled, conditions, params, noise)
-            return fused.simulate, kernel
+                card = torch.device("cuda", torch.cuda.current_device())
         except _FAILURES as err:
             failed_on_the_card = err
+        if card is not None:
+            # Out of the try: an out-of-memory error is a RuntimeError, and the call past the card's budget is no
+            # failure of the card's kernel for the processor's copy to take over.
+            peak.refuse_past_the_budget(card)
+            try:
+                with torch.cuda.device(card):
+                    kernel = fused.build(compiled, channels, corrected=corrected)
+                _test_launch(fused.simulate, kernel, compiled, conditions, params, noise)
+                return fused.simulate, kernel
+            except _FAILURES as err:
+                failed_on_the_card = err
         if not fallback:
+            why = _why(failed_on_the_card)
             raise Refusal(f"The card's simulation kernel for the model '{model}' could not be built and test-launched, "
-                          f"so nothing was simulated: {_why(failed_on_the_card)}", field="model") from failed_on_the_card
+                          f"so nothing was simulated: {why}", field="model") from failed_on_the_card
+    peak.refuse_past_the_budget(torch.device("cpu"), failed_on_the_card)
     try:
         kernel = cpu_kernel.build(compiled, channels, corrected=corrected)
         _test_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
