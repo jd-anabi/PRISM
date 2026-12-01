@@ -370,6 +370,41 @@ def test_no_double_precision_but_nvidias_trigonometry(specs):
     assert found != [] and len(found) == len(nvrtc.double_precision_lines(both)) - 3
 
 
+def test_a_library_that_cannot_be_loaded_is_the_binding_s_own_error(monkeypatch):
+    """Whatever stops the binding loading NVIDIA's runtime compiler or the CUDA driver through torch's private helpers,
+    a function the library lacks (an AttributeError) or a helper torch no longer has where the binding looks for it (an
+    ImportError) among them, is the binding's own error, which a call's fallback takes as it takes any failure to build
+    or launch a kernel: a CompileError for the compiler and a RuntimeError for the driver, each chained from its cause.
+    The helpers are stood in for, and the compile names its architecture, so no card is needed."""
+    import torch.cuda._utils as helpers
+
+    def lacking():
+        raise AttributeError("function 'nvrtcCreateProgram' not found")
+
+    source = 'extern "C" __global__ void k(float* y) { y[0] = 1.0f; }'
+    nvrtc._nvrtc.cache_clear()
+    nvrtc._driver.cache_clear()
+    try:
+        monkeypatch.setattr(helpers, "_get_nvrtc_library", lacking)
+        with pytest.raises(nvrtc.CompileError) as caught:
+            nvrtc.compile_ptx(source, "k", arch="120")
+        assert isinstance(caught.value.__cause__, AttributeError), repr(caught.value.__cause__)
+        monkeypatch.delattr(helpers, "_get_nvrtc_library")
+        with pytest.raises(nvrtc.CompileError) as caught:
+            nvrtc.compile_ptx(source, "k", arch="120")
+        assert isinstance(caught.value.__cause__, ImportError), repr(caught.value.__cause__)
+        monkeypatch.setattr(helpers, "_get_cuda_library", lacking)
+        monkeypatch.setattr(nvrtc, "_PRIMARY", {})
+        monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+        with pytest.raises(RuntimeError) as caught:
+            nvrtc.load(b"", "k")
+        assert type(caught.value) is RuntimeError and isinstance(caught.value.__cause__, AttributeError), (
+            repr(caught.value))
+    finally:
+        nvrtc._nvrtc.cache_clear()
+        nvrtc._driver.cache_clear()
+
+
 @pytest.mark.gpu
 def test_a_compile_error_carries_nvrtcs_log():
     """A source the compiler cannot read raises CompileError, whose text and log hold the compiler's own report: the

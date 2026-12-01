@@ -52,24 +52,33 @@ class CompileError(RuntimeError):
 
 @functools.cache
 def _nvrtc() -> ctypes.CDLL:
-    """NVRTC as torch finds it, each function this module calls declared with its C types."""
-    from torch.cuda._utils import _get_nvrtc_library
-    lib = _get_nvrtc_library()
-    signatures = {
-        "nvrtcCreateProgram": [_P(_VOID), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, _P(ctypes.c_char_p),
-                               _P(ctypes.c_char_p)],
-        "nvrtcCompileProgram": [_VOID, ctypes.c_int, _P(ctypes.c_char_p)],
-        "nvrtcGetProgramLogSize": [_VOID, _P(ctypes.c_size_t)],
-        "nvrtcGetProgramLog": [_VOID, _P(ctypes.c_char)],
-        "nvrtcGetPTXSize": [_VOID, _P(ctypes.c_size_t)],
-        "nvrtcGetPTX": [_VOID, _P(ctypes.c_char)],
-        "nvrtcDestroyProgram": [_P(_VOID)],
-    }
-    for name, argtypes in signatures.items():
-        getattr(lib, name).argtypes = argtypes
-        getattr(lib, name).restype = ctypes.c_int
-    lib.nvrtcGetErrorString.argtypes = [ctypes.c_int]
-    lib.nvrtcGetErrorString.restype = ctypes.c_char_p
+    """NVRTC as torch finds it, each function this module calls declared with its C types. A ``CompileError``, its
+    cause chained, when the library cannot be found or loaded, lacks a function this module calls, or torch's helper is
+    not where this module looks for it, so that a caller has one error to take."""
+    try:
+        from torch.cuda._utils import _get_nvrtc_library
+        # torch's helper loads a new ctypes.CDLL at every call (in torch 2.9, which the environment pins), and this
+        # module keeps the one it was handed, so the C types below are declared on an object only this module holds. A
+        # torch whose helper handed every caller one shared object would carry them into torch's own calls of NVRTC.
+        lib = _get_nvrtc_library()
+        signatures = {
+            "nvrtcCreateProgram": [_P(_VOID), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, _P(ctypes.c_char_p),
+                                   _P(ctypes.c_char_p)],
+            "nvrtcCompileProgram": [_VOID, ctypes.c_int, _P(ctypes.c_char_p)],
+            "nvrtcGetProgramLogSize": [_VOID, _P(ctypes.c_size_t)],
+            "nvrtcGetProgramLog": [_VOID, _P(ctypes.c_char)],
+            "nvrtcGetPTXSize": [_VOID, _P(ctypes.c_size_t)],
+            "nvrtcGetPTX": [_VOID, _P(ctypes.c_char)],
+            "nvrtcDestroyProgram": [_P(_VOID)],
+        }
+        for name, argtypes in signatures.items():
+            getattr(lib, name).argtypes = argtypes
+            getattr(lib, name).restype = ctypes.c_int
+        lib.nvrtcGetErrorString.argtypes = [ctypes.c_int]
+        lib.nvrtcGetErrorString.restype = ctypes.c_char_p
+    except (AttributeError, ImportError, OSError) as err:
+        raise CompileError(f"NVRTC, the runtime compiler torch ships, could not be loaded: {type(err).__name__}: "
+                           f"{err}") from err
     return lib
 
 
@@ -158,24 +167,33 @@ def unexpected_double_precision(ptx: bytes) -> list[str]:
 # ── loading and launching ─────────────────────────────────────────────────────────────────────────────────────────────
 @functools.cache
 def _driver() -> ctypes.CDLL:
-    """The CUDA driver as torch finds it, each function this module calls declared with its C types."""
-    from torch.cuda._utils import _get_cuda_library
-    lib = _get_cuda_library()
-    signatures = {
-        "cuDeviceGet": [_P(ctypes.c_int), ctypes.c_int],
-        "cuDevicePrimaryCtxRetain": [_P(_VOID), ctypes.c_int],
-        "cuCtxGetCurrent": [_P(_VOID)],
-        "cuCtxSetCurrent": [_VOID],
-        "cuModuleLoadData": [_P(_VOID), _VOID],
-        "cuModuleGetFunction": [_P(_VOID), _VOID, ctypes.c_char_p],
-        "cuModuleUnload": [_VOID],
-        "cuLaunchKernel": [_VOID] + [ctypes.c_uint] * 7 + [_VOID, _P(_VOID), _P(_VOID)],
-        "cuGetErrorName": [ctypes.c_int, _P(ctypes.c_char_p)],
-        "cuGetErrorString": [ctypes.c_int, _P(ctypes.c_char_p)],
-    }
-    for name, argtypes in signatures.items():
-        getattr(lib, name).argtypes = argtypes
-        getattr(lib, name).restype = ctypes.c_int
+    """The CUDA driver as torch finds it, each function this module calls declared with its C types. A
+    ``RuntimeError``, this module's error for the driver, its cause chained, when the library cannot be found or
+    loaded, lacks a function this module calls, or torch's helper is not where this module looks for it."""
+    try:
+        from torch.cuda._utils import _get_cuda_library
+        # As for NVRTC: torch's helper loads a new ctypes.CDLL at every call (in torch 2.9, which the environment
+        # pins), and this module keeps the one it was handed, so the C types below are declared on an object only this
+        # module holds; a torch whose helper shared one object would carry them into torch's own calls of the driver.
+        lib = _get_cuda_library()
+        signatures = {
+            "cuDeviceGet": [_P(ctypes.c_int), ctypes.c_int],
+            "cuDevicePrimaryCtxRetain": [_P(_VOID), ctypes.c_int],
+            "cuCtxGetCurrent": [_P(_VOID)],
+            "cuCtxSetCurrent": [_VOID],
+            "cuModuleLoadData": [_P(_VOID), _VOID],
+            "cuModuleGetFunction": [_P(_VOID), _VOID, ctypes.c_char_p],
+            "cuModuleUnload": [_VOID],
+            "cuLaunchKernel": [_VOID] + [ctypes.c_uint] * 7 + [_VOID, _P(_VOID), _P(_VOID)],
+            "cuGetErrorName": [ctypes.c_int, _P(ctypes.c_char_p)],
+            "cuGetErrorString": [ctypes.c_int, _P(ctypes.c_char_p)],
+        }
+        for name, argtypes in signatures.items():
+            getattr(lib, name).argtypes = argtypes
+            getattr(lib, name).restype = ctypes.c_int
+    except (AttributeError, ImportError, OSError) as err:
+        raise RuntimeError(f"The CUDA driver could not be loaded as torch finds it: {type(err).__name__}: "
+                           f"{err}") from err
     return lib
 
 
