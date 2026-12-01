@@ -65,12 +65,13 @@ and the template calls C's float functions besides (sqrtf, logf, expf, floorf, f
 on NVIDIA's intrinsics; the card's entry point runs one thread a recording, in blocks of 128. The host's work around a
 launch is the same on every target (``_simulated``): the same refusals and checks, the same budget, the same result.
 
-MEMORY. A call holds its outputs and its starts (``peak_elements``): no time segments, no buffer of fine points and no
-drive tensor. Its outputs are its result, so a call is held whole, in one launch: no split inside a call could lower
-what it holds. Before allocating anything, ``simulate`` checks the call against the budget today's planner plans
-against on the kernel's device (``pipeline.sim_memory_budget_elements``: on the card the free memory reported, less its
-headroom, on the processor a fixed budget, either within the learned cap and the memory limit); over it, the call
-raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the rows that fit, and allocates nothing.
+MEMORY. A call holds its outputs, its starts and its packed drive (``peak_elements``): no time segments, no buffer of
+fine points and no drive tensor. Its outputs are its result, so a call is held whole, in one launch: no split inside a
+call could lower what it holds. Before allocating anything, ``simulate`` checks the call against the budget today's
+planner plans against on the kernel's device (``pipeline.sim_memory_budget_elements``: on the card the free memory
+reported, less its headroom, on the processor a fixed budget, either within the learned cap and the memory limit); over
+it, the call raises an out-of-memory error that ``pipeline._is_oom`` recognises, naming the rows that fit, and
+allocates nothing.
 The split to fit is the caller's: it sizes its calls by ``rows_that_fit``, splitting a batch by rows, each call at its
 rows' global place (``row0``), which changes no number, and it halves a call that meets an out-of-memory as today's
 halving does. On the card, an out-of-memory in allocating a call, where the free memory was read too high, is noted in
@@ -615,16 +616,21 @@ def pack_drive(compiled: CompiledUserModel, conditions: list[list[drives.Compone
 
 
 # ── memory ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def peak_elements(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int) -> int:
-    """The elements a call of ``rows`` rows of ``recordings`` recordings holds on the card: for each recording its
-    channels and its drive at every frame, its start and its final state. The parameters and the drive's settings, a
-    few numbers a row, are left out."""
-    return int(rows) * int(recordings) * ((int(channels) + int(entries)) * int(frames) + 2 * int(n_vars))
+def peak_elements(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int, *,
+                  components: int = 0) -> int:
+    """The elements a call of ``rows`` rows of ``recordings`` recordings holds on its kernel's device: for each
+    recording its channels and its drive at every frame, its start and its final state, and, for a call driven by a
+    packed drive of ``components`` places at each entry point (``pack_drive``), its drive's settings, at each entry
+    point its scale and nine numbers a place, which outweigh a short recording's frames. The parameters and the
+    channels' scales and offsets, a few numbers a row, are left out."""
+    packed = int(entries) * (1 + int(components) * _WIDTH) if components else 0
+    return int(rows) * int(recordings) * ((int(channels) + int(entries)) * int(frames) + 2 * int(n_vars) + packed)
 
 
 def rows_that_fit(rows: int, recordings: int, channels: int, entries: int, frames: int, n_vars: int,
-                  device: torch.device | str, dtype: torch.dtype = torch.float32) -> int:
-    """The most of ``rows`` rows whose ``peak_elements`` fit the budget today's planner plans against on ``device``
+                  device: torch.device | str, dtype: torch.dtype = torch.float32, *, components: int = 0) -> int:
+    """The most of ``rows`` rows whose ``peak_elements``, ``components`` the places of their packed drive at an entry
+    point (0 for a call that packs none), fit the budget today's planner plans against on ``device``
     (``pipeline.sim_memory_budget_elements``: on the card the free memory reported, less its headroom, on the processor
     a fixed budget, either within the learned cap and the memory limit), the budget ``simulate`` checks a call against
     before it allocates anything, on the card as on the processor; 0 when not even one row fits. This is how a caller
@@ -632,7 +638,7 @@ def rows_that_fit(rows: int, recordings: int, channels: int, entries: int, frame
     is the batch run whole, bit for bit."""
     from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
 
-    return _fitting(int(rows), peak_elements(1, recordings, channels, entries, frames, n_vars),
+    return _fitting(int(rows), peak_elements(1, recordings, channels, entries, frames, n_vars, components=components),
                     pipeline.sim_memory_budget_elements(torch.device(device), dtype))
 
 
@@ -705,13 +711,15 @@ def _check(kernel: Kernel, *, rows: int, recordings: int, given: dict, drive, no
                          f"{(n_steps, n, kernel.n_vars)}; got {tuple(normals.shape)}.")
 
 
-def _refuse_past_the_budget(kernel: Kernel, rows: int, recordings: int, n_frames: int, pipeline) -> int:
-    """The elements a call holds (``peak_elements``), once they are within the budget a call is checked against on the
-    kernel's device (``pipeline.sim_memory_budget_elements``). Over it, an out-of-memory error,
-    ``torch.OutOfMemoryError``, which ``pipeline._is_oom`` recognises, so that a caller's halving retry treats it as
-    today's halving treats a batch that did not fit; it names the rows asked for and the rows that fit, and nothing has
-    been allocated."""
-    per_row = peak_elements(1, recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars)
+def _refuse_past_the_budget(kernel: Kernel, rows: int, recordings: int, n_frames: int, components: int,
+                            pipeline) -> int:
+    """The elements a call holds (``peak_elements``, its packed drive of ``components`` places at an entry point
+    counted), once they are within the budget a call is checked against on the kernel's device
+    (``pipeline.sim_memory_budget_elements``). Over it, an out-of-memory error, ``torch.OutOfMemoryError``, which
+    ``pipeline._is_oom`` recognises, so that a caller's halving retry treats it as today's halving treats a batch that
+    did not fit; it names the rows asked for and the rows that fit, and nothing has been allocated."""
+    per_row = peak_elements(1, recordings, kernel.n_channels, kernel.n_entries, n_frames, kernel.n_vars,
+                            components=components)
     budget = pipeline.sim_memory_budget_elements(kernel.device, torch.float32)
     if per_row * rows <= budget:
         return per_row * rows
@@ -787,8 +795,9 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
     if len(words) != 4:
         raise ValueError(f"A key is two unsigned 32-bit words; got {key!r} and {noise_key!r}.")
     step = _per_row(clk.step, rows)
-    held = _refuse_past_the_budget(kernel, rows, recordings, n_frames, pipeline)
-    layout = layout_of(kernel, 0 if drive is None else (drive.shape[2] - 1) // _WIDTH)
+    components = 0 if drive is None else (int(drive.shape[2]) - 1) // _WIDTH
+    held = _refuse_past_the_budget(kernel, rows, recordings, n_frames, components, pipeline)
+    layout = layout_of(kernel, components)
 
     def on_device(tensor: torch.Tensor) -> torch.Tensor:
         return tensor.to(device=device, dtype=torch.float32).contiguous()

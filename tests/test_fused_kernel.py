@@ -169,10 +169,10 @@ def test_a_seed_reproduces_a_call_bit_for_bit(typed):
 
 def test_a_split_batch_equals_the_whole(typed, monkeypatch):
     """A call is held whole, so a batch over the memory budget (forced below it here through the planner's learned
-    cap) is refused as one call, and its caller splits it: calls of as many rows as fit (``rows_that_fit``), each at
-    its rows' global place (``row0``), whole rows each, never a row's recordings apart. Since a recording's noise
-    depends only on the key, its global index and the step, the calls equal the batch run whole, bit for bit, driven
-    recordings included."""
+    cap) is refused as one call, and its caller splits it: calls of as many rows as fit (``rows_that_fit``, told the
+    three components of the batch's packed drive), each at its rows' global place (``row0``), whole rows each, never a
+    row's recordings apart. Since a recording's noise depends only on the key, its global index and the step, the calls
+    equal the batch run whole, bit for bit, driven recordings included."""
     spec, kernel = typed
     rows, recordings, clk = 600, 3, _clock()
     key = fused.key_from_seed(5)
@@ -184,8 +184,8 @@ def test_a_split_batch_equals_the_whole(typed, monkeypatch):
 
     whole = call(0, rows)
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(250, recordings, *sizes))
-    fit = fused.rows_that_fit(rows, recordings, *sizes, _CARD)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(250, recordings, *sizes, components=3))
+    fit = fused.rows_that_fit(rows, recordings, *sizes, _CARD, components=3)
     assert fit == 250
     with pytest.raises(torch.OutOfMemoryError):
         call(0, rows)

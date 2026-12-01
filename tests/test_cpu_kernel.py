@@ -359,6 +359,42 @@ def test_a_call_past_the_processors_budget_is_refused_before_anything_is_allocat
     assert torch.isfinite(_run(kernel, spec, 40, recordings, key=(1, 2), clk=clk).channels).all()
 
 
+def test_a_packed_drive_is_counted_in_a_call_s_memory(specs, monkeypatch):
+    """A driven call holds its packed drive beside its outputs: for each recording, at each entry point, its scale and
+    nine numbers a component (pack_drive), which outweigh a short recording's frames. One recording a row of two
+    frames, driven by a tone, a decaying exponential and a step at F, packs 28 numbers against the 10 of its channel
+    and drive at its frames, its start and its final state. With the learned cap at what 64 rows' outputs, starts and
+    final states alone hold, the call is refused, an out-of-memory error naming the 64 rows asked for and the 16 that
+    fit with their pack, before anything is allocated; rows_that_fit, told the components, gives those 16, which then
+    run; and a call that packs no drive is counted as it always was."""
+    spec = specs[_TYPED]
+    kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
+    rows, recordings = 64, 1
+    clk = clock.FrameClock(stride=1, step=0.01, t_scale=1.0, n_transient=1, transient_step=0.01, n_points=2,
+                           dt_exp=0.01, chunk_len=config.CHUNK_LEN)
+    pack = fused.pack_drive(spec.compiled, [_conditions()[2]], torch.full((rows, 1), 10.0), clk, rows, recordings)
+    assert pack.shape == (rows * recordings, 1, 1 + 3 * 9)
+    outputs = rows * recordings * ((1 + 1) * clk.n_points + 2 * 3)    # the channel and the drive at each frame, x0, xf
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", outputs)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    allocate = torch.empty
+
+    def forbidden(*args, **kwargs):
+        raise _Allocated
+
+    monkeypatch.setattr(torch, "empty", forbidden)
+    with pytest.raises(torch.OutOfMemoryError) as caught:
+        _run(kernel, spec, rows, recordings, key=(1, 2), drive=pack, clk=clk)
+    assert re.search(r"\b64 rows\b", str(caught.value)) and re.search(r"\b16 rows\b", str(caught.value))
+    monkeypatch.setattr(torch, "empty", allocate)
+    sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
+    assert fused.peak_elements(rows, recordings, *sizes) == outputs
+    assert fused.peak_elements(rows, recordings, *sizes, components=3) == outputs + rows * recordings * (1 + 3 * 9)
+    assert fused.rows_that_fit(rows, recordings, *sizes, _PROCESSOR) == rows
+    assert fused.rows_that_fit(rows, recordings, *sizes, _PROCESSOR, components=3) == 16
+    assert torch.isfinite(_run(kernel, spec, 16, recordings, key=(1, 2), drive=pack[:16], clk=clk).channels).all()
+
+
 def test_an_allocation_the_processor_refuses_is_an_out_of_memory_error_that_leaves_the_cap(specs, monkeypatch):
     """Where the processor's memory holds less than its fixed budget, torch's processor allocator refuses a call's
     outputs in a plain RuntimeError, which today's halving does not recognise. The copy raises it as an out-of-memory
