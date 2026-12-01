@@ -919,12 +919,13 @@ def test_a_card_kernel_that_cannot_be_built_refuses_without_fallback(typed, monk
 
 
 @pytest.mark.parametrize("at", ["compile", "launch"])
-def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, at):
+def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, caplog, at):
     """A processor's copy that cannot be built and test-launched, because Zig's C compiler refuses its source or because
     its test-launch fails, is refused under the model before anything is simulated, the sentence naming the processor's
     copy and why; nothing falls to today's simulator. A card's kernel that cannot be built, here for want of a card,
     with the fallback, whose processor's copy cannot be built and test-launched either, is refused the same way, the
-    sentence naming both failures."""
+    sentence naming both failures; and the call logs no warning, since the warning that its recordings are simulated on
+    the copy is logged only once the copy is built and test-launched."""
     for module, name in ((pipeline, "gen_obs"), (fused, "simulate"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     _processor_fails(monkeypatch, "the processor's refusal", at=at)  # at "launch", every launch fails, not _never
@@ -935,17 +936,20 @@ def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, at
     assert refused.value.field == "model"
     assert all(word in refused.value.message for word in ("processor", "the processor's refusal")), refused.value
     reason = _card_fails(monkeypatch, at="absent")
-    with pytest.raises(Refusal) as refused:
+    with caplog.at_level(logging.INFO, logger="core"), pytest.raises(Refusal) as refused:
         _run(typed, _acceptance(), cfg, recordings=design, engine="card")
     assert refused.value.field == "model"
     assert all(word in refused.value.message for word in ("card", reason, "the processor's refusal")), (
         refused.value.message)
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert said == [], [record.getMessage() for record in said]
 
 
 def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine(typed, monkeypatch):
     """Once the kernel is built and test-launched, a launch that fails stops the call with a SimulationError naming the
-    engine it failed on, the error chained; and an out-of-memory error reaches the caller as it is, for the caller to
-    simulate fewer rows."""
+    engine it failed on, the error chained; but a ValueError, a refusal or a caller's mistake the kernel's checks find
+    before anything is launched, reaches the caller as it was raised, and so does an out-of-memory error, for the
+    caller to simulate fewer rows."""
     rows = 3
     cfg = _config("master.txt", "master_entrained.txt")
     box = dict(recordings=(Recording(None, 0.05),), nd=cfg.params_tensor.expand(rows, -1),
@@ -955,6 +959,12 @@ def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_eng
         with pytest.raises(SimulationError) as failed:
             _run(typed, _acceptance(), cfg, **box)
     assert "processor" in str(failed.value) and isinstance(failed.value.__cause__, RuntimeError), str(failed.value)
+    mistake = ValueError("a caller's mistake the kernel's checks found, for the test")
+    with monkeypatch.context() as checked:
+        _launches(checked, rows, mistake)
+        with pytest.raises(ValueError) as caught:
+            _run(typed, _acceptance(), cfg, **box)
+    assert caught.value is mistake, repr(caught.value)
     _launches(monkeypatch, rows, torch.OutOfMemoryError("Out of memory, for the test"))
     with pytest.raises(torch.OutOfMemoryError):
         _run(typed, _acceptance(), cfg, **box)

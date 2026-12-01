@@ -50,8 +50,9 @@ first names their length. Every launch of a call draws from counters no other la
 its recordings, ``(row0 + row) * recordings + slot`` (core/Solvers/fused.py), begin at or past the end of those the
 call's earlier launches took, so that no two recordings of a call draw the same normals. A launch is held whole, every
 row of it at once: one past the memory budget raises an out-of-memory error before anything is allocated, which reaches
-the caller as it is, for it to simulate fewer rows. Any other failure of a launch, once the kernel was built and
-test-launched, stops the call with ``SimulationError``, naming the engine, the error chained.
+the caller as it is, for it to simulate fewer rows, as a ValueError does, a refusal or a caller's mistake. Any other
+failure of a launch, once the kernel was built and test-launched, stops the call with ``SimulationError``, naming the
+engine, the error chained.
 
 THE ORDER OF RANDOM DRAWS. The starts, unless the caller gives them, recording by recording in the design's order, each
 recording's for every row (``user_prior.drawn_inits``, from the numpy generator given, numpy's global one by default,
@@ -83,8 +84,8 @@ AND ON A KERNEL, after those and before anything is spent or drawn: a recording 
 is. Then the kernel is built, from the call's own model, channels and step, and test-launched on two rows, once for each
 launch the call will make, so that each launch's drive layout is built and run (``_test_launch``). The card's kernel
 that cannot be built or test-launched (no CUDA device, NVRTC refusing its source, the driver refusing to load or launch
-it) sends the call to the processor's copy with ``fallback``, and the call logs one warning record saying why; without
-``fallback`` the call is refused under the model, saying why. The processor's copy that cannot be built or test-launched
+it) sends the call to the processor's copy with ``fallback``, and the call logs one warning record saying why once the
+copy is built and test-launched; without ``fallback`` the call is refused under the model, saying why. The processor's copy that cannot be built or test-launched
 (Zig's C compiler missing, or refusing its source) is refused under the model, saying why, and naming the card's
 failure too when it came after one. A constant the printer refuses is refused as the printer refuses it, on either
 target: under the model, or under the experiment in a recorded channel.
@@ -162,8 +163,8 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     ValueError, a caller's mistake rather than a refusal, for a ``spec`` that is not a model of one's own, an engine
     none of ``ENGINES``, a ``dtype`` other than single precision on a kernel, a ``seed`` on today's simulator,
     parameters or starts of the wrong shape, or a recording that names no condition of the experiment or holds no whole
-    number of frames. On a kernel, a launch past the memory budget raises an out-of-memory error, and any other failure
-    of a launch ``SimulationError``."""
+    number of frames. On a kernel, a launch past the memory budget raises an out-of-memory error, a ValueError from a
+    launch reaches the caller as it was raised, and any other failure of a launch raises ``SimulationError``."""
     compiled = getattr(spec, "compiled", None)
     if not getattr(spec, "is_user_model", False) or compiled is None:
         raise ValueError(f"The recordings of an experiment are simulated for a model of one's own, compiled from its "
@@ -441,9 +442,9 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
     and test-launched for each of the call's launches (``conditions``, each launch's slots' conditions;
     ``_test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, built
     on that device or on torch's current one; the processor's copy otherwise, and when the card's cannot be built or
-    test-launched and ``fallback`` allows, with one warning record saying why. Refused under the model, saying why,
-    when the kernel the call runs on cannot be built or test-launched, naming the card's failure too when the
-    processor's copy was the fallback."""
+    test-launched and ``fallback`` allows, with one warning record saying why, logged once the copy is built and
+    test-launched. Refused under the model, saying why, when the kernel the call runs on cannot be built or
+    test-launched, naming the card's failure too when the processor's copy was the fallback."""
     corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
     failed_on_the_card = None
     if engine == "card" or (engine == "auto" and device.type == "cuda"):
@@ -456,16 +457,12 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
             return fused.simulate, kernel
         except _FAILURES as err:
             failed_on_the_card = err
-        why = _why(failed_on_the_card)
         if not fallback:
             raise Refusal(f"The card's simulation kernel for the model '{model}' could not be built and test-launched, "
-                          f"so nothing was simulated: {why}", field="model") from failed_on_the_card
-        log.warning(f"The card's simulation kernel for the model '{model}' could not be built and test-launched "
-                    f"({why}); its recordings are simulated on the processor's copy of the kernel instead.")
+                          f"so nothing was simulated: {_why(failed_on_the_card)}", field="model") from failed_on_the_card
     try:
         kernel = cpu_kernel.build(compiled, channels, corrected=corrected)
         _test_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
-        return cpu_kernel.simulate, kernel
     except _FAILURES as err:
         if failed_on_the_card is None:
             raise Refusal(f"The processor's copy of the simulation kernel for the model '{model}' could not be built "
@@ -473,6 +470,12 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
         raise Refusal(f"The card's simulation kernel for the model '{model}' could not be built and test-launched "
                       f"({_why(failed_on_the_card)}), nor could the processor's copy of it ({_why(err)}), so nothing "
                       f"was simulated.", field="model") from err
+    if failed_on_the_card is not None:
+        # Only now, the copy built and test-launched, is it so: a copy that failed too leaves the refusal alone.
+        log.warning(f"The card's simulation kernel for the model '{model}' could not be built and test-launched "
+                    f"({_why(failed_on_the_card)}); its recordings are simulated on the processor's copy of the "
+                    f"kernel instead.")
+    return cpu_kernel.simulate, kernel
 
 
 def _why(err: BaseException) -> str:
@@ -506,13 +509,14 @@ def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
     """One launch of the call, ``run(kernel, **call)``, ``run`` the kernel's simulate, waited for on the card. Once the
     kernel was built and test-launched, a failure stops the call with ``SimulationError``, naming the engine, the error
     chained; but an out-of-memory error (``pipeline._is_oom``) is raised as it is, for the caller to simulate fewer
-    rows, and so is a refusal."""
+    rows, and so is a ValueError, a refusal or a caller's mistake that the kernel's checks find before anything is
+    launched, which no launch failed on."""
     try:
         result = run(kernel, **call)
         if kernel.device.type == "cuda":
             torch.cuda.synchronize(kernel.device)
         return result
-    except Refusal:
+    except ValueError:                             # a refusal (Refusal is one) or a caller's mistake, as it was raised
         raise
     except Exception as err:
         if pipeline._is_oom(err):
