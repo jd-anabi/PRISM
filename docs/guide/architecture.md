@@ -184,10 +184,14 @@ when it holds nothing but a docstring.
   take the step from their caller (`step_tensors`).
 - `Solvers/nvrtc.py`: PRISM's binding, through ctypes, to NVIDIA's runtime compiler and to the CUDA
   driver, over the libraries torch ships: CUDA C++ compiled to PTX at run time (`compile_ptx`, whose
-  failure is a `CompileError` holding the compiler's log), the PTX loaded into the context torch
-  computes in (`load`), a kernel launched on torch's current stream (`Function`, which refuses an
-  argument the kernel would misread before the launch), and the scan of a kernel's PTX for double
-  precision (`unexpected_double_precision`).
+  failure is a `CompileError` holding the compiler's log; a library it cannot load is a
+  `CompileError` for the compiler and a `RuntimeError` for the driver), the PTX loaded into the
+  context torch computes in (`load`), a kernel launched on torch's current stream (`Function`, which
+  refuses before the launch a tensor away from the kernel's card or not contiguous, an int past 32
+  bits and anything that is none of a tensor, an int, a float and `nvrtc.U32`, but cannot know the
+  kernel's parameter types or count, so its caller hands it the kernel's own), and the scan of a
+  kernel's PTX for double precision (`unexpected_double_precision`), which `fused` runs on every
+  kernel as it is built.
 - `Solvers/fused.py`: the fused simulator on the card, for a model of one's own: every recording of
   a call simulated by one thread of one kernel, generated from the model and compiled at run time
   (`build`, `simulate`, `Result`), with its keys (`draw_key`, `key_from_seed`), its packed drive
@@ -1315,9 +1319,14 @@ does.
   global indices none of the call's earlier launches took, so that no two recordings of a call draw
   the same normals ([The fused simulator](#the-fused-simulator)). On either engine a noise of 0 draws
   nothing, and a noise above 0 leaves the simulations' draws as they would be without it.
-  `noise_seed` is 0 unless given, so every call left on it draws the same noise; and on a kernel two
-  calls with one `seed` from the same starts give the same recordings, bit for bit
-  (`tests/test_recordings.py::test_a_seed_fixes_the_recordings`).
+  `noise_seed` is 0 unless given, so every call left on it draws the same measurement noise at the
+  same places; and on a kernel two calls with one `seed` from the same starts give the same
+  recordings, bit for bit (`tests/test_recordings.py::test_a_seed_fixes_the_recordings`), so a
+  `seed` fixes a set only with its starts fixed too (`inits`, or a seeded `rng`) and its
+  `noise_seed`. A call takes no `row0`: every call's launches take their global indices from 0, so
+  two calls under one `seed` draw the same normals at the same places, and a seeded set is one call,
+  or parts under seeds of their own. A call returns the recordings alone, with no final states
+  (`fused.simulate`'s `Result.final` holds a kernel's).
 - **What is refused, before anything is simulated**, in this order, on every engine: a condition
   with a component on an entry point the model does not declare, and any condition for a model that
   declares none, whose drive is the one channel per variable that chi mode fills (field
@@ -1333,23 +1342,47 @@ does.
   the design records being built once, at a single time, before the first recording is simulated.
   Then, on a kernel, before anything is spent or drawn: a recording whose fine steps reach
   `fused.MAX_FINE_STEPS`, 2^24, on either side of its first frame, whichever recording of the
-  design it is (field `experiment`); and a kernel that cannot be built and test-launched, below. A
-  recording handed in that names no condition of the experiment or holds no whole number of frames,
-  and parameters or starts of the wrong shape, are a `ValueError`, a caller's mistake.
+  design it is (field `experiment`); a call past the memory budget, counted whole, an out-of-memory
+  error; and a kernel that cannot be built and test-launched; each below. A recording handed in
+  that names no condition of the experiment or holds no whole number of frames, and parameters or
+  starts of the wrong shape, are a `ValueError`, a caller's mistake.
+- **The call's memory, counted whole.** Before either kernel is built, `recordings._CallPeak` counts
+  the call against the budget its kernel's own check reads on the kernel's device
+  (`pipeline.sim_memory_budget_elements`, within the learned cap and the operator's memory limit):
+  the most any launch holds while it runs and its recordings are cut from it (`fused.peak_elements`
+  of the launch, its packed drive counted, and, while a slot of it is cut, that slot's channels
+  copied and its drive held twice in double), and, when the recordings are kept on that device,
+  every recording once cut and every start. Past the budget the call raises
+  `torch.OutOfMemoryError`, naming the rows that fit the whole call, before anything is built, drawn
+  or launched, and notes nothing in the learned cap; nothing splits a call. On a fallback the
+  processor's copy is counted against the processor's budget before it is built, the error naming
+  the card's failure. Left out of the count: the parameters, the scales and the steps, a few numbers
+  a row, and a packed drive's making in double on the processor, which outruns what the count holds
+  to spare only in recordings of a few frames driven by several components. Pinned by
+  `tests/test_recordings.py::test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent`
+  (the count to the element, on a design of two lengths whose longest launch alone fits the kernel's
+  own count) and, on the card, `::test_a_call_holds_no_more_on_the_card_than_its_count` (64 rows of
+  three recordings: the count 3.43 MiB, the peak measured over the call 2.76 MiB, the kernel's own
+  count 0.98 MiB).
 - **Built and test-launched before anything is spent.** `recordings._ready` builds the kernel from
   the call's own model and channels, on the step today's simulator takes for the model (the
   corrected step unless some variable's noise names that variable,
-  `CompiledUserModel.self_dependent_noise`), and test-launches it (`recordings._test_launch`) on two
-  rows of the call's first row's parameters, from starts of 0, every channel at a scale of 1 and an
-  offset of 0 with the call's measurement noise, every entry point at a scale of 1, under keys of 0,
-  on a clock of one settling step and two frames, once for each launch the call will make, so that
-  each launch's drive layout is compiled and run. The test-launch draws from no generator, and on the
-  card it waits for its launches, so that a fault in one is raised there.
+  `CompiledUserModel.self_dependent_noise`, which
+  `tests/test_recordings.py::test_the_call_builds_the_step_today_s_simulator_takes` pins with no
+  card), and test-launches it (`recordings._test_launch`) on two rows of the call's first row's
+  parameters, from starts of 0, every channel at a scale of 1 and an offset of 0 with the call's
+  measurement noise, every entry point at a scale of 1, under keys of 0, on a clock of one settling
+  step and two frames, once for each launch the call will make, so that each launch's drive layout
+  is compiled and run before any launch is made for real
+  (`::test_every_launch_s_drive_layout_is_test_launched_before_any_launch`). The test-launch draws
+  from no generator, and on the card it waits for its launches, so that a fault in one is raised
+  there.
 - **When a kernel cannot be built.**
   - The card's kernel that cannot be built or test-launched (no CUDA device, NVRTC refusing its
-    source, the driver refusing to load or launch it: a `RuntimeError` or an `OSError` from the
-    build or the test-launch) sends the call to the processor's copy when `fallback` allows, as it
-    does unless the caller turns it off: the call logs one warning record saying why, and its
+    source, the scan of its PTX finding double precision, the driver refusing to load or launch it:
+    a `RuntimeError` or an `OSError` from the build or the test-launch) sends the call to the
+    processor's copy when `fallback` allows, as it does unless the caller turns it off: once the
+    copy is built and test-launched the call logs one warning record saying why, and its
     recordings are simulated on the copy, so that a small job, such as an observation's
     recordings, still runs without the card
     (`tests/test_recordings.py::test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job`).
@@ -1357,9 +1390,9 @@ does.
     start is drawn (`::test_a_card_kernel_that_cannot_be_built_refuses_without_fallback`).
   - The processor's copy that cannot be built or test-launched (Zig's C compiler missing or refusing
     its source, its library not loading, its test-launch failing) is refused under the model,
-    saying why, and naming the card's failure too when it came after one
-    (`::test_a_processor_copy_that_cannot_be_built_is_refused`). Nothing falls back to today's
-    simulator.
+    saying why, and naming the card's failure too when it came after one, with no warning record
+    that the copy ran (`::test_a_processor_copy_that_cannot_be_built_is_refused`). Nothing falls
+    back to today's simulator.
   - A constant the printer refuses is no failure of a kernel's: it is refused as the printer refuses
     it, on either target, under the model, or under the experiment in a recorded channel, before
     anything is compiled
@@ -1367,11 +1400,12 @@ does.
 - **When a launch fails.** Once the kernel was built and test-launched, a launch that fails stops the
   call with `SimulationError` (`core.Simulator.simulator`), naming the engine it failed on, the error
   chained. An out-of-memory error (`pipeline._is_oom`) reaches the caller as it is, for it to
-  simulate fewer rows, and so does a refusal
+  simulate fewer rows, and so does a `ValueError`, a refusal or a caller's mistake that the
+  kernel's checks find before anything is launched
   (`::test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine`). A launch is
-  held whole, every row of it at once: one whose outputs pass the memory budget raises an
+  held whole too, every row of it at once: one whose outputs pass the memory budget raises an
   out-of-memory error, naming the rows that fit, before anything is allocated
-  ([The fused simulator](#the-fused-simulator)); `simulate_recordings` does not split it.
+  ([The fused simulator](#the-fused-simulator)).
 
 ## The fused simulator
 
@@ -1480,6 +1514,9 @@ do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, 
   (`tests/test_cpu_kernel.py::test_the_copy_draws_the_cards_philox_words`,
   `::test_the_copy_follows_the_card_on_shared_normals`), and over recordings of seconds the two are
   compared in law ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)).
+  Off the card the copy is held on its own: to Random123's published answers
+  (`::test_the_copy_gives_random123s_known_answers`) and to the card's checks' exact forms of the
+  drive, at their bound (`::test_the_copy_s_drive_follows_its_exact_forms`).
 - **The processor's folder.** ctypes loads a library from a file, so each process compiles into a
   folder of its own under the system's temporary folder (`tempfile.gettempdir()`), named
   `prism-kernels-` and eight random characters and made at its first build: each source and its
@@ -1487,44 +1524,60 @@ do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, 
   between processes, so a process's first build also builds Zig's C library for the processor,
   about 15 s, and leaves the folder at about 70 MiB; a later source takes well under a second. A
   compile still running after `cpu_kernel.COMPILE_SECONDS`, 300 s, is stopped, with every process it
-  started. As the process exits its libraries are released and its folder is removed, unless a call
-  or a compile is still running; a process that ends otherwise, stopped by force, leaves its folder,
-  and the next process's first build removes every folder whose `alive` is no longer held, never one
-  whose process runs (`tests/test_cpu_kernel.py::test_a_finished_process_leaves_no_folder_behind`).
-  Zig is run as `python -m ziglang` with its arguments as a list, which no shell reads, and the
-  library is loaded by its full path, so a temporary folder under a path that holds spaces or
-  letters outside ASCII is no different
+  started, at once (`tests/test_cpu_kernel.py::test_a_compile_past_its_time_is_stopped`, its error
+  within 10 s where Zig's first compile takes about 15). As the process exits its libraries are
+  released and its folder is removed, unless a call or a compile is still running; a process that
+  ends otherwise, stopped by force, leaves its folder, and the next process's first build removes
+  every folder whose `alive` is no longer held, never one whose process runs
+  (`::test_a_finished_process_leaves_no_folder_behind`). Zig is run as `python -m ziglang` with its
+  arguments as a list, which no shell reads, and the library is loaded by its full path, so a
+  temporary folder under a path that holds spaces or letters outside ASCII is no different; nor is a
+  `TEMP` there, in which Zig's compiler, inheriting it, writes its own temporary files
   (`::test_the_copy_compiles_under_a_path_with_spaces_and_accents`). Nothing is added to the
   configuration's roots.
-- **Memory.** A call holds its outputs and its starts (`fused.peak_elements`: for each recording its
-  channels and its drive at every frame, its start and its final state; the parameters and the
-  drive's settings, a few numbers a row, are left out). Its outputs are its result, so a call is held
+- **Memory.** A call holds its outputs, its starts and its packed drive (`fused.peak_elements`: for
+  each recording its channels and its drive at every frame, its start and its final state, and, told
+  the drive's `components`, at each entry point its scale and nine numbers a component, which
+  outweigh a short recording's frames; the parameters and the channels' scales and offsets, a few
+  numbers a row, are left out). Its outputs are its result, so a call is held
   whole, in one launch: no split inside a call could lower what it holds. Before allocating anything,
   `simulate` checks the call against the budget today's planner plans against on the kernel's device
   (`pipeline.sim_memory_budget_elements`: on the card the free memory reported less its headroom, on
   the processor a fixed 4 GiB, either within the learned cap and the memory limit); over it, it
   raises `torch.OutOfMemoryError`, which `pipeline._is_oom` recognises, naming the rows asked for and
   the rows that fit, having allocated nothing and noted nothing. The split to fit is the caller's: it
-  sizes its calls by `fused.rows_that_fit`, splitting a batch by whole rows, each call at its rows'
-  global place (`row0`), which changes no number
-  (`tests/test_fused_kernel.py::test_a_split_batch_equals_the_whole`). On the card, an out-of-memory
-  in allocating a call, where the free memory was read too high, is noted in the learned cap with the
-  call's elements and raised
+  sizes its calls by `fused.rows_that_fit` (told the components too), splitting a batch by whole
+  rows, each call at its rows' global place (`row0`), which changes no number
+  (`tests/test_fused_kernel.py::test_a_split_batch_equals_the_whole`;
+  `tests/test_cpu_kernel.py::test_a_packed_drive_is_counted_in_a_call_s_memory`). On the card, an
+  out-of-memory in allocating a call, where the free memory was read too high, is noted in the
+  learned cap with the call's elements and raised
   ([Memory planning](#memory-planning-and-out-of-memory-recovery)). On the processor, torch's
   allocator refuses in a plain `RuntimeError`, which `pipeline._is_oom` does not recognise, so a
   call's allocation it refuses is raised as an out-of-memory error, chained from torch's own, and the
-  learned cap, which is the card's, is left as it was. The kernel's one caller holds more: a call of
+  learned cap, which is the card's, is left as it was; the cap and the memory limit, the card's,
+  bound the processor's budget too. The kernel's one caller holds more, and takes longer: a call of
   `simulate_recordings` cuts each recording out of a launch's frame-major outputs as a tensor of its
-  own while those outputs are still held, so at its peak it holds them about twice (measured on 30
-  November 2026 on an RTX 5070 Ti: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32
-  recordings of 6,809 frames), where `fused.peak_elements`, by which `rows_that_fit` sizes a call and
-  `simulate` checks it, counts the kernel's own hold alone.
+  own while those outputs are still held, and puts its drive into its unit through double, so at its
+  peak it holds them about twice (measured on 30 November 2026 on an RTX 5070 Ti, under a memory
+  limit of 6 GiB: 6,972 MiB against the kernel's 3,405 MiB, at 2,048 rows of 32 recordings of 6,809
+  frames), and it costs 1.12 to 2.79 times its kernel's launch, the most at many recordings a row
+  (154.7 ms against 55.5 ms there): the cut about 0.2 ms a million recording-frames, and a set-up of
+  6.5 to 14 ms a call, mostly unit conversions. `fused.peak_elements`, by which `rows_that_fit`
+  sizes a call and `simulate` checks it, counts the kernel's own hold alone, so
+  `simulate_recordings` counts its whole call before anything is built, and the memory limit bounds
+  it ([An experiment's recordings](#an-experiments-recordings), "The call's memory, counted whole").
 - **The guard.** A recording whose fine steps reach `fused.MAX_FINE_STEPS`, 2^24, on either side of
   its first frame is refused under the experiment, before anything is allocated or launched, saying
   how to bring it under the bound (`fused._refuse_past_the_guard`): below 2^24 a single-precision
   count of the steps is exact, and so is a tone's phase, to about 1e-7 of a cycle.
 - **When a build fails.** On the card, NVRTC's failure is an `nvrtc.CompileError` holding the
-  compiler's log, and the driver's failure to load or launch a kernel a `RuntimeError` naming the
+  compiler's log, a kernel whose PTX computes in double precision an `nvrtc.CompileError` naming the
+  lines (below), NVRTC or the driver that the binding cannot load (the library missing, a function
+  it calls missing from it, torch's helper not where the binding looks) an `nvrtc.CompileError` or a
+  `RuntimeError`, chained from its cause
+  (`tests/test_kernel_printer.py::test_a_library_that_cannot_be_loaded_is_the_binding_s_own_error`),
+  and the driver's failure to load or launch a kernel a `RuntimeError` naming the
   driver's error. On the processor every failure to build or load the copy (its folder or its source
   not made or written, Zig not started, not compiling or not finishing in time, the library not
   loading) is a `cpu_kernel.CompileError`, chained from the system's error, which carries Zig's own
@@ -1535,8 +1588,11 @@ do, are exactly `core/SBI/recordings.py` and the fused simulator's two modules, 
   double literal or function slipped into a kernel would make it slower and compute otherwise,
   unseen. `nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a double,
   but the three instructions inside NVIDIA's own sinf, cosf and tanf, on a branch taken only for an
-  argument past about 105,000. Nothing scans a kernel as it is built: the suites hold every shipped
-  model's kernel to the scan
+  argument past about 105,000. `fused._kernel` runs it on every kernel's PTX, each drive layout's
+  included, as it is compiled, before it is loaded or kept, and raises `nvrtc.CompileError` naming
+  the lines, which a call's fallback takes as it takes any failure to build
+  (`tests/test_fused_kernel.py::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`);
+  the suites also hold every shipped model's kernel to the scan
   ([The fused simulator](rules-and-traps.md#the-fused-simulator) in Rules and traps).
 - **The name on its recordings.** Every recording a kernel makes names its simulator,
   `fused.SIMULATOR_VERSION`, `"fused/1"`, raised by hand when the simulated law changes, as the

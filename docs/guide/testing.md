@@ -115,7 +115,7 @@ and the session guards).
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
     capture, and that the corrected step's graph equals its eager loop), one in
     `tests/test_diagnostics.py`, and the fused simulator's: 19 in `tests/test_kernel_printer.py`,
-    all 33 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 8 in
+    all 34 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 12 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -170,40 +170,49 @@ and the session guards).
   problem it names by its place, the reader's rules across the file's parts and against its family,
   the writer, which reads its own text back, the default experiment and the shipped acceptance
   experiment; it imports no torch at its top, and writes only into a folder of the test's own.
-  `tests/test_recordings.py` (39 tests, 8 of them on the card): an observation's recordings
+  `tests/test_recordings.py` (46 tests, 12 of them on the card): an observation's recordings
   simulated from an experiment (`core.SBI.recordings`). On today's simulator, asked for by name,
   against the observation and the forced drive the simulated observation makes today, with its
   noise and its draws; on every engine, the refusals before anything is simulated, and the same
   shapes from each; on the fused simulator's kernels, the law against today's simulator, the
-  default engine by device, each row's own time scale, scales and offsets, the starts, the seed, the
-  measurement noise's own key, the launches of different lengths, the guard, and what a kernel that
-  cannot be built, or a launch that fails, does; and the memory planner's count of a long settling,
+  card's side with no fallback, the default engine by device, the step each model takes, each
+  row's own time scale, scales and offsets, the starts, the seed, the measurement noise's own key
+  and shape, the launches of different lengths and their global indices, the guard, the whole
+  call's memory counted before anything is built (and, on the card, its peak within the count),
+  every launch's layout test-launched before any launch, and what a kernel that cannot be built,
+  or a launch that fails, does; and the memory planner's count of a long settling,
   and the check that only the recordings path reaches an experiment's drive. It writes nothing but
   today's observations, into a store of the test's own, and the processor's kernels, into the
   process's own temporary folder, and it registers the models of your own from their files and
   takes out at its end those it registered.
-- **The fused simulator's suites.** `tests/test_kernel_printer.py` (26 tests, 19 of them on the
-  card): the C printer's rules node by node, on the processor; and on the card the printed text
+- **The fused simulator's suites.** `tests/test_kernel_printer.py` (27 tests, 19 of them on the
+  card): the C printer's rules node by node, on the processor, and a library the binding cannot
+  load raised as the binding's own error, with no card; and on the card the printed text
   compiled by NVRTC, against the arithmetic of today's compiled step at random points of each
   shipped typed model's box and of a synthetic model that uses every function and every power of
   the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
   of argument reaching a kernel, from a thread that has run nothing on the card as from any other.
-  `tests/test_fused_kernel.py` (33 tests, all on the card): the kernel's step against today's
+  `tests/test_fused_kernel.py` (34 tests, all on the card): the kernel's step against today's
   compiled step on shared normals, its random numbers (Random123's published answers, two calls, a
   restored generator, a seed, a split batch and a row alone at its place), its memory budget, each
   drive kind against its exact form, an offset alone, the drive at the frames, the guard, a
-  recording that blows up, the measurement noise's own stream, the double-precision scan of every
-  shipped model's whole kernel, and what the kernel would misread. `tests/test_cpu_kernel.py` (18
-  tests, 5 of them on the card): the processor's copy, its printed arithmetic against the same
-  reference, the card's Philox words, the random contract however a call's recordings fall into
-  the threads' slices, its frames against the card's on shared normals, a temporary folder under a
-  path with a space and an accent, the folders of ended processes, its memory budget, and Zig's
-  failures, each a `CompileError`. The three share `tests/_kernels.py`, beside `tests/_fixtures.py`:
-  the shipped typed models registered from their files and taken out again (`shipped_models`), the
-  synthetic model, the points the printed expressions are checked at and the reference they are
-  checked against, the typed 3D model's parameters, starts, record clock and recording conditions,
-  the card's short integration on which a kernel's step is checked, and Random123's published
-  answers. `tests/test_recordings.py`, above, runs the kernels through the recordings path.
+  recording that blows up, the measurement noise's own stream and shape, the double-precision scan
+  of every shipped model's whole kernel and of each kernel as it is built, and what the kernel
+  would misread. `tests/test_cpu_kernel.py` (25 tests, 5 of them on the card): the processor's
+  copy, its printed arithmetic against the same reference, Random123's published answers and the
+  card's Philox words, the counter's second block, the measurement noise kept off the dynamics'
+  normals under one key, the random contract however a call's recordings fall into the threads'
+  slices, its drive against the card's checks' exact forms, its frames against the card's on
+  shared normals, a temporary folder, `TEMP` with it, under a path with a space and an accent, the
+  folders of ended processes, its memory budget with a packed drive counted, the guard and what it
+  would misread, and Zig's failures, each a `CompileError`, a compile past its time stopped at once.
+  The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the shipped typed models
+  registered from their files and taken out again (`shipped_models`), the synthetic model, the
+  points the printed expressions are checked at and the reference they are checked against, the
+  typed 3D model's parameters, starts, record clock and recording conditions, the card's short
+  integration on which a kernel's step is checked, the drives checked against their exact forms on
+  either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
+  above, runs the kernels through the recordings path.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -603,7 +612,7 @@ Then delete the scratch folder, as the recipe says.
 
 Nothing the card smoke gate runs reaches the fused simulator
 ([The fused simulator](architecture.md#the-fused-simulator)): no stage simulates on it, and its one
-caller, `simulate_recordings`, is called by no front end yet. Its card tests are the 65 gpu-marked
+caller, `simulate_recordings`, is called by no front end yet. Its card tests are the 70 gpu-marked
 tests of the four suites that reach it, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
 `core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, from the repository root:
@@ -612,21 +621,26 @@ After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solve
 - `tests/test_kernel_printer.py`, 19: the printed text compiled by NVRTC against the arithmetic of
   today's compiled step, the scan of the PTX for double precision, the compiler's log, and the
   arguments a kernel takes.
-- `tests/test_fused_kernel.py`, all 33: the kernel itself.
+- `tests/test_fused_kernel.py`, all 34: the kernel itself, its PTX scanned as it is built among
+  them.
 - `tests/test_cpu_kernel.py`, 5: the processor's copy drawing the card's Philox words, and its frames
   against the card's on shared normals, on both steps, spontaneous and driven.
-- `tests/test_recordings.py`, 8: the card's engine, the default engine on a CUDA device, the
+- `tests/test_recordings.py`, 12: the card's engine, the default engine on a CUDA device, the
   processor's copy asked for on one, the fallback and the refusal when the card's kernel cannot be
-  compiled or test-launched, and the law against today's simulator
-  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)).
+  compiled, its PTX holds double precision or it cannot be test-launched, a driven layout that
+  cannot be built found before any launch, a call's peak on the card within its count, and the
+  law against today's simulator
+  ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
+  engine and the law with no fallback, so that each runs on the card's kernel or fails.
 
-How long the four files take, each run whole: `tests/test_kernel_printer.py` about 5 s;
-`tests/test_fused_kernel.py` about 5.5 s once the driver holds the kernels' machine code, and about
-10 s on its first run after a change to the kernel's text, while the driver compiles the new PTX;
-`tests/test_cpu_kernel.py` about 55 s, most of it three cold compiles of Zig's C library, about 15 s
-each: a process's first build, and the builds of the test of the accented path and of the child
-process, each in a folder of its own; and `tests/test_recordings.py` about two minutes, of which
-the law test takes about 12 s once the process has built the processor's copy.
+Run alone, the 70 took 35 s on 30 November 2026. How long the four files take, each run whole:
+`tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
+holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
+text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
+three cold compiles of Zig's C library, about 15 s each: a process's first build, and the builds of
+the test of the accented path and of the child process, each in a folder of its own; and
+`tests/test_recordings.py` about two minutes, of which the law test takes about 11 s once the
+process has built the processor's copy.
 
 ## What a green suite does not certify
 

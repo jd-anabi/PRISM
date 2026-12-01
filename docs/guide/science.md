@@ -1360,6 +1360,24 @@ today's simulator. What it computes, set against today's:
   card kernel's within 1e-4, on both steps, spontaneous and driven
   (`::test_the_copy_follows_the_card_on_shared_normals`). Measured over 256 rows, 47 to 55 % of its
   frames were the card's to the bit, the rest within 5.4e-6.
+- **The speed.** Measured on 30 November 2026 on an RTX 5070 Ti, at the training geometry: 2,048
+  rows of one spontaneous recording on the master box at the master cell's values, at the kept
+  draws nearest the median and the 99th percentile of a recording's fine steps (6,809 frames at a
+  time scale of 6.96 ms, and 23,333 at 3.55 ms). The kernel's own launch took 17.0 ms and 105.7 ms,
+  against today's simulator's 0.727 s and 17.05 s on the card (its captured graphs replayed, under
+  a memory limit of 6 GiB, the longer in four batches of 512): 42.7 and 161 times as fast. A whole
+  call through `simulate_recordings` took 25.0 ms and 118.4 ms: 29 and 144 times. A call costs more
+  than its kernel, the most at many recordings a row
+  ([The fused simulator](architecture.md#the-fused-simulator), its "Memory"). On the processor, 64
+  rows of one recording at the median geometry took the processor's copy 33.3 ms through the call,
+  against today's simulator's 25.0 s on the processor: about 750 times as fast.
+- **A power near 2, 3 or −2 on the processor.** torch's own processor `pow` takes a power whose
+  exponent is within float32's rounding of 2, 3 or −2, but not exactly it, by its base's layout:
+  as the product for a contiguous base, which is what the card computes whatever the layout and
+  what the printer writes, but as the power of the double exponent for a strided one, which is not
+  a number at a negative base. So today's simulator on the processor gives NaN there, where the
+  fused simulator, on the card and on the processor, gives the product. No shipped model has such
+  an exponent.
 
 ## Open questions
 

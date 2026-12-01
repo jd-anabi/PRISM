@@ -803,12 +803,29 @@ and what it computes against today's simulator in
   that fit (`fused.rows_that_fit` sizes a call in whole rows); a recording's normals depend only on
   the key, its global index, `(row0 + r) * recordings_per_row + s`, and the step, so a part run at its
   rows' `row0` draws what those rows drew in the whole; and `core.SBI.recordings.simulate_recordings`
-  gives each launch of a call global indices none of its earlier launches took. Pinned by
+  gives each launch of a call global indices none of its earlier launches took. That call itself
+  takes no `row0`: every call's launches take their global indices from 0, so it cannot be split at
+  a global place, and a seeded set is one call, or parts under seeds of their own; two calls under
+  one seed draw the same normals at the same places. Pinned by
   `tests/test_fused_kernel.py::test_a_split_batch_equals_the_whole` and
   `::test_a_row_run_alone_at_its_place_equals_that_row`, bit for bit, driven recordings included;
   on the processor by `tests/test_cpu_kernel.py::test_the_copy_keeps_the_random_contract`; and, for
   the launches of one call, by
-  `tests/test_recordings.py::test_recordings_of_different_lengths_draw_different_noise`.
+  `tests/test_recordings.py::test_recordings_of_different_lengths_draw_different_noise`, at three
+  rows, where the next launch's first row found by rounding down would overlap the last's.
+- **A call of `simulate_recordings` is counted whole before anything is spent.** The kernel's own
+  check counts one launch's outputs. A call holds every launch's recordings, each cut out of its
+  launch's frame-major outputs as a tensor of its own while those are still held, its drive put
+  through double, so at its peak about twice the kernel's count (6,972 MiB against 3,405 measured,
+  past an operator's memory limit of 6 GiB); and a design of two lengths spent its first launch
+  before the second's check could refuse it. Guard: `core.SBI.recordings._CallPeak`, before the
+  card's kernel is built, and before the processor's copy is built (on a fallback too), counts the
+  whole call against the budget its kernel's own check reads on that device
+  (`pipeline.sim_memory_budget_elements`, the memory limit within it) and raises
+  `torch.OutOfMemoryError` naming the rows that fit, nothing built, drawn or noted in the learned
+  cap. Pinned by
+  `tests/test_recordings.py::test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent`
+  and, on the card, `::test_a_call_holds_no_more_on_the_card_than_its_count`.
 - **The measurement noise is a stream of its own.** It is the instrument's noise, not the cell's:
   drawn at the dynamics' counters it would repeat normals the dynamics drew, and a channel without
   noise must stay exactly the noiseless one. Guard: the kernel (`prism_record`, in
@@ -816,17 +833,25 @@ and what it computes against today's simulator in
   recording's global index, only when some channel's noise is above 0, and adds it only to a channel
   whose noise is above 0; the dynamics draw at stream 0 under the call's key. `simulate_recordings`
   makes `noise_key` from the caller's `noise_seed` (`fused.key_from_seed`), whatever key the dynamics
-  take. Pinned by `tests/test_fused_kernel.py::test_measurement_noise_is_its_own_stream` (a channel
-  without noise bit for bit the noiseless one beside a channel with a noise of 2.0, whose standard
-  deviation is within 3 % of 2.0, and the final states bit for bit) and
-  `tests/test_recordings.py::test_the_measurement_noise_is_keyed_by_its_own_seed`.
+  take; one number given as both seeds makes one key, and then the counter's stream word alone keeps
+  the noise off the dynamics' normals. A channel's noise and a variable's normals past the fourth
+  come from the counter's second block. Pinned by
+  `tests/test_fused_kernel.py::test_measurement_noise_is_its_own_stream` (a channel without noise bit
+  for bit the noiseless one beside a channel with a noise of 2.0, whose standard deviation is within
+  3 % of 2.0 and whose shape a Kolmogorov-Smirnov test does not tell from a normal law's, and the
+  final states bit for bit),
+  `tests/test_recordings.py::test_the_measurement_noise_is_keyed_by_its_own_seed` (its shape too),
+  `tests/test_cpu_kernel.py::test_the_measurement_noise_is_not_the_dynamics_normals_under_one_key`
+  and `::test_the_counter_s_block_word_reaches_a_fifth_variable_and_a_fifth_channel`.
 - **The processor's copy compiles under a path with spaces and accents.** A user's temporary folder
   may sit under a profile whose name holds a space or a letter outside ASCII, and a compile that
   failed there would fail on that machine alone. Guard: `core.Solvers.cpu_kernel._run_zig` runs Zig
   as `python -m ziglang` with its arguments as a list, which no shell reads; `cpu_kernel._compile`
   writes the source in UTF-8 and loads the library by its full path. Pinned by
   `tests/test_cpu_kernel.py::test_the_copy_compiles_under_a_path_with_spaces_and_accents`, whose
-  temporary folder is `temp folder é`.
+  temporary folder is `temp folder é`, named by `TEMP`, `TMP` and `TMPDIR`, which Zig's compiler
+  inherits and writes its own temporary files in (handed them without the accent, it cannot
+  compile).
 - **No double precision in a kernel but the three instructions inside NVIDIA's sin, cos and tan.**
   A card computes double precision at a small fraction of its single-precision rate, and today's
   simulator computes in single precision, so a double literal or function slipped into a kernel makes
@@ -834,13 +859,17 @@ and what it computes against today's simulator in
   literal with an `f` suffix (`core.Models.cuda_model.f32_literal`); and
   `core.Solvers.nvrtc.unexpected_double_precision` lists the lines of a kernel's PTX that use a
   double, but the conversion, the product and the conversion back inside NVIDIA's own sinf, cosf and
-  tanf, once for each call, which torch's own sin runs too. Nothing scans a kernel as it is built;
-  the suites do. Pinned by
+  tanf, once for each call, which torch's own sin runs too; and `core.Solvers.fused._kernel` runs it
+  on each kernel's PTX as the kernel is built, before it is loaded or kept, raising
+  `nvrtc.CompileError` naming the lines, which a call's fallback takes. Pinned by
   `tests/test_kernel_printer.py::test_no_double_precision_but_nvidias_trigonometry` (each model's
-  printed code, and the scan finding a slip, alone or beside a sine) and
+  printed code, and the scan finding a slip, alone or beside a sine),
   `tests/test_fused_kernel.py::test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry`
   (every shipped model's whole kernel, on both steps, its noise drawn or read from a buffer,
-  spontaneous and with one and with three components a recording).
+  spontaneous and with one and with three components a recording),
+  `::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`, and the `scan` cases of
+  `tests/test_recordings.py::test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job`
+  and `::test_a_card_kernel_that_cannot_be_built_refuses_without_fallback`.
 
 ### The chi probe set and its Fisher
 
