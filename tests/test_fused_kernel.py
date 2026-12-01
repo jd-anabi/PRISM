@@ -25,7 +25,6 @@ trigonometry; and what the kernel would misread is refused before the launch.
 Every test runs on the card. Nothing here writes a file: the shipped models are registered in memory and taken out again.
 """
 import functools
-import math
 import re
 
 import pytest
@@ -36,8 +35,9 @@ from core.Models import user_model
 from core.refusals import Refusal
 from core.SBI import clock, pipeline
 from core.Solvers import fused, nvrtc, sdeint
-from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _clock, _conditions,
-                            _params, _shared_normals_case, _starts, shipped_models)
+from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _check_long_drive,
+                            _check_rows_drive, _clock, _conditions, _long_drive, _params, _rows_drive,
+                            _shared_normals_case, _starts, shipped_models)
 
 pytestmark = pytest.mark.gpu
 
@@ -350,41 +350,16 @@ def test_the_corrected_step_follows_todays(specs, name, driven):
 
 # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_each_drive_kind_follows_its_exact_form(specs):
-    """Over a recording of 60 s at the box's shortest time scale (3.55 ms: 12 fine steps a 1 ms frame, after a settling
-    of 4,000 steps of 0.025), each kind against its exact form in double precision on the clock's double-precision
-    times: a tone at 226 Hz and a triangle, each with an offset; a step whose onset is 1.2345 s; a decaying exponential
-    from 2 s with a time constant of 0.7 s; each at a force scale of 4. Every fine point is within 2e-6 of the
-    amplitude over the scale, and the step switches on at the first fine point at or after its onset. Today's tone,
-    built in single precision on the clock's single-precision times, is the same tone less exactly: off by more than
-    that bound, by less than 2 % of its amplitude."""
-    compiled = specs[_TYPED].compiled
-    clk = clock.FrameClock(stride=12, step=(1.0 / 3.55) / 12, t_scale=3.55, n_transient=4000, transient_step=0.025,
-                           n_points=60_000, dt_exp=1.0, chunk_len=config.CHUNK_LEN)
-    amp, scale = 2.0, 4.0
-    tone = {"amp": amp, "freq": 0.226, "phase": 1.0, "offset": 0.5}
-    triangle = {"amp": amp, "freq": 0.0731, "phase": 2.5, "offset": -0.3}
-    step = {"amp": amp, "onset": 1234.5}
-    decay = {"amp": amp, "onset": 2000.0, "tau": 700.0}
-    conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "triangular", triangle)],
-                  [drives.Component("F", "step", step)], [drives.Component("F", "exponential", decay, -1.0)]]
-    pack = fused.pack_drive(compiled, conditions, torch.full((1, 1), scale, device=_CARD), clk, 1, 4)
-    got = _probe(pack, clk)[:, 0].double().cpu()
-    t = clk.drive_times(torch.float64)[:got.shape[1]]
-
-    def angle(settings):
-        return 2 * math.pi * settings["freq"] * t + settings["phase"]
-
-    exact = torch.stack([
-        amp * torch.sin(angle(tone)) + tone["offset"],
-        amp * (2 / math.pi) * torch.asin(torch.sin(angle(triangle))) + triangle["offset"],
-        amp * (t >= step["onset"]).double(),
-        torch.where(t >= decay["onset"], amp * torch.exp(-(t - decay["onset"]) / decay["tau"]), 0.0)]) / scale
-    error = (got - exact).abs().max(dim=1).values
-    assert (error <= 2e-6 * amp / scale).all(), error.tolist()
-    first = int(torch.nonzero(t >= step["onset"])[0, 0])
-    assert int(torch.nonzero(got[2])[0, 0]) == first and bool((got[2, first:] == amp / scale).all())
-    today = drives.carrier("sin", tone, clk.drive_times(torch.float32))[0, :got.shape[1]].double() / scale
-    assert 2e-6 * amp / scale < float((today - exact[0]).abs().max()) < 0.02 * amp / scale
+    """Over a recording of 60 s at a time scale of 3.55 ms, the training draws' at the 99th percentile of their fine
+    steps (12 fine steps a 1 ms frame, after a settling of 4,000 steps of 0.025), each kind against its exact form in
+    double precision on the clock's double-precision times: a tone at 226 Hz and a triangle, each with an offset; a
+    step whose onset is 1.2345 s; a decaying exponential from 2 s with a time constant of 0.7 s; each at a force scale
+    of 4. Every fine point is within 2e-6 of the amplitude over the scale, and the step switches on at the first fine
+    point at or after its onset. Today's tone, built in single precision on the clock's single-precision times, is the
+    same tone less exactly: off by more than that bound, by less than 2 % of its amplitude. (The processor's copy is
+    held to the same forms, test_cpu_kernel.py.)"""
+    clk, pack = _long_drive(specs[_TYPED].compiled, _CARD)
+    _check_long_drive(_probe(pack, clk), clk)
 
 
 def test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settling(specs):
@@ -394,30 +369,8 @@ def test_the_drive_is_exact_at_a_time_scale_for_each_row_and_onsets_in_the_settl
     row, a step and a decaying exponential whose onsets fall inside both rows' settlings, each row at a scale of its
     own, follow their exact forms on the clock's double-precision times, row by row, within 2e-6 of the amplitude over
     the scale at every fine point; and the step switches on at each row's first fine point at or after its onset."""
-    compiled = specs[_TYPED].compiled
-    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000, config.CHUNK_LEN)
-    assert clk.per_row and clk.stride == 12
-    amp, phases = 2.0, torch.tensor([1.0, 2.5], dtype=torch.float64)
-    tone = {"amp": amp, "freq": 0.226, "phase": phases, "offset": 0.5}
-    step = {"amp": amp, "onset": -123.4567}
-    decay = {"amp": amp, "onset": -234.5678, "tau": 500.0}
-    scales = torch.tensor([[4.0], [7.0]], device=_CARD)
-    conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "step", step)],
-                  [drives.Component("F", "exponential", decay, -1.0)]]
-    got = _probe(fused.pack_drive(compiled, conditions, scales, clk, 2, 3), clk)[:, 0].double().cpu().reshape(2, 3, -1)
-    t = clk.drive_times(torch.float64)[:, :got.shape[-1]]
-    for row in range(2):
-        assert t[row, 0] < decay["onset"] < step["onset"] < 0.0, row        # both onsets inside the row's settling
-    scale = scales.double().cpu().unsqueeze(-1)
-    exact = torch.stack([
-        amp * torch.sin(2 * math.pi * tone["freq"] * t + phases.unsqueeze(1)) + tone["offset"],
-        amp * (t >= step["onset"]).double(),
-        torch.where(t >= decay["onset"], amp * torch.exp(-(t - decay["onset"]) / decay["tau"]), 0.0)], dim=1) / scale
-    error = (got - exact).abs().amax(dim=-1)
-    assert (error <= 2e-6 * amp / scale[:, :, 0]).all(), error.tolist()
-    for row in range(2):
-        first = int(torch.nonzero(t[row] >= step["onset"])[0, 0])
-        assert int(torch.nonzero(got[row, 1])[0, 0]) == first and bool((got[row, 1, first:] != 0).all()), row
+    clk, pack = _rows_drive(specs[_TYPED].compiled, _CARD)
+    _check_rows_drive(_probe(pack, clk), clk)
 
 
 def test_an_offset_alone_drives_the_model(typed):

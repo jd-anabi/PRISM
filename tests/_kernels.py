@@ -5,10 +5,12 @@ The shipped typed models, registered from their files and taken out again (``shi
 typed for the printer's check alone; the points the printed expressions are checked at, on the card or the processor,
 and the reference they are checked against, the closures of the forms today's compiled step computes; the typed 3D
 model's parameters, starts, record clock and recording conditions; the card's short integration of a model, on which a
-kernel's step is checked; and Random123's published answers for Philox4x32-10, with the kernel the card draws them by.
+kernel's step is checked; the drives checked against their exact forms, on either target, and those forms; and
+Random123's published answers for Philox4x32-10, with the kernel the card draws them by.
 """
 import contextlib
 import json
+import math
 from pathlib import Path
 
 import sympy
@@ -256,6 +258,100 @@ def _shared_normals_case(spec, driven: bool, rows: int = 512):
         scales = torch.linspace(8.0, 12.0, rows, device=_CARD).unsqueeze(1)
         pack = fused.pack_drive(compiled, [components], scales, clk, rows, 1)
     return clk, params, starts, normals, pack
+
+
+# ── the drive against its exact forms ────────────────────────────────────────────────────────────────────────────────
+# A long recording's four components, one a recording slot, each at the force scale _LONG_SCALE, in the cell's units: a
+# tone at 226 Hz and a triangle, each with an offset; a step whose onset is 1.2345 s; a decaying exponential from 2 s
+# with a time constant of 0.7 s.
+_AMP, _LONG_SCALE = 2.0, 4.0
+_LONG_TONE = {"amp": _AMP, "freq": 0.226, "phase": 1.0, "offset": 0.5}
+_LONG_TRIANGLE = {"amp": _AMP, "freq": 0.0731, "phase": 2.5, "offset": -0.3}
+_LONG_STEP = {"amp": _AMP, "onset": 1234.5}
+_LONG_DECAY = {"amp": _AMP, "onset": 2000.0, "tau": 700.0}
+# The per-row clock's three components, each row at a scale of its own: a tone with a phase for each row and an offset,
+# a step and a decaying exponential whose onsets fall inside both rows' settlings.
+_ROWS_TONE = {"amp": _AMP, "freq": 0.226, "offset": 0.5}
+_ROWS_PHASES = (1.0, 2.5)
+_ROWS_STEP = {"amp": _AMP, "onset": -123.4567}
+_ROWS_DECAY = {"amp": _AMP, "onset": -234.5678, "tau": 500.0}
+_ROWS_SCALES = (4.0, 7.0)
+
+
+def _long_drive(compiled, device: torch.device) -> tuple[clock.FrameClock, torch.Tensor]:
+    """A recording of 60 s at a time scale of 3.55 ms, the training draws' at the 99th percentile of their fine steps
+    (12 fine steps a 1 ms frame, after a settling of 4,000 steps of 0.025), and its packed drive on ``device``: one row
+    of four recordings, each driven by one of the long recording's four components."""
+    clk = clock.FrameClock(stride=12, step=(1.0 / 3.55) / 12, t_scale=3.55, n_transient=4000, transient_step=0.025,
+                           n_points=60_000, dt_exp=1.0, chunk_len=config.CHUNK_LEN)
+    conditions = [[drives.Component("F", "sin", _LONG_TONE)], [drives.Component("F", "triangular", _LONG_TRIANGLE)],
+                  [drives.Component("F", "step", _LONG_STEP)],
+                  [drives.Component("F", "exponential", _LONG_DECAY, -1.0)]]
+    return clk, fused.pack_drive(compiled, conditions, torch.full((1, 1), _LONG_SCALE, device=device), clk, 1, 4)
+
+
+def _check_long_drive(drive: torch.Tensor, clk: clock.FrameClock) -> None:
+    """``drive``, the drive a kernel computes from ``_long_drive``'s pack at every fine point of its clock, (recordings,
+    entry points, points), against each component's exact form in double precision on the clock's double-precision
+    times: every fine point within 2e-6 of the amplitude over the scale, and the step switched on at the first fine
+    point at or after its onset. And today's tone, built in single precision on the clock's single-precision times
+    (``drives.carrier``), is the same tone less exactly: off its exact form by more than that bound, and by less than
+    2 % of its amplitude."""
+    got = drive[:, 0].double().cpu()
+    t = clk.drive_times(torch.float64)[:got.shape[1]]
+
+    def angle(settings):
+        return 2 * math.pi * settings["freq"] * t + settings["phase"]
+
+    exact = torch.stack([
+        _AMP * torch.sin(angle(_LONG_TONE)) + _LONG_TONE["offset"],
+        _AMP * (2 / math.pi) * torch.asin(torch.sin(angle(_LONG_TRIANGLE))) + _LONG_TRIANGLE["offset"],
+        _AMP * (t >= _LONG_STEP["onset"]).double(),
+        torch.where(t >= _LONG_DECAY["onset"], _AMP * torch.exp(-(t - _LONG_DECAY["onset"]) / _LONG_DECAY["tau"]),
+                    0.0)]) / _LONG_SCALE
+    error = (got - exact).abs().max(dim=1).values
+    assert (error <= 2e-6 * _AMP / _LONG_SCALE).all(), error.tolist()
+    first = int(torch.nonzero(t >= _LONG_STEP["onset"])[0, 0])
+    assert int(torch.nonzero(got[2])[0, 0]) == first and bool((got[2, first:] == _AMP / _LONG_SCALE).all())
+    today = drives.carrier("sin", _LONG_TONE, clk.drive_times(torch.float32))[0, :got.shape[1]].double() / _LONG_SCALE
+    assert 2e-6 * _AMP / _LONG_SCALE < float((today - exact[0]).abs().max()) < 0.02 * _AMP / _LONG_SCALE
+
+
+def _rows_drive(compiled, device: torch.device) -> tuple[clock.FrameClock, torch.Tensor]:
+    """A clock of a time scale for each row (``clock.rows_clock``, the clock every call of several rows runs on): two
+    rows at 3.55 and 12 ms sharing one stride and a settling of 4,000 steps, each at its own time scale, so that the
+    settling spans 0.355 s before the first frame in one row and 1.2 s in the other; and the packed drive on ``device``
+    of three recordings a row, each driven by one of the per-row clock's three components, each row at its scale."""
+    clk = clock.rows_clock(1.0, [3.55, 12.0], 6000, 0.025, 4000, config.CHUNK_LEN)
+    assert clk.per_row and clk.stride == 12
+    tone = dict(_ROWS_TONE, phase=torch.tensor(_ROWS_PHASES, dtype=torch.float64))
+    conditions = [[drives.Component("F", "sin", tone)], [drives.Component("F", "step", _ROWS_STEP)],
+                  [drives.Component("F", "exponential", _ROWS_DECAY, -1.0)]]
+    scales = torch.tensor([[scale] for scale in _ROWS_SCALES], device=device)
+    return clk, fused.pack_drive(compiled, conditions, scales, clk, 2, 3)
+
+
+def _check_rows_drive(drive: torch.Tensor, clk: clock.FrameClock) -> None:
+    """``drive``, the drive a kernel computes from ``_rows_drive``'s pack at every fine point of its clock, (recordings,
+    entry points, points), against each component's exact form on the clock's double-precision times, row by row: both
+    onsets inside each row's settling, every fine point within 2e-6 of the amplitude over the row's scale, and the step
+    switched on at each row's first fine point at or after its onset."""
+    got = drive[:, 0].double().cpu().reshape(2, 3, -1)
+    t = clk.drive_times(torch.float64)[:, :got.shape[-1]]
+    for row in range(2):
+        assert t[row, 0] < _ROWS_DECAY["onset"] < _ROWS_STEP["onset"] < 0.0, row  # both onsets inside the settling
+    scale = torch.tensor(_ROWS_SCALES, dtype=torch.float64).reshape(2, 1, 1)
+    phases = torch.tensor(_ROWS_PHASES, dtype=torch.float64).unsqueeze(1)
+    exact = torch.stack([
+        _AMP * torch.sin(2 * math.pi * _ROWS_TONE["freq"] * t + phases) + _ROWS_TONE["offset"],
+        _AMP * (t >= _ROWS_STEP["onset"]).double(),
+        torch.where(t >= _ROWS_DECAY["onset"], _AMP * torch.exp(-(t - _ROWS_DECAY["onset"]) / _ROWS_DECAY["tau"]),
+                    0.0)], dim=1) / scale
+    error = (got - exact).abs().amax(dim=-1)
+    assert (error <= 2e-6 * _AMP / scale[:, :, 0]).all(), error.tolist()
+    for row in range(2):
+        first = int(torch.nonzero(t[row] >= _ROWS_STEP["onset"])[0, 0])
+        assert int(torch.nonzero(got[row, 1])[0, 0]) == first and bool((got[row, 1, first:] != 0).all()), row
 
 
 # ── the random numbers ────────────────────────────────────────────────────────────────────────────────────────────────
