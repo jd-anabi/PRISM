@@ -543,7 +543,9 @@ alternatives and nothing more: none of them reaches a training run.
 The model builder defines a new stochastic model without code. Open the part Your own models
 (Ctrl+4): it lists each model of your own with **Edit** and **Delete**, and each model file that
 failed to load with the reason. **Open model builder** opens the builder on a blank form, **Edit**
-opens it on a saved model, and **Back to your models** returns to the list.
+opens it on a saved model, and **Back to your models** returns to the list. The part opens on its
+list at each launch and, within a launch, on the page you left it on, so if you left the builder
+open, Ctrl+4 brings the builder back.
 
 1. Give the model a name (a letter first, then letters, digits and `_`, at most 24 characters; it is
    stored in capitals and may not be a built-in name) and its state variables, comma-separated, then
