@@ -29,6 +29,7 @@ import re
 
 import pytest
 import torch
+from scipy import stats
 
 from core import config, drives
 from core.Models import user_model
@@ -484,8 +485,10 @@ def test_a_recording_that_blows_up_spoils_only_itself():
 def test_measurement_noise_is_its_own_stream(specs):
     """Two channels of the same variable. A noise of 0 adds nothing: the two are equal, bit for bit, and a channel
     without noise stays bit for bit what it was when the other channel takes a noise of 2.0. That noise moves its
-    channel by a standard deviation within 3 % of 2.0, centred on 0; it never moves the dynamics, whose final states
-    stay bit for bit; and it is drawn from the measurement noise's own key, another key giving other noise."""
+    channel by a standard deviation within 3 % of 2.0, centred on 0, in the shape of a normal law (over its 65,536
+    draws, under the fixed keys, the Kolmogorov-Smirnov test does not tell it from one, p above 0.01); it never moves
+    the dynamics, whose final states stay bit for bit; and it is drawn from the measurement noise's own key, another
+    key giving other noise."""
     spec = specs[_TYPED]
     kernel = fused.build(spec.compiled, [("a", "x"), ("b", "x")], corrected=True)
     key = fused.key_from_seed(23)
@@ -500,6 +503,8 @@ def test_measurement_noise_is_its_own_stream(specs):
     added = (noisy.channels[:, 1] - quiet.channels[:, 1]).double()
     assert abs(float(added.std()) - 2.0) < 0.03 * 2.0
     assert abs(float(added.mean())) < 0.05
+    shape = stats.kstest((added / 2.0).flatten().cpu().numpy(), "norm")
+    assert added.numel() == 65_536 and shape.pvalue > 0.01, shape
     assert torch.equal(other.channels[:, 0], quiet.channels[:, 0])
     assert (other.channels[:, 1] != noisy.channels[:, 1]).float().mean() > 0.99
 

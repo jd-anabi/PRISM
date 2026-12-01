@@ -79,7 +79,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
-from scipy import signal
+from scipy import signal, stats
 
 from core import cli, config, forcing, orchestrator, registry
 from core.experiments import Channel, ComponentSpec, Condition, Recording, read_experiment
@@ -285,18 +285,25 @@ def _processor_fails(monkeypatch, why: str = "refused for the test", at: str = "
 
 
 @contextlib.contextmanager
-def _rate_model():
-    """A model of one's own written here and registered in memory, taken out again as the block ends: x grows at its
-    rate, a constant drift, with no noise, so that its trace is exact on any clock."""
-    variables = [{"name": "x", "drift": "rate", "D": "0", "init": 0.0}]
+def _model_of_one_s_own(name: str, variables: list[dict]):
+    """A model of one's own written here, ``variables`` its variables' texts, registered in memory under ``name`` and
+    taken out again as the block ends."""
     compiled = model_store.compile_model({"variables": variables})
-    name = "UMTESTRECORDINGROWS"
     registry.register(registry.ModelSpec(name, list(compiled.param_names), state_dep_drift=compiled.state_dep_noise,
-                                         is_user_model=True, n_vars=1, variables=variables, compiled=compiled))
+                                         is_user_model=True, n_vars=len(variables), variables=variables,
+                                         compiled=compiled))
     try:
         yield registry.get(name)
     finally:
         registry.unregister(name)
+
+
+@contextlib.contextmanager
+def _rate_model():
+    """A model of one's own written here and registered in memory, taken out again as the block ends: x grows at its
+    rate, a constant drift, with no noise, so that its trace is exact on any clock."""
+    with _model_of_one_s_own("UMTESTRECORDINGROWS", [{"name": "x", "drift": "rate", "D": "0", "init": 0.0}]) as spec:
+        yield spec
 
 
 def test_one_spontaneous_recording_is_today_s_observation(typed, store, monkeypatch):
@@ -669,33 +676,34 @@ def test_many_rows_run_on_the_per_row_clock(monkeypatch):
                                                ("processor", "fused/1"), ("today", "today")])
 def test_each_engine_gives_the_same_shapes_and_frames(typed, monkeypatch, engine, simulator):
     """The card's kernel, the processor's copy and today's simulator each give three rows' recordings of the tone for
-    0.2 s, of nothing for 0.15 s and of the tone again for 0.2 s the same shapes, in the design's order, single
+    0.2 s, of nothing for 0.2 s and of the tone again for 0.15 s the same shapes, in the design's order, single
     precision on the device asked for, the processor's here, wherever they were simulated: channels (rows, channels,
     frames) and a drive (rows, entry points, frames) of each recording's own count of frames. Each recording names the
     simulator that made it, fused/1 on either kernel and today on today's. The drive at the frames is in the entry
     point's unit, newtons, on every engine: the tone, 2e-12 sin(2 pi 31.64 t) at the frames' times t, counted from the
-    first, and 0 through the spontaneous recording. With no fallback, each kernel's recordings are its own: its
-    simulate is seen to make the call's two launches."""
+    first, and 0 through the spontaneous recording, which a kernel simulates in one launch with the first tone, so that
+    each slot of that launch is read from its own place in the launch's output. With no fallback, each kernel's
+    recordings are its own: its simulate is seen to make the call's two launches."""
     cfg = _config("master.txt", "master_entrained.txt")
     rows = 3
     launches = {"card": _launches(monkeypatch, rows, module=fused), "processor": _launches(monkeypatch, rows)}
-    design = (Recording("tone", 0.2), Recording(None, 0.15), Recording("tone", 0.2))
+    design = (Recording("tone", 0.2), Recording(None, 0.2), Recording("tone", 0.15))
     got = _run(typed, _acceptance(), cfg, recordings=design, nd=cfg.params_tensor.expand(rows, -1),
                rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1), engine=engine,
                fallback=False)
     assert {name: len(calls) for name, calls in launches.items()} == {"card": 2 * (engine == "card"),
                                                                       "processor": 2 * (engine == "processor")}
     assert [(r.condition, r.length, r.frame_interval, r.simulator) for r in got] == [
-        ("tone", 0.2, 0.001, simulator), (None, 0.15, 0.001, simulator), ("tone", 0.2, 0.001, simulator)]
-    assert [tuple(r.channels.shape) for r in got] == [(rows, 1, 200), (rows, 1, 150), (rows, 1, 200)]
-    assert [tuple(r.drive.shape) for r in got] == [(rows, 1, 200), (rows, 1, 150), (rows, 1, 200)]
+        ("tone", 0.2, 0.001, simulator), (None, 0.2, 0.001, simulator), ("tone", 0.15, 0.001, simulator)]
+    assert [tuple(r.channels.shape) for r in got] == [(rows, 1, 200), (rows, 1, 200), (rows, 1, 150)]
+    assert [tuple(r.drive.shape) for r in got] == [(rows, 1, 200), (rows, 1, 200), (rows, 1, 150)]
     for r in got:
         assert (r.channels.device, r.drive.device, r.channels.dtype, r.drive.dtype) == (_CPU, _CPU, _F32, _F32)
         assert bool(torch.isfinite(r.channels).all())
     times = torch.arange(200, dtype=_F64) * 0.001
     tone = (2e-12 * torch.sin(2 * math.pi * 31.64 * times)).expand(rows, -1)
-    for r in (got[0], got[2]):
-        torch.testing.assert_close(r.drive[:, 0].double(), tone, rtol=1e-5, atol=2e-17)
+    torch.testing.assert_close(got[0].drive[:, 0].double(), tone, rtol=1e-5, atol=2e-17)
+    torch.testing.assert_close(got[2].drive[:, 0].double(), tone[:, :150], rtol=1e-5, atol=2e-17)
     assert not bool(got[1].drive.any())
 
 
@@ -751,7 +759,32 @@ def test_what_the_engines_cannot_take_is_a_caller_s_mistake(typed, monkeypatch):
         assert not isinstance(mistake.value, Refusal), given
 
 
-def test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset():
+def test_the_call_builds_the_step_today_s_simulator_takes(typed, monkeypatch):
+    """A kernel takes the step today's simulator takes for its model: the corrected step, unless some variable's noise
+    names that variable, where averaging the noise over a step would integrate another equation than the one typed.
+    Through calls on the processor's copy, a spy on its build sees the typed 3D model's kernel built on the corrected
+    step, and the kernel of a model whose noise strength is its own variable's square, D = x^2, on the plain one."""
+    built, real = [], cpu_kernel.build
+
+    def build(compiled, channels, *, corrected):
+        built.append(corrected)
+        return real(compiled, channels, corrected=corrected)
+
+    monkeypatch.setattr(cpu_kernel, "build", build)
+    _run(typed, _acceptance(), _config("master.txt", "master_entrained.txt"), recordings=(Recording(None, 0.05),),
+         engine="processor", seed=1)
+    with _model_of_one_s_own("UMTESTOWNNOISE", [{"name": "x", "drift": "-x", "D": "x^2", "init": 0.5}]) as spec:
+        assert spec.compiled.self_dependent_noise and not typed.compiled.self_dependent_noise
+        experiment = replace(_acceptance(), model=spec.name, conditions=(), recordings=(Recording(None, 0.05),))
+        (got,) = recordings.simulate_recordings(spec, experiment, torch.zeros((1, 0)), {},
+                                                torch.tensor([[62.14, 3.73]]), {"x_scale": 0, "t_scale": 1},
+                                                inits=torch.full((1, 1), 0.5), tokens=("nm", "ms"), t_scale_hi=20.0,
+                                                engine="processor", seed=1)
+    assert built == [True, False], built
+    assert bool(torch.isfinite(got.channels).all())
+
+
+def test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset(monkeypatch):
     """On the processor's copy, three rows at time scales of 2, 3.73 and 20 ms and x_scales of 62.14, 50 and 30 nm are
     simulated in one launch, on the clock of a step per row, and each channel is made from its own row's parameters:
     "scaled", x at x_scale offset by t_scale, two columns of the box, and "raw", x as it is offset by 1.5. The model's
@@ -760,6 +793,7 @@ def test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset():
     t_scale) + t_scale and its "raw" 0.01 (100 + f / t_scale) + 1.5, to single precision's rounding over the run's
     steps, where a scale, an offset or a time scale taken from another row would be off by a hundredth or more."""
     t_scales, x_scales = (2.0, 3.73, 20.0), (62.14, 50.0, 30.0)
+    launches = _launches(monkeypatch, 3)
     with _rate_model() as spec:
         channels = (Channel("scaled", "x", "x_scale", "t_scale"), Channel("raw", "x", None, 1.5))
         experiment = replace(_acceptance(), model=spec.name, channels=channels, conditions=(),
@@ -769,6 +803,7 @@ def test_a_kernel_puts_each_row_on_its_own_time_scale_scale_and_offset():
             torch.tensor([[x_scale, t_scale] for x_scale, t_scale in zip(x_scales, t_scales)]),
             {"x_scale": 0, "t_scale": 1}, inits=torch.zeros((3, 1)), tokens=("nm", "ms"), t_scale_hi=20.0,
             engine="processor", seed=1)
+    assert len(launches) == 1 and launches[0]["clk"].per_row
     assert (got.simulator, tuple(got.channels.shape), tuple(got.drive.shape)) == ("fused/1", (3, 2, 200), (3, 0, 200))
     frames = torch.arange(200, dtype=_F64)
     for row, (x_scale, t_scale) in enumerate(zip(x_scales, t_scales)):
@@ -833,7 +868,8 @@ def test_the_measurement_noise_is_keyed_by_its_own_seed(typed):
     recorded twice, with a noise of 2.0 nm and without, two calls of one seed and one noise seed are the same bit for
     bit; another noise seed changes the noisy channel and leaves the noiseless one, and so the dynamics, bit for bit as
     they were; and the noisy channel less the noiseless one, the noise, has a mean near 0 and a spread near 2.0 nm over
-    four rows of 500 frames."""
+    four rows of 500 frames, and the shape of a normal law: over its 2,000 draws, under the fixed seeds, the
+    Kolmogorov-Smirnov test does not tell it from one (p above 0.01)."""
     cfg = _config("master.txt", "master_entrained.txt")
     acceptance = _acceptance()
     x = acceptance.channels[0]
@@ -849,24 +885,32 @@ def test_the_measurement_noise_is_keyed_by_its_own_seed(typed):
     assert not torch.equal(one.channels[:, 0], other.channels[:, 0]), "the noise seed did not change the noise"
     noise = (one.channels[:, 0] - one.channels[:, 1]).double()
     assert abs(float(noise.mean())) < 0.2 and abs(float(noise.std()) - 2.0) < 0.15, (noise.mean(), noise.std())
+    shape = stats.kstest((noise / 2.0).flatten().numpy(), "norm")
+    assert shape.pvalue > 0.01, shape
 
 
 def test_recordings_of_different_lengths_draw_different_noise(typed, monkeypatch):
     """Recordings of one count of frames are simulated in one launch, and recordings of other lengths in launches of
-    their own, every launch of a call drawing from counters no other launch of it uses. For one row and one start on
-    the processor's copy, spontaneous recordings of 1 s, 2 s and 1 s are two launches, the two of 1 s together and the
-    one of 2 s alone, whose recordings' global indices do not meet; and no two of the three recordings have the same
-    first frame, as two drawing the same normals through the settling would."""
-    launches = _launches(monkeypatch, 1)
+    their own, every launch of a call drawing from counters no other launch of it uses. For three rows of one start on
+    the processor's copy, spontaneous recordings of 1, 2, 2, 1 and 1 s are two launches, the three of 1 s together and
+    the two of 2 s, whose recordings' global indices do not meet: the first launch takes 0 to 8, so the second begins
+    at its row 5, 10 to 15, where a row found by rounding 9 over 2 down would begin at 8, the first launch's last. And
+    no two of the fifteen recordings have the same first frame, as two drawing the same normals through the settling
+    would."""
+    rows = 3
+    launches = _launches(monkeypatch, rows)
     cfg = _config("master_spont.txt", "master_spont.txt")
-    got = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 1.0), Recording(None, 2.0), Recording(None, 1.0)),
-               engine="processor", seed=11)
-    assert [(launch["recordings_per_row"], launch["clk"].n_points) for launch in launches] == [(2, 1000), (1, 2000)]
-    indices = [set(range(launch["row0"] * launch["recordings_per_row"],
-                         (launch["row0"] + 1) * launch["recordings_per_row"])) for launch in launches]
-    assert not indices[0] & indices[1], indices
-    firsts = [float(recording.channels[0, 0, 0]) for recording in got]
-    assert len(set(firsts)) == 3, firsts
+    lengths = (1.0, 2.0, 2.0, 1.0, 1.0)
+    got = _run(typed, _acceptance(), cfg, recordings=tuple(Recording(None, length) for length in lengths),
+               nd=cfg.params_tensor.expand(rows, -1), rescale=_cell_rescale(cfg).expand(rows, -1),
+               inits=cfg.inits_tensor.expand(rows, -1), engine="processor", seed=11)
+    assert [(launch["recordings_per_row"], launch["clk"].n_points, launch["row0"]) for launch in launches] == [
+        (3, 1000, 0), (2, 2000, 5)]
+    indices = [{(launch["row0"] + row) * launch["recordings_per_row"] + slot for row in range(rows)
+                for slot in range(launch["recordings_per_row"])} for launch in launches]
+    assert indices == [set(range(0, 9)), set(range(10, 16))] and not indices[0] & indices[1], indices
+    firsts = [float(recording.channels[row, 0, 0]) for recording in got for row in range(rows)]
+    assert len(set(firsts)) == len(lengths) * rows, firsts
 
 
 def test_a_recording_past_the_guard_is_refused_before_anything_is_spent(typed, monkeypatch):
@@ -954,6 +998,54 @@ def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, ca
         refused.value.message)
     said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
     assert said == [], [record.getMessage() for record in said]
+
+
+@pytest.mark.parametrize("engine", ["processor", pytest.param("card", marks=pytest.mark.gpu)])
+def test_every_launch_s_drive_layout_is_test_launched_before_any_launch(typed, monkeypatch, caplog, engine):
+    """Each of a call's launches is test-launched, its drive layout built and run, before any is launched for real, so
+    that a layout that cannot be built fails before anything is spent, whichever launch needs it. A spontaneous
+    recording of 0.05 s and then a tone of 0.1 s are two launches, the spontaneous one first, and only the second's
+    layout packs a drive. With every source holding a drive layout refused, the processor's copy is refused under the
+    model, and the card's kernel falls back to the processor's copy, with its one warning, neither after any real
+    launch of the kernel that could not be built."""
+    rows, layout = 3, "dl[q] = drv[q]"             # a driven layout's source copies its settings into registers so
+    cfg = _config("master.txt", "master_entrained.txt")
+    box = dict(recordings=(Recording(None, 0.05), Recording("tone", 0.1)), nd=cfg.params_tensor.expand(rows, -1),
+               rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1))
+    launches = {"card": _launches(monkeypatch, rows, module=fused), "processor": _launches(monkeypatch, rows)}
+    if engine == "processor":
+        load = cpu_kernel._Workspace.load
+
+        def refuse_layouts(self, source):
+            if layout in source:
+                raise cpu_kernel.CompileError("a source holding a drive layout, refused for the test")
+            return load(self, source)
+
+        monkeypatch.setattr(cpu_kernel, "_BUILT", {})
+        monkeypatch.setattr(cpu_kernel, "_LAYOUTS", {})
+        monkeypatch.setattr(cpu_kernel._Workspace, "load", refuse_layouts)
+        with pytest.raises(Refusal) as refused:
+            _run(typed, _acceptance(), cfg, engine="processor", **box)
+        assert refused.value.field == "model" and "drive layout" in refused.value.message, refused.value.message
+        assert {name: len(calls) for name, calls in launches.items()} == {"card": 0, "processor": 0}
+        return
+    compile_ptx = nvrtc.compile_ptx
+
+    def refuse_card_layouts(source, name, **kwargs):
+        if layout in source:
+            raise nvrtc.CompileError(f"NVRTC could not compile {name}: a source holding a drive layout, refused for "
+                                     f"the test")
+        return compile_ptx(source, name, **kwargs)
+
+    monkeypatch.setattr(fused, "_BUILT", {})
+    monkeypatch.setattr(fused, "_LAYOUTS", {})
+    monkeypatch.setattr(nvrtc, "compile_ptx", refuse_card_layouts)
+    with caplog.at_level(logging.INFO, logger="core"):
+        got = _run(typed, _acceptance(), cfg, engine="card", **box)
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert len(said) == 1 and "drive layout" in said[0].getMessage(), [record.getMessage() for record in said]
+    assert {name: len(calls) for name, calls in launches.items()} == {"card": 0, "processor": 2}
+    assert all(bool(torch.isfinite(recording.channels).all()) for recording in got)
 
 
 def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine(typed, monkeypatch):
