@@ -1,0 +1,963 @@
+"""Statistic sets: named, versioned blocks of numbers that a posterior can read off a batch of one channel's recordings.
+
+WHAT A SET IS. A name; a version, raised by hand when what the set computes changes (as the fused simulator's version
+is); the names of its numbers, in order, its validity flags among them; which numbers each flag marks; groups, each a
+shortcut for several of its names; and a function of a batch of recordings, ``(rows, frames)`` in the channel's units,
+and of the frame interval in the cell's time unit, to ``(rows, len(names))`` float32 on the recordings' device. It
+computes in the recordings' own precision and leaves them as they were. A recording with a frame that is not finite
+gives a row of NaN, which the trainer drops and counts, and its neighbours the numbers they would have without it. A
+choice (``choose``) is a set whole, or a subset of its numbers named one by one or by group, a flag coming with the
+numbers it marks; ``compute`` computes the sets of a choice and joins their numbers in the order chosen. Nothing here
+writes a file, and no front end reaches this module.
+
+THE GENERIC SET ("generic", version 1) is computed the same way for any model: 47 numbers from each recording
+standardised by its own mean and standard deviation, so that an offset or a scale changes none of them, frequencies in
+cycles a frame and lags in frames, so that every edge is fixed whatever the model. A recording of N frames (at least 4)
+gives z, the recording less its mean over its population standard deviation; X, the real FFT of z zero-padded to 2N, bin
+k at k / 2N cycles a frame (k from 0 to N); P = |X|^2, its power; logs are natural, and every ratio whose denominator is
+0 (a constant recording's 0/0) reads 0. The numbers, each to be checked against its reference in the tests:
+    * band_01 .. band_12: the log of the fraction of the power above DC that falls in each of 12 bands, their 13 edges
+      log-spaced from 1e-3 to 0.5 cycles a frame (a bin at f falls in [lo, hi), the last band's top edge included),
+      floored at 1e-12.
+    * peak_freq: the log of the frequency of the largest value of P smoothed over 5 bins (each bin the mean of the bins
+      within 2 of it that exist), DC and the bins below 2 / N cycles a frame left out. peak_width: the log of its
+      half-power full width over its frequency, each side found at the nearest smoothed bin at or below half the peak's
+      power and placed by linear interpolation between it and the bin inside it (a side with no such bin taken at the
+      spectrum's end: 0 or N). peak_clear: 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower
+      median over the bins from half to twice the peak's frequency, and the recording is not constant; else 0. The wider
+      smoothing is the clarity's alone: over 5 bins of the zero-padded spectrum the largest bin of white noise stands
+      about 6 times above its neighbours' median at 60,000 frames (5 at 10,000), so the flag would read 1 for any noise.
+    * rolloff: the least-squares slope of the log of the mean power in 8 sub-bands, their edges log-spaced from 0.05 to
+      0.5 cycles a frame, against the log of their centres (each the mean of its edges' logs).
+    * acf_1 .. acf_128 (lags 1, 2, 4, ..., 128): the inverse FFT of P at the lag over its value at lag 0, the
+      autocorrelation without wrapping round, the recording being zero-padded to 2N (0 at a lag of N or more).
+    * hermite_3 .. hermite_6: mean(He_k(z)) / k!, He_k the probabilists' Hermite polynomials (the Gram-Charlier
+      coefficients), from the means of z^1 .. z^6. quantile_05 .. quantile_95: numpy's linear quantile of z at 0.05,
+      0.25, 0.5, 0.75 and 0.95, from z sorted.
+    * Around the peak, from the analytic signal of z band-passed about the peak: the one-sided transform X times a
+      window flat within a quarter of the peak's frequency of it and tapered as a squared cosine to nothing at half of it
+      (times 2 inside, 1 at DC and at N), one inverse FFT of 2N points, its first N samples, N // 20 dropped at each end.
+      envelope_cv: the envelope's standard deviation over its mean. inst_freq_spread: the standard deviation of the
+      instantaneous frequency, each frame's phase step in cycles (the step between two frames taken within half a
+      cycle), over the peak's frequency. phase_diffusion: the variance of the unwrapped phase's change over tau frames,
+      tau four periods of the peak rounded half up to whole frames, over 2 tau, over 2 pi times the peak's frequency (0
+      with fewer than 2 such changes). envelope_freq_corr: the Pearson correlation of the envelope at each frame but the
+      last with the instantaneous frequency from that frame on. All four read 0 when peak_clear is 0.
+    * irreversibility_l and increment_kurtosis_l (l = 1, 4, 16): mean(d^3) / mean(d^2)^1.5 and mean(d^4) / mean(d^2)^2
+      - 3, d the increments z[t + l] - z[t].
+    * bicoherence_peak and bicoherence_mean: |sum X(k1) X(k2) conj(X(k1 + k2))|^2 / (sum |X(k1) X(k2)|^2 sum
+      |X(k1 + k2)|^2), the sums over a band of neighbouring bins along the diagonal, (k1 + j, k2 + j, k1 + k2 + 2j), |j|
+      at most a quarter of the lower of k1 and k2 and at most 50 (so that the band about a frequency's double never
+      reaches down to the frequency itself, whose power would swamp the sum's), a term with a bin outside 1 .. N left
+      out. bicoherence_peak is the peak with itself, 0 when
+      peak_clear is 0; bicoherence_mean the mean over the 15 pairs of the frequencies 0.01, 0.02, 0.04, 0.08 and 0.16
+      cycles a frame, each with itself and each other, each frequency at its nearest bin. A band along the diagonal,
+      not a square of bins: with each bin of the square the sum of |X(k1 + k2)|^2 counts the third frequency's power
+      many times over while the coupled terms lie on the axes alone, so a pure harmonic pair would read about 0.14.
+    * crossing_cv: the standard deviation of the intervals between upward crossings of 0 (z[t] < 0 <= z[t + 1], each
+      crossing placed by linear interpolation) over their mean, 0 unless crossings_enough; crossings_enough: 1 at three
+      crossings or more.
+Flags: peak_clear marks envelope_cv, inst_freq_spread, phase_diffusion, envelope_freq_corr and bicoherence_peak;
+crossings_enough marks crossing_cv. Groups: spectrum, peak, rolloff, autocorrelation, amplitude, around_peak, shape.
+
+TODAY'S FEATURES ("features", version ``statistics.FEATURE_SET_VERSION``): groups A to F of today's hand-made summary
+statistics, 30 numbers, then their 8 validity flags, computed by calling today's code unchanged
+(``summaries.gen_stats`` on the spontaneous recordings, as today's training computes them), group G's 11 columns, the
+response to a tone, left out. Each flag marks the features its comment in core/SBI/statistics.py names; groups "A" to
+"F" are shortcuts for their letters' features. Today's code is not held to what the generic set guarantees: it computes
+in sub-batches of 256 rows, so a row's last bits can depend on the rows beside it.
+
+A BATCH IS ITS ROWS, bit for bit, on the processor and on the card, so that a batch cut into parts of any size gives the
+same numbers. Every number of a row is computed from that row alone, by operations whose result for one element does not
+depend on how many rows there are: elementwise arithmetic, sorting, the largest and the smallest, gathers, counts and
+cumulative counts in integers, FFTs, and sums in an order fixed by the length alone (``_total``: windows of 64 summed in
+turn, then their sums, by average pooling with a divisor of 1, one output at a time). torch's own reductions are not used
+for a sum: on the card the order in which they add a row depends on how many rows there are. On the processor the FFTs
+and the arc tangent are numpy's: torch's FFT there (MKL's) gives a row alone other bits than the same row in a batch, and
+torch's arc tangent, like its power and its complex magnitude, computes the last elements of a buffer otherwise than the
+rest.
+
+ON THE CARD, for float32 recordings, two kernels compiled at run time (``core.Solvers.nvrtc``) take the sums over frames
+that torch's operations would take in dozens of passes over the whole batch: the moments of z, the increments' and the
+crossings' (``frame_sums``), and the envelope's, the instantaneous frequency's and the phase walk's (``analytic_sums``),
+one block of 256 threads a row, in orders fixed by the row's length, so that they keep a row's numbers its own. They
+compute each per-frame float32 quantity as torch's path does, without fused multiply-adds (but the frames' powers, which
+they take in double), and sum in double precision. The
+spectrum, the FFTs, the band-pass, the sort and the bicoherence stay torch's. The processor, float64 recordings, and a
+card where NVRTC cannot compile the kernels (one warning record) take torch's path for everything; the two paths agree
+within float32's rounding. At its peak the generic set holds about 68 bytes a frame a recording on the card, about 4 GB
+for 1,024 recordings of 60,000 frames.
+
+FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
+float32; a row's sums are float32 over windows of 64 and then double (on the card's kernels, double throughout), and
+every number is formed from its sums in double. Measured against the same recordings in float64 (40 of each of the
+tests' three kinds at 1,000, 10,000 and 60,000 frames, on the processor and on the card), the largest deviations are
+about 1e-6 in the log of a band's fraction and of the peak's width (each bin's power carries the float32 FFT's rounding,
+about 1e-7 of it); 2e-7 in an autocorrelation (one float32 inverse FFT, in units of its value at lag 0); 4e-7 in a
+quantile (an order statistic keeps the recording's own rounding, at |z| up to about 2); 8e-8 in a Hermite coefficient;
+1e-7 in an irreversibility; 3e-6 in an increments' excess kurtosis (a ratio near 3 that loses its 3: its fourth
+moment's sum carries about 1e-6 of it); 4e-7 in the bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in
+the crossings' coefficient of variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the envelope-frequency correlation, the
+envelope's coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the flags and the
+crossings came out the same in both precisions: they move only for a value within float32's rounding of a threshold.
+An amplitude from about 1e-37 to 1e37 costs nothing, the deviations being scaled by a power of two before they are
+squared; an offset far above the spread costs the recording's own resolution, a float32 near 1e3 spreads holding it to
+6e-5 of the spread.
+"""
+from __future__ import annotations
+
+import difflib
+import functools
+import logging
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from core.SBI import statistics
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, eq=False)
+class StatisticSet:
+    """A named, versioned set of numbers read off a batch of recordings (the module's account, above). ``compute`` maps
+    ``(recordings (rows, frames) in the channel's units, the frame interval in the cell's time unit)`` to
+    ``(rows, len(names))`` float32 on the recordings' device."""
+    name: str
+    version: int
+    names: tuple[str, ...]
+    flags: dict[str, tuple[str, ...]]
+    groups: dict[str, tuple[str, ...]]
+    compute: Callable[[torch.Tensor, float], torch.Tensor]
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """A set, whole or in part: ``columns`` are places in ``set.names``, in the set's order, each flag of a chosen
+    number among them."""
+    set: StatisticSet
+    columns: tuple[int, ...]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(self.set.names[i] for i in self.columns)
+
+
+# ── what a batch is given ───────────────────────────────────────────────────────────────────────────────────────────
+def _checked(recordings: torch.Tensor, frame_interval: float) -> tuple[torch.Tensor, float]:
+    """The recordings, detached, and the frame interval as a float; a ValueError for what is not a batch of float32 or
+    float64 recordings and a positive frame interval."""
+    if not isinstance(recordings, torch.Tensor) or recordings.dim() != 2:
+        shape = tuple(recordings.shape) if isinstance(recordings, torch.Tensor) else type(recordings).__name__
+        raise ValueError(f"the recordings must be one tensor of (rows, frames); got {shape}")
+    if recordings.dtype not in (torch.float32, torch.float64):
+        raise ValueError(f"the recordings must be float32 or float64; got {recordings.dtype}")
+    interval = float(frame_interval)
+    if not (math.isfinite(interval) and interval > 0):
+        raise ValueError(f"the frame interval must be a positive number; got {frame_interval!r}")
+    return recordings.detach(), interval
+
+
+# ── the same bits for a row alone as in any batch ───────────────────────────────────────────────────────────────────
+_WINDOW = 64
+
+
+def _total(t: torch.Tensor) -> torch.Tensor:
+    """Each row's sum, ``(rows,)`` float64, in an order fixed by the row's length alone: windows of 64 summed in turn,
+    their sums the same way, until one window holds what is left. Average pooling with a divisor of 1 computes each
+    window's sum on its own, in order."""
+    rows, length = t.shape
+    if length == 0:
+        return torch.zeros(rows, dtype=torch.float64, device=t.device)
+    t = t.reshape(rows, 1, 1, length)
+    while t.shape[-1] > _WINDOW:
+        t = F.avg_pool2d(t, (1, _WINDOW), (1, _WINDOW), ceil_mode=True, divisor_override=1)
+    return F.avg_pool2d(t, (1, t.shape[-1]), divisor_override=1).reshape(rows).double()
+
+
+def _mean(t: torch.Tensor) -> torch.Tensor:
+    return _total(t) / t.shape[-1]
+
+
+def _ratio(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """a over b, and 0 where b is 0."""
+    nonzero = b != 0
+    return torch.where(nonzero, a / torch.where(nonzero, b, torch.ones_like(b)), torch.zeros_like(a))
+
+
+def _rfft(x: torch.Tensor, n: int) -> torch.Tensor:
+    if x.device.type == "cpu":
+        return torch.from_numpy(np.fft.rfft(x.numpy(), n=n, axis=-1))
+    return torch.fft.rfft(x, n=n, dim=-1)
+
+
+def _irfft(x: torch.Tensor, n: int) -> torch.Tensor:
+    if x.device.type == "cpu":
+        return torch.from_numpy(np.fft.irfft(x.numpy(), n=n, axis=-1))
+    return torch.fft.irfft(x, n=n, dim=-1)
+
+
+def _ifft(x: torch.Tensor, n: int) -> torch.Tensor:
+    if x.device.type == "cpu":
+        return torch.from_numpy(np.fft.ifft(x.numpy(), n=n, axis=-1))
+    return torch.fft.ifft(x, n=n, dim=-1)
+
+
+def _atan2(y: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    if y.device.type == "cpu":
+        return torch.from_numpy(np.arctan2(y.numpy(), x.numpy()))
+    return torch.atan2(y, x)
+
+
+# ── the generic set ─────────────────────────────────────────────────────────────────────────────────────────────────
+_ACF_LAGS = (1, 2, 4, 8, 16, 32, 64, 128)
+_QUANTILES = (("05", 0.05), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("95", 0.95))
+_INCREMENT_LAGS = (1, 4, 16)
+
+GENERIC_NAMES: tuple[str, ...] = (
+    *(f"band_{i:02d}" for i in range(1, 13)),
+    "peak_freq", "peak_width", "peak_clear",
+    "rolloff",
+    *(f"acf_{lag}" for lag in _ACF_LAGS),
+    *(f"hermite_{order}" for order in (3, 4, 5, 6)),
+    *(f"quantile_{label}" for label, _q in _QUANTILES),
+    "envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr",
+    *(f"irreversibility_{lag}" for lag in _INCREMENT_LAGS),
+    *(f"increment_kurtosis_{lag}" for lag in _INCREMENT_LAGS),
+    "bicoherence_peak", "bicoherence_mean",
+    "crossing_cv", "crossings_enough",
+)
+_AROUND_PEAK = ("envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr")
+_GENERIC_FLAGS = {"peak_clear": (*_AROUND_PEAK, "bicoherence_peak"), "crossings_enough": ("crossing_cv",)}
+_GENERIC_GROUPS = {
+    "spectrum": GENERIC_NAMES[:12],
+    "peak": ("peak_freq", "peak_width", "peak_clear"),
+    "rolloff": ("rolloff",),
+    "autocorrelation": tuple(f"acf_{lag}" for lag in _ACF_LAGS),
+    "amplitude": (*(f"hermite_{order}" for order in (3, 4, 5, 6)), *(f"quantile_{label}" for label, _q in _QUANTILES)),
+    "around_peak": _AROUND_PEAK,
+    "shape": (*(f"irreversibility_{lag}" for lag in _INCREMENT_LAGS),
+              *(f"increment_kurtosis_{lag}" for lag in _INCREMENT_LAGS),
+              "bicoherence_peak", "bicoherence_mean", "crossing_cv", "crossings_enough"),
+}
+
+_BAND_EDGES = np.geomspace(1e-3, 0.5, 13)          # cycles a frame; geomspace keeps both ends exact
+_ROLLOFF_EDGES = np.geomspace(0.05, 0.5, 9)
+_PEAK_SMOOTHING = 5                                 # bins of the zero-padded spectrum
+_CLARITY_SMOOTHING = 21
+_CLARITY_FACTOR = 4.0
+_FLOOR = 1e-12                                      # a band's least fraction
+_LEVEL_FLOOR = 1e-30                                # a roll-off sub-band's least mean fraction, met with no power
+_WIDEST_BAND = 50                                   # the bicoherence's band, in bins to each side, at most
+_PAIR_FREQUENCIES = (0.01, 0.02, 0.04, 0.08, 0.16)  # cycles a frame
+_TWO_PI = 2 * math.pi
+
+
+def _bins(f: np.ndarray, lo: float, hi: float, last: bool) -> tuple[int, int]:
+    """The bins [first, past) whose frequency lies in [lo, hi), or [lo, hi] for the last band, DC left out."""
+    first = int(np.searchsorted(f, lo, side="left"))
+    past = int(np.searchsorted(f, hi, side="right" if last else "left"))
+    return max(first, 1), past
+
+
+def _standardised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(z, finite)``: each row less its mean over its population standard deviation, in x's precision; a row that is
+    not finite, and a constant row, give zeros. The mean is taken twice (what the first, rounded to x's precision, left
+    over, then taken off too), and the deviations are scaled by a power of two at least their largest before they are
+    squared, so that neither an amplitude whose square leaves float32's range nor an offset far above the spread costs
+    anything but the recording's own resolution."""
+    rows, n = x.shape
+    lo, hi = torch.aminmax(x, dim=-1)
+    finite = torch.isfinite(lo) & torch.isfinite(hi)
+    zero = torch.zeros(rows, dtype=torch.float64, device=x.device)
+    mean = torch.where(finite, _total(x) / n, zero)
+    y = x - mean.to(x.dtype)[:, None]
+    y.masked_fill_(~finite[:, None], 0.0)
+    rest = _total(y) / n
+    reach = torch.where(finite, torch.maximum(hi.double() - mean, mean - lo.double()), zero)
+    scale = torch.exp2(-torch.frexp(reach).exponent.double())     # reach < 2^exponent, so reach * scale < 1
+    y.sub_(rest.to(x.dtype)[:, None]).mul_(scale.to(x.dtype)[:, None])
+    spread = torch.sqrt(_mean(y * y))
+    y.div_(torch.where(spread > 0, spread, torch.ones_like(spread)).to(x.dtype)[:, None])
+    return y, finite
+
+
+def _smoothed(power: torch.Tensor, width: int) -> torch.Tensor:
+    """Each bin the mean of the bins within width // 2 of it that exist."""
+    return F.avg_pool1d(power[:, None, :], width, stride=1, padding=width // 2, count_include_pad=False)[:, 0]
+
+
+def _spectrum(P: torch.Tensor, total: torch.Tensor, n: int, out: dict) -> None:
+    f = np.arange(n + 1) / (2 * n)
+    for i in range(12):
+        first, past = _bins(f, _BAND_EDGES[i], _BAND_EDGES[i + 1], last=i == 11)
+        fraction = _ratio(_total(P[:, first:past]), total)
+        out[f"band_{i + 1:02d}"] = torch.log(torch.clamp(fraction, min=_FLOOR))
+    centres = np.array([(math.log(_ROLLOFF_EDGES[i]) + math.log(_ROLLOFF_EDGES[i + 1])) / 2 for i in range(8)])
+    weights = (centres - centres.mean()) / np.sum((centres - centres.mean()) ** 2)
+    slope = torch.zeros_like(total)
+    for i in range(8):
+        first, past = _bins(f, _ROLLOFF_EDGES[i], _ROLLOFF_EDGES[i + 1], last=i == 7)
+        level = _ratio(_total(P[:, first:past]), total * (past - first)) if past > first else torch.zeros_like(total)
+        slope = slope + float(weights[i]) * torch.log(torch.clamp(level, min=_LEVEL_FLOOR))
+    out["rolloff"] = torch.where(total > 0, slope, torch.zeros_like(slope))
+
+
+def _peak(P: torch.Tensor, n: int, live: torch.Tensor, out: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """The peak's three numbers; returns its bin (rows,) int64 and whether it is clear (rows,) bool."""
+    smooth = _smoothed(P, _PEAK_SMOOTHING)
+    lowest = 4                                       # bins below 2 / N cycles a frame are k < 4
+    kp = smooth[:, lowest:].argmax(dim=-1) + lowest
+    k = torch.arange(n + 1, device=P.device, dtype=torch.int32)
+    at = kp[:, None]
+    top = smooth.gather(1, at)
+    below = smooth <= top * 0.5
+    left = torch.where(below & (k < at), k, -1).amax(dim=-1).long()
+    right = torch.where(below & (k > at), k, n + 1).amin(dim=-1).long()
+    del below
+    half = top[:, 0].double() * 0.5
+
+    def level(index):
+        return smooth.gather(1, index[:, None])[:, 0].double()
+
+    j, j1 = left.clamp(min=0), (left + 1).clamp(max=n)
+    x_left = torch.where(left >= 0, j.double() + _ratio(half - level(j), level(j1) - level(j)),
+                         torch.zeros_like(half))
+    m, m1 = right.clamp(max=n), (right - 1).clamp(min=0)
+    x_right = torch.where(right <= n, m1.double() + _ratio(level(m1) - half, level(m1) - level(m)),
+                          torch.full_like(half, float(n)))
+    out["peak_freq"] = torch.log(kp.double() / (2 * n))
+    out["peak_width"] = torch.log((x_right - x_left) / kp.double())
+    wide = _smoothed(P, _CLARITY_SMOOTHING)
+    at_peak = wide.gather(1, at)
+    window = (2 * k >= at) & (k <= 2 * at)
+    size = window.sum(dim=-1)
+    quiet = (window & (wide <= at_peak * (1 / _CLARITY_FACTOR))).sum(dim=-1)
+    clear = live & (at_peak[:, 0] > 0) & (quiet >= (size - 1) // 2 + 1)
+    out["peak_clear"] = clear.double()
+    return kp, clear
+
+
+def _autocorrelation(P: torch.Tensor, n: int, out: dict) -> None:
+    lags = _irfft(P, 2 * n)
+    at_zero = lags[:, 0].double()
+    for lag in _ACF_LAGS:
+        out[f"acf_{lag}"] = _ratio(lags[:, lag].double(), at_zero) if lag < n else torch.zeros_like(at_zero)
+
+
+def _power_means(z: torch.Tensor) -> list[torch.Tensor]:
+    """The means of z^1 .. z^6, each (rows,) float64."""
+    t2 = z * z
+    t3 = t2 * z
+    means = [_mean(z), _mean(t2), _mean(t3)]
+    means.append(_mean(t2.mul_(t2)))
+    means.append(_mean(t2.mul_(z)))
+    means.append(_mean(t3.mul_(t3)))
+    return means
+
+
+def _hermite(means: list[torch.Tensor], out: dict) -> None:
+    """mean(He_k(z)) / k! from the means of z^1 .. z^6."""
+    m1, m2, m3, m4, m5, m6 = means
+    out["hermite_3"] = (m3 - 3 * m1) / 6
+    out["hermite_4"] = (m4 - 6 * m2 + 3) / 24
+    out["hermite_5"] = (m5 - 10 * m3 + 15 * m1) / 120
+    out["hermite_6"] = (m6 - 15 * m4 + 45 * m2 - 15) / 720
+
+
+def _quantiles(z: torch.Tensor, out: dict) -> None:
+    n = z.shape[1]
+    ordered = torch.sort(z, dim=-1).values
+    for label, q in _QUANTILES:
+        position = (n - 1) * q
+        below = math.floor(position)
+        g = position - below
+        a = ordered[:, below].double()
+        b = ordered[:, min(below + 1, n - 1)].double()
+        # numpy's linear interpolation, taken from the nearer end
+        out[f"quantile_{label}"] = b - (b - a) * (1 - g) if g >= 0.5 else a + (b - a) * g
+
+
+def _four_periods(kp: torch.Tensor, n: int) -> torch.Tensor:
+    """Four periods of the peak, in whole frames, rounded half up: 8n / kp."""
+    return (16 * n + kp) // (2 * kp)
+
+
+def _analytic(X: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
+    """The analytic signal of z band-passed about each row's peak, (rows, 2n) complex: the one-sided transform times a
+    window flat within a quarter of the peak's frequency of it and tapered as a squared cosine to nothing at half of it,
+    doubled inside, by one inverse FFT."""
+    dtype = X.real.dtype
+    k = torch.arange(n + 1, device=X.device, dtype=torch.int32)
+    centre = kp.to(torch.int32)[:, None]
+    r = (k[None, :] - centre).abs_().to(dtype).div_(centre.to(dtype))   # distance from the peak over its frequency
+    gain = torch.cos((r - 0.25).mul_(_TWO_PI))
+    gain.mul_(gain).masked_fill_(r <= 0.25, 1.0).masked_fill_(r >= 0.5, 0.0)
+    del r
+    doubling = torch.full((n + 1,), 2.0, dtype=dtype, device=X.device)
+    doubling[0] = doubling[n] = 1.0
+    gain.mul_(doubling)
+    return _ifft(X * gain, 2 * n)
+
+
+def _around_moments(analytic: torch.Tensor, kp: torch.Tensor, n: int) -> dict[str, torch.Tensor]:
+    """The moments the four numbers around the peak are formed from, each (rows,) float64, from the analytic signal's
+    frames n // 20 to n - n // 20: the envelope's mean and variance; over every frame but the last, the envelope's
+    variance, the instantaneous frequency's variance and their covariance; the unwrapped phase's change over four
+    periods, its variance and its count."""
+    dtype, trim = analytic.real.dtype, n // 20
+    kept = analytic[:, trim:n - trim]
+    re, im = kept.real, kept.imag
+    envelope = torch.sqrt(re * re + im * im)
+    theta = _atan2(im, re)
+    del kept, re, im
+    step = theta[:, 1:] - theta[:, :-1]
+    wraps = torch.round(step / _TWO_PI)
+    step.sub_(_TWO_PI * wraps)                       # each frame's step taken within half a cycle
+    inst = step.div_(_TWO_PI)                        # cycles a frame
+
+    env_mean = _mean(envelope)
+    spread = envelope - env_mean.to(dtype)[:, None]
+    env_var = _mean(spread * spread)
+    inst_mean = _mean(inst)
+    inst_dev = inst - inst_mean.to(dtype)[:, None]
+    inst_var = _mean(inst_dev * inst_dev)
+    head = envelope[:, :-1]
+    head_dev = head - _mean(head).to(dtype)[:, None]
+    covariance = _mean(head_dev * inst_dev)
+    head_var = _mean(head_dev * head_dev)
+    del spread, head, head_dev, inst_dev
+
+    rows, frames = theta.shape
+    turns = torch.zeros(rows, frames, dtype=torch.int32, device=theta.device)
+    turns[:, 1:] = torch.cumsum(wraps.to(torch.int32), dim=-1, dtype=torch.int32)
+    tau = _four_periods(kp, n)
+    t = torch.arange(frames, device=theta.device)
+    later = (t[None, :] + tau[:, None]).clamp(max=frames - 1)
+    pairs = t[None, :] < (frames - tau)[:, None]
+    walk = (theta.gather(1, later) - theta) - _TWO_PI * (turns.gather(1, later) - turns).to(dtype)
+    del later, turns, theta
+    count = (frames - tau).clamp(min=0).double()
+    walk_mean = _ratio(_total(torch.where(pairs, walk, torch.zeros_like(walk))), count)
+    walk.sub_(walk_mean.to(dtype)[:, None])
+    walk_var = _ratio(_total(torch.where(pairs, walk * walk, torch.zeros_like(walk))), count)
+    return {"env_mean": env_mean, "env_var": env_var, "head_var": head_var, "inst_var": inst_var,
+            "covariance": covariance, "walk_var": walk_var, "count": count}
+
+
+def _around_peak(moments: dict[str, torch.Tensor], kp: torch.Tensor, clear: torch.Tensor, n: int, out: dict) -> None:
+    fp = kp.double() / (2 * n)
+    zeros = torch.zeros_like(fp)
+    m = moments
+    values = {
+        "envelope_cv": _ratio(torch.sqrt(m["env_var"]), m["env_mean"]),
+        "inst_freq_spread": torch.sqrt(m["inst_var"]) / fp,
+        "phase_diffusion": torch.where(m["count"] >= 2,
+                                       m["walk_var"] / (2 * _four_periods(kp, n).double()) / (_TWO_PI * fp), zeros),
+        "envelope_freq_corr": _ratio(m["covariance"], torch.sqrt(m["head_var"] * m["inst_var"])),
+    }
+    for name, value in values.items():
+        out[name] = torch.where(clear, value, zeros)
+
+
+def _increment_means(z: torch.Tensor) -> dict[int, tuple | None]:
+    """For each lag, the means of d^2, d^3 and d^4 (each (rows,) float64), d the increments at that lag; None for a lag
+    the recordings are too short for."""
+    n = z.shape[1]
+    means: dict[int, tuple | None] = {}
+    for lag in _INCREMENT_LAGS:
+        if lag >= n:
+            means[lag] = None
+            continue
+        d = z[:, lag:] - z[:, :-lag]
+        d2 = d * d
+        means[lag] = (_mean(d2), _mean(d2 * d), _mean(d2.mul_(d2)))
+    return means
+
+
+def _increments(means: dict[int, tuple | None], rows: int, device: torch.device, out: dict) -> None:
+    for lag, moments in means.items():
+        if moments is None:
+            zeros = torch.zeros(rows, dtype=torch.float64, device=device)
+            out[f"irreversibility_{lag}"], out[f"increment_kurtosis_{lag}"] = zeros, zeros - 3.0
+            continue
+        m2, m3, m4 = moments
+        out[f"irreversibility_{lag}"] = _ratio(m3, m2 * torch.sqrt(m2))
+        out[f"increment_kurtosis_{lag}"] = _ratio(m4, m2 * m2) - 3.0
+
+
+def _band_terms(k1: torch.Tensor, k2: torch.Tensor, reach: torch.Tensor, n: int):
+    """The band's terms about the bins (k1, k2): the three bins of each term, clamped into the spectrum, and whether
+    the term is used: |j| within the reach and every bin within 1 .. N."""
+    j = torch.arange(-_WIDEST_BAND, _WIDEST_BAND + 1, device=k1.device)
+    a, b = k1[..., None] + j, k2[..., None] + j
+    c = a + b
+    use = (j.abs() <= reach[..., None]) & (a >= 1) & (b >= 1) & (c <= n)
+    return a.clamp(0, n), b.clamp(0, n), c.clamp(0, n), use
+
+
+def _bicoherence(re: torch.Tensor, im: torch.Tensor, scale: torch.Tensor, a, b, c, use) -> torch.Tensor:
+    """The squared bicoherence of each row's band: ``a``, ``b``, ``c`` and ``use`` are (rows, pairs, terms); the
+    spectrum's parts ``re`` and ``im`` are (rows, bins), each bin taken times ``scale`` (rows,). Returns (rows, pairs)
+    float64."""
+    rows, pairs, terms = a.shape
+    scale = scale[:, None, None]
+
+    def take(part, index):
+        return part.gather(1, index.reshape(rows, -1)).reshape(rows, pairs, terms) * scale
+
+    weight = use.to(re.dtype)
+    ar, ai = take(re, a) * weight, take(im, a) * weight
+    br, bi = take(re, b), take(im, b)
+    cr, ci = take(re, c) * weight, take(im, c) * weight
+    pr = ar * br - ai * bi
+    pi = ar * bi + ai * br
+    tr = pr * cr + pi * ci                            # the pair's product times the third bin's conjugate
+    ti = pi * cr - pr * ci
+
+    def summed(t):
+        return _total(t.reshape(rows * pairs, terms)).reshape(rows, pairs)
+
+    numerator = summed(tr) ** 2 + summed(ti) ** 2
+    return _ratio(numerator, summed(pr * pr + pi * pi) * summed(cr * cr + ci * ci))
+
+
+def _coupling(X: torch.Tensor, total: torch.Tensor, kp: torch.Tensor, clear: torch.Tensor, n: int, out: dict) -> None:
+    rows, dtype = X.shape[0], X.real.dtype
+    # each bin over the root of the mean power, so that a product of three stays inside float32's range
+    scale = _ratio(torch.ones_like(total), torch.sqrt(total / n)).to(dtype)
+    re, im = X.real, X.imag
+    at = kp[:, None]
+    peak = _bicoherence(re, im, scale, *_band_terms(at, at, torch.clamp(at // 4, max=_WIDEST_BAND), n))[:, 0]
+    out["bicoherence_peak"] = torch.where(clear, peak, torch.zeros_like(peak))
+    bins = [int(math.floor(f * 2 * n + 0.5)) for f in _PAIR_FREQUENCIES]
+    pairs = [(p, q) for i, p in enumerate(bins) for q in bins[i:]]
+    k1 = torch.tensor([p for p, _q in pairs], device=X.device)
+    k2 = torch.tensor([q for _p, q in pairs], device=X.device)
+    reach = torch.clamp(torch.minimum(k1, k2) // 4, max=_WIDEST_BAND)
+    a, b, c, use = (t.expand(rows, *t.shape) for t in _band_terms(k1, k2, reach, n))
+    out["bicoherence_mean"] = _mean(_bicoherence(re, im, scale, a, b, c, use))
+
+
+def _crossing_moments(z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The count of upward crossings of 0, and the mean and the variance of the intervals between consecutive ones,
+    each (rows,) float64."""
+    rows, n = z.shape
+    dtype = z.dtype
+    before, after = z[:, :-1], z[:, 1:]
+    up = (before < 0) & (after >= 0)
+    fraction = before / (before - after)             # where a crossing lies past its frame; read only at crossings
+    t = torch.arange(n - 1, device=z.device, dtype=torch.int32)
+    last = torch.cummax(torch.where(up, t, torch.full_like(t, -1)), dim=-1).values
+    previous = torch.cat([torch.full((rows, 1), -1, dtype=torch.int32, device=z.device), last[:, :-1]], dim=1)
+    gap = (t - previous).to(dtype) + (fraction - fraction.gather(1, previous.clamp(min=0).long()))
+    counted = up & (previous >= 0)
+    crossings = up.sum(dim=-1).double()
+    intervals = (crossings - 1).clamp(min=0)
+    gap = torch.where(counted, gap, torch.zeros_like(gap))
+    gap_mean = _ratio(_total(gap), intervals)
+    gap.sub_(gap_mean.to(dtype)[:, None])
+    gap_var = _ratio(_total(torch.where(counted, gap * gap, torch.zeros_like(gap))), intervals)
+    return crossings, gap_mean, gap_var
+
+
+def _crossings(crossings: torch.Tensor, gap_mean: torch.Tensor, gap_var: torch.Tensor, out: dict) -> None:
+    enough = crossings >= 3
+    cv = _ratio(torch.sqrt(gap_var), gap_mean)
+    out["crossing_cv"] = torch.where(enough, cv, torch.zeros_like(cv))
+    out["crossings_enough"] = enough.double()
+
+
+# ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Two kernels take, in one or two reads of a row, the sums that torch's operations take in dozens of passes over the
+# whole batch: one block of 256 threads a row, each sum taken by each thread over its frames in a fixed order and then
+# by the block in a fixed order, so that a row's sums depend on that row alone, however many rows the batch has. They
+# are compiled without fused multiply-adds, so that each float32 operation rounds as torch's own kernels do, and sum in
+# double precision. They are used for float32 recordings on the card; the processor, and float64, take torch's path.
+_CARD_SOURCE = r"""
+extern "C" {
+
+// One value from each of the block's 256 threads, summed in a fixed order: the upper half onto the lower, in turn.
+__device__ double block_sum(double value, double* shared) {
+    const int tid = threadIdx.x;
+    shared[tid] = value;
+    __syncthreads();
+    for (int half = 128; half > 0; half >>= 1) {
+        if (tid < half) shared[tid] += shared[tid + half];
+        __syncthreads();
+    }
+    const double total = shared[0];
+    __syncthreads();
+    return total;
+}
+
+// For each row of z (rows of n float32 frames), 19 doubles: the sums of z^1 .. z^6; for each lag 1, 4 and 16 the sums
+// of d^2, d^3 and d^4, d = z[t + lag] - z[t]; and the upward crossings of 0 (z[t] < 0 <= z[t + 1], each at
+// t + z[t] / (z[t] - z[t + 1])): their count, the first, the last, and the sum of the squared intervals between
+// consecutive ones. The crossings are taken by each thread over a run of frames of its own, the runs then joined in
+// order.
+__global__ void frame_sums(const float* z, const int n, double* out) {
+    __shared__ double shared[256];
+    __shared__ int counts[256];
+    __shared__ double firsts[256], lasts[256], squares[256];
+    const int row = blockIdx.x, tid = threadIdx.x;
+    const float* x = z + (size_t)row * n;
+    double* o = out + (size_t)row * 19;
+    double power[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    for (int t = tid; t < n; t += 256) {
+        const double v = (double)x[t];
+        double p = v;
+        for (int k = 0; k < 6; ++k) { power[k] += p; p *= v; }
+    }
+    for (int k = 0; k < 6; ++k) {
+        const double total = block_sum(power[k], shared);
+        if (tid == 0) o[k] = total;
+    }
+    const int lags[3] = {1, 4, 16};
+    for (int i = 0; i < 3; ++i) {
+        const int lag = lags[i];
+        double s2 = 0.0, s3 = 0.0, s4 = 0.0;
+        for (int t = tid; t + lag < n; t += 256) {
+            const double d = (double)(x[t + lag] - x[t]);
+            const double dd = d * d;
+            s2 += dd;
+            s3 += dd * d;
+            s4 += dd * dd;
+        }
+        const double a = block_sum(s2, shared);
+        const double b = block_sum(s3, shared);
+        const double c = block_sum(s4, shared);
+        if (tid == 0) { o[6 + 3 * i] = a; o[7 + 3 * i] = b; o[8 + 3 * i] = c; }
+    }
+    const int steps = n - 1;
+    const int run = (steps + 255) / 256;
+    const int begin = tid * run;
+    const int end = min(begin + run, steps);
+    int count = 0;
+    double first = 0.0, last = 0.0, square = 0.0;
+    for (int t = begin; t < end; ++t) {
+        const float a = x[t], b = x[t + 1];
+        if (a < 0.0f && b >= 0.0f) {
+            const double when = (double)t + (double)(a / (a - b));
+            if (count > 0) { const double gap = when - last; square += gap * gap; } else first = when;
+            last = when;
+            ++count;
+        }
+    }
+    counts[tid] = count;
+    firsts[tid] = first;
+    lasts[tid] = last;
+    squares[tid] = square;
+    __syncthreads();
+    if (tid == 0) {
+        int total = 0;
+        double first_all = 0.0, last_all = 0.0, square_all = 0.0;
+        for (int i = 0; i < 256; ++i) {
+            if (counts[i] == 0) continue;
+            if (total > 0) { const double gap = firsts[i] - last_all; square_all += gap * gap; } else first_all = firsts[i];
+            square_all += squares[i];
+            last_all = lasts[i];
+            total += counts[i];
+        }
+        o[15] = (double)total;
+        o[16] = first_all;
+        o[17] = last_all;
+        o[18] = square_all;
+    }
+}
+
+// For each row of the analytic signal (rows of `stride` complex samples, frames trim .. trim + kept - 1 read), 9
+// doubles: the envelope's sum and sum of squares over every frame; over every frame but the last, the envelope's sum
+// and sum of squares, the instantaneous frequency's (each frame's phase step taken within half a cycle, in cycles) sum
+// and sum of squares, and the sum of their products; and over the frames t < kept - lag, lag the row's four periods,
+// the unwrapped phase's change over lag frames less 2 pi lag times the peak's bin over 2n: its sum and its sum of
+// squares. Each frame's phase and the whole turns taken before it are written to `phase` and `turns` (rows of kept)
+// on the way, each thread over a run of frames of its own, the runs' turns then counted in order.
+__global__ void analytic_sums(const float2* signal, const int stride, const int trim, const int kept, const int n,
+                              const int* peak, const int* lag_of, float* phase, int* turns, double* out) {
+    __shared__ double shared[256];
+    __shared__ int wraps[256];
+    const int row = blockIdx.x, tid = threadIdx.x;
+    const float2* s = signal + (size_t)row * stride + trim;
+    float* th = phase + (size_t)row * kept;
+    int* tu = turns + (size_t)row * kept;
+    double* o = out + (size_t)row * 9;
+    const float two_pi = 6.28318530717958647692f;
+    const int run = (kept + 255) / 256;
+    const int begin = tid * run;
+    const int end = min(begin + run, kept);
+    double env = 0.0, env2 = 0.0, head = 0.0, head2 = 0.0, inst = 0.0, inst2 = 0.0, both = 0.0;
+    int mine = 0;
+    if (begin < end) {
+        float re = s[begin].x, im = s[begin].y;
+        float here = atan2f(im, re);
+        for (int t = begin; t < end; ++t) {
+            const float amp = sqrtf(re * re + im * im);
+            th[t] = here;
+            env += amp;
+            env2 += (double)amp * amp;
+            if (t + 1 < kept) {
+                const float re1 = s[t + 1].x, im1 = s[t + 1].y;
+                const float next = atan2f(im1, re1);
+                const float step = next - here;
+                const float w = rintf(step / two_pi);
+                const float f = (step - two_pi * w) / two_pi;
+                head += amp;
+                head2 += (double)amp * amp;
+                inst += f;
+                inst2 += (double)f * f;
+                both += (double)amp * f;
+                mine += (int)w;
+                re = re1;
+                im = im1;
+                here = next;
+            }
+        }
+    }
+    wraps[tid] = mine;
+    __syncthreads();
+    if (tid == 0) {
+        int total = 0;
+        for (int i = 0; i < 256; ++i) { const int w = wraps[i]; wraps[i] = total; total += w; }
+    }
+    __syncthreads();
+    int before = wraps[tid];
+    for (int t = begin; t < end; ++t) {
+        tu[t] = before;
+        if (t + 1 < kept) before += (int)rintf((th[t + 1] - th[t]) / two_pi);
+    }
+    __syncthreads();
+    const int lag = lag_of[row];
+    const double shift = 6.283185307179586 * (double)peak[row] * (double)lag / (2.0 * (double)n);
+    double walk = 0.0, walk2 = 0.0;
+    for (int t = tid; t + lag < kept; t += 256) {
+        const float change = (th[t + lag] - th[t]) - two_pi * (float)(tu[t + lag] - tu[t]);
+        const double v = (double)change - shift;
+        walk += v;
+        walk2 += v * v;
+    }
+    const double values[9] = {env, env2, head, head2, inst, inst2, both, walk, walk2};
+    for (int k = 0; k < 9; ++k) {
+        const double total = block_sum(values[k], shared);
+        if (tid == 0) o[k] = total;
+    }
+}
+
+}
+"""
+
+
+class _CardKernels(NamedTuple):
+    frames: object
+    around: object
+
+
+@functools.cache
+def _card_kernels(device: int) -> _CardKernels | None:
+    """The two kernels, compiled and loaded on a card once a process; None, with one warning record, where NVRTC cannot
+    compile them, and torch's operations then compute the same numbers on the card."""
+    from core.Solvers import nvrtc
+    with torch.cuda.device(device):
+        try:
+            ptx = nvrtc.compile_ptx(_CARD_SOURCE, "statistic_sets", fmad=False)
+        except nvrtc.CompileError as err:
+            log.warning("the generic set's kernels could not be compiled on the card, so torch's operations compute "
+                        "its numbers there: %s", err)
+            return None
+        return _CardKernels(nvrtc.load(ptx, "frame_sums"), nvrtc.load(ptx, "analytic_sums"))
+
+
+def _frame_sums_on_card(z: torch.Tensor, kernel) -> tuple[list, dict, tuple]:
+    """What ``_power_means``, ``_increment_means`` and ``_crossing_moments`` give, from one kernel."""
+    rows, n = z.shape
+    sums = torch.empty((rows, 19), dtype=torch.float64, device=z.device)
+    kernel((rows, 1, 1), (256, 1, 1), [z, n, sums])
+    powers = [sums[:, k] / n for k in range(6)]
+    increments: dict[int, tuple | None] = {}
+    for i, lag in enumerate(_INCREMENT_LAGS):
+        increments[lag] = None if lag >= n else tuple(sums[:, 6 + 3 * i + j] / (n - lag) for j in range(3))
+    crossings, first, last, square = sums[:, 15], sums[:, 16], sums[:, 17], sums[:, 18]
+    intervals = (crossings - 1).clamp(min=0)
+    gap_mean = _ratio(last - first, intervals)
+    gap_var = torch.clamp(_ratio(square, intervals) - gap_mean * gap_mean, min=0.0)
+    return powers, increments, (crossings, gap_mean, gap_var)
+
+
+def _around_sums_on_card(analytic: torch.Tensor, kp: torch.Tensor, n: int, kernel) -> dict[str, torch.Tensor]:
+    """What ``_around_moments`` gives, from one kernel."""
+    rows, trim = analytic.shape[0], n // 20
+    kept = n - 2 * trim
+    tau = _four_periods(kp, n)
+    phase = torch.empty((rows, kept), dtype=torch.float32, device=analytic.device)
+    turns = torch.empty((rows, kept), dtype=torch.int32, device=analytic.device)
+    sums = torch.empty((rows, 9), dtype=torch.float64, device=analytic.device)
+    kernel((rows, 1, 1), (256, 1, 1), [analytic, 2 * n, trim, kept, n, kp.to(torch.int32), tau.to(torch.int32),
+                                       phase, turns, sums])
+    del phase, turns
+    env_mean = sums[:, 0] / kept
+    head_mean, inst_mean = sums[:, 2] / (kept - 1), sums[:, 4] / (kept - 1)
+    count = (kept - tau).clamp(min=0).double()
+    walk_mean = _ratio(sums[:, 7], count)
+
+    def variance(value):
+        return torch.clamp(value, min=0.0)
+
+    return {"env_mean": env_mean, "env_var": variance(sums[:, 1] / kept - env_mean * env_mean),
+            "head_var": variance(sums[:, 3] / (kept - 1) - head_mean * head_mean),
+            "inst_var": variance(sums[:, 5] / (kept - 1) - inst_mean * inst_mean),
+            "covariance": sums[:, 6] / (kept - 1) - head_mean * inst_mean,
+            "walk_var": variance(_ratio(sums[:, 8], count) - walk_mean * walk_mean), "count": count}
+
+
+@torch.no_grad()
+def _generic(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
+    """The generic set of a batch of recordings: frequencies are in cycles a frame, so the frame interval is not read."""
+    x, _interval = _checked(recordings, frame_interval)
+    rows, n = x.shape
+    if n < 4:
+        raise ValueError(f"the generic set needs recordings of at least 4 frames; these have {n} frames")
+    if rows == 0:
+        return torch.empty((0, len(GENERIC_NAMES)), dtype=torch.float32, device=x.device)
+    z, finite = _standardised(x)
+    kernels = _card_kernels(x.device.index) if x.is_cuda and x.dtype == torch.float32 else None
+    out: dict[str, torch.Tensor] = {}
+    if kernels is None:
+        powers, increments, crossings = _power_means(z), _increment_means(z), _crossing_moments(z)
+    else:
+        powers, increments, crossings = _frame_sums_on_card(z, kernels.frames)
+    _hermite(powers, out)
+    _increments(increments, rows, x.device, out)
+    _crossings(*crossings, out)
+    _quantiles(z, out)
+    X = _rfft(z, 2 * n)
+    del z
+    P = X.real * X.real + X.imag * X.imag
+    total = _total(P[:, 1:])
+    _spectrum(P, total, n, out)
+    _autocorrelation(P, n, out)
+    kp, clear = _peak(P, n, finite, out)
+    del P
+    _coupling(X, total, kp, clear, n, out)
+    analytic = _analytic(X, kp, n)
+    del X
+    if kernels is None:
+        moments = _around_moments(analytic, kp, n)
+    else:
+        moments = _around_sums_on_card(analytic, kp, n, kernels.around)
+    del analytic
+    _around_peak(moments, kp, clear, n, out)
+    numbers = torch.stack([out[name] for name in GENERIC_NAMES], dim=1)
+    numbers = torch.where(finite[:, None], numbers, torch.full_like(numbers, math.nan))
+    return numbers.to(torch.float32)
+
+
+# ── today's features ────────────────────────────────────────────────────────────────────────────────────────────────
+_FEATURE_LABELS = tuple(label for label in statistics.FEATURE_LABELS if label[0] in "ABCDEF")
+if tuple(statistics.FEATURE_LABELS[:len(_FEATURE_LABELS)]) != _FEATURE_LABELS:
+    raise ImportError("today's features no longer list groups A to F first, before group G")
+# Each flag and the features its comment in core/SBI/statistics.py names: the pair of secondary-peak features shares one.
+_FEATURE_FLAGS = {
+    "V_B1_Q": ("B1_log_Q",),
+    "V_B7_secondary": ("B7_log_sec_freq_ratio", "B7_sec_height_ratio"),
+    "V_C6_slowenv_tau": ("C6_log_slowenv_corrtime",),
+    "V_C7_slowenv": ("C7_log_slowenv_relvar",),
+    "V_E1_tau_fast": ("E1_log_tau_fast",),
+    "V_E1_tau_slow": ("E1_log_tau_slow",),
+    "V_E2_h2": ("E2_log_h2",),
+    "V_E2_h3": ("E2_log_h3",),
+}
+if tuple(_FEATURE_FLAGS) != tuple(statistics.VALID_FLAG_LABELS) or not all(
+        label in _FEATURE_LABELS for marked in _FEATURE_FLAGS.values() for label in marked):
+    raise ImportError("today's validity flags are not those the features set names")
+
+
+@torch.no_grad()
+def _features(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
+    """Today's groups A to F and their flags, by today's code on the recordings' device; a recording that is not finite
+    is handed over as zeros, and its row is then NaN."""
+    # here, not at the top: the pipeline brings the training stack with it, and it must be imported before summaries,
+    # which it imports at its foot (summaries imported first would meet it half-built)
+    from core.SBI import pipeline  # noqa: F401
+    from core.SBI import summaries
+    x, interval = _checked(recordings, frame_interval)
+    width = len(_FEATURE_LABELS) + len(statistics.VALID_FLAG_LABELS)
+    if x.shape[0] == 0:
+        return torch.empty((0, width), dtype=torch.float32, device=x.device)
+    lo, hi = torch.aminmax(x, dim=-1)
+    finite = torch.isfinite(lo) & torch.isfinite(hi)
+    if not bool(finite.all()):
+        x = torch.where(finite[:, None], x, torch.zeros_like(x))
+    today = summaries.gen_stats(x, None, interval, None, None, None, device=x.device, spontaneous_only=True)
+    every = len(statistics.FEATURE_LABELS)
+    numbers = torch.cat([today[:, :len(_FEATURE_LABELS)], today[:, every:]], dim=1)
+    numbers = numbers.to(device=x.device, dtype=torch.float32)
+    return torch.where(finite[:, None], numbers, torch.full_like(numbers, math.nan))
+
+
+# ── the sets, and choosing ──────────────────────────────────────────────────────────────────────────────────────────
+GENERIC = StatisticSet(name="generic", version=1, names=GENERIC_NAMES, flags=_GENERIC_FLAGS, groups=_GENERIC_GROUPS,
+                       compute=_generic)
+FEATURES = StatisticSet(
+    name="features", version=statistics.FEATURE_SET_VERSION,
+    names=_FEATURE_LABELS + tuple(statistics.VALID_FLAG_LABELS), flags=_FEATURE_FLAGS,
+    groups={letter: tuple(label for label in _FEATURE_LABELS if label[0] == letter) for letter in "ABCDEF"},
+    compute=_features)
+SETS: dict[str, StatisticSet] = {"generic": GENERIC, "features": FEATURES}
+
+
+def _nearest_first(name: str, known: Sequence[str]) -> str:
+    return ", ".join(difflib.get_close_matches(name, list(known), n=len(known), cutoff=0.0))
+
+
+def choose(name: str, only: Sequence[str] | None = None) -> Chosen:
+    """The set ``name``, whole, or the numbers ``only`` names: each a number's name or a group's, a flag coming with
+    the numbers it marks, the columns in the set's order. A ValueError, naming the known names with the nearest first,
+    for an unknown set or name; a ValueError for an empty choice."""
+    if name not in SETS:
+        raise ValueError(f"there is no statistic set {name!r}; the sets, the nearest first: "
+                         f"{_nearest_first(name, tuple(SETS))}")
+    chosen_set = SETS[name]
+    if only is None:
+        return Chosen(chosen_set, tuple(range(len(chosen_set.names))))
+    if isinstance(only, str):
+        only = (only,)
+    wanted: set[str] = set()
+    for item in only:
+        if item in chosen_set.groups:
+            wanted.update(chosen_set.groups[item])
+        elif item in chosen_set.names:
+            wanted.add(item)
+        else:
+            known = tuple(dict.fromkeys((*chosen_set.names, *chosen_set.groups)))
+            raise ValueError(f"the {name} set has no number or group {item!r}; its names, the nearest first: "
+                             f"{_nearest_first(item, known)}")
+    if not wanted:
+        raise ValueError(f"an empty choice of the {name} set: name at least one of its numbers or groups")
+    for flag, marked in chosen_set.flags.items():
+        if wanted.intersection(marked):
+            wanted.add(flag)
+    return Chosen(chosen_set, tuple(i for i, number in enumerate(chosen_set.names) if number in wanted))
+
+
+def compute(chosen: Sequence[Chosen], recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
+    """The chosen sets' numbers for a batch of recordings, ``(rows, frames)`` in the channel's units, at the frame
+    interval in the cell's time unit: ``(rows, sum of the chosen widths)`` float32 on the recordings' device, the sets
+    in the order chosen, each set computed once however often it is chosen. A row whose recording has a frame that is
+    not finite is NaN."""
+    if isinstance(chosen, Chosen):
+        chosen = (chosen,)
+    x, interval = _checked(recordings, frame_interval)
+    if not chosen:
+        return torch.empty((x.shape[0], 0), dtype=torch.float32, device=x.device)
+    computed: dict[int, torch.Tensor] = {}
+    parts = []
+    for part in chosen:
+        if id(part.set) not in computed:
+            computed[id(part.set)] = part.set.compute(x, interval)
+        parts.append(computed[id(part.set)][:, list(part.columns)])
+    return torch.cat(parts, dim=1)

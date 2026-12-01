@@ -1,0 +1,665 @@
+"""The statistic sets a posterior can read (core/SBI/statistic_sets.py): the generic set against independent float64
+references and known answers, its properties and its edges, today's features through the set, and choosing.
+
+WHAT THESE LOCK DOWN
+    * Each of the generic set's 47 numbers equals an independent float64 computation of its definition, written here in
+      numpy and scipy, on Ornstein-Uhlenbeck, noisy-sinusoid and skewed recordings of 1,000, 10,000 and 60,000 frames,
+      the module run in float64; the flags are equal. The references share nothing with the module but the definitions:
+      numpy's own FFT of the zero-padded recording for the spectrum, a direct sum for the autocorrelation, numpy's
+      convolution for the smoothed spectrum, scipy.signal.hilbert for the analytic signal, numpy.unwrap for its phase,
+      numpy.quantile, numpy.polynomial.hermite_e, numpy.polyfit for the roll-off.
+    * Known answers: white noise and an Ornstein-Uhlenbeck process give their spectrum's band fractions and their
+      autocorrelation within four sampling errors, and no clear peak; a noisy sinusoid gives its frequency, a clear
+      peak, its phase walk's diffusion and a steady envelope; Gaussian samples give Hermite coefficients within four
+      sampling errors and a skewed distribution its third; a reversible signal reads no irreversibility and a sawtooth
+      does; filtered noise reads a low bicoherence and a quadratically coupled signal a high one, at the pairs the
+      coupling makes.
+    * Properties: an offset or a scale changes no number beyond float32's resolution, an amplitude of 1e-20 or 1e20
+      included, whose squares leave float32's range; a stationary recording's start changes no number beyond its
+      sampling error; a batch gives what its rows give one at a time, bit for bit, on the processor and on the card;
+      float32 stays within each number's stated tolerance of float64.
+    * Edges: a constant recording gives finite numbers with both flags 0; a recording with a frame that is not finite
+      gives a row of NaN in either set, its neighbours untouched; a recording with no spectral peak sets the numbers the
+      peak's flag marks to 0.
+    * Today's features: the set gives groups A to F and their eight flags, bit for bit, as today's code computes them.
+    * Choosing: a subset brings the flags of what it names, a group stands for its names, the sets are joined in the
+      order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
+      first.
+
+The card's tests are marked for the card. Nothing here writes a file.
+"""
+import math
+
+import numpy as np
+import pytest
+import scipy.signal
+import torch
+from numpy.polynomial import hermite_e
+
+# pipeline first: it imports summaries at its foot, and summaries imported first would meet it half-built
+from core.SBI import pipeline  # noqa: F401
+from core.SBI import statistic_sets as sets
+from core.SBI import statistics, summaries
+
+NAMES = (*(f"band_{i:02d}" for i in range(1, 13)), "peak_freq", "peak_width", "peak_clear", "rolloff",
+         *(f"acf_{lag}" for lag in (1, 2, 4, 8, 16, 32, 64, 128)), *(f"hermite_{k}" for k in (3, 4, 5, 6)),
+         "quantile_05", "quantile_25", "quantile_50", "quantile_75", "quantile_95",
+         "envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr",
+         "irreversibility_1", "irreversibility_4", "irreversibility_16",
+         "increment_kurtosis_1", "increment_kurtosis_4", "increment_kurtosis_16",
+         "bicoherence_peak", "bicoherence_mean", "crossing_cv", "crossings_enough")
+FLAGS = ("peak_clear", "crossings_enough")
+MARKED_BY_THE_PEAK = ("envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr", "bicoherence_peak")
+ON_THE_CARD = pytest.param("cuda", marks=pytest.mark.gpu)
+
+
+def _generic(recordings, device="cpu"):
+    """The generic set of a batch of recordings, as a float64 numpy array: the module runs in the recordings' dtype."""
+    x = torch.as_tensor(np.asarray(recordings)).to(device)
+    out = sets.compute([sets.choose("generic")], x, 1.0)
+    assert out.dtype == torch.float32 and out.device == x.device and out.shape == (x.shape[0], len(NAMES))
+    return out.cpu().double().numpy()
+
+
+def _named(row):
+    return dict(zip(NAMES, row))
+
+
+def _bits(t):
+    """A float32 tensor's bits, so that NaN compares equal to the same NaN."""
+    return t.detach().cpu().contiguous().view(torch.int32)
+
+
+# ── the references ──────────────────────────────────────────────────────────────────────────────────────────────────
+# The generic set's definitions, restated here for the references: frequencies in cycles a frame, bins those of the
+# recording zero-padded to twice its length, lags in frames.
+BAND_EDGES = np.geomspace(1e-3, 0.5, 13)
+ROLLOFF_EDGES = np.geomspace(0.05, 0.5, 9)
+ACF_LAGS = (1, 2, 4, 8, 16, 32, 64, 128)
+QUANTILES = {"05": 0.05, "25": 0.25, "50": 0.5, "75": 0.75, "95": 0.95}
+INCREMENT_LAGS = (1, 4, 16)
+PEAK_SMOOTHING, CLARITY_SMOOTHING, CLARITY_FACTOR = 5, 21, 4.0
+WIDEST_BAND = 50            # the bicoherence's band reaches at most this many bins to each side
+PAIR_FREQUENCIES = (0.01, 0.02, 0.04, 0.08, 0.16)
+
+
+def _ratio(a, b):
+    """a over b, and 0 where b is 0: a constant recording's 0/0."""
+    return a / b if b != 0 else 0.0
+
+
+def _pearson(a, b):
+    am, bm = a - a.mean(), b - b.mean()
+    return _ratio(np.sum(am * bm), math.sqrt(np.sum(am * am) * np.sum(bm * bm)))
+
+
+def _moving_mean(p, width):
+    """The mean of each bin and its neighbours within width // 2, over the bins that exist."""
+    kernel = np.ones(width)
+    return np.convolve(p, kernel, "same") / np.convolve(np.ones_like(p), kernel, "same")
+
+
+def _band(f, lo, hi, last):
+    return (f >= lo) & ((f <= hi) if last else (f < hi))
+
+
+def _bicoherence(X, n, k1, k2):
+    """The squared bicoherence at the bins (k1, k2), summed over the band of neighbouring bins (k1 + j, k2 + j,
+    k1 + k2 + 2j), |j| at most a quarter of the lower bin and at most WIDEST_BAND, a term with a bin outside 1..n left
+    out."""
+    reach = min(WIDEST_BAND, min(k1, k2) // 4)
+    j = np.arange(-reach, reach + 1)
+    a, b = k1 + j, k2 + j
+    c = a + b
+    ok = (a >= 1) & (b >= 1) & (c <= n)
+    a, b, c = a[ok], b[ok], c[ok]
+    pair = X[a] * X[b]
+    num = abs(np.sum(pair * np.conj(X[c]))) ** 2
+    den = np.sum(abs(pair) ** 2) * np.sum(abs(X[c]) ** 2)
+    return _ratio(num, den)
+
+
+def _spectrum_of(x):
+    """z, X and P of one recording: z less its mean over its population standard deviation (zeros for a constant
+    recording), X its real FFT zero-padded to twice its length, P = |X|^2."""
+    x = np.asarray(x, dtype=np.float64)
+    spread = x.std()
+    z = (x - x.mean()) / spread if spread > 0 else np.zeros(x.size)
+    X = np.fft.rfft(z, n=2 * x.size)
+    return z, X, X.real ** 2 + X.imag ** 2
+
+
+def _peak_bin(P, n):
+    """P smoothed over 5 bins, and the bin of its largest value, DC and the bins below 2/n cycles a frame left out."""
+    S = _moving_mean(P, PEAK_SMOOTHING)
+    allowed = np.flatnonzero(np.arange(n + 1) / (2 * n) >= 2.0 / n)
+    return S, int(allowed[np.argmax(S[allowed])])
+
+
+def _clarity(P, kp):
+    """P smoothed over 21 bins at the peak's bin, and the lower median of it over the bins from half to twice that."""
+    k = np.arange(P.size)
+    W = _moving_mean(P, CLARITY_SMOOTHING)
+    around = np.sort(W[(2 * k >= kp) & (k <= 2 * kp)])
+    return W[kp], around[(around.size - 1) // 2]
+
+
+def _reference(x):
+    """The generic set of one recording, from its definitions, in float64, as a dict of name to number."""
+    n = np.asarray(x).size
+    out = {}
+    z, X, P = _spectrum_of(x)
+    k = np.arange(n + 1)
+    f = k / (2 * n)
+    total = P[1:].sum()
+    p = P / total if total > 0 else np.zeros_like(P)
+    for i in range(12):
+        out[f"band_{i + 1:02d}"] = math.log(max(p[_band(f, BAND_EDGES[i], BAND_EDGES[i + 1], i == 11) & (k >= 1)].sum(),
+                                                1e-12))
+    S, kp = _peak_bin(P, n)
+    fp = kp / (2 * n)
+    out["peak_freq"] = math.log(fp)
+    half = S[kp] / 2
+    below = np.flatnonzero(S[:kp] <= half)
+    if below.size:
+        j = below[-1]
+        x_left = j + _ratio(half - S[j], S[j + 1] - S[j])
+    else:
+        x_left = 0.0
+    above = kp + 1 + np.flatnonzero(S[kp + 1:] <= half)
+    if above.size:
+        m = above[0]
+        x_right = m - 1 + _ratio(S[m - 1] - half, S[m - 1] - S[m])
+    else:
+        x_right = float(n)
+    out["peak_width"] = math.log((x_right - x_left) / kp)
+    top, median = _clarity(P, kp)
+    clear = bool(top > 0 and top >= CLARITY_FACTOR * median)
+    out["peak_clear"] = float(clear)
+    centres, levels = [], []
+    for i in range(8):
+        lo, hi = ROLLOFF_EDGES[i], ROLLOFF_EDGES[i + 1]
+        centres.append((math.log(lo) + math.log(hi)) / 2)
+        levels.append(math.log(max(p[_band(f, lo, hi, i == 7)].mean(), 1e-30)))
+    out["rolloff"] = np.polyfit(centres, levels, 1)[0] if total > 0 else 0.0
+    # the autocorrelation, by direct sums
+    r0 = z @ z
+    for lag in ACF_LAGS:
+        out[f"acf_{lag}"] = _ratio(z[:-lag] @ z[lag:], r0) if lag < n else 0.0
+    for order in (3, 4, 5, 6):
+        out[f"hermite_{order}"] = hermite_e.hermeval(z, [0] * order + [1]).mean() / math.factorial(order)
+    for label, q in QUANTILES.items():
+        out[f"quantile_{label}"] = np.quantile(z, q)
+    # around the peak: the analytic signal of z band-passed flat within a quarter of the peak's frequency and tapered
+    # to nothing at half of it, its first n samples, 5 % dropped at each end
+    flagged = dict.fromkeys(MARKED_BY_THE_PEAK, 0.0)
+    if clear:
+        r = np.abs(k - kp) / kp
+        window = np.where(r <= 0.25, 1.0, np.where(r < 0.5, np.cos(2 * np.pi * (r - 0.25)) ** 2, 0.0))
+        a = scipy.signal.hilbert(np.fft.irfft(window * X, n=2 * n))[:n]
+        trim = n // 20
+        a = a[trim:n - trim]
+        envelope = np.abs(a)
+        phase = np.unwrap(np.angle(a))
+        inst = np.diff(phase) / (2 * np.pi)
+        tau = (16 * n + kp) // (2 * kp)            # four periods, in whole frames, rounded half up
+        walk = phase[tau:] - phase[:-tau]
+        flagged.update(envelope_cv=_ratio(envelope.std(), envelope.mean()), inst_freq_spread=inst.std() / fp,
+                       phase_diffusion=walk.var() / (2 * tau) / (2 * np.pi * fp) if walk.size >= 2 else 0.0,
+                       envelope_freq_corr=_pearson(envelope[:-1], inst), bicoherence_peak=_bicoherence(X, n, kp, kp))
+    out.update(flagged)
+    for lag in INCREMENT_LAGS:
+        d = z[lag:] - z[:-lag]
+        m2 = np.mean(d ** 2)
+        out[f"irreversibility_{lag}"] = _ratio(np.mean(d ** 3), m2 ** 1.5)
+        out[f"increment_kurtosis_{lag}"] = _ratio(np.mean(d ** 4), m2 ** 2) - 3.0
+    bins = [int(math.floor(fr * 2 * n + 0.5)) for fr in PAIR_FREQUENCIES]
+    out["bicoherence_mean"] = float(np.mean([_bicoherence(X, n, a, b) for i, a in enumerate(bins) for b in bins[i:]]))
+    up = np.flatnonzero((z[:-1] < 0) & (z[1:] >= 0))
+    times = up + z[up] / (z[up] - z[up + 1])
+    enough = up.size >= 3
+    gaps = np.diff(times)
+    out["crossing_cv"] = _ratio(gaps.std(), gaps.mean()) if enough else 0.0
+    out["crossings_enough"] = float(enough)
+    return out
+
+
+# ── recordings ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _ou(n, a, rng):
+    """A stationary AR(1) recording, the Ornstein-Uhlenbeck process sampled at its frames: x[t] = a x[t-1] + e[t]."""
+    e = rng.standard_normal(n)
+    e[0] /= math.sqrt(1 - a * a)
+    return scipy.signal.lfilter([1.0], [1.0, -a], e)
+
+
+def _phase_walk(n, f0, diffusion, rng):
+    """A phase advancing 2 pi f0 a frame, diffusing by `diffusion` square radians a frame."""
+    return rng.uniform(0, 2 * np.pi) + np.cumsum(2 * np.pi * f0 + math.sqrt(2 * diffusion) * rng.standard_normal(n))
+
+
+def _noisy_sinusoid(n, f0, diffusion, noise, rng):
+    return np.cos(_phase_walk(n, f0, diffusion, rng)) + noise * rng.standard_normal(n)
+
+
+def _skewed(n, rng):
+    """A skewed oscillation: the exponential of a noisy sinusoid."""
+    return np.exp(0.8 * _noisy_sinusoid(n, 0.03, 1e-3, 0.3, rng))
+
+
+KINDS = {
+    "Ornstein-Uhlenbeck": lambda n, rng: _ou(n, 0.95, rng),
+    "noisy sinusoid": lambda n, rng: _noisy_sinusoid(n, 0.02, 2e-3, 0.5, rng),
+    "skewed": _skewed,
+}
+
+
+def _mixed(n, seed):
+    """One recording of each kind at n frames, as rows."""
+    rng = np.random.default_rng(seed)
+    return np.stack([make(n, rng) for make in KINDS.values()])
+
+
+# ── against the references ──────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("n", [1000, 10000, 60000])
+def test_every_generic_statistic_equals_its_float64_reference(n):
+    recordings = _mixed(n, seed=n)
+    got = _generic(recordings)
+    for row, kind in enumerate(KINDS):
+        want = _reference(recordings[row])
+        for col, name in enumerate(NAMES):
+            if name in FLAGS:
+                assert got[row, col] == want[name], (kind, name, got[row, col], want[name])
+            else:
+                np.testing.assert_allclose(got[row, col], want[name], rtol=1e-6, atol=1e-9, err_msg=f"{kind} {name}")
+    # the comparison reached both sides of the peak's flag
+    assert [_named(row)["peak_clear"] for row in got] == [0.0, 1.0, 1.0]
+
+
+# ── known answers ───────────────────────────────────────────────────────────────────────────────────────────────────
+def _bartlett_error(a, lag, n):
+    """The standard error of an AR(1) recording's sample autocorrelation at a lag (Bartlett's formula)."""
+    return math.sqrt(((1 + a * a) * (1 - a ** (2 * lag)) / (1 - a * a) - 2 * lag * a ** (2 * lag)) / n)
+
+
+@pytest.mark.parametrize("a", [0.0, 0.8], ids=["white noise", "Ornstein-Uhlenbeck"])
+def test_white_noise_and_an_ornstein_uhlenbeck_process_give_their_known_spectrum_and_autocorrelation(a):
+    """Each band's fraction of the power within four sampling errors of the spectrum's own share over the band's bins
+    (the AR(1) spectrum, flat for white noise); each autocorrelation within four of Bartlett's standard errors of
+    a^lag, which for white noise is 4 / sqrt(n); and no clear peak.
+
+    A fraction is the ratio of two sums of the zero-padded periodogram's bins, the band's and the total, the band's
+    inside the total. A sum of bins whose expected values are s has the relative variance 2 sum(s^2) / sum(s)^2 (2 / m
+    for m bins of a flat spectrum: a bin and its padded neighbours are correlated), so the fraction F has the relative
+    variance (1 - 2F) times the band's plus the total's; the total's is the larger for the Ornstein-Uhlenbeck process,
+    whose power gathers at its lowest frequencies."""
+    n = 60000
+    got = _named(_generic(_ou(n, a, np.random.default_rng(7))[None])[0])
+    k = np.arange(n + 1)
+    f = k / (2 * n)
+    spectrum = 1.0 / (1 + a * a - 2 * a * np.cos(2 * np.pi * f))
+    total = spectrum[1:].sum()
+    total_variance = 2 * np.sum(spectrum[1:] ** 2) / total ** 2
+    for i in range(12):
+        band = spectrum[_band(f, BAND_EDGES[i], BAND_EDGES[i + 1], i == 11) & (k >= 1)]
+        expected = band.sum() / total
+        band_variance = 2 * np.sum(band ** 2) / band.sum() ** 2
+        error = expected * math.sqrt(band_variance * (1 - 2 * expected) + total_variance)
+        assert abs(math.exp(got[f"band_{i + 1:02d}"]) - expected) <= 4 * error, (i + 1, got[f"band_{i + 1:02d}"])
+    for lag in ACF_LAGS:
+        assert abs(got[f"acf_{lag}"] - a ** lag) <= 4 * _bartlett_error(a, lag, n), (lag, got[f"acf_{lag}"])
+    assert got["peak_clear"] == 0.0
+
+
+def test_a_noisy_sinusoid_gives_its_peak_envelope_and_phase_diffusion():
+    """A cosine of a diffusing phase, with no amplitude noise: its peak within one bin of its frequency and clear; its
+    phase diffusion within 20 % of its own phase walk's, read the same way over the same frames; its envelope steady."""
+    n, f0, diffusion = 60000, 0.05, 2e-5
+    phase = _phase_walk(n, f0, diffusion, np.random.default_rng(11))
+    got = _named(_generic(np.cos(phase)[None])[0])
+    assert abs(math.exp(got["peak_freq"]) - f0) <= 1 / (2 * n)
+    assert got["peak_clear"] == 1.0
+    trim, tau = n // 20, round(4 / f0)
+    kept = phase[trim:n - trim]
+    walk = kept[tau:] - kept[:-tau]
+    expected = walk.var() / (2 * tau) / (2 * np.pi * f0)
+    assert abs(got["phase_diffusion"] / expected - 1) <= 0.2, (got["phase_diffusion"], expected)
+    assert got["envelope_cv"] < 0.05
+
+
+def test_the_peak_reads_clear_from_four_times_the_median_around_it():
+    """Forty resonances, from barely to sharply peaked: the flag reads 1 exactly where the peak's power smoothed over 21
+    bins reaches 4 times its lower median from half to twice the peak's frequency, as the reference computes it; the
+    ratios come within 5 % of 4 on both sides, so that another factor or another smoothing would move a flag."""
+    n, f0 = 10000, 0.05
+    rng = np.random.default_rng(61)
+    recordings = np.stack([scipy.signal.lfilter([1.0], [1.0, -2 * r * math.cos(2 * math.pi * f0), r * r],
+                                                rng.standard_normal(n)) for r in np.linspace(0.86, 0.95, 40)])
+    flags = _generic(recordings)[:, NAMES.index("peak_clear")]
+    ratios = []
+    for x in recordings:
+        P = _spectrum_of(x)[2]
+        top, median = _clarity(P, _peak_bin(P, n)[1])
+        ratios.append(top / median)
+    ratios = np.array(ratios)
+    assert np.array_equal(flags, (ratios >= CLARITY_FACTOR).astype(float)), (flags, ratios)
+    assert 4.0 <= ratios[ratios >= 4].min() < 4.2 and 3.8 < ratios[ratios < 4].max() < 4.0, np.sort(ratios)
+
+
+def test_gaussian_samples_have_hermite_coefficients_within_their_sampling_error():
+    """Each coefficient within four of its standard errors of 0: E[He_k(z)^2] is k!, so mean(He_k(z)) / k! has the
+    error 1 / sqrt(k! n)."""
+    n = 60000
+    got = _generic(np.random.default_rng(3).standard_normal((8, n)))
+    for order in (3, 4, 5, 6):
+        coefficient = got[:, NAMES.index(f"hermite_{order}")]
+        assert np.all(np.abs(coefficient) <= 4 / math.sqrt(math.factorial(order) * n)), (order, coefficient)
+
+
+def test_a_skewed_distribution_has_its_known_third_coefficient():
+    """A gamma distribution of shape 4 has a skew of 1, so its third coefficient is 1 / 6, within four standard errors
+    of the sample skew (its influence function's spread over sqrt(n), over 6)."""
+    n, shape = 60000, 4.0
+    x = np.random.default_rng(5).gamma(shape, size=n)
+    got = _named(_generic(x[None])[0])
+    skew = 2 / math.sqrt(shape)
+    z = (x - x.mean()) / x.std()
+    error = (z ** 3 - 3 * z - 1.5 * skew * (z * z - 1)).std() / math.sqrt(n) / 6
+    assert abs(got["hermite_3"] - skew / 6) <= 4 * error, (got["hermite_3"], skew / 6, error)
+
+
+def test_a_reversible_signal_reads_zero_irreversibility_and_an_irreversible_one_does_not():
+    """A Gaussian process is reversible: each lag within four standard errors of 0 (an increment's third moment over
+    its variance to the 1.5 has the error sqrt(15 / n) for independent increments, and an increment overlaps its lag's
+    neighbours, hence lag times that). A sawtooth that rises slowly and falls at once reads well below 0 at every lag."""
+    n = 60000
+    rng = np.random.default_rng(13)
+    t = np.arange(n)
+    sawtooth = (t % 50) / 50 + 0.05 * rng.standard_normal(n)
+    got = _generic(np.stack([_ou(n, 0.9, rng), sawtooth]))
+    for lag in INCREMENT_LAGS:
+        col = NAMES.index(f"irreversibility_{lag}")
+        assert abs(got[0, col]) <= 4 * math.sqrt(15 * lag / n), (lag, got[0, col])
+        assert got[1, col] < -0.5, (lag, got[1, col])
+
+
+def test_filtered_noise_has_low_bicoherence_and_a_quadratically_coupled_signal_high():
+    """Gaussian noise through a resonator (a clear peak, no coupling) reads below 0.1 at its peak and over the fixed
+    pairs; an oscillation with its phase-locked second harmonic reads above 0.5 at its peak; tones at the fixed pairs'
+    frequencies and at their sums, every phase that of one shift in time (each pair coupled), read above 0.5 over the
+    pairs."""
+    n, f0 = 10000, 0.05
+    rng = np.random.default_rng(17)
+    r = 0.995
+    noise = scipy.signal.lfilter([1.0], [1.0, -2 * r * math.cos(2 * math.pi * f0), r * r], rng.standard_normal(n))
+    phase = _phase_walk(n, f0, 1e-6, rng)
+    harmonic = np.cos(phase) + 0.5 * np.cos(2 * phase) + 0.05 * rng.standard_normal(n)
+    t = np.arange(n) + rng.uniform(0, 100)
+    frequencies = sorted(set(PAIR_FREQUENCIES) | {a + b for i, a in enumerate(PAIR_FREQUENCIES)
+                                                  for b in PAIR_FREQUENCIES[i:]})
+    tones = sum(np.cos(2 * np.pi * fr * t) for fr in frequencies) + 0.05 * rng.standard_normal(n)
+    noise_row, harmonic_row, tones_row = (_named(row) for row in _generic(np.stack([noise, harmonic, tones])))
+    assert noise_row["peak_clear"] == 1.0
+    assert noise_row["bicoherence_peak"] < 0.1 and noise_row["bicoherence_mean"] < 0.1, noise_row
+    assert harmonic_row["peak_clear"] == 1.0 and harmonic_row["bicoherence_peak"] > 0.5, harmonic_row
+    assert tones_row["bicoherence_mean"] > 0.5, tones_row
+
+
+# ── properties ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# Each number's tolerance in float32: the largest |float32 - float64| allowed, the module run on the same recordings in
+# both. Each is about ten times the largest deviation measured over 40 recordings of each of the three kinds at 1,000,
+# 10,000 and 60,000 frames, on the processor and on the card, rounded up; the errors are absolute rather than relative
+# to the number, which is often near 0. Why each is the size it is stands in the module's own account of float32. The
+# peak's bin, the flags and the crossings are the same in both precisions unless a value lies within float32's rounding
+# of a threshold, which none of those recordings did.
+FLOAT32_TOLERANCE = {
+    **{f"band_{i:02d}": 1e-5 for i in range(1, 13)},
+    "peak_freq": 0.0, "peak_width": 1e-5, "peak_clear": 0.0, "rolloff": 5e-6,
+    **{f"acf_{lag}": 5e-6 for lag in ACF_LAGS},
+    **{f"hermite_{k}": 1e-6 for k in (3, 4, 5, 6)},
+    **{f"quantile_{label}": 5e-6 for label in QUANTILES},
+    "envelope_cv": 5e-7, "inst_freq_spread": 5e-7, "phase_diffusion": 1e-7, "envelope_freq_corr": 1e-5,
+    **{f"irreversibility_{lag}": 2e-6 for lag in INCREMENT_LAGS},
+    **{f"increment_kurtosis_{lag}": 5e-5 for lag in INCREMENT_LAGS},
+    "bicoherence_peak": 5e-6, "bicoherence_mean": 5e-7,
+    "crossing_cv": 5e-6, "crossings_enough": 0.0,
+}
+
+
+def _within_float32(got, want, where, more=0.0):
+    for col, name in enumerate(NAMES):
+        bound = FLOAT32_TOLERANCE[name] + (more if name not in FLAGS else 0.0)
+        assert np.all(np.abs(got[:, col] - want[:, col]) <= bound), (where, name, got[:, col], want[:, col])
+
+
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_float32_stays_within_its_tolerance_of_float64(device):
+    for n in (1000, 10000, 60000):
+        recordings = _mixed(n, seed=100 + n)
+        want = _generic(recordings)
+        got = _generic(recordings.astype(np.float32), device=device)
+        _within_float32(got, want, f"{device} at {n} frames")
+
+
+def test_the_generic_set_is_unchanged_by_an_offset_or_a_scale():
+    """The recordings in float32 at scale * (x + offset), x of unit spread, offsets 0 and 1e3 and scales 1e-20, 1 and
+    1e20 (whose squares leave float32's range), against offset 0 and scale 1: finite, the flags equal, every number
+    within its float32 tolerance, and at the offset of 1e3 within 1e-4 more. A float32 of about 1e3 times the spread
+    holds the recording only to within 1004 * 2^-24 = 6e-5 of the spread (half the spacing of float32 numbers there):
+    a quantile moves by as much, and so does the log of a weak band's fraction (the rounding's power crossed with the
+    band's). Measured, the largest such move takes about half of that 1e-4."""
+    base = _mixed(10000, seed=23)
+    base = (base - base.mean(axis=1, keepdims=True)) / base.std(axis=1, keepdims=True)
+    want = _generic(base.astype(np.float32))
+    for offset in (0.0, 1e3):
+        for scale in (1e-20, 1.0, 1e20):
+            got = _generic((scale * (base + offset)).astype(np.float32))
+            assert np.all(np.isfinite(got)), (offset, scale)
+            _within_float32(got, want, f"offset {offset}, scale {scale}", more=0.0 if offset == 0 else 1e-4)
+
+
+def test_the_generic_set_is_unchanged_by_a_stationary_recordings_start():
+    """Two windows of one long stationary recording, at different starts, agree within four times the spread of their
+    difference, read off 32 other windows of the same recording; their flags are equal."""
+    n = 10000
+    rng = np.random.default_rng(29)
+    long = _noisy_sinusoid(40 * n, 0.02, 1e-3, 0.3, rng)
+    first, second = long[:n], long[n + 4321:2 * n + 4321]
+    others = _generic(np.stack([long[(4 + i) * n:(5 + i) * n] for i in range(32)]))
+    got = _generic(np.stack([first, second]))
+    spread = others.std(axis=0)
+    for col, name in enumerate(NAMES):
+        if name in FLAGS:
+            assert got[0, col] == got[1, col] == 1.0, name
+        else:
+            assert abs(got[0, col] - got[1, col]) <= 4 * math.sqrt(2) * spread[col] + 1e-6, (name, got[:, col])
+
+
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_a_batch_gives_what_its_rows_give_one_at_a_time(device):
+    """Bit for bit: each row alone, and each half of the batch, against the whole batch, at each length; a constant and
+    a non-finite recording among the rows."""
+    for n in (1000, 10000, 60000):
+        rows = _mixed(n, seed=200 + n)
+        rows = np.concatenate([rows, np.full((1, n), 3.0), rows[:1] * np.where(np.arange(n) == n // 2, np.nan, 1.0)])
+        x = torch.as_tensor(rows.astype(np.float32)).to(device)
+        whole = _bits(sets.compute([sets.choose("generic")], x, 1.0))
+        for i in range(x.shape[0]):
+            alone = _bits(sets.compute([sets.choose("generic")], x[i:i + 1], 1.0))
+            assert torch.equal(alone[0], whole[i]), (n, i)
+        half = x.shape[0] // 2
+        halves = torch.cat([_bits(sets.compute([sets.choose("generic")], part, 1.0)) for part in (x[:half], x[half:])])
+        assert torch.equal(halves, whole), n
+
+
+# ── edges ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_constant_recording_gives_finite_numbers_with_both_flags_0():
+    """Finite numbers, both flags 0, and every band at its floor: a constant recording has no power, and its fractions'
+    0/0 read 0."""
+    for n in (1000, 10000):
+        got = _generic(np.stack([np.zeros(n), np.full(n, -2.5), _mixed(n, seed=31)[1]]))
+        assert np.all(np.isfinite(got))
+        for row in got[:2]:
+            assert _named(row)["peak_clear"] == 0.0 and _named(row)["crossings_enough"] == 0.0
+            np.testing.assert_allclose(row[:12], math.log(1e-12), rtol=1e-6)
+        assert _named(got[2])["peak_clear"] == 1.0 and _named(got[2])["crossings_enough"] == 1.0
+
+
+@pytest.mark.parametrize("which", ["generic", "features"])
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_a_non_finite_recording_gives_a_row_of_nan(which, device):
+    """A NaN, an infinity or a negative infinity in one frame: that row all NaN, flags included; its neighbours the
+    numbers they have beside a finite recording in its place, bit for bit."""
+    n = 2000
+    good = _mixed(n, seed=37)
+    chosen = [sets.choose(which)]
+    for bad_value in (np.nan, np.inf, -np.inf):
+        bad = good[0].copy()
+        bad[n // 3] = bad_value
+        x = torch.as_tensor(np.stack([good[1], bad, good[2]]).astype(np.float32)).to(device)
+        swapped = torch.as_tensor(good[[1, 0, 2]].astype(np.float32)).to(device)
+        got = sets.compute(chosen, x, 0.5)
+        assert torch.isnan(got[1]).all(), bad_value
+        assert torch.equal(_bits(got[[0, 2]]), _bits(sets.compute(chosen, swapped, 0.5)[[0, 2]])), bad_value
+
+
+def test_no_spectral_peak_sets_the_flagged_numbers_to_0():
+    """White noise and an Ornstein-Uhlenbeck process have no clear peak: the numbers the peak's flag marks read 0."""
+    rng = np.random.default_rng(41)
+    for n in (1000, 10000, 60000):
+        for row in _generic(np.stack([rng.standard_normal(n), _ou(n, 0.95, rng)])):
+            named = _named(row)
+            assert named["peak_clear"] == 0.0, n
+            assert all(named[name] == 0.0 for name in MARKED_BY_THE_PEAK), (n, named)
+
+
+# ── today's features ────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
+    """The set against summaries.gen_stats on the same recordings, the frame interval in the cell's time unit: its
+    columns of groups A to F and its eight flags, group G's eleven left out, on the recordings' device."""
+    x = torch.as_tensor(_mixed(3000, seed=43).astype(np.float32)).to(device)
+    got = sets.compute([sets.choose("features")], x, 0.25)
+    assert got.device == x.device and got.dtype == torch.float32 and got.shape == (3, 38)
+    today = summaries.gen_stats(x, None, 0.25, None, None, None, device=x.device, spontaneous_only=True)
+    n_features = len(statistics.FEATURE_LABELS)
+    want = torch.cat([today[:, :30], today[:, n_features:]], dim=1)
+    assert torch.equal(got.cpu(), want.cpu())
+
+
+# ── choosing ────────────────────────────────────────────────────────────────────────────────────────────────────────
+GENERIC_GROUPS = {
+    "spectrum": NAMES[:12], "peak": ("peak_freq", "peak_width", "peak_clear"), "rolloff": ("rolloff",),
+    "autocorrelation": tuple(f"acf_{lag}" for lag in ACF_LAGS),
+    "amplitude": (*(f"hermite_{k}" for k in (3, 4, 5, 6)), *(f"quantile_{label}" for label in QUANTILES)),
+    "around_peak": ("envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr"),
+    "shape": NAMES[37:],
+}
+FEATURE_FLAGS = {
+    "V_B1_Q": ("B1_log_Q",), "V_B7_secondary": ("B7_log_sec_freq_ratio", "B7_sec_height_ratio"),
+    "V_C6_slowenv_tau": ("C6_log_slowenv_corrtime",), "V_C7_slowenv": ("C7_log_slowenv_relvar",),
+    "V_E1_tau_fast": ("E1_log_tau_fast",), "V_E1_tau_slow": ("E1_log_tau_slow",), "V_E2_h2": ("E2_log_h2",),
+    "V_E2_h3": ("E2_log_h3",),
+}
+
+
+def test_the_two_sets_carry_their_names_versions_flags_and_groups():
+    assert sets.GENERIC_NAMES == NAMES and len(NAMES) == 47
+    assert sets.SETS == {"generic": sets.GENERIC, "features": sets.FEATURES}
+    assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 1, NAMES)
+    assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",)}
+    assert sets.GENERIC.groups == GENERIC_GROUPS
+    labels = tuple(statistics.FEATURE_LABELS[:30])
+    assert all(label[0] in "ABCDEF" for label in labels) and statistics.FEATURE_LABELS[30][0] == "G"
+    assert sets.FEATURES.name == "features" and sets.FEATURES.version == statistics.FEATURE_SET_VERSION == 1
+    assert sets.FEATURES.names == labels + tuple(statistics.VALID_FLAG_LABELS)
+    assert sets.FEATURES.flags == FEATURE_FLAGS
+    assert sets.FEATURES.groups == {letter: tuple(label for label in labels if label[0] == letter)
+                                    for letter in "ABCDEF"}
+
+
+def test_a_subset_brings_the_flags_of_what_it_names():
+    assert sets.choose("features", ["B1_log_Q"]).names == ("B1_log_Q", "V_B1_Q")
+    assert sets.choose("features", ["B7_sec_height_ratio"]).names == ("B7_sec_height_ratio", "V_B7_secondary")
+    assert sets.choose("generic", ["envelope_cv"]).names == ("peak_clear", "envelope_cv")
+    assert sets.choose("generic", ["crossing_cv", "acf_1"]).names == ("acf_1", "crossing_cv", "crossings_enough")
+    assert sets.choose("generic", ["peak_clear"]).names == ("peak_clear",)
+    chosen = sets.choose("generic", ["envelope_cv"])
+    assert chosen.set is sets.GENERIC and chosen.columns == (NAMES.index("peak_clear"), NAMES.index("envelope_cv"))
+    x = torch.as_tensor(_mixed(2000, seed=47).astype(np.float32))
+    whole = sets.compute([sets.choose("generic")], x, 1.0)
+    assert torch.equal(sets.compute([chosen], x, 1.0), whole[:, list(chosen.columns)])
+
+
+def test_a_group_shortcut_stands_for_its_names():
+    for group, names in GENERIC_GROUPS.items():
+        flags = tuple(flag for flag, marked in sets.GENERIC.flags.items() if set(marked) & set(names))
+        assert sets.choose("generic", [group]).names == tuple(n for n in NAMES if n in names or n in flags), group
+    assert sets.choose("generic", list(GENERIC_GROUPS)).names == NAMES
+    b_labels = tuple(label for label in statistics.FEATURE_LABELS[:30] if label[0] == "B")
+    assert sets.choose("features", ["B"]).names == b_labels + ("V_B1_Q", "V_B7_secondary")
+    assert sets.choose("features", ["A", "D"]).names == tuple(label for label in statistics.FEATURE_LABELS[:30]
+                                                              if label[0] in "AD")
+    assert sets.choose("features").names == sets.FEATURES.names
+
+
+def test_the_chosen_sets_are_joined_in_the_order_chosen():
+    x = torch.as_tensor(_mixed(2000, seed=53).astype(np.float32))
+    features, generic = sets.choose("features", ["A"]), sets.choose("generic", ["acf_1", "acf_2"])
+    whole_features = sets.compute([sets.choose("features")], x, 0.5)
+    whole_generic = sets.compute([sets.choose("generic")], x, 0.5)
+    want = torch.cat([whole_features[:, list(features.columns)], whole_generic[:, list(generic.columns)]], dim=1)
+    assert torch.equal(sets.compute([features, generic], x, 0.5), want)
+    assert torch.equal(sets.compute([generic, features], x, 0.5), want[:, [4, 5, 0, 1, 2, 3]])
+    nothing = sets.compute([], x, 0.5)
+    assert nothing.shape == (3, 0) and nothing.dtype == torch.float32
+
+
+def _listed(message):
+    return message.split("nearest first: ", 1)[1].split(", ")
+
+
+def test_an_unknown_set_or_name_is_refused_naming_the_nearest():
+    with pytest.raises(ValueError) as err:
+        sets.choose("generic", ["peak_frq"])
+    assert "'peak_frq'" in str(err.value)
+    listed = _listed(str(err.value))
+    assert listed[0] == "peak_freq" and set(listed) == set(NAMES) | set(GENERIC_GROUPS)
+    with pytest.raises(ValueError) as err:
+        sets.choose("features", ["B1_log_q"])
+    assert _listed(str(err.value))[0] == "B1_log_Q"
+    with pytest.raises(ValueError) as err:
+        sets.choose("genric")
+    assert "'genric'" in str(err.value) and _listed(str(err.value)) == ["generic", "features"]
+
+
+def test_an_empty_choice_is_refused():
+    for name in ("generic", "features"):
+        with pytest.raises(ValueError, match="empty"):
+            sets.choose(name, [])
+
+
+def test_what_is_not_a_batch_of_recordings_is_refused():
+    chosen = [sets.choose("generic")]
+    with pytest.raises(ValueError, match="rows, frames"):
+        sets.compute(chosen, torch.zeros(1000), 1.0)
+    with pytest.raises(ValueError, match="float32 or float64"):
+        sets.compute(chosen, torch.zeros(2, 1000, dtype=torch.int32), 1.0)
+    with pytest.raises(ValueError, match="frame interval"):
+        sets.compute(chosen, torch.zeros(2, 1000), 0.0)
+    with pytest.raises(ValueError, match="frames"):
+        sets.compute(chosen, torch.zeros(2, 3), 1.0)
+
+
+# ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_the_generic_set_runs_on_the_card_at_1000_and_60000_frames():
+    """A batch of 1,024 recordings at the shortest and the longest length: finite numbers, on the card."""
+    generator = torch.Generator(device="cuda").manual_seed(59)
+    for n in (1000, 60000):
+        steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(1024, n, device="cuda", generator=generator)
+        x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(1024, n, device="cuda", generator=generator)
+        got = sets.compute([sets.choose("generic")], x, 1.0)
+        assert got.device.type == "cuda" and got.shape == (1024, 47)
+        assert torch.isfinite(got).all(), n
+        del x, steps, got
+        torch.cuda.empty_cache()
