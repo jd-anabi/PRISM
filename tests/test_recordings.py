@@ -667,19 +667,24 @@ def test_many_rows_run_on_the_per_row_clock(monkeypatch):
 # ── the engines ───────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("engine, simulator", [pytest.param("card", "fused/1", marks=pytest.mark.gpu),
                                                ("processor", "fused/1"), ("today", "today")])
-def test_each_engine_gives_the_same_shapes_and_frames(typed, engine, simulator):
+def test_each_engine_gives_the_same_shapes_and_frames(typed, monkeypatch, engine, simulator):
     """The card's kernel, the processor's copy and today's simulator each give three rows' recordings of the tone for
     0.2 s, of nothing for 0.15 s and of the tone again for 0.2 s the same shapes, in the design's order, single
     precision on the device asked for, the processor's here, wherever they were simulated: channels (rows, channels,
     frames) and a drive (rows, entry points, frames) of each recording's own count of frames. Each recording names the
     simulator that made it, fused/1 on either kernel and today on today's. The drive at the frames is in the entry
     point's unit, newtons, on every engine: the tone, 2e-12 sin(2 pi 31.64 t) at the frames' times t, counted from the
-    first, and 0 through the spontaneous recording."""
+    first, and 0 through the spontaneous recording. With no fallback, each kernel's recordings are its own: its
+    simulate is seen to make the call's two launches."""
     cfg = _config("master.txt", "master_entrained.txt")
     rows = 3
+    launches = {"card": _launches(monkeypatch, rows, module=fused), "processor": _launches(monkeypatch, rows)}
     design = (Recording("tone", 0.2), Recording(None, 0.15), Recording("tone", 0.2))
     got = _run(typed, _acceptance(), cfg, recordings=design, nd=cfg.params_tensor.expand(rows, -1),
-               rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1), engine=engine)
+               rescale=_cell_rescale(cfg).expand(rows, -1), inits=cfg.inits_tensor.expand(rows, -1), engine=engine,
+               fallback=False)
+    assert {name: len(calls) for name, calls in launches.items()} == {"card": 2 * (engine == "card"),
+                                                                      "processor": 2 * (engine == "processor")}
     assert [(r.condition, r.length, r.frame_interval, r.simulator) for r in got] == [
         ("tone", 0.2, 0.001, simulator), (None, 0.15, 0.001, simulator), ("tone", 0.2, 0.001, simulator)]
     assert [tuple(r.channels.shape) for r in got] == [(rows, 1, 200), (rows, 1, 150), (rows, 1, 200)]
@@ -1155,18 +1160,20 @@ def _z(a: np.ndarray, b: np.ndarray, phase: int | None) -> np.ndarray:
     return np.divide(difference, error, out=np.where(difference == 0.0, 0.0, np.inf), where=error > 0.0)
 
 
-def _law_figures(spec) -> dict:
+def _law_figures(spec, monkeypatch) -> dict:
     """The law check's figures: for each comparison, the card's kernel against today's simulator and the processor's
     copy against the card's, each parameter set and each condition, the statistics' names and their z. Each side
     simulates _LAW_ROWS rows of a spontaneous recording and a recording at the acceptance experiment's tone, 2 pN at
     31.64 Hz, each _LAW_SECONDS long, at the master cell's scales (x_scale 62.14 nm, t_scale 3.73 ms, f_scale 10 pN) on
     the master box, its starts drawn by the model's own rule and its noise drawn under a seed of its own, so that the
-    sides are independent samples; every recording of every side is finite."""
+    sides are independent samples; every recording of every side is finite. The card's side runs with no fallback, and
+    each kernel's simulate is seen to launch once a set, so that a side is its kernel's or the check fails."""
     cfg = _config("master.txt", "master_entrained.txt")
     acceptance = _acceptance()
     design = (Recording(None, _LAW_SECONDS), Recording("tone", _LAW_SECONDS))
     rate, cycles = 1.0 / acceptance.frame_interval, 31.64 * acceptance.frame_interval
     rescale = _cell_rescale(cfg).expand(_LAW_ROWS, -1)
+    launches = {"card": _launches(monkeypatch, _LAW_ROWS, module=fused), "processor": _launches(monkeypatch, _LAW_ROWS)}
     figures = {}
     for k, values in enumerate(_LAW_SETS):
         nd = cfg.params_tensor.clone()
@@ -1177,7 +1184,7 @@ def _law_figures(spec) -> dict:
             today = _run(spec, acceptance, cfg, rng=np.random.RandomState(1000 + k), device=_CARD, engine="today",
                          **box)
         card = _run(spec, acceptance, cfg, rng=np.random.RandomState(2000 + k), device=_CARD, engine="card",
-                    seed=2000 + k, **box)
+                    fallback=False, seed=2000 + k, **box)
         processor = _run(spec, acceptance, cfg, rng=np.random.RandomState(3000 + k), engine="processor",
                          seed=3000 + k, **box)
         statistics = {}
@@ -1193,17 +1200,20 @@ def _law_figures(spec) -> dict:
                 names, _z(statistics["today"][slot], statistics["card"][slot], phase))
             figures[("processor against card", k, condition)] = (
                 names, _z(statistics["card"][slot], statistics["processor"][slot], phase))
+    assert {name: len(calls) for name, calls in launches.items()} == {"card": len(_LAW_SETS),
+                                                                      "processor": len(_LAW_SETS)}, launches.keys()
     return figures
 
 
 @pytest.mark.gpu
-def test_the_kernel_records_what_today_records_in_law(typed):
+def test_the_kernel_records_what_today_records_in_law(typed, monkeypatch):
     """The card's kernel records what today's simulator records, in law, and so does the processor's copy against the
     card's kernel: for the typed 3D model at three parameter sets, 1,024 recordings of 4 s a side, spontaneous and at
     the tone, each statistic of a recording (the log of its spectrum in 12 bands from 1 to 450 Hz, 5 quantiles, its
     mean, its spread and, at the tone, its lock-in's amplitude and phase) has the same mean on both sides: the
-    difference of the means over its standard error is below 4.5 in size, 240 statistics in all."""
-    figures = _law_figures(typed)
+    difference of the means over its standard error is below 4.5 in size, 240 statistics in all. The card's side is
+    the card's kernel's, run with no fallback."""
+    figures = _law_figures(typed, monkeypatch)
     assert sum(len(z) for _names, z in figures.values()) == 2 * len(_LAW_SETS) * (19 + 21)
     failing = [(key, name, float(value)) for key, (names, z) in figures.items() for name, value in zip(names, z)
                if not abs(value) < _Z_LIMIT]
