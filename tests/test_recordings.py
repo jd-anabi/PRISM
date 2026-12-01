@@ -239,8 +239,10 @@ def _fails_to_launch(why: str):
 def _card_fails(monkeypatch, why: str = "refused for the test", at: str = "compile") -> str:
     """The card's kernel cannot be built and test-launched: at "absent", torch finds no CUDA device; at "compile", NVRTC
     refuses every source, saying ``why``, the kernels built earlier in the process set aside for the test, so that each
-    is compiled again; at "launch", the kernel is built and loaded, and its every launch fails, saying ``why``, its
-    test-launch first. Returns a word the reason given for the failure holds. Compiling and launching need the card."""
+    is compiled again; at "scan", likewise each source compiles, and the scan of its PTX finds a line computing in
+    double precision, which says ``why``; at "launch", the kernel is built and loaded, and its every launch fails,
+    saying ``why``, its test-launch first. Returns a word the reason given for the failure holds. Compiling and
+    launching need the card."""
     if at == "absent":
         monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
         return "CUDA"
@@ -249,6 +251,9 @@ def _card_fails(monkeypatch, why: str = "refused for the test", at: str = "compi
         return why
     monkeypatch.setattr(fused, "_BUILT", {})
     monkeypatch.setattr(fused, "_LAYOUTS", {})
+    if at == "scan":
+        monkeypatch.setattr(nvrtc, "unexpected_double_precision", lambda ptx: [f"add.f64 %fd3, %fd1, %fd2; // {why}"])
+        return why
 
     def refuse(source, name, **kwargs):
         raise nvrtc.CompileError(f"NVRTC could not compile {name}:\n{why}", why)
@@ -257,9 +262,9 @@ def _card_fails(monkeypatch, why: str = "refused for the test", at: str = "compi
     return why
 
 
-# Where a card's kernel fails: with no card, which any machine can stand in for, and at compiling and at launching it,
-# which take the card.
-_CARD_FAILURES = ["absent", pytest.param("compile", marks=pytest.mark.gpu),
+# Where a card's kernel fails: with no card, which any machine can stand in for, and at compiling it, at the scan of its
+# PTX and at launching it, which take the card.
+_CARD_FAILURES = ["absent", pytest.param("compile", marks=pytest.mark.gpu), pytest.param("scan", marks=pytest.mark.gpu),
                   pytest.param("launch", marks=pytest.mark.gpu)]
 
 
@@ -881,10 +886,10 @@ def test_a_recording_past_the_guard_is_refused_before_anything_is_spent(typed, m
 @pytest.mark.parametrize("at", _CARD_FAILURES)
 def test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job(typed, monkeypatch, caplog, at):
     """A card's kernel that cannot be built and test-launched, because there is no card, because NVRTC refuses its
-    source or because its test-launch fails, sends a small job, an observation's recordings, to the processor's copy,
-    as the fallback allows by default: the recordings are simulated there and name the fused simulator, and the call
-    logs exactly one warning record, saying that the card's kernel could not be built and why, and that the recordings
-    are simulated on the processor's copy."""
+    source, because the scan of its PTX finds double precision or because its test-launch fails, sends a small job, an
+    observation's recordings, to the processor's copy, as the fallback allows by default: the recordings are simulated
+    there and name the fused simulator, and the call logs exactly one warning record, saying that the card's kernel
+    could not be built and why, and that the recordings are simulated on the processor's copy."""
     reason = _card_fails(monkeypatch, at=at)
     launches = _launches(monkeypatch, 1)
     cfg = _config("master.txt", "master_entrained.txt")
@@ -901,8 +906,9 @@ def test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job(typed, mo
 @pytest.mark.parametrize("at", _CARD_FAILURES)
 def test_a_card_kernel_that_cannot_be_built_refuses_without_fallback(typed, monkeypatch, at):
     """Without the fallback, a card's kernel that cannot be built and test-launched, because there is no card, because
-    NVRTC refuses its source or because its test-launch fails, is refused under the model before anything is simulated
-    or drawn, the processor's copy not even built, the sentence naming the card's kernel and why."""
+    NVRTC refuses its source, because the scan of its PTX finds double precision or because its test-launch fails, is
+    refused under the model before anything is simulated or drawn, the processor's copy not even built, the sentence
+    naming the card's kernel and why."""
     for module, name in ((pipeline, "gen_obs"), (fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
         monkeypatch.setattr(module, name, _never)
     reason = _card_fails(monkeypatch, at=at)             # at "launch", the card's every launch fails, not _never

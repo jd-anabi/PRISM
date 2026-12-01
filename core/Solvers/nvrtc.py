@@ -19,7 +19,8 @@ slower and compute otherwise, unseen. ``double_precision_lines`` lists the PTX l
 ``unexpected_double_precision`` lists those left once the three instructions inside NVIDIA's own sinf, cosf and tanf
 are set aside, once for each call: the conversion of a 64-bit integer to a double, its product by that routine's
 constant (pi/2 times 2^-64) and the conversion of the product to a float, on a branch taken only for an argument past
-about 105,000. torch's own sin runs the same code, so a model may call sin, cos and tan; anything else fails the scan.
+about 105,000. torch's own sin runs the same code, so a model may call sin, cos and tan; anything else fails the scan,
+which core/Solvers/fused.py runs on every kernel's PTX as the kernel is built.
 
 LOADING AND LAUNCHING. ``load`` loads PTX into the primary context of torch's current device, the context torch itself
 computes in, and returns the kernel as a ``Function``, launched as ``fn(grid, block, args)`` on torch's current stream
@@ -39,8 +40,10 @@ _P, _VOID = ctypes.POINTER, ctypes.c_void_p
 
 
 class CompileError(RuntimeError):
-    """NVRTC could not compile a source. ``log`` is the compiler's own report, each error with its file, line and the
-    line itself; empty when the failure came before the compiler wrote one."""
+    """NVRTC could not compile a source, or compiled one to PTX that computes in double precision where no kernel of the
+    fused simulator may (core/Solvers/fused.py scans each kernel's PTX as it is built). ``log`` is the compiler's own
+    report, each error with its file, line and the line itself; empty when the failure came before the compiler wrote
+    one, or was none of the compiler's."""
 
     def __init__(self, message: str, log: str = ""):
         super().__init__(message)

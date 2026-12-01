@@ -416,7 +416,9 @@ _LAYOUTS: dict[tuple[str, bool, int, int], Kernel] = {}
 
 def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool,
             normals_from_buffer: bool, components: int, device: torch.device) -> Kernel:
-    """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process."""
+    """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process. Its
+    PTX is scanned as it is compiled, before it is loaded or kept: a line computing in double precision but those inside
+    NVIDIA's own sin, cos and tan (``nvrtc.unexpected_double_precision``) raises ``nvrtc.CompileError``, naming it."""
     components = _components(compiled, components)
     source = (CARD_PRELUDE
               + template(compiled, channels, corrected=corrected, normals_from_buffer=normals_from_buffer,
@@ -427,6 +429,12 @@ def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, cor
     if kernel is None:
         with torch.cuda.device(device):
             ptx = nvrtc.compile_ptx(source, _NAME, fmad=fmad)
+            doubles = nvrtc.unexpected_double_precision(ptx)
+            if doubles:
+                more = f"; and {len(doubles) - 5:,} more" if len(doubles) > 5 else ""
+                raise nvrtc.CompileError(f"NVRTC compiled {_NAME} to PTX that computes in double precision, which no "
+                                         f"kernel of the fused simulator may, at {len(doubles):,} lines: "
+                                         f"{'; '.join(doubles[:5])}{more}.")
             function = nvrtc.load(ptx, _NAME)
         kernel = Kernel(source=source, ptx=ptx, function=function, device=device, corrected=bool(corrected),
                         fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer), components=components,
@@ -463,7 +471,9 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
 
     A ValueError for ``corrected`` on a model that keeps the plain step (``_check_step``). What the printer refuses (a
     constant with no value in single precision) is refused under the model before anything is compiled, or under the
-    experiment when it stands in a recorded channel."""
+    experiment when it stands in a recorded channel. ``nvrtc.CompileError`` when NVRTC cannot compile the source, or
+    compiles it to PTX that computes in double precision but inside NVIDIA's own sin, cos and tan, which is found as
+    each kernel and each of its layouts is built, before it is loaded."""
     _check_step(compiled, corrected)
     return _kernel(compiled, [(str(name), str(text)) for name, text in channels], corrected=corrected, fmad=fmad,
                    normals_from_buffer=normals_from_buffer, components=0,

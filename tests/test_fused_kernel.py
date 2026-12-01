@@ -566,6 +566,26 @@ def test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry(specs, 
             assert nvrtc.unexpected_double_precision(layout.ptx) == [], (name, corrected, from_buffer, layout.components)
 
 
+def test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built(specs, monkeypatch):
+    """Each kernel's PTX is scanned as it is compiled (nvrtc.unexpected_double_precision), before it is loaded or kept:
+    a scan that finds a line, a stand-in here for a compiler or a model that slipped a double into the kernel, makes the
+    build raise nvrtc.CompileError naming the line, as any failure to build does, which a call's fallback takes; the
+    kernel is not loaded, and not kept, so that the next build compiles it again."""
+    compiled = specs[_TYPED].compiled
+    monkeypatch.setattr(fused, "_BUILT", {})
+    monkeypatch.setattr(fused, "_LAYOUTS", {})
+    line = "add.f64 %fd3, %fd1, %fd2;"
+    monkeypatch.setattr(nvrtc, "unexpected_double_precision", lambda ptx: [line])
+
+    def loaded(ptx, name):
+        raise AssertionError("a kernel whose PTX computes in double precision was loaded")
+
+    monkeypatch.setattr(nvrtc, "load", loaded)
+    with pytest.raises(nvrtc.CompileError) as caught:
+        fused.build(compiled, [("x", "x")], corrected=True)
+    assert line in str(caught.value) and fused._BUILT == {}, str(caught.value)
+
+
 def test_a_kernel_is_built_once_for_its_source_and_refuses_what_it_cannot_build(specs, monkeypatch):
     """A kernel is compiled once a process for its generated source, and built again only for another; so is each of
     its drive layouts, a kernel for recordings of so many components at an entry point, which ``build`` leaves at none
