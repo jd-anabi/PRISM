@@ -150,8 +150,10 @@ class Chosen:
 
 # ── what a batch is given ───────────────────────────────────────────────────────────────────────────────────────────
 def _checked(recordings: torch.Tensor, frame_interval: float) -> tuple[torch.Tensor, float]:
-    """The recordings, detached, and the frame interval as a float; a ValueError for what is not a batch of float32 or
-    float64 recordings and a positive frame interval."""
+    """The recordings, detached and contiguous, and the frame interval as a float; a ValueError for what is not a batch
+    of float32 or float64 recordings and a positive frame interval. A batch in another layout (a frame-major block
+    handed over transposed, as a simulator's output is) is copied into rows once here: the card's kernels read a row as
+    one block, and every path then sees the same layout."""
     if not isinstance(recordings, torch.Tensor) or recordings.dim() != 2:
         shape = tuple(recordings.shape) if isinstance(recordings, torch.Tensor) else type(recordings).__name__
         raise ValueError(f"the recordings must be one tensor of (rows, frames); got {shape}")
@@ -160,7 +162,7 @@ def _checked(recordings: torch.Tensor, frame_interval: float) -> tuple[torch.Ten
     interval = float(frame_interval)
     if not (math.isfinite(interval) and interval > 0):
         raise ValueError(f"the frame interval must be a positive number; got {frame_interval!r}")
-    return recordings.detach(), interval
+    return recordings.detach().contiguous(), interval
 
 
 # ── the same bits for a row alone as in any batch ───────────────────────────────────────────────────────────────────

@@ -259,6 +259,13 @@ def _mixed(n, seed):
     return np.stack([make(n, rng) for make in KINDS.values()])
 
 
+def _many(count, n, seed):
+    """count recordings at n frames, as rows, the three kinds in turn."""
+    rng = np.random.default_rng(seed)
+    makers = list(KINDS.values())
+    return np.stack([makers[i % len(makers)](n, rng) for i in range(count)])
+
+
 # ── against the references ──────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("n", [1000, 10000, 60000])
 def test_every_generic_statistic_equals_its_float64_reference(n):
@@ -476,19 +483,31 @@ def test_the_generic_set_is_unchanged_by_a_stationary_recordings_start():
 
 @pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
 def test_a_batch_gives_what_its_rows_give_one_at_a_time(device):
-    """Bit for bit: each row alone, and each half of the batch, against the whole batch, at each length; a constant and
-    a non-finite recording among the rows."""
+    """Bit for bit, against the whole batch: each row alone, each half of the batch, and the batch held time-major (a
+    (frames, rows) block handed over transposed, as a simulator's frame-major output is), at each length, a constant
+    and a non-finite recording among the rows; and a part of 1,024 rows at 1,000 frames against its halves of 512 and
+    some of its rows alone, the cut a halved part makes."""
+    chosen = [sets.choose("generic")]
     for n in (1000, 10000, 60000):
         rows = _mixed(n, seed=200 + n)
         rows = np.concatenate([rows, np.full((1, n), 3.0), rows[:1] * np.where(np.arange(n) == n // 2, np.nan, 1.0)])
         x = torch.as_tensor(rows.astype(np.float32)).to(device)
-        whole = _bits(sets.compute([sets.choose("generic")], x, 1.0))
+        whole = _bits(sets.compute(chosen, x, 1.0))
         for i in range(x.shape[0]):
-            alone = _bits(sets.compute([sets.choose("generic")], x[i:i + 1], 1.0))
+            alone = _bits(sets.compute(chosen, x[i:i + 1], 1.0))
             assert torch.equal(alone[0], whole[i]), (n, i)
         half = x.shape[0] // 2
-        halves = torch.cat([_bits(sets.compute([sets.choose("generic")], part, 1.0)) for part in (x[:half], x[half:])])
+        halves = torch.cat([_bits(sets.compute(chosen, part, 1.0)) for part in (x[:half], x[half:])])
         assert torch.equal(halves, whole), n
+        time_major = x.t().contiguous().t()
+        assert not time_major.is_contiguous()
+        assert torch.equal(_bits(sets.compute(chosen, time_major, 1.0)), whole), n
+    x = torch.as_tensor(_many(1024, 1000, seed=211).astype(np.float32)).to(device)
+    whole = _bits(sets.compute(chosen, x, 1.0))
+    halves = torch.cat([_bits(sets.compute(chosen, part, 1.0)) for part in (x[:512], x[512:])])
+    assert torch.equal(halves, whole)
+    for i in (0, 1, 511, 512, 1023):
+        assert torch.equal(_bits(sets.compute(chosen, x[i:i + 1], 1.0))[0], whole[i]), i
 
 
 # ── edges ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -652,14 +671,18 @@ def test_what_is_not_a_batch_of_recordings_is_refused():
 
 # ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.gpu
-def test_the_generic_set_runs_on_the_card_at_1000_and_60000_frames():
-    """A batch of 1,024 recordings at the shortest and the longest length: finite numbers, on the card."""
+def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
+    """A batch of 1,024 recordings at the shortest and the longest length, through each set: finite numbers (every
+    recording is finite), each set's width, on the card, and no out-of-memory error."""
     generator = torch.Generator(device="cuda").manual_seed(59)
     for n in (1000, 60000):
         steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(1024, n, device="cuda", generator=generator)
         x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(1024, n, device="cuda", generator=generator)
-        got = sets.compute([sets.choose("generic")], x, 1.0)
-        assert got.device.type == "cuda" and got.shape == (1024, 47)
-        assert torch.isfinite(got).all(), n
-        del x, steps, got
+        del steps
+        for which, width in (("generic", 47), ("features", 38)):
+            got = sets.compute([sets.choose(which)], x, 1.0)
+            assert got.device.type == "cuda" and got.shape == (1024, width), (which, n)
+            assert torch.isfinite(got).all(), (which, n)
+            del got
+        del x
         torch.cuda.empty_cache()
