@@ -1676,7 +1676,7 @@ error over the 20 test batches:
 - **The in-distribution check**, on the three fixed-set hybrids. The held-out shares are within
   bound: 8, 7 and 7 of the 5,108 test rows lie past the distance's threshold (0.16 %, 0.14 % and
   0.14 %), and 9 (0.18 %) past the excursion's, against a bound of 0.23 %, 0.1 % and three binomial
-  errors above it. The unlike kinds are rarely flagged: white noise and a pure tone at the test rows'
+  errors above it. The unlike kinds go mostly unflagged: white noise and a pure tone at the test rows'
   median peak frequency, which carry the test rows' median offset and scale, so that only their shape
   is unlike, never; the typed model at twice the box's longest time scale only in its one recording
   that is not finite (0.02 %); with k at twice its box's upper edge in 0.08 %; with f_max there in
@@ -1688,7 +1688,13 @@ error over the 20 test batches:
   of the validation's rows whose higher-moment statistics (`phase_diffusion`, `increment_kurtosis_4`,
   `hermite_6`) lie up to 8.7 range-widths out; and a recording ten times larger stays inside the
   box's own range of log scales (its median 4.09, the training rows' range −3.0 to 7.1, ten nats
-  wide), so that its amplitude is seen only through its offset.
+  wide), so that its amplitude is seen only through its offset. A second look, at the 49 numbers the
+  excursion reads (the generic set, the offset and the log scale), found white noise inside the
+  training rows' range in every one of them, and nearer the centre of their joint spread than the
+  held-out rows' median: at frames 1 ms apart, no rule on those numbers tells it from the box's own
+  recordings. The pure tone lies just past the training rows' largest share of power in one band,
+  by 0.002 widths, so that a rule flagging any number past the training rows' full range flags every
+  tone, with 4 of the 5,108 held-out rows (0.08 %), but only 12 of the recordings ten times larger.
 - **What a pass costs**, and the statistic sets' speed: under
   [The representation's card tests](testing.md#the-representations-card-tests).
 

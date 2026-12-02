@@ -74,9 +74,10 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit 187fcfc6, on 30 November 2026, in the uv environment, 4599 passed, 14 skipped
-  (the display-marked tests) and 3 deselected (the slow set) in 1 h 25 min 43 s, the card present, so
-  the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit fa3704ea, on
+  else running: at commit 84bb1a27, on 2 December 2026, in the uv environment, 4695 passed, 14 skipped
+  (the display-marked tests) and 3 deselected (the slow set) in 1 h 5 min 46 s, at night, the card
+  present, so the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit
+  187fcfc6, on the evening of 30 November, 4599 had taken 1 h 25 min 43 s; at commit fa3704ea, on
   26 November, 4482 had taken 1 h 25 min 30 s; at commit f84224e9, on 25 November, 4371 had taken
   1 h 14 min 29 s; and at commit f91ac4c9, on 23 November, 4320 had taken
   1 h 21 min 58 s, on an evening the computer ran slower: one of the
@@ -579,6 +580,15 @@ computes what it did. Run 2 exited 0 in 7 s and run 2b exited 1 in 4 s; run 5's 
 its cut after pass 3, and its resume exited 0 in 11 s. The gate took 33 minutes; the diagnostic card
 was not run, since nothing under `core/diagnostics` changed.
 
+It ran again at commit 84bb1a27, on 2 December 2026, once the hybrid representation had landed,
+which nothing the gate runs reaches, and every check held: run 1 120 / 257 / 33 / 103 s with 207 of
+704 probes masked (29.4 %), run 3 118 / 75 / 12 / 35 s and run 4 119 / 414 / 44 / 114 s with 225 of
+704 masked (32.0 %). Both counts are the ones commit 187fcfc6 gave on 30 November: the built-in
+computes what it did. Run 2 exited 0 in 7 s and run 2b exited 1 in 5 s; run 5's drill ran 429 s to
+its cut after pass 3, and its resume exited 0 in 13 s. All five posteriors are stamped 84bb1a27, not
+dirty. The gate took 32 minutes; the diagnostic card was not run, since nothing under
+`core/diagnostics` changed.
+
 sbi 0.26 warns when its calibration tests get fewer than 100 datasets, so runs 1, 3 and 4, which
 calibrate on 40, each log `Number of TARP samples should be on the order of 100s to give reliable results.`
 beside the SBC-count warnings; at that size the calibration means nothing anyway
@@ -672,8 +682,8 @@ statistic sets compile their own kernels through `core/Solvers/nvrtc.py`, so aft
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
   engine and the law with no fallback, so that each runs on the card's kernel or fails.
 
-Run alone on 30 November 2026, these card tests, 70 of them then, took 35 s. Each of the four files,
-run whole that day, took:
+Run alone on 2 December 2026, at commit 84bb1a27, these 74 card tests took 39 s; on 30 November,
+the 70 there were then took 35 s. Each of the four files, run whole on 30 November, took:
 `tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
 holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
 text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
@@ -711,7 +721,8 @@ on the card, run them alone, from the repository root:
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
 
-Run whole on 1 December 2026, each of the three files took under half a minute.
+Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
+2 December 2026, at commit 84bb1a27, these 34 card tests took 29 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
@@ -728,8 +739,9 @@ At 1,000 frames the generic set's time goes to dozens of small launches more tha
 peak, its width and its clarity together the most (8.4 µs a recording, the width's ladder of
 smoothings among them), then the bands' and the roll-off's, and the bicoherence's (about 2.5 and
 1.7). At 60,000 it went to the peak, its width and its clarity (58.9 µs a recording, most of it the
-width's smoothings over every bin or every second), the band-pass and its inverse FFT (21.7), the sort for the quantiles (16.2), the FFT and its
-power (10.3), the autocorrelation's inverse FFT (8.9), the two kernels (8.1 and 7.1), the
+width's smoothings over every bin or every second), the band-pass and its inverse FFT (21.7), the
+sort for the quantiles (16.2), the FFT and its power (10.3), the autocorrelation's inverse FFT
+(8.9), the two kernels (8.1 and 7.1), the
 standardisation (5.3), the bicoherence (4.8), and the bands and the roll-off (4.0). At 1,000 frames
 a timing can double from one run to the next with what else the card, shared with the desktop, does.
 Before its two kernels, torch's operations alone took 13.5, 26.7 and 147.1 µs at the three lengths
@@ -737,7 +749,8 @@ Before its two kernels, torch's operations alone took 13.5, 26.7 and 147.1 µs a
 measured both sets again at the same batch and lengths, beside the hybrid network's own forward
 pass, and set a pass's simulation and statistics beside its network pass
 ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)).
-After its ten trainings, on 2 December 2026, the generic set took 18.49, 35.88 and 140.18 µs a
+The speeds of record are that second measurement's, after the comparison's ten trainings, on
+2 December 2026, which supersede the table's: the generic set took 18.49, 35.88 and 140.18 µs a
 recording at 1,000, 10,000 and 60,000 frames, and today's features 23.18, 30.60 and 193.03 µs,
 against the network's forward pass of 0.88, 6.37 and 38.62 µs (forward and backward, 3.69, 15.49
 and 90.62): the generic set 21.0, 5.6 and 3.6 times the forward pass. Its peak memory was 0.09, 0.65
