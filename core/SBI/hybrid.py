@@ -258,8 +258,9 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
     validation's (each a ``Reduced``), each read over its finite rows alone: the representation's mean and the inverse
     of its covariance over the training's, and each score's 99.9th percentile over the validation's. A ValueError when
     no row of either is finite, when the training's finite rows are too few for a covariance of the representation's
-    width, or when their covariance cannot be inverted (a representation that never moves along one of its directions
-    over them). A threshold that is not finite is said in a warning record."""
+    width, or when their covariance cannot be inverted (a representation whose coordinates do not vary independently
+    over them: one that never moves, or two that move together, as two equal ones do). A threshold that is not finite
+    is said in a warning record."""
     seen = _representations(embedding, training, _finite_rows(training, "The spread's mean and covariance"))
     rows, width = seen.shape
     if rows <= width:
@@ -271,7 +272,8 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
         precision = torch.linalg.inv(centred.T @ centred / (rows - 1))
     except torch.linalg.LinAlgError as err:
         raise ValueError(f"The spread's covariance over the {rows:,} finite training rows cannot be inverted: the "
-                         f"representation never moves along one of its {width} directions over them. {err}") from err
+                         f"representation's {width} coordinates do not vary independently over them (one never moves, "
+                         f"or two move together). {err}") from err
     read = _finite_rows(validation, "The spread's thresholds")
     distance = _squared_distances(_representations(embedding, validation, read), mean, precision)
     return Spread(mean=mean, precision=precision, distance_threshold=_threshold(distance, "distance"),

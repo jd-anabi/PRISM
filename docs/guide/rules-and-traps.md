@@ -1188,11 +1188,12 @@ What a seed buys, and on which devices, is in
   ([The Fisher settings on a resumed run](window.md#the-fisher-settings-on-a-resumed-run)). The card
   drill is in [The card smoke gate](testing.md#the-card-smoke-gate).
 - **A hybrid training repeats itself only when its network was built alike.**
-  `core.SBI.hybrid_training.train` seeds torch's and numpy's generators for the call (the flow's own
-  first weights, whatever a call for fresh rows draws) and puts them back after, and draws each
-  pass's order from a generator of its own, seeded alike; but the hybrid network draws its own first
-  weights when the caller builds it, before the call: built under no seed, two trainings from one
-  seed start apart and end apart, with nothing to say why. No guard in the code: build the network under the seed too (`core.rng.seeded`), as
+  `core.SBI.hybrid_training.train` seeds torch's and numpy's generators for the call (the flow's
+  own first weights, whatever a call for fresh rows draws) and puts them back after, and draws each
+  pass's order from a generator of its own, seeded alike; but the hybrid network draws its own
+  first weights when the caller builds it, before the call: built under no seed, two trainings from
+  one seed start apart and end apart, with nothing to say why. No guard in the code: build the
+  network under the seed too (`core.rng.seeded`), as
   `tests/test_hybrid.py::test_a_training_repeats_itself_from_its_seed` does. On the card a training
   does not repeat bit for bit even so.
 - **`torch.save` of a view writes the whole storage.** A row slice of a preallocated buffer is

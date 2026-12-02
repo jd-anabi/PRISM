@@ -35,7 +35,9 @@ k at k / 2N cycles a frame (k from 0 to N); P = |X|^2, its power; logs are natur
       inside it, whose own width a fixed smoothing reads, and over one too wide the smoothing's own width; above a
       floor of noise a line's half power lies halfway between its top and the floor, and the lower decile, of values
       that a wider smoothing holds closer to their mean, finds the floor without reaching into the line's wings, where
-      the median would. Resonances whose lines are 6 to 780 bins wide read their width within 30 % at the median.
+      the median would. Resonances whose lines are narrower than about their own frequency read their width within
+      30 % at the median (lines 6 to 130 bins wide at 10,000 frames, 6 to 34 at 1,000 and 38 to 780 at 60,000, at 0.05
+      cycles a frame, measured); two lines broader than their own frequency read 0.43 and 0.09 of their width.
       peak_clear: 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from
       half to twice the peak's frequency, and the recording is not constant; else 0. The wider smoothing is the
       clarity's alone: over 5 bins of the zero-padded spectrum the largest bin of white noise stands about 6 times above
@@ -121,8 +123,11 @@ An amplitude from about 1e-37 costs nothing, the deviations being scaled by a po
 to where the recording's sum over its frames, taken in float32 before anything is scaled, leaves float32's range (about
 3.4e38): for a recording of one sign, about 3.4e38 over its number of frames (3.4e35 at 1,000 frames, 3.4e34 at 10,000,
 5.7e33 at 60,000, measured), and more for one about 0, whose frames cancel in the sum (4e36 to 2e37). Beyond it the sum
-overflows and a recording whose every frame is finite reads as not finite, a row of NaN. An offset far above the
-spread costs the recording's own resolution, a float32 near 1e3 spreads holding it to 6e-5 of the spread.
+overflows and a recording whose every frame is finite reads as not finite, though not as a row of NaN: its frames
+being finite, its row is not masked, and z is NaN, so that 36 of its numbers are NaN while 11 stay finite (peak_freq,
+peak_width, peak_clear, rolloff, crossings_enough and the numbers the two flags set to 0; measured on the processor
+and on the card at 60,000 frames near 1e34). An offset far above the spread costs the recording's own resolution, a
+float32 near 1e3 spreads holding it to 6e-5 of the spread.
 """
 from __future__ import annotations
 

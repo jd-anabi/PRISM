@@ -1853,10 +1853,11 @@ read the `Reduced` it returns by its fields alone.
   pass, a stop there said in a warning record; at the end the best state is put back. The rows are a
   fixed set (`Rows`), read each pass in a new order, or a call that makes each pass's rows, called
   with the pass's place from 0 (fresh rows), the last pass's rows let go before the next pass's are
-  asked for, so that two passes never sit in pinned memory together. A row that is not finite (a
-  frame, its offset, its log scale, a number or a coordinate) is dropped from its pass and from the
-  validation, and counted (`Trained.info["dropped"]`: a fixed set's once, fresh rows' every pass); a
-  pass or a validation with no finite row is a `ValueError`. Torch's
+  asked for, so that the trainer holds no two passes' rows at once; a caller that hands back the
+  rows it fitted its scaling on, as the first pass's, still holds them while pass 1's are made. A row
+  that is not finite (a frame, its offset, its log scale, a number or a coordinate) is dropped from
+  its pass and from the validation, and counted (`Trained.info["dropped"]`: a fixed set's once,
+  fresh rows' every pass); a pass or a validation with no finite row is a `ValueError`. Torch's
   and numpy's generators are seeded for the call (`core.rng.seeded`) and put back after it; a training
   repeats itself, bit for bit on the processor, when its network was built alike, the network's first
   weights being drawn when the caller builds it; on the card a training does not repeat bit for bit.

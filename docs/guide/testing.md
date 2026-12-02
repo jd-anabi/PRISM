@@ -5,9 +5,9 @@ Checked against commit f810224e.
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the two runs on the graphics card that no suite replaces, the command
 lines that run the fused simulator's and the hybrid representation's card tests alone, with the
-statistic sets' speed on the card, what a green suite does not certify, and notes for writing tests. What each flag means is on
-[The command-line tool](command-line.md), and the rules the tests pin are on
-[Rules and traps](rules-and-traps.md).
+statistic sets' speed on the card, what a green suite does not certify, and notes for writing
+tests. What each flag means is on [The command-line tool](command-line.md), and the rules the tests
+pin are on [Rules and traps](rules-and-traps.md).
 
 ## Environment and interpreter
 
@@ -202,7 +202,8 @@ and the session guards).
   drive kind against its exact form, an offset alone, the drive at the frames, the guard, a
   recording that blows up, the measurement noise's own stream and shape, the double-precision scan
   of every shipped model's whole kernel and of each kernel as it is built, its refusal counting the
-  lines it found in words that fit the count, and what the kernel would misread. `tests/test_cpu_kernel.py` (25 tests, 5 of them on the card): the processor's
+  lines it found in words that fit the count, and what the kernel would misread.
+  `tests/test_cpu_kernel.py` (25 tests, 5 of them on the card): the processor's
   copy, its printed arithmetic against the same reference, Random123's published answers and the
   card's Philox words, the counter's second block, the measurement noise kept off the dynamics'
   normals under one key, the random contract however a call's recordings fall into the threads'
@@ -671,8 +672,8 @@ statistic sets compile their own kernels through `core/Solvers/nvrtc.py`, so aft
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
   engine and the law with no fallback, so that each runs on the card's kernel or fails.
 
-Run alone, the 70 there were then took 35 s on 30 November 2026. How long the four files take, each
-run whole, as measured then:
+Run alone on 30 November 2026, these card tests, 70 of them then, took 35 s. Each of the four files,
+run whole that day, took:
 `tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
 holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
 text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
@@ -686,7 +687,7 @@ process has built the processor's copy.
 The four modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/training_rows.py`, `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by
 no front end yet ([The hybrid representation](architecture.md#the-hybrid-representation)), and
-nothing the card smoke gate runs reaches them. Their card tests are the 33 gpu-marked tests of their
+nothing the card smoke gate runs reaches them. Their card tests are the 34 gpu-marked tests of their
 three suites, which run inside every fast gate when a card is present. After touching one of the
 four, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run
 on the card, run them alone, from the repository root:
@@ -723,11 +724,11 @@ version 2 (version 1 took 12.2, 18.5 and 95.8 µs, its peak's width read at one 
 | 10,000 | 32.8 µs | 36 µs | 666 MiB, 68 bytes a frame a recording |
 | 60,000 | 142.0 µs | 198 µs | 3,987 MiB, 68 bytes a frame a recording |
 
-At 1,000 frames the generic set's time goes to dozens of small launches more than to arithmetic, the
-peak's width, read at each smoothing of its ladder, the most (8.4 µs a recording), then the bands'
-and the roll-off's, and the bicoherence's (about 2.5 and 1.7). At 60,000 it went to the peak, its
-width and its clarity (58.9 µs a recording, most of it the width's smoothings over every bin or every
-second), the band-pass and its inverse FFT (21.7), the sort for the quantiles (16.2), the FFT and its
+At 1,000 frames the generic set's time goes to dozens of small launches more than to arithmetic: the
+peak, its width and its clarity together the most (8.4 µs a recording, the width's ladder of
+smoothings among them), then the bands' and the roll-off's, and the bicoherence's (about 2.5 and
+1.7). At 60,000 it went to the peak, its width and its clarity (58.9 µs a recording, most of it the
+width's smoothings over every bin or every second), the band-pass and its inverse FFT (21.7), the sort for the quantiles (16.2), the FFT and its
 power (10.3), the autocorrelation's inverse FFT (8.9), the two kernels (8.1 and 7.1), the
 standardisation (5.3), the bicoherence (4.8), and the bands and the roll-off (4.0). At 1,000 frames
 a timing can double from one run to the next with what else the card, shared with the desktop, does.
@@ -735,9 +736,21 @@ Before its two kernels, torch's operations alone took 13.5, 26.7 and 147.1 µs a
 (version 1). All 47 numbers are kept, and their speed is given here as measured. The comparison
 measured both sets again at the same batch and lengths, beside the hybrid network's own forward
 pass, and set a pass's simulation and statistics beside its network pass
-([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)):
-[to come: each set's time a recording at 1,000, 10,000 and 60,000 frames; the network's forward
-pass at the same; a pass's simulation and statistics against its network pass].
+([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)).
+After its ten trainings, on 2 December 2026, the generic set took 18.49, 35.88 and 140.18 µs a
+recording at 1,000, 10,000 and 60,000 frames, and today's features 23.18, 30.60 and 193.03 µs,
+against the network's forward pass of 0.88, 6.37 and 38.62 µs (forward and backward, 3.69, 15.49
+and 90.62): the generic set 21.0, 5.6 and 3.6 times the forward pass. Its peak memory was 0.09, 0.65
+and 3.89 GiB, the forward pass's 0.04, 0.41 and 2.42 GiB. The same measurement before the ten gave
+the generic set 17.19, 31.49 and 142.27 µs, the figure at 10,000 frames moving by about 10 % from
+one run to the next. Inside a pass the set costs more: at a pass's own sub-batch of 256
+recordings of 10,000 frames it took 152.6 µs a recording alone, and a sub-batch's reduction 139.6
+µs reading it against 2.60 µs reading nothing, a batch of 256 recordings costing about what one of
+1,024 does (about 37 to 39 ms). A fresh pass of 87,914 rows, drawn, simulated and reduced, took
+17.3 s reading the generic set and 3.8 s reading nothing, the statistics' share 13.5 s, against 5.5
+to 5.7 s for the network's pass over the same rows (7.9 s the first time, cuDNN choosing its
+kernels) and 0.4 s for the validation loss; in the fresh-rows training a pass took 18.0 s on
+average, and an epoch with its pass 24.0 s.
 
 ## What a green suite does not certify
 

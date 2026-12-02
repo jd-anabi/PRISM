@@ -181,11 +181,11 @@ corrected one wherever the model admits it.
 
 ## Conditioning features
 
-The flow never sees a trace. It conditions on one row per observation, built by
-`core.SBI.statistics.conditioning_rows`. (The hybrid representation, which no front end reaches yet,
-reads the trace itself: [The hybrid representation](#the-hybrid-representation).) That function is the one constructor of the layout:
-training, the simulated observation, the posterior predictive check and the experimental builders
-all call it, so a change cannot reach one of them and miss another. The row is
+The flow never sees a trace (the hybrid representation, which no front end reaches yet, reads one:
+[The hybrid representation](#the-hybrid-representation)). It conditions on one row per
+observation, built by `core.SBI.statistics.conditioning_rows`. That function is the one constructor
+of the layout: training, the simulated observation, the posterior predictive check and the
+experimental builders all call it, so a change cannot reach one of them and miss another. The row is
 
 `[ 41 summary features | 8 valid flags | log T_obs | forcing or chi block ]`
 
@@ -1416,7 +1416,7 @@ ratio whose denominator is 0, as a constant recording's are, reads 0.
 | group | numbers | each |
 |---|---|---|
 | `spectrum` | `band_01` to `band_12` | the log of the fraction of the power above DC that falls in each of 12 bands, their 13 edges log-spaced from 0.001 to 0.5 cycles a frame, floored at 1e-12 |
-| `peak` | `peak_freq`, `peak_width`, `peak_clear` | the log frequency of the largest value of P smoothed over 5 bins, DC and the bins below 2 / N cycles a frame left out; the log of the peak's half-power full width above its floor over its frequency, read at the widest smoothing that resolves it: P smoothed over 2h + 1 bins for h of 0 and each power of two (each kept bin, every max(1, h // 2), the mean of the bins within h of it), the top the largest smoothed value within max(2, 2h) bins of the peak, the floor the lower decile of the smoothed values from half to twice the peak's frequency (at most half the top), each side found at the nearest smoothed bin at or below the mean of the top and the floor and placed by linear interpolation, and the smoothing's own 2h + 1 bins taken out of the width w found as sqrt(w² − (2h + 1)²); the widest smoothing at most 0.8 of the w it finds, with both sides within half to twice the peak's frequency, is read, the unsmoothed P when none is; and a flag, 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from half to twice the peak's frequency, and the recording is not constant |
+| `peak` | `peak_freq`, `peak_width`, `peak_clear` | the log frequency of the largest value of P smoothed over 5 bins, DC and the bins below 2 / N cycles a frame left out; the log of the peak's half-power full width above its floor over its frequency, read at the widest smoothing that resolves it: P smoothed over 2h + 1 bins for h of 0 and each power of two (each kept bin, every max(1, h // 2), the mean of the bins within h of it), the top the largest smoothed value within max(2, 2h) bins of the peak, the floor the lower decile of the smoothed values from half to twice the peak's frequency (at most half the top), each side found at the nearest smoothed bin at or below the mean of the top and the floor and placed by linear interpolation, and, for h above 0, the smoothing's own 2h + 1 bins taken out of the width w found as sqrt(w² − (2h + 1)²), nothing taken out at h = 0; the widest smoothing at most 0.8 of the w it finds, with both sides within half to twice the peak's frequency, is read, and the unsmoothed P's width, as found, when none is; and a flag, 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from half to twice the peak's frequency, and the recording is not constant |
 | `rolloff` | `rolloff` | the least-squares slope of the log of the mean power in 8 sub-bands, their edges log-spaced from 0.05 to 0.5 cycles a frame, against the log of their centres |
 | `autocorrelation` | `acf_1`, `acf_2`, `acf_4`, ..., `acf_128` | the inverse FFT of P at the lag over its value at lag 0 (Wiener-Khinchin): the autocorrelation at lags of 1 to 128 frames, without wrapping round, z being zero-padded |
 | `amplitude` | `hermite_3` to `hermite_6`; `quantile_05`, `quantile_25`, `quantile_50`, `quantile_75`, `quantile_95` | the Gram-Charlier coefficients mean(He_k(z)) / k!, He_k the probabilists' Hermite polynomials; numpy's linear quantiles of z at 0.05, 0.25, 0.5, 0.75 and 0.95 |
@@ -1478,12 +1478,15 @@ the flags equal and reached on both sides
 white noise and an Ornstein-Uhlenbeck process give their spectrum's band fractions within four
 sampling errors and their autocorrelation within four of Bartlett's standard errors, and no clear
 peak; a noisy sinusoid gives its frequency, a clear peak, its phase walk's diffusion within 20 % and a
-steady envelope; resonances whose lines are from 6 to 130 bins wide at 10,000 frames, and from 6 to
-780 at 1,000 and 60,000, give their width within 30 % at the median, the median over a few hundred
-recordings where the line is narrow, since a single recording of a line a few bins wide reads its
-width anywhere from a fifth to twice it
-(`::test_the_peak_width_follows_the_width_of_a_resonance`); Gaussian samples give Hermite
-coefficients within four sampling errors, and a gamma
+steady envelope; resonances at 0.05 cycles a frame whose lines are from 6 to 130 bins wide at 10,000
+frames, from 6 to 34 at 1,000 and from 38 to 780 at 60,000 give their width within 30 % at the
+median, the median over a few hundred recordings where the line is narrow, since a single recording
+of a line a few bins wide reads its width anywhere from a fifth to twice it
+(`::test_the_peak_width_follows_the_width_of_a_resonance`,
+`::test_the_peak_width_follows_a_resonance_at_the_shortest_and_the_longest_recordings`), the
+definition holding for a line narrower than about its own frequency: two lines broader than theirs
+read 0.43 and 0.09 of their width at the median; Gaussian samples give Hermite coefficients within
+four sampling errors, and a gamma
 distribution of shape 4 its third; a reversible signal reads no irreversibility and a sawtooth reads
 some; filtered noise reads a low bicoherence and a quadratically coupled signal a high one, at the
 pairs the coupling makes; and the peak's flag switches where the reference's ratio crosses 4. The
@@ -1546,9 +1549,9 @@ log scale alone carry.
 
 ## The comparison with the hand-made features
 
-How well the hybrid representation reads one spontaneous recording was measured on the card on
-[to come], against the hand-made features, by ten trainings, each with the card to itself, from the
-command line, under a memory limit of 6 GiB and a scratch records root.
+How well the hybrid representation reads one spontaneous recording was measured on the card on 1
+and 2 December 2026, against the hand-made features, by ten trainings, each with the card to itself,
+from the command line, under a memory limit of 6 GiB and a scratch records root.
 
 **The earlier measurement it is set against.** In November 2026 a measurement outside PRISM's code
 trained the same flow ([The hybrid representation](#the-hybrid-representation), above, says what
@@ -1604,33 +1607,90 @@ those two encoders and the generic statistics.
   450 of 500 draws just outside the 0.5 and 0.8 intervals, so a calibrated posterior's coverage there
   reads about 0.002 higher now than it did then, far below its sampling error.
 
-**The results.** Each training's held-out log density is its mean over the test rows, with its
+**The results.** Each training's held-out log density is its mean over the 5,108 test rows, with its
 error over the 20 test batches:
 
 | training | seed | held-out log density (nats) | epochs, and its stop | minutes |
 |---|---|---|---|---|
-| the hybrid | 0 | [to come] | [to come] | [to come] |
-| the hybrid | 1 | [to come] | [to come] | [to come] |
-| the hybrid | 2 | [to come] | [to come] | [to come] |
-| the learned part alone | 0 | [to come] | [to come] | [to come] |
-| the learned part alone | 1 | [to come] | [to come] | [to come] |
-| the learned part alone | 2 | [to come] | [to come] | [to come] |
-| today's features (A to F) | 0 | [to come] | [to come] | [to come] |
-| today's features (A to F) | 1 | [to come] | [to come] | [to come] |
-| today's features (A to F) | 2 | [to come] | [to come] | [to come] |
-| the hybrid on fresh rows | 0 | [to come] | [to come] | [to come] |
+| the hybrid | 0 | −9.64 ± 0.28 | 215, patience | 20.6 |
+| the hybrid | 1 | −9.82 ± 0.29 | 194, patience | 18.7 |
+| the hybrid | 2 | −9.86 ± 0.30 | 167, patience | 16.1 |
+| the learned part alone | 0 | −10.06 ± 0.27 | 356, patience | 34.3 |
+| the learned part alone | 1 | −10.18 ± 0.26 | 286, patience | 27.3 |
+| the learned part alone | 2 | −9.92 ± 0.27 | 258, patience | 24.5 |
+| today's features (A to F) | 0 | −11.57 ± 0.23 | 373, patience | 28.2 |
+| today's features (A to F) | 1 | −11.37 ± 0.22 | 338, patience | 25.5 |
+| today's features (A to F) | 2 | −11.47 ± 0.24 | 396, patience | 30.2 |
+| the hybrid on fresh rows | 0 | −8.33 ± 0.27 | 138, the wall-clock cap | 55.3 |
 
-- **The rows:** kept and dropped in each set, [to come]; the units check, [to come].
-- **The bar:** the hybrid's three-seed mean, [to come] nats, against −12.54: [to come].
-- **The control:** today's features' three-seed mean through the new trainer, [to come] nats,
-  against their earlier −12.09 and −12.39.
-- **The paired gaps**, against the features' recorded scores: the hybrid [to come], the learned part
-  alone [to come], today's features [to come] nats.
-- **Coverage and narrowing**, beside the earlier measurement's: [to come].
-- **The step check**, each fixed-set network's accuracy against its bound, and the mean log density
-  at both steps: [to come].
-- **The in-distribution check**, each fixed-set hybrid's held-out shares past the distance's and the
-  excursion's thresholds, [to come]; and the six unlike kinds' shares past each, [to come].
+- **The rows.** No row of the training, validation or test set dropped: all 87,914, 9,199 and 5,108
+  recordings were finite, and so were the earlier measurement's 5,108 kept test recordings, reduced
+  the same way. Of the unlike kinds below, one recording at twice the box's longest time scale was
+  not finite.
+- **The units check: they agree.** Set against the typed model's recordings of the same parameters,
+  the earlier measurement's kept test recordings have offsets whose means are −119.79 and −119.77 nm,
+  a paired difference of +0.021 ± 0.036 nm, and log scales whose means are 0.662 and 0.666, a paired
+  difference of +0.0039 ± 0.0016 (0.4 % in amplitude). By the criterion fixed before looking, no test
+  of the two laws (Kolmogorov-Smirnov, Mann-Whitney, Wilcoxon) gave a p-value below 0.001, and each
+  paired difference lies within 3.3 of its errors. Each trained network scores the earlier
+  recordings within −0.056 to +0.028 nats of the typed model's of the same rows, each within 1.9 of
+  its errors of 0.
+- **The bar: met.** The hybrid's three-seed mean is −9.77 nats (−9.64, −9.82, −9.86), against
+  −12.54: 2.77 nats above it.
+- **The control, and like for like.** Today's features through the new trainer average −11.47 nats
+  (−11.57, −11.37, −11.47), against their earlier −12.09 and −12.39 (a mean of −12.24): the new
+  recipe alone, its halvings and its longer patience, gives today's features about 0.77 nats, a part
+  of the bar's margin that the trainer, not the representation, accounts for. The learned part alone
+  averages −10.05 (−10.06, −10.18, −9.92). Like for like, each arm set row by row against the control
+  on the same test rows, its seeds pooled, the error over the 20 test batches: the hybrid +1.696 ±
+  0.074 nats a recording, the learned part alone +1.414 ± 0.150, and so the generic statistics' own
+  share, the hybrid less the learned part alone, +0.281 ± 0.141.
+- **The fresh-rows hybrid**, reported and not judged: −8.33 ± 0.27, like for like +3.143 ± 0.099
+  above the control and +1.447 ± 0.080 above the fixed-set hybrid. Its 55-minute cap stopped it after
+  138 passes, its learning rate halved four times, while it was still improving: it did not
+  converge. Its passes took 16.5 to 20.5 s each (18.0 s on average) and dropped 18,592 rows that were
+  not finite, about 135 a pass (0.15 %).
+- **The paired gaps** on the earlier measurement's own kept test recordings, against its features'
+  recorded scores, its two seeds pooled, in nats a recording, with the error over the 20 test
+  batches: the hybrid +2.477 ± 0.079 with its seeds pooled (+2.578 ± 0.073, +2.450 ± 0.085 and
+  +2.402 ± 0.098 one by one); the learned part alone +2.165 ± 0.142; today's features through the
+  new trainer +0.739 ± 0.033; the fresh-rows hybrid +3.897 ± 0.091. For scale, the earlier features'
+  seed 0 less their seed 1 read +0.298 ± 0.037.
+- **Coverage and narrowing.** Mean coverage over the 12 parameters, calibrated on every fifth test
+  row from 500 draws, is at nominal: the hybrids read 0.497 to 0.500 at 0.5, 0.802 to 0.804 at 0.8,
+  0.899 to 0.901 at 0.9 and 0.949 to 0.952 at 0.95, nearer than the earlier features (0.522, 0.812,
+  0.909 and 0.957 at seed 0), which over-covered at 0.5. But the least covered parameter at 0.9 is
+  lam in every hybrid, at 0.874, 0.879 and 0.870, about 2.2 to 3.2 binomial errors below 0.9 (the
+  learned part alone's least is 0.881 to 0.886, today's features' 0.885 to 0.889, the earlier
+  features' 0.892 and 0.896). The hybrid narrows 10 of the 12 parameters more than the earlier
+  features did, the mean posterior standard deviation over the training rows', seeds averaged,
+  falling from 0.538 to 0.480 for k, from 0.700 to 0.625 for lam and from 0.439 to 0.371 for t_scale
+  among them; delta_E and x_scale it narrows about as much (0.993 and 0.625, against 0.986 and
+  0.620).
+- **The step check passed on all nine fixed-set networks:** the classifier told the clock's step
+  from half of it no better than chance, at an accuracy of 0.496 to 0.503 over 10,216
+  representations against a bound of 0.515. Beside it, each row's log density at half the step less
+  at the step is slightly negative on average in all nine networks, −0.014 to −0.098 nats a
+  recording (−0.058 over the nine, which read the same rows and are not independent), none more
+  than 2.3 of its errors over the 20 test batches from 0 (|z| at most 2.26).
+- **The in-distribution check**, on the three fixed-set hybrids. The held-out shares are within
+  bound: 8, 7 and 7 of the 5,108 test rows lie past the distance's threshold (0.16 %, 0.14 % and
+  0.14 %), and 9 (0.18 %) past the excursion's, against a bound of 0.23 %, 0.1 % and three binomial
+  errors above it. The unlike kinds are rarely flagged: white noise and a pure tone at the test rows'
+  median peak frequency, which carry the test rows' median offset and scale, so that only their shape
+  is unlike, never; the typed model at twice the box's longest time scale only in its one recording
+  that is not finite (0.02 %); with k at twice its box's upper edge in 0.08 %; with f_max there in
+  0.45 to 0.61 %; and with x_scale at ten times its box's upper edge in 4.9 to 8.0 %, past the
+  excursion's threshold in 4.7 %, nearly all of them by the offset, and past the distance's in 0.25
+  to 4.8 %. As built, the check does not flag those kinds. The reasons, as measured: both thresholds sit
+  at the 99.9th percentile of heavy-tailed scores, the squared distance's at 537 to 587, some 25 times
+  its median of about 23 (the representation 32 wide), and the excursion's at 0.75, set by a handful
+  of the validation's rows whose higher-moment statistics (`phase_diffusion`, `increment_kurtosis_4`,
+  `hermite_6`) lie up to 8.7 range-widths out; and a recording ten times larger stays inside the
+  box's own range of log scales (its median 4.09, the training rows' range −3.0 to 7.1, ten nats
+  wide), so that its amplitude is seen only through its offset.
+- **What a pass costs**, and the statistic sets' speed: under
+  [The representation's card tests](testing.md#the-representations-card-tests).
 
 ## Open questions
 

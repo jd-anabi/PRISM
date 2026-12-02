@@ -407,8 +407,9 @@ def _widths_read(recordings, n):
 
 # How far the median width read over a resonance's recordings may lie from its line's own, as a share of it. A line a
 # few bins wide holds few independent bins of the periodogram, so that a single recording's width is read with a wide
-# spread (from about a fifth to twice the line's at 6 to 13 bins, a tenth either side at 130); the recordings are as
-# many as hold the median's own spread, measured over 30 other seeds, to a few hundredths there.
+# spread (its 10th to 90th percentiles from about a fifth to twice the line's at 6 to 13 bins, and from 0.83 to 1.23 of
+# it at 130); the recordings are as many as hold the median's own spread, measured over 30 other seeds, to a standard
+# deviation of 0.10 of the line's width at its narrowest, 6.4 bins at 10,000 frames, and of 0.01 to 0.07 at the others.
 RESONANCE_TOLERANCE = 0.3
 
 
