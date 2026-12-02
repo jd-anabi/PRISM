@@ -96,7 +96,7 @@ AND ON A KERNEL, after those and before anything is spent or drawn: a recording 
 ``fused.MAX_FINE_STEPS`` on either side of its first frame, under the experiment, whichever recording of the design it
 is. Then the call is counted whole against the budget of the device its kernel runs on, an out-of-memory error past it
 (THE CALL'S MEMORY). Then the kernel is built, from the call's own model, channels and step, and test-launched on two
-rows, once for each launch the call will make, so that each launch's drive layout is built and run (``test_launch``);
+rows, once for each launch the call will make, so that each launch's drive layout is built and run (``trial_launch``);
 the card's by the card's one preparation (``card_kernel``), which the trainer's simulation call
 (core/SBI/training_rows.py) shares. The card's kernel that cannot be built or test-launched (no CUDA device, a card
 whose free memory cannot be read, NVRTC refusing its source, the driver refusing to load or launch it) sends the call to
@@ -548,13 +548,14 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
                 conditions=((None,),), params: torch.Tensor | None = None,
                 peak: _CallPeak | None = None) -> fused.Kernel:
     """The card's kernel of ``compiled`` recording ``channels``, on the step today's simulator takes for the model,
-    built on ``device``'s card (torch's current one for a device that is not a card) and test-launched (``test_launch``)
-    for each of ``conditions``, each launch's slots' conditions (one launch of a spontaneous recording by default), at
-    ``params``, a row of the model's parameters (ones by default), with the measurement ``noise``: the card's one
-    preparation, which the recordings call and the trainer's simulation call (core/SBI/training_rows.py) share. The
-    card's free memory is read first: a card whose reading fails cannot run its kernel, rather than run against the
-    small budget the planner keeps for a card it cannot read. Then ``peak``, when given, is counted against the card's
-    budget, and past it an out-of-memory error is raised as it is (``_CallPeak.refuse_past_the_budget``).
+    built on ``device``'s card (torch's current one for a device that is not a card) and test-launched
+    (``trial_launch``) for each of ``conditions``, each launch's slots' conditions (one launch of a spontaneous
+    recording by default), at ``params``, a row of the model's parameters (ones by default), with the measurement
+    ``noise``: the card's one preparation, which the recordings call and the trainer's simulation call
+    (core/SBI/training_rows.py) share. The card's free memory is read first: a card whose reading fails cannot run its
+    kernel, rather than run against the small budget the planner keeps for a card it cannot read. Then ``peak``, when
+    given, is counted against the card's budget, and past it an out-of-memory error is raised as it is
+    (``_CallPeak.refuse_past_the_budget``).
 
     A card that cannot run its kernel (no CUDA device, a free memory that cannot be read, NVRTC refusing the source,
     the driver refusing to load or launch it) is refused under the model, saying why, the card's failure the refusal's
@@ -581,8 +582,8 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
         try:
             with torch.cuda.device(card):
                 kernel = fused.build(compiled, channels, corrected=not compiled.self_dependent_noise)
-            test_launch(fused.simulate, kernel, compiled, conditions,
-                        torch.ones((1, len(compiled.param_names))) if params is None else params, noise)
+            trial_launch(fused.simulate, kernel, compiled, conditions,
+                         torch.ones((1, len(compiled.param_names))) if params is None else params, noise)
             return kernel
         except _FAILURES as err:
             if pipeline._is_oom(err):
@@ -599,7 +600,7 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
     """The function that simulates the call, ``fused.simulate`` for the card's kernel or ``cpu_kernel.simulate`` for
     the processor's copy, and its kernel, built from ``compiled`` recording ``channels`` on the step the model takes,
     and test-launched for each of the call's launches (``conditions``, each launch's slots' conditions;
-    ``test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, prepared
+    ``trial_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, prepared
     by ``card_kernel`` on that device or on torch's current one; the processor's copy otherwise, and when the card's
     cannot be built or test-launched, or the card's free memory cannot be read, and ``fallback`` allows, with one
     warning record saying why, logged once the copy is built and test-launched. Before either kernel is built, the
@@ -621,7 +622,7 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
     peak.refuse_past_the_budget(torch.device("cpu"), failed_on_the_card)
     try:
         kernel = cpu_kernel.build(compiled, channels, corrected=corrected)
-        test_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
+        trial_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
     except _FAILURES as err:
         if failed_on_the_card is None:
             raise Refusal(f"The processor's copy of the simulation kernel for the model '{model}' could not be built "
@@ -642,14 +643,15 @@ def _why(err: BaseException) -> str:
     return str(err) or type(err).__name__
 
 
-def test_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, noise: torch.Tensor) -> None:
+def trial_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, noise: torch.Tensor) -> None:
     """``kernel`` launched by ``run`` (``fused.simulate`` or ``cpu_kernel.simulate``) on two rows at ``params``, the
     call's first row, once for each of the call's launches, ``conditions`` holding each launch's slots' conditions, so
     that each launch's drive layout is built and run: on ``_TEST_CLOCK``, from starts of 0, every channel at a scale of
     1 and an offset of 0 with the call's measurement ``noise``, and each entry point at a scale of 1, under keys of 0. A
     kernel that cannot be loaded, a layout that cannot be compiled, or a launch that fails, fails here, before anything
     is spent; on the card the launches are waited for, so that a fault in one is raised here too. It draws from no
-    generator, and its outputs are let go."""
+    generator, and its outputs are let go. Named a trial, not a test, so that a test module that imports it by name
+    never has pytest collect it as a test of its own."""
     rows, n_channels = 2, int(noise.shape[0])
     for slots in conditions:
         per_row = len(slots)

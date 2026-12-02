@@ -1393,7 +1393,7 @@ does.
   the model (the corrected step unless some variable's noise names that variable,
   `CompiledUserModel.self_dependent_noise`, which
   `tests/test_recordings.py::test_the_call_builds_the_step_today_s_simulator_takes` pins with no
-  card), and test-launches it (`recordings.test_launch`) on two rows of the call's first row's
+  card), and test-launches it (`recordings.trial_launch`) on two rows of the call's first row's
   parameters, from starts of 0, every channel at a scale of 1 and an offset of 0 with the call's
   measurement noise, every entry point at a scale of 1, under keys of 0, on a clock of one settling
   step and two frames, once for each launch the call will make, so that each launch's drive layout
@@ -1718,7 +1718,7 @@ network and the trainer import and annotate with
   call's own helpers and in its order, before the card is touched
   ([An experiment's recordings](#an-experiments-recordings)), and the recording's count of frames,
   its fine step and its settling are that call's. Then the card's kernel is built, on the step today's
-  simulator takes for the model, and test-launched on two rows (`recordings.test_launch`), by the
+  simulator takes for the model, and test-launched on two rows (`recordings.trial_launch`), by the
   card's one preparation, which the recordings call shares (`recordings.card_kernel`,
   `tests/test_training_rows.py::test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function`),
   with no fallback to the processor's copy: a card that cannot run its kernel (no CUDA device, a free
