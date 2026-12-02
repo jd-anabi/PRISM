@@ -63,9 +63,10 @@ AND ELSEWHERE
       settling of 200,000 steps is counted as 200,001 rows. Every box on disk whose settling fits in a segment is
       planned exactly as it was, at its shortest and at its longest recording: every shipped box but those of the two
       test models, SHM and SHM2, which are planned larger.
-    * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py and the
-      fused simulator it runs import core.drives, directly or through each other, and nothing imports
-      core.SBI.recordings.
+    * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py, the
+      trainer's simulation call that reuses its helpers (core/SBI/training_rows.py) and the fused simulator they run
+      import core.drives, directly or through each other; only the trainer's call imports core.SBI.recordings, and
+      nothing imports the trainer's call.
 
 Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
 and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
@@ -1438,10 +1439,12 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     """STANDING, until a front end takes experiments. An entry point's step and exponential start at their onset and
     take no offset (core/drives.py), where the forced mode's keep both, and the fused simulator packs a condition's
     drive by the same rules, so the promise that nothing the window or the command line runs computes anything
-    different rests on core.drives being reached only through core.SBI.recordings and the fused simulator it runs, and
-    those through nothing else under core/: under core/, the files that import core.drives, directly or through other
-    files that do, are core/SBI/recordings.py and the fused simulator's two modules, core/Solvers/fused.py and
-    core/Solvers/cpu_kernel.py, and no file imports core.SBI.recordings, however the import is written."""
+    different rests on core.drives being reached only through core.SBI.recordings, the trainer's simulation call that
+    reuses its helpers and the fused simulator they run, and those through nothing else under core/: under core/, the
+    files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the trainer's
+    call core/SBI/training_rows.py, and the fused simulator's two modules, core/Solvers/fused.py and
+    core/Solvers/cpu_kernel.py; the trainer's call is the one file that imports core.SBI.recordings, and no file imports
+    the trainer's call, however the import is written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -1454,5 +1457,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
         reach |= more
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
-    want = ["core/SBI/recordings.py", "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py"]
-    assert (reach_the_drives, reach_the_path) == (want, []), (reach_the_drives, reach_the_path)
+    reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
+    want = ["core/SBI/recordings.py", "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py",
+            "core/Solvers/fused.py"]
+    assert (reach_the_drives, reach_the_path, reach_the_call) == (want, ["core/SBI/training_rows.py"], []), (
+        reach_the_drives, reach_the_path, reach_the_call)

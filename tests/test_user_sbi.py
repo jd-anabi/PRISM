@@ -2276,19 +2276,26 @@ def test_each_built_in_model_takes_the_step_its_noise_admits_and_the_screen_the_
     assert sorted(set(calls)) == ["euler"], "a model that declares nothing must keep the plain step"
 
     # Every call of the simulator in the program hands it a plan, but the prior's stability screens, which hand none.
+    # A call of the fused simulator's kernels (fused.simulate, cpu_kernel.simulate) is another simulator's, which counts
+    # its own memory and takes no plan: the scan spares it, and the trainer's simulation call holds one.
     from tests._fixtures import CODE_ROOTS
     repo = Path(__file__).resolve().parents[1]
-    planned, screens = [], []
+    planned, screens, spared = [], [], []
     for root in CODE_ROOTS:
         for path in sorted((repo / root).rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "simulate":
                     where = (path.relative_to(repo).as_posix(), node.lineno)
+                    receiver = node.func.value
+                    if isinstance(receiver, ast.Name) and receiver.id in ("fused", "cpu_kernel"):
+                        spared.append(where)
+                        continue
                     named = {kw.arg for kw in node.keywords}
                     (planned if "plan" in named or len(node.args) > 1 else screens).append(where)
     assert planned, "no simulator call hands a plan"
     assert len(screens) >= 6 and all(p.startswith("core/SBI/Priors/") for p, _ in screens), \
         f"a simulator call other than a prior's screen hands no plan: {screens}"
+    assert "core/SBI/training_rows.py" in {p for p, _ in spared}, f"the scan spared no call of the trainer's: {spared}"
 
 
 def test_box_roundtrip_never_yields_a_nonfinite_latent_target():
