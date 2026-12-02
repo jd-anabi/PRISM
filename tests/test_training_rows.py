@@ -4,10 +4,10 @@ reads.
 
 WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont cell's values on its box (time scales from
 1 to 40 ms), recording x at x_scale for 1 s (the default experiment's recording, shortened), 1,000 frames of 1 ms:
-    * A pass is the same, bit for bit, however memory cuts it: whole, and in parts of 3 rows, the generic set and
-      today's features computed in the same sub-batches, aligned to each stride's first row (their count made small);
-      and with the sub-batches at their own size, a cut below one of them moves nothing but a set that is not
-      batch-invariant might. Rows of another stride leave a stride's rows as they were.
+    * A pass is the same, bit for bit, however memory cuts it, with measurement noise and without: whole, and in parts
+      of 3 rows, the generic set and today's features computed in the same sub-batches, aligned to each stride's first
+      row (their count made small); and with the sub-batches at their own size, a cut below one of them moves nothing
+      but a set that is not batch-invariant might. Rows of another stride leave a stride's rows as they were.
     * Each row runs the clock it would run alone: each launch's stride and each row's step are those of the record
       clock of the row's own time scale (clock.frame_clock), its settling the configuration's, and its global place is
       its place among the rows ordered stably by stride; a step divisor of 2 doubles every stride and the settling's
@@ -21,11 +21,12 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       gives no numbers and the rest as a pass that reads one.
     * A recording that blows up and a constant recording are marked not finite, their neighbours as they would be.
     * Before anything is spent: a card that cannot build or test-launch its kernel, or whose free memory cannot be read,
-      refuses the training under the model; an out-of-memory error in the test launch is an out-of-memory error; a
-      recording past the fine-step guard is refused under the experiment; and what the call cannot take is refused as
-      the recordings call refuses it, or is a caller's mistake. A part holds no more on the card than its count; a
-      part whose allocation fails is halved and changes no number; one row that does not fit raises an out-of-memory
-      error.
+      refuses the training under the model; an out-of-memory error in the test launch, or in reading the card's free
+      memory, is an out-of-memory error; a recording past the fine-step guard is refused under the experiment; and what
+      the call cannot take is refused as the recordings call refuses it, or is a caller's mistake. A part holds no more
+      on the card than its count; a part whose allocation fails is halved and changes no number, with measurement noise
+      and without; a pass, however many its parts, is one unit of work for the learned cap; one row that does not fit
+      raises an out-of-memory error.
 
 Nothing here writes a file: the models are registered from their files and taken out again. Every test but those that
 need no card runs on it.
@@ -203,28 +204,32 @@ def _alone(typed, cfg, nd, rescale, starts, key, noise_key, noise: float, frames
 
 # ── cuts, strides and clocks ──────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.gpu
-def test_a_set_is_the_same_bit_for_bit_however_it_is_cut(both, cfg, monkeypatch):
+@pytest.mark.parametrize("noise", ["quiet", "noisy"])
+def test_a_set_is_the_same_bit_for_bit_however_it_is_cut(request, cfg, monkeypatch, noise):
     """Fourteen rows at four strides, reading the generic set and today's features, their statistics computed in
-    sub-batches of 3 (the count made small), each aligned to its stride's first row: a pass made whole, one launch a
-    stride, and the same pass made in parts, the memory budget made to hold 3 rows' count and then 4 rows', are the
-    same, bit for bit, every number of every row; for a part is whole sub-batches, so that 4 rows' budget makes parts of
-    3 rows too, never one that would put a stride's rows in other sub-batches, and today's features, which give a row
-    other bits in another sub-batch, stay as they were. The parts are more launches, none of more than 3 rows, each at
-    its rows' global place. And with the sub-batches at their own size, of 256 recordings, parts of 3 rows cut a
-    sub-batch in rows: the traces, offsets, log scales, the generic set's numbers, the marks and the final states stay
-    the same, bit for bit, for they are computed row by row; only a set that is not batch-invariant may move there."""
+    sub-batches of 3 (the count made small), each aligned to its stride's first row, recorded without measurement
+    noise and with 0.5 nm of it: a pass made whole, one launch a stride, and the same pass made in parts, the memory
+    budget made to hold 3 rows' count and then 4 rows', are the same, bit for bit, every number of every row; for a
+    part is whole sub-batches, so that 4 rows' budget makes parts of 3 rows too, never one that would put a stride's
+    rows in other sub-batches, and today's features, which give a row other bits in another sub-batch, stay as they
+    were. The parts are more launches, none of more than 3 rows, each at its rows' global place, at which its dynamics
+    and its measurement noise are drawn. And with the sub-batches at their own size, of 256 recordings, parts of 3 rows
+    cut a sub-batch in rows: the traces, offsets, log scales, the generic set's numbers, the marks and the final states
+    stay the same, bit for bit, for they are computed row by row; only a set that is not batch-invariant may move
+    there."""
+    sim = request.getfixturevalue({"quiet": "both", "noisy": "noisy"}[noise])
     nd, rescale = _rows(cfg, _FOUR_STRIDES)
     generic_columns = len(_BOTH[0].columns)
     for sub_batch, held in ((3, 3), (3, 4), (training_rows.SUB_BATCH, 3)):
         with monkeypatch.context() as patched:
             patched.setattr(training_rows, "SUB_BATCH", sub_batch)
             launches = _launches(patched)
-            whole = _pass(both, nd, rescale, 3)
+            whole = _pass(sim, nd, rescale, 3)
             whole_launches = len(launches)
-            budget = both._counted(held)
+            budget = sim._counted(held)
             patched.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: budget)
             launches.clear()
-            parts = _pass(both, nd, rescale, 3)
+            parts = _pass(sim, nd, rescale, 3)
         assert (whole_launches, len(launches), max(launch.rows for launch in launches)) == (4, 6, 3), (sub_batch, held)
         assert bool(whole.finite.all())
         if sub_batch == 3:
@@ -521,6 +526,24 @@ def test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error(typ
 
 
 @pytest.mark.gpu
+def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error(typed, cfg, monkeypatch):
+    """A reading of the card's free memory that fails for want of memory, as such a reading fails on a card refusing
+    service (the driver's error, which torch raises as a plain RuntimeError), says that the card is short of memory, not
+    that it cannot run its kernel: it reaches the caller as it was raised, never as a refusal of the training, and
+    nothing is built."""
+    short = RuntimeError("CUDA error: out of memory, for the test")
+
+    def unreadable(*args, **kwargs):
+        raise short
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", unreadable)
+    monkeypatch.setattr(fused, "build", _never)
+    with pytest.raises(RuntimeError) as caught:
+        _simulator(typed, cfg, _GENERIC)
+    assert caught.value is short and pipeline._is_oom(caught.value), repr(caught.value)
+
+
+@pytest.mark.gpu
 def test_a_recording_past_the_fine_step_guard_is_refused_before_anything_is_spent(generic, cfg, monkeypatch):
     """A row at a time scale of 0.002 ms takes 20,000 fine steps a frame on the master box, 19,980,000 after the first
     of 1,000 frames, past 2^24; one at 0.004 ms takes 10,000, within it, and twice as many, past it, at a step divisor
@@ -568,16 +591,18 @@ def test_what_the_call_cannot_take_is_refused_as_the_recordings_call_refuses_it(
 
 
 # ── memory ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("noise", ["quiet", "noisy"])
 @pytest.mark.parametrize("at", ["kernel", "reduction"])
 @pytest.mark.gpu
-def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(both, cfg, monkeypatch, caplog, at):
+def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(request, cfg, monkeypatch, caplog, at, noise):
     """Fourteen rows, four of them at the first stride, reading the generic set and today's features in sub-batches of
-    3: an allocation that fails partway through a pass, in the kernel's outputs for a launch of more than 3 rows or once
-    in the reduction of the first sub-batch, halves its part in whole sub-batches and runs the halves again, each at its
-    rows' global place, with one warning record for each halving, the learned cap told the part that did not fit. The
-    pass is the same, bit for bit, every number of every row, as the pass made with nothing failing. And the parts that
-    run clean let the cap up again, as today's simulations let it up: the one that brings the count of clean units of
-    work to its mark raises the cap a step."""
+    3, recorded without measurement noise and with 0.5 nm of it: an allocation that fails partway through a pass, in the
+    kernel's outputs for a launch of more than 3 rows or once in the reduction of the first sub-batch, halves its part
+    in whole sub-batches and runs the halves again, each at its rows' global place, with one warning record for each
+    halving, the learned cap told the part that did not fit. The pass is the same, bit for bit, every number of every
+    row, as the pass made with nothing failing. And a pass that completes is one clean unit of work for the cap, as a
+    training batch is today's: the pass that brings the count of clean units to its mark raises the cap a step."""
+    both = request.getfixturevalue({"quiet": "both", "noisy": "noisy"}[noise])
     t_scales = (40.0, 40.0, 40.0, 40.0) + _FOUR_STRIDES[2:]
     nd, rescale = _rows(cfg, t_scales)
     monkeypatch.setattr(training_rows, "SUB_BATCH", 3)
@@ -614,6 +639,23 @@ def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(both, cfg
     _pass(both, nd, rescale, 23)
     raised = pipeline._BUDGET_CAP_ELEMENTS
     assert raised == int(cap * pipeline._BUDGET_RECOVER_STEP), (cap, raised)
+
+
+@pytest.mark.gpu
+def test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts(both, cfg, monkeypatch):
+    """A pass is the trainer's unit of work, as a training batch is today's: a clean pass of fourteen rows in six
+    parts (the budget made to hold 3 rows' count) adds exactly one clean unit to the learned cap's count, not one a
+    part, so that after an out-of-memory error the cap climbs back as slowly as today's training lets it, a step after
+    so many clean passes, and holds on a card whose free memory reads high; and the cap is left where it was."""
+    nd, rescale = _rows(cfg, _FOUR_STRIDES)
+    three = both._counted(3)
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: three)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", 0)
+    launches = _launches(monkeypatch)
+    _pass(both, nd, rescale, 3)
+    assert len(launches) == 6, len(launches)
+    assert (pipeline._budget_clean_runs, pipeline._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
 
 
 @pytest.mark.gpu

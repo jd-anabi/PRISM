@@ -9,8 +9,9 @@ unit over the box's longest time scale, and the configuration's settling at that
 (``fused.build``, on the step today's simulator takes for the model) and test-launched on two rows
 (``recordings._test_launch``), with no fallback to the processor's copy: a card that cannot run its kernel (no CUDA
 device, a free memory that cannot be read, NVRTC refusing the source, the driver refusing to load or launch it) refuses
-the training under the model before it starts. Last, the reduction's working memory is measured on the card (THE
-MEMORY).
+the training under the model before it starts; but an out-of-memory error at any of these, the reading of the free
+memory included, says that the card is short of memory and is raised as it is. Last, the reduction's working memory is
+measured on the card (THE MEMORY).
 
 A PASS. ``RowSimulator.simulate`` simulates one recording for each row of the parameters, from starts drawn from the
 numpy generator given (``user_prior.drawn_inits``, in the caller's order), its dynamics under the pass's key and its
@@ -38,10 +39,13 @@ of synthetic recordings of the experiment's length allocate while the code a pas
 A part is as many whole sub-batches, counted from its stride's first row, as the budget holds; when it holds less than
 one, as many rows as it holds. An allocation that fails in a part (an out-of-memory error anywhere in it: the
 kernel's outputs, the copy, the reduction) is noted in the learned cap and halves the part, in whole sub-batches down to
-one and only then in rows, with a warning record, and the halves run again; each part that runs clean is noted there
-too, so that after enough of them the cap is let up again, as today's simulations let it up. One row that does not fit,
-by the count or by an allocation that fails, raises ``torch.OutOfMemoryError``; an out-of-memory error at any point, the
-test launch included, reaches the caller as an out-of-memory error, never as a failure of the card.
+one and only then in rows, with a warning record, and the halves run again. A pass that completes is one unit of work
+for the cap, however many its parts, as a training batch is in today's training (``pipeline._budget_note_ok``), so that
+after an out-of-memory error the cap climbs back a step only after so many passes: counted a part at a time, the dozens
+of parts of each pass would let it up within a few passes, and on a card whose free memory reads high a part would fail,
+and be run again, every few passes for the whole training. One row that does not fit, by the count or by an allocation
+that fails, raises ``torch.OutOfMemoryError``; an out-of-memory error at any point, the reading of the card's free
+memory and the test launch included, reaches the caller as an out-of-memory error, never as a failure of the card.
 
 THE REDUCTION. Each part is reduced on the card at once, a sub-batch of ``SUB_BATCH`` recordings at a time from its
 first row, and copied to the processor at its rows' places in the caller's order; its kernel output is let go once each
@@ -252,6 +256,8 @@ class RowSimulator:
                 end = start + self._part_rows(first, start, stop)
                 self._part(out, order, in_order, first, start, end, clk, key, noise_key)
                 start = end
+        # The pass is one unit of work for the learned cap, as a training batch is today's, however many its parts.
+        pipeline._budget_note_ok()
         return out
 
     # ── the memory ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -320,12 +326,12 @@ class RowSimulator:
 
     def _part(self, out: Reduced, order: torch.Tensor, in_order: tuple, first: int, start: int, stop: int,
               clk: clock.FrameClock, key: fused.Key, noise_key: fused.Key) -> None:
-        """A stride's rows ``start`` to ``stop`` (of those from ``first``), simulated and reduced into ``out``, and
-        noted in the learned cap as a clean unit of work. An out-of-memory error in it is noted there instead, and
-        halves it (``_halves``), with a warning record, and the halves run again; at one row it is raised, as
-        ``torch.OutOfMemoryError``."""
+        """A stride's rows ``start`` to ``stop`` (of those from ``first``), simulated and reduced into ``out``. An
+        out-of-memory error in it is noted in the learned cap and halves it (``_halves``), with a warning record, and
+        the halves run again; at one row it is raised, as ``torch.OutOfMemoryError``."""
         try:
             self._simulated(out, order, in_order, first, start, stop, clk, key, noise_key)
+            return
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
             if not pipeline._is_oom(err):
                 raise
@@ -335,10 +341,6 @@ class RowSimulator:
                     f"Out of memory: one row of {self.frames:,} frames could not be simulated and reduced on the card, "
                     f"though its count, {self._counted(1):,} elements, was within the memory budget. {note}") from err
             pipeline._budget_note_oom(self._counted(stop - start))
-        else:
-            # A clean part, so that after enough of them the learned cap an out-of-memory error lowered is let up again.
-            pipeline._budget_note_ok()
-            return
         # Outside the except: while the error is held, its traceback holds the failed part's tensors.
         (low, middle), (_middle, high) = _halves(first, start, stop)
         log.warning(f"Out of memory simulating and reducing {stop - start:,} rows of {self.frames:,} frames on the "
@@ -428,9 +430,9 @@ def _card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: t
     built on ``device`` and test-launched (``recordings._test_launch``: one spontaneous launch of two rows), with no
     fallback. A card that cannot run it is refused under the model, saying why, as the recordings call refuses it
     without its fallback: no CUDA device; a free memory that cannot be read, which the planner would read as a small
-    budget; NVRTC refusing the source; the driver refusing to load or launch it. An out-of-memory error in building or
-    test-launching it, which says that the card is short of memory and not that it cannot run the kernel, is raised as
-    it is."""
+    budget; NVRTC refusing the source; the driver refusing to load or launch it. An out-of-memory error in reading the
+    card's free memory, in building the kernel or in test-launching it, which says that the card is short of memory and
+    not that it cannot run the kernel, is raised as it is: such a reading fails just so on a card refusing service."""
     failed, card = None, None
     try:
         if not torch.cuda.is_available():
@@ -440,6 +442,8 @@ def _card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: t
         torch.cuda.mem_get_info(found)
         card = found
     except recordings._FAILURES as err:
+        if pipeline._is_oom(err):
+            raise
         failed = err
     if card is not None:
         try:
