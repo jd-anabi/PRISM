@@ -10,7 +10,7 @@ choice (``choose``) is a set whole, or a subset of its numbers named one by one 
 numbers it marks; ``compute`` computes the sets of a choice and joins their numbers in the order chosen. Nothing here
 writes a file, and no front end reaches this module.
 
-THE GENERIC SET ("generic", version 1) is computed the same way for any model: 47 numbers from each recording
+THE GENERIC SET ("generic", version 2) is computed the same way for any model: 47 numbers from each recording
 standardised by its own mean and standard deviation, so that an offset or a scale changes none of them, frequencies in
 cycles a frame and lags in frames, so that every edge is fixed whatever the model. A recording of N frames (at least 4)
 gives z, the recording less its mean over its population standard deviation; X, the real FFT of z zero-padded to 2N, bin
@@ -20,13 +20,26 @@ k at k / 2N cycles a frame (k from 0 to N); P = |X|^2, its power; logs are natur
       log-spaced from 1e-3 to 0.5 cycles a frame (a bin at f falls in [lo, hi), the last band's top edge included),
       floored at 1e-12.
     * peak_freq: the log of the frequency of the largest value of P smoothed over 5 bins (each bin the mean of the bins
-      within 2 of it that exist), DC and the bins below 2 / N cycles a frame left out. peak_width: the log of its
-      half-power full width over its frequency, each side found at the nearest smoothed bin at or below half the peak's
-      power and placed by linear interpolation between it and the bin inside it (a side with no such bin taken at the
-      spectrum's end: 0 or N). peak_clear: 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower
-      median over the bins from half to twice the peak's frequency, and the recording is not constant; else 0. The wider
-      smoothing is the clarity's alone: over 5 bins of the zero-padded spectrum the largest bin of white noise stands
-      about 6 times above its neighbours' median at 60,000 frames (5 at 10,000), so the flag would read 1 for any noise.
+      within 2 of it that exist), DC and the bins below 2 / N cycles a frame left out; kp, that bin. peak_width: the log
+      of the peak's half-power full width above its floor over its frequency, read at the widest smoothing that
+      resolves it. P is smoothed at the half-widths h of 0 and each power of two with 2h + 1 at most N: every max(1,
+      h // 2)-th bin from 0, the mean of the bins within h of it that exist. At each, the top is the largest smoothed
+      value within max(2, 2h) bins of kp (the first of equals); the floor the lower decile of the c smoothed values
+      from half to twice kp (the (c - 1) // 10-th from the lowest, from 0; 0 when c is 0), at most half the top; each
+      side is found at the nearest smoothed bin at or below the mean of the top and the floor and placed by linear
+      interpolation between it and the bin inside it (a side with no such bin taken at the spectrum's end: 0 or N);
+      and of the width w found the smoothing's own share is taken out, sqrt(w^2 - K^2), K = 2h + 1 (0 at h = 0): a
+      Lorentzian line of full width W smoothed over K bins reads sqrt(W^2 + K^2) at half power, exactly. The width
+      read is that of the widest smoothing at which K is at most 0.8 w and both sides lie from half to twice kp; the
+      unsmoothed P's when there is none. Over a smoothing too narrow for the line the largest value is a spike of noise
+      inside it, whose own width a fixed smoothing reads, and over one too wide the smoothing's own width; above a
+      floor of noise a line's half power lies halfway between its top and the floor, and the lower decile, of values
+      that a wider smoothing holds closer to their mean, finds the floor without reaching into the line's wings, where
+      the median would. Resonances whose lines are 6 to 780 bins wide read their width within 30 % at the median.
+      peak_clear: 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from
+      half to twice the peak's frequency, and the recording is not constant; else 0. The wider smoothing is the
+      clarity's alone: over 5 bins of the zero-padded spectrum the largest bin of white noise stands about 6 times above
+      its neighbours' median at 60,000 frames (5 at 10,000), so the flag would read 1 for any noise.
     * rolloff: the least-squares slope of the log of the mean power in 8 sub-bands, their edges log-spaced from 0.05 to
       0.5 cycles a frame, against the log of their centres (each the mean of its edges' logs).
     * acf_1 .. acf_128 (lags 1, 2, 4, ..., 128): the inverse FFT of P at the lag over its value at lag 0, the
@@ -71,7 +84,8 @@ A BATCH IS ITS ROWS, bit for bit, on the processor and on the card, so that a ba
 same numbers. Every number of a row is computed from that row alone, by operations whose result for one element does not
 depend on how many rows there are: elementwise arithmetic, sorting, the largest and the smallest, gathers, counts and
 cumulative counts in integers, FFTs, and sums in an order fixed by the length alone (``_total``: windows of 64 summed in
-turn, then their sums, by average pooling with a divisor of 1, one output at a time). torch's own reductions are not used
+turn, then their sums, by average pooling with a divisor of 1, one output at a time; the peak width's smoothings, each
+from blocks whose sums are two of the last level's). torch's own reductions are not used
 for a sum: on the card the order in which they add a row depends on how many rows there are. On the processor the FFTs
 and the arc tangent are numpy's: torch's FFT there (MKL's) gives a row alone other bits than the same row in a batch, and
 torch's arc tangent, like its power and its complex magnitude, computes the last elements of a buffer otherwise than the
@@ -92,14 +106,15 @@ FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and eve
 float32; a row's sums are float32 over windows of 64 and then double (on the card's kernels, double throughout), and
 every number is formed from its sums in double. Measured against the same recordings in float64 (40 of each of the
 tests' three kinds at 1,000, 10,000 and 60,000 frames, on the processor and on the card), the largest deviations are
-about 1e-6 in the log of a band's fraction and of the peak's width (each bin's power carries the float32 FFT's rounding,
-about 1e-7 of it); 2e-7 in an autocorrelation (one float32 inverse FFT, in units of its value at lag 0); 4e-7 in a
+about 1e-6 in the log of a band's fraction (each bin's power carries the float32 FFT's rounding, about 1e-7 of it); 5e-7
+in the log of the peak's width, its smoothings, floors and crossings taken in double; 2e-7 in an autocorrelation (one float32 inverse FFT, in units of its value at lag 0); 4e-7 in a
 quantile (an order statistic keeps the recording's own rounding, at |z| up to about 2); 8e-8 in a Hermite coefficient;
 1e-7 in an irreversibility; 3e-6 in an increments' excess kurtosis (a ratio near 3 that loses its 3: its fourth
 moment's sum carries about 1e-6 of it); 4e-7 in the bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in
 the crossings' coefficient of variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the envelope-frequency correlation, the
-envelope's coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the flags and the
-crossings came out the same in both precisions: they move only for a value within float32's rounding of a threshold.
+envelope's coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the smoothing its
+width was read at, the flags and the crossings came out the same in both precisions: they move only for a value within
+float32's rounding of a threshold.
 An amplitude from about 1e-37 to 1e37 costs nothing, the deviations being scaled by a power of two before they are
 squared; an offset far above the spread costs the recording's own resolution, a float32 near 1e3 spreads holding it to
 6e-5 of the spread.
@@ -251,6 +266,7 @@ _GENERIC_GROUPS = {
 _BAND_EDGES = np.geomspace(1e-3, 0.5, 13)          # cycles a frame; geomspace keeps both ends exact
 _ROLLOFF_EDGES = np.geomspace(0.05, 0.5, 9)
 _PEAK_SMOOTHING = 5                                 # bins of the zero-padded spectrum
+_WIDTH_SHARE = 0.8                                  # the width is read at a smoothing at most this share of it
 _CLARITY_SMOOTHING = 21
 _CLARITY_FACTOR = 4.0
 _FLOOR = 1e-12                                      # a band's least fraction
@@ -310,31 +326,118 @@ def _spectrum(P: torch.Tensor, total: torch.Tensor, n: int, out: dict) -> None:
     out["rolloff"] = torch.where(total > 0, slope, torch.zeros_like(slope))
 
 
+def _width_ladder(n: int) -> list[int]:
+    """The half-widths of the smoothings the peak's width is read at: 0, and each power of two h with 2h + 1 at most
+    n."""
+    ladder, h = [0], 1
+    while 2 * h + 1 <= n:
+        ladder.append(h)
+        h *= 2
+    return ladder
+
+
+def _smoothings(power: torch.Tensor, n: int):
+    """P at each half-width h of the ladder, as ``(h, stride, S)``: S ``(rows, n // stride + 1)`` holds every stride-th
+    bin from 0, stride max(1, h // 2), each the mean of the bins within h of it that exist. From h = 4 on, the bins
+    within h of a sample are four blocks of stride bins and the bin past them, and each block's sum is two of the last
+    level's: every sum is taken in an order fixed by the spectrum's length alone, at a cost a level of about its own
+    samples, where a window summed whole would cost the window's width at each sample."""
+    yield 0, 1, power
+    blocks, width = power, 1                        # sums of `width` bins each, from bin 0
+    for h in _width_ladder(n)[1:]:
+        stride = max(1, h // 2)
+        if h <= 2:
+            yield h, stride, F.avg_pool1d(power[:, None, :], 2 * h + 1, stride=1, padding=h,
+                                          count_include_pad=False)[:, 0]
+            continue
+        while width < stride:
+            if blocks.shape[1] % 2:
+                blocks = F.pad(blocks, (0, 1))
+            blocks = blocks[:, 0::2] + blocks[:, 1::2]
+            width *= 2
+        samples = n // stride + 1
+        padded = F.pad(blocks, (2, max(0, samples + 1 - blocks.shape[1])))   # padded[o + 2] is block o's sum
+        past = power[:, 2 * stride::stride]                                   # the bin (o + 2) stride
+        total = padded[:, 0:samples].clone()
+        for shift in (1, 2, 3):
+            total += padded[:, shift:shift + samples]
+        total[:, :past.shape[1]] += past
+        at = torch.arange(samples, device=power.device) * stride
+        total /= (torch.clamp(at + h, max=n) - torch.clamp(at - h, min=0) + 1).to(total.dtype)
+        yield h, stride, total
+
+
+def _peak_width(P: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
+    """The peak's half-power full width above its floor, in bins, (rows,) float64, read at the widest smoothing of the
+    ladder that resolves it (the module's account). Every smoothing, crossing and width is taken in double precision.
+    The floor's samples are sorted within each row's own window, as many columns as the widest window of the batch. A
+    smoothing is read only where its width lies within half to twice the peak's frequency and it is at most 0.8 of that
+    width, so at most 1.2 times the peak's bin: the ladder stops past that, and a bin more, of the batch's highest peak
+    bin, where no row can read it."""
+    power = P.double()
+    widest = int(kp.max())
+    kp = kp[:, None]
+    chosen = None
+    for h, stride, S in _smoothings(power, n):
+        if 2 * h + 1 > 1.5 * _WIDTH_SHARE * widest + 1:
+            break
+        samples = S.shape[1]
+        index = torch.arange(samples, device=P.device, dtype=torch.int32)
+        # the top: the largest sample within max(2, 2h) bins of the peak's bin, the first of equals
+        reach = max(2, 2 * h)
+        first = torch.div(kp - reach + stride - 1, stride, rounding_mode="floor")
+        near = first + torch.arange(2 * reach // stride + 1, device=P.device)
+        within = (near >= 0) & (near < samples) & ((near * stride - kp).abs() <= reach)
+        heights = torch.where(within, S.gather(1, near.clamp(0, samples - 1)), -math.inf)
+        at = near.gather(1, heights.argmax(dim=-1, keepdim=True))
+        top = heights.amax(dim=-1)
+        # the floor: the lower decile of the samples from half to twice the peak's frequency, at most half the top
+        lo = torch.div(kp + 2 * stride - 1, 2 * stride, rounding_mode="floor")      # the first at or above kp / 2
+        hi = torch.clamp(torch.div(2 * kp, stride, rounding_mode="floor"), max=samples - 1)
+        count = torch.clamp(hi - lo + 1, min=0)[:, 0]
+        span = torch.arange(min(samples, (3 * widest) // (2 * stride) + 2), device=P.device)
+        ordered = torch.sort(torch.where(span < count[:, None], S.gather(1, torch.clamp(lo + span, max=samples - 1)),
+                                         math.inf), dim=-1).values
+        decile = ordered.gather(1, ((count - 1).clamp(min=0) // 10)[:, None])[:, 0]
+        del ordered
+        floor = torch.minimum(torch.where(count > 0, decile, torch.zeros_like(decile)), top / 2)
+        level = (top + floor) / 2
+        below = S <= level[:, None]
+        left = torch.where(below & (index < at), index, -1).amax(dim=-1).long()
+        right = torch.where(below & (index > at), index, samples).amin(dim=-1).long()
+        del below
+
+        def value(where):
+            return S.gather(1, where[:, None])[:, 0]
+
+        j, j1 = left.clamp(min=0), (left + 1).clamp(max=samples - 1)
+        x_left = torch.where(left >= 0, stride * (j.double() + _ratio(level - value(j), value(j1) - value(j))),
+                             torch.zeros_like(level))
+        m, m1 = right.clamp(max=samples - 1), (right - 1).clamp(min=0)
+        x_right = torch.where(right < samples,
+                              stride * (m1.double() + _ratio(value(m1) - level, value(m1) - value(m))),
+                              torch.full_like(level, float(n)))
+        width = x_right - x_left
+        own = 2 * h + 1 if h else 0
+        resolved = torch.sqrt(torch.clamp(width * width - own * own, min=0.0))
+        if chosen is None:
+            chosen = resolved
+        else:
+            read = (own <= _WIDTH_SHARE * width) & (2 * x_left >= kp[:, 0]) & (x_right <= 2 * kp[:, 0])
+            chosen = torch.where(read, resolved, chosen)
+    return chosen
+
+
 def _peak(P: torch.Tensor, n: int, live: torch.Tensor, out: dict) -> tuple[torch.Tensor, torch.Tensor]:
     """The peak's three numbers; returns its bin (rows,) int64 and whether it is clear (rows,) bool."""
     smooth = _smoothed(P, _PEAK_SMOOTHING)
     lowest = 4                                       # bins below 2 / N cycles a frame are k < 4
     kp = smooth[:, lowest:].argmax(dim=-1) + lowest
+    del smooth
+    out["peak_freq"] = torch.log(kp.double() / (2 * n))
+    out["peak_width"] = torch.log(_peak_width(P, kp, n) / kp.double())
     k = torch.arange(n + 1, device=P.device, dtype=torch.int32)
     at = kp[:, None]
-    top = smooth.gather(1, at)
-    below = smooth <= top * 0.5
-    left = torch.where(below & (k < at), k, -1).amax(dim=-1).long()
-    right = torch.where(below & (k > at), k, n + 1).amin(dim=-1).long()
-    del below
-    half = top[:, 0].double() * 0.5
-
-    def level(index):
-        return smooth.gather(1, index[:, None])[:, 0].double()
-
-    j, j1 = left.clamp(min=0), (left + 1).clamp(max=n)
-    x_left = torch.where(left >= 0, j.double() + _ratio(half - level(j), level(j1) - level(j)),
-                         torch.zeros_like(half))
-    m, m1 = right.clamp(max=n), (right - 1).clamp(min=0)
-    x_right = torch.where(right <= n, m1.double() + _ratio(level(m1) - half, level(m1) - level(m)),
-                          torch.full_like(half, float(n)))
-    out["peak_freq"] = torch.log(kp.double() / (2 * n))
-    out["peak_width"] = torch.log((x_right - x_left) / kp.double())
     wide = _smoothed(P, _CLARITY_SMOOTHING)
     at_peak = wide.gather(1, at)
     window = (2 * k >= at) & (k <= 2 * at)
@@ -902,7 +1005,7 @@ def _features(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
 
 
 # ── the sets, and choosing ──────────────────────────────────────────────────────────────────────────────────────────
-GENERIC = StatisticSet(name="generic", version=1, names=GENERIC_NAMES, flags=_GENERIC_FLAGS, groups=_GENERIC_GROUPS,
+GENERIC = StatisticSet(name="generic", version=2, names=GENERIC_NAMES, flags=_GENERIC_FLAGS, groups=_GENERIC_GROUPS,
                        compute=_generic)
 FEATURES = StatisticSet(
     name="features", version=statistics.FEATURE_SET_VERSION,

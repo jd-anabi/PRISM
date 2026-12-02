@@ -10,7 +10,9 @@ WHAT THESE LOCK DOWN
       numpy.quantile, numpy.polynomial.hermite_e, numpy.polyfit for the roll-off.
     * Known answers: white noise and an Ornstein-Uhlenbeck process give their spectrum's band fractions and their
       autocorrelation within four sampling errors, and no clear peak; a noisy sinusoid gives its frequency, a clear
-      peak, its phase walk's diffusion and a steady envelope; Gaussian samples give Hermite coefficients within four
+      peak, its phase walk's diffusion and a steady envelope; resonances whose lines are from 6 to 130 bins wide at
+      10,000 frames, and at 1,000 and 60,000, give their width within 30 % at the median, the width widening with the
+      line's; Gaussian samples give Hermite coefficients within four
       sampling errors and a skewed distribution its third; a reversible signal reads no irreversibility and a sawtooth
       does; filtered noise reads a low bicoherence and a quadratically coupled signal a high one, at the pairs the
       coupling makes.
@@ -79,6 +81,7 @@ ACF_LAGS = (1, 2, 4, 8, 16, 32, 64, 128)
 QUANTILES = {"05": 0.05, "25": 0.25, "50": 0.5, "75": 0.75, "95": 0.95}
 INCREMENT_LAGS = (1, 4, 16)
 PEAK_SMOOTHING, CLARITY_SMOOTHING, CLARITY_FACTOR = 5, 21, 4.0
+WIDTH_SHARE = 0.8           # the peak's width is read at a smoothing at most this share of the width it finds
 WIDEST_BAND = 50            # the bicoherence's band reaches at most this many bins to each side
 PAIR_FREQUENCIES = (0.01, 0.02, 0.04, 0.08, 0.16)
 
@@ -144,6 +147,59 @@ def _clarity(P, kp):
     return W[kp], around[(around.size - 1) // 2]
 
 
+def _width_ladder(n):
+    """The half-widths of the smoothings the peak's width is read at: 0, and each power of two h with 2h + 1 at most
+    n."""
+    ladder, h = [0], 1
+    while 2 * h + 1 <= n:
+        ladder.append(h)
+        h *= 2
+    return ladder
+
+
+def _crossings(S, at, level, k, n):
+    """The sides of a width about the sample `at` of S (its samples at the bins k): each the nearest sample at or below
+    `level`, placed by linear interpolation between it and the sample inside it; a side with none at 0 or n."""
+    left = np.flatnonzero(S[:at] <= level)
+    if left.size:
+        j = left[-1]
+        x_left = k[j] + (k[j + 1] - k[j]) * _ratio(level - S[j], S[j + 1] - S[j])
+    else:
+        x_left = 0.0
+    right = at + 1 + np.flatnonzero(S[at + 1:] <= level)
+    if right.size:
+        m = right[0]
+        x_right = k[m - 1] + (k[m] - k[m - 1]) * _ratio(S[m - 1] - level, S[m - 1] - S[m])
+    else:
+        x_right = float(n)
+    return x_left, x_right
+
+
+def _peak_width(P, kp, n):
+    """The peak's half-power full width above its floor, in bins, read at the widest smoothing that resolves it: at
+    each half-width h of the ladder, P every max(1, h // 2) bins from 0, each the mean of the bins within h of it (by
+    cumulative sums); the top the largest within max(2, 2h) bins of kp; the floor the lower decile of the values from
+    half to twice kp, at most half the top; the width between the crossings of the mean of the top and the floor, less
+    the smoothing's own 2h + 1 bins in quadrature. The widest smoothing at most WIDTH_SHARE of the width it finds, its
+    width within half to twice kp, is read; the unsmoothed P when none is."""
+    sums = np.concatenate([[0.0], np.cumsum(P)])
+    chosen = None
+    for h in _width_ladder(n):
+        k = np.arange(0, n + 1, max(1, h // 2))
+        lo, hi = np.maximum(k - h, 0), np.minimum(k + h, n)
+        S = (sums[hi + 1] - sums[lo]) / (hi - lo + 1)
+        near = np.flatnonzero(np.abs(k - kp) <= max(2, 2 * h))
+        at = near[np.argmax(S[near])]
+        around = np.sort(S[(2 * k >= kp) & (k <= 2 * kp)])
+        floor = min(around[(around.size - 1) // 10], S[at] / 2) if around.size else 0.0
+        x_left, x_right = _crossings(S, at, (S[at] + floor) / 2, k, n)
+        width = x_right - x_left
+        own = 2 * h + 1 if h else 0
+        if chosen is None or (own <= WIDTH_SHARE * width and 2 * x_left >= kp and x_right <= 2 * kp):
+            chosen = math.sqrt(max(width * width - own * own, 0.0))
+    return chosen
+
+
 def _reference(x):
     """The generic set of one recording, from its definitions, in float64, as a dict of name to number."""
     n = np.asarray(x).size
@@ -156,23 +212,10 @@ def _reference(x):
     for i in range(12):
         out[f"band_{i + 1:02d}"] = math.log(max(p[_band(f, BAND_EDGES[i], BAND_EDGES[i + 1], i == 11) & (k >= 1)].sum(),
                                                 1e-12))
-    S, kp = _peak_bin(P, n)
+    kp = _peak_bin(P, n)[1]
     fp = kp / (2 * n)
     out["peak_freq"] = math.log(fp)
-    half = S[kp] / 2
-    below = np.flatnonzero(S[:kp] <= half)
-    if below.size:
-        j = below[-1]
-        x_left = j + _ratio(half - S[j], S[j + 1] - S[j])
-    else:
-        x_left = 0.0
-    above = kp + 1 + np.flatnonzero(S[kp + 1:] <= half)
-    if above.size:
-        m = above[0]
-        x_right = m - 1 + _ratio(S[m - 1] - half, S[m - 1] - S[m])
-    else:
-        x_right = float(n)
-    out["peak_width"] = math.log((x_right - x_left) / kp)
+    out["peak_width"] = math.log(_peak_width(P, kp, n) / kp)
     top, median = _clarity(P, kp)
     clear = bool(top > 0 and top >= CLARITY_FACTOR * median)
     out["peak_clear"] = float(clear)
@@ -244,6 +287,25 @@ def _noisy_sinusoid(n, f0, diffusion, noise, rng):
 def _skewed(n, rng):
     """A skewed oscillation: the exponential of a noisy sinusoid."""
     return np.exp(0.8 * _noisy_sinusoid(n, 0.03, 1e-3, 0.3, rng))
+
+
+def _resonators(n, r, count, rng, f0=0.05):
+    """count recordings of a resonance: the AR(2) process x[t] = 2 r cos(2 pi f0) x[t - 1] - r^2 x[t - 2] + e[t] of pole
+    radius r, each after a settling of 20 / (1 - r) frames."""
+    a1, a2 = 2 * r * math.cos(2 * math.pi * f0), -r * r
+    settling = int(20 / (1 - r))
+    e = rng.standard_normal((count, settling + n))
+    return scipy.signal.lfilter([1.0], [1.0, -a1, -a2], e, axis=1)[:, settling:]
+
+
+def _resonance_width(n, r, f0=0.05):
+    """The resonance's own spectrum's full width at half its top, in bins of n frames zero-padded to 2n, found on a grid
+    of 2,000,001 frequencies (2.5e-7 cycles a frame apart)."""
+    f = np.linspace(0.0, 0.5, 2_000_001)
+    a1, a2 = 2 * r * math.cos(2 * math.pi * f0), -r * r
+    spectrum = 1.0 / np.abs(1 - a1 * np.exp(-2j * np.pi * f) - a2 * np.exp(-4j * np.pi * f)) ** 2
+    inside = np.flatnonzero(spectrum >= spectrum.max() / 2)
+    return (f[inside[-1]] - f[inside[0]]) * 2 * n
 
 
 KINDS = {
@@ -333,6 +395,46 @@ def test_a_noisy_sinusoid_gives_its_peak_envelope_and_phase_diffusion():
     assert got["envelope_cv"] < 0.05
 
 
+def _widths_read(recordings, n):
+    """The peak's widths the generic set reads, in bins of the zero-padded spectrum: exp(peak_width) times the peak's
+    bin."""
+    got = _generic(recordings)
+    return np.exp(got[:, NAMES.index("peak_width")] + got[:, NAMES.index("peak_freq")]) * 2 * n
+
+
+# How far the median width read over a resonance's recordings may lie from its line's own, as a share of it. A line a
+# few bins wide holds few independent bins of the periodogram, so that a single recording's width is read with a wide
+# spread (from about a fifth to twice the line's at 6 to 13 bins, a tenth either side at 130); the recordings are as
+# many as hold the median's own spread, measured over 30 other seeds, to a few hundredths there.
+RESONANCE_TOLERANCE = 0.3
+
+
+def test_the_peak_width_follows_the_width_of_a_resonance():
+    """Resonances at 0.05 cycles a frame whose lines are from 6 to 130 bins wide at half power (pole radii from 0.999 to
+    0.98), 200 recordings of 10,000 frames of each: the median width read lies within 30 % of the line's own, found on
+    the resonance's own spectrum, so that a line twenty times wider reads about twenty times wider."""
+    n = 10_000
+    rng = np.random.default_rng(67)
+    for r in (0.999, 0.998, 0.995, 0.99, 0.98):
+        true = _resonance_width(n, r)
+        read = float(np.median(_widths_read(_resonators(n, r, 200, rng), n)))
+        assert abs(read / true - 1) <= RESONANCE_TOLERANCE, (r, true, read)
+
+
+def test_the_peak_width_follows_a_resonance_at_the_shortest_and_the_longest_recordings():
+    """At 1,000 frames, resonances whose lines are from 6 to 34 bins wide (pole radii 0.99 to 0.95), 400 recordings of
+    each, and at 60,000, from 38 to 780 bins wide (0.999 to 0.98), 40 of each: the median width read lies within 30 %
+    of the line's own, and widens with it."""
+    rng = np.random.default_rng(71)
+    for n, radii, count in ((1_000, (0.99, 0.98, 0.95), 400), (60_000, (0.999, 0.995, 0.98), 40)):
+        medians = []
+        for r in radii:
+            true = _resonance_width(n, r)
+            medians.append(float(np.median(_widths_read(_resonators(n, r, count, rng), n))))
+            assert abs(medians[-1] / true - 1) <= RESONANCE_TOLERANCE, (n, r, true, medians[-1])
+        assert medians == sorted(medians), (n, medians)
+
+
 def test_the_peak_reads_clear_from_four_times_the_median_around_it():
     """Forty resonances, from barely to sharply peaked: the flag reads 1 exactly where the peak's power smoothed over 21
     bins reaches 4 times its lower median from half to twice the peak's frequency, as the reference computes it; the
@@ -416,8 +518,8 @@ def test_filtered_noise_has_low_bicoherence_and_a_quadratically_coupled_signal_h
 # both. Each is about ten times the largest deviation measured over 40 recordings of each of the three kinds at 1,000,
 # 10,000 and 60,000 frames, on the processor and on the card, rounded up; the errors are absolute rather than relative
 # to the number, which is often near 0. Why each is the size it is stands in the module's own account of float32. The
-# peak's bin, the flags and the crossings are the same in both precisions unless a value lies within float32's rounding
-# of a threshold, which none of those recordings did.
+# peak's bin, the smoothing its width is read at, the flags and the crossings are the same in both precisions unless a
+# value lies within float32's rounding of a threshold, which none of those recordings did.
 FLOAT32_TOLERANCE = {
     **{f"band_{i:02d}": 1e-5 for i in range(1, 13)},
     "peak_freq": 0.0, "peak_width": 1e-5, "peak_clear": 0.0, "rolloff": 5e-6,
@@ -584,7 +686,7 @@ FEATURE_FLAGS = {
 def test_the_two_sets_carry_their_names_versions_flags_and_groups():
     assert sets.GENERIC_NAMES == NAMES and len(NAMES) == 47
     assert sets.SETS == {"generic": sets.GENERIC, "features": sets.FEATURES}
-    assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 1, NAMES)
+    assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 2, NAMES)
     assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",)}
     assert sets.GENERIC.groups == GENERIC_GROUPS
     labels = tuple(statistics.FEATURE_LABELS[:30])

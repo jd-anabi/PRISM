@@ -218,7 +218,7 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (33 tests, 6 of them on the card): the generic set's 47 numbers
+  `tests/test_statistic_sets.py` (35 tests, 6 of them on the card): the generic set's 47 numbers
   against independent float64 computations of their definitions in numpy and scipy, and against
   known answers; its properties (an offset or a scale, a stationary recording's start, a batch
   against its rows one at a time, float32 against float64) and its edges (a constant recording, a
@@ -712,22 +712,25 @@ Run whole on 1 December 2026, each of the three files took under half a minute.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
-diffuses, with noise added), each set computed whole, its time a recording:
+diffuses, with noise added), each set computed whole, its time a recording, the generic set at its
+version 2 (version 1 took 12.2, 18.5 and 95.8 µs, its peak's width read at one smoothing):
 
 | frames | the generic set | today's features (groups A to F) | the generic set's peak memory |
 |---|---|---|---|
-| 1,000 | 12.2 µs | 32 µs | 92 MiB, 94 bytes a frame a recording |
-| 10,000 | 18.5 µs | 36 µs | 666 MiB, 68 bytes a frame a recording |
-| 60,000 | 95.8 µs | 198 µs | 3,987 MiB, 68 bytes a frame a recording |
+| 1,000 | 25.0 µs | 32 µs | 92 MiB, 94 bytes a frame a recording |
+| 10,000 | 32.8 µs | 36 µs | 666 MiB, 68 bytes a frame a recording |
+| 60,000 | 142.0 µs | 198 µs | 3,987 MiB, 68 bytes a frame a recording |
 
 At 1,000 frames the generic set's time goes to dozens of small launches more than to arithmetic, the
-bands' and the roll-off's, and the bicoherence's, the most (about 2.5 and 2.2 µs a recording). At
-60,000 it went to the
-band-pass and its inverse FFT (22.1 µs a recording), the sort for the quantiles (16.5), the peak, its
-width and its clarity (10.8), the FFT and its power (10.5), the autocorrelation's inverse FFT (9.3),
-the two kernels (8.3 and 7.0), the standardisation (5.8), the bicoherence (4.2), and the bands and
-the roll-off (4.0). Before its two kernels, torch's operations alone took 13.5, 26.7 and 147.1 µs at
-the three lengths. All 47 numbers are kept, and their speed is given here as measured. The comparison
+peak's width, read at each smoothing of its ladder, the most (8.4 µs a recording), then the bands'
+and the roll-off's, and the bicoherence's (about 2.5 and 1.7). At 60,000 it went to the peak, its
+width and its clarity (58.9 µs a recording, most of it the width's smoothings over every bin or every
+second), the band-pass and its inverse FFT (21.7), the sort for the quantiles (16.2), the FFT and its
+power (10.3), the autocorrelation's inverse FFT (8.9), the two kernels (8.1 and 7.1), the
+standardisation (5.3), the bicoherence (4.8), and the bands and the roll-off (4.0). At 1,000 frames
+a timing can double from one run to the next with what else the card, shared with the desktop, does.
+Before its two kernels, torch's operations alone took 13.5, 26.7 and 147.1 µs at the three lengths
+(version 1). All 47 numbers are kept, and their speed is given here as measured. The comparison
 measured both sets again at the same batch and lengths, beside the hybrid network's own forward
 pass, and set a pass's simulation and statistics beside its network pass
 ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)):

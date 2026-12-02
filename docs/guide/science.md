@@ -1392,7 +1392,7 @@ chosen whole, or some of its numbers by name or by group, and a flag comes with 
 so that no number is read without the flag that says whether it is a measurement. Two sets ship;
 nothing in the window or the command line chooses one yet.
 
-- **The generic set** (`generic`, version 1) is computed the same way for any model, from a
+- **The generic set** (`generic`, version 2) is computed the same way for any model, from a
   recording of one channel. Every number is read off the recording standardised by its own
   mean and standard deviation, which travel beside the numbers as the recording's offset and log
   scale, so that an offset or a scale of the recording changes none of the 47; and frequencies are in
@@ -1416,7 +1416,7 @@ ratio whose denominator is 0, as a constant recording's are, reads 0.
 | group | numbers | each |
 |---|---|---|
 | `spectrum` | `band_01` to `band_12` | the log of the fraction of the power above DC that falls in each of 12 bands, their 13 edges log-spaced from 0.001 to 0.5 cycles a frame, floored at 1e-12 |
-| `peak` | `peak_freq`, `peak_width`, `peak_clear` | the log frequency of the largest value of P smoothed over 5 bins, DC and the bins below 2 / N cycles a frame left out; the log of its half-power full width over its frequency, each side found at the nearest smoothed bin at or below half the peak's power and placed by linear interpolation between it and the bin inside it; and a flag, 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from half to twice the peak's frequency, and the recording is not constant |
+| `peak` | `peak_freq`, `peak_width`, `peak_clear` | the log frequency of the largest value of P smoothed over 5 bins, DC and the bins below 2 / N cycles a frame left out; the log of the peak's half-power full width above its floor over its frequency, read at the widest smoothing that resolves it: P smoothed over 2h + 1 bins for h of 0 and each power of two (each kept bin, every max(1, h // 2), the mean of the bins within h of it), the top the largest smoothed value within max(2, 2h) bins of the peak, the floor the lower decile of the smoothed values from half to twice the peak's frequency (at most half the top), each side found at the nearest smoothed bin at or below the mean of the top and the floor and placed by linear interpolation, and the smoothing's own 2h + 1 bins taken out of the width w found as sqrt(w² − (2h + 1)²); the widest smoothing at most 0.8 of the w it finds, with both sides within half to twice the peak's frequency, is read, the unsmoothed P when none is; and a flag, 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from half to twice the peak's frequency, and the recording is not constant |
 | `rolloff` | `rolloff` | the least-squares slope of the log of the mean power in 8 sub-bands, their edges log-spaced from 0.05 to 0.5 cycles a frame, against the log of their centres |
 | `autocorrelation` | `acf_1`, `acf_2`, `acf_4`, ..., `acf_128` | the inverse FFT of P at the lag over its value at lag 0 (Wiener-Khinchin): the autocorrelation at lags of 1 to 128 frames, without wrapping round, z being zero-padded |
 | `amplitude` | `hermite_3` to `hermite_6`; `quantile_05`, `quantile_25`, `quantile_50`, `quantile_75`, `quantile_95` | the Gram-Charlier coefficients mean(He_k(z)) / k!, He_k the probabilists' Hermite polynomials; numpy's linear quantiles of z at 0.05, 0.25, 0.5, 0.75 and 0.95 |
@@ -1428,10 +1428,19 @@ marks `crossing_cv`; each of the flags is chosen with any number it marks.
 
 **Choices made by measurement.**
 
-- The peak's clarity is judged on the spectrum smoothed over 21 bins, where the peak's place and
-  width use 5: over 5 bins of the zero-padded spectrum the largest bin of white noise stands about 6
-  times above its neighbours' median at 60,000 frames (5 at 10,000), so a flag set at 4 times the
-  median would read 1 for any noise.
+- The peak's clarity is judged on the spectrum smoothed over 21 bins, where the peak's place uses
+  5: over 5 bins of the zero-padded spectrum the largest bin of white noise stands about 6 times
+  above its neighbours' median at 60,000 frames (5 at 10,000), so a flag set at 4 times the median
+  would read 1 for any noise.
+- The peak's width is read at the widest smoothing that resolves it, the smoothing's own share taken
+  out: a Lorentzian line of full width W smoothed over K bins reads sqrt(W² + K²) at half power,
+  exactly. Version 1 of the set read it at one smoothing, over 5 bins, and so read the smoothing's
+  own width for a narrow line and a spike of noise inside a wide one: resonances 6, 32 and 127 bins
+  wide at 10,000 frames read 6.3, 6.7 and 6.9 at the median. The floor is the
+  lower decile of the smoothed values from half to twice the peak's frequency: without one, a line
+  holding a tenth of the power above white noise read two to nine times too wide, and with their
+  median, which lies in a broad line's own wings, resonances of a quality of 3 or less read a
+  quarter to a half too narrow.
 - The bicoherence is summed over a band of neighbouring bins along the diagonal, the bins
   (k1 + j, k2 + j, k1 + k2 + 2j), and not over a square of bins: over a square, the sum of
   |X(k1 + k2)|² counts the third frequency's power many times over while the coupled terms lie on the
@@ -1443,14 +1452,14 @@ marks `crossing_cv`; each of the flags is chosen with any number it marks.
 float32; each number is formed in double from its sums. Measured on 1 December 2026 against the
 same recordings in float64 (40 of each of three kinds at 1,000, 10,000 and 60,000 frames, on the
 processor and on the card), the largest deviations were about 1e-6 in the log of a band's fraction
-and of the peak's width (each bin's power carries the float32 FFT's rounding, about 1e-7 of it);
-2e-7 in an autocorrelation; 4e-7 in a quantile; 8e-8 in a Hermite coefficient; 1e-7 in an
+(each bin's power carries the float32 FFT's rounding, about 1e-7 of it); 5e-7 in the log of the
+peak's width, whose smoothings and crossings are taken in double; 2e-7 in an autocorrelation; 4e-7 in a quantile; 8e-8 in a Hermite coefficient; 1e-7 in an
 irreversibility; 3e-6 in an increments' excess kurtosis, a ratio near 3 that loses its 3; 4e-7 in the
 bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in the crossings' coefficient of
 variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the envelope-frequency correlation, the envelope's
-coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the flags
-and the crossings came out the same in both precisions: they move only for a value within float32's
-rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
+coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the
+smoothing its width was read at, the flags and the crossings came out the same in both precisions:
+they move only for a value within float32's rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
 deviation, rounded up (`tests/test_statistic_sets.py::test_float32_stays_within_its_tolerance_of_float64`).
 An amplitude of 1e-20 or 1e20, whose squares leave float32's range, costs nothing, the deviations
 being scaled by a power of two before they are squared; an offset far above the spread costs the
@@ -1469,7 +1478,12 @@ the flags equal and reached on both sides
 white noise and an Ornstein-Uhlenbeck process give their spectrum's band fractions within four
 sampling errors and their autocorrelation within four of Bartlett's standard errors, and no clear
 peak; a noisy sinusoid gives its frequency, a clear peak, its phase walk's diffusion within 20 % and a
-steady envelope; Gaussian samples give Hermite coefficients within four sampling errors, and a gamma
+steady envelope; resonances whose lines are from 6 to 130 bins wide at 10,000 frames, and from 6 to
+780 at 1,000 and 60,000, give their width within 30 % at the median, the median over a few hundred
+recordings where the line is narrow, since a single recording of a line a few bins wide reads its
+width anywhere from a fifth to twice it
+(`::test_the_peak_width_follows_the_width_of_a_resonance`); Gaussian samples give Hermite
+coefficients within four sampling errors, and a gamma
 distribution of shape 4 its third; a reversible signal reads no irreversibility and a sawtooth reads
 some; filtered noise reads a low bicoherence and a quadratically coupled signal a high one, at the
 pairs the coupling makes; and the peak's flag switches where the reference's ratio crosses 4. The

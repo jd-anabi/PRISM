@@ -1661,7 +1661,7 @@ read the `Reduced` it returns by its fields alone.
   its names; and a function of a batch of recordings, `(rows, frames)` in the channel's units, and
   of the frame interval in the cell's time unit, to `(rows, numbers)` float32 on the recordings'
   device, which computes in the recordings' own precision and leaves them as they were. Two ship:
-  `generic`, version 1, 47 numbers computed the same way for any model; and `features`, version
+  `generic`, version 2, 47 numbers computed the same way for any model; and `features`, version
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
   computed by calling today's code unchanged (`summaries.gen_stats` on the spontaneous recordings,
   as today's training computes them), group G's eleven columns, the response to a tone, left out.
@@ -1678,9 +1678,11 @@ read the `Reduced` it returns by its fields alone.
   alone, by operations whose result for one element does not depend on how many rows there are:
   elementwise arithmetic, sorting, the largest and the smallest, gathers, counts in integers, FFTs,
   and sums in an order fixed by the length alone (`statistic_sets._total`: windows of 64 summed in
-  turn, then their sums, by average pooling with a divisor of 1). torch's own reductions are not used
-  for a sum: on the card the order in which they add a row depends on how many rows there are. On
-  the processor the FFTs and the arc tangent are numpy's: torch's FFT there gives a row alone other
+  turn, then their sums, by average pooling with a divisor of 1; the peak width's smoothings,
+  `statistic_sets._smoothings`, from blocks whose sums are two of the last level's). torch's own
+  reductions are not used for a sum: on the card the order in which they add a row depends on how
+  many rows there are. On the processor the FFTs and the arc tangent are numpy's: torch's FFT there
+  gives a row alone other
   bits than the same row in a batch, and torch's arc tangent computes the last elements of a buffer
   otherwise than the rest. A batch in another layout, a frame-major block handed over transposed as
   a simulator's output is, is copied into rows once (`statistic_sets._checked`). So a batch cut into
