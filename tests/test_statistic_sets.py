@@ -28,7 +28,7 @@ WHAT THESE LOCK DOWN
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
     * On the card: the generic set's two kernels compile and load, and each set runs at the shortest and the longest
-      recordings.
+      recordings, the longest in as many as the card's memory budget holds, at most 1,024.
 
 The card's tests are marked for the card. Nothing here writes a file.
 """
@@ -42,7 +42,7 @@ import torch
 from numpy.polynomial import hermite_e
 
 # pipeline first: it imports summaries at its foot, and summaries imported first would meet it half-built
-from core.SBI import pipeline  # noqa: F401
+from core.SBI import pipeline
 from core.SBI import statistic_sets as sets
 from core.SBI import statistics, summaries
 
@@ -792,18 +792,35 @@ def test_the_generic_set_kernels_compile_and_load_on_the_card(caplog):
     assert sets._card_kernels(card) is not None
 
 
+# The most either set holds on the card while it computes a batch of recordings of 60,000 frames, the recordings
+# themselves among it, in bytes a frame a recording. Measured on 2 December 2026 on the card (an RTX 5070 Ti), from
+# torch's count of the memory allocated (torch.cuda.max_memory_allocated), at 1,024, 256, 64, 16, 4 and 1 rows: the
+# generic set 73.75, 73.77, 74.41, 76.19, 75.92 and 82.48; today's features, computed 256 rows at a time, 24.58 at
+# 1,024 rows and 86.04, 87.75, 86.41, 87.59 and 92.31 at the others; making the recordings, 16.4 to 17.5. The largest,
+# rounded up, so that the rows the card's budget gives fit at any count from 1 to 1,024.
+_SET_PEAK_BYTES_A_FRAME = 93
+
+
 @pytest.mark.gpu
 def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
-    """A batch of 1,024 recordings at the shortest and the longest length, through each set: finite numbers (every
-    recording is finite), each set's width, on the card, and no out-of-memory error."""
+    """A batch of recordings at the shortest and the longest length, through each set: finite numbers (every recording
+    is finite), each set's width, on the card, and no out-of-memory error. The shortest batch is 1,024 recordings; the
+    longest is as many as the card's memory budget holds (``pipeline.sim_memory_budget_elements``, as the planner reads
+    it) at the most either set holds a frame a recording, at most 1,024 and at least one, so that a card short of memory
+    runs fewer recordings rather than failing."""
     generator = torch.Generator(device="cuda").manual_seed(59)
+    card = torch.device("cuda", torch.cuda.current_device())
     for n in (1000, 60000):
-        steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(1024, n, device="cuda", generator=generator)
-        x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(1024, n, device="cuda", generator=generator)
+        rows = 1024
+        if n == 60000:
+            budget = 4 * pipeline.sim_memory_budget_elements(card, torch.float32)
+            rows = max(1, min(1024, budget // (_SET_PEAK_BYTES_A_FRAME * n)))
+        steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(rows, n, device="cuda", generator=generator)
+        x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(rows, n, device="cuda", generator=generator)
         del steps
         for which, width in (("generic", 47), ("features", 38)):
             got = sets.compute([sets.choose(which)], x, 1.0)
-            assert got.device.type == "cuda" and got.shape == (1024, width), (which, n)
+            assert got.device.type == "cuda" and got.shape == (rows, width), (which, n, rows)
             assert torch.isfinite(got).all(), (which, n)
             del got
         del x

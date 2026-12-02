@@ -721,7 +721,9 @@ on the card, run them alone, from the repository root:
   1,024 recordings of 1,000 frames against their halves; a recording that is not finite, in either
   set, a row of NaN beside neighbours it leaves as they were; today's features bit for bit as today's
   code computes them on the card; and each set at the shortest and the longest recording, 1,024
-  recordings of 1,000 and of 60,000 frames, finite, of its width, with no out-of-memory error.
+  recordings of 1,000 frames and as many of 60,000 as the card's memory budget holds at the most
+  either set was measured to hold, 93 bytes a frame a recording, at most 1,024 (so a card short of
+  memory runs fewer rather than failing), finite, of its width, with no out-of-memory error.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
@@ -788,7 +790,8 @@ average, and an epoch with its pass 24.0 s.
   recordings of 4 s a condition on each engine; and the smoke gate does not reach the kernel
   ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the
   trainer's simulation call on at most nineteen rows of 1 s and the network on a tiny training of
-  synthetic rows, and only the statistic sets at a real size, 1,024 recordings of 60,000 frames; the
+  synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
+  frames, as many as the card's memory budget holds; the
   smoke gate reaches none of the four modules, and only a training at full size, such as the
   comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)),
   runs them at real size ([The representation's card tests](#the-representations-card-tests)).
