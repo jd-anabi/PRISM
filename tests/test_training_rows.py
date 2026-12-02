@@ -16,8 +16,9 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       nothing from torch's own generator; a fixed set is the same each time it is made.
     * The reduction is the kernel's own output reduced by hand: the rows run alone by the kernel at their global
       places, their recordings' standardised traces, offsets and log scales in double precision, and the chosen sets'
-      numbers computed on them in the pass's sub-batches; the pass comes back in the caller's order; and a pass's own
-      recordings reduced by ``reduce_recordings`` give that pass, bit for bit.
+      numbers computed on them in the pass's sub-batches; the pass comes back in the caller's order; a pass's own
+      recordings reduced by ``reduce_recordings`` give that pass, bit for bit; and a pass that reads no statistic set
+      gives no numbers and the rest as a pass that reads one.
     * A recording that blows up and a constant recording are marked not finite, their neighbours as they would be.
     * Before anything is spent: a card that cannot build or test-launch its kernel, or whose free memory cannot be read,
       refuses the training under the model; an out-of-memory error in the test launch is an out-of-memory error; a
@@ -414,6 +415,23 @@ def test_the_pass_s_own_recordings_reduce_to_the_pass_bit_for_bit(both, generic,
         reduced = training_rows.reduce_recordings(recorded, cfg.dt_exp, sim.chosen)
         _same(reduced, got, fields=("traces", "offset", "log_scale", "statistics", "finite"))
         assert reduced.final.shape == (len(t_scales), 0) and reduced.traces.is_pinned()
+
+
+@pytest.mark.gpu
+def test_a_pass_that_reads_no_statistic_set_gives_no_numbers_and_the_same_rest(generic, typed, cfg):
+    """A training that reads no statistic set, its learned part alone, reads no numbers: a pass of eight rows at
+    interleaved strides gives statistics of (rows, 0), every row finite, and the traces, offsets, log scales, marks
+    and final states the pass of the same rows reading the generic set gives, bit for bit; and so does
+    reduce_recordings with nothing chosen. A lone set chosen, not in a tuple, is read as one."""
+    nothing = _simulator(typed, cfg, ())
+    assert nothing.chosen == () and _simulator(typed, cfg, _GENERIC[0]).chosen == _GENERIC
+    nd, rescale = _rows(cfg, _INTERLEAVED)
+    bare, read = _pass(nothing, nd, rescale, 6), _pass(generic, nd, rescale, 6)
+    assert bare.statistics.shape == (len(_INTERLEAVED), 0) and bool(bare.finite.all())
+    _same(bare, read, fields=("traces", "offset", "log_scale", "finite", "final"))
+    reduced = training_rows.reduce_recordings(torch.randn(5, 1000, generator=torch.Generator().manual_seed(1)),
+                                              cfg.dt_exp, ())
+    assert reduced.statistics.shape == (5, 0) and reduced.finite.tolist() == [True] * 5
 
 
 # ── what is not finite ────────────────────────────────────────────────────────────────────────────────────────────────
