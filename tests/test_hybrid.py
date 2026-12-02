@@ -20,8 +20,9 @@ hundred rows), on the processor unless marked:
       defined, on draws whose coverage is known.
     * The step check passes at chance and fails on a shift. The in-distribution check: held-out Gaussian
       representations' squared distances average their width and an outlier is flagged; an input beyond the training
-      range is flagged by its excursion, which the clipping hides from the representation; the spread reads finite rows
-      only.
+      range is flagged by its excursion, which the clipping hides from the representation; a number constant over the
+      training rows is measured one unit wide, so a flag's rare value neither lies infinitely far nor blinds the
+      threshold; a threshold that cannot be finite is said in a warning; the spread reads finite rows only.
 
 Nothing here writes a file.
 """
@@ -598,6 +599,65 @@ def test_an_input_beyond_the_training_range_is_flagged_by_its_excursion():
         assert torch.equal(embedding(pack(loud, torch.arange(1), "cpu")), embedding(pack(edge, torch.arange(1), "cpu")))
     assert float(excursions(loud, spread.scaling)[0]) > spread.excursion_threshold
     assert float(excursions(edge, spread.scaling)[0]) == 0.0
+
+
+def test_a_number_constant_over_the_training_rows_is_measured_one_unit_wide(caplog):
+    """A number constant over the training rows (a flag whose other value is rarer than the clipping's percentile) has a
+    range of no width, taken as one unit wide, as the scaling takes a standard deviation of 0 as 1: a held-out row
+    differing there lies as many units beyond the range as it differs, a finite excursion. With about 1 % of the
+    validation's rows differing there the excursion's threshold is finite, so that a recording whose amplitude lies far
+    beyond the range is still flagged; and nothing is said in a warning."""
+    rows, width = 2_000, 32
+    generator = torch.Generator().manual_seed(11)
+
+    def made(flag: torch.Tensor) -> Reduced:
+        return _by_hand(torch.randn((rows, 40), generator=generator), torch.randn(rows, generator=generator),
+                        torch.randn(rows, generator=generator),
+                        torch.stack([torch.randn(rows, generator=generator), flag], dim=1))
+
+    flipped = torch.ones(rows)
+    flipped[::100] = 0.0                                          # 20 of the 2,000 validation rows: 1 %
+    training, validation = made(torch.ones(rows)), made(flipped)
+    scaling = fit_scaling(training)
+    assert float(scaling.lo[1]) == float(scaling.hi[1]) == 1.0
+    probe = _by_hand(training.traces[:3], scaling.mean[2].repeat(3), scaling.mean[3].repeat(3),
+                     torch.stack([scaling.mean[0].repeat(3), torch.tensor([1.0, 0.0, 3.5])], dim=1))
+    assert torch.allclose(excursions(probe, scaling), torch.tensor([0.0, 1.0, 2.5], dtype=torch.float64))
+    embedding = _Leading(width, scaling)
+    with caplog.at_level(logging.WARNING, logger="core.SBI.hybrid"):
+        spread = fit_spread(embedding, training, validation)
+    assert spread.excursion_threshold == pytest.approx(1.0) and math.isfinite(spread.distance_threshold)
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == []
+    span = scaling.hi[3:] - scaling.lo[3:]
+    loud = _by_hand(training.traces[:1], scaling.mean[2:3], scaling.hi[3:] + 10.0 * span,
+                    torch.stack([scaling.mean[0:1], torch.ones(1)], dim=1))
+    assert float(excursions(loud, spread.scaling)[0]) > spread.excursion_threshold
+
+
+class _Overflowing(_Leading):
+    """A stand-in for a network gone wrong: its representation is the trace's first frames, but not finite for a row
+    whose first frame is above 40, though every input of the row is finite."""
+
+    def forward(self, x):
+        out = x[:, :self.width].clone()
+        out[x[:, 0] > 40.0] = math.inf
+        return out
+
+
+def test_a_threshold_that_is_not_finite_is_said_in_a_warning(caplog):
+    """A network whose representation of about 1 % of the validation's finite rows is not finite: the distance's
+    threshold cannot be finite, so no recording would lie past it; fitting it says so in a warning record, naming the
+    distance, and the excursion's threshold, finite, is said nothing of."""
+    rows, width = 2_000, 8
+    training, validation = _gaussian(rows, 12), _gaussian(rows, 13)
+    traces = validation.traces.clone()
+    traces[::100, 0] = 50.0
+    embedding = _Overflowing(width, fit_scaling(training))
+    with caplog.at_level(logging.WARNING, logger="core.SBI.hybrid"):
+        spread = fit_spread(embedding, training, dataclasses.replace(validation, traces=traces))
+    assert spread.distance_threshold == math.inf and math.isfinite(spread.excursion_threshold)
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "distance" in warned[0] and "not finite" in warned[0], warned
 
 
 def test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left():
