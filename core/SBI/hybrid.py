@@ -3,21 +3,22 @@ offset and log scale and the chosen statistic sets' numbers, and maps them to th
 conditioned on; the scaling the network holds; and the check of whether a recording is like the rows the network was
 trained on.
 
-WHAT IT READS. Recordings reduced as the trainer's simulation call reduces them: a ``Reduced`` of
-core/SBI/training_rows.py, read here by its fields alone, since no module imports that call (through it the drives of an
-experiment are reached, and they are reached from the recordings' path alone). Each row holds its trace, the recording
-less its mean over its standard deviation; its offset, the mean; its log scale, the log of the deviation; the chosen
-sets' numbers, in the order chosen; and whether all of these are finite. ``pack`` lays the rows a caller names out as
-the one flat input sbi hands a posterior's embedding, on the device asked for: each row's trace, then its numbers, then
-its offset and its log scale, so that its last columns are in the scaling's order. Rows whose traces are in pinned
-memory, as a pass leaves them, are gathered into pinned memory and copied to a card without waiting; others are copied
-as they are.
+WHAT IT READS. Recordings reduced as the trainer's simulation call reduces them: a ``Reduced``, which lives in a module
+of its own (core/SBI/reduced.py) so that this module and the trainer read it without importing that call (through it
+the drives of an experiment are reached, and they are reached from the recordings' path alone). Each row holds its
+trace, the recording less its mean over its standard deviation; its offset, the mean; its log scale, the log of the
+deviation; the chosen sets' numbers, in the order chosen; and whether all of these are finite. ``pack`` lays the rows a
+caller names out as the one flat input sbi hands a posterior's embedding, on the device asked for: each row's trace,
+then its numbers, then its offset and its log scale, so that its last columns are in the scaling's order. Rows whose
+traces are in pinned memory, as a pass leaves them, are gathered into pinned memory and copied to a card without
+waiting; others are copied as they are.
 
 THE SCALING. Each number, the offset and the log scale is clipped at its 0.1 and 99.9 percentiles over a training's
 finite rows (the fixed set's own, or the first pass's for fresh rows), as numpy's linear percentile computes them, and
 standardised by the clipped values' mean and population standard deviation, a deviation of 0 (a number that never
-moves) read as 1 (``fit_scaling``). The network holds these as buffers, never trained: a training moves its parameters
-alone.
+moves) read as 1 (``fit_scaling``). The network holds these as buffers alone, never trained: a training moves its
+parameters alone, and the scaling the network reports is read back from its buffers, so that a state loaded into it
+brings its own.
 
 THE NETWORK (``HybridEmbedding``). Two learned branches read the trace, each pooled by its mean and its maximum over
 time: one-dimensional convolutions over the trace itself (widths 16, 32, 64, 64, 64 and 64, each of kernel 9, stride 4
@@ -56,6 +57,8 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from torch import nn
+
+from core.SBI.reduced import Reduced
 
 log = logging.getLogger(__name__)
 
@@ -100,12 +103,12 @@ class Spread:
 
 
 # ── the scaling ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def _inputs(reduced) -> torch.Tensor:
+def _inputs(reduced: Reduced) -> torch.Tensor:
     """Each row's numbers, then its offset and its log scale: ``(rows, width + 2)``, in the scaling's order."""
     return torch.cat([reduced.statistics, reduced.offset[:, None], reduced.log_scale[:, None]], dim=1)
 
 
-def _finite_rows(reduced, reader: str) -> torch.Tensor:
+def _finite_rows(reduced: Reduced, reader: str) -> torch.Tensor:
     """The places of ``reduced``'s finite rows, ``reader`` (what reads them) refused with a ValueError when none is."""
     finite = torch.nonzero(reduced.finite.to("cpu")).squeeze(1)
     if finite.numel() == 0:
@@ -114,7 +117,7 @@ def _finite_rows(reduced, reader: str) -> torch.Tensor:
     return finite
 
 
-def fit_scaling(reduced) -> Scaling:
+def fit_scaling(reduced: Reduced) -> Scaling:
     """The scaling of ``reduced``'s rows (a ``Reduced``), over its finite rows alone: each number's, the offset's and the
     log scale's 0.1 and 99.9 percentiles, numpy's linear percentile in double precision, as the bounds; the values
     clipped at them, and their mean and population standard deviation, a deviation of 0 read as 1. A ValueError when
@@ -129,7 +132,7 @@ def fit_scaling(reduced) -> Scaling:
 
 
 # ── the input ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def pack(reduced, index, device) -> torch.Tensor:
+def pack(reduced: Reduced, index, device) -> torch.Tensor:
     """The rows ``index`` of ``reduced`` (a ``Reduced``), in that order, as the flat input the network reads: ``(rows,
     frames + width + 2)`` float32 on ``device``, each row's trace, then its numbers, then its offset and its log scale.
     Gathered into pinned memory and copied without waiting when the traces are pinned and ``device`` is a card;
@@ -147,7 +150,7 @@ def pack(reduced, index, device) -> torch.Tensor:
 
 
 # ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def _convolutions(channels: int, widths: tuple[int, ...], kernel: int, stride: int) -> nn.Sequential:
+def convolutions(channels: int, widths: tuple[int, ...], kernel: int, stride: int) -> nn.Sequential:
     """One-dimensional convolutions of ``widths`` from ``channels``, each of ``kernel`` and ``stride``, padded by half
     its kernel, and each followed by a GELU."""
     layers: list[nn.Module] = []
@@ -161,7 +164,7 @@ class HybridEmbedding(nn.Module):
     """The network (the module's account), for recordings of ``frames`` frames and ``n_numbers`` chosen numbers: its
     input is ``pack``'s, ``(rows, frames + n_numbers + 2)``, its output the representation, ``(rows, width)``.
     ``scaling`` (``fit_scaling``'s, of ``n_numbers + 2`` columns) is held as the buffers ``lo``, ``hi``, ``mean`` and
-    ``std``, and as it was handed in as ``scaling``; ``learned`` keeps the two learned branches over the trace. A
+    ``std`` alone, and read back from them as ``scaling``; ``learned`` keeps the two learned branches over the trace. A
     ValueError for a choice with nothing to read (no learned part and no numbers) and for a scaling of another width."""
 
     def __init__(self, frames: int, n_numbers: int, scaling: Scaling, *, learned: bool = True, width: int = 32):
@@ -175,16 +178,22 @@ class HybridEmbedding(nn.Module):
             raise ValueError(f"The scaling holds {scaling.lo.numel()} columns; a network of {n_numbers} numbers reads "
                              f"{columns}: its numbers, then the offset and the log scale.")
         self.frames, self.n_numbers, self.learned, self.width = int(frames), int(n_numbers), bool(learned), int(width)
-        self.scaling = scaling
         for name in ("lo", "hi", "mean", "std"):
             self.register_buffer(name, getattr(scaling, name).detach().to(torch.float32).clone())
         joined = columns
         if learned:
-            self.trace_branch = _convolutions(1, _TRACE_WIDTHS, _TRACE_KERNEL, _TRACE_STRIDE)
+            self.trace_branch = convolutions(1, _TRACE_WIDTHS, _TRACE_KERNEL, _TRACE_STRIDE)
             self.register_buffer("window", torch.hann_window(_N_FFT), persistent=False)
-            self.spectrogram_branch = _convolutions(_N_FFT // 2 + 1, _SPECTROGRAM_WIDTHS, _SPECTROGRAM_KERNEL, 1)
+            self.spectrogram_branch = convolutions(_N_FFT // 2 + 1, _SPECTROGRAM_WIDTHS, _SPECTROGRAM_KERNEL, 1)
             joined += 2 * _TRACE_WIDTHS[-1] + 2 * _SPECTROGRAM_WIDTHS[-1]
         self.join = nn.Sequential(nn.Linear(joined, _HIDDEN), nn.GELU(), nn.Linear(_HIDDEN, self.width))
+
+    @property
+    def scaling(self) -> Scaling:
+        """The scaling the network holds, read back from its buffers as float32 copies on the processor: the one it
+        was built with, or the one a state loaded into it brought."""
+        return Scaling(**{name: getattr(self, name).detach().to("cpu", torch.float32, copy=True)
+                          for name in ("lo", "hi", "mean", "std")})
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """The representation of ``x``, laid out as ``pack`` lays it out; a ValueError for an input of another
@@ -206,7 +215,7 @@ class HybridEmbedding(nn.Module):
 
 
 # ── the in-distribution check ─────────────────────────────────────────────────────────────────────────────────────────
-def _device_of(module: nn.Module) -> torch.device:
+def device_of(module: nn.Module) -> torch.device:
     """The device of a module's parameters, or of its buffers; the processor for a module that holds neither."""
     for tensor in itertools.chain(module.parameters(), module.buffers()):
         return tensor.device
@@ -214,10 +223,10 @@ def _device_of(module: nn.Module) -> torch.device:
 
 
 @torch.no_grad()
-def _representations(embedding: nn.Module, reduced, index: torch.Tensor) -> torch.Tensor:
+def representations(embedding: nn.Module, reduced: Reduced, index: torch.Tensor) -> torch.Tensor:
     """The representations of ``reduced``'s rows ``index``: ``(rows, width)`` float64 on the processor, computed on the
     network's device ``_CHUNK`` rows at a time, the network in evaluation mode for them and put back as it was."""
-    device = _device_of(embedding)
+    device = device_of(embedding)
     was_training = embedding.training
     embedding.eval()
     try:
@@ -253,7 +262,7 @@ def _threshold(scores: torch.Tensor, score: str) -> float:
     return math.inf
 
 
-def fit_spread(embedding: nn.Module, training, validation) -> Spread:
+def fit_spread(embedding: nn.Module, training: Reduced, validation: Reduced) -> Spread:
     """The in-distribution check of ``embedding`` (a network holding its ``scaling``), from a training's rows and a
     validation's (each a ``Reduced``), each read over its finite rows alone: the representation's mean and the inverse
     of its covariance over the training's, and each score's 99.9th percentile over the validation's. A ValueError when
@@ -261,7 +270,7 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
     width, or when their covariance cannot be inverted (a representation whose coordinates do not vary independently
     over them: one that never moves, or two that move together, as two equal ones do). A threshold that is not finite
     is said in a warning record."""
-    seen = _representations(embedding, training, _finite_rows(training, "The spread's mean and covariance"))
+    seen = representations(embedding, training, _finite_rows(training, "The spread's mean and covariance"))
     rows, width = seen.shape
     if rows <= width:
         raise ValueError(f"The spread's covariance needs more finite training rows than the representation is wide "
@@ -275,24 +284,24 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
                          f"representation's {width} coordinates do not vary independently over them (one never moves, "
                          f"or two move together). {err}") from err
     read = _finite_rows(validation, "The spread's thresholds")
-    distance = _squared_distances(_representations(embedding, validation, read), mean, precision)
+    distance = _squared_distances(representations(embedding, validation, read), mean, precision)
+    scaling = embedding.scaling
     return Spread(mean=mean, precision=precision, distance_threshold=_threshold(distance, "distance"),
-                  scaling=embedding.scaling,
-                  excursion_threshold=_threshold(excursions(validation, embedding.scaling)[read], "excursion"))
+                  scaling=scaling, excursion_threshold=_threshold(excursions(validation, scaling)[read], "excursion"))
 
 
-def distances(embedding: nn.Module, reduced, spread: Spread) -> torch.Tensor:
+def distances(embedding: nn.Module, reduced: Reduced, spread: Spread) -> torch.Tensor:
     """Each row's squared Mahalanobis distance from the spread's mean, its representation by ``embedding``: ``(rows,)``
     float64 on the processor, infinite for a row that is not finite and for a distance that is not."""
     finite = reduced.finite.to("cpu")
     out = torch.full((finite.numel(),), math.inf, dtype=torch.float64)
     read = torch.nonzero(finite).squeeze(1)
     if read.numel():
-        out[read] = _squared_distances(_representations(embedding, reduced, read), spread.mean, spread.precision)
+        out[read] = _squared_distances(representations(embedding, reduced, read), spread.mean, spread.precision)
     return out
 
 
-def excursions(reduced, scaling: Scaling) -> torch.Tensor:
+def excursions(reduced: Reduced, scaling: Scaling) -> torch.Tensor:
     """Each row's excursion: how far each of its numbers, its offset and its log scale lies beyond the scaling's range,
     from ``lo`` to ``hi``, in units of the range's width (a range of no width taken as one unit wide, as the scaling
     takes a standard deviation of 0 as 1), the largest of them; 0 for a row inside the range. ``(rows,)`` float64 on

@@ -13,10 +13,11 @@ scaling is no parameter, and never moves). Each pass reads its rows in an order 
 each batch's gradients clipped to a norm of 5; after each pass, the mean loss over the validation's finite rows (a fixed
 set). An improvement is a validation loss below the best one by more than ``min_delta`` (1e-4), and its state is kept.
 After ``halve_after`` (5) passes without an improvement since the last improvement or the last halving, the learning
-rate is halved; after ``stop_after`` (20) passes without one the training stops on its patience. It stops too after
-``max_epochs`` (1,000) passes, or on its wall-clock cap, ``wall_s`` (3,300 s), counted from the call's start, the making
-of fresh rows included, and read after each pass, so that a training ends within a pass of it: a stop on the cap is said
-in a warning record, a training cut short. At the end the best state is put back.
+rate is halved, a halving counted once a pass has run at its rate (one made after the last pass is not); after
+``stop_after`` (20) passes without one the training stops on its patience. It stops too after ``max_epochs`` (1,000)
+passes, or on its wall-clock cap, ``wall_s`` (3,300 s), counted from the call's start, the making of fresh rows
+included, and read after each pass, so that a training ends within a pass of it: a stop on the cap is said in a warning
+record, a training cut short. At the end the best state is put back.
 
 FRESH ROWS. A training's rows are a fixed set (``Rows``), read each pass in a new order, or a call that makes a pass's
 rows, called once a pass with the pass's place, from 0 (a caller that fitted its scaling on the first pass's rows may
@@ -60,6 +61,7 @@ from torch import nn
 
 from core import rng
 from core.SBI import hybrid
+from core.SBI.reduced import Reduced
 
 log = logging.getLogger(__name__)
 
@@ -100,10 +102,10 @@ class Recipe:
 @dataclass(frozen=True, eq=False)
 class Rows:
     """Rows the trainer reads: ``theta`` (rows, parameters) float32, each row's coordinates, z-scored by the caller, and
-    ``reduced``, its recording (a ``Reduced`` of core/SBI/training_rows.py), in the same order. A ValueError for
-    coordinates that are not one row for each recording."""
+    ``reduced``, its recording (a ``Reduced``, core/SBI/reduced.py), in the same order. A ValueError for coordinates
+    that are not one row for each recording."""
     theta: torch.Tensor
-    reduced: object
+    reduced: Reduced
 
     def __post_init__(self):
         rows = self.reduced.traces.shape[0]
@@ -117,8 +119,9 @@ class Trained:
     """A trained posterior: ``estimator``, sbi's flow, its best state put back; ``embedding``, the network, the flow's
     own; and ``info``, how the training went: ``epochs``, the passes run; ``best_val``, the best validation loss
     (infinite when none was finite); ``minutes``, the call's time; ``stop``, ``"patience"``, ``"wall_clock"`` or
-    ``"max_epochs"``; ``trainable_params``; ``lr_halvings``; ``dropped``, the rows that were not finite, every pass's
-    and the validation's; and ``passes``, the passes of fresh rows made (0 for a fixed set)."""
+    ``"max_epochs"``; ``trainable_params``; ``lr_halvings``, the halvings of the learning rate a pass then ran at;
+    ``dropped``, the rows that were not finite, every pass's and the validation's; and ``passes``, the passes of fresh
+    rows made (0 for a fixed set)."""
     estimator: nn.Module
     embedding: nn.Module
     info: dict
@@ -142,12 +145,13 @@ def _readable(rows: Rows, what: str) -> tuple[torch.Tensor, int]:
     return read, rows.theta.shape[0] - read.numel()
 
 
-def _built(embedding: nn.Module, rows: Rows, index: torch.Tensor, flow: dict, device: torch.device) -> nn.Module:
-    """The flow, ``embedding`` its embedding and no standardisation of its own, built on the processor from the rows
-    ``index`` and moved to ``device``."""
+def build_flow(embedding: nn.Module, theta: torch.Tensor, x: torch.Tensor, flow: dict, device) -> nn.Module:
+    """The flow ``flow`` (as ``posterior_nn`` takes it), ``embedding`` its embedding and no standardisation of its own,
+    built on the processor from the coordinates ``theta`` (rows, parameters) and the flat inputs ``x`` the embedding
+    reads, one row for each, and moved to ``device``; the embedding is moved to the processor first."""
     embedding.cpu()
     build = posterior_nn(z_score_theta="none", z_score_x="none", embedding_net=embedding, **flow)
-    return build(rows.theta[index].to("cpu", torch.float32), hybrid.pack(rows.reduced, index, "cpu")).to(device)
+    return build(theta.to("cpu", torch.float32), x.to("cpu", torch.float32)).to(device)
 
 
 def _one_pass(estimator: nn.Module, optimizer: torch.optim.Optimizer, rows: Rows, read: torch.Tensor, recipe: Recipe,
@@ -199,11 +203,13 @@ def train(embedding: nn.Module, training: Rows | Callable[[int], Rows], validati
         rows = training(0) if fresh else training
         read, lost = _readable(rows, "The first pass's rows" if fresh else "The training's rows")
         dropped += lost
-        estimator = _built(embedding, rows, read[:_BUILD_ROWS], flow, device)
+        build_rows = read[:_BUILD_ROWS]
+        estimator = build_flow(embedding, rows.theta[build_rows], hybrid.pack(rows.reduced, build_rows, "cpu"), flow,
+                               device)
         params = [p for p in estimator.parameters() if p.requires_grad]
         optimizer = torch.optim.Adam(params, lr=recipe.lr)
         best, best_state, stop = math.inf, None, "max_epochs"
-        epochs, passes, since_best, since_change, halvings = 0, int(fresh), 0, 0, 0
+        epochs, passes, since_best, since_change, halvings, halved = 0, int(fresh), 0, 0, 0, False
         while epochs < recipe.max_epochs:
             if fresh and epochs:
                 # the last pass's rows let go first: the two passes would sit in pinned memory together
@@ -212,6 +218,8 @@ def train(embedding: nn.Module, training: Rows | Callable[[int], Rows], validati
                 passes += 1
                 read, lost = _readable(rows, f"Pass {epochs}'s rows")
                 dropped += lost
+            # a halving counts once a pass runs at the rate it set: one made after the last pass is never used
+            halvings, halved = halvings + int(halved), False
             _one_pass(estimator, optimizer, rows, read, recipe, order, device)
             epochs += 1
             loss = _validation_loss(estimator, validation, held_out, recipe.batch, device)
@@ -229,7 +237,7 @@ def train(embedding: nn.Module, training: Rows | Callable[[int], Rows], validati
             if since_change >= recipe.halve_after:
                 for group in optimizer.param_groups:
                     group["lr"] *= 0.5
-                halvings, since_change = halvings + 1, 0
+                halved, since_change = True, 0
             if elapsed > recipe.wall_s:
                 stop = "wall_clock"
                 log.warning(f"The training stopped at its wall-clock cap of {recipe.wall_s:g} s, after {epochs} "
@@ -254,7 +262,7 @@ def log_densities(trained: Trained, rows: Rows, log_sd_sum: float) -> torch.Tens
     z-scoring's log spread (the sum of the logs of the standard deviations the coordinates were divided by):
     ``(rows,)`` float64 on the processor, in the rows' order, NaN for a row that is not read (not finite)."""
     estimator = trained.estimator
-    device = hybrid._device_of(estimator)
+    device = hybrid.device_of(estimator)
     estimator.eval()
     read = _read(rows)
     out = torch.full((rows.theta.shape[0],), math.nan, dtype=torch.float64)
@@ -304,7 +312,7 @@ def evaluate(trained: Trained, test: Rows, *, batch_ids, log_sd_sum: float, name
     means = (torch.zeros(batches, dtype=torch.float64).index_add_(0, inverse, density)
              / torch.bincount(inverse, minlength=batches))
     error = float(means.std() / math.sqrt(batches)) if batches > 1 else math.nan
-    device = hybrid._device_of(trained.estimator)
+    device = hybrid.device_of(trained.estimator)
     with rng.seeded(seed, device):
         below, spread = _draws(trained.estimator, test, read[::cal_stride], n_samples, device)
     cover = {level: ((below - 0.5).abs() <= level / 2).double().mean(dim=0) for level in LEVELS}
@@ -368,8 +376,8 @@ def step_check(trained: Trained, at_step: Rows, at_half: Rows, *, seed: int) -> 
     paired = torch.nonzero(_finite(at_step) & _finite(at_half)).squeeze(1)
     if paired.numel() < 2:
         raise ValueError(f"The step check needs at least two rows finite at both steps; {paired.numel()} are.")
-    step = hybrid._representations(trained.embedding, at_step.reduced, paired).float()
-    half = hybrid._representations(trained.embedding, at_half.reduced, paired).float()
+    step = hybrid.representations(trained.embedding, at_step.reduced, paired).float()
+    half = hybrid.representations(trained.embedding, at_half.reduced, paired).float()
     processor = torch.device("cpu")
     with rng.seeded(seed, processor):
         generator = torch.Generator().manual_seed(int(seed))

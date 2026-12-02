@@ -53,10 +53,11 @@ ON THE KERNELS
       holds no more than its count. A card's kernel that cannot be built, whose PTX the scan refuses or whose
       test-launch fails, and a card whose free memory cannot be read, send a small job to the processor's copy with one
       warning record, logged once the copy runs, or are refused under the model without the fallback; but an
-      out-of-memory error in the card's test launch is raised as it is, with the fallback or without it. A processor's
-      copy that cannot be built is refused under the model, naming both failures after a fallback, with no warning. A
-      launch that fails after that stops the call, naming its engine, and an out-of-memory error or a ValueError
-      reaches the caller as it was raised.
+      out-of-memory error in the card's test launch, or in reading its free memory, is raised as it is, with the
+      fallback or without it. The card is prepared by one function, which the trainer's call shares. A processor's copy
+      that cannot be built is refused under the model, naming both failures after a fallback, with no warning. A launch
+      that fails after that stops the call, naming its engine, and an out-of-memory error or a ValueError reaches the
+      caller as it was raised.
 
 AND ELSEWHERE
     * The memory planner counts the settling as the one segment it is: a run's settling is integrated in one segment of
@@ -69,6 +70,8 @@ AND ELSEWHERE
       trainer's simulation call that reuses its helpers (core/SBI/training_rows.py) and the fused simulator they run
       import core.drives, directly or through each other; only the trainer's call imports core.SBI.recordings, and
       nothing imports the trainer's call.
+    * No module of the trainer's path (the recordings call, the trainer's call, what it hands back, the network, the
+      trainer and the fused simulator) reads another module's private name, but today's training module's helpers.
 
 Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
 and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
@@ -379,7 +382,7 @@ def test_a_driven_recording_takes_today_s_forced_drive(typed, store, monkeypatch
 def test_a_drive_of_a_step_and_a_tone_is_handed_as_it_is_returned(typed, monkeypatch):
     """On today's simulator, asked for by name, the simulator's drive and the recording's own are built apart: the one
     in the cell's units on the clock's drive times, divided by the entry point's scale (drives.entry_drive), the other
-    in physical units at the frames' times in seconds (recordings._drive_at_frames). For a condition of two components
+    in physical units at the frames' times in seconds (recordings.drive_at_frames). For a condition of two components
     on F, a step of -1.5 pN from 30.5 ms on, between two frames, and the acceptance experiment's tone, 2 pN at 31.64
     Hz, over 0.1 s, the drive handed to the simulator, read at the frames and times F's scale, the box's f_scale, is the
     drive the recording returns, put into the cell's piconewtons, to float rounding; and the drive returned is the step
@@ -1041,6 +1044,31 @@ def test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error(typ
     assert said == [], [record.getMessage() for record in said]
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("fallback", [True, False])
+def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error(typed, monkeypatch, caplog,
+                                                                                     fallback):
+    """A reading of the card's free memory that fails for want of memory, as such a reading fails on a card refusing
+    service (the driver's error, which torch raises as a plain RuntimeError), says that the card is short of memory, not
+    that it cannot run its kernel: with the fallback and without it, the call raises it as it was raised, as the
+    trainer's call does, for its caller to simulate fewer rows: no refusal, no warning, and nothing built."""
+    for module, name in ((pipeline, "gen_obs"), (fused, "build"), (fused, "simulate"), (cpu_kernel, "build"),
+                         (cpu_kernel, "simulate")):
+        monkeypatch.setattr(module, name, _never)
+    short = RuntimeError("CUDA error: out of memory, for the test")
+
+    def unreadable(*args, **kwargs):
+        raise short
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", unreadable)
+    with caplog.at_level(logging.INFO, logger="core"), pytest.raises(RuntimeError) as caught:
+        _run(typed, _acceptance(), _config("master.txt", "master_entrained.txt"), recordings=(Recording(None, 0.05),),
+             engine="card", fallback=fallback)
+    assert caught.value is short and pipeline._is_oom(caught.value), repr(caught.value)
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert said == [], [record.getMessage() for record in said]
+
+
 @pytest.mark.parametrize("at", ["compile", "launch"])
 def test_a_processor_copy_that_cannot_be_built_is_refused(typed, monkeypatch, caplog, at):
     """A processor's copy that cannot be built and test-launched, because Zig's C compiler refuses its source or because
@@ -1520,3 +1548,82 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
             "core/Solvers/fused.py"]
     assert (reach_the_drives, reach_the_path, reach_the_call) == (want, ["core/SBI/training_rows.py"], []), (
         reach_the_drives, reach_the_path, reach_the_call)
+
+
+# The modules that read no other module's private name, by their paths under the repository. A module of the path that
+# trains a posterior on recordings simulated on the card joins the list as it lands.
+_KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
+                         "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py")
+# Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
+# and of its out-of-memory handling, which the modules above read, keep their names.
+_TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (
+    "_budget_note_ok", "_budget_note_oom", "_is_oom", "_release_device_memory", "_short_err"))
+
+
+def _private(name: str) -> bool:
+    """Whether ``name`` is private: one leading underscore, not a dunder."""
+    return name.startswith("_") and not name.startswith("__")
+
+
+def _dotted(node, bound: dict) -> str | None:
+    """The full dotted name of ``node``, a name or a chain of attributes from one, read through ``bound`` (each name a
+    file binds by an import, to what it imports); None for anything else."""
+    if isinstance(node, ast.Name):
+        return bound.get(node.id)
+    if isinstance(node, ast.Attribute):
+        owner = _dotted(node.value, bound)
+        return None if owner is None else f"{owner}.{node.attr}"
+    return None
+
+
+def _private_reads(source: str, package: tuple) -> set:
+    """Every private name a file's ``source``, of the package ``package``, reads from a module under core/, each by its
+    full dotted name, however the import is written (``import a.b``, ``import a.b as c``, ``from a import b``, a
+    relative import read from the package, an import inside a function): an attribute of a name it imports from core/
+    (``fused._x``, ``recordings.Class._y``, ``core.SBI.pipeline._z``), and a private name it imports by name."""
+    tree = ast.parse(source)
+    bound, found = {}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                bound[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom):
+            base = list(package[:len(package) - node.level + 1]) if node.level else []
+            module = ".".join(base + (node.module.split(".") if node.module else []))
+            for alias in node.names:
+                bound[alias.asname or alias.name] = f"{module}.{alias.name}"
+                if _private(alias.name) and module.split(".")[0] == "core":
+                    found.add(f"{module}.{alias.name}")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and _private(node.attr):
+            owner = _dotted(node.value, bound)
+            if owner is not None and owner.split(".")[0] == "core":
+                found.add(f"{owner}.{node.attr}")
+    return found
+
+
+def test_no_module_reads_another_modules_private_name():
+    """A module's private names are its own: none of the modules listed reads another module's private name, however it
+    imports it, but today's training module's helpers, which keep their names while today's training runs on it. The
+    scan is not blind: in a file written for it, it finds a read of each kind it looks for, and nothing else."""
+    seen = _private_reads("import core.SBI.pipeline\n"
+                          "import torch\n"
+                          "from core.Solvers import fused as f\n"
+                          "from . import clock\n"
+                          "from core.drives import _scale\n"
+                          "def read(self):\n"
+                          "    from core.SBI import recordings\n"
+                          "    return (recordings._why, recordings.Peak._kept, f._x, clock._BELOW_ONE, self._own,\n"
+                          "            core.SBI.pipeline._is_oom, torch._C, recordings.__name__)\n", ("core", "SBI"))
+    assert seen == {"core.SBI.pipeline._is_oom", "core.Solvers.fused._x", "core.SBI.clock._BELOW_ONE",
+                    "core.drives._scale", "core.SBI.recordings._why", "core.SBI.recordings.Peak._kept"}, seen
+    missing = [name for name in _KEEP_TO_PUBLIC_NAMES if not (REPO / name).is_file()]
+    strays = {}
+    for name in _KEEP_TO_PUBLIC_NAMES:
+        if name not in missing:
+            path = REPO / name
+            read = _private_reads(path.read_text(encoding="utf-8"), path.relative_to(REPO).parts[:-1])
+            if read - _TODAY_S_TRAINING_HELPERS:
+                strays[name] = sorted(read - _TODAY_S_TRAINING_HELPERS)
+    assert (strays, missing) == ({}, []), (strays, missing)

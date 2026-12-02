@@ -10,14 +10,15 @@ hundred rows), on the processor unless marked:
       refused.
     * The scaling clips each input at its 0.1 and 99.9 percentiles over the finite rows, as numpy computes them, and
       standardises it by the clipped values' mean and standard deviation (one of 0 read as 1); the network holds it in
-      buffers, which no training step moves; with no finite row it is refused.
+      buffers alone, which no training step moves and a loaded state replaces; with no finite row it is refused.
     * A tiny training learns the parameter: the held-out log density stands above the prior's, and the network handed
       back is the one inside the flow, every weight of it moved. A training repeats itself from its seed, bit for bit on
       the processor, and leaves the caller's generators as they were.
-    * The recipe: the learning rate halves after its epochs without an improvement, the training stops on its patience
-      and its best state is restored, the wall-clock cap stops it and says so, counting from the call's start, the
-      making of fresh rows included; fresh rows are asked for once a pass, the last pass's let go first, their rows that
-      are not finite dropped and counted every pass, and a fixed set's counted once.
+    * The recipe: the learning rate halves after its epochs without an improvement, a halving counted once a pass has
+      run at its rate, the training stops on its patience and its best state is restored, the wall-clock cap stops it
+      and says so, counting from the call's start, the making of fresh rows included; fresh rows are asked for once a
+      pass, the last pass's let go first, their rows that are not finite dropped and counted every pass, and a fixed
+      set's counted once.
     * The evaluation: a row's log density is the flow's, less the z-scoring's log spread; coverage and narrowing as
       defined, on draws whose coverage is known.
     * The step check passes at chance and fails on a shift. The in-distribution check: held-out Gaussian
@@ -26,6 +27,8 @@ hundred rows), on the processor unless marked:
       training rows is measured one unit wide, so a flag's rare value neither lies infinitely far nor blinds the
       threshold; a threshold that cannot be finite is said in a warning; the spread reads finite rows only; a finite
       row whose score is not finite lies infinitely far; and a covariance that cannot be inverted is refused.
+    * What the trainer reads of a recording is a module of its own: the network and the trainer import and annotate
+      with it, and neither brings in the row maker.
 
 Nothing here writes a file.
 """
@@ -33,7 +36,11 @@ import dataclasses
 import gc
 import logging
 import math
+import subprocess
+import sys
+import typing
 import weakref
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -44,8 +51,9 @@ from core import rng
 from core.SBI import hybrid_training
 from core.SBI.hybrid import HybridEmbedding, Scaling, distances, excursions, fit_scaling, fit_spread, pack
 from core.SBI.hybrid_training import FLOW, Recipe, Rows, Trained, evaluate, log_densities, step_check, train
-from core.SBI.training_rows import Reduced
+from core.SBI.reduced import Reduced
 
+_REPO = Path(__file__).resolve().parents[1]
 _CPU = torch.device("cpu")
 _FRAMES = 1_000
 # The coefficient's box: the prior is uniform on it.
@@ -327,6 +335,26 @@ def test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left():
         fit_scaling(none_left)
 
 
+def test_the_embedding_reads_its_scaling_from_its_buffers_alone():
+    """The network's scaling lives in its buffers alone: a state loaded with other bounds, means and deviations changes
+    what the network gives, and the scaling it reports is the loaded one; no attribute of it holds a second copy of the
+    one it was built with, which a loaded state would leave behind."""
+    phi = torch.linspace(_LOW, _HIGH, 64)
+    reduced = _reduced(_ar1(phi, 256, 7), torch.stack([phi, phi * phi], dim=1))
+    network = _embedding(reduced, learned=False)
+    x = pack(reduced, torch.arange(16), "cpu")
+    before = network(x).detach()
+    state = network.state_dict()
+    other = dict(state, lo=state["lo"] - 1.0, hi=state["hi"] + 1.0, mean=state["mean"] + 0.5, std=state["std"] * 2.0)
+    network.load_state_dict(other)
+    assert not torch.equal(network(x).detach(), before)
+    scaling = network.scaling
+    assert all(torch.equal(getattr(scaling, name), other[name]) for name in ("lo", "hi", "mean", "std"))
+    copies = [name for module in network.modules() for name, value in vars(module).items()
+              if isinstance(value, Scaling)]
+    assert copies == [], copies
+
+
 # ── the trainer ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_tiny_training_learns_the_parameter(ar1):
     """A tiny training on a few hundred rows: the held-out log density of the coefficient stands well above the prior's
@@ -391,6 +419,36 @@ def test_the_learning_rate_halves_and_the_training_stops_on_its_patience(ar1, mo
     info = trained.info
     assert (info["stop"], info["epochs"], info["lr_halvings"], info["best_val"]) == ("patience", 22, 3, 0.9)
     assert rates == [1e-3] * 7 + [5e-4] * 5 + [2.5e-4] * 5 + [1.25e-4] * 5
+
+
+@pytest.mark.parametrize("stopped", ["max_epochs", "wall_clock"])
+def test_lr_halvings_count_only_halvings_a_pass_used(ar1, monkeypatch, stopped):
+    """A halving of the learning rate counts once a pass has run at the rate it set. A validation loss scripted to
+    improve once and never again halves the rate after the sixth pass: a training stopped there, by its count of passes
+    or by its wall-clock cap (a clock that moves a hundred seconds a pass), reports no halving, the halved rate never
+    used; one stopped a pass later, that pass run at the halved rate, reports one."""
+    now, rates = [1000.0], []
+    real = hybrid_training._one_pass
+
+    def recorded(estimator, optimizer, *rest):
+        rates.append(optimizer.param_groups[0]["lr"])
+        now[0] += 100.0
+        return real(estimator, optimizer, *rest)
+
+    monkeypatch.setattr(hybrid_training, "_one_pass", recorded)
+    monkeypatch.setattr(hybrid_training, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+    for passes, halvings in ((6, 0), (7, 1)):
+        rates.clear()
+        scripted = iter([1.0] * passes)
+        monkeypatch.setattr(hybrid_training, "_validation_loss", lambda *_args: next(scripted))
+        cap = (dict(max_epochs=passes, wall_s=1e9) if stopped == "max_epochs"
+               else dict(max_epochs=100, wall_s=100.0 * passes - 50.0))
+        trained = train(_embedding(ar1.training.reduced, learned=False), ar1.training, ar1.validation,
+                        recipe=Recipe(batch=64, halve_after=5, stop_after=100, **cap), seed=2, flow=_SMALL_FLOW,
+                        device="cpu")
+        info = trained.info
+        assert (info["stop"], info["epochs"], info["lr_halvings"]) == (stopped, passes, halvings), info
+        assert rates == [1e-3] * 6 + [5e-4] * (passes - 6), rates
 
 
 def test_the_best_state_is_restored(ar1, monkeypatch):
@@ -822,3 +880,23 @@ def test_a_tiny_training_runs_on_the_card(ar1):
     assert 0.0 < result["narrowing"]["phi"] < 0.5
     spread = fit_spread(trained.embedding, training.reduced, validation.reduced)
     assert bool(torch.isfinite(distances(trained.embedding, test.reduced, spread)).all())
+
+
+# ── what the network reads ────────────────────────────────────────────────────────────────────────────────────────────
+def test_reduced_imports_without_the_row_maker():
+    """What the trainer reads of a recording (``Reduced``) is a module of its own, which the row maker hands back and
+    the network and the trainer import and annotate with: a fresh interpreter that imports it, the network and the
+    trainer holds neither the row maker nor the recordings call, through which the drives of an experiment are reached;
+    and the annotations of the network's and the trainer's readers of a recording name it."""
+    probe = ("import sys\n"
+             "import core.SBI.reduced, core.SBI.hybrid, core.SBI.hybrid_training\n"
+             "print(sorted(name for name in ('core.SBI.training_rows', 'core.SBI.recordings', 'core.drives')\n"
+             "             if name in sys.modules))\n")
+    done = subprocess.run([sys.executable, "-c", probe], cwd=str(_REPO), capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]", done.stdout
+    from core.SBI import hybrid, reduced, training_rows
+    assert training_rows.Reduced is reduced.Reduced
+    for reader in (hybrid.fit_scaling, hybrid.pack, hybrid.distances, hybrid.excursions):
+        assert typing.get_type_hints(reader)["reduced"] is reduced.Reduced, reader.__name__
+    assert typing.get_type_hints(hybrid_training.Rows)["reduced"] is reduced.Reduced

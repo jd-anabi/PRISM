@@ -45,6 +45,13 @@ def stride_for(r: float) -> int:
     return max(1, math.ceil(_BELOW_ONE * float(r)))
 
 
+def strides_for(ratios: torch.Tensor) -> torch.Tensor:
+    """``stride_for`` of each of ``ratios`` (each a frame's certified steps, a float64 tensor) in one tensor operation,
+    the same arithmetic in double precision: a whole number of fine steps per frame for each, int64, of the ratios'
+    shape."""
+    return torch.clamp(torch.ceil(_BELOW_ONE * ratios), min=1).to(torch.int64)
+
+
 @dataclass(frozen=True)
 class FrameClock:
     """One batch's clock: the transient, then the recorded part, as the solver integrates them.
@@ -142,15 +149,22 @@ def frame_clock(dt_exp, t_scale, n_points, dt_nd_min, steady_idx, chunk_len, *, 
                       chunk_len=int(chunk_len))
 
 
-def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, chunk_len) -> FrameClock:
-    """The clock of rows at their own time scales (a predictive-check bin; the arms of a central difference):
-    ONE stride, from the smallest time scale, and one step per row, so the rows share their step count and
-    their draws. Every row's step is then at or below the certified one."""
+def rows_clock(dt_exp, t_scales, n_points, dt_nd_min, steady_idx, chunk_len, *, step_divisor: int = 1) -> FrameClock:
+    """The clock of rows at their own time scales (a predictive-check bin; the arms of a central difference; a stride's
+    rows of a training's pass): ONE stride, from the smallest time scale, and one step per row, so the rows share their
+    step count and their draws. Every row's step is then at or below the certified one.
+
+    ``step_divisor``, a whole number from 1, divides every fine step, the settling's too: the stride and the settling's
+    steps are multiplied by it, each row's step is its frame's model time over the stride times the divisor, in one
+    division, and the settling's step the certified one over the divisor (the step check's halving at 2). At 1 the clock
+    is the undivided one, bit for bit. A ValueError for a divisor that is not a whole number from 1."""
+    if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
+        raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
     ts = torch.as_tensor(t_scales, dtype=torch.float64).reshape(-1)
     delta = float(dt_exp) / ts
-    s = stride_for(float(delta.max()) / float(dt_nd_min))
-    return FrameClock(stride=s, step=delta / s, t_scale=ts, n_transient=int(steady_idx),
-                      transient_step=float(dt_nd_min), n_points=int(n_points), dt_exp=float(dt_exp),
+    s = stride_for(float(delta.max()) / float(dt_nd_min)) * step_divisor
+    return FrameClock(stride=s, step=delta / s, t_scale=ts, n_transient=int(steady_idx) * step_divisor,
+                      transient_step=float(dt_nd_min) / step_divisor, n_points=int(n_points), dt_exp=float(dt_exp),
                       chunk_len=int(chunk_len))
 
 

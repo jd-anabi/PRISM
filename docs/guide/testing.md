@@ -117,9 +117,9 @@ and the session guards).
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
     capture, and that the corrected step's graph equals its eager loop), one in
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
-    all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 15 in
+    all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 7 in `tests/test_statistic_sets.py`, 26 in `tests/test_training_rows.py` and 1
+    representation's: 7 in `tests/test_statistic_sets.py`, 28 in `tests/test_training_rows.py` and 1
     in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -174,7 +174,7 @@ and the session guards).
   problem it names by its place, the reader's rules across the file's parts and against its family,
   the writer, which reads its own text back, the default experiment and the shipped acceptance
   experiment; it imports no torch at its top, and writes only into a folder of the test's own.
-  `tests/test_recordings.py` (49 tests, 15 of them on the card): an observation's recordings
+  `tests/test_recordings.py` (52 tests, 17 of them on the card): an observation's recordings
   simulated from an experiment (`core.SBI.recordings`). On today's simulator, asked for by name,
   against the observation and the forced drive the simulated observation makes today, with its
   noise and its draws; on every engine, the refusals before anything is simulated, and the same
@@ -184,9 +184,11 @@ and the session guards).
   and shape, the launches of different lengths and their global indices, the guard, the whole
   call's memory counted before anything is built (and, on the card, its peak within the count),
   every launch's layout test-launched before any launch, and what a kernel that cannot be built, a
-  card whose free memory cannot be read, an out-of-memory error in the card's test launch, or a
-  launch that fails, does; and the memory planner's count of a long settling, and the check that
-  only the recordings path and the trainer's simulation call reach an experiment's drive. It writes
+  card whose free memory cannot be read, an out-of-memory error in reading it or in the card's test
+  launch, or a launch that fails, does; and the memory planner's count of a long settling, the check
+  that only the recordings path and the trainer's simulation call reach an experiment's drive, and
+  the check that no module of the path that trains on simulated recordings reads another module's
+  private name (today's training module's memory helpers named as the exceptions). It writes
   nothing but today's observations, into a store of the test's own, and the processor's kernels, into the
   process's own temporary folder, and it registers the models of your own from their files and
   takes out at its end those it registered.
@@ -226,14 +228,17 @@ and the session guards).
   against its rows one at a time, float32 against float64) and its edges (a constant recording, a
   non-finite one, no peak); today's features bit for bit as today's code computes them; and
   choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
-  nearest names). `tests/test_training_rows.py` (30 tests, 26 of them on the card): the trainer's
+  nearest names). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
-  and the step divisor; the keys; the reduction against the kernel's own output, the caller's order
-  and the reduction of recordings a caller holds; a pass that reads no set; what is not finite; what
-  is refused or raised before anything is spent; and the memory. `tests/test_hybrid.py` (26 tests, 1
-  of them on the card): the network, its scaling, the trainer, the evaluation and the two checks, on
-  synthetic rows of an autoregressive recording whose coefficient is the parameter. None writes a
+  the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
+  prepared by the recordings call's own function; the reduction against the kernel's own output,
+  the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
+  is not finite; what is refused or raised before anything is spent; and the memory, a pass's one
+  credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
+  the network, its scaling, the trainer, the evaluation and the two checks, on synthetic rows of an
+  autoregressive recording whose coefficient is the parameter, and what the trainer reads of a
+  recording imported without the trainer's simulation call. None writes a
   file; `tests/test_training_rows.py` registers the models of your own from their files and takes
   out at its end those it registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
@@ -350,6 +355,11 @@ and the session guards).
     the fused simulator's two modules; the trainer's call is the one file that imports
     `core.SBI.recordings`, and no file imports the trainer's call, so nothing the front ends run
     reaches the fused simulator ([The fused simulator](architecture.md#the-fused-simulator));
+  - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
+    path that trains a posterior on recordings simulated on the card (the list in that file, which
+    such a module joins as it lands) reads another module's private name, however it imports it,
+    but today's training module's memory helpers, which keep their names while today's training
+    runs on it;
   - `tests/test_docs.py`: every relative link in this guide and the root `README.md` resolves, every
     page opens with its commit stamp, and the command-line page names every subcommand and flag, with
     each default as its `--help` states it.
@@ -656,7 +666,7 @@ Then delete the scratch folder, as the recipe says.
 Nothing the card smoke gate runs reaches the fused simulator
 ([The fused simulator](architecture.md#the-fused-simulator)): no stage simulates on it, and its two
 callers, `simulate_recordings` and the trainer's simulation call, are called by no front end yet. Its
-card tests are the 74 gpu-marked tests of the four suites written for it and for
+card tests are the 76 gpu-marked tests of the four suites written for it and for
 `simulate_recordings`, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
 `core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, from the repository root:
@@ -673,18 +683,19 @@ statistic sets compile their own kernels through `core/Solvers/nvrtc.py`, so aft
   them, and the refusal of a PTX that computes in double counting the lines it found.
 - `tests/test_cpu_kernel.py`, 5: the processor's copy drawing the card's Philox words, and its frames
   against the card's on shared normals, on both steps, spontaneous and driven.
-- `tests/test_recordings.py`, 15: the card's engine, the default engine on a CUDA device, the
+- `tests/test_recordings.py`, 17: the card's engine, the default engine on a CUDA device, the
   processor's copy asked for on one, the fallback and the refusal when the card's kernel cannot be
   compiled, its PTX holds double precision, it cannot be test-launched or the card's free memory
-  cannot be read, an out-of-memory error in the card's test launch raised as it is, with the
-  fallback and without it, a driven layout that cannot be built found before any launch, a call's
-  peak on the card within its count, and the law against today's simulator
+  cannot be read, an out-of-memory error in reading the card's free memory or in its test launch
+  raised as it is, with the fallback and without it, a driven layout that cannot be built found
+  before any launch, a call's peak on the card within its count, and the law against today's
+  simulator
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
   engine and the law with no fallback, so that each runs on the card's kernel or fails.
 
-Run alone on 2 December 2026, at commit 84bb1a27, these 74 card tests took 39 s; on 30 November,
-the 70 there were then took 35 s. Each of the four files, run whole on 30 November, took:
-`tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
+Run alone on 2 December 2026, at commit 84bb1a27, the 74 card tests there were then took 39 s; on
+30 November, the 70 there were then took 35 s. Each of the four files, run whole on 30 November,
+took: `tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
 holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
 text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
 three cold compiles of Zig's C library, about 15 s each: a process's first build, and the builds of
@@ -697,7 +708,7 @@ process has built the processor's copy.
 The four modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/training_rows.py`, `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by
 no front end yet ([The hybrid representation](architecture.md#the-hybrid-representation)), and
-nothing the card smoke gate runs reaches them. Their card tests are the 34 gpu-marked tests of their
+nothing the card smoke gate runs reaches them. Their card tests are the 36 gpu-marked tests of their
 three suites, which run inside every fast gate when a card is present. After touching one of the
 four, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run
 on the card, run them alone, from the repository root:
@@ -711,18 +722,20 @@ on the card, run them alone, from the repository root:
   set, a row of NaN beside neighbours it leaves as they were; today's features bit for bit as today's
   code computes them on the card; and each set at the shortest and the longest recording, 1,024
   recordings of 1,000 and of 60,000 frames, finite, of its width, with no out-of-memory error.
-- `tests/test_training_rows.py`, 26: the trainer's simulation call for the typed 3D model on its
+- `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
   reduction against the kernel's own output and in the caller's order, what is not finite, a card
-  that cannot run its kernel or is short of memory, the guard, a part's peak within its count, the
-  halving, one credit a pass, and one row that does not fit.
+  that cannot run its kernel or is short of memory, the card prepared by the recordings call's own
+  function, the refusals of a divisor, a time scale and a shape, the guard, a part's peak within its
+  count, the halving, one credit a pass, inside a training batch too, and one row that does not
+  fit.
 - `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
-2 December 2026, at commit 84bb1a27, these 34 card tests took 29 s.
+2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase

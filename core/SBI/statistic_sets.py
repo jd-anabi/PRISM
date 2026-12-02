@@ -85,9 +85,9 @@ in sub-batches of 256 rows, so a row's last bits can depend on the rows beside i
 A BATCH IS ITS ROWS, bit for bit, on the processor and on the card, so that a batch cut into parts of any size gives the
 same numbers. Every number of a row is computed from that row alone, by operations whose result for one element does not
 depend on how many rows there are: elementwise arithmetic, sorting, the largest and the smallest, gathers, counts and
-cumulative counts in integers, FFTs, and sums in an order fixed by the length alone (``_total``: windows of 64 summed in
-turn, then their sums, by average pooling with a divisor of 1, one output at a time; the peak width's smoothings, each
-from blocks whose sums are two of the last level's). torch's own reductions are not used
+cumulative counts in integers, FFTs, and sums in an order fixed by the length alone (``row_sums``: windows of 64 summed
+in turn, then their sums, by average pooling with a divisor of 1, one output at a time; the peak width's smoothings,
+each from blocks whose sums are two of the last level's). torch's own reductions are not used
 for a sum: on the card the order in which they add a row depends on how many rows there are. On the processor the FFTs
 and the arc tangent are numpy's: torch's FFT there (MKL's) gives a row alone other bits than the same row in a batch, and
 torch's arc tangent, like its power and its complex magnitude, computes the last elements of a buffer otherwise than the
@@ -105,7 +105,7 @@ within float32's rounding. At its peak the generic set holds about 68 bytes a fr
 for 1,024 recordings of 60,000 frames.
 
 FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
-float32; a row's sums (``_total``) are taken in float32 at every level, the windows of 64 and the sums of their sums,
+float32; a row's sums (``row_sums``) are taken in float32 at every level, the windows of 64 and the sums of their sums,
 and only each row's final total is widened to double (on the card's kernels, double throughout; the peak width's
 smoothings, double throughout), and every number is formed from its sums in double. Measured against the same
 recordings in float64 (40 of each of the tests' three kinds at 1,000, 10,000 and 60,000 frames, on the processor and
@@ -194,7 +194,7 @@ def _checked(recordings: torch.Tensor, frame_interval: float) -> tuple[torch.Ten
 _WINDOW = 64
 
 
-def _total(t: torch.Tensor) -> torch.Tensor:
+def row_sums(t: torch.Tensor) -> torch.Tensor:
     """Each row's sum, ``(rows,)`` float64, in an order fixed by the row's length alone: windows of 64 summed in turn,
     their sums the same way, until one window holds what is left. Average pooling with a divisor of 1 computes each
     window's sum on its own, in order. Every level sums in t's own precision (float32 for a float32 t), and only the
@@ -209,7 +209,7 @@ def _total(t: torch.Tensor) -> torch.Tensor:
 
 
 def _mean(t: torch.Tensor) -> torch.Tensor:
-    return _total(t) / t.shape[-1]
+    return row_sums(t) / t.shape[-1]
 
 
 def _ratio(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -304,10 +304,10 @@ def _standardised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     lo, hi = torch.aminmax(x, dim=-1)
     finite = torch.isfinite(lo) & torch.isfinite(hi)
     zero = torch.zeros(rows, dtype=torch.float64, device=x.device)
-    mean = torch.where(finite, _total(x) / n, zero)
+    mean = torch.where(finite, row_sums(x) / n, zero)
     y = x - mean.to(x.dtype)[:, None]
     y.masked_fill_(~finite[:, None], 0.0)
-    rest = _total(y) / n
+    rest = row_sums(y) / n
     reach = torch.where(finite, torch.maximum(hi.double() - mean, mean - lo.double()), zero)
     scale = torch.exp2(-torch.frexp(reach).exponent.double())     # reach < 2^exponent, so reach * scale < 1
     y.sub_(rest.to(x.dtype)[:, None]).mul_(scale.to(x.dtype)[:, None])
@@ -325,14 +325,14 @@ def _spectrum(P: torch.Tensor, total: torch.Tensor, n: int, out: dict) -> None:
     f = np.arange(n + 1) / (2 * n)
     for i in range(12):
         first, past = _bins(f, _BAND_EDGES[i], _BAND_EDGES[i + 1], last=i == 11)
-        fraction = _ratio(_total(P[:, first:past]), total)
+        fraction = _ratio(row_sums(P[:, first:past]), total)
         out[f"band_{i + 1:02d}"] = torch.log(torch.clamp(fraction, min=_FLOOR))
     centres = np.array([(math.log(_ROLLOFF_EDGES[i]) + math.log(_ROLLOFF_EDGES[i + 1])) / 2 for i in range(8)])
     weights = (centres - centres.mean()) / np.sum((centres - centres.mean()) ** 2)
     slope = torch.zeros_like(total)
     for i in range(8):
         first, past = _bins(f, _ROLLOFF_EDGES[i], _ROLLOFF_EDGES[i + 1], last=i == 7)
-        level = _ratio(_total(P[:, first:past]), total * (past - first)) if past > first else torch.zeros_like(total)
+        level = _ratio(row_sums(P[:, first:past]), total * (past - first)) if past > first else torch.zeros_like(total)
         slope = slope + float(weights[i]) * torch.log(torch.clamp(level, min=_LEVEL_FLOOR))
     out["rolloff"] = torch.where(total > 0, slope, torch.zeros_like(slope))
 
@@ -559,9 +559,9 @@ def _around_moments(analytic: torch.Tensor, kp: torch.Tensor, n: int) -> dict[st
     walk = (theta.gather(1, later) - theta) - _TWO_PI * (turns.gather(1, later) - turns).to(dtype)
     del later, turns, theta
     count = (frames - tau).clamp(min=0).double()
-    walk_mean = _ratio(_total(torch.where(pairs, walk, torch.zeros_like(walk))), count)
+    walk_mean = _ratio(row_sums(torch.where(pairs, walk, torch.zeros_like(walk))), count)
     walk.sub_(walk_mean.to(dtype)[:, None])
-    walk_var = _ratio(_total(torch.where(pairs, walk * walk, torch.zeros_like(walk))), count)
+    walk_var = _ratio(row_sums(torch.where(pairs, walk * walk, torch.zeros_like(walk))), count)
     return {"env_mean": env_mean, "env_var": env_var, "head_var": head_var, "inst_var": inst_var,
             "covariance": covariance, "walk_var": walk_var, "count": count}
 
@@ -637,7 +637,7 @@ def _bicoherence(re: torch.Tensor, im: torch.Tensor, scale: torch.Tensor, a, b, 
     ti = pi * cr - pr * ci
 
     def summed(t):
-        return _total(t.reshape(rows * pairs, terms)).reshape(rows, pairs)
+        return row_sums(t.reshape(rows * pairs, terms)).reshape(rows, pairs)
 
     numerator = summed(tr) ** 2 + summed(ti) ** 2
     return _ratio(numerator, summed(pr * pr + pi * pi) * summed(cr * cr + ci * ci))
@@ -676,9 +676,9 @@ def _crossing_moments(z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torc
     crossings = up.sum(dim=-1).double()
     intervals = (crossings - 1).clamp(min=0)
     gap = torch.where(counted, gap, torch.zeros_like(gap))
-    gap_mean = _ratio(_total(gap), intervals)
+    gap_mean = _ratio(row_sums(gap), intervals)
     gap.sub_(gap_mean.to(dtype)[:, None])
-    gap_var = _ratio(_total(torch.where(counted, gap * gap, torch.zeros_like(gap))), intervals)
+    gap_var = _ratio(row_sums(torch.where(counted, gap * gap, torch.zeros_like(gap))), intervals)
     return crossings, gap_mean, gap_var
 
 
@@ -953,7 +953,7 @@ def _generic(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
     X = _rfft(z, 2 * n)
     del z
     P = X.real * X.real + X.imag * X.imag
-    total = _total(P[:, 1:])
+    total = row_sums(P[:, 1:])
     _spectrum(P, total, n, out)
     _autocorrelation(P, n, out)
     kp, clear = _peak(P, n, finite, out)

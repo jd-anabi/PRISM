@@ -581,7 +581,7 @@ The rules themselves are in
 - **A drive is never divided by a scale that is not a finite number above 0.** A scale of 0 makes
   the drive infinite, one below 0 turns it the other way and one not finite makes it undefined, and
   each would reach the simulator as numbers, not as a refusal: an `f_scale` column of 0, or a
-  derived scale that a constant of 0 makes 0, both compile and read. Guard: `core.drives._scale`
+  derived scale that a constant of 0 makes 0, both compile and read. Guard: `core.drives.entry_scale`
   refuses (field `bounds`) a scale that is not finite and above 0 in some row, naming the entry
   point, the scale and the first row at fault, and `entry_drive` reads every scale a component
   needs before it builds a carrier. Pinned by
@@ -717,14 +717,14 @@ how its recordings are simulated in
 - **A condition drives only an entry point the model declares.** A model that declares none has the
   drive chi mode fills, one channel per variable added after that variable's drift, which a
   condition must never reach, and a component on an entry point the model does not declare has
-  nothing to drive. Guard: `core.SBI.recordings._refuse_conditions`, which `simulate_recordings`
+  nothing to drive. Guard: `core.SBI.recordings.refuse_conditions`, which `simulate_recordings`
   runs before anything else it refuses and before any tensor is built, refuses (field
   `experiment`) a condition with a component on an entry point the model does not declare, and any
   condition for a model that declares none, naming the condition, the entry point and the model.
   Pinned by `tests/test_recordings.py::test_a_condition_the_model_cannot_take_is_refused`.
 - **A channel is scaled and offset only by a parameter the bounds file declares.** Otherwise the
   channel has no value to be multiplied or shifted by. Guard:
-  `recordings._refuse_channel_parameters` refuses (field `bounds`), before anything is simulated, a
+  `recordings.refuse_channel_parameters` refuses (field `bounds`), before anything is simulated, a
   channel whose `scale`, or whose `offset` given as a name, is no parameter the bounds file declares
   among its dimensional parameters, naming the channel and the parameter. Pinned by
   `tests/test_recordings.py::test_a_channel_scale_the_box_lacks_is_refused`.
@@ -830,15 +830,18 @@ and what it computes against today's simulator in
   card's test launch, taken for a card that cannot run its kernel, would send a small job to the
   processor's copy, or refuse it, and refuse a training, where fewer rows would run; and a card whose
   free memory cannot be read, run on all the same, would meet the small budget the planner keeps for
-  a card it cannot read. Guard: `core.SBI.recordings._ready` reads the card's free memory before it
-  builds, a reading that fails being the card's failure (the fallback, or the refusal under the
-  model), and raises an out-of-memory error from building or test-launching the card's kernel as it
-  is, with the fallback or without it; `core.SBI.training_rows._card_kernel`, which has no fallback,
-  refuses the training under the model for a card that cannot run its kernel, and raises an
-  out-of-memory error as it is, the reading's included. Pinned by
+  a card it cannot read. Guard: `core.SBI.recordings.card_kernel`, the card's one preparation, which
+  the recordings call and the trainer's simulation call share, reads the card's free memory before it
+  builds, a reading that fails being the card's failure (the recordings call's fallback, or the
+  refusal under the model), and raises an out-of-memory error from reading the free memory, or from
+  building or test-launching the card's kernel, as it is, with the fallback or without it; the
+  trainer's call, which has no fallback, refuses the training under the model for a card that cannot
+  run its kernel. Pinned by
   `tests/test_recordings.py::test_a_card_whose_memory_cannot_be_read_falls_back_to_the_processor`,
   `::test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error`,
-  `tests/test_training_rows.py::test_a_card_that_cannot_build_its_kernel_refuses_the_training`,
+  `::test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error`,
+  `tests/test_training_rows.py::test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function`,
+  `::test_a_card_that_cannot_build_its_kernel_refuses_the_training`,
   `::test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error` and
   `::test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error`.
 - **The measurement noise is a stream of its own.** It is the instrument's noise, not the cell's:
@@ -900,7 +903,7 @@ How the statistic sets, the trainer's simulation call, the network and its train
   the memory it finds, which another reading of the free memory, or a halving after an out-of-memory
   error, changes from pass to pass; a cut that moved a recording's numbers would give a training
   other rows from the same seed, with nothing to show it. Guard: the generic set computes every
-  number of a row from that row alone (`core.SBI.statistic_sets._total`, sums in an order fixed by
+  number of a row from that row alone (`core.SBI.statistic_sets.row_sums`, sums in an order fixed by
   the length; numpy's FFTs and arc tangent on the processor; on the card, its two kernels, one block
   a row); and `core.SBI.training_rows.RowSimulator` launches each part at its rows' global places
   and cuts and halves parts in whole sub-batches of `training_rows.SUB_BATCH` recordings, counted
@@ -915,7 +918,8 @@ How the statistic sets, the trainer's simulation call, the network and its train
   stride, the shortest time scale's, so rows of several strides launched together would take steps
   they do not need, and each row's step would depend on which rows shared its launch: a cut for
   memory would change its recording. Guard: `RowSimulator.simulate` orders a pass's rows stably by
-  stride, a row's global index its place in that order, and launches each stride apart on its rows'
+  stride (`clock.strides_for`, each row's `clock.stride_for` in one tensor operation), a row's global
+  index its place in that order, and launches each stride apart on its rows'
   `rows_clock`, asserting that the launch's stride is theirs, so that each row runs the clock
   `clock.frame_clock` gives it at its own time scale, as it would alone. Not to the last bit at
   every frame interval: `rows_clock` takes the frame interval over a tensor of time scales, which
@@ -924,7 +928,8 @@ How the statistic sets, the trainer's simulation call, the network and its train
   interval is a power of two, as the tests' 1 is; in single precision, which the kernel reads, the
   step and the stride agree but at rare rounding ties. Pinned by
   `tests/test_training_rows.py::test_each_row_runs_the_clock_it_would_run_alone`,
-  `::test_rows_of_another_stride_leave_a_strides_rows_unchanged` and
+  `::test_rows_of_another_stride_leave_a_strides_rows_unchanged`,
+  `::test_a_passes_strides_equal_stride_for_row_by_row` and
   `::test_the_step_divisor_halves_every_fine_step`.
 - **The clipping is frozen at the training rows' percentiles.** A scaling that moved with the
   network's weights would clip and standardise a recording otherwise from one pass to the next, and
@@ -932,11 +937,13 @@ How the statistic sets, the trainer's simulation call, the network and its train
   against a range the network no longer clips at, without a word. Guard:
   `core.SBI.hybrid.fit_scaling` fits each input's 0.1 and 99.9 percentiles, and the clipped values'
   mean and standard deviation, once, over a training's finite rows (the fixed set's own, or the first
-  pass's for fresh rows); `HybridEmbedding` holds them as buffers, which are no parameters and which
-  no training step moves; and `fit_spread` measures the excursions against the scaling the network
-  was built with (`HybridEmbedding.scaling`). Pinned by
+  pass's for fresh rows); `HybridEmbedding` holds them as buffers alone, which are no parameters and
+  which no training step moves; and `fit_spread` measures the excursions against the scaling the
+  network holds (`HybridEmbedding.scaling`, read back from its buffers, so that a state loaded into
+  the network brings its own and no second copy is left behind). Pinned by
   `tests/test_hybrid.py::test_the_scaling_clips_at_the_percentiles_and_is_frozen` (an input far past
-  the bound read exactly as one at it, and the buffers unmoved by an optimiser's step) and
+  the bound read exactly as one at it, and the buffers unmoved by an optimiser's step),
+  `::test_the_embedding_reads_its_scaling_from_its_buffers_alone` and
   `::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left`.
 - **A recording that is not finite is dropped and counted.** A recording that blew up has frames
   that are not numbers, and a constant one a log scale of minus infinity; read as rows, either would
@@ -947,7 +954,7 @@ How the statistic sets, the trainer's simulation call, the network and its train
   (`statistic_sets._standardised` zeroes it before the generic set computes anything, and the
   features' function hands today's code zeros in its place and makes its row NaN after); the
   trainer's call marks a row not finite when a frame, its offset, its log scale or a number is not
-  (`training_rows.Reduced.finite`); and the scaling, the spread, the trainer and the evaluation read
+  (`reduced.Reduced.finite`); and the scaling, the spread, the trainer and the evaluation read
   finite rows alone, the trainer counting each row it drops (`Trained.info["dropped"]`), each refusing
   with a `ValueError` a set with none to read. Pinned by
   `tests/test_statistic_sets.py::test_a_non_finite_recording_gives_a_row_of_nan`,

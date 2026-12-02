@@ -6,35 +6,36 @@ one spontaneous recording of one channel. What the model, the box or the units c
 ``recordings.simulate_recordings`` refuses it, by that call's own helpers and in its order, before the card is touched;
 the recording's count of frames, its fine step and its settling are that call's (the frame interval in the cell's time
 unit over the box's longest time scale, and the configuration's settling at that step). Then the card's kernel is built
-(``fused.build``, on the step today's simulator takes for the model) and test-launched on two rows
-(``recordings._test_launch``), with no fallback to the processor's copy: a card that cannot run its kernel (no CUDA
-device, a free memory that cannot be read, NVRTC refusing the source, the driver refusing to load or launch it) refuses
-the training under the model before it starts; but an out-of-memory error at any of these, the reading of the free
-memory included, says that the card is short of memory and is raised as it is. Last, the reduction's working memory is
-measured on the card (THE MEMORY).
+(``fused.build``, on the step today's simulator takes for the model) and test-launched on two rows by the card's one
+preparation, which the recordings call shares (``recordings.card_kernel``), with no fallback to the processor's copy:
+a card that cannot run its kernel (no CUDA device, a free memory that cannot be read, NVRTC refusing the source, the
+driver refusing to load or launch it) refuses the training under the model before it starts; but an out-of-memory error
+at any of these, the reading of the free memory included, says that the card is short of memory and is raised as it is.
+Last, the reduction's working memory is measured on the card (THE MEMORY).
 
 A PASS. ``RowSimulator.simulate`` simulates one recording for each row of the parameters, from starts drawn from the
 numpy generator given (``user_prior.drawn_inits``, in the caller's order), its dynamics under the pass's key and its
-measurement noise under the pass's noise key, and returns a ``Reduced``, in the caller's row order. A training draws
-each pass's two keys from a generator of its own, seeded by its seed (``pass_keys``), so that its passes differ and the
-training repeats itself; a fixed set takes its keys from its own seed (``set_keys``): the first keys a training seeded
-alike draws, so that a fixed set and a training must not share a seed.
+measurement noise under the pass's noise key, and returns a ``Reduced`` (core/SBI/reduced.py), in the caller's row
+order. A training draws each pass's two keys from a generator of its own, seeded by its seed (``pass_keys``), so that
+its passes differ and the training repeats itself; a fixed set takes its keys from a generator of its own seeded from
+its seed through a salt (``fixed_generator``, ``set_keys``), which is never the generator a training seeded alike draws
+from, so that a fixed set and a training may share a seed.
 
-EACH ROW RUNS ITS OWN CLOCK. A row's stride is the whole number of fine steps a frame that its own time scale needs
-(``clock.stride_for`` of the frame interval over the time scale, over the fine step). The pass's rows are ordered
-stably by stride, and a row's global index, at which its normals are drawn (core/Solvers/fused.py), is its place in that
-order. The rows of one stride share a launch's clock (``clock.rows_clock``: that stride, and a step a row), so that
-every row runs the clock it would run alone (``clock.frame_clock`` at its own time scale), its settling and frames
-exactly, with no step it does not need; rows of a longer stride come after a stride's rows, which they leave as they
-were. A row's stride and step come from the frame interval over a tensor of time scales, which torch takes as the
-tensor's reciprocal times the interval, two roundings where ``frame_clock`` divides once: a row's step in double
-precision is ``frame_clock``'s exactly only when the frame interval is a power of two (the tests' is 1); its step in
-single precision, which the kernel reads, and its stride are ``frame_clock``'s but at rare rounding ties (none in a
-million time scales from 1 to 40 at frame intervals of 0.001, 0.37 and 1/3, where a quarter of the steps' doubles
-differed in their last bit). ``step_divisor`` multiplies
-every stride and the settling's steps and divides their steps (the step check's halving at 2). A recording whose fine
-steps reach ``fused.MAX_FINE_STEPS`` on either side of its first frame is refused under the experiment before anything
-is drawn or launched.
+EACH ROW RUNS ITS OWN CLOCK. A row's stride is the whole number of fine steps a frame that its own time scale needs (the
+frame interval over the time scale, over the fine step, ``clock.stride_for``'s stride, the pass's rows' taken in one
+tensor operation, ``clock.strides_for``). The pass's rows are ordered stably by stride, and a row's global index, at
+which its normals are drawn (core/Solvers/fused.py), is its place in that order. The rows of one stride share a launch's
+clock (``clock.rows_clock``: that stride, and a step a row), so that every row runs the clock it would run alone
+(``clock.frame_clock`` at its own time scale), its settling and frames exactly, with no step it does not need; rows of a
+longer stride come after a stride's rows, which they leave as they were. A row's stride and step come from the frame
+interval over a tensor of time scales, which torch takes as the tensor's reciprocal times the interval, two roundings
+where ``frame_clock`` divides once: a row's step in double precision is ``frame_clock``'s exactly only when the frame
+interval is a power of two (the tests' is 1); its step in single precision, which the kernel reads, and its stride are
+``frame_clock``'s but at rare rounding ties (none in a million time scales from 1 to 40 at frame intervals of 0.001,
+0.37 and 1/3, where a quarter of the steps' doubles differed in their last bit). ``step_divisor`` multiplies every
+stride and the settling's steps and divides their steps, each step taken in one division by ``clock.rows_clock`` (the
+step check's halving at 2). A recording whose fine steps reach ``fused.MAX_FINE_STEPS`` on either side of its first
+frame is refused under the experiment before anything is drawn or launched.
 
 THE MEMORY. A stride's rows are simulated in parts, each launched at its rows' global place, so that no cut changes a
 recording. A part's whole peak is counted against the budget the kernel's own check reads
@@ -47,10 +48,12 @@ A part is as many whole sub-batches, counted from its stride's first row, as the
 one, as many rows as it holds. An allocation that fails in a part (an out-of-memory error anywhere in it: the
 kernel's outputs, the copy, the reduction) is noted in the learned cap and halves the part, in whole sub-batches down to
 one and only then in rows, with a warning record, and the halves run again. A pass that completes is one unit of work
-for the cap, however many its parts, as a training batch is in today's training (``pipeline._budget_note_ok``), so that
-after an out-of-memory error the cap climbs back a step only after so many passes: counted a part at a time, the dozens
-of parts of each pass would let it up within a few passes, and on a card whose free memory reads high a part would fail,
-and be run again, every few passes for the whole training. One row that does not fit, by the count or by an allocation
+for the cap, however many its parts, as a training batch is in today's training (``pipeline._budget_note_ok``, noted as
+a training batch notes it, so that a pass counts inside one of today's training batches too, where the steps of a batch
+do not), so that after an out-of-memory error the cap climbs back a step only after so many passes: counted a part at a
+time, the dozens of parts of each pass would let it up within a few passes, and on a card whose free memory reads high a
+part would fail, and be run again, every few passes for the whole training. One row that does not fit, by the count or
+by an allocation
 that fails, raises ``torch.OutOfMemoryError``; an out-of-memory error at any point, the reading of the card's free
 memory and the test launch included, reaches the caller as an out-of-memory error, never as a failure of the card.
 
@@ -61,7 +64,7 @@ deviation, both in double precision, rounded once to single precision (0 through
 0: a constant recording, or one with a frame that is not finite); its offset, the mean; its log scale, the log of the
 deviation; the chosen sets' numbers (``statistic_sets.compute``, at the frame interval in the cell's time unit); and
 whether all of these are finite. Every sum over frames is taken in an order fixed by the recording's length alone
-(``statistic_sets._total``), so that a recording's trace, offset and log scale are its own whatever batch it is in.
+(``statistic_sets.row_sums``), so that a recording's trace, offset and log scale are its own whatever batch it is in.
 Since parts are cut in whole sub-batches aligned to their stride's first row, a recording's batch-mates in the statistic
 sets never depend on how memory cut the pass: a pass is the same, bit for bit, however it is cut, for any set. Below one
 sub-batch (a budget that holds less than one, or a halving past one), the traces, offsets, log scales and marks and the
@@ -77,16 +80,16 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import torch
 
 from core import config, drives
 from core.Helpers import units
 from core.Models import user_model
-from core.refusals import Refusal
 from core.SBI import clock, pipeline, recordings, statistic_sets
 from core.SBI.Priors.user_prior import drawn_inits
+from core.SBI.reduced import Reduced
 from core.Solvers import fused
 
 log = logging.getLogger(__name__)
@@ -97,40 +100,42 @@ SUB_BATCH = 256
 # What the reduction's measured working memory is multiplied by before it is counted: a part's sub-batch may be of
 # another size than the two measured, and the recordings of a training may take a little more than synthetic ones.
 _MARGIN = 1.25
-
-
-@dataclass(frozen=True, eq=False)
-class Reduced:
-    """What the trainer reads of each recording, on the processor, in the caller's row order: ``traces`` (rows, frames)
-    float32 in pinned memory, each recording less its mean over its population standard deviation (0 throughout where
-    that deviation is not above 0); ``offset`` (rows,), its mean, in the channel's units; ``log_scale`` (rows,), the log
-    of its standard deviation (minus infinity for a constant recording); ``statistics`` (rows, width), the chosen sets'
-    numbers, in the order chosen; ``finite`` (rows,) bool, whether every frame of the recording, its offset, its log
-    scale and every number are finite; and ``final`` (rows, variables), the state at its last frame, empty, (rows, 0),
-    for recordings reduced by ``reduce_recordings``. The offset, the log scale, the numbers and the final states are
-    float32."""
-    traces: torch.Tensor
-    offset: torch.Tensor
-    log_scale: torch.Tensor
-    statistics: torch.Tensor
-    finite: torch.Tensor
-    final: torch.Tensor
+# A fixed set's generator is seeded from its seed through a salt, an odd multiplier and an odd constant modulo 2**63
+# (``fixed_generator``), so that it is never the generator a training seeded alike draws its passes' keys from.
+_SALT_MULTIPLIER = 0x9E3779B97F4A7C15
+_SALT_ADDED = 0x632BE59BD9B4E019
+# The seeds torch's generators take, from -2**63 to 2**64 - 1; a negative one is read as itself modulo 2**64.
+_SEEDS = range(-2 ** 63, 2 ** 64)
 
 
 def pass_keys(generator: torch.Generator) -> tuple[fused.Key, fused.Key]:
     """A pass's dynamics key and measurement-noise key: four 32-bit words drawn from ``generator``, the training's own,
     seeded by its seed, so that its passes differ and the training repeats itself; torch's own generators are left as
-    they were. The first keys of a generator seeded at ``s`` are ``set_keys(s)``, a fixed set's: a fixed set and a
-    training must not share a seed."""
+    they were. A fixed set draws its keys from a generator of its own (``fixed_generator``), never the one a training
+    seeded alike draws from."""
     words = torch.randint(0, 2 ** 32, (4,), generator=generator, dtype=torch.int64, device=generator.device).tolist()
     return (words[0], words[1]), (words[2], words[3])
 
 
+def fixed_generator(seed: int) -> torch.Generator:
+    """The processor generator a fixed set of seed ``seed`` draws its keys from, seeded from ``seed`` through a salt:
+    the seed, read as torch reads a seed (modulo 2**64), times an odd multiplier plus an odd constant, modulo 2**63.
+    That salted seed less the seed is odd, so the two differ in their lowest 32 bits, the bits torch's processor
+    generator is seeded from: the fixed set's generator is never ``torch.Generator().manual_seed(seed)``, which a
+    training of the same seed draws its passes' keys from, and a fixed set and a training may share a seed. The same
+    seed gives the same generator. A ValueError for a seed torch's generators do not take."""
+    seed = int(seed)
+    if seed not in _SEEDS:
+        raise ValueError(f"A fixed set's seed is a whole number from -2**63 to 2**64 - 1, as torch's generators take "
+                         f"it; got {seed}.")
+    salted = (_SALT_MULTIPLIER * (seed % 2 ** 64) + _SALT_ADDED) % 2 ** 63
+    return torch.Generator().manual_seed(salted)
+
+
 def set_keys(seed: int) -> tuple[fused.Key, fused.Key]:
-    """A fixed set's dynamics key and measurement-noise key: the two a pass draws from a generator of the set's own,
-    seeded at ``seed`` (``pass_keys``). They equal the first ``pass_keys`` of a training's generator seeded at
-    ``seed``, so that a fixed set and a training must not share a seed: the set would be the training's first pass."""
-    return pass_keys(torch.Generator().manual_seed(int(seed)))
+    """A fixed set's dynamics key and measurement-noise key: the two a pass draws (``pass_keys``) from the fixed set's
+    own generator (``fixed_generator``), so that they are not a training's first pass's keys at the same seed."""
+    return pass_keys(fixed_generator(seed))
 
 
 def reduce_recordings(recorded: torch.Tensor, frame_interval: float, chosen, *, device="cuda") -> Reduced:
@@ -186,10 +191,10 @@ class RowSimulator:
                              f"back to; got the device {device}.")
         model = spec.name
         # What the model, the box and the units cannot take, refused as the recordings call refuses it, in its order.
-        recordings._refuse_conditions(compiled, model, experiment.conditions)
+        recordings.refuse_conditions(compiled, model, experiment.conditions)
         (channel,) = experiment.channels
         user_model.compile_channel(compiled, channel.name, channel.expr)
-        recordings._refuse_channel_parameters(experiment.channels, rescale_idx)
+        recordings.refuse_channel_parameters(experiment.channels, rescale_idx)
         s_to_cell = units.to_cell(1.0, "s", tokens)
         entries = {entry.name: entry for entry in compiled.entry_points}
         physical = {condition.name: drives.condition_components(condition) for condition in experiment.conditions}
@@ -200,14 +205,14 @@ class RowSimulator:
             drives.constants_in_cell_units(compiled, tokens)
         # The frame interval in the cell's time unit, as the recordings call and the configuration convert it.
         dt_exp = experiment.frame_interval * s_to_cell
-        dt_nd_min, steady_idx = recordings._settling(dt_exp, t_scale_hi, experiment.frame_interval,
-                                                     units.cell_unit("s", tokens))
-        self.frames = recordings._frame_count(experiment.recordings[0], experiment.frame_interval, physical)
+        dt_nd_min, steady_idx = recordings.settling(dt_exp, t_scale_hi, experiment.frame_interval,
+                                                    units.cell_unit("s", tokens))
+        self.frames = recordings.frame_count(experiment.recordings[0], experiment.frame_interval, physical)
         self.chosen = _chosen(chosen)
         self._spec, self._compiled, self._experiment, self._rescale_idx = spec, compiled, experiment, dict(rescale_idx)
         self._dt_exp, self._dt_nd_min, self._steady_idx = dt_exp, dt_nd_min, steady_idx
         self._noise = torch.tensor([float(channel.noise)], dtype=torch.float32)
-        self._kernel = _card_kernel(compiled, model, [(channel.name, channel.expr)], self._noise, device)
+        self._kernel = recordings.card_kernel(compiled, model, [(channel.name, channel.expr)], self._noise, device)
         self._card = self._kernel.device
         # A part's count a row: its kernel's outputs, start and final state, and its recording copied out of them; and
         # the reduction's working memory, a fixed part and a share a recording.
@@ -225,38 +230,33 @@ class RowSimulator:
         divided by it. A ``Reduced``, in the caller's row order, as the module says.
 
         A ValueError, a caller's mistake, for parameters of the wrong shape, a time scale that is not a finite number
-        above 0, or a step divisor that is not a whole number from 1. Refused under the experiment, before anything is
-        drawn or launched, for a recording past the fine-step guard. ``torch.OutOfMemoryError`` for one row that does
-        not fit."""
-        rows = recordings._rows(nd, rescale, None, self._compiled)
-        if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
-            raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
+        above 0, or a step divisor that is not a whole number from 1 (``clock.rows_clock``'s). Refused under the
+        experiment, before anything is drawn or launched, for a recording past the fine-step guard.
+        ``torch.OutOfMemoryError`` for one row that does not fit."""
+        rows = recordings.row_count(nd, rescale, None, self._compiled)
         nd = nd.detach().to(device="cpu", dtype=torch.float32)
         rescale = rescale.detach().to(device="cpu", dtype=torch.float32)
         t_scales = rescale[:, self._rescale_idx["t_scale"]].double()
         if not bool((torch.isfinite(t_scales) & (t_scales > 0)).all()):
             raise ValueError(f"Each row's time scale is a finite number above 0; got {t_scales.tolist()}.")
         # Each row's stride, from its own time scale; the rows in a stable order of stride, a row's place its global
-        # index; and each stride's clock, every row on its own step.
-        ratios = (self._dt_exp / t_scales) / self._dt_nd_min
-        strides = torch.tensor([clock.stride_for(ratio) for ratio in ratios.tolist()], dtype=torch.int64)
+        # index; and each stride's clock, every row on its own step, each fine step divided by the step divisor.
+        strides = clock.strides_for((self._dt_exp / t_scales) / self._dt_nd_min)
         order = torch.argsort(strides, stable=True)
         each, counts = torch.unique_consecutive(strides[order], return_counts=True)
         runs, first = [], 0
         for stride, count in zip(each.tolist(), counts.tolist()):
             stop = first + count
             clk = clock.rows_clock(self._dt_exp, t_scales[order[first:stop]], self.frames, self._dt_nd_min,
-                                   self._steady_idx, config.CHUNK_LEN)
-            assert clk.stride == stride, (clk.stride, stride)
-            if step_divisor > 1:
-                clk = replace(clk, stride=clk.stride * step_divisor, step=clk.step / step_divisor,
-                              n_transient=clk.n_transient * step_divisor,
-                              transient_step=clk.transient_step / step_divisor)
-            fused._refuse_past_the_guard(clk)
+                                   self._steady_idx, config.CHUNK_LEN, step_divisor=step_divisor)
+            # The guard first: a stride past it can be too large for the strides' tensor of 64-bit whole numbers, though
+            # never for the clock's.
+            fused.refuse_past_the_guard(clk)
+            assert clk.stride == stride * step_divisor, (clk.stride, stride, step_divisor)
             runs.append((first, stop, clk))
             first = stop
         starts = drawn_inits(self._spec, rows, rng)
-        scale, offset = recordings._channel_columns(self._experiment.channels, rescale, self._rescale_idx)
+        scale, offset = recordings.channel_columns(self._experiment.channels, rescale, self._rescale_idx)
         in_order = (nd[order], starts[order], scale[order], offset[order])
         out = _empty(rows, self.frames, _width(self.chosen), self._kernel.n_vars, pinned=True)
         for first, stop, clk in runs:
@@ -265,8 +265,9 @@ class RowSimulator:
                 end = start + self._part_rows(first, start, stop)
                 self._part(out, order, in_order, first, start, end, clk, key, noise_key)
                 start = end
-        # The pass is one unit of work for the learned cap, as a training batch is today's, however many its parts.
-        pipeline._budget_note_ok()
+        # The pass is one unit of work for the learned cap, as a training batch is today's, however many its parts:
+        # noted as a training batch notes it, so that it counts inside one of today's training batches too.
+        pipeline._budget_note_ok(batch_level=True)
         return out
 
     # ── the memory ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -416,15 +417,15 @@ def _reduced_rows(x: torch.Tensor, frame_interval: float, chosen: tuple) -> tupl
     """One sub-batch's reduction on x's device, x (rows, frames) float32: its traces, offsets, log scales, numbers and
     marks, as ``Reduced`` holds them. The chosen sets' numbers first, while nothing else is held; then each recording's
     mean and population standard deviation in double precision, its deviations from the mean summed after the mean is
-    taken off, each sum in an order fixed by the length alone (``statistic_sets._total``), so that a row's values are
+    taken off, each sum in an order fixed by the length alone (``statistic_sets.row_sums``), so that a row's values are
     its own; and its trace, the deviations over the standard deviation, rounded once to single precision, 0 where that
     is not above 0. A recording's mean is finite exactly when every frame is."""
     numbers = statistic_sets.compute(chosen, x, frame_interval)
     frames = x.shape[1]
     z = x.double()
-    mean = statistic_sets._total(z) / frames
+    mean = statistic_sets.row_sums(z) / frames
     z.sub_(mean[:, None])
-    deviation = torch.sqrt(statistic_sets._total(z * z) / frames)
+    deviation = torch.sqrt(statistic_sets.row_sums(z * z) / frames)
     spread = deviation > 0
     z.div_(torch.where(spread, deviation, torch.ones_like(deviation))[:, None])
     traces = z.to(torch.float32)
@@ -435,43 +436,7 @@ def _reduced_rows(x: torch.Tensor, frame_interval: float, chosen: tuple) -> tupl
     return traces, offset, log_scale, numbers, finite
 
 
-# ── the card ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: torch.Tensor,
-                 device: torch.device) -> fused.Kernel:
-    """The card's kernel of ``compiled`` recording ``channels``, on the step today's simulator takes for the model,
-    built on ``device`` and test-launched (``recordings._test_launch``: one spontaneous launch of two rows), with no
-    fallback. A card that cannot run it is refused under the model, saying why, as the recordings call refuses it
-    without its fallback: no CUDA device; a free memory that cannot be read, which the planner would read as a small
-    budget; NVRTC refusing the source; the driver refusing to load or launch it. An out-of-memory error in reading the
-    card's free memory, in building the kernel or in test-launching it, which says that the card is short of memory and
-    not that it cannot run the kernel, is raised as it is: such a reading fails just so on a card refusing service."""
-    failed, card = None, None
-    try:
-        if not torch.cuda.is_available():
-            raise RuntimeError("no CUDA device is available here")
-        with torch.cuda.device(device):
-            found = torch.device("cuda", torch.cuda.current_device())
-        torch.cuda.mem_get_info(found)
-        card = found
-    except recordings._FAILURES as err:
-        if pipeline._is_oom(err):
-            raise
-        failed = err
-    if card is not None:
-        try:
-            with torch.cuda.device(card):
-                kernel = fused.build(compiled, channels, corrected=not compiled.self_dependent_noise)
-            recordings._test_launch(fused.simulate, kernel, compiled, [[None]],
-                                    torch.ones((1, len(compiled.param_names))), noise)
-            return kernel
-        except recordings._FAILURES as err:
-            if pipeline._is_oom(err):
-                raise
-            failed = err
-    raise Refusal(f"The card's simulation kernel for the model '{model}' could not be built and test-launched, so the "
-                  f"training cannot start: {recordings._why(failed)}", field="model") from failed
-
-
+# ── the parts ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _halves(first: int, start: int, stop: int) -> tuple[tuple[int, int], tuple[int, int]]:
     """A stride's rows ``start`` to ``stop`` (of those from ``first``) cut in two: in whole sub-batches, counted from
     ``first``, while they hold more than one, and only then in rows."""

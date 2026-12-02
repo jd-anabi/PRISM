@@ -15,7 +15,7 @@ from the box as they stand, in the cell's units, so each must be declared in the
 the units file's tokens tell (``_check_inputs``; refused under the units, before any tensor is built). And a scale
 must be a finite number above 0 in every row: divided by 0, by a number below it or by one not finite, the drive
 would be infinite, turned the other way or undefined, so such a scale is refused under the bounds, before any carrier
-is built (``_scale``).
+is built (``entry_scale``).
 
 THE CARRIERS. A drive's time is counted from the first kept frame, negative through the settling before it, as
 ``FrameClock.drive_times`` gives it. A tone, ``sin`` or ``triangular``, is the forced mode's drive: its carrier is
@@ -206,8 +206,8 @@ def _refuse_unusable(entry: EntryPoint, source: str, scale: torch.Tensor) -> Non
                   f"or the drive would be infinite, undefined or turned the other way.", field="bounds")
 
 
-def _scale(compiled: CompiledUserModel, entry: EntryPoint, source: str, nd, nd_idx: dict, rescale,
-           rescale_idx: dict, constants: dict) -> torch.Tensor:
+def entry_scale(compiled: CompiledUserModel, entry: EntryPoint, source: str, nd, nd_idx: dict, rescale,
+                rescale_idx: dict, constants: dict) -> torch.Tensor:
     """``entry``'s scale, ``(batch,)`` in the cell's units and in the box's dtype, from ``source`` (what
     ``scale_source`` answered). A derived scale reads its parameters from ``nd``, x_scale, t_scale and its inputs from
     ``rescale``, and its constants from ``constants``; one it cannot find there is a KeyError naming it. A scale that
@@ -249,7 +249,7 @@ def entry_scales(compiled: CompiledUserModel, nd, nd_idx: dict, rescale, rescale
         _check_inputs(entry, source, tokens)
     if not sources:
         return rescale.new_zeros((rescale.shape[0], 0))
-    return torch.stack([_scale(compiled, entry, source, nd, nd_idx, rescale, rescale_idx, constants)
+    return torch.stack([entry_scale(compiled, entry, source, nd, nd_idx, rescale, rescale_idx, constants)
                         for entry, source in zip(compiled.entry_points, sources)], dim=1)
 
 
@@ -319,7 +319,7 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     of every entry point a component drives is read (``scale_source``), and refused under the bounds when the box gives
     it neither way; a derived one's inputs are checked against the cell's units, and refused under the units when one
     is declared in another unit (``_check_inputs``); and each scale is refused under the bounds when it is not a finite
-    number above 0 in some row (``_scale``)."""
+    number above 0 in some row (``entry_scale``)."""
     components = list(components)
     if compiled.implicit_drive and components:
         raise ValueError(f"This model declares no entry point, so its drive takes no component: it is one channel per "
@@ -337,7 +337,7 @@ def entry_drive(compiled: CompiledUserModel, components, nd, nd_idx: dict, resca
     sources = {name: scale_source(entries[name], rescale_idx) for name, mine in on.items() if mine}
     for name, source in sources.items():
         _check_inputs(entries[name], source, tokens)
-    scales = {name: _scale(compiled, entries[name], source, nd, nd_idx, rescale, rescale_idx, constants)
+    scales = {name: entry_scale(compiled, entries[name], source, nd, nd_idx, rescale, rescale_idx, constants)
               for name, source in sources.items()}
 
     drive = torch.zeros((rescale.shape[0], compiled.n_drive_channels, t_dim.shape[-1]), dtype=t_dim.dtype,

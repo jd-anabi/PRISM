@@ -1,5 +1,6 @@
 """The record clock (core/SBI/clock.py): how a simulated cell is put on a recording's frames. The stride and the
-recorded step at every time scale; the transient at the step the prior's screen certified, as a segment of its own;
+recorded step at every time scale; a clock with a step per row, and its every fine step divided once by a step divisor;
+the transient at the step the prior's screen certified, as a segment of its own;
 the drive's time counted from the first kept frame; the schedule's filter and the batch loop on one arithmetic; and
 a response equal to its drive, read through the clock and the lock-in, reading 1 at phase 0."""
 import math
@@ -92,6 +93,27 @@ def test_a_clock_with_a_step_per_row_shares_one_stride():
         raise AssertionError("a per-row clock gave one model-time grid")
     except ValueError:
         pass
+
+
+def test_a_divided_clock_equals_one_built_at_the_divided_step():
+    """A step divisor puts every fine step of a clock with a step per row at its step over the divisor, each taken in
+    one division: at 2 (the step check's halving) and at 3, the stride is the divisor times the clock's own, each row's
+    step its frame's model time over that stride, bit for bit (not the clock's own step divided again, two roundings),
+    and the settling the divisor times as many steps at the certified step over the divisor; the frames, the frame
+    interval, the time scales and the chunk are the clock's own. At 1 it is the clock as it was, bit for bit."""
+    ts = torch.tensor([3.73, 5.0, 7.215, 12.0, 39.0], dtype=torch.float64)
+    delta = DT_EXP / ts
+    s = clock.stride_for(float(delta.max()) / DT_MIN)
+    plain = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN)
+    assert plain.stride == s == 11 and torch.equal(plain.step, delta / s)
+    for divisor in (1, 2, 3):
+        c = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN, step_divisor=divisor)
+        assert c.stride == divisor * s and torch.equal(c.step, delta / (s * divisor)), divisor
+        assert (c.n_transient, c.transient_step) == (divisor * STEADY, DT_MIN / divisor), divisor
+        assert (c.n_points, c.dt_exp, c.chunk_len) == (300, DT_EXP, config.CHUNK_LEN) and torch.equal(c.t_scale, ts)
+    one = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN, step_divisor=1)
+    assert (one.stride, one.n_transient, one.transient_step) == (plain.stride, plain.n_transient, plain.transient_step)
+    assert torch.equal(one.step, plain.step)
 
 
 def test_the_schedule_filter_and_the_batch_loop_share_one_arithmetic():

@@ -672,7 +672,7 @@ class Result:
     final: torch.Tensor
 
 
-def _refuse_past_the_guard(clk: FrameClock) -> None:
+def refuse_past_the_guard(clk: FrameClock) -> None:
     """Refuse under the experiment a recording whose fine steps reach ``MAX_FINE_STEPS`` on either side of its first
     frame: past it a count of them in single precision is not exact, and neither is the drive's phase. A ValueError for
     a clock of no frame."""
@@ -793,7 +793,7 @@ def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.
     outputs are on the kernel's device."""
     from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
 
-    _refuse_past_the_guard(clk)
+    refuse_past_the_guard(clk)
     device = kernel.device
     rows, recordings, row0 = int(params.shape[0]), int(recordings_per_row), int(row0)
     n, n_frames = rows * recordings, int(clk.n_points)

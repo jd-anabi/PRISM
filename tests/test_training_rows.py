@@ -10,11 +10,12 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       but a set that is not batch-invariant might. Rows of another stride leave a stride's rows as they were.
     * Each row runs the clock it would run alone: each launch's stride and each row's step are those of the record
       clock of the row's own time scale (clock.frame_clock), its settling the configuration's, and its global place is
-      its place among the rows ordered stably by stride; a step divisor of 2 doubles every stride and the settling's
-      steps at half their steps.
+      its place among the rows ordered stably by stride, its stride taken with the others' in one tensor operation that
+      gives each the stride it would take alone; a step divisor of 2 doubles every stride and the settling's steps at
+      half their steps.
     * Passes under keys drawn from a training's own generator differ, and a training seeded alike repeats them, drawing
-      nothing from torch's own generator; a fixed set is the same each time it is made, and its keys at a seed are a
-      training's first pass's at that seed.
+      nothing from torch's own generator; a fixed set is the same each time it is made, and its keys at a seed, drawn
+      from a generator of its own salted from the seed, are not a training's first pass's at that seed.
     * The reduction is the kernel's own output reduced by hand: the rows run alone by the kernel at their global
       places, their recordings' standardised traces, offsets and log scales in double precision, and the chosen sets'
       numbers computed on them in the pass's sub-batches; the pass comes back in the caller's order; a pass's own
@@ -22,13 +23,15 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       gives no numbers and the rest as a pass that reads one; and a sub-batch's results are let go before the next is
       reduced.
     * A recording that blows up and a constant recording are marked not finite, their neighbours as they would be.
-    * Before anything is spent: a card that cannot build or test-launch its kernel, or whose free memory cannot be read,
-      refuses the training under the model; an out-of-memory error in the test launch, or in reading the card's free
-      memory, is an out-of-memory error; a recording past the fine-step guard is refused under the experiment; and what
-      the call cannot take is refused as the recordings call refuses it, or is a caller's mistake. A part holds no more
-      on the card than its count; a part whose allocation fails is halved and changes no number, with measurement noise
-      and without; a pass, however many its parts, is one unit of work for the learned cap; one row that does not fit
-      raises an out-of-memory error.
+    * Before anything is spent: the card is prepared by the one function the recordings call prepares it by; a card
+      that cannot build or test-launch its kernel, or whose free memory cannot be read, refuses the training under the
+      model; an out-of-memory error in the test launch, or in reading the card's free memory, is an out-of-memory error;
+      a recording past the fine-step guard is refused under the experiment; what the call cannot take is refused as the
+      recordings call refuses it, or is a caller's mistake; and so is a pass's step divisor, time scale or rows that it
+      cannot take, each saying what was wrong. A part holds no more on the card than its count; a part whose allocation
+      fails is halved and changes no number, with measurement noise and without; a pass, however many its parts, is one
+      unit of work for the learned cap, inside today's training batch too; one row that does not fit raises an
+      out-of-memory error.
 
 Nothing here writes a file: the models are registered from their files and taken out again. Every test but those that
 need no card runs on it.
@@ -46,8 +49,9 @@ import torch
 from core import cli, config, experiments, registry
 from core.experiments import Channel, Recording
 from core.refusals import Refusal
-from core.SBI import clock, pipeline, statistic_sets, training_rows
+from core.SBI import clock, pipeline, recordings, statistic_sets, training_rows
 from core.SBI.Priors.user_prior import drawn_inits
+from core.SBI.reduced import Reduced
 from core.Solvers import fused, nvrtc
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -138,7 +142,7 @@ def _rows(cfg, t_scales) -> tuple[torch.Tensor, torch.Tensor]:
     return nd, rescale
 
 
-def _pass(sim, nd, rescale, seed: int, **given) -> training_rows.Reduced:
+def _pass(sim, nd, rescale, seed: int, **given) -> Reduced:
     """A pass of the rows under the fixed set's keys of ``seed``, its starts drawn from a numpy generator of that
     seed."""
     key, noise_key = training_rows.set_keys(seed)
@@ -150,7 +154,7 @@ def _bits(tensor: torch.Tensor) -> torch.Tensor:
     return tensor.contiguous().view(torch.int32) if tensor.dtype == torch.float32 else tensor
 
 
-def _same(got: training_rows.Reduced, want: training_rows.Reduced, rows=None, fields=_FIELDS) -> None:
+def _same(got: Reduced, want: Reduced, rows=None, fields=_FIELDS) -> None:
     """``fields`` of ``got`` the same as ``want``'s, bit for bit, at ``rows`` of each when given."""
     for name in fields:
         a, b = getattr(got, name), getattr(want, name)
@@ -308,6 +312,16 @@ def test_the_step_divisor_halves_every_fine_step(both, cfg, monkeypatch):
     assert not torch.equal(halved.traces, whole.traces)
 
 
+def test_a_passes_strides_equal_stride_for_row_by_row():
+    """A pass takes its rows' strides in one tensor operation over their ratios of a frame's model time to the fine
+    step (``clock.strides_for``), and each is the stride ``clock.stride_for`` gives that ratio alone: at a whole ratio,
+    a hair above it, a hair below the next, below one and far above it; whole numbers, one a row."""
+    ratios = (1.0, 1.0 + 1e-9, 2.0 - 1e-9, 0.3, 1e3)
+    got = clock.strides_for(torch.tensor(ratios, dtype=torch.float64))
+    assert got.dtype == torch.int64 and got.shape == (len(ratios),)
+    assert got.tolist() == [clock.stride_for(ratio) for ratio in ratios] == [1, 1, 2, 1, 1000]
+
+
 # ── keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.gpu
 def test_passes_differ_and_a_seeded_training_repeats_itself(noisy, cfg):
@@ -338,11 +352,18 @@ def test_passes_differ_and_a_seeded_training_repeats_itself(noisy, cfg):
     assert (other.traces != first.traces).float().mean() > 0.99
 
 
-def test_set_keys_equal_the_first_pass_keys_drawn_at_the_same_seed():
-    """A fixed set's keys at a seed are the first pass's keys of a training whose own generator is seeded alike, so that
-    a fixed set and a training must not share a seed: the set's recordings would be the training's first pass's."""
-    for seed in (0, 21, 20261201):
-        assert training_rows.set_keys(seed) == training_rows.pass_keys(torch.Generator().manual_seed(seed)), seed
+def test_the_fixed_set_keys_differ_from_a_trainings_pass_keys_at_the_same_seed():
+    """A fixed set's keys at a seed are drawn from a generator of its own (``fixed_generator``), salted from the seed,
+    so that a fixed set and a training may share a seed: the set's keys are not the first pass's keys of a training
+    whose own generator is seeded alike, and its recordings are not that pass's. They are the same at every making, and
+    drawing them leaves torch's own generator as it was."""
+    held = torch.get_rng_state()
+    for seed in (0, 1, 7, 2 ** 31 - 1):
+        keys = training_rows.set_keys(seed)
+        assert keys != training_rows.pass_keys(torch.Generator().manual_seed(seed)), seed
+        assert keys == training_rows.set_keys(seed) == training_rows.pass_keys(training_rows.fixed_generator(seed))
+        assert isinstance(training_rows.fixed_generator(seed), torch.Generator)
+    assert torch.equal(torch.get_rng_state(), held)
 
 
 @pytest.mark.gpu
@@ -593,6 +614,59 @@ def test_a_recording_past_the_fine_step_guard_is_refused_before_anything_is_spen
         assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
 
 
+@pytest.mark.gpu
+def test_simulate_refuses_a_bad_step_divisor_time_scale_and_row_shape(generic, cfg, monkeypatch):
+    """A pass's caller's mistakes are ValueErrors, no refusals, each saying what was wrong, before anything is drawn or
+    launched: a step divisor that is not a whole number from 1 (0, True, 1.5); a time scale that is not a finite
+    number above 0 (0, NaN); and parameters whose rows do not match."""
+    monkeypatch.setattr(fused, "simulate", _never)
+    nd, rescale = _rows(cfg, (30.0, 25.0))
+    divisor = "The step divisor is a whole number, 1 or more; got "
+    mistakes = [({"step_divisor": given}, nd, rescale, f"{divisor}{given!r}.") for given in (0, True, 1.5)]
+    for bad in (0.0, float("nan")):
+        spoiled = rescale.clone()
+        spoiled[1, cfg.rescale_idx["t_scale"]] = bad
+        mistakes.append(({}, nd, spoiled, "Each row's time scale is a finite number above 0; got "))
+    mistakes.append(({}, nd[:1], rescale, "The parameters are (rows, n_nd) and (rows, n_rescale)"))
+    key, noise_key = training_rows.set_keys(1)
+    for given, nd_given, rescale_given, said in mistakes:
+        generator = np.random.RandomState(3)
+        held = generator.get_state()
+        with pytest.raises(ValueError) as mistake:
+            generic.simulate(nd_given, rescale_given, key=key, noise_key=noise_key, rng=generator, **given)
+        assert not isinstance(mistake.value, Refusal) and said in str(mistake.value), (given, str(mistake.value))
+        now = generator.get_state()
+        assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the mistake was said"
+
+
+def test_the_row_maker_and_the_recordings_call_prepare_the_card_by_one_function(typed, cfg, monkeypatch):
+    """The card is prepared, its kernel built and test-launched, by one function (``recordings.card_kernel``), which the
+    trainer's call and the recordings call both reach for the same model, channels and measurement noise: a stand-in
+    for it, which says it was called and stops there, is called by each, and nothing else builds a kernel."""
+    called = []
+
+    class Prepared(Exception):
+        """The stand-in's sign that it, and nothing after it, prepared the card."""
+
+    def card_kernel(compiled, model, channels, noise, device, **rest):
+        called.append((compiled, model, list(channels), noise.tolist(), torch.device(device).type))
+        raise Prepared
+
+    from core.Solvers import cpu_kernel
+    for module, name in ((fused, "build"), (fused, "simulate"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
+        monkeypatch.setattr(module, name, _never)
+    monkeypatch.setattr(recordings, "card_kernel", card_kernel)
+    nd, rescale = _rows(cfg, (30.0, 25.0))
+    with pytest.raises(Prepared):
+        _simulator(typed, cfg, _GENERIC)
+    with pytest.raises(Prepared):
+        recordings.simulate_recordings(typed, _experiment(), nd, cfg.nd_idx, rescale, cfg.rescale_idx,
+                                       tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], engine="card",
+                                       fallback=False)
+    assert called == [(typed.compiled, _NAME, [("x", "x")], [0.0], "cuda"),
+                      (typed.compiled, _NAME, [("x", "x")], [0.0], "cpu")], called
+
+
 def test_what_the_call_cannot_take_is_refused_as_the_recordings_call_refuses_it(typed, cfg, monkeypatch):
     """Before the card is touched: an experiment of two recordings, of a driven recording or of two channels is a
     caller's mistake, a ValueError, the trainer's call simulating exactly one spontaneous recording of one channel; so
@@ -687,6 +761,19 @@ def test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts(b
     launches = _launches(monkeypatch)
     _pass(both, nd, rescale, 3)
     assert len(launches) == 6, len(launches)
+    assert (pipeline._budget_clean_runs, pipeline._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
+
+
+@pytest.mark.gpu
+def test_a_pass_inside_a_training_batch_still_notes_its_peak(both, cfg, monkeypatch):
+    """Today's training tags each of its training batches, and inside one the learned cap counts the batch alone as a
+    unit of work, not the steps inside it. A pass is a unit of work of its own, as a training batch is: run while such a
+    tag is set, it still adds one clean unit to the cap's count, and leaves the cap where it was."""
+    nd, rescale = _rows(cfg, (30.0, 25.0, 22.0, 35.0))
+    monkeypatch.setattr(pipeline, "_BATCH_TAG", "training batch 3/10, for the test")
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", 0)
+    _pass(both, nd, rescale, 3)
     assert (pipeline._budget_clean_runs, pipeline._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
 
 

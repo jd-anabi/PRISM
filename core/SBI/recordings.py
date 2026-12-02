@@ -96,15 +96,17 @@ AND ON A KERNEL, after those and before anything is spent or drawn: a recording 
 ``fused.MAX_FINE_STEPS`` on either side of its first frame, under the experiment, whichever recording of the design it
 is. Then the call is counted whole against the budget of the device its kernel runs on, an out-of-memory error past it
 (THE CALL'S MEMORY). Then the kernel is built, from the call's own model, channels and step, and test-launched on two
-rows, once for each launch the call will make, so that each launch's drive layout is built and run (``_test_launch``).
-The card's kernel that cannot be built or test-launched (no CUDA device, a card whose free memory cannot be read, NVRTC
-refusing its source, the driver refusing to load or launch it) sends the call to the processor's copy with
-``fallback``, counted again against the processor's budget, and the call logs one warning record saying why once the
-copy is built and test-launched; without ``fallback`` the call is refused under the model, saying why. A card whose
-free memory cannot be read is taken as one that cannot run its kernel, so that a small job runs on the processor's
-copy rather than on the card against the small budget the planner keeps for a card it cannot read. But an
-out-of-memory error in building or test-launching the card's kernel says that the card is short of memory, not that it
-cannot run the kernel: it is raised as it is, with ``fallback`` or without it, as a launch's is. The processor's copy
+rows, once for each launch the call will make, so that each launch's drive layout is built and run (``test_launch``);
+the card's by the card's one preparation (``card_kernel``), which the trainer's simulation call
+(core/SBI/training_rows.py) shares. The card's kernel that cannot be built or test-launched (no CUDA device, a card
+whose free memory cannot be read, NVRTC refusing its source, the driver refusing to load or launch it) sends the call to
+the processor's copy with ``fallback``, counted again against the processor's budget, and the call logs one warning
+record saying why once the copy is built and test-launched; without ``fallback`` the call is refused under the model,
+saying why. A card whose free memory cannot be read is taken as one that cannot run its kernel, so that a small job runs
+on the processor's copy rather than on the card against the small budget the planner keeps for a card it cannot read.
+But an out-of-memory error in reading the card's free memory, or in building or test-launching its kernel, says that
+the card is short of memory, not that it cannot run the kernel: it is raised as it is, with ``fallback`` or without it,
+as a launch's is (a reading fails just so on a card refusing service). The processor's copy
 that cannot be built or test-launched (Zig's C compiler missing, or refusing its source) is refused under the model,
 saying why, and naming the card's failure too when it came after one. A constant the printer refuses is refused as the
 printer refuses it, on either target: under the model, or under the experiment in a recorded channel.
@@ -204,9 +206,9 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     design = experiment.recordings if recordings is None else tuple(recordings)
 
     # What the model, the box and the units cannot take, in that order, before any tensor is built.
-    _refuse_conditions(compiled, model, experiment.conditions)
+    refuse_conditions(compiled, model, experiment.conditions)
     channel_fns = [user_model.compile_channel(compiled, channel.name, channel.expr) for channel in experiment.channels]
-    _refuse_channel_parameters(experiment.channels, rescale_idx)
+    refuse_channel_parameters(experiment.channels, rescale_idx)
     s_to_cell = units.to_cell(1.0, "s", tokens)
     entries = {entry.name: entry for entry in compiled.entry_points}
     physical = {condition.name: drives.condition_components(condition) for condition in experiment.conditions}
@@ -217,12 +219,12 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     # The frame interval in the cell's time unit, as the configuration converts its own (DT_EXP_S times the units'
     # seconds), so that the default experiment's clock is the configuration's to the bit.
     dt_exp = experiment.frame_interval * s_to_cell
-    dt_nd_min, steady_idx = _settling(dt_exp, t_scale_hi, experiment.frame_interval, units.cell_unit("s", tokens))
-    counts = [_frame_count(recording, experiment.frame_interval, physical) for recording in design]
+    dt_nd_min, steady_idx = settling(dt_exp, t_scale_hi, experiment.frame_interval, units.cell_unit("s", tokens))
+    counts = [frame_count(recording, experiment.frame_interval, physical) for recording in design]
 
     nd = nd.to(dtype=dtype, device=device)
     rescale = rescale.to(dtype=dtype, device=device)
-    rows = _rows(nd, rescale, inits, compiled)
+    rows = row_count(nd, rescale, inits, compiled)
     if inits is not None:
         inits = inits.to(dtype=dtype, device=device)
     t_scales = rescale[:, rescale_idx["t_scale"]]
@@ -261,8 +263,8 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
             # The channels are new tensors (helpers.rescale, torch.stack), so the kept states are let go now, rather
             # than held through the next recording's simulation.
             del states
-            drive = _drive_at_frames(compiled, physical.get(recording.condition, ()), rows, n_frames,
-                                     experiment.frame_interval, dtype, device)
+            drive = drive_at_frames(compiled, physical.get(recording.condition, ()), rows, n_frames,
+                                    experiment.frame_interval, dtype, device)
             simulated.append(SimulatedRecording(recording.condition, recording.length, experiment.frame_interval,
                                                 channels, drive, TODAY))
         return simulated
@@ -271,7 +273,7 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     # and the kernel built and test-launched for each launch, before anything is spent or drawn. A launch for each count
     # of frames, its recordings in the design's order.
     for clk in clocks.values():
-        fused._refuse_past_the_guard(clk)
+        fused.refuse_past_the_guard(clk)
     launches: dict[int, list[int]] = {}
     for slot, n_frames in enumerate(counts):
         launches.setdefault(n_frames, []).append(slot)
@@ -289,7 +291,7 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
               for _recording in design]
     key = fused.draw_key() if seed is None else fused.key_from_seed(seed)
     noise_key = fused.key_from_seed(noise_seed)
-    channel_scale, channel_offset = _channel_columns(experiment.channels, rescale, rescale_idx)
+    channel_scale, channel_offset = channel_columns(experiment.channels, rescale, rescale_idx)
     simulated: list = [None] * len(design)
     taken = 0                                      # the global indices the call's earlier launches took, from 0
     for n_frames, slots in launches.items():
@@ -331,7 +333,7 @@ def _check_engine(engine: str, dtype: torch.dtype, seed) -> None:
                          f"torch.float32; got {dtype}. Today's simulator, engine 'today', simulates in {dtype}.")
 
 
-def _refuse_conditions(compiled, model: str, conditions) -> None:
+def refuse_conditions(compiled, model: str, conditions) -> None:
     """Refuse under the experiment a condition with a component on an entry point the model does not declare, and any
     condition for a model that declares none: such a model's drive is one channel per variable, added after that
     variable's drift, which chi mode fills, and a condition must never reach it. The sentence names the condition, the
@@ -351,7 +353,7 @@ def _refuse_conditions(compiled, model: str, conditions) -> None:
                               field="experiment")
 
 
-def _refuse_channel_parameters(channels, rescale_idx: dict) -> None:
+def refuse_channel_parameters(channels, rescale_idx: dict) -> None:
     """Refuse under the bounds a channel whose scale, or whose offset given as a name, is no parameter the box declares
     among its dimensional parameters: the channel would have no value to be multiplied by or shifted by. The sentence
     names the channel and the parameter."""
@@ -363,7 +365,7 @@ def _refuse_channel_parameters(channels, rescale_idx: dict) -> None:
                               f"among its dimensional parameters; it declares {declared}.", field="bounds")
 
 
-def _settling(dt_exp: float, t_scale_hi: float, frame_interval: float, time_unit: str) -> tuple[float, int]:
+def settling(dt_exp: float, t_scale_hi: float, frame_interval: float, time_unit: str) -> tuple[float, int]:
     """The fine step and the settling's steps, as ``SimConfig.dt_nd_min`` and ``SimConfig.steady_idx`` compute them: the
     frame interval ``dt_exp``, in the cell's ``time_unit``, over the box's longest time scale, and TRANSIENT_ND_UNITS of
     the cell's own time at that step. A settling of N_ND_MAX steps or more, which leaves a simulation no step to record
@@ -379,7 +381,7 @@ def _settling(dt_exp: float, t_scale_hi: float, frame_interval: float, time_unit
     return dt_nd_min, steady_idx
 
 
-def _frame_count(recording, frame_interval: float, conditions: dict) -> int:
+def frame_count(recording, frame_interval: float, conditions: dict) -> int:
     """The frames of ``recording``: its length over the frame interval, rounded. A ValueError for a recording that names
     no condition of ``conditions``, or whose length is not a whole number of frames, at least
     ``experiments.FEWEST_FRAMES``, by the reader's own rule: a length between two frames would be cut short unseen."""
@@ -394,7 +396,7 @@ def _frame_count(recording, frame_interval: float, conditions: dict) -> int:
     return count
 
 
-def _rows(nd, rescale, inits, compiled) -> int:
+def row_count(nd, rescale, inits, compiled) -> int:
     """The number of rows the parameters give, once ``nd`` and ``rescale`` give one count of them, ``nd`` the model's
     parameters, and ``inits``, when given, one start of every variable for each. A ValueError otherwise."""
     rows = rescale.shape[0] if rescale.dim() == 2 else 0
@@ -447,8 +449,8 @@ def _channel(fn, channel, states, params, rescale, rescale_idx, noise) -> torch.
     return value
 
 
-def _drive_at_frames(compiled, components, rows: int, n_frames: int, frame_interval: float, dtype,
-                     device) -> torch.Tensor:
+def drive_at_frames(compiled, components, rows: int, n_frames: int, frame_interval: float, dtype,
+                    device) -> torch.Tensor:
     """A recording's drive at its frames on today's simulator, ``(rows, entry points, frames)``: at each entry point the
     sum of its ``components``, in their order, each evaluated in the experiment's physical units (``drives.carrier``)
     at the frames' times in seconds, counted from the first frame, so in the unit the experiment gives the entry
@@ -537,58 +539,89 @@ def _most_components(compiled, slots: list) -> int:
                 for name in compiled.entry_names), default=0)
 
 
+class _CardCannotRun(Refusal):
+    """The refusal under the model of a card that cannot build or test-launch its kernel (``card_kernel``), the card's
+    failure its cause: what the recordings call's fallback takes, and nothing else."""
+
+
+def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: torch.Tensor, device, *,
+                conditions=((None,),), params: torch.Tensor | None = None,
+                peak: _CallPeak | None = None) -> fused.Kernel:
+    """The card's kernel of ``compiled`` recording ``channels``, on the step today's simulator takes for the model,
+    built on ``device``'s card (torch's current one for a device that is not a card) and test-launched (``test_launch``)
+    for each of ``conditions``, each launch's slots' conditions (one launch of a spontaneous recording by default), at
+    ``params``, a row of the model's parameters (ones by default), with the measurement ``noise``: the card's one
+    preparation, which the recordings call and the trainer's simulation call (core/SBI/training_rows.py) share. The
+    card's free memory is read first: a card whose reading fails cannot run its kernel, rather than run against the
+    small budget the planner keeps for a card it cannot read. Then ``peak``, when given, is counted against the card's
+    budget, and past it an out-of-memory error is raised as it is (``_CallPeak.refuse_past_the_budget``).
+
+    A card that cannot run its kernel (no CUDA device, a free memory that cannot be read, NVRTC refusing the source,
+    the driver refusing to load or launch it) is refused under the model, saying why, the card's failure the refusal's
+    cause. An out-of-memory error in reading the card's free memory, in building the kernel or in test-launching it
+    says that the card is short of memory, not that it cannot run the kernel: it is raised as it is, for the caller to
+    simulate fewer rows (a reading fails just so on a card refusing service)."""
+    device = torch.device(device)
+    failed = None
+    try:
+        if not torch.cuda.is_available():
+            raise RuntimeError("no CUDA device is available here")
+        with torch.cuda.device(device if device.type == "cuda" else None):
+            card = torch.device("cuda", torch.cuda.current_device())
+        torch.cuda.mem_get_info(card)
+    except _FAILURES as err:
+        if pipeline._is_oom(err):
+            raise
+        failed = err
+    else:
+        # Out of the try: an out-of-memory error is a RuntimeError, and a call past the card's budget is no failure of
+        # the card's kernel.
+        if peak is not None:
+            peak.refuse_past_the_budget(card)
+        try:
+            with torch.cuda.device(card):
+                kernel = fused.build(compiled, channels, corrected=not compiled.self_dependent_noise)
+            test_launch(fused.simulate, kernel, compiled, conditions,
+                        torch.ones((1, len(compiled.param_names))) if params is None else params, noise)
+            return kernel
+        except _FAILURES as err:
+            if pipeline._is_oom(err):
+                # A card short of memory is no card that cannot run its kernel: raised as it is, for the caller to
+                # simulate fewer rows, as a launch's out-of-memory error is.
+                raise
+            failed = err
+    raise _CardCannotRun(f"The card's simulation kernel for the model '{model}' could not be built and test-launched, "
+                         f"so nothing was simulated: {_why(failed)}", field="model") from failed
+
+
 def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tuple[str, str]], conditions: list,
            params: torch.Tensor, noise: torch.Tensor, device: torch.device, peak: _CallPeak):
     """The function that simulates the call, ``fused.simulate`` for the card's kernel or ``cpu_kernel.simulate`` for
     the processor's copy, and its kernel, built from ``compiled`` recording ``channels`` on the step the model takes,
     and test-launched for each of the call's launches (``conditions``, each launch's slots' conditions;
-    ``_test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, built
-    on that device or on torch's current one; the processor's copy otherwise, and when the card's cannot be built or
-    test-launched, or the card's free memory cannot be read, and ``fallback`` allows, with one warning record saying
-    why, logged once the copy is built and test-launched. Before either kernel is built, the whole call, ``peak``, is
-    counted against the budget of the device that kernel runs on, and past it an out-of-memory error is raised as it is
-    (``_CallPeak.refuse_past_the_budget``), which no fallback takes; so is an out-of-memory error in building or
-    test-launching the card's kernel. Refused under the model, saying why, when the kernel the call runs on cannot be
-    built or test-launched, naming the card's failure too when the processor's copy was the fallback."""
-    corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
+    ``test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, prepared
+    by ``card_kernel`` on that device or on torch's current one; the processor's copy otherwise, and when the card's
+    cannot be built or test-launched, or the card's free memory cannot be read, and ``fallback`` allows, with one
+    warning record saying why, logged once the copy is built and test-launched. Before either kernel is built, the
+    whole call, ``peak``, is counted against the budget of the device that kernel runs on, and past it an out-of-memory
+    error is raised as it is (``_CallPeak.refuse_past_the_budget``), which no fallback takes; so is an out-of-memory
+    error in reading the card's free memory, or in building or test-launching the card's kernel. Refused under the
+    model, saying why, when the kernel the call runs on cannot be built or test-launched, naming the card's failure too
+    when the processor's copy was the fallback."""
     failed_on_the_card = None
     if engine == "card" or (engine == "auto" and device.type == "cuda"):
-        card = None
         try:
-            if not torch.cuda.is_available():
-                raise RuntimeError("no CUDA device is available here")
-            with torch.cuda.device(device if device.type == "cuda" else None):
-                found = torch.device("cuda", torch.cuda.current_device())
-            # The card's free memory, read here: a card whose reading fails cannot run its kernel, and the call goes to
-            # the processor's copy, or is refused, rather than run on the card against the small budget the planner
-            # keeps for a card it cannot read.
-            torch.cuda.mem_get_info(found)
-            card = found
-        except _FAILURES as err:
-            failed_on_the_card = err
-        if card is not None:
-            # Out of the try: an out-of-memory error is a RuntimeError, and the call past the card's budget is no
-            # failure of the card's kernel for the processor's copy to take over.
-            peak.refuse_past_the_budget(card)
-            try:
-                with torch.cuda.device(card):
-                    kernel = fused.build(compiled, channels, corrected=corrected)
-                _test_launch(fused.simulate, kernel, compiled, conditions, params, noise)
-                return fused.simulate, kernel
-            except _FAILURES as err:
-                if pipeline._is_oom(err):
-                    # A card short of memory is no card that cannot run its kernel: raised as it is, for the caller to
-                    # simulate fewer rows, as a launch's out-of-memory error is.
-                    raise
-                failed_on_the_card = err
-        if not fallback:
-            why = _why(failed_on_the_card)
-            raise Refusal(f"The card's simulation kernel for the model '{model}' could not be built and test-launched, "
-                          f"so nothing was simulated: {why}", field="model") from failed_on_the_card
+            return fused.simulate, card_kernel(compiled, model, channels, noise, device, conditions=conditions,
+                                               params=params, peak=peak)
+        except _CardCannotRun as refused:
+            if not fallback:
+                raise
+            failed_on_the_card = refused.__cause__
+    corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
     peak.refuse_past_the_budget(torch.device("cpu"), failed_on_the_card)
     try:
         kernel = cpu_kernel.build(compiled, channels, corrected=corrected)
-        _test_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
+        test_launch(cpu_kernel.simulate, kernel, compiled, conditions, params, noise)
     except _FAILURES as err:
         if failed_on_the_card is None:
             raise Refusal(f"The processor's copy of the simulation kernel for the model '{model}' could not be built "
@@ -609,7 +642,7 @@ def _why(err: BaseException) -> str:
     return str(err) or type(err).__name__
 
 
-def _test_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, noise: torch.Tensor) -> None:
+def test_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, noise: torch.Tensor) -> None:
     """``kernel`` launched by ``run`` (``fused.simulate`` or ``cpu_kernel.simulate``) on two rows at ``params``, the
     call's first row, once for each of the call's launches, ``conditions`` holding each launch's slots' conditions, so
     that each launch's drive layout is built and run: on ``_TEST_CLOCK``, from starts of 0, every channel at a scale of
@@ -653,7 +686,7 @@ def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
                               f"test-launched: {type(err).__name__}: {err}") from err
 
 
-def _channel_columns(channels, rescale: torch.Tensor, rescale_idx: dict) -> tuple[torch.Tensor, torch.Tensor]:
+def channel_columns(channels, rescale: torch.Tensor, rescale_idx: dict) -> tuple[torch.Tensor, torch.Tensor]:
     """Each channel's scale and offset for each row, ``(rows, channels)`` each, in the box's dtype, as today's
     arithmetic takes them (``_channel``): the box's column of the scale's name, or 1 for a channel without one; the
     box's column of the offset's name, or the number it is."""
@@ -682,8 +715,8 @@ def _entry_scales(compiled, driven: list[int], nd, nd_idx: dict, rescale, rescal
     scales = rescale.new_ones((rescale.shape[0], len(compiled.entry_points)))
     for k in driven:
         entry = compiled.entry_points[k]
-        scales[:, k] = drives._scale(compiled, entry, drives.scale_source(entry, rescale_idx), nd, nd_idx, rescale,
-                                     rescale_idx, constants)
+        scales[:, k] = drives.entry_scale(compiled, entry, drives.scale_source(entry, rescale_idx), nd, nd_idx, rescale,
+                                          rescale_idx, constants)
     return scales
 
 
