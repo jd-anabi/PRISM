@@ -87,10 +87,12 @@ rules:
 - A green suite does not certify the GPU path. The gpu-marked tests do run on the card inside every fast
   gate when CUDA is present (four in `tests/test_gpu_paths.py`: an inference, and a training, a kept
   training and a kept round resumed, each tiny; ten in `tests/test_user_sbi.py`, one in
-  `tests/test_diagnostics.py`, 19 in `tests/test_kernel_printer.py`, 34 in `tests/test_fused_kernel.py`,
-  5 in `tests/test_cpu_kernel.py` and 12 in `tests/test_recordings.py`), but they are not a substitute:
+  `tests/test_diagnostics.py`, 19 in `tests/test_kernel_printer.py`, 35 in `tests/test_fused_kernel.py`,
+  5 in `tests/test_cpu_kernel.py`, 15 in `tests/test_recordings.py`, 7 in `tests/test_statistic_sets.py`,
+  26 in `tests/test_training_rows.py` and 1 in `tests/test_hybrid.py`), but they are not a substitute:
   today's simulator's run nothing at real size and read no real bounds or cell files; the fused
-  simulator's read the shipped files, at small sizes. After touching code that moves tensors, run the
+  simulator's read the shipped files, at small sizes; the hybrid representation's run its statistic
+  sets at a real size and its trainer only at small sizes. After touching code that moves tensors, run the
   card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends a
   training like a power cut right after a chosen pass is saved), from the repo root — and check
   `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also run
