@@ -51,10 +51,12 @@ ON THE KERNELS
       kernel is built and test-launched for every launch. A call past the budget raises an out-of-memory error
       before anything is built or drawn, counted on the processor's budget after a fallback, and on the card a call
       holds no more than its count. A card's kernel that cannot be built, whose PTX the scan refuses or whose
-      test-launch fails sends a small job to the processor's copy with one warning record, logged once the copy runs,
-      or is refused under the model without the fallback; a processor's copy that cannot be built is refused under the
-      model, naming both failures after a fallback, with no warning. A launch that fails after that stops the call,
-      naming its engine, and an out-of-memory error or a ValueError reaches the caller as it was raised.
+      test-launch fails, and a card whose free memory cannot be read, send a small job to the processor's copy with one
+      warning record, logged once the copy runs, or are refused under the model without the fallback; but an
+      out-of-memory error in the card's test launch is raised as it is, with the fallback or without it. A processor's
+      copy that cannot be built is refused under the model, naming both failures after a fallback, with no warning. A
+      launch that fails after that stops the call, naming its engine, and an out-of-memory error or a ValueError
+      reaches the caller as it was raised.
 
 AND ELSEWHERE
     * The memory planner counts the settling as the one segment it is: a run's settling is integrated in one segment of
@@ -981,6 +983,62 @@ def test_a_card_kernel_that_cannot_be_built_refuses_without_fallback(typed, monk
     assert all(word in refused.value.message for word in ("card", reason)), refused.value.message
     now = generator.get_state()
     assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
+
+
+@pytest.mark.gpu
+def test_a_card_whose_memory_cannot_be_read_falls_back_to_the_processor(typed, monkeypatch, caplog):
+    """A card whose free memory cannot be read (torch.cuda.mem_get_info failing, a stand-in here) is a card that cannot
+    run its kernel. With the fallback, a small job runs on the processor's copy, with one warning record saying that the
+    card's kernel could not be built and test-launched, why, and that the recordings are simulated on the processor's
+    copy, rather than on the card against the small budget the planner keeps for a card it cannot read. Without it, the
+    call is refused under the model before anything is simulated or drawn, the sentence naming the card and why."""
+    why = "the card's free memory could not be read, for the test"
+
+    def unreadable(*args, **kwargs):
+        raise RuntimeError(why)
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", unreadable)
+    cfg = _config("master.txt", "master_entrained.txt")
+    launches = {"card": _launches(monkeypatch, 1, module=fused), "processor": _launches(monkeypatch, 1)}
+    with caplog.at_level(logging.INFO, logger="core"):
+        got = _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.05),), engine="card")
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert [(record.name, record.levelname) for record in said] == [("core.SBI.recordings", "WARNING")], said
+    assert all(word in said[0].getMessage() for word in ("card", why, "processor")), said
+    assert {name: len(calls) for name, calls in launches.items()} == {"card": 0, "processor": 1}
+    assert got[0].simulator == "fused/1" and bool(torch.isfinite(got[0].channels).all())
+    _nothing_simulated(monkeypatch)
+    generator = np.random.RandomState(3)
+    held = generator.get_state()
+    with pytest.raises(Refusal) as refused:
+        _run(typed, _acceptance(), cfg, recordings=(Recording(None, 0.05),), inits=None, rng=generator, engine="card",
+             fallback=False)
+    assert refused.value.field == "model"
+    assert all(word in refused.value.message for word in ("card", why)), refused.value.message
+    now = generator.get_state()
+    assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("fallback", [True, False])
+def test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error(typed, monkeypatch, caplog, fallback):
+    """An out-of-memory error in the card's two-row test launch says that the card is short of memory, not that it
+    cannot run its kernel: with the fallback and without it, the call raises it as it is, for its caller to simulate
+    fewer rows, as it raises an out-of-memory error from a launch: no refusal, no warning, and the processor's copy not
+    even built."""
+    for module, name in ((pipeline, "gen_obs"), (cpu_kernel, "build"), (cpu_kernel, "simulate")):
+        monkeypatch.setattr(module, name, _never)
+
+    def short(kernel, **kwargs):
+        raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 MiB, for the test")
+
+    monkeypatch.setattr(fused, "simulate", short)
+    with caplog.at_level(logging.INFO, logger="core"), pytest.raises(torch.OutOfMemoryError) as caught:
+        _run(typed, _acceptance(), _config("master.txt", "master_entrained.txt"),
+             recordings=(Recording(None, 0.05), Recording("tone", 0.05)), engine="card", fallback=fallback)
+    assert not isinstance(caught.value, Refusal) and "for the test" in str(caught.value), repr(caught.value)
+    said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
+    assert said == [], [record.getMessage() for record in said]
 
 
 @pytest.mark.parametrize("at", ["compile", "launch"])

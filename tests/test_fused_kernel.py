@@ -21,8 +21,8 @@ the model was driven by.
 
 AND: a recording past the fine-step guard is refused before anything is launched; a recording that blows up spoils its
 own frames alone; the measurement noise is a stream of its own, normal in shape; a kernel carries no double precision
-but NVIDIA's own trigonometry, and one whose PTX does is refused as it is built, before it is loaded; and what the
-kernel would misread is refused before the launch.
+but NVIDIA's own trigonometry, and one whose PTX does is refused as it is built, before it is loaded, the refusal
+counting the lines found in words that fit the count; and what the kernel would misread is refused before the launch.
 
 Every test runs on the card. Nothing here writes a file: the shipped models are registered in memory and taken out again.
 """
@@ -544,6 +544,20 @@ def test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built(specs, 
     with pytest.raises(nvrtc.CompileError) as caught:
         fused.build(compiled, [("x", "x")], corrected=True)
     assert line in str(caught.value) and fused._BUILT == {}, str(caught.value)
+
+
+def test_the_double_precision_scan_says_one_line_for_one(specs, monkeypatch):
+    """The refusal of a kernel whose PTX computes in double precision counts the lines the scan found in words that fit
+    the count: "at 1 line:" when the scan finds one, and "at 2 lines:" when it finds two."""
+    compiled = specs[_TYPED].compiled
+    line = "add.f64 %fd3, %fd1, %fd2;"
+    for found, said in ((1, "at 1 line:"), (2, "at 2 lines:")):
+        monkeypatch.setattr(fused, "_BUILT", {})
+        monkeypatch.setattr(fused, "_LAYOUTS", {})
+        monkeypatch.setattr(nvrtc, "unexpected_double_precision", lambda ptx, many=found: [line] * many)
+        with pytest.raises(nvrtc.CompileError) as caught:
+            fused.build(compiled, [("x", "x")], corrected=True)
+        assert said in str(caught.value), str(caught.value)
 
 
 def test_a_kernel_is_built_once_for_its_source_and_refuses_what_it_cannot_build(specs, monkeypatch):

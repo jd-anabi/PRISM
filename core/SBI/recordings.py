@@ -60,8 +60,9 @@ when the recordings are kept on that device, every recording once cut and every 
 twice what its kernel's own check counts. Past the budget the call raises an out-of-memory error, naming the rows that
 fit the whole call, which reaches the caller as it is, for it to simulate fewer rows: nothing splits a call. A launch is
 held whole too, every row of it at once (``fused.simulate``). A ValueError from a launch, a refusal or a caller's
-mistake, reaches the caller as it was raised; any other failure of a launch, once the kernel was built and
-test-launched, stops the call with ``SimulationError``, naming the engine, the error chained.
+mistake, reaches the caller as it was raised, and so does an out-of-memory error from a launch, for the caller to
+simulate fewer rows; any other failure of a launch, once the kernel was built and test-launched, stops the call with
+``SimulationError``, naming the engine, the error chained.
 
 THE ORDER OF RANDOM DRAWS. The starts, unless the caller gives them, recording by recording in the design's order, each
 recording's for every row (``user_prior.drawn_inits``, from the numpy generator given, numpy's global one by default,
@@ -96,13 +97,17 @@ AND ON A KERNEL, after those and before anything is spent or drawn: a recording 
 is. Then the call is counted whole against the budget of the device its kernel runs on, an out-of-memory error past it
 (THE CALL'S MEMORY). Then the kernel is built, from the call's own model, channels and step, and test-launched on two
 rows, once for each launch the call will make, so that each launch's drive layout is built and run (``_test_launch``).
-The card's kernel that cannot be built or test-launched (no CUDA device, NVRTC refusing its source, the driver refusing
-to load or launch it) sends the call to the processor's copy with ``fallback``, counted again against the processor's
-budget, and the call logs one warning record saying why once the copy is built and test-launched; without ``fallback``
-the call is refused under the model, saying why. The processor's copy that cannot be built or test-launched (Zig's C
-compiler missing, or refusing its source) is refused under the model, saying why, and naming the card's failure too
-when it came after one. A constant the printer refuses is refused as the printer refuses it, on either target: under
-the model, or under the experiment in a recorded channel.
+The card's kernel that cannot be built or test-launched (no CUDA device, a card whose free memory cannot be read, NVRTC
+refusing its source, the driver refusing to load or launch it) sends the call to the processor's copy with
+``fallback``, counted again against the processor's budget, and the call logs one warning record saying why once the
+copy is built and test-launched; without ``fallback`` the call is refused under the model, saying why. A card whose
+free memory cannot be read is taken as one that cannot run its kernel, so that a small job runs on the processor's
+copy rather than on the card against the small budget the planner keeps for a card it cannot read. But an
+out-of-memory error in building or test-launching the card's kernel says that the card is short of memory, not that it
+cannot run the kernel: it is raised as it is, with ``fallback`` or without it, as a launch's is. The processor's copy
+that cannot be built or test-launched (Zig's C compiler missing, or refusing its source) is refused under the model,
+saying why, and naming the card's failure too when it came after one. A constant the printer refuses is refused as the
+printer refuses it, on either target: under the model, or under the experiment in a recorded channel.
 """
 from __future__ import annotations
 
@@ -187,9 +192,9 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
     none of ``ENGINES``, a ``dtype`` other than single precision on a kernel, a ``seed`` on today's simulator,
     parameters or starts of the wrong shape, or a recording that names no condition of the experiment or holds no whole
     number of frames. On a kernel, a call whose whole peak, counted before anything is built or drawn, passes the
-    memory budget raises an out-of-memory error naming the rows that fit, as the module says, and is never split; a
-    ValueError from a launch reaches the caller as it was raised, and any other failure of a launch raises
-    ``SimulationError``."""
+    memory budget raises an out-of-memory error naming the rows that fit, as the module says, and is never split; an
+    out-of-memory error in the card's test launch or in a launch, and a ValueError from a launch, reach the caller as
+    they were raised, and any other failure of a launch raises ``SimulationError``."""
     compiled = getattr(spec, "compiled", None)
     if not getattr(spec, "is_user_model", False) or compiled is None:
         raise ValueError(f"The recordings of an experiment are simulated for a model of one's own, compiled from its "
@@ -539,11 +544,12 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
     and test-launched for each of the call's launches (``conditions``, each launch's slots' conditions;
     ``_test_launch``), before anything is spent. The card's kernel for "card", and for "auto" on a CUDA device, built
     on that device or on torch's current one; the processor's copy otherwise, and when the card's cannot be built or
-    test-launched and ``fallback`` allows, with one warning record saying why, logged once the copy is built and
-    test-launched. Before either kernel is built, the whole call, ``peak``, is counted against the budget of the device
-    that kernel runs on, and past it an out-of-memory error is raised as it is (``_CallPeak.refuse_past_the_budget``),
-    which no fallback takes. Refused under the model, saying why, when the kernel the call runs on cannot be built or
-    test-launched, naming the card's failure too when the processor's copy was the fallback."""
+    test-launched, or the card's free memory cannot be read, and ``fallback`` allows, with one warning record saying
+    why, logged once the copy is built and test-launched. Before either kernel is built, the whole call, ``peak``, is
+    counted against the budget of the device that kernel runs on, and past it an out-of-memory error is raised as it is
+    (``_CallPeak.refuse_past_the_budget``), which no fallback takes; so is an out-of-memory error in building or
+    test-launching the card's kernel. Refused under the model, saying why, when the kernel the call runs on cannot be
+    built or test-launched, naming the card's failure too when the processor's copy was the fallback."""
     corrected = not compiled.self_dependent_noise           # the step today's simulator takes, as the kernel's
     failed_on_the_card = None
     if engine == "card" or (engine == "auto" and device.type == "cuda"):
@@ -552,7 +558,12 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
             if not torch.cuda.is_available():
                 raise RuntimeError("no CUDA device is available here")
             with torch.cuda.device(device if device.type == "cuda" else None):
-                card = torch.device("cuda", torch.cuda.current_device())
+                found = torch.device("cuda", torch.cuda.current_device())
+            # The card's free memory, read here: a card whose reading fails cannot run its kernel, and the call goes to
+            # the processor's copy, or is refused, rather than run on the card against the small budget the planner
+            # keeps for a card it cannot read.
+            torch.cuda.mem_get_info(found)
+            card = found
         except _FAILURES as err:
             failed_on_the_card = err
         if card is not None:
@@ -565,6 +576,10 @@ def _ready(engine: str, fallback: bool, compiled, model: str, channels: list[tup
                 _test_launch(fused.simulate, kernel, compiled, conditions, params, noise)
                 return fused.simulate, kernel
             except _FAILURES as err:
+                if pipeline._is_oom(err):
+                    # A card short of memory is no card that cannot run its kernel: raised as it is, for the caller to
+                    # simulate fewer rows, as a launch's out-of-memory error is.
+                    raise
                 failed_on_the_card = err
         if not fallback:
             why = _why(failed_on_the_card)

@@ -432,8 +432,9 @@ def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, cor
             doubles = nvrtc.unexpected_double_precision(ptx)
             if doubles:
                 more = f"; and {len(doubles) - 5:,} more" if len(doubles) > 5 else ""
+                lines = f"{len(doubles):,} line{'' if len(doubles) == 1 else 's'}"
                 raise nvrtc.CompileError(f"NVRTC compiled {_NAME} to PTX that computes in double precision, which no "
-                                         f"kernel of the fused simulator may, at {len(doubles):,} lines: "
+                                         f"kernel of the fused simulator may, at {lines}: "
                                          f"{'; '.join(doubles[:5])}{more}.")
             function = nvrtc.load(ptx, _NAME)
         kernel = Kernel(source=source, ptx=ptx, function=function, device=device, corrected=bool(corrected),
