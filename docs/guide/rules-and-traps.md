@@ -917,7 +917,12 @@ How the statistic sets, the trainer's simulation call, the network and its train
   memory would change its recording. Guard: `RowSimulator.simulate` orders a pass's rows stably by
   stride, a row's global index its place in that order, and launches each stride apart on its rows'
   `rows_clock`, asserting that the launch's stride is theirs, so that each row runs the clock
-  `clock.frame_clock` gives it at its own time scale, as it would alone. Pinned by
+  `clock.frame_clock` gives it at its own time scale, as it would alone. Not to the last bit at
+  every frame interval: `rows_clock` takes the frame interval over a tensor of time scales, which
+  torch computes as the tensor's reciprocal times the interval, two roundings where `frame_clock`
+  divides once, so a row's step in double precision is `frame_clock`'s exactly only when the frame
+  interval is a power of two, as the tests' 1 is; in single precision, which the kernel reads, the
+  step and the stride agree but at rare rounding ties. Pinned by
   `tests/test_training_rows.py::test_each_row_runs_the_clock_it_would_run_alone`,
   `::test_rows_of_another_stride_leave_a_strides_rows_unchanged` and
   `::test_the_step_divisor_halves_every_fine_step`.
@@ -961,11 +966,15 @@ How the statistic sets, the trainer's simulation call, the network and its train
   width, the largest of them, a range of no width (a number that never moved over the training rows)
   taken as one unit wide, so that a rare flag's other value lies a finite way out and cannot make the
   threshold infinite; `fit_spread` sets its threshold at the 99.9th percentile over the validation's
-  finite rows, beside the distance's; and a threshold that is not finite is said in a warning record.
-  Pinned by `tests/test_hybrid.py::test_an_input_beyond_the_training_range_is_flagged_by_its_excursion`
+  finite rows, beside the distance's; a threshold that is not finite is said in a warning record;
+  and a score that is not finite, a NaN representation of a finite row's or an excursion against a
+  bound that is not a number, reads infinite, where as NaN it would lie past no threshold and make a
+  validation's threshold NaN. Pinned by
+  `tests/test_hybrid.py::test_an_input_beyond_the_training_range_is_flagged_by_its_excursion`
   (a log scale beyond the range read by the network exactly as one at its edge, and flagged),
-  `::test_a_number_constant_over_the_training_rows_is_measured_one_unit_wide` and
-  `::test_a_threshold_that_is_not_finite_is_said_in_a_warning`.
+  `::test_a_number_constant_over_the_training_rows_is_measured_one_unit_wide`,
+  `::test_a_threshold_that_is_not_finite_is_said_in_a_warning` and
+  `::test_a_finite_row_whose_score_is_not_finite_lies_infinitely_far`.
 
 ### The chi probe set and its Fisher
 

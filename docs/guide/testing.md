@@ -118,7 +118,7 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 15 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 6 in `tests/test_statistic_sets.py`, 26 in `tests/test_training_rows.py` and 1
+    representation's: 7 in `tests/test_statistic_sets.py`, 26 in `tests/test_training_rows.py` and 1
     in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -218,18 +218,18 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (35 tests, 6 of them on the card): the generic set's 47 numbers
+  `tests/test_statistic_sets.py` (36 tests, 7 of them on the card): the generic set's 47 numbers
   against independent float64 computations of their definitions in numpy and scipy, and against
   known answers; its properties (an offset or a scale, a stationary recording's start, a batch
   against its rows one at a time, float32 against float64) and its edges (a constant recording, a
   non-finite one, no peak); today's features bit for bit as today's code computes them; and
   choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
-  nearest names). `tests/test_training_rows.py` (28 tests, 26 of them on the card): the trainer's
+  nearest names). `tests/test_training_rows.py` (30 tests, 26 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   and the step divisor; the keys; the reduction against the kernel's own output, the caller's order
   and the reduction of recordings a caller holds; a pass that reads no set; what is not finite; what
-  is refused or raised before anything is spent; and the memory. `tests/test_hybrid.py` (21 tests, 1
+  is refused or raised before anything is spent; and the memory. `tests/test_hybrid.py` (26 tests, 1
   of them on the card): the network, its scaling, the trainer, the evaluation and the two checks, on
   synthetic rows of an autoregressive recording whose coefficient is the parameter. None writes a
   file; `tests/test_training_rows.py` registers the models of your own from their files and takes
@@ -692,8 +692,10 @@ four, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recording
 on the card, run them alone, from the repository root:
 `python -m pytest -m gpu tests/test_statistic_sets.py tests/test_training_rows.py tests/test_hybrid.py -q`.
 
-- `tests/test_statistic_sets.py`, 6: on the card, float32 within each number's tolerance of float64;
-  a batch against its rows one at a time, its halves and its frame-major copy, bit for bit, and
+- `tests/test_statistic_sets.py`, 7: on the card, the generic set's two kernels compiled and loaded,
+  with no warning record (a source that stopped compiling would leave torch's operations computing
+  the same numbers, and every other card test passing); float32 within each number's tolerance of
+  float64; a batch against its rows one at a time, its halves and its frame-major copy, bit for bit, and
   1,024 recordings of 1,000 frames against their halves; a recording that is not finite, in either
   set, a row of NaN beside neighbours it leaves as they were; today's features bit for bit as today's
   code computes them on the card; and each set at the shortest and the longest recording, 1,024

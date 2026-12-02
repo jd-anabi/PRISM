@@ -11,24 +11,29 @@ hundred rows), on the processor unless marked:
     * The scaling clips each input at its 0.1 and 99.9 percentiles over the finite rows, as numpy computes them, and
       standardises it by the clipped values' mean and standard deviation (one of 0 read as 1); the network holds it in
       buffers, which no training step moves; with no finite row it is refused.
-    * A tiny training learns the parameter: the held-out log density stands above the prior's. A training repeats itself
-      from its seed, bit for bit on the processor, and leaves the caller's generators as they were.
+    * A tiny training learns the parameter: the held-out log density stands above the prior's, and the network handed
+      back is the one inside the flow, every weight of it moved. A training repeats itself from its seed, bit for bit on
+      the processor, and leaves the caller's generators as they were.
     * The recipe: the learning rate halves after its epochs without an improvement, the training stops on its patience
-      and its best state is restored, the wall-clock cap stops it and says so, and fresh rows are asked for once a pass,
-      their rows that are not finite dropped and counted.
+      and its best state is restored, the wall-clock cap stops it and says so, counting from the call's start, the
+      making of fresh rows included; fresh rows are asked for once a pass, the last pass's let go first, their rows that
+      are not finite dropped and counted every pass, and a fixed set's counted once.
     * The evaluation: a row's log density is the flow's, less the z-scoring's log spread; coverage and narrowing as
       defined, on draws whose coverage is known.
     * The step check passes at chance and fails on a shift. The in-distribution check: held-out Gaussian
       representations' squared distances average their width and an outlier is flagged; an input beyond the training
       range is flagged by its excursion, which the clipping hides from the representation; a number constant over the
       training rows is measured one unit wide, so a flag's rare value neither lies infinitely far nor blinds the
-      threshold; a threshold that cannot be finite is said in a warning; the spread reads finite rows only.
+      threshold; a threshold that cannot be finite is said in a warning; the spread reads finite rows only; a finite
+      row whose score is not finite lies infinitely far; and a covariance that cannot be inverted is refused.
 
 Nothing here writes a file.
 """
 import dataclasses
+import gc
 import logging
 import math
+import weakref
 from types import SimpleNamespace
 
 import numpy as np
@@ -325,17 +330,22 @@ def test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left():
 # ── the trainer ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_tiny_training_learns_the_parameter(ar1):
     """A tiny training on a few hundred rows: the held-out log density of the coefficient stands well above the prior's
-    (uniform on its box); the trained network is the one handed in, its scaling the one it was built with; the
-    training says how it went."""
+    (uniform on its box); the network the training hands back is the one inside its flow, and its every weight moved in
+    training, its scaling the one it was built with (an sbi that copied the network into the flow would leave the one
+    handed back untrained, and the checks that read it, the step check and the spread, reading an untrained network);
+    the training says how it went."""
     embedding = _embedding(ar1.training.reduced)
     lo = embedding.lo.clone()
+    first = [p.detach().clone() for p in embedding.parameters()]
     recipe = Recipe(batch=64, max_epochs=40, halve_after=3, stop_after=6, wall_s=600.0)
     trained = train(embedding, ar1.training, ar1.validation, recipe=recipe, seed=1, flow=_SMALL_FLOW, device="cpu")
     density = log_densities(trained, ar1.test, ar1.log_sd_sum)
     prior = -math.log(_HIGH - _LOW)
     assert density.shape == (256,) and bool(torch.isfinite(density).all())
     assert float(density.mean()) > prior + 1.0, (float(density.mean()), prior)
-    assert trained.embedding is embedding and torch.equal(embedding.lo, lo)
+    assert any(module is trained.embedding for module in trained.estimator.modules())
+    assert all(not torch.equal(p, q) for p, q in zip(trained.embedding.parameters(), first))
+    assert torch.equal(trained.embedding.lo, lo)
     info = trained.info
     assert set(info) == _INFO
     assert info["stop"] in ("patience", "max_epochs") and 1 <= info["epochs"] <= 40
@@ -424,6 +434,31 @@ def test_the_wall_clock_cap_stops_and_says_so(ar1, monkeypatch, caplog):
     assert len(warned) == 1 and "wall-clock cap of 250 s" in warned[0], warned
 
 
+def test_the_wall_clock_cap_counts_the_making_of_fresh_rows(ar1, monkeypatch):
+    """The cap counts from the call's start, the making of fresh rows included: a call for a pass's rows that takes
+    200 s and a pass that takes 100 s, against a cap of 250 s, stop the training after its first epoch, 300 s in. A cap
+    counted from after the first pass's rows were made would stop it after its second epoch, and one blind to the rows'
+    making after its third."""
+    now = [1000.0]
+    real = hybrid_training._one_pass
+
+    def slow(*args):
+        now[0] += 100.0
+        return real(*args)
+
+    def fresh(k):
+        now[0] += 200.0
+        return ar1.training
+
+    monkeypatch.setattr(hybrid_training, "_one_pass", slow)
+    monkeypatch.setattr(hybrid_training, "time", SimpleNamespace(perf_counter=lambda: now[0]))
+    trained = train(_embedding(ar1.training.reduced, learned=False), fresh, ar1.validation,
+                    recipe=Recipe(batch=64, halve_after=100, stop_after=100, max_epochs=100, wall_s=250.0),
+                    seed=2, flow=_SMALL_FLOW, device="cpu")
+    info = trained.info
+    assert (info["stop"], info["epochs"], info["passes"], info["minutes"]) == ("wall_clock", 1, 1, 5.0)
+
+
 def test_fresh_rows_are_asked_for_once_a_pass(ar1, monkeypatch):
     """A training handed a call for its rows asks it once a pass, with the pass's place from 0, and trains each pass on
     that pass's rows, read without those that are not finite; it counts the passes made and every row it dropped,
@@ -454,6 +489,40 @@ def test_fresh_rows_are_asked_for_once_a_pass(ar1, monkeypatch):
     for k, (_rows, read) in enumerate(handed):
         assert torch.equal(read, torch.arange(k, 384)), k
     assert (trained.info["passes"], trained.info["epochs"], trained.info["dropped"]) == (4, 4, 0 + 1 + 2 + 3 + 2)
+
+
+def test_fresh_rows_of_the_last_pass_are_let_go_before_the_next_are_made(ar1):
+    """A training on fresh rows holds no pass's rows when it asks for the next pass's: the two would sit in pinned
+    memory together, each in a block torch rounds up to a power of two. Each pass's rows are new here, and gone
+    (collected) when the next pass's are asked for."""
+    made = []
+
+    def fresh(k):
+        if made:
+            gc.collect()
+            assert made[-1]() is None, f"pass {k - 1}'s rows were still held when pass {k}'s were asked for"
+        reduced = ar1.training.reduced
+        rows = Rows(ar1.training.theta.clone(), dataclasses.replace(reduced, traces=reduced.traces.clone()))
+        made.append(weakref.ref(rows))
+        return rows
+
+    train(_embedding(ar1.training.reduced, learned=False), fresh, ar1.validation,
+          recipe=Recipe(batch=64, max_epochs=3, wall_s=600.0), seed=2, flow=_SMALL_FLOW, device="cpu")
+    assert len(made) == 3
+
+
+def test_the_rows_of_a_fixed_set_that_are_not_finite_are_counted_once(ar1):
+    """A fixed set's rows that are not finite are dropped from every pass and counted once, beside the validation's;
+    fresh rows are counted every pass (``test_fresh_rows_are_asked_for_once_a_pass``)."""
+    def spoiled(rows: Rows, count: int) -> Rows:
+        finite = rows.reduced.finite.clone()
+        finite[:count] = False
+        return Rows(rows.theta, dataclasses.replace(rows.reduced, finite=finite))
+
+    trained = train(_embedding(ar1.training.reduced, learned=False), spoiled(ar1.training, 5),
+                    spoiled(ar1.validation, 2), recipe=Recipe(batch=64, max_epochs=3, wall_s=600.0), seed=2,
+                    flow=_SMALL_FLOW, device="cpu")
+    assert (trained.info["epochs"], trained.info["passes"], trained.info["dropped"]) == (3, 0, 5 + 2)
 
 
 # ── the evaluation ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -635,13 +704,58 @@ def test_a_number_constant_over_the_training_rows_is_measured_one_unit_wide(capl
 
 
 class _Overflowing(_Leading):
-    """A stand-in for a network gone wrong: its representation is the trace's first frames, but not finite for a row
-    whose first frame is above 40, though every input of the row is finite."""
+    """A stand-in for a network gone wrong: its representation is the trace's first frames, but `value` (infinite, or
+    not a number) for a row whose first frame is above 40, though every input of the row is finite."""
+
+    def __init__(self, width: int, scaling: Scaling | None = None, value: float = math.inf):
+        super().__init__(width, scaling)
+        self.value = value
 
     def forward(self, x):
         out = x[:, :self.width].clone()
-        out[x[:, 0] > 40.0] = math.inf
+        out[x[:, 0] > 40.0] = self.value
         return out
+
+
+def test_a_finite_row_whose_score_is_not_finite_lies_infinitely_far(caplog):
+    """A network whose representation of a finite row is not a number: the row's squared distance reads infinite, as a
+    row that is not finite does, and lies past the threshold, where a NaN distance would lie past none (NaN > threshold
+    is false); one such row among the validation's 2,000 leaves the distance's threshold finite, the 99.9th percentile
+    of the rest, where a NaN among them would make it NaN, and nothing is said in a warning. An excursion that cannot be
+    measured, against a bound that is not a number, reads infinite too."""
+    rows, width = 2_000, 8
+    training, validation = _gaussian(rows, 12), _gaussian(rows, 13)
+    traces = validation.traces.clone()
+    traces[7, 0] = 50.0
+    odd = dataclasses.replace(validation, traces=traces)
+    embedding = _Overflowing(width, fit_scaling(training), value=math.nan)
+    with caplog.at_level(logging.WARNING, logger="core.SBI.hybrid"):
+        spread = fit_spread(embedding, training, odd)
+    assert math.isfinite(spread.distance_threshold), spread.distance_threshold
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == []
+    scores = distances(embedding, odd, spread)
+    assert scores[7] == math.inf and scores[7] > spread.distance_threshold
+    assert bool(torch.isfinite(torch.cat([scores[:7], scores[8:]])).all())
+    lo = spread.scaling.lo.clone()
+    lo[0] = math.nan
+    assert bool((excursions(validation, dataclasses.replace(spread.scaling, lo=lo)) == math.inf).all())
+
+
+def test_a_covariance_that_cannot_be_inverted_is_refused():
+    """A representation that never moves along one of its directions over the training's finite rows (a column held
+    at 1) has a covariance that cannot be inverted: the spread is refused with a ValueError saying so, the linear
+    algebra's own error its cause."""
+    class _Flat(_Leading):
+        def forward(self, x):
+            out = x[:, :self.width].clone()
+            out[:, 1] = 1.0
+            return out
+
+    rows, width = 600, 4
+    training, validation = _gaussian(rows, 6), _gaussian(rows, 7)
+    with pytest.raises(ValueError, match="cannot be inverted") as refused:
+        fit_spread(_Flat(width, fit_scaling(training)), training, validation)
+    assert isinstance(refused.value.__cause__, torch.linalg.LinAlgError)
 
 
 def test_a_threshold_that_is_not_finite_is_said_in_a_warning(caplog):

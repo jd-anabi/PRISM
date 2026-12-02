@@ -27,9 +27,12 @@ WHAT THESE LOCK DOWN
     * Choosing: a subset brings the flags of what it names, a group stands for its names, the sets are joined in the
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
+    * On the card: the generic set's two kernels compile and load, and each set runs at the shortest and the longest
+      recordings.
 
 The card's tests are marked for the card. Nothing here writes a file.
 """
+import logging
 import math
 
 import numpy as np
@@ -629,7 +632,9 @@ def test_a_constant_recording_gives_finite_numbers_with_both_flags_0():
 @pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
 def test_a_non_finite_recording_gives_a_row_of_nan(which, device):
     """A NaN, an infinity or a negative infinity in one frame: that row all NaN, flags included; its neighbours the
-    numbers they have beside a finite recording in its place, bit for bit."""
+    numbers they have beside a finite recording in its place, bit for bit. Today's features are not batch-invariant (a
+    row's last bits can depend on the batch it is computed in), so that for them this holds because each neighbour keeps
+    its place in a batch of the same size, the one row replaced; the generic set's rows are their own in any batch."""
     n = 2000
     good = _mixed(n, seed=37)
     chosen = [sets.choose(which)]
@@ -772,6 +777,20 @@ def test_what_is_not_a_batch_of_recordings_is_refused():
 
 
 # ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_the_generic_set_kernels_compile_and_load_on_the_card(caplog):
+    """The generic set's two kernels compile and load on the card, compiled anew here, with no warning record; and the
+    set's own, compiled once a process, are there. A source that stopped compiling would leave one warning record and
+    torch's operations computing the same numbers within float32's rounding, so that every other test on the card would
+    pass while the card ran other code than the code measured."""
+    card = torch.cuda.current_device()
+    with caplog.at_level(logging.WARNING, logger="core.SBI.statistic_sets"):
+        built = sets._card_kernels.__wrapped__(card)
+    assert built is not None and built.frames is not None and built.around is not None
+    assert [record.getMessage() for record in caplog.records] == []
+    assert sets._card_kernels(card) is not None
+
+
 @pytest.mark.gpu
 def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
     """A batch of 1,024 recordings at the shortest and the longest length, through each set: finite numbers (every

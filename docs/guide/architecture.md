@@ -1722,7 +1722,9 @@ read the `Reduced` it returns by its fields alone.
   `Reduced` in the caller's row order. A training draws each pass's two keys from a generator of its
   own, seeded by its seed (`pass_keys`, four 32-bit words), so that its passes differ and the training
   repeats itself, torch's own generators left as they were; a fixed set takes its keys from its own
-  seed (`set_keys`). A `step_divisor` multiplies every stride and the settling's steps and divides
+  seed (`set_keys`), the first keys a training seeded alike draws, so that a fixed set and a training
+  must not share a seed (`tests/test_training_rows.py::test_set_keys_equal_the_first_pass_keys_drawn_at_the_same_seed`).
+  A `step_divisor` multiplies every stride and the settling's steps and divides
   their steps, for the step check's halving at 2. A recording whose fine steps reach
   `fused.MAX_FINE_STEPS` on either side of its first frame is refused under the experiment before
   anything is drawn or launched; parameters of the wrong shape, a time scale that is not a finite
@@ -1731,8 +1733,14 @@ read the `Reduced` it returns by its fields alone.
   time scale needs (`clock.stride_for`). The pass's rows are ordered stably by stride, a row's global
   index, at which its normals are drawn, being its place in that order, and the rows of one stride
   share a launch on `clock.rows_clock`, which gives the launch that stride and each row its own step:
-  so every row runs exactly the clock `clock.frame_clock` gives it at its own time scale, as it would
-  run alone, with no step it does not need. Two things would go wrong otherwise. `rows_clock` gives
+  so every row runs the clock `clock.frame_clock` gives it at its own time scale, as it would run
+  alone, with no step it does not need. Its settling and frames are that clock's exactly; its stride
+  and step come from the frame interval over a tensor of time scales, which torch takes as the
+  tensor's reciprocal times the interval, two roundings where `frame_clock` divides once, so that its
+  step in double precision is `frame_clock`'s exactly only at a frame interval that is a power of two
+  (the tests' is 1), and its step in single precision, which the kernel reads, and its stride are
+  `frame_clock`'s but at rare rounding ties (none in a million time scales from 1 to 40 at frame
+  intervals of 0.001, 0.37 and 1/3). Two things would go wrong otherwise. `rows_clock` gives
   the rows it is handed the stride of the shortest time scale among them, so rows of several strides
   in one launch would take steps they do not need, and a launch lasts as long as its longest thread;
   and which rows shared a launch would set each row's step, so that a cut for memory, after another
@@ -1773,7 +1781,9 @@ read the `Reduced` it returns by its fields alone.
   (`::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`;
   [Memory planning](#memory-planning-and-out-of-memory-recovery) has the cap).
 - **The reduction.** Each part is reduced on the card at once, a sub-batch at a time from its first
-  row, and copied to the processor at its rows' places in the caller's order; its kernel's output is
+  row, and copied to the processor at its rows' places in the caller's order, each sub-batch's
+  results let go before the next is reduced, for the part's count holds one sub-batch's working
+  memory (`::test_a_sub_batch_is_let_go_before_the_next_is_reduced`); its kernel's output is
   let go once each recording is copied out of it. A recording gives (`training_rows.Reduced`) its
   trace, the recording less its mean over its population standard deviation, both taken in double
   precision and the trace rounded once to single precision (0 throughout where that deviation is not
@@ -1820,8 +1830,12 @@ read the `Reduced` it returns by its fields alone.
   scale lies beyond the scaling's range, in units of the range's width (a range of no width taken as
   one unit wide), the largest of them. Each threshold is the 99.9th percentile of its score over a
   validation's finite rows; a threshold that is not finite is said in a warning record; a row that is
-  not finite lies infinitely far by both. `fit_spread` is a `ValueError` when no row of either set is
-  finite, or when the training's finite rows are no more than the representation is wide. Outside a
+  not finite lies infinitely far by both, and so does a finite row whose score is not finite (a
+  network that returns NaN for it), which as NaN would lie past no threshold and make a validation's
+  threshold NaN (`tests/test_hybrid.py::test_a_finite_row_whose_score_is_not_finite_lies_infinitely_far`).
+  `fit_spread` is a `ValueError` when no row of either set is finite, when the training's finite rows
+  are no more than the representation is wide, or when their covariance cannot be inverted, the
+  linear algebra's error its cause (`::test_a_covariance_that_cannot_be_inverted_is_refused`). Outside a
   training the representations are computed 1,024 rows at a time, the network in evaluation mode for
   them and put back as it was, and the scores in double precision on the processor. Why there are two
   parts is in [The hybrid representation](science.md#the-hybrid-representation).
@@ -1838,9 +1852,11 @@ read the `Reduced` it returns by its fields alone.
   rows' making included, and read after each pass, so that a training may run past it by up to a
   pass, a stop there said in a warning record; at the end the best state is put back. The rows are a
   fixed set (`Rows`), read each pass in a new order, or a call that makes each pass's rows, called
-  with the pass's place from 0 (fresh rows). A row that is not finite (a frame, its offset, its log
-  scale, a number or a coordinate) is dropped from its pass and from the validation, and counted
-  (`Trained.info["dropped"]`); a pass or a validation with no finite row is a `ValueError`. Torch's
+  with the pass's place from 0 (fresh rows), the last pass's rows let go before the next pass's are
+  asked for, so that two passes never sit in pinned memory together. A row that is not finite (a
+  frame, its offset, its log scale, a number or a coordinate) is dropped from its pass and from the
+  validation, and counted (`Trained.info["dropped"]`: a fixed set's once, fresh rows' every pass); a
+  pass or a validation with no finite row is a `ValueError`. Torch's
   and numpy's generators are seeded for the call (`core.rng.seeded`) and put back after it; a training
   repeats itself, bit for bit on the processor, when its network was built alike, the network's first
   weights being drawn when the caller builds it; on the card a training does not repeat bit for bit.

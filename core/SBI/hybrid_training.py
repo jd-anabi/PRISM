@@ -20,9 +20,10 @@ in a warning record, a training cut short. At the end the best state is put back
 
 FRESH ROWS. A training's rows are a fixed set (``Rows``), read each pass in a new order, or a call that makes a pass's
 rows, called once a pass with the pass's place, from 0 (a caller that fitted its scaling on the first pass's rows may
-hand them back for place 0): a pass trains on its own rows alone. A row that is not finite (a frame, its offset, its
-log scale, a number, or a coordinate) is dropped from its pass and from the validation, and counted; a pass or a
-validation with no finite row is refused.
+hand them back for place 0): a pass trains on its own rows alone, and the last pass's rows are let go before the next
+pass's are asked for. A row that is not finite (a frame, its offset, its log scale, a number, or a coordinate) is
+dropped from its pass and from the validation, and counted, a fixed set's once and fresh rows' every pass; a pass or
+a validation with no finite row is refused.
 
 SEEDS. Torch's and numpy's generators are seeded from the seed for the call (``core.rng.seeded``) and put back as they
 were after it, and each pass's order is drawn from a generator of the training's own, seeded alike. A training repeats
@@ -183,8 +184,9 @@ def train(embedding: nn.Module, training: Rows | Callable[[int], Rows], validati
     """A posterior trained on ``training`` (a fixed set, or a call that makes each pass's rows), its validation loss
     read on ``validation``, by ``recipe``, from ``seed``, its flow ``flow`` with ``embedding`` its embedding, on
     ``device`` (the module's account). Returns the trained flow, its best state put back, the network, moved to
-    ``device`` with it, and how the training went. A ValueError for a training that is neither rows nor a call, and for
-    a pass or a validation with no finite row."""
+    ``device`` with it, and how the training went, ``info["dropped"]`` counting a fixed set's rows that are not finite
+    once and fresh rows' every pass, beside the validation's. A ValueError for a training that is neither rows nor a
+    call, and for a pass or a validation with no finite row."""
     started = time.perf_counter()
     device = torch.device(device)
     fresh = not isinstance(training, Rows)
@@ -204,6 +206,8 @@ def train(embedding: nn.Module, training: Rows | Callable[[int], Rows], validati
         epochs, passes, since_best, since_change, halvings = 0, int(fresh), 0, 0, 0
         while epochs < recipe.max_epochs:
             if fresh and epochs:
+                # the last pass's rows let go first: the two passes would sit in pinned memory together
+                rows = read = None
                 rows = training(epochs)
                 passes += 1
                 read, lost = _readable(rows, f"Pass {epochs}'s rows")

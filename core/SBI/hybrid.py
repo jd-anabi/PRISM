@@ -38,7 +38,9 @@ deviation of 0 as 1. The clipping hides such a recording from the representation
 first cannot: an amplitude outside the box, which the log scale alone carries, or a flag's value the training rows did
 not hold. Each part's threshold is the 99.9th percentile of its score over a validation's finite rows; a threshold that
 is not finite, past which no recording lies, is said in a warning record. A row that is not finite lies infinitely far
-by both.
+by both, and so does a finite row whose score is not finite (a network that returns NaN for it, or a bound that is
+not a number): a NaN score would lie past no threshold, and NaN among a validation's scores would make the threshold
+NaN.
 
 A batch runs through the network at once, in float32 on its device; outside a training its representations are computed
 1,024 rows at a time, and its distances and excursions in double precision on the processor. Nothing here writes a
@@ -226,10 +228,16 @@ def _representations(embedding: nn.Module, reduced, index: torch.Tensor) -> torc
     return torch.cat(parts)
 
 
+def _scored(scores: torch.Tensor) -> torch.Tensor:
+    """``scores`` with each that is not finite read as infinite."""
+    return torch.where(torch.isfinite(scores), scores, torch.full_like(scores, math.inf))
+
+
 def _squared_distances(seen: torch.Tensor, mean: torch.Tensor, precision: torch.Tensor) -> torch.Tensor:
-    """Each representation's squared Mahalanobis distance from ``mean`` under ``precision``."""
+    """Each representation's squared Mahalanobis distance from ``mean`` under ``precision``, infinite where it is not
+    finite."""
     centred = seen - mean
-    return ((centred @ precision) * centred).sum(dim=1)
+    return _scored(((centred @ precision) * centred).sum(dim=1))
 
 
 def _threshold(scores: torch.Tensor, score: str) -> float:
@@ -249,8 +257,9 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
     """The in-distribution check of ``embedding`` (a network holding its ``scaling``), from a training's rows and a
     validation's (each a ``Reduced``), each read over its finite rows alone: the representation's mean and the inverse
     of its covariance over the training's, and each score's 99.9th percentile over the validation's. A ValueError when
-    no row of either is finite, or when the training's finite rows are too few for a covariance of the
-    representation's width. A threshold that is not finite is said in a warning record."""
+    no row of either is finite, when the training's finite rows are too few for a covariance of the representation's
+    width, or when their covariance cannot be inverted (a representation that never moves along one of its directions
+    over them). A threshold that is not finite is said in a warning record."""
     seen = _representations(embedding, training, _finite_rows(training, "The spread's mean and covariance"))
     rows, width = seen.shape
     if rows <= width:
@@ -258,7 +267,11 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
                          f"({width}); {rows} are finite.")
     mean = seen.mean(dim=0)
     centred = seen - mean
-    precision = torch.linalg.inv(centred.T @ centred / (rows - 1))
+    try:
+        precision = torch.linalg.inv(centred.T @ centred / (rows - 1))
+    except torch.linalg.LinAlgError as err:
+        raise ValueError(f"The spread's covariance over the {rows:,} finite training rows cannot be inverted: the "
+                         f"representation never moves along one of its {width} directions over them. {err}") from err
     read = _finite_rows(validation, "The spread's thresholds")
     distance = _squared_distances(_representations(embedding, validation, read), mean, precision)
     return Spread(mean=mean, precision=precision, distance_threshold=_threshold(distance, "distance"),
@@ -268,7 +281,7 @@ def fit_spread(embedding: nn.Module, training, validation) -> Spread:
 
 def distances(embedding: nn.Module, reduced, spread: Spread) -> torch.Tensor:
     """Each row's squared Mahalanobis distance from the spread's mean, its representation by ``embedding``: ``(rows,)``
-    float64 on the processor, infinite for a row that is not finite."""
+    float64 on the processor, infinite for a row that is not finite and for a distance that is not."""
     finite = reduced.finite.to("cpu")
     out = torch.full((finite.numel(),), math.inf, dtype=torch.float64)
     read = torch.nonzero(finite).squeeze(1)
@@ -281,10 +294,11 @@ def excursions(reduced, scaling: Scaling) -> torch.Tensor:
     """Each row's excursion: how far each of its numbers, its offset and its log scale lies beyond the scaling's range,
     from ``lo`` to ``hi``, in units of the range's width (a range of no width taken as one unit wide, as the scaling
     takes a standard deviation of 0 as 1), the largest of them; 0 for a row inside the range. ``(rows,)`` float64 on
-    the processor, infinite for a row that is not finite."""
+    the processor, infinite for a row that is not finite and for an excursion that is not (a bound that is not a
+    number)."""
     inputs = _inputs(reduced).to("cpu", torch.float64)
     lo, hi = scaling.lo.to("cpu", torch.float64), scaling.hi.to("cpu", torch.float64)
     beyond = torch.clamp(lo - inputs, min=0.0) + torch.clamp(inputs - hi, min=0.0)
     width = hi - lo
-    largest = (beyond / torch.where(width > 0, width, torch.ones_like(width))).amax(dim=1)
+    largest = _scored((beyond / torch.where(width > 0, width, torch.ones_like(width))).amax(dim=1))
     return torch.where(reduced.finite.to("cpu"), largest, torch.full_like(largest, math.inf))

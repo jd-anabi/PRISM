@@ -1436,11 +1436,10 @@ marks `crossing_cv`; each of the flags is chosen with any number it marks.
   out: a Lorentzian line of full width W smoothed over K bins reads sqrt(W² + K²) at half power,
   exactly. Version 1 of the set read it at one smoothing, over 5 bins, and so read the smoothing's
   own width for a narrow line and a spike of noise inside a wide one: resonances 6, 32 and 127 bins
-  wide at 10,000 frames read 6.3, 6.7 and 6.9 at the median. The floor is the
-  lower decile of the smoothed values from half to twice the peak's frequency: without one, a line
-  holding a tenth of the power above white noise read two to nine times too wide, and with their
-  median, which lies in a broad line's own wings, resonances of a quality of 3 or less read a
-  quarter to a half too narrow.
+  wide at 10,000 frames read 6.3, 6.7 and 6.9 at the median. The floor is the lower decile of the
+  smoothed values from half to twice the peak's frequency: without one, a line holding a tenth of
+  the power above white noise read two to nine times too wide, and with their median, which lies in
+  a broad line's own wings, resonances of a quality of 3 or less read a quarter to a half too narrow.
 - The bicoherence is summed over a band of neighbouring bins along the diagonal, the bins
   (k1 + j, k2 + j, k1 + k2 + 2j), and not over a square of bins: over a square, the sum of
   |X(k1 + k2)|² counts the third frequency's power many times over while the coupled terms lie on the
@@ -1453,13 +1452,14 @@ float32; each number is formed in double from its sums. Measured on 1 December 2
 same recordings in float64 (40 of each of three kinds at 1,000, 10,000 and 60,000 frames, on the
 processor and on the card), the largest deviations were about 1e-6 in the log of a band's fraction
 (each bin's power carries the float32 FFT's rounding, about 1e-7 of it); 5e-7 in the log of the
-peak's width, whose smoothings and crossings are taken in double; 2e-7 in an autocorrelation; 4e-7 in a quantile; 8e-8 in a Hermite coefficient; 1e-7 in an
-irreversibility; 3e-6 in an increments' excess kurtosis, a ratio near 3 that loses its 3; 4e-7 in the
-bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in the crossings' coefficient of
-variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the envelope-frequency correlation, the envelope's
-coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the
-smoothing its width was read at, the flags and the crossings came out the same in both precisions:
-they move only for a value within float32's rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
+peak's width, whose smoothings and crossings are taken in double; 2e-7 in an autocorrelation; 4e-7
+in a quantile; 8e-8 in a Hermite coefficient; 1e-7 in an irreversibility; 3e-6 in an increments'
+excess kurtosis, a ratio near 3 that loses its 3; 4e-7 in the bicoherence at the peak and 4e-8 in
+its mean over the pairs; 4e-7 in the crossings' coefficient of variation; and 5e-7, 4e-8, 2e-8 and
+7e-9 in the envelope-frequency correlation, the envelope's coefficient of variation, the frequency's
+spread and the phase diffusion. The peak's bin, the smoothing its width was read at, the flags and
+the crossings came out the same in both precisions: they move only for a value within float32's
+rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
 deviation, rounded up (`tests/test_statistic_sets.py::test_float32_stays_within_its_tolerance_of_float64`).
 An amplitude of 1e-20 or 1e20, whose squares leave float32's range, costs nothing, the deviations
 being scaled by a power of two before they are squared; an offset far above the spread costs the

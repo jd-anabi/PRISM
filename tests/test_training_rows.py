@@ -13,12 +13,14 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
       its place among the rows ordered stably by stride; a step divisor of 2 doubles every stride and the settling's
       steps at half their steps.
     * Passes under keys drawn from a training's own generator differ, and a training seeded alike repeats them, drawing
-      nothing from torch's own generator; a fixed set is the same each time it is made.
+      nothing from torch's own generator; a fixed set is the same each time it is made, and its keys at a seed are a
+      training's first pass's at that seed.
     * The reduction is the kernel's own output reduced by hand: the rows run alone by the kernel at their global
       places, their recordings' standardised traces, offsets and log scales in double precision, and the chosen sets'
       numbers computed on them in the pass's sub-batches; the pass comes back in the caller's order; a pass's own
-      recordings reduced by ``reduce_recordings`` give that pass, bit for bit; and a pass that reads no statistic set
-      gives no numbers and the rest as a pass that reads one.
+      recordings reduced by ``reduce_recordings`` give that pass, bit for bit; a pass that reads no statistic set
+      gives no numbers and the rest as a pass that reads one; and a sub-batch's results are let go before the next is
+      reduced.
     * A recording that blows up and a constant recording are marked not finite, their neighbours as they would be.
     * Before anything is spent: a card that cannot build or test-launch its kernel, or whose free memory cannot be read,
       refuses the training under the model; an out-of-memory error in the test launch, or in reading the card's free
@@ -31,7 +33,9 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
 Nothing here writes a file: the models are registered from their files and taken out again. Every test but those that
 need no card runs on it.
 """
+import gc
 import logging
+import weakref
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -334,6 +338,13 @@ def test_passes_differ_and_a_seeded_training_repeats_itself(noisy, cfg):
     assert (other.traces != first.traces).float().mean() > 0.99
 
 
+def test_set_keys_equal_the_first_pass_keys_drawn_at_the_same_seed():
+    """A fixed set's keys at a seed are the first pass's keys of a training whose own generator is seeded alike, so that
+    a fixed set and a training must not share a seed: the set's recordings would be the training's first pass's."""
+    for seed in (0, 21, 20261201):
+        assert training_rows.set_keys(seed) == training_rows.pass_keys(torch.Generator().manual_seed(seed)), seed
+
+
 @pytest.mark.gpu
 def test_a_fixed_set_is_the_same_each_time_it_is_made(noisy, cfg):
     """A fixed set takes its keys from its own seed: the same two keys each time, two different keys, other keys for
@@ -437,6 +448,27 @@ def test_a_pass_that_reads_no_statistic_set_gives_no_numbers_and_the_same_rest(g
     reduced = training_rows.reduce_recordings(torch.randn(5, 1000, generator=torch.Generator().manual_seed(1)),
                                               cfg.dt_exp, ())
     assert reduced.statistics.shape == (5, 0) and reduced.finite.tolist() == [True] * 5
+
+
+def test_a_sub_batch_is_let_go_before_the_next_is_reduced(monkeypatch):
+    """The reduction takes a sub-batch at a time, and lets the last one's results go before it reduces the next: in a
+    pass they are on the card, and the part's count holds the reduction's working memory of one sub-batch, not that and
+    the last one's results beside it. Six recordings in sub-batches of 2 (the count made small), on the processor: no
+    result of a sub-batch is held when the next is reduced."""
+    monkeypatch.setattr(training_rows, "SUB_BATCH", 2)
+    real, held = training_rows._reduced_rows, []
+
+    def reduced_rows(x, frame_interval, chosen):
+        gc.collect()
+        assert all(ref() is None for refs in held for ref in refs), "the last sub-batch's results were still held"
+        out = real(x, frame_interval, chosen)
+        held.append([weakref.ref(part) for part in out])
+        return out
+
+    monkeypatch.setattr(training_rows, "_reduced_rows", reduced_rows)
+    recorded = torch.randn(6, 1000, generator=torch.Generator().manual_seed(2))
+    reduced = training_rows.reduce_recordings(recorded, 1.0, _GENERIC, device="cpu")
+    assert len(held) == 3 and bool(reduced.finite.all())
 
 
 # ── what is not finite ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -595,7 +627,7 @@ def test_what_the_call_cannot_take_is_refused_as_the_recordings_call_refuses_it(
 @pytest.mark.parametrize("at", ["kernel", "reduction"])
 @pytest.mark.gpu
 def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(request, cfg, monkeypatch, caplog, at, noise):
-    """Fourteen rows, four of them at the first stride, reading the generic set and today's features in sub-batches of
+    """Sixteen rows, four of them at the first stride, reading the generic set and today's features in sub-batches of
     3, recorded without measurement noise and with 0.5 nm of it: an allocation that fails partway through a pass, in the
     kernel's outputs for a launch of more than 3 rows or once in the reduction of the first sub-batch, halves its part
     in whole sub-batches and runs the halves again, each at its rows' global place, with one warning record for each

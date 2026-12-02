@@ -17,14 +17,21 @@ A PASS. ``RowSimulator.simulate`` simulates one recording for each row of the pa
 numpy generator given (``user_prior.drawn_inits``, in the caller's order), its dynamics under the pass's key and its
 measurement noise under the pass's noise key, and returns a ``Reduced``, in the caller's row order. A training draws
 each pass's two keys from a generator of its own, seeded by its seed (``pass_keys``), so that its passes differ and the
-training repeats itself; a fixed set takes its keys from its own seed (``set_keys``).
+training repeats itself; a fixed set takes its keys from its own seed (``set_keys``): the first keys a training seeded
+alike draws, so that a fixed set and a training must not share a seed.
 
 EACH ROW RUNS ITS OWN CLOCK. A row's stride is the whole number of fine steps a frame that its own time scale needs
 (``clock.stride_for`` of the frame interval over the time scale, over the fine step). The pass's rows are ordered
 stably by stride, and a row's global index, at which its normals are drawn (core/Solvers/fused.py), is its place in that
 order. The rows of one stride share a launch's clock (``clock.rows_clock``: that stride, and a step a row), so that
-every row runs exactly the clock it would run alone (``clock.frame_clock`` at its own time scale), with no step it does
-not need; rows of a longer stride come after a stride's rows, which they leave as they were. ``step_divisor`` multiplies
+every row runs the clock it would run alone (``clock.frame_clock`` at its own time scale), its settling and frames
+exactly, with no step it does not need; rows of a longer stride come after a stride's rows, which they leave as they
+were. A row's stride and step come from the frame interval over a tensor of time scales, which torch takes as the
+tensor's reciprocal times the interval, two roundings where ``frame_clock`` divides once: a row's step in double
+precision is ``frame_clock``'s exactly only when the frame interval is a power of two (the tests' is 1); its step in
+single precision, which the kernel reads, and its stride are ``frame_clock``'s but at rare rounding ties (none in a
+million time scales from 1 to 40 at frame intervals of 0.001, 0.37 and 1/3, where a quarter of the steps' doubles
+differed in their last bit). ``step_divisor`` multiplies
 every stride and the settling's steps and divides their steps (the step check's halving at 2). A recording whose fine
 steps reach ``fused.MAX_FINE_STEPS`` on either side of its first frame is refused under the experiment before anything
 is drawn or launched.
@@ -113,14 +120,16 @@ class Reduced:
 def pass_keys(generator: torch.Generator) -> tuple[fused.Key, fused.Key]:
     """A pass's dynamics key and measurement-noise key: four 32-bit words drawn from ``generator``, the training's own,
     seeded by its seed, so that its passes differ and the training repeats itself; torch's own generators are left as
-    they were."""
+    they were. The first keys of a generator seeded at ``s`` are ``set_keys(s)``, a fixed set's: a fixed set and a
+    training must not share a seed."""
     words = torch.randint(0, 2 ** 32, (4,), generator=generator, dtype=torch.int64, device=generator.device).tolist()
     return (words[0], words[1]), (words[2], words[3])
 
 
 def set_keys(seed: int) -> tuple[fused.Key, fused.Key]:
     """A fixed set's dynamics key and measurement-noise key: the two a pass draws from a generator of the set's own,
-    seeded at ``seed`` (``pass_keys``)."""
+    seeded at ``seed`` (``pass_keys``). They equal the first ``pass_keys`` of a training's generator seeded at
+    ``seed``, so that a fixed set and a training must not share a seed: the set would be the training's first pass."""
     return pass_keys(torch.Generator().manual_seed(int(seed)))
 
 
@@ -389,7 +398,9 @@ def _empty(rows: int, frames: int, width: int, n_vars: int, *, pinned: bool) -> 
 def _reduce_into(out: Reduced, recorded: torch.Tensor, places: torch.Tensor, frame_interval: float, chosen: tuple,
                  device: torch.device) -> None:
     """``recorded`` (rows, frames) reduced on ``device`` a sub-batch of ``SUB_BATCH`` recordings at a time, from its
-    first row, in single precision, and each sub-batch copied into ``out`` at its rows' ``places``."""
+    first row, in single precision, and each sub-batch copied into ``out`` at its rows' ``places``, its results let go
+    before the next is reduced: the part's count holds one sub-batch's working memory, not that and the last one's
+    results beside it."""
     rows = recorded.shape[0]
     for first in range(0, rows, SUB_BATCH):
         last = min(first + SUB_BATCH, rows)
@@ -397,6 +408,7 @@ def _reduce_into(out: Reduced, recorded: torch.Tensor, places: torch.Tensor, fra
         at = places[first:last]
         for into, part in zip((out.traces, out.offset, out.log_scale, out.statistics, out.finite), reduced):
             into.index_copy_(0, at, part.cpu())
+        del reduced, part
 
 
 @torch.no_grad()

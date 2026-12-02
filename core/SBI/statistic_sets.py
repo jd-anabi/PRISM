@@ -103,11 +103,13 @@ within float32's rounding. At its peak the generic set holds about 68 bytes a fr
 for 1,024 recordings of 60,000 frames.
 
 FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
-float32; a row's sums are float32 over windows of 64 and then double (on the card's kernels, double throughout), and
-every number is formed from its sums in double. Measured against the same recordings in float64 (40 of each of the
-tests' three kinds at 1,000, 10,000 and 60,000 frames, on the processor and on the card), the largest deviations are
-about 1e-6 in the log of a band's fraction (each bin's power carries the float32 FFT's rounding, about 1e-7 of it); 5e-7
-in the log of the peak's width, its smoothings, floors and crossings taken in double; 2e-7 in an autocorrelation (one float32 inverse FFT, in units of its value at lag 0); 4e-7 in a
+float32; a row's sums (``_total``) are taken in float32 at every level, the windows of 64 and the sums of their sums,
+and only each row's final total is widened to double (on the card's kernels, double throughout; the peak width's
+smoothings, double throughout), and every number is formed from its sums in double. Measured against the same
+recordings in float64 (40 of each of the tests' three kinds at 1,000, 10,000 and 60,000 frames, on the processor and
+on the card), the largest deviations are about 1e-6 in the log of a band's fraction (each bin's power carries the
+float32 FFT's rounding, about 1e-7 of it); 5e-7 in the log of the peak's width, its smoothings, floors and crossings
+taken in double; 2e-7 in an autocorrelation (one float32 inverse FFT, in units of its value at lag 0); 4e-7 in a
 quantile (an order statistic keeps the recording's own rounding, at |z| up to about 2); 8e-8 in a Hermite coefficient;
 1e-7 in an irreversibility; 3e-6 in an increments' excess kurtosis (a ratio near 3 that loses its 3: its fourth
 moment's sum carries about 1e-6 of it); 4e-7 in the bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in
@@ -115,9 +117,12 @@ the crossings' coefficient of variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the en
 envelope's coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the smoothing its
 width was read at, the flags and the crossings came out the same in both precisions: they move only for a value within
 float32's rounding of a threshold.
-An amplitude from about 1e-37 to 1e37 costs nothing, the deviations being scaled by a power of two before they are
-squared; an offset far above the spread costs the recording's own resolution, a float32 near 1e3 spreads holding it to
-6e-5 of the spread.
+An amplitude from about 1e-37 costs nothing, the deviations being scaled by a power of two before they are squared, up
+to where the recording's sum over its frames, taken in float32 before anything is scaled, leaves float32's range (about
+3.4e38): for a recording of one sign, about 3.4e38 over its number of frames (3.4e35 at 1,000 frames, 3.4e34 at 10,000,
+5.7e33 at 60,000, measured), and more for one about 0, whose frames cancel in the sum (4e36 to 2e37). Beyond it the sum
+overflows and a recording whose every frame is finite reads as not finite, a row of NaN. An offset far above the
+spread costs the recording's own resolution, a float32 near 1e3 spreads holding it to 6e-5 of the spread.
 """
 from __future__ import annotations
 
@@ -187,7 +192,8 @@ _WINDOW = 64
 def _total(t: torch.Tensor) -> torch.Tensor:
     """Each row's sum, ``(rows,)`` float64, in an order fixed by the row's length alone: windows of 64 summed in turn,
     their sums the same way, until one window holds what is left. Average pooling with a divisor of 1 computes each
-    window's sum on its own, in order."""
+    window's sum on its own, in order. Every level sums in t's own precision (float32 for a float32 t), and only the
+    final total is widened to float64: a float32 row whose sum leaves float32's range reads as not finite."""
     rows, length = t.shape
     if length == 0:
         return torch.zeros(rows, dtype=torch.float64, device=t.device)
