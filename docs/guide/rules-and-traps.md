@@ -826,6 +826,21 @@ and what it computes against today's simulator in
   cap. Pinned by
   `tests/test_recordings.py::test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent`
   and, on the card, `::test_a_call_holds_no_more_on_the_card_than_its_count`.
+- **A card short of memory is no card that cannot run its kernel.** An out-of-memory error in the
+  card's test launch, taken for a card that cannot run its kernel, would send a small job to the
+  processor's copy, or refuse it, and refuse a training, where fewer rows would run; and a card whose
+  free memory cannot be read, run on all the same, would meet the small budget the planner keeps for
+  a card it cannot read. Guard: `core.SBI.recordings._ready` reads the card's free memory before it
+  builds, a reading that fails being the card's failure (the fallback, or the refusal under the
+  model), and raises an out-of-memory error from building or test-launching the card's kernel as it
+  is, with the fallback or without it; `core.SBI.training_rows._card_kernel`, which has no fallback,
+  refuses the training under the model for a card that cannot run its kernel, and raises an
+  out-of-memory error as it is, the reading's included. Pinned by
+  `tests/test_recordings.py::test_a_card_whose_memory_cannot_be_read_falls_back_to_the_processor`,
+  `::test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error`,
+  `tests/test_training_rows.py::test_a_card_that_cannot_build_its_kernel_refuses_the_training`,
+  `::test_an_out_of_memory_error_in_the_test_launch_is_an_out_of_memory_error` and
+  `::test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_error`.
 - **The measurement noise is a stream of its own.** It is the instrument's noise, not the cell's:
   drawn at the dynamics' counters it would repeat normals the dynamics drew, and a channel without
   noise must stay exactly the noiseless one. Guard: the kernel (`prism_record`, in
@@ -861,15 +876,96 @@ and what it computes against today's simulator in
   double, but the conversion, the product and the conversion back inside NVIDIA's own sinf, cosf and
   tanf, once for each call, which torch's own sin runs too; and `core.Solvers.fused._kernel` runs it
   on each kernel's PTX as the kernel is built, before it is loaded or kept, raising
-  `nvrtc.CompileError` naming the lines, which a call's fallback takes. Pinned by
+  `nvrtc.CompileError` naming the lines, which a call's fallback takes and on which the trainer's
+  simulation call refuses the training. Pinned by
   `tests/test_kernel_printer.py::test_no_double_precision_but_nvidias_trigonometry` (each model's
   printed code, and the scan finding a slip, alone or beside a sine),
   `tests/test_fused_kernel.py::test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry`
   (every shipped model's whole kernel, on both steps, its noise drawn or read from a buffer,
   spontaneous and with one and with three components a recording),
-  `::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`, and the `scan` cases of
+  `::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`,
+  `::test_the_double_precision_scan_says_one_line_for_one` (the refusal's count of the lines, in
+  words that fit it), and the `scan` cases of
   `tests/test_recordings.py::test_a_card_kernel_that_cannot_be_built_falls_back_for_a_small_job`
   and `::test_a_card_kernel_that_cannot_be_built_refuses_without_fallback`.
+
+### The hybrid representation
+
+How the statistic sets, the trainer's simulation call, the network and its trainer are built is in
+[The hybrid representation](architecture.md#the-hybrid-representation), and the reasons in
+[The statistic sets](science.md#the-statistic-sets) and
+[The hybrid representation](science.md#the-hybrid-representation). No front end reaches them yet.
+
+- **A set is the same, bit for bit, however it is cut.** The trainer's call cuts a pass into parts by
+  the memory it finds, which another reading of the free memory, or a halving after an out-of-memory
+  error, changes from pass to pass; a cut that moved a recording's numbers would give a training
+  other rows from the same seed, with nothing to show it. Guard: the generic set computes every
+  number of a row from that row alone (`core.SBI.statistic_sets._total`, sums in an order fixed by
+  the length; numpy's FFTs and arc tangent on the processor; on the card, its two kernels, one block
+  a row); and `core.SBI.training_rows.RowSimulator` launches each part at its rows' global places
+  and cuts and halves parts in whole sub-batches of `training_rows.SUB_BATCH` recordings, counted
+  from each stride's first row, so that a recording's batch-mates in a set never depend on the cut,
+  which keeps today's features, which are not batch-invariant, the same too. Pinned by
+  `tests/test_statistic_sets.py::test_a_batch_gives_what_its_rows_give_one_at_a_time` (on the
+  processor and on the card, 1,024 rows against their halves among them),
+  `tests/test_training_rows.py::test_a_set_is_the_same_bit_for_bit_however_it_is_cut` and
+  `::test_a_part_whose_allocation_fails_is_halved_and_changes_no_number`, each with measurement noise
+  and without.
+- **Every row runs its own clock.** `core.SBI.clock.rows_clock` gives the rows it is handed one
+  stride, the shortest time scale's, so rows of several strides launched together would take steps
+  they do not need, and each row's step would depend on which rows shared its launch: a cut for
+  memory would change its recording. Guard: `RowSimulator.simulate` orders a pass's rows stably by
+  stride, a row's global index its place in that order, and launches each stride apart on its rows'
+  `rows_clock`, asserting that the launch's stride is theirs, so that each row runs the clock
+  `clock.frame_clock` gives it at its own time scale, as it would alone. Pinned by
+  `tests/test_training_rows.py::test_each_row_runs_the_clock_it_would_run_alone`,
+  `::test_rows_of_another_stride_leave_a_strides_rows_unchanged` and
+  `::test_the_step_divisor_halves_every_fine_step`.
+- **The clipping is frozen at the training rows' percentiles.** A scaling that moved with the
+  network's weights would clip and standardise a recording otherwise from one pass to the next, and
+  otherwise at inference than the network learned to read, and the excursion check would measure
+  against a range the network no longer clips at, without a word. Guard:
+  `core.SBI.hybrid.fit_scaling` fits each input's 0.1 and 99.9 percentiles, and the clipped values'
+  mean and standard deviation, once, over a training's finite rows (the fixed set's own, or the first
+  pass's for fresh rows); `HybridEmbedding` holds them as buffers, which are no parameters and which
+  no training step moves; and `fit_spread` measures the excursions against the scaling the network
+  was built with (`HybridEmbedding.scaling`). Pinned by
+  `tests/test_hybrid.py::test_the_scaling_clips_at_the_percentiles_and_is_frozen` (an input far past
+  the bound read exactly as one at it, and the buffers unmoved by an optimiser's step) and
+  `::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left`.
+- **A recording that is not finite is dropped and counted.** A recording that blew up has frames
+  that are not numbers, and a constant one a log scale of minus infinity; read as rows, either would
+  reach the scaling's percentiles, the flow's loss, whose gradient would carry the NaN into every
+  weight, and the spread's covariance; and today's statistics map a value that is not finite to 0,
+  so the row's flags would read as valid ([Conditioning features](science.md#conditioning-features)).
+  Guard: a frame that is not finite makes a set's row NaN, its neighbours left as they were
+  (`statistic_sets._standardised` zeroes it before the generic set computes anything, and the
+  features' function hands today's code zeros in its place and makes its row NaN after); the
+  trainer's call marks a row not finite when a frame, its offset, its log scale or a number is not
+  (`training_rows.Reduced.finite`); and the scaling, the spread, the trainer and the evaluation read
+  finite rows alone, the trainer counting each row it drops (`Trained.info["dropped"]`), each refusing
+  with a `ValueError` a set with none to read. Pinned by
+  `tests/test_statistic_sets.py::test_a_non_finite_recording_gives_a_row_of_nan`,
+  `tests/test_training_rows.py::test_a_recording_that_blows_up_is_marked_not_finite`,
+  `::test_a_constant_recording_is_marked_not_finite`,
+  `tests/test_hybrid.py::test_fresh_rows_are_asked_for_once_a_pass` (each pass's rows that are not
+  finite dropped and counted, the validation's among them),
+  `::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left` and
+  `::test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left`.
+- **The inputs' excursion check stands behind the clipping.** The clipping maps an input beyond the
+  training rows' range to the range's edge, so a recording whose amplitude lies outside the box,
+  which only its log scale carries, or whose flag takes a value the training rows did not hold,
+  reads in the representation as an ordinary recording at the edge, and its Mahalanobis distance
+  cannot flag it. Guard: `core.SBI.hybrid.excursions` measures how far each of a recording's
+  numbers, its offset and its log scale lies beyond the scaling's range, in units of the range's
+  width, the largest of them, a range of no width (a number that never moved over the training rows)
+  taken as one unit wide, so that a rare flag's other value lies a finite way out and cannot make the
+  threshold infinite; `fit_spread` sets its threshold at the 99.9th percentile over the validation's
+  finite rows, beside the distance's; and a threshold that is not finite is said in a warning record.
+  Pinned by `tests/test_hybrid.py::test_an_input_beyond_the_training_range_is_flagged_by_its_excursion`
+  (a log scale beyond the range read by the network exactly as one at its edge, and flagged),
+  `::test_a_number_constant_over_the_training_rows_is_measured_one_unit_wide` and
+  `::test_a_threshold_that_is_not_finite_is_said_in_a_warning`.
 
 ### The chi probe set and its Fisher
 
@@ -1015,6 +1111,17 @@ The planner, the ladders and the recovery order are in
   Pinned by `tests/test_user_sbi.py::test_the_oom_notice_is_printed_before_the_release`,
   `tests/test_user_sbi.py::test_the_release_path_survives_a_failing_empty_cache` and
   `tests/test_user_sbi.py::test_the_rng_restore_happens_before_the_release_and_the_wait`.
+- **The learned cap is credited once a unit of work, not once a call.** After an out-of-memory error
+  the learned cap climbs back a step only after so many clean units of work. Credited once a call,
+  the many calls of a unit let it back up within a few units, and the throttle never held: a chi
+  batch of today's training makes 1 + K calls, and a busy card failed again every few batches; the
+  trainer's simulation call makes dozens of parts a pass, and on a card whose free memory reads high
+  a part would fail, and be run again, every few passes for the whole training. Guard: today's
+  training credits once a batch (`pipeline.gen_training_data`, `_budget_note_ok(batch_level=True)`;
+  [Memory planning](architecture.md#memory-planning-and-out-of-memory-recovery)), and the trainer's
+  simulation call once a pass, however many its parts (`core.SBI.training_rows.RowSimulator.simulate`).
+  Pinned, for the trainer's call, by
+  `tests/test_training_rows.py::test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts`.
 - **Never wait on memory you hold yourself.** A run once waited indefinitely for memory its own
   process held. Guard: `pipeline._we_are_the_holder`, on which the batch-level retry goes straight
   back to the halving ladders and `pipeline.retry_on_oom` retries at once, instead of waiting. Pinned
@@ -1071,6 +1178,14 @@ What a seed buys, and on which devices, is in
   the rotation in its header; a narrowing round reuses its parent's
   ([The Fisher settings on a resumed run](window.md#the-fisher-settings-on-a-resumed-run)). The card
   drill is in [The card smoke gate](testing.md#the-card-smoke-gate).
+- **A hybrid training repeats itself only when its network was built alike.**
+  `core.SBI.hybrid_training.train` seeds torch's and numpy's generators for the call (the flow's own
+  first weights, whatever a call for fresh rows draws) and puts them back after, and draws each
+  pass's order from a generator of its own, seeded alike; but the hybrid network draws its own first
+  weights when the caller builds it, before the call: built under no seed, two trainings from one
+  seed start apart and end apart, with nothing to say why. No guard in the code: build the network under the seed too (`core.rng.seeded`), as
+  `tests/test_hybrid.py::test_a_training_repeats_itself_from_its_seed` does. On the card a training
+  does not repeat bit for bit even so.
 - **`torch.save` of a view writes the whole storage.** A row slice of a preallocated buffer is
   already contiguous, so `.contiguous()` does not help; without `.clone()` every cache commit would
   write the whole multi-GiB buffer, which shows only as slow checkpointing. Guard:

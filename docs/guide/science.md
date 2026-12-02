@@ -182,7 +182,8 @@ corrected one wherever the model admits it.
 ## Conditioning features
 
 The flow never sees a trace. It conditions on one row per observation, built by
-`core.SBI.statistics.conditioning_rows`. That function is the one constructor of the layout:
+`core.SBI.statistics.conditioning_rows`. (The hybrid representation, which no front end reaches yet,
+reads the trace itself: [The hybrid representation](#the-hybrid-representation).) That function is the one constructor of the layout:
 training, the simulated observation, the posterior predictive check and the experimental builders
 all call it, so a change cannot reach one of them and miss another. The row is
 
@@ -1267,9 +1268,11 @@ not: its time grows with the rows. The two budget numbers are therefore not inte
 An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
 thread of one kernel, generated from a model of one's own and compiled at run time, on the card or,
 as a copy of the same text, on the processor
-([The fused simulator](architecture.md#the-fused-simulator)). Nothing else simulates on it:
+([The fused simulator](architecture.md#the-fused-simulator)). Nothing a user runs simulates on it:
 training, the observation, the prior's screen, the predictive check, chi and the forced mode keep
-today's simulator. What it computes, set against today's:
+today's simulator. The trainer's simulation call of the hybrid representation, which no front end
+reaches yet, runs it too ([The hybrid representation](#the-hybrid-representation)). What it
+computes, set against today's:
 
 - **The printed arithmetic is today's compiled step's.** `core.Models.cuda_model` prints the model's
   drifts, noise amplitudes, intermediates and channels in the arithmetic of the TorchScript step
@@ -1378,6 +1381,242 @@ today's simulator. What it computes, set against today's:
   a number at a negative base. So today's simulator on the processor gives NaN there, where the
   fused simulator, on the card and on the processor, gives the product. No shipped model has such
   an exponent.
+
+## The statistic sets
+
+The hybrid representation ([The hybrid representation](#the-hybrid-representation), below) reads,
+beside its learned part or in its place, numbers that named, versioned statistic sets compute from
+each recording (`core.SBI.statistic_sets`; how they are computed is under
+[The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
+chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
+so that no number is read without the flag that says whether it is a measurement. Two sets ship;
+nothing in the window or the command line chooses one yet.
+
+- **The generic set** (`generic`, version 1) is computed the same way for any model, from a
+  recording of one channel. Every number is read off the recording standardised by its own
+  mean and standard deviation, which travel beside the numbers as the recording's offset and log
+  scale, so that an offset or a scale of the recording changes none of the 47; and frequencies are in
+  cycles a frame and lags in frames, so that every band edge and every lag is fixed whatever the
+  model's time scale. Its groups are `spectrum`, `peak`, `rolloff`, `autocorrelation`, `amplitude`,
+  `around_peak` and `shape`.
+- **Today's features** (`features`, version `core.SBI.statistics.FEATURE_SET_VERSION`, 1) are groups
+  A to F of [Conditioning features](#conditioning-features), 30 features, and their eight flags,
+  computed by calling today's code as today's training computes them, on the recording in the
+  channel's units at the frame interval in the cell's time unit; its groups are the letters `A` to
+  `F`. Group G, the response to a tone, has nothing to read in a spontaneous recording and is left
+  out. They keep today's definitions, sentinels and flags, and are not held to what the generic set
+  guarantees: today's code computes in sub-batches of 256 rows, so a row's last bits can depend on
+  the rows beside it.
+
+**The generic set's 47 numbers.** A recording of N frames, at least 4, gives z, the recording less
+its mean over its population standard deviation; X, the real FFT of z zero-padded to 2N, so that
+bin k, from 0 to N, lies at k / 2N cycles a frame; and P = |X|², its power. Logs are natural, and a
+ratio whose denominator is 0, as a constant recording's are, reads 0.
+
+| group | numbers | each |
+|---|---|---|
+| `spectrum` | `band_01` to `band_12` | the log of the fraction of the power above DC that falls in each of 12 bands, their 13 edges log-spaced from 0.001 to 0.5 cycles a frame, floored at 1e-12 |
+| `peak` | `peak_freq`, `peak_width`, `peak_clear` | the log frequency of the largest value of P smoothed over 5 bins, DC and the bins below 2 / N cycles a frame left out; the log of its half-power full width over its frequency, each side found at the nearest smoothed bin at or below half the peak's power and placed by linear interpolation between it and the bin inside it; and a flag, 1 when P smoothed over 21 bins is, at the peak, at least 4 times its lower median over the bins from half to twice the peak's frequency, and the recording is not constant |
+| `rolloff` | `rolloff` | the least-squares slope of the log of the mean power in 8 sub-bands, their edges log-spaced from 0.05 to 0.5 cycles a frame, against the log of their centres |
+| `autocorrelation` | `acf_1`, `acf_2`, `acf_4`, ..., `acf_128` | the inverse FFT of P at the lag over its value at lag 0 (Wiener-Khinchin): the autocorrelation at lags of 1 to 128 frames, without wrapping round, z being zero-padded |
+| `amplitude` | `hermite_3` to `hermite_6`; `quantile_05`, `quantile_25`, `quantile_50`, `quantile_75`, `quantile_95` | the Gram-Charlier coefficients mean(He_k(z)) / k!, He_k the probabilists' Hermite polynomials; numpy's linear quantiles of z at 0.05, 0.25, 0.5, 0.75 and 0.95 |
+| `around_peak` | `envelope_cv`, `inst_freq_spread`, `phase_diffusion`, `envelope_freq_corr` | from the analytic signal of z band-passed about the peak (flat within a quarter of the peak's frequency of it, tapered as a squared cosine to nothing at half of it; a twentieth of the frames dropped at each end): the envelope's standard deviation over its mean; the instantaneous frequency's standard deviation over the peak's frequency; the variance of the unwrapped phase's change over τ frames, τ four periods of the peak rounded to whole frames, over 2τ and over 2π times the peak's frequency; and the correlation of the envelope with the instantaneous frequency. All four read 0 when `peak_clear` is 0 |
+| `shape` | `irreversibility_1`, `irreversibility_4`, `irreversibility_16`; `increment_kurtosis_1`, `increment_kurtosis_4`, `increment_kurtosis_16`; `bicoherence_peak`, `bicoherence_mean`; `crossing_cv`, `crossings_enough` | mean(d³) / mean(d²)^1.5 and mean(d⁴) / mean(d²)² − 3 of the increments d = z[t + l] − z[t] at lags l of 1, 4 and 16 frames; the squared bicoherence of the peak with itself (0 when `peak_clear` is 0), and its mean over the 15 pairs of 0.01, 0.02, 0.04, 0.08 and 0.16 cycles a frame, each with itself and each other; the standard deviation of the intervals between upward crossings of 0, each placed by linear interpolation, over their mean; and a flag, 1 at three crossings or more, without which `crossing_cv` reads 0 |
+
+`peak_clear` marks the four numbers around the peak and `bicoherence_peak`, and `crossings_enough`
+marks `crossing_cv`; each of the flags is chosen with any number it marks.
+
+**Choices made by measurement.**
+
+- The peak's clarity is judged on the spectrum smoothed over 21 bins, where the peak's place and
+  width use 5: over 5 bins of the zero-padded spectrum the largest bin of white noise stands about 6
+  times above its neighbours' median at 60,000 frames (5 at 10,000), so a flag set at 4 times the
+  median would read 1 for any noise.
+- The bicoherence is summed over a band of neighbouring bins along the diagonal, the bins
+  (k1 + j, k2 + j, k1 + k2 + 2j), and not over a square of bins: over a square, the sum of
+  |X(k1 + k2)|² counts the third frequency's power many times over while the coupled terms lie on the
+  axes alone, so a pure harmonic pair would read about 0.14. The band reaches a quarter of the lower
+  of the two bins to each side, and at most 50 bins, so that the band about a frequency's double
+  never reaches down to the frequency itself, whose power would swamp the sum.
+
+**Float32.** The recordings are rounded to float32 and every per-frame and per-bin quantity is
+float32; each number is formed in double from its sums. Measured on 1 December 2026 against the
+same recordings in float64 (40 of each of three kinds at 1,000, 10,000 and 60,000 frames, on the
+processor and on the card), the largest deviations were about 1e-6 in the log of a band's fraction
+and of the peak's width (each bin's power carries the float32 FFT's rounding, about 1e-7 of it);
+2e-7 in an autocorrelation; 4e-7 in a quantile; 8e-8 in a Hermite coefficient; 1e-7 in an
+irreversibility; 3e-6 in an increments' excess kurtosis, a ratio near 3 that loses its 3; 4e-7 in the
+bicoherence at the peak and 4e-8 in its mean over the pairs; 4e-7 in the crossings' coefficient of
+variation; and 5e-7, 4e-8, 2e-8 and 7e-9 in the envelope-frequency correlation, the envelope's
+coefficient of variation, the frequency's spread and the phase diffusion. The peak's bin, the flags
+and the crossings came out the same in both precisions: they move only for a value within float32's
+rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
+deviation, rounded up (`tests/test_statistic_sets.py::test_float32_stays_within_its_tolerance_of_float64`).
+An amplitude of 1e-20 or 1e20, whose squares leave float32's range, costs nothing, the deviations
+being scaled by a power of two before they are squared; an offset far above the spread costs the
+recording's own resolution, a float32 near 1e3 spreads holding it to 6e-5 of the spread
+(`::test_the_generic_set_is_unchanged_by_an_offset_or_a_scale`).
+
+**The references.** `tests/test_statistic_sets.py` holds each of the 47 numbers to an independent
+float64 computation of its definition, written in the test in numpy and scipy and sharing nothing
+with the module but the definitions: numpy's own FFT of the zero-padded recording for the spectrum, a
+direct sum for the autocorrelation, numpy's convolution for the smoothed spectra,
+`scipy.signal.hilbert` for the analytic signal and `numpy.unwrap` for its phase, `numpy.quantile`,
+`numpy.polynomial.hermite_e`, and `numpy.polyfit` for the roll-off; on Ornstein-Uhlenbeck,
+noisy-sinusoid and skewed recordings of 1,000, 10,000 and 60,000 frames, the module run in float64,
+the flags equal and reached on both sides
+(`::test_every_generic_statistic_equals_its_float64_reference`). It holds them to known answers too:
+white noise and an Ornstein-Uhlenbeck process give their spectrum's band fractions within four
+sampling errors and their autocorrelation within four of Bartlett's standard errors, and no clear
+peak; a noisy sinusoid gives its frequency, a clear peak, its phase walk's diffusion within 20 % and a
+steady envelope; Gaussian samples give Hermite coefficients within four sampling errors, and a gamma
+distribution of shape 4 its third; a reversible signal reads no irreversibility and a sawtooth reads
+some; filtered noise reads a low bicoherence and a quadratically coupled signal a high one, at the
+pairs the coupling makes; and the peak's flag switches where the reference's ratio crosses 4. The
+same file holds the set's properties (an offset or a scale, a stationary recording's start, a batch
+against its rows one at a time, float32 against float64) and its edges (a constant recording finite
+with both flags 0, a non-finite one a row of NaN, no peak the flagged numbers 0), and today's
+features to today's code, bit for bit.
+
+## The hybrid representation
+
+The network (`core.SBI.hybrid`; its code is under
+[The hybrid representation](architecture.md#the-hybrid-representation) in Architecture) reads a
+recording in three parts: its trace, the recording less its mean over its standard deviation; its
+offset and its log scale, the mean and the log of that deviation; and the chosen sets' numbers. The
+trace and the numbers are unchanged by the recording's level and amplitude, which the offset and the
+log scale alone carry.
+
+- **Its learned part** is two branches over the trace, each pooled by its mean and its maximum over
+  time: one-dimensional convolutions over the trace itself, and convolutions over its log-magnitude
+  spectrogram, windows of 1,024 frames 256 apart, whose bins lie about 1 Hz apart at a frame of 1 ms.
+  They are the earlier measurement's two learned encoders
+  ([The comparison with the hand-made features](#the-comparison-with-the-hand-made-features), below),
+  read together and beside the chosen sets' numbers. The learned part can be switched off, leaving
+  the numbers alone; a choice holds at least one of the two.
+- **The scaling.** Every chosen number, the offset and the log scale is clipped at its 0.1 and 99.9
+  percentiles over a training's rows, the percentiles today's winsorisation clips at
+  ([Conditioning features](#conditioning-features)), and standardised by the clipped values' mean and
+  standard deviation, with no rank-Gaussianisation. The network holds these as constants no training
+  step moves, fitted on the training rows (a fixed set's own, or, for rows made fresh every pass, the
+  first pass's), so that a recording is read at inference as the training rows were read.
+- **The step check.** Halving the clock's fine step changes the simulated law only by the step's own
+  error ([Nondimensionalisation](#nondimensionalisation) has its size), so a representation of the
+  cell should not tell the two apart, and one that does reads the integration rather than the cell. The
+  same parameter rows are simulated at the clock's step and at half of it, each read by the trained
+  network; a small classifier is trained on half of them to tell the two steps apart and scored on
+  the other half, both ways, and an accuracy within three binomial errors of 0.5 passes. Beside it
+  stands the mean log density of the same rows at both steps.
+- **The in-distribution check.** A posterior read on a recording unlike any it was trained on
+  answers anyway, so each training fits a check of whether a recording is like its rows, in two
+  parts. The first is the representation's: its mean and covariance over the training rows, and a
+  recording's squared Mahalanobis distance from them. The second stands behind the clipping, which
+  maps any input beyond the training rows' range to the range's edge and so hides it from the
+  representation: how far each of a recording's numbers, its offset and its log scale lies beyond
+  that range, in units of the range's width, the largest of them. An amplitude outside the box, which
+  only the log scale carries, or a flag's value the training rows never held, shows in the second part
+  and not in the first. A number that never moved over the training rows, such as a flag whose other
+  value is rarer there than the clipping's percentile, has a range of no width, taken as one unit
+  wide, as the scaling takes a standard deviation of 0 as 1, so that the flag's other value lies a
+  finite way out and cannot make the threshold infinite. Each part's threshold is the 99.9th
+  percentile of its score over a validation's rows, so that about 0.1 % of recordings like the
+  training's lie past it.
+- **The trainer** keeps the earlier measurement's flow, its coordinates and its evaluation, so that
+  the scores of the two read in the same units: sbi's neural spline flow of 128 hidden features, 8
+  transforms and 10 bins, built from 512 rows with the network as its embedding and no
+  standardisation of its own, on the latent box coordinates z-scored by the training rows; Adam at
+  1e-3 in batches of 2,048 rows, gradients clipped at a norm of 5, an improvement worth more than
+  1e-4, the best state kept; and the held-out log density, coverage and narrowing. Its patience is
+  longer: the learning rate halved after 5 passes without an improvement and a stop after 20, where
+  the earlier measurement stopped after 10 and kept its learning rate throughout.
+
+## The comparison with the hand-made features
+
+How well the hybrid representation reads one spontaneous recording was measured on the card on
+[to come], against the hand-made features, by ten trainings, each with the card to itself, from the
+command line, under a memory limit of 6 GiB and a scratch records root.
+
+**The earlier measurement it is set against.** In November 2026 a measurement outside PRISM's code
+trained the same flow ([The hybrid representation](#the-hybrid-representation), above, says what
+the trainer keeps of it) on spontaneous recordings of the built-in Nadrowski model:
+102,400 recordings of 10 s at 1 ms on the spontaneous master box (`master_spont.txt`, 12 inferred
+parameters), simulated by today's training's own row generator in 400 batches of 256 rows, each
+batch at one time scale. The last 20 batches were the test (5,108 rows), the 36 before them the
+validation (9,199) and the rest the training (87,914), a row kept when its recording, its features,
+its coordinates, its offset and its log scale were finite (179 were not); so every test row had a
+time scale the training never drew. Read through today's 41 features, their flags and log T_obs,
+winsorised and through today's embedding network, the hand-made features scored a held-out log
+density of −12.09 and −12.39 nats at two seeds. A learned encoder of the raw trace, trained end to
+end on the posterior's loss, scored −13.84 and −15.45, 2.40 ± 0.04 nats below the features over the
+same test rows, seeds pooled; an encoder of the spectrogram, −15.07 at one seed. The hybrid joins
+those two encoders and the generic statistics.
+
+- **Like for like.** The bar is judged on a fixed set: the earlier measurement's parameter rows, in
+  its split and in its latent coordinates, z-scored by its training rows' constants so that every
+  score is in its units, mapped by name into the typed 3D model's parameters, and each of the three
+  sets simulated once by the typed model through the trainer's simulation call (the default
+  experiment's recording, 10 s at 1 ms) under a seed of its own; a recording that is not finite
+  drops its row, counted. Each pass reads the same recordings, as the features did. Recordings made
+  anew every pass would be information the features never had, so a training on fresh rows is
+  reported beside the bar and not judged: 87,914 rows a pass, drawn one by one from the earlier
+  measurement's prior (each time scale log-uniform in the box and kept when a recording of 10 s at
+  its stride fits the ceiling of fine steps today's training's schedule keeps its draws under,
+  `pipeline._batch_schedule`), its scaling fitted on its first pass.
+- **The bar**, fixed before any training: the hybrid's held-out log density on the test rows,
+  averaged over three seeds, at least −12.54 nats, the features' two-seed mean, −12.24, less their
+  seed-to-seed difference, 0.30.
+- **The ten trainings.** On the fixed set, the hybrid (the learned part and the generic set), the
+  learned part alone, and today's features alone (groups A to F and their flags, the learned part
+  off), each at seeds 0, 1 and 2; and the fresh-rows hybrid at seed 0. Each network is built under its
+  seed, and each training is capped at 55 minutes, the recipe's 3,300 s.
+- **Reported beside the bar:** the learned part alone; today's features through the new trainer and
+  the new simulator, against their earlier −12.09 and −12.39, a check that they carry over; the
+  fresh-rows hybrid; each fixed-set network's paired gap on the earlier measurement's own kept test
+  recordings, reduced as a pass reduces its own (`training_rows.reduce_recordings`), row by row
+  against the features' recorded scores, its seeds pooled and its error taken over the 20 test
+  batches, once a check that those recordings and the typed model's share their units (their offsets
+  and log scales agreeing in distribution) has passed; coverage and narrowing beside the earlier
+  measurement's; the step check on every fixed-set network, on the test rows simulated at the clock's
+  step and at half of it; the in-distribution check on each fixed-set hybrid, the share of held-out
+  rows past each threshold against 0.1 % and three binomial errors above it, and the shares past them
+  of six kinds of recording built to be unlike the training rows: white noise; a pure tone at the test
+  rows' median peak frequency; the typed model at twice the box's longest time scale; with k, and
+  with f_max, at twice its box's upper edge; and, for the inputs' part, with x_scale at ten times its
+  box's upper edge, which only the log scale carries; and what the sets and a pass cost on the card
+  ([The representation's card tests](testing.md#the-representations-card-tests) has the sets'
+  speed).
+- **Coverage on an interval's edge.** The evaluation counts a share of draws that lies exactly on a
+  central interval's edge as inside it; the earlier measurement's single-precision path left 375 and
+  450 of 500 draws just outside the 0.5 and 0.8 intervals, so a calibrated posterior's coverage there
+  reads about 0.002 higher now than it did then, far below its sampling error.
+
+**The results.** Each training's held-out log density is its mean over the test rows, with its
+error over the 20 test batches:
+
+| training | seed | held-out log density (nats) | epochs, and its stop | minutes |
+|---|---|---|---|---|
+| the hybrid | 0 | [to come] | [to come] | [to come] |
+| the hybrid | 1 | [to come] | [to come] | [to come] |
+| the hybrid | 2 | [to come] | [to come] | [to come] |
+| the learned part alone | 0 | [to come] | [to come] | [to come] |
+| the learned part alone | 1 | [to come] | [to come] | [to come] |
+| the learned part alone | 2 | [to come] | [to come] | [to come] |
+| today's features (A to F) | 0 | [to come] | [to come] | [to come] |
+| today's features (A to F) | 1 | [to come] | [to come] | [to come] |
+| today's features (A to F) | 2 | [to come] | [to come] | [to come] |
+| the hybrid on fresh rows | 0 | [to come] | [to come] | [to come] |
+
+- **The rows:** kept and dropped in each set, [to come]; the units check, [to come].
+- **The bar:** the hybrid's three-seed mean, [to come] nats, against −12.54: [to come].
+- **The control:** today's features' three-seed mean through the new trainer, [to come] nats,
+  against their earlier −12.09 and −12.39.
+- **The paired gaps**, against the features' recorded scores: the hybrid [to come], the learned part
+  alone [to come], today's features [to come] nats.
+- **Coverage and narrowing**, beside the earlier measurement's: [to come].
+- **The step check**, each fixed-set network's accuracy against its bound, and the mean log density
+  at both steps: [to come].
+- **The in-distribution check**, each fixed-set hybrid's held-out shares past the distance's and the
+  excursion's thresholds, [to come]; and the six unlike kinds' shares past each, [to come].
 
 ## Open questions
 
