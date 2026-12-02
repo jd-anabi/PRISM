@@ -46,7 +46,7 @@ idea, raised before the spec was checked.
 | 4 | The trainer's simulation call | A new call for training beside phase 2's `simulate_recordings`, which keeps its job (an observation's recordings, a check) and takes its carried fixes. |
 | 5 | What the posterior reads | A choice of named, versioned statistic sets plugging in the same way: the learned part (it can be switched off), the generic statistics, today's features (groups A to F, or any of them one by one, the groups as shortcuts); the hybrid the default. Phase 4 carries today's features into the new design instead of deleting them. **User-written statistics** come later, as a piece of their own after the observation design's phases; whether as Python files beside the model or as a small statistics language compiled like typed models is decided then. |
 | 6 | Today's features through the new trainer | Yes, as a control: groups A to F on the fixed set, three seeds, reported beside the bar (decision 5 of the observation design said they are trained once; the owner chose this check of their carry-over). |
-| 7 | The generic set's speed, over its budget at every length once built (12.2, 18.5 and 95.8 µs a recording at 1,000, 10,000 and 60,000 frames, against the encoder's forward pass of about 1, 10 and 60) | Asked during the build, with a recommendation; the answer was the recommendation: **keep all 47**, the speed accepted as measured and reported in the comparison; the budget below is no longer a requirement. |
+| 7 | The generic set's speed, over its budget at every length once built (12.2, 18.5 and 95.8 µs a recording at 1,000, 10,000 and 60,000 frames, against the encoder's forward pass of about 1, 10 and 60) | Asked during the build, with a recommendation; the answer was the recommendation: **keep all 47**, the speed accepted as measured and reported in the comparison; the budget below is no longer a requirement. Version 2 of the set (the final review's fix of the peak's width) runs at 25.0, 32.8 and 142.0 µs a recording, reported likewise. |
 
 ## 3. Approaches considered
 
@@ -76,7 +76,9 @@ finite gives a row of NaN, which the trainer drops and counts. A choice is a lis
 numbers by name (a flag comes with the numbers it marks); the names and versions chosen are what a posterior will record
 (phase 4). Two sets ship in phase 3:
 
-**The generic statistics** (`generic`, version 1): for one channel and no drive, 47 numbers a recording, from the
+**The generic statistics** (`generic`, version 2 since the build's final review: version 1 read the main peak's width
+at a fixed few-bin smoothing, which measured the smoothing rather than the line): for one channel and no drive, 47
+numbers a recording, from the
 recording standardised by its own mean and standard deviation (handed over separately, so every number is unchanged by
 an offset or a scale), with `N` frames. Frequencies are in cycles a frame, so every edge is fixed for any model; lags are
 in frames.
@@ -84,7 +86,7 @@ in frames.
 | Group | Statistics | Count |
 |---|---|---|
 | Spectrum | the log fraction of the power (DC excluded) in 12 bands log-spaced from 1e-3 to 0.5 cycles a frame | 12 |
-| Main peak | its log frequency and log relative half-power width, from the spectrum smoothed over a few bins (DC and the lowest two bins excluded); a flag, 1 when the peak is clear (its smoothed power a set factor above the spectrum's median around it), else 0 | 3 |
+| Main peak | its log frequency from the spectrum smoothed over a few bins (DC and the lowest two bins excluded), and its log relative half-power width read at the smoothing that resolves the line (version 2); a flag, 1 when the peak is clear (its smoothed power a set factor above the spectrum's median around it), else 0 | 3 |
 | Roll-off | the slope of log power against log frequency from 0.05 to 0.5 cycles a frame | 1 |
 | Autocorrelation | at lags 1, 2, 4, …, 128 frames, normalised by lag 0 (not circular: zero-padded to 2N) | 8 |
 | Amplitude | Hermite (Gram-Charlier) coefficients 3 to 6, `E[He_k(z)] / k!`; the quantiles at 0.05, 0.25, 0.5, 0.75, 0.95 | 9 |
