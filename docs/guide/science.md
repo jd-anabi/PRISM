@@ -1743,6 +1743,60 @@ error over the 20 test batches:
 - **What a pass costs**, and the statistic sets' speed: under
   [The representation's card tests](testing.md#the-representations-card-tests).
 
+## The set encoder
+
+The set encoder (`core.SBI.set_encoder`) reads a row of recordings as one set, so that a posterior
+can be conditioned on several recordings of one cell, of different lengths and each under its own
+drive or none, where the hybrid representation reads one spontaneous recording. Each recording
+becomes one vector, its element; a row's elements are pooled; and the pool is mapped to the row's
+representation. Nothing in the window or the command line reaches it yet.
+
+- **The element.** Its trace branch and its spectrogram branch are the hybrid representation's
+  ([The hybrid representation](#the-hybrid-representation), above), of the same widths, each pooled
+  by its mean and its maximum over time. The trace branch reads the recording's trace and, a channel
+  each, its drive at each of the family's entry points, over the entry point's reference amplitude
+  and 0 throughout for a spontaneous recording, so that it reads the response beside what drove it;
+  the spectrogram branch reads the trace alone. Beside the branches stand the chosen sets' numbers,
+  the offset and the log scale, scaled as below; the recording's condition, read from each of its
+  components' tags (the component's kind, its entry point, its settings placed in their boxes and
+  its sign) by two layers 32 wide and summed over the components, so that their order does not
+  matter, and 0 for a spontaneous recording; and the log of its length placed in the box of
+  lengths, from −0.5 at the box's shortest to 0.5 at its longest. Two layers, 128 wide, map these
+  to the element, 64 wide by default. Without the learned part the element is read from the
+  numbers, the offset, the log scale, the tag and the length alone; a choice that holds neither the
+  learned part nor a set's numbers is refused.
+- **The pool.** A row's elements are pooled over its recordings that are present and finite: their
+  mean, their maximum and the log of their count, so that the representation does not depend on the
+  order of the recordings, and a row of one recording and a row of thirty-two are read by one
+  network, the count telling them apart. Two layers, 128 wide, map the pool to the representation,
+  by default the multiple of 8 at or above twice the inferred parameters, and never narrower than
+  twice them. A recording that is not finite is out of the pool and out of its count, and a row with
+  none finite is reported unreadable, its representation the last two layers' reading of a pool of
+  zeros, finite. Each group's elements can be read out too, NaN for a recording that is not finite,
+  for a check of whether each recording is like the training's.
+- **The same bits.** Each element is written at its row and slot, never added into another, and the
+  slots are summed one at a time, in order: a batch reads as the same bits run after run, on the
+  processor and on the card, and an empty slot changes nothing, bit for bit. Another order of a
+  row's recordings changes its representation by the sum's rounding alone, 3e-8 as measured, within
+  the suite's 1e-6. Measured on 2 December 2026, the card reads a batch within about 1e-6 of the
+  processor, its convolutions rounding more coarsely by default (5e-8 with that rounding turned
+  off); the suite allows 1e-4.
+- **The scaling** is the hybrid representation's, one for every slot: each number, the offset and
+  the log scale clipped at its 0.1 and 99.9 percentiles over the training's finite recordings and
+  standardised by the clipped values' mean and standard deviation, held as constants no training
+  step moves. A number a flag marks (the peak's clarity marks the numbers about the peak, and each
+  multiple of a tone its gain and its phase) is fitted over the recordings where its flag is 1
+  alone, and enters as exactly 0 where its flag is 0: its set reads it as 0 there, and a
+  standardised 0 would read as a measurement. A flag enters as it is, 0 or 1.
+- **The shortest recording.** The spectrogram's windows of 1,024 frames are padded at each end by
+  half a window reflected from the recording itself, which a recording of 512 frames or fewer cannot
+  give, so the learned part reads recordings of 513 frames or more: an encoder with it refuses a box
+  of lengths whose shortest recording, as the grid of lengths counts it, is shorter, and a batch
+  that holds one.
+
+`tests/test_set_encoder.py` pins each of these;
+[Test gates and markers](testing.md#test-gates-and-markers) lists what it tests.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.

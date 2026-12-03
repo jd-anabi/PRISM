@@ -1,0 +1,743 @@
+"""The set encoder (core/SBI/set_encoder.py): the network that reads a row of recordings of different lengths and drives
+as one set, each recording an element pooled with its row's; the scaling it holds; and each chosen number's flag.
+
+WHAT THESE LOCK DOWN, on synthetic batches laid out as the set simulation call lays one out (a group a length, the
+longest first, each recording's row and slot, its trace, its drive, the generic set's 73 numbers with their flags, its
+offset and its log scale), for designs of the typed 3D model's development family at 600 and 1,000 frames of 1 ms, on
+the processor unless marked:
+    * The learned part's branches and the clipping are the hybrid representation's, and given its weights each branch
+      reads a recording as the hybrid's does, bit for bit.
+    * The representation ignores the order of a row's recordings, within 1e-6; an empty slot changes nothing, bit for
+      bit, wherever it lies; and the same batch gives the same bits, on the processor and on the card.
+    * A recording that is not finite is out of its row's pool and out of its count, and nothing of it reaches the
+      representation or a gradient; a row with no finite recording is unreadable, its representation finite.
+    * A row of one recording and a row of thirty-two both read, each recording reaching its own row alone.
+    * The pool is the mean and the maximum of a row's finite elements and the log of their count, and the elements are
+      each group's, NaN for a recording that is not finite.
+    * The element joins a recording's scaled numbers, its tag summed over its present components (0 for a spontaneous
+      recording) and the log of its length placed in the box of lengths.
+    * The representation is at least twice the inferred parameters wide, by default the multiple of 8 at or above it.
+    * A number whose flag is 0 enters as exactly 0 after scaling, and a flag passes unscaled; the scaling fits a flagged
+      number over the recordings where its flag is 1, holds a flag as it is and reads finite recordings alone; each
+      number takes the flag its set names.
+    * The drive's tracks reach the representation.
+    * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read.
+    * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
+
+Nothing here writes a file or simulates.
+"""
+import math
+from dataclasses import replace
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from core import config, rng
+from core.experiments import Box, read_experiment
+from core.SBI import hybrid, set_encoder, statistic_sets
+from core.SBI.design_draws import Designs, designs_of, draw_designs, length_grid, tag_features
+from core.SBI.hybrid import HybridEmbedding, Scaling
+from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, SetEncoder, fit_set_scaling, flags_of
+from core.SBI.set_simulation import SetBatch, SetGroup
+
+_MODEL = "HairBundleGatingSpring3D"
+_CPU = torch.device("cpu")
+# The frame interval, in seconds; the lengths a test's designs are drawn at, in frames; and the box they fill, in s.
+_FRAME = 0.001
+_GRID = (600, 1_000)
+_BOX = (0.6, 1.0)
+# The generic set whole: its 73 numbers and their flags.
+_GENERIC = statistic_sets.choose("generic")
+_NAMES = _GENERIC.names
+_FLAGS = flags_of(_GENERIC)
+_N = len(_NAMES)
+_PARAMS = 12
+# The development family's drive and tags: one entry point; a tag of its one kind, its entry point, four settings and a
+# sign. Its largest amplitude, which a drive is read over.
+_ENTRIES, _TAG = 1, 7
+_AMPLITUDE = 6e-12
+# An absent slot's values in each field of a design.
+_ABSENT = {"present": False, "frames": 0, "condition": -1, "kind": -1, "entry": -1, "settings": math.nan,
+           "sign": math.nan}
+
+
+@pytest.fixture(scope="module")
+def development():
+    """The shipped development experiment."""
+    return read_experiment(config.experiments_folder(_MODEL) / "development.json")
+
+
+@pytest.fixture(scope="module")
+def family(development):
+    return development.family
+
+
+# ── the designs and the batches ───────────────────────────────────────────────────────────────────────────────────────
+def _drawn(family, rows: int, seed: int) -> Designs:
+    """``rows`` designs drawn from ``family`` at the test's lengths."""
+    return draw_designs(family, rows, torch.Generator().manual_seed(seed), _GRID)
+
+
+def _slots_inserted(designs: Designs, at: int, count: int = 1) -> Designs:
+    """``designs`` with ``count`` empty slots put before slot ``at`` of every row."""
+    def widened(name):
+        x = getattr(designs, name)
+        empty = torch.full((x.shape[0], count) + tuple(x.shape[2:]), _ABSENT[name], dtype=x.dtype)
+        return torch.cat([x[:, :at], empty, x[:, at:]], dim=1)
+    return replace(designs, **{name: widened(name) for name in _ABSENT})
+
+
+def _stacked(*rows: Designs) -> Designs:
+    """Designs of one row each stacked into one batch's, each filled with empty slots to the widest."""
+    slots = max(int(one.present.shape[1]) for one in rows)
+    padded = [_slots_inserted(one, int(one.present.shape[1]), slots - int(one.present.shape[1])) for one in rows]
+    return replace(rows[0], **{name: torch.cat([getattr(one, name) for one in padded]) for name in _ABSENT})
+
+
+def _slots_permuted(designs: Designs, row: int, order: list[int]) -> Designs:
+    """``designs`` with row ``row``'s first slots in the order ``order``: slot i takes what slot ``order[i]`` held."""
+    def permuted(name):
+        x = getattr(designs, name).clone()
+        x[row, :len(order)] = x[row, order]
+        return x
+    return replace(designs, **{name: permuted(name) for name in _ABSENT})
+
+
+def _numbers(generator: torch.Generator) -> torch.Tensor:
+    """The generic set's 73 numbers of one recording, made up: each flag 0 or 1, each number it marks 0 where it is 0,
+    as the set reads it, and about 2 where it is 1; every other number about 2."""
+    values = 2.0 + torch.randn(_N, generator=generator)
+    for place, flag in enumerate(_FLAGS):
+        if flag == place:
+            values[place] = float(torch.rand(1, generator=generator) < 0.5)
+    for place, flag in enumerate(_FLAGS):
+        if flag >= 0 and flag != place and values[flag] == 0:
+            values[place] = 0.0
+    return values
+
+
+def _recorded(designs: Designs, seed: int) -> dict:
+    """A made-up recording for each present slot of ``designs``, by its row and slot, as the set simulation call reduces
+    one: its trace, standard normal; its drive, its condition's sines at its frames over the family's largest amplitude
+    (0 throughout for a spontaneous recording); the generic set's numbers (``_numbers``); its offset and log scale; and
+    finite."""
+    generator = torch.Generator().manual_seed(seed)
+    made = {}
+    for row, slot in designs.present.nonzero().tolist():
+        frames = int(designs.frames[row, slot])
+        t = torch.arange(frames, dtype=torch.float64) * _FRAME
+        drive = torch.zeros((_ENTRIES, frames), dtype=torch.float64)
+        for kind, entry, settings in zip(designs.kind[row, slot].tolist(), designs.entry[row, slot].tolist(),
+                                         designs.settings[row, slot].tolist()):
+            if kind >= 0:
+                amp, freq, phase, offset = settings
+                drive[entry] += (amp * torch.sin(2 * math.pi * freq * t + phase) + offset) / _AMPLITUDE
+        made[row, slot] = SimpleNamespace(
+            frames=frames, trace=torch.randn(frames, generator=generator), drive=drive.float(),
+            numbers=_numbers(generator), offset=float(torch.randn(1, generator=generator)),
+            log_scale=float(torch.randn(1, generator=generator)), finite=True)
+    return made
+
+
+def _not_finite(one: SimpleNamespace) -> SimpleNamespace:
+    """``one`` as a recording that is not finite: some of its numbers NaN, one infinite, its offset infinite, a few of
+    its frames NaN, and marked not finite."""
+    numbers, trace = one.numbers.clone(), one.trace.clone()
+    numbers[[0, 5, 40]], numbers[10] = math.nan, math.inf
+    trace[[3, 300]] = math.nan
+    return SimpleNamespace(**{**vars(one), "numbers": numbers, "trace": trace, "offset": math.inf, "finite": False})
+
+
+def _batch(designs: Designs, recorded: dict, *, device=_CPU) -> SetBatch:
+    """The recordings ``recorded`` laid out as the set simulation call lays out a batch: a group for each length, the
+    longest first, each group's recordings by row and slot, every tensor on ``device``."""
+    groups = []
+    for frames in sorted({one.frames for one in recorded.values()}, reverse=True):
+        places = sorted(place for place, one in recorded.items() if one.frames == frames)
+        ones = [recorded[place] for place in places]
+        groups.append(SetGroup(
+            frames=frames, row=torch.tensor([row for row, _slot in places], dtype=torch.int64, device=device),
+            slot=torch.tensor([slot for _row, slot in places], dtype=torch.int64, device=device),
+            traces=torch.stack([one.trace for one in ones]).to(device),
+            drive=torch.stack([one.drive for one in ones]).to(device),
+            statistics=torch.stack([one.numbers for one in ones]).to(device),
+            offset=torch.tensor([one.offset for one in ones], dtype=torch.float32, device=device),
+            log_scale=torch.tensor([one.log_scale for one in ones], dtype=torch.float32, device=device),
+            finite=torch.tensor([one.finite for one in ones], dtype=torch.bool, device=device)))
+    return SetBatch(groups=tuple(groups), designs=designs, rows=int(designs.present.shape[0]))
+
+
+def _group(frames: int, numbers: torch.Tensor, offset: torch.Tensor, log_scale: torch.Tensor,
+           finite: torch.Tensor) -> SetGroup:
+    """A group of recordings that holds what the scaling reads, their traces and drive 0, each its own row."""
+    n = numbers.shape[0]
+    return SetGroup(frames=frames, row=torch.arange(n), slot=torch.zeros(n, dtype=torch.int64),
+                    traces=torch.zeros((n, frames)), drive=torch.zeros((n, 1, frames)), statistics=numbers.float(),
+                    offset=offset.float(), log_scale=log_scale.float(), finite=finite)
+
+
+# ── the encoder ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _wide(n: int) -> Scaling:
+    """A scaling of ``n`` numbers whose bounds no input here reaches, standardising by nothing."""
+    columns = n + 2
+    return Scaling(lo=torch.full((columns,), -50.0), hi=torch.full((columns,), 50.0), mean=torch.zeros(columns),
+                   std=torch.ones(columns))
+
+
+def _encoder(scaling: Scaling | None = None, *, seed: int = 0, device=_CPU, **given) -> SetEncoder:
+    """An encoder of the generic set's numbers and flags for the development family's recordings in the test's box and
+    twelve parameters, ``given`` changing any of it, its weights drawn under ``seed`` on the processor and moved to
+    ``device``; its scaling ``_wide``'s unless one is given."""
+    arguments = dict(n_numbers=_N, scaling=_wide(_N) if scaling is None else scaling, flags=_FLAGS,
+                     n_entries=_ENTRIES, n_tag=_TAG, n_params=_PARAMS, length_box=_BOX, frame_interval=_FRAME)
+    arguments.update(given)
+    with rng.seeded(seed, _CPU):
+        return SetEncoder(**arguments).to(device)
+
+
+def _inputs_to(module: torch.nn.Module) -> tuple[list, object]:
+    """What ``module`` is handed, call by call, while the hook returned is held."""
+    seen = []
+    return seen, module.register_forward_hook(lambda _module, args, _out: seen.append(args[0].detach().clone()))
+
+
+def _bits(tensor: torch.Tensor) -> torch.Tensor:
+    """A float32 tensor's bits, so that equal means bit for bit."""
+    return tensor.detach().contiguous().view(torch.int32)
+
+
+def _shapes(network, kind) -> list[tuple]:
+    if kind is torch.nn.Conv1d:
+        return [(m.in_channels, m.out_channels, m.kernel_size[0], m.stride[0], m.padding[0])
+                for m in network if isinstance(m, kind)]
+    return [(m.in_features, m.out_features) for m in network if isinstance(m, kind)]
+
+
+# ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_branches_and_the_clipping_are_the_hybrid_representations():
+    """The learned part's two branches and the scaling's percentiles are the hybrid representation's: the same widths,
+    kernels, strides and padding, the same spectrogram (windows of 1,024 frames, 256 apart, under a Hann window, the
+    log of one plus each magnitude) and the same clipping; given the hybrid network's weights, each branch reads a
+    recording as the hybrid's does, bit for bit. The trace branch reads the response and each drive track, a channel
+    each; the tag, element and final networks are of their widths, a GELU between their two layers; and the shortest
+    recording the learned part reads is 513 frames."""
+    assert set_encoder._TRACE_WIDTHS == hybrid._TRACE_WIDTHS == (16, 32, 64, 64, 64, 64)
+    assert ((set_encoder._TRACE_KERNEL, set_encoder._TRACE_STRIDE) == (hybrid._TRACE_KERNEL, hybrid._TRACE_STRIDE)
+            == (9, 4))
+    assert (set_encoder._N_FFT, set_encoder._HOP) == (hybrid._N_FFT, hybrid._HOP) == (1024, 256)
+    assert set_encoder._SPECTROGRAM_WIDTHS == hybrid._SPECTROGRAM_WIDTHS == (128, 64, 64)
+    assert set_encoder._SPECTROGRAM_KERNEL == hybrid._SPECTROGRAM_KERNEL == 3
+    assert set_encoder._CLIPPED_AT == hybrid._CLIPPED_AT == (0.1, 99.9)
+    assert FEWEST_LEARNED_FRAMES == 513
+
+    encoder = _encoder()
+    widths = (16, 32, 64, 64, 64, 64)
+    assert _shapes(encoder.trace_branch, torch.nn.Conv1d) == [
+        (one, other, 9, 4, 4) for one, other in zip((1 + _ENTRIES,) + widths[:-1], widths)]
+    assert _shapes(encoder.spectrogram_branch, torch.nn.Conv1d) == [(513, 128, 3, 1, 1), (128, 64, 3, 1, 1),
+                                                                     (64, 64, 3, 1, 1)]
+    assert _shapes(encoder.tag_network, torch.nn.Linear) == [(_TAG, 32), (32, 32)]
+    assert _shapes(encoder.element_network, torch.nn.Linear) == [(4 * 64 + _N + 2 + 32 + 1, 128), (128, 64)]
+    assert _shapes(encoder.final_network, torch.nn.Linear) == [(2 * 64 + 1, 128), (128, 24)]
+    for network in (encoder.tag_network, encoder.element_network, encoder.final_network):
+        assert isinstance(network[1], torch.nn.GELU)
+    assert torch.equal(encoder.window, torch.hann_window(1024))
+
+    # A spontaneous family's encoder, of no numbers, against the hybrid network of no numbers, sharing its weights.
+    frames = 1_000
+    trace = torch.randn((3, frames), generator=torch.Generator().manual_seed(1))
+    with rng.seeded(0, _CPU):
+        theirs = HybridEmbedding(frames, 0, _wide(0))
+    mine = _encoder(_wide(0), n_numbers=0, flags=(), n_entries=0, n_tag=5)
+    mine.trace_branch.load_state_dict(theirs.trace_branch.state_dict())
+    mine.spectrogram_branch.load_state_dict(theirs.spectrogram_branch.state_dict())
+    batch = SetBatch(groups=(SetGroup(frames=frames, row=torch.arange(3), slot=torch.zeros(3, dtype=torch.int64),
+                                      traces=trace, drive=torch.zeros((3, 0, frames)), statistics=torch.zeros((3, 0)),
+                                      offset=torch.zeros(3), log_scale=torch.zeros(3),
+                                      finite=torch.ones(3, dtype=torch.bool)),), designs=None, rows=3)
+    read = {}
+    for name, network in (("theirs", theirs), ("mine", mine)):
+        read[name] = [_inputs_to(branch) for branch in (network.trace_branch, network.spectrogram_branch)]
+    theirs(torch.cat([trace, torch.zeros((3, 2))], dim=1))
+    mine(batch, torch.zeros((3, 1, 1, 5)))
+    for (their_seen, their_hook), (my_seen, my_hook) in zip(read["theirs"], read["mine"]):
+        their_hook.remove()
+        my_hook.remove()
+        assert torch.equal(my_seen[0], their_seen[0])
+    trace_outputs = [theirs.trace_branch(trace[:, None, :]), mine.trace_branch(trace[:, None, :])]
+    assert torch.equal(*trace_outputs)
+
+
+def test_the_representation_ignores_the_order_of_a_rows_recordings(family):
+    """A row's recordings put in another order among its slots, each with its condition and its length, give the row's
+    representation within 1e-6, and every other row's too: the order is read by the pool's sum alone, and that by its
+    rounding."""
+    designs = _drawn(family, 6, seed=2)
+    recorded = _recorded(designs, seed=3)
+    encoder = _encoder()
+    want, readable = encoder(_batch(designs, recorded), tag_features(designs, family))
+    counts = designs.present.sum(dim=1)
+    row = int(torch.argmax(counts))
+    count = int(counts[row])
+    assert count >= 3, count
+    order = list(range(count))[1::2] + list(range(count))[0::2]
+    permuted = _slots_permuted(designs, row, order)
+    moved = {place: one for place, one in recorded.items() if place[0] != row}
+    moved.update({(row, slot): recorded[row, was] for slot, was in enumerate(order)})
+    got, readable_got = encoder(_batch(permuted, moved), tag_features(permuted, family))
+    assert torch.equal(readable_got, readable) and bool(readable.all())
+    torch.testing.assert_close(got, want, rtol=0.0, atol=1e-6)
+
+
+def test_an_empty_slot_changes_nothing(family):
+    """An empty slot changes nothing, bit for bit: the same recordings with an empty slot put first, after each row's
+    first slot and after its last, every recording after it moved one slot on, give the same representations, the same
+    readable rows and the same elements."""
+    designs = _drawn(family, 5, seed=4)
+    recorded = _recorded(designs, seed=5)
+    encoder = _encoder()
+    batch, tags = _batch(designs, recorded), tag_features(designs, family)
+    want, readable = encoder(batch, tags)
+    elements = encoder.elements(batch, tags)
+    for at in (0, 1, int(designs.present.shape[1])):
+        wider = _slots_inserted(designs, at)
+        moved = {(row, slot + int(slot >= at)): one for (row, slot), one in recorded.items()}
+        wider_batch, wider_tags = _batch(wider, moved), tag_features(wider, family)
+        assert wider_tags.shape[1] == tags.shape[1] + 1
+        got, readable_got = encoder(wider_batch, wider_tags)
+        assert torch.equal(_bits(got), _bits(want)) and torch.equal(readable_got, readable), at
+        assert all(torch.equal(_bits(one), _bits(other))
+                   for one, other in zip(encoder.elements(wider_batch, wider_tags), elements)), at
+
+
+def test_a_recording_that_is_not_finite_is_out_of_the_pool_and_its_count(family):
+    """A recording that is not finite (numbers NaN and infinite, its offset infinite and frames NaN, marked so) is out
+    of its row's pool and out of its count: every row's representation is the one it has without the recording, within
+    1e-6, and the row's count is one less; nothing of the recording reaches the representation or a weight's gradient,
+    both finite."""
+    designs = _drawn(family, 4, seed=6)
+    recorded = _recorded(designs, seed=7)
+    counts = designs.present.sum(dim=1)
+    row = int(torch.argmax(counts))
+    count = int(counts[row])
+    assert count >= 2, count
+    spoiled = dict(recorded)
+    spoiled[row, 1] = _not_finite(recorded[row, 1])
+    without = {place: one for place, one in recorded.items() if place != (row, 1)}
+    encoder = _encoder()
+    tags = tag_features(designs, family)
+    seen, hook = _inputs_to(encoder.final_network[0])
+    got, readable = encoder(_batch(designs, spoiled), tags)
+    want, readable_want = encoder(_batch(designs, without), tags)
+    hook.remove()
+    assert bool(torch.isfinite(got).all()) and torch.equal(readable, readable_want) and bool(readable.all())
+    torch.testing.assert_close(got, want, rtol=0.0, atol=1e-6)
+    pooled, pooled_without = seen
+    assert torch.equal(pooled[:, -1], pooled_without[:, -1])
+    assert float(pooled[row, -1]) == pytest.approx(math.log(count - 1), abs=1e-6)
+
+    encoder.zero_grad()
+    representation, _ = encoder(_batch(designs, spoiled), tags)
+    representation.sum().backward()
+    assert all(parameter.grad is not None and bool(torch.isfinite(parameter.grad).all())
+               for parameter in encoder.parameters())
+
+
+def test_a_row_with_no_finite_recording_is_unreadable(family):
+    """A row whose every recording is not finite, and a row with no recording at all, are unreadable, and their
+    representations are finite, the final network's reading of a pool of zeros; the readable row reads as it does
+    alone, within 1e-6."""
+    designs = _drawn(family, 3, seed=8)
+    recorded = _recorded(designs, seed=9)
+    spoiled = {place: _not_finite(one) if place[0] == 1 else one for place, one in recorded.items() if place[0] != 2}
+    assert any(place[0] == 1 for place in spoiled)
+    encoder = _encoder()
+    tags = tag_features(designs, family)
+    got, readable = encoder(_batch(designs, spoiled), tags)
+    assert readable.tolist() == [True, False, False]
+    assert bool(torch.isfinite(got).all())
+    nothing = encoder.final_network(torch.zeros((1, 2 * encoder.element_width + 1)))
+    for unreadable in (1, 2):
+        torch.testing.assert_close(got[unreadable], nothing[0], rtol=0.0, atol=1e-6)
+
+    first = replace(designs, **{name: getattr(designs, name)[:1] for name in _ABSENT})
+    alone, readable_alone = encoder(_batch(first, {place: one for place, one in recorded.items() if place[0] == 0}),
+                                    tags[:1])
+    assert readable_alone.tolist() == [True]
+    torch.testing.assert_close(got[0], alone[0], rtol=0.0, atol=1e-6)
+
+
+def test_one_recording_and_thirty_two_both_read(development, family):
+    """A row of one spontaneous recording and a row of thirty-two (eight spontaneous, twenty-four under the development
+    experiment's tone, at both lengths) both read: each readable and finite, its count's log 0 and log 32; and a change
+    to the one recording, or to the first or the last of the thirty-two, moves its own row's representation and leaves
+    the other's within 1e-6."""
+    one = designs_of(development, [(None, 600)])
+    many = designs_of(development, [(None, 600)] * 4 + [(None, 1_000)] * 4 + [("tone", 600)] * 12
+                      + [("tone", 1_000)] * 12)
+    designs = _stacked(one, many)
+    assert designs.present.sum(dim=1).tolist() == [1, 32]
+    recorded = _recorded(designs, seed=10)
+    encoder = _encoder()
+    tags = tag_features(designs, family)
+    seen, hook = _inputs_to(encoder.final_network[0])
+    got, readable = encoder(_batch(designs, recorded), tags)
+    hook.remove()
+    assert got.shape == (2, encoder.width) and readable.tolist() == [True, True] and bool(torch.isfinite(got).all())
+    assert seen[0][:, -1].tolist() == pytest.approx([0.0, math.log(32)], abs=1e-6)
+    for place in ((0, 0), (1, 0), (1, 31)):
+        changed = dict(recorded)
+        changed[place] = SimpleNamespace(**{**vars(recorded[place]),
+                                            "trace": torch.sin(torch.arange(recorded[place].frames) * 0.3)})
+        moved, _ = encoder(_batch(designs, changed), tags)
+        row = place[0]
+        assert float((moved[row] - got[row]).detach().abs().max()) > 1e-5, place
+        torch.testing.assert_close(moved[1 - row], got[1 - row], rtol=0.0, atol=1e-6)
+
+
+def test_the_pool_is_the_mean_the_maximum_and_the_log_count_of_the_elements(family):
+    """A row's pool is the mean and the maximum of its finite recordings' elements and the log of their count, and 0
+    throughout for a row with none; the elements are each group's, a recording a row in the group's order, finite for a
+    finite recording and NaN throughout for one that is not."""
+    designs = _drawn(family, 4, seed=24)
+    recorded = _recorded(designs, seed=25)
+    recorded[0, 0] = _not_finite(recorded[0, 0])
+    for place in [place for place in recorded if place[0] == 3]:
+        recorded[place] = _not_finite(recorded[place])
+    encoder = _encoder()
+    batch, tags = _batch(designs, recorded), tag_features(designs, family)
+    elements = encoder.elements(batch, tags)
+    assert [tuple(one.shape) for one in elements] == [(int(group.row.numel()), 64) for group in batch.groups]
+    for group, one in zip(batch.groups, elements):
+        assert bool(torch.isnan(one[~group.finite]).all()) and bool(torch.isfinite(one[group.finite]).all())
+    seen, hook = _inputs_to(encoder.final_network[0])
+    encoder(batch, tags)
+    hook.remove()
+    rows = torch.cat([group.row for group in batch.groups])
+    finite = torch.cat([group.finite for group in batch.groups])
+    vectors = torch.cat(elements).double()
+    for row in range(4):
+        mine = vectors[(rows == row) & finite]
+        want = (torch.cat([mine.mean(dim=0), mine.amax(dim=0), torch.tensor([math.log(mine.shape[0])])])
+                if mine.shape[0] else torch.zeros(2 * 64 + 1, dtype=torch.float64))
+        torch.testing.assert_close(seen[0][row].double(), want, rtol=0.0, atol=1e-6)
+    assert not bool(seen[0][3].any())
+
+
+def test_the_element_joins_the_numbers_the_tag_and_the_length(family):
+    """Without the learned part the element network reads each recording's scaled numbers, offset and log scale; then
+    its tag, the tag network's reading of each present component summed over its components, 0 throughout for a
+    spontaneous recording; then the log of its length placed in the box of lengths, -0.5 at the box's shortest, 0.5 at
+    its longest and between as the logs lie, and 0 in a box of one length."""
+    designs = _drawn(family, 6, seed=29)
+    batch, tags = _batch(designs, _recorded(designs, seed=30)), tag_features(designs, family)
+    rows = torch.cat([group.row for group in batch.groups])
+    slots = torch.cat([group.slot for group in batch.groups])
+    frames = [group.frames for group in batch.groups for _ in range(int(group.row.numel()))]
+    components, present = tags[rows, slots], designs.kind[rows, slots] >= 0
+    counts = present.sum(dim=1)
+    assert {0, 1, 2} <= set(counts.tolist())
+    between = {n: (math.log(n * _FRAME) - math.log(0.5)) / (math.log(2.0) - math.log(0.5)) - 0.5 for n in _GRID}
+    for box, length in (((0.6, 1.0), {600: -0.5, 1_000: 0.5}), ((0.5, 2.0), between)):
+        encoder = _encoder(learned=False, length_box=box)
+        seen, hook = _inputs_to(encoder.element_network[0])
+        encoder(batch, tags)
+        hook.remove()
+        joined = torch.cat(seen)
+        assert joined.shape == (len(frames), _N + 2 + 32 + 1)
+        with torch.no_grad():
+            want = (encoder.tag_network(components) * present[..., None]).sum(dim=1)
+        torch.testing.assert_close(joined[:, _N + 2:-1], want, rtol=0.0, atol=1e-6)
+        assert not bool(joined[counts == 0, _N + 2:-1].any())
+        assert joined[:, -1].tolist() == pytest.approx([length[n] for n in frames], abs=1e-6)
+
+    one_length = draw_designs(family, 2, torch.Generator().manual_seed(31), (800,))
+    encoder = _encoder(learned=False, length_box=(0.8, 0.8))
+    seen, hook = _inputs_to(encoder.element_network[0])
+    encoder(_batch(one_length, _recorded(one_length, seed=32)), tag_features(one_length, family))
+    hook.remove()
+    assert not bool(torch.cat(seen)[:, -1].any())
+
+
+def test_the_representation_is_at_least_twice_the_parameters_wide(family):
+    """By default the representation is the multiple of 8 at or above twice the inferred parameters: 8 for one to four
+    parameters, 16 for five, 24 for twelve, 32 for thirteen and 80 for forty; a width given is taken from twice the
+    parameters up, and one below is refused."""
+    designs = _drawn(family, 2, seed=11)
+    batch, tags = _batch(designs, _recorded(designs, seed=12)), tag_features(designs, family)
+    for n_params, want in ((1, 8), (3, 8), (4, 8), (5, 16), (12, 24), (13, 32), (40, 80)):
+        encoder = _encoder(n_params=n_params, learned=False)
+        got, _ = encoder(batch, tags)
+        assert encoder.width == want >= 2 * n_params and got.shape == (2, want), n_params
+    assert _encoder(n_params=12, width=24).width == 24
+    assert _encoder(n_params=12, width=30, learned=False)(batch, tags)[0].shape == (2, 30)
+    with pytest.raises(ValueError, match="at least twice the inferred parameters wide, 24 for 12; got a width of 23"):
+        _encoder(n_params=12, width=23)
+
+
+# ── the scaling and the flags ─────────────────────────────────────────────────────────────────────────────────────────
+def test_a_number_whose_flag_is_down_stays_zero_after_scaling(family):
+    """A number whose flag is 0 enters the element as exactly 0, though the scaling, its mean fitted where its flag is
+    1, would standardise its 0 to something else; where its flag is 1 it is clipped and standardised as every number
+    without a flag is; and a flag enters as it is, 0 or 1, whatever the scaling holds for it."""
+    designs = _drawn(family, 8, seed=13)
+    recorded = _recorded(designs, seed=14)
+    batch, tags = _batch(designs, recorded), tag_features(designs, family)
+    scaling = fit_set_scaling(batch, _FLAGS)
+    flags, own = torch.tensor(_FLAGS), torch.arange(_N)
+    is_flag = flags == own
+    skewed = Scaling(*(torch.where(torch.cat([is_flag, torch.zeros(2, dtype=torch.bool)]), torch.full_like(part, value),
+                                   part) for part, value in zip((scaling.lo, scaling.hi, scaling.mean, scaling.std),
+                                                                (-1.0, 3.0, 0.25, 4.0))))
+    inputs = torch.cat([group.statistics for group in batch.groups])
+    flag_value = inputs[:, torch.where(flags >= 0, flags, own)]
+    marked = (flags >= 0) & ~is_flag
+    down, up = marked & (flag_value == 0), marked & (flag_value == 1)
+    plain = (flags < 0).expand_as(inputs)
+    assert bool(down.any()) and bool(up.any()) and set(inputs[:, is_flag].unique().tolist()) == {0.0, 1.0}
+    for held in (scaling, skewed):
+        encoder = _encoder(held, learned=False)
+        seen, hook = _inputs_to(encoder.element_network[0])
+        encoder(batch, tags)
+        hook.remove()
+        scaled = torch.cat(seen)[:, :_N]
+        standardised = (torch.minimum(torch.maximum(inputs, held.lo[:_N]), held.hi[:_N]) - held.mean[:_N]) / held.std[:_N]
+        assert bool((scaled[down] == 0).all())
+        assert bool((standardised[down] != 0).any())
+        assert torch.equal(scaled[:, is_flag], inputs[:, is_flag])
+        torch.testing.assert_close(scaled[up | plain], standardised[up | plain])
+
+
+def test_the_set_scaling_reads_a_flagged_number_where_its_flag_is_up():
+    """The scaling is fitted over the finite recordings alone, of every group: each number, the offset and the log
+    scale clipped at its 0.1 and 99.9 percentiles, as numpy computes them, and standardised by the clipped values' mean
+    and standard deviation (one of 0 read as 1); a flagged number over the recordings where its flag is 1 alone, and
+    held at 0 when its flag is 1 for none; a flag held as it is, clipped at 0 and 1, less 0, over 1. With no finite
+    recording it is refused."""
+    # a number with long tails; a flag and the number it marks; a flag that is never 1 and its number; a constant
+    flags = (-1, 1, 1, 3, 3, -1)
+    n = 600
+    generator = torch.Generator().manual_seed(15)
+    numbers = torch.zeros((n, 6))
+    numbers[:, 0] = torch.tan(math.pi * (torch.rand(n, generator=generator) - 0.5))
+    numbers[:, 1] = (torch.rand(n, generator=generator) < 0.3).float()
+    numbers[:, 2] = torch.where(numbers[:, 1] == 1, 5.0 + torch.randn(n, generator=generator), 0.0)
+    numbers[:, 5] = 2.5
+    offset, log_scale = 3.0 * torch.randn(n, generator=generator), torch.randn(n, generator=generator)
+    finite = torch.ones(n, dtype=torch.bool)
+    bad = [3, 50, 51, 599]
+    finite[bad] = False
+    numbers[3, 0], numbers[50, 1], numbers[50, 2], offset[51], numbers[599, 0] = math.nan, 1.0, 1e30, math.inf, -1e30
+    batch = SetBatch(groups=(_group(8, numbers[:400], offset[:400], log_scale[:400], finite[:400]),
+                             _group(4, numbers[400:], offset[400:], log_scale[400:], finite[400:])),
+                     designs=None, rows=n)
+    scaling = fit_set_scaling(batch, flags)
+
+    columns = torch.cat([numbers, offset[:, None], log_scale[:, None]], dim=1).double().numpy()[finite.numpy()]
+
+    def fitted(values):
+        lo, hi = np.percentile(values, (0.1, 99.9))
+        clipped = np.clip(values, lo, hi)
+        return lo, hi, clipped.mean(), clipped.std() if clipped.std() > 0 else 1.0
+
+    want = [fitted(columns[:, 0]), (0.0, 1.0, 0.0, 1.0), fitted(columns[columns[:, 1] == 1, 2]), (0.0, 1.0, 0.0, 1.0),
+            (0.0, 0.0, 0.0, 1.0), (2.5, 2.5, 2.5, 1.0), fitted(columns[:, 6]), fitted(columns[:, 7])]
+    for got, expected in zip((scaling.lo, scaling.hi, scaling.mean, scaling.std), zip(*want)):
+        assert got.shape == (8,) and got.dtype == torch.float32
+        np.testing.assert_allclose(got.numpy(), np.array(expected), rtol=1e-6, atol=1e-7)
+    assert float(scaling.lo[0]) > float(numbers[finite, 0].min()) and float(scaling.mean[2]) > 4.0
+
+    none_left = SetBatch(groups=tuple(replace(group, finite=torch.zeros_like(group.finite))
+                                      for group in batch.groups), designs=None, rows=n)
+    with pytest.raises(ValueError, match="none of the 600 handed in is"):
+        fit_set_scaling(none_left, flags)
+
+
+def test_each_number_takes_the_flag_its_set_names():
+    """Each chosen number's flag is the place of the flag its set says marks it, a flag's its own place, and -1 for a
+    number no flag marks: in the generic set whole (the peak's clarity marking the four numbers around the peak and the
+    bicoherence at it, the crossings' count marking their spread, each multiple of each tone marking its gain and its
+    phase and, at the fundamental, the coherence), in part (a flag chosen without what it marks among it), and in two
+    sets chosen together, the second's places after the first's."""
+    at = _NAMES.index
+    assert len(_FLAGS) == _N == 73
+    for name in ("envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr", "bicoherence_peak"):
+        assert _FLAGS[at(name)] == at("peak_clear"), name
+    assert _FLAGS[at("crossing_cv")] == at("crossings_enough")
+    marked = {"envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr", "bicoherence_peak",
+              "crossing_cv"}
+    flags = {"peak_clear", "crossings_enough"}
+    for tone in (1, 2):
+        for k in (1, 2, 3):
+            flag = f"tone{tone}_present_{k}f"
+            flags.add(flag)
+            for name in (f"tone{tone}_gain_{k}f", f"tone{tone}_phase_cos_{k}f", f"tone{tone}_phase_sin_{k}f"):
+                assert _FLAGS[at(name)] == at(flag), name
+                marked.add(name)
+        assert _FLAGS[at(f"tone{tone}_coherence")] == at(f"tone{tone}_present_1f")
+        marked.add(f"tone{tone}_coherence")
+    for place, name in enumerate(_NAMES):
+        if name in flags:
+            assert _FLAGS[place] == place, name
+        elif name not in marked:
+            assert _FLAGS[place] == -1, name
+    assert (len(flags), len(marked)) == (8, 26)
+
+    part = statistic_sets.choose("generic", ["band_01", "crossing_cv"])
+    assert part.names == ("band_01", "crossing_cv", "crossings_enough") and flags_of(part) == (-1, 2, 2)
+    peak = statistic_sets.choose("generic", ["peak"])
+    assert peak.names == ("peak_freq", "peak_width", "peak_clear") and flags_of(peak) == (-1, -1, 2)
+    features = statistic_sets.choose("features", ["B"])
+    joined = flags_of([part, features])
+    assert len(joined) == 3 + len(features.names) and joined[:3] == (-1, 2, 2)
+    flagged_there = 0
+    for place, name in enumerate(features.names):
+        marking = [flag for flag, numbers in features.set.flags.items() if name in numbers]
+        if name in features.set.flags:
+            assert joined[3 + place] == 3 + place, name
+        elif marking:
+            assert joined[3 + place] == 3 + features.names.index(marking[0]), name
+            flagged_there += 1
+        else:
+            assert joined[3 + place] == -1, name
+    assert flagged_there >= 1
+
+
+# ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_drive_tracks_reach_the_representation(family):
+    """The drive's tracks reach the representation: its gradient with respect to each driven recording's drive is not 0
+    throughout."""
+    designs = _drawn(family, 4, seed=16)
+    batch = _batch(designs, _recorded(designs, seed=17))
+    drives = [group.drive.clone().requires_grad_(True) for group in batch.groups]
+    leafy = replace(batch, groups=tuple(replace(group, drive=drive) for group, drive in zip(batch.groups, drives)))
+    representation, _ = _encoder()(leafy, tag_features(designs, family))
+    representation.sum().backward()
+    reached = 0
+    for group, drive in zip(batch.groups, drives):
+        driven = (designs.kind[group.row, group.slot] >= 0).any(dim=1)
+        assert bool((drive.grad[driven].abs().sum(dim=(1, 2)) > 0).all())
+        reached += int(driven.sum())
+    assert reached >= 1
+
+
+# ── the same bits ─────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_the_same_batch_gives_the_same_bits(family, device):
+    """The same batch gives the same bits, on the processor and on the card: each element is placed at its row and
+    slot, written once, and the slots are summed in their order, so that nothing is added in an order of the device's
+    own; rows of up to thirty-two recordings read the same, their elements too, read again and read from a copy of the
+    batch."""
+    designs = _drawn(family, 16, seed=26)
+    assert int(designs.present.sum(dim=1).max()) >= 16
+    recorded = _recorded(designs, seed=27)
+    encoder = _encoder(device=torch.device(device))
+    tags = tag_features(designs, family)
+    first, readable = encoder(_batch(designs, recorded, device=device), tags)
+    for batch in (_batch(designs, recorded, device=device), _batch(designs, recorded, device=device)):
+        again, readable_again = encoder(batch, tags)
+        assert torch.equal(_bits(again), _bits(first)) and torch.equal(readable_again, readable)
+    batch = _batch(designs, recorded, device=device)
+    assert all(torch.equal(_bits(one), _bits(other))
+               for one, other in zip(encoder.elements(batch, tags), encoder.elements(batch, tags)))
+
+
+# ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_box_or_a_group_too_short_for_the_spectrogram_is_refused(family):
+    """The learned part reads recordings of 513 frames or more: an encoder with it refuses a box of lengths whose
+    shortest recording is 512 frames, naming the floor, among them one whose low end lies a hair above 512 frames,
+    within the frame tolerance, which the grid of lengths counts as 512; it takes one from 513 frames, and one whose low
+    end lies between 512 and 513 frames, whose shortest whole recording is 513; it refuses a group of 512 frames, in its
+    representation and in its elements, naming both. Without the learned part both are read."""
+    hair = 0.512 * (1 + 1e-12)
+    assert [length_grid(Box(lo, 1.0, "log"), _FRAME)[0] for lo in (0.512, hair, 0.5125, 0.513)] == [512, 512, 513, 513]
+    for lo in (0.512, hair):
+        with pytest.raises(ValueError, match="513 frames or more.*holds recordings of 512 frames"):
+            _encoder(length_box=(lo, 1.0))
+    for box in ((0.513, 1.0), (0.5125, 1.0)):
+        assert _encoder(length_box=box).length_box == box
+    _encoder(length_box=(0.1, 1.0), learned=False)
+
+    designs = draw_designs(family, 3, torch.Generator().manual_seed(20), (512, 1_000))
+    batch, tags = _batch(designs, _recorded(designs, seed=21)), tag_features(designs, family)
+    assert 512 in [group.frames for group in batch.groups]
+    encoder = _encoder()
+    for read in (encoder, encoder.elements):
+        with pytest.raises(ValueError, match="513 frames or more.*a group of 512 frames"):
+            read(batch, tags)
+    representation, readable = _encoder(length_box=(0.5, 1.0), learned=False)(batch, tags)
+    assert bool(torch.isfinite(representation).all()) and bool(readable.all())
+
+
+def test_what_the_encoder_cannot_read_is_refused(family):
+    """Each is a ValueError: a choice with nothing to read (no learned part and no numbers); a scaling of another width;
+    flags of another count, a flag's place outside the numbers, and a number marked by one that is not a flag; a box of
+    lengths that is not two finite lengths above 0, the shorter first; a frame interval that is not a finite number
+    above 0; tags of another width or another count of rows than the batch's; a group whose numbers or drive are of
+    another width than the encoder's; and a scaling fitted with flags of another count than the numbers."""
+    designs = _drawn(family, 2, seed=22)
+    batch, tags = _batch(designs, _recorded(designs, seed=23)), tag_features(designs, family)
+    encoder = _encoder()
+    narrow = replace(batch, groups=tuple(replace(group, statistics=group.statistics[:, :-1]) for group in batch.groups))
+    undriven = replace(batch, groups=tuple(replace(group, drive=group.drive[:, :0]) for group in batch.groups))
+    cases = [
+        (lambda: _encoder(_wide(0), n_numbers=0, flags=(), learned=False), "nothing to read"),
+        (lambda: _encoder(_wide(_N - 1)), "holds 74 columns; an encoder of 73 numbers reads 75"),
+        (lambda: _encoder(flags=_FLAGS[:-1]), "one whole number for each of the 73 numbers"),
+        (lambda: _encoder(flags=(73,) + _FLAGS[1:]), "Number 0's flag is 73"),
+        (lambda: _encoder(flags=(-1, 0) + _FLAGS[2:]), "marked by number 0, which is not a flag"),
+        (lambda: _encoder(length_box=(1.0, 0.6)), "the shorter first"),
+        (lambda: _encoder(length_box=(0.0, 1.0), learned=False), "the shorter first"),
+        (lambda: _encoder(length_box=(0.6, math.inf)), "the shorter first"),
+        (lambda: _encoder(frame_interval=0.0), "frame interval is a finite number above 0"),
+        (lambda: _encoder(frame_interval=math.nan), "frame interval is a finite number above 0"),
+        (lambda: encoder(batch, tags[..., :-1]), r"\(rows, slots, components, 7\) for the batch's 2 rows"),
+        (lambda: encoder(batch, tags[:1]), r"\(rows, slots, components, 7\) for the batch's 2 rows"),
+        (lambda: encoder.elements(narrow, tags), "reads 73 numbers.*holds 72"),
+        (lambda: encoder(undriven, tags), "drive at 1 entry point.*holds 73 numbers and a drive at 0"),
+        (lambda: fit_set_scaling(batch, _FLAGS[:-1]), "each of 72 numbers.*hold 73"),
+    ]
+    for make, message in cases:
+        with pytest.raises(ValueError, match=message):
+            make()
+
+
+# ── on the card ───────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_the_encoder_trains_forward_and_backward_on_the_card(family):
+    """On the card the encoder reads a batch as the processor does, within the card's rounding, everything float32
+    there; and it trains: at the first step every weight takes a finite gradient, not 0 throughout, through forward
+    and backward; steps of Adam bring a loss down; and the scaling's buffers stay as they were."""
+    card = torch.device("cuda")
+    designs = _drawn(family, 8, seed=18)
+    recorded = _recorded(designs, seed=19)
+    tags = tag_features(designs, family)
+    scaling = fit_set_scaling(_batch(designs, recorded), _FLAGS)
+    want, readable_want = _encoder(scaling)(_batch(designs, recorded), tags)
+    encoder = _encoder(scaling, device=card)
+    batch = _batch(designs, recorded, device=card)
+    got, readable = encoder(batch, tags)
+    assert (got.device.type, readable.device.type, got.dtype) == ("cuda", "cuda", torch.float32)
+    assert torch.equal(readable.cpu(), readable_want) and bool(readable_want.all())
+    # The card's convolutions round more coarsely than the processor's by default: about 1e-6 apart here.
+    torch.testing.assert_close(got.cpu(), want.detach(), rtol=0.0, atol=1e-4)
+
+    target = torch.randn(got.shape, generator=torch.Generator().manual_seed(28)).to(card)
+    buffers = {name: value.clone() for name, value in encoder.named_buffers()}
+    optimizer = torch.optim.Adam(encoder.parameters(), lr=1e-3)
+    losses = []
+    for step in range(40):
+        optimizer.zero_grad()
+        representation, _ = encoder(batch, tags)
+        loss = (representation - target).pow(2).mean()
+        loss.backward()
+        if step == 0:
+            for name, parameter in encoder.named_parameters():
+                assert parameter.grad is not None and parameter.grad.dtype == torch.float32, name
+                assert bool(torch.isfinite(parameter.grad).all()) and bool(parameter.grad.any()), name
+        optimizer.step()
+        losses.append(float(loss.detach()))
+    assert losses[-1] < 0.5 * losses[0], losses
+    assert all(torch.equal(value, buffers[name]) for name, value in encoder.named_buffers())
