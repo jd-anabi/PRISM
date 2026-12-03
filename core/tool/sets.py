@@ -1,0 +1,234 @@
+"""``python -m core sets <mode>``: training and inferring on sets of recordings made under an experiment's conditions.
+
+``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py);
+``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
+(core/SBI/set_inference.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
+(core/tool/browse.py), so a flag that means nothing to a mode is an argparse error rather than a setting silently
+ignored; every parser of the family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
+
+THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
+when the handler runs. A name with a folder in it is a usage error.
+
+THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
+stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
+the trainer its budget in seconds, the unit the trainer takes and its refusal states. Each ``--set`` is a statistic
+set's name, alone for the whole set or followed by ``=`` and the numbers or groups chosen from it, separated by
+commas. And ``--seed``, when not given, is drawn and handed on, as ``validate`` draws its own, so that the record names
+the seed the training ran with; a resumed training's own is read from it instead, since a resume with another seed is
+refused. Each ``--recording`` is one recording: its file, then ``=`` and the condition it was recorded under
+(``spontaneous`` for none), then, after ``@``, the seconds between its frames, else ``--frame-interval``'s, else none,
+which the inference refuses. The condition is after the last ``=`` and its frame interval after the ``@`` that
+follows it, so a file's name may hold either.
+
+NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
+leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
+The configuration's banner says the kind of observation is sets of recordings.
+
+Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
+costs no torch import.
+"""
+import random
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import config_args, help_defaults
+from .config_args import UsageError, add_config_flags, add_name_flags, knobs, report
+
+#: What Ctrl-C leaves behind in a training: the posterior is written only when the training ends, and the training
+#: is kept, after its last saved pass, when a [fit] line says so.
+TRAIN_INTERRUPT_NOTE = ("a training on sets of recordings writes its posterior only when it finishes. If a [fit] line "
+                        "above says the training is kept as fit <id>, the same command with --resume-fit <id> "
+                        "continues it from its last saved pass; otherwise nothing was kept, and the same command "
+                        "starts it again.")
+#: What Ctrl-C leaves behind in an inference: nothing, since its records are written only when it ends.
+INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its records only when it finishes, so nothing "
+                        "was kept and there is nothing to clear; the same command starts it again.")
+
+_TRAIN = "sets train"
+_INFER = "sets infer"
+_TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
+
+
+def _value_flag(p, leaf, flag, *, help, **kw):
+    """One flag of the mode ``leaf`` ("sets train"), its help ending with the default clause the help table gives it,
+    so that the table, not this module, states every default."""
+    action = p.add_argument(flag, help=help, **kw)
+    clause = help_defaults.default_for(leaf, action)
+    if clause:
+        action.help = help + clause
+    return action
+
+
+# ── what a flag gives ────────────────────────────────────────────────────────────────────────────────────────────────
+def _experiment_name(name: str) -> str:
+    """``--experiment``'s name; a usage error for a name that is empty or holds a folder."""
+    if not name or Path(name).name != name or name in (".", ".."):
+        raise UsageError(f"--experiment {name!r}: name an experiment of the model's by its name, the name of its file "
+                         f"in the model's folder of experiments without .json, with no folder: development, say.")
+    return name
+
+
+def _chosen_sets(specs) -> "tuple | None":
+    """Each ``--set`` as the trainer takes it, ``(name, numbers or None)``; None when no ``--set`` was given."""
+    if not specs:
+        return None
+    chosen = []
+    for spec in specs:
+        name, sep, parts = str(spec).partition("=")
+        numbers = tuple(parts.split(",")) if sep else None
+        if not name or (sep and not all(numbers)):
+            raise UsageError(f"--set {spec!r}: write a statistic set's name, alone for the whole set, or followed by = "
+                             f"and the numbers or groups chosen from it, separated by commas: generic, or "
+                             f"generic=spectrum,peak.")
+        chosen.append((name, numbers))
+    return tuple(chosen)
+
+
+def _given_recordings(specs, frame_interval):
+    """Each ``--recording`` as the inference takes it, its frame interval ``frame_interval`` when it gives none."""
+    from core.SBI.set_inference import GivenRecording
+    given = []
+    for spec in specs:
+        path, sep, rest = str(spec).rpartition("=")
+        condition, at, seconds = rest.partition("@")
+        interval = frame_interval
+        if at:
+            try:
+                interval = float(seconds)
+            except ValueError:
+                interval = None
+        if not sep or not path or not condition or (at and interval is None):
+            raise UsageError(f"--recording {spec!r}: write the recording's file, then = and the condition it was "
+                             f"recorded under (spontaneous for none), then, if --frame-interval does not give it, @ and "
+                             f"the seconds between its frames: bench.npy=tone@0.001.")
+        given.append(GivenRecording(path, None if condition == "spontaneous" else condition, interval))
+    return given
+
+
+def _config(args):
+    """The configuration the shared flags describe, and its banner: the model, the kind of observation, sets of
+    recordings, the device, the bounds file and the parameters' order, which every command prints."""
+    cfg = config_args.make_cfg(args)
+    print(f"[cfg] model={cfg.model} mode=SETS device={cfg.hw.device}", flush=True)
+    print(f"[cfg] bounds={args.bounds}", flush=True)
+    print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)
+    print(f"[cfg] rescale order: {list(cfg.rescale_params.keys())}", flush=True)
+    return cfg
+
+
+def _experiment(cfg, name: str):
+    from core import config, experiments
+    return experiments.read_experiment(config.experiments_folder(cfg.model) / f"{name}.json")
+
+
+# ── the handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def _train(args, store) -> int:
+    name = _experiment_name(args.experiment)
+    sets = _chosen_sets(args.sets)
+    from core.SBI import set_fit_state, set_training
+    cfg = _config(args)
+    prior = store.load_prior(cfg, args.prior)
+    experiment = _experiment(cfg, name)
+    if args.seed is not None:
+        seed = args.seed
+    elif args.resume_fit is not None:
+        seed = (set_fit_state.kept_set_fit(store, args.resume_fit).identity.get("settings") or {}).get("seed")
+    else:
+        seed = None
+    if seed is None:
+        seed = random.randrange(2 ** 31)
+    given = knobs(args, *_TRAIN_KNOBS)
+    if sets is not None:
+        given["sets"] = sets
+    if args.budget_minutes is not None:
+        given["wall_s"] = args.budget_minutes * 60.0
+    posterior = set_training.train_sets(cfg, prior, experiment, learned=not args.no_learned, seed=seed,
+                                        device=str(cfg.hw.device), name=args.name, note=args.note, store=store,
+                                        **given)
+    report(posterior)
+    return 0
+
+
+def _infer(args, store) -> int:
+    name = _experiment_name(args.experiment)
+    given = _given_recordings(args.recordings, args.frame_interval)
+    from core.SBI import set_inference, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior)
+    experiment = _experiment(cfg, name)
+    inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
+                                         store=store, **knobs(args, "n_samples"))
+    observation = inference.manifest.parents.get("observation")
+    if observation:
+        report(SimpleNamespace(kind="observation", path=store.path("observation", observation)))
+    report(inference)
+    return 0
+
+
+# ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
+_EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
+                    "experiments, without .json")
+
+
+def _register_train(modes) -> None:
+    text = "train a set posterior on a prior over the recordings an experiment's family draws"
+    train = modes.add_parser("train", help=text, description=text, allow_abbrev=False)
+    add_config_flags(train, chi=False)
+    add_name_flags(train)
+    train.add_argument("--prior", required=True, metavar="REF", help="the prior to train on: its name, or its id")
+    train.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
+    _value_flag(train, _TRAIN, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
+                help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
+                     "chosen from it, separated by commas; give it once a set")
+    train.add_argument("--no-learned", action="store_true",
+                       help="read the statistic sets alone, and not the learned part, which reads each recording's "
+                            "frames and spectrogram")
+    _value_flag(train, _TRAIN, "--seed", type=int, default=None, metavar="N",
+                help="the seed the training draws its rows and its networks from")
+    _value_flag(train, _TRAIN, "--budget-minutes", type=float, default=None, metavar="X",
+                help="the wall-clock budget of the training, in minutes")
+    _value_flag(train, _TRAIN, "--pass-rows", type=int, default=None, metavar="N",
+                help="the rows of a training pass, drawn fresh for each")
+    _value_flag(train, _TRAIN, "--validation-rows", type=int, default=None, metavar="N",
+                help="the rows of the validation, drawn once")
+    _value_flag(train, _TRAIN, "--batch-frames", type=int, default=None, metavar="N",
+                help="the most frames a training batch holds")
+    _value_flag(train, _TRAIN, "--call-frames", type=int, default=None, metavar="N",
+                help="the most frames a simulation call holds")
+    _value_flag(train, _TRAIN, "--max-passes", type=int, default=None, metavar="N",
+                help="the most training passes")
+    _value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
+                help="resume a kept set training, by its id, given the settings it was trained with")
+    train.set_defaults(handler=_train, chi_mode=False, chi_n_freqs=None, interrupt_note=TRAIN_INTERRUPT_NOTE)
+
+
+def _register_infer(modes) -> None:
+    text = "draw a set posterior's samples given bench recordings made under an experiment's conditions"
+    infer = modes.add_parser("infer", help=text, description=text, allow_abbrev=False)
+    add_config_flags(infer, chi=False)
+    add_name_flags(infer)
+    infer.add_argument("--posterior", required=True, metavar="REF",
+                       help="the set posterior to draw from: its name, or its id")
+    infer.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
+    infer.add_argument("--recording", dest="recordings", action="append", required=True,
+                       metavar="PATH=CONDITION[@S]",
+                       help="a recording: its file (.npy, or .csv whose last column is read), = and the experiment's "
+                            "condition it was recorded under (spontaneous for none), and @ and the seconds between "
+                            "its frames; give it once a recording")
+    _value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
+                help="the seconds between the frames of each recording that gives none after @")
+    _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
+                help="the samples drawn from the posterior")
+    infer.set_defaults(handler=_infer, chi_mode=False, chi_n_freqs=None, interrupt_note=INFER_INTERRUPT_NOTE)
+
+
+def register(sub) -> dict:
+    """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
+    text = "train and infer on sets of recordings made under an experiment's conditions"
+    p = sub.add_parser("sets", help=text, description=text, allow_abbrev=False)
+    modes = p.add_subparsers(dest="mode", required=True)
+    _register_train(modes)
+    _register_infer(modes)
+    # the metavar names the modes in a bare `sets` usage error, never the internal dest
+    modes.metavar = "{" + ",".join(modes.choices) + "}"
+    return {"sets": p}

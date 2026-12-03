@@ -22,10 +22,14 @@ stays unnamed, and three keys of a run plan (``plan``, ``reparam_rotate``, ``exp
 reads no plan, so none of them is ever a refusal of the tool's, whatever flag sets the same setting. The
 plan's fourth, ``chi_mode``, the kind of observation, is a refusal of the tool's too: a kept training
 resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is the flag that answers it.
-``experiment``, the experiment file, has none either: no subcommand reads an experiment yet.
+``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
+names one of the model's experiments.
 One repeatable flag can carry several keys:
 ``--forced PATH[@HZ]`` is both the driven recording and a chi probe's, ``--drive NAME=VALUE`` is the
-amplitude, frequency and phase.
+amplitude, frequency and phase, and ``--recording PATH=CONDITION[@S]`` answers every check of a
+recording an inference from sets of recordings is given: its file, its condition, the count of
+recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in minutes
+by ``--budget-minutes``, which its handler hands the stage in seconds.
 """
 
 FLAG: dict[str, str | None] = {
@@ -76,7 +80,7 @@ FLAG: dict[str, str | None] = {
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "x_scale": None, "t_scale": None,
-    # --seed: smoke's and the simulating diagnostics'
+    # --seed: smoke's, validate's, the simulating diagnostics' and sets train's
     "seed": "--seed",
     # inputs
     "bounds": "--bounds",
@@ -102,8 +106,23 @@ FLAG: dict[str, str | None] = {
     "chi_freq_bounds": None,
     # a run plan: the tool reads none; the kind of observation is also a kept training's, which --chi sets
     "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
-    # an experiment file: no subcommand reads one yet
-    "experiment": None,
+    # an experiment, which the sets family names by its name
+    "experiment": "--experiment",
+    # a training on sets of recordings: the set trainer's knobs, the statistic sets and the learned part
+    "pass_rows": "--pass-rows",
+    "validation_rows": "--validation-rows",
+    "batch_frames": "--batch-frames",
+    "call_frames": "--call-frames",
+    "max_passes": "--max-passes",
+    "wall_s": "--budget-minutes",     # given in minutes, handed to the stage in seconds
+    "sets": "--set",
+    "learned": "--no-learned",
+    # an inference from sets of recordings: one flag carries each recording, so it answers every check of one
+    "recording": "--recording",
+    "recording_condition": "--recording",
+    "recordings": "--recording",
+    "recording_length": "--recording",
+    "recording_interval": "--recording",
     # the diagnostics' knobs
     "repeats": "--repeats",
     "n_points": "--n-points",

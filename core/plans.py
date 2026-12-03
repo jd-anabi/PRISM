@@ -86,9 +86,14 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is a consent": ("new_run", "accept_truncated", "accept_other_observation", "resume"),
     "it is a pick, not a setting": ("prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si",
                                     "recording_spont", "recording_forced", "recording_probe",
-                                    "drive_amplitude", "drive_frequency", "drive_phase"),
+                                    "drive_amplitude", "drive_frequency", "drive_phase",
+                                    # the bench recordings an inference from sets of recordings is given
+                                    "recording", "recording_condition", "recordings", "recording_length",
+                                    "recording_interval"),
     "it is the folder the plan stands in": ("model",),
     "an experiment is chosen with the model, which a plan does not set yet": ("experiment",),
+    "it is a setting of a training on sets of recordings, which no step of the window runs yet": (
+        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned"),
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder

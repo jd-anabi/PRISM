@@ -75,7 +75,8 @@ the same code, in sub-batches from its first row. A pass's traces are pinned pro
 (torch keeps freed pinned blocks and hands them back), so that a ``Reduced`` a caller holds is never overwritten by a
 later call.
 
-Nothing here writes a file, and no front end reaches this module.
+Nothing here writes a file. Of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this
+module, the set trainer taking a pass's keys and the validation's generator from it; the window does not yet.
 """
 from __future__ import annotations
 

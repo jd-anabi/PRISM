@@ -1525,20 +1525,25 @@ def _module(name: str) -> str:
 
 
 def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
-    """STANDING, until a front end takes experiments. An entry point's step and exponential start at their onset and
-    take no offset (core/drives.py), where the forced mode's keep both, and the fused simulator packs a condition's
-    drive by the same rules, so the promise that nothing the window or the command line runs computes anything
-    different rests on core.drives being reached only through core.SBI.recordings, the trainer's simulation call and
-    the set simulation call that reuse its helpers, the fused simulator they run, the design draws, which give a
-    drawn design's components as a drive's and simulate nothing, and the set trainer, which runs the set simulation
-    call, and its records, which read the simulator's version, and those through nothing else under core/: under
-    core/, the files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the
-    trainer's call core/SBI/training_rows.py, the set simulation call core/SBI/set_simulation.py, the design draws
-    core/SBI/design_draws.py, the set trainer core/SBI/set_training.py and its records core/SBI/set_records.py, and
-    the fused simulator's two modules, core/Solvers/fused.py and core/Solvers/cpu_kernel.py; the two calls and the
-    set trainer, which reads a family's settling as they do, are the files that import core.SBI.recordings, and the
-    set trainer, which draws its keys as the trainer's call does, is the one file that imports the trainer's call,
-    however the import is written."""
+    """An entry point's step and exponential start at their onset and take no offset (core/drives.py), where the
+    forced mode's keep both, and the fused simulator packs a condition's drive by the same rules, so the promise that
+    nothing else the window or the command line runs computes anything different rests on core.drives being reached
+    only through core.SBI.recordings, the trainer's simulation call and the set simulation call that reuse its
+    helpers, the fused simulator they run, the design draws, which give a drawn design's components as a drive's and
+    simulate nothing, the set trainer, which runs the set simulation call, its records, which read the simulator's
+    version, and the inference from sets of recordings, which reads a bench recording's drive at its frames as the
+    recordings call does; and, of the front ends, through the command line's family of sets of recordings alone, which
+    runs the set trainer and the inference. Under core/, the files that import core.drives, directly or through other
+    files that do, are core/SBI/recordings.py, the trainer's call core/SBI/training_rows.py, the set simulation call
+    core/SBI/set_simulation.py, the design draws core/SBI/design_draws.py, the set trainer core/SBI/set_training.py,
+    its records core/SBI/set_records.py, the inference core/SBI/set_inference.py, the fused simulator's two modules,
+    core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with,
+    through it, the tool's package core/tool/__init__.py, which registers it, the tool's entry core/__main__.py, and
+    the three of the tool's modules that import from the package as a whole (``from . import ...``),
+    core/tool/diagnostics.py, core/tool/probes.py and core/tool/smoke.py; no file of the window is among them. The two
+    calls, the set trainer, which reads a family's settling as they do, and the inference are the files that import
+    core.SBI.recordings, and the set trainer, which draws its keys as the trainer's call does, is the one file that
+    imports the trainer's call, however the import is written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -1552,10 +1557,13 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_records.py",
-            "core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py",
-            "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py"]
-    calls = ["core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py"]
+    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_inference.py",
+            "core/SBI/set_records.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
+            "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py",
+            "core/tool/__init__.py", "core/tool/diagnostics.py", "core/tool/probes.py", "core/tool/sets.py",
+            "core/tool/smoke.py"]
+    calls = ["core/SBI/set_inference.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
+             "core/SBI/training_rows.py"]
     assert (reach_the_drives, reach_the_path, reach_the_call) == (want, calls, ["core/SBI/set_training.py"]), (
         reach_the_drives, reach_the_path, reach_the_call)
 
@@ -1566,7 +1574,8 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
                          "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
                          "core/SBI/design_draws.py", "core/SBI/set_simulation.py", "core/SBI/set_encoder.py",
-                         "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py")
+                         "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py",
+                         "core/SBI/set_inference.py", "core/tool/sets.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

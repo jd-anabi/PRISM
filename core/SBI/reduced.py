@@ -3,8 +3,9 @@ trainer's simulation call (core/SBI/training_rows.py), or recordings a caller al
 read by the network and the trainer (core/SBI/hybrid.py, core/SBI/hybrid_training.py).
 
 A module of its own, which imports nothing of PRISM, so that the network and the trainer read it without importing the
-trainer's simulation call, through which the drives of an experiment are reached. Nothing here writes a file, and no
-front end reaches this module.
+trainer's simulation call, through which the drives of an experiment are reached. Nothing here writes a file; of the
+front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, through the set records,
+and the window does not yet.
 """
 from __future__ import annotations
 

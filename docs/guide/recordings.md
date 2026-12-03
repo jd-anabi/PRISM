@@ -159,8 +159,9 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Five ship, all in the typed 3D model's folder, and nothing in the window or the command line
-reads one yet ([The experiment file](#the-experiment-file)).
+drives. Five ship, all in the typed 3D model's folder; of the front ends, only the command line's
+[sets](command-line.md#sets) family reads one, and the window does not yet
+([The experiment file](#the-experiment-file)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
 `cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells, and an experiment that
@@ -225,7 +226,9 @@ hidden_features = 256          # Network width
   is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
   run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
   setting, is the folder the plan stands in (the model), is the experiment file, which is chosen
-  with the model and which a plan does not set yet, or is no setting of the inference steps.
+  with the model and which a plan does not set yet, is a setting of a training on sets of recordings,
+  which no step of the window runs yet (the `sets train` knobs), or is no setting of the inference
+  steps.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
   in the model's bounds folder, with the same capitals, and that the units resolve.
 
@@ -774,9 +777,9 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   that is not, an `f_scale` of 0 or a derived scale that a constant of 0 makes 0, would make the
   drive infinite, undefined or turned the other way, so it is refused (field `bounds`) before the
   drive is built, the sentence naming the entry point, the scale and the first row at fault.
-  Nothing in the window or the command line builds such a drive yet, and parameter inference
-  refuses a model with an entry point ([Supported models](window.md#supported-models)): only the
-  test suites drive one.
+  Of the front ends, only the command line's [sets](command-line.md#sets) family drives a model
+  through its entry points, and the window drives none yet; today's parameter inference refuses a
+  model with an entry point ([Supported models](window.md#supported-models)).
 - **A drive's units.** A component's settings are given in physical units: the amplitude and any
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
   an onset and a time constant in seconds, the phase in radians. Each is converted into the cell's
@@ -864,8 +867,10 @@ designs a training draws its recordings from. Each experiment is one JSON file,
 `Resources/Models/<model>/experiments/<name>.json`, in its model's folder
 (`core.config.experiments_folder`), and is named by its file's stem.
 `core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
-standard library alone. Nothing in the window or the command line reads an experiment yet, and a
-run plan cannot name one: the test suites read the shipped experiments, simulate their recordings
+standard library alone. Of the front ends, only the command line's [sets](command-line.md#sets)
+family reads an experiment, named by its name with `--experiment`, to train a set posterior on its
+family or to infer from bench recordings made under its conditions; the window does not yet, and a
+run plan cannot name one. The test suites read the shipped experiments, simulate their recordings
 ([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
 their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
 
@@ -1094,8 +1099,8 @@ development family could not draw.
 ### Drawing designs from a family
 
 The designs a training draws from an experiment's family are drawn by `core.SBI.design_draws`, which
-writes nothing, runs nothing on the card, and is reached by nothing in the window or the command
-line yet.
+writes nothing and runs nothing on the card; of the front ends, only the command line's
+[sets](command-line.md#sets) family reaches it, and the window does not yet.
 
 - **A design** is one row of recordings (`Designs`): its spontaneous recordings first, then each
   condition's recordings together, the conditions in their order, each recording with its length in

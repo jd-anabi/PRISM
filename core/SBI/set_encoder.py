@@ -62,7 +62,8 @@ recording is shorter (the fewest whole frames the box holds, an end within ``exp
 number of frames counted as that number, as the grid of lengths counts it), and refuses a group of recordings that is.
 
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
-file, and no front end reaches this module.
+file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, and the window
+does not yet.
 """
 from __future__ import annotations
 

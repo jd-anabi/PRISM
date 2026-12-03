@@ -23,7 +23,8 @@ recording's element vector: ``element_rows`` lays a batch's recordings out as ro
 element vector and its numbers, offset and log scale those the encoder read (a number its flag marks as unmeasured read
 at the scaling's mean, inside its range), and ``ElementReader`` is the network that reads the element vector back.
 
-Nothing here touches the card but what the configuration's device asks for, and no front end reaches this module.
+Nothing here touches the card but what the configuration's device asks for; of the front ends, only the command line's
+``sets`` family (core/tool/sets.py) reaches this module, and the window does not yet.
 """
 from __future__ import annotations
 

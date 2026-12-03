@@ -68,8 +68,9 @@ PRISM's dependencies installed.
   process's own under the system's temporary folder (`prism-kernels-` and eight random characters),
   which is removed when the process ends; a later build in the same process takes well under a
   second. A process stopped by force leaves its folder, and the next process's first build removes
-  it. Nothing in the window or the command line simulates on the fused simulator yet
-  ([The fused simulator](architecture.md#the-fused-simulator)).
+  it. Of the front ends, only the command line's `sets train` simulates on the fused simulator, and
+  the window does not yet ([The fused simulator](architecture.md#the-fused-simulator),
+  [sets train](command-line.md#sets-train)).
 
 ## Inputs and records
 
@@ -85,7 +86,8 @@ PRISM keeps its inputs apart from the records its runs generate.
   model in capitals. A model's `plans/` does not exist until its first plan is saved from the
   window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
   acceptance experiment, its development experiment and three designs of the development family,
-  and nothing in the window or the command line reads an experiment yet.
+  and of the front ends only the command line's [sets](command-line.md#sets) family reads an
+  experiment, by its name; the window does not yet.
   Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
   rest of the inputs: commit a plan you saved before a long run, or every record the run writes is
   stamped as made from a changed tree. The window's model

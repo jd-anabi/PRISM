@@ -18,7 +18,7 @@ from pathlib import Path
 from core import logging_root
 from core.refusals import Refusal, require_note
 
-from . import browse, config_args, diagnostics, probes, smoke, stages
+from . import browse, config_args, diagnostics, probes, sets, smoke, stages
 from .config_args import UsageError  # noqa: F401 -- part of this package's public surface
 from .logging_console import console_handlers
 from .fields import fix_sentence
@@ -48,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="The PRISM command-line tool. The GUI is `python -m core.gui`.")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="<subcommand>")
     p.subcommands = {}
-    for module in (stages, diagnostics, probes, smoke, browse):
+    for module in (stages, sets, diagnostics, probes, smoke, browse):
         p.subcommands.update(module.register(sub))
     return p
 
@@ -163,9 +163,10 @@ def main(argv=None) -> int:
         with use_store(ArtifactStore(root)) as store, console_handlers():
             rc = int(args.handler(args, store) or 0)
     except KeyboardInterrupt:
-        # The probe checks (core/tool/probes.py) and the artifacts family (core/tool/browse.py) set their
-        # own `interrupt_note` through set_defaults -- they keep no cache and take no --resume, so the
-        # generic advice below (written for a checkpointed training cache) would be flatly wrong for them.
+        # The probe checks (core/tool/probes.py), the artifacts family (core/tool/browse.py) and the sets
+        # family (core/tool/sets.py) set their own `interrupt_note` through set_defaults -- they keep no
+        # cache and take no --resume, so the generic advice below (written for a checkpointed training
+        # cache) would be flatly wrong for them.
         # Every other subcommand leaves interrupt_note unset, so getattr's default keeps their message as is.
         note = getattr(args, "interrupt_note", None)
         if note is not None:

@@ -52,7 +52,7 @@ _TRAINING = _value("--num-runs", "--run-size", "--hidden-features", "--num-trans
                    "--learning-rate", "--stop-after-epochs", "--max-epochs", "--checkpoint-every")
 _FISHER = _value("--fisher-m", "--fisher-dz", "--fisher-points")
 _RESUME = {"--resume": (VALUE, None)}
-_RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # train and tsnpe only
+_RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # train, tsnpe and sets train only
 _PROBE = {"--m": (VALUE, None), "--m-noise": (VALUE, None), "--rel": (VALUE, None),
           "--min-valid": (VALUE, "0.5"), "--seed": (VALUE, "0")}
 
@@ -69,6 +69,18 @@ _PER_LEAF = {
               **_value("--n-samples")},
     "tsnpe": {**_CONFIG, **_NAMES, **_none("--posterior", "--observation"),
               **_value("--directions", "--level"), **_TRAINING, **_RESUME, **_RESUME_FIT},
+    # the family of sets of recordings: the trainer's budget is given in minutes and handed on in seconds, and its
+    # frames are measured on the card when not given
+    "sets train": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior", "--experiment"),
+                   "--set": (BEHAVIOUR, "the generic set, whole"),
+                   "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed training's own"),
+                   "--budget-minutes": (VALUE, "55"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
+                   "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
+                   "--call-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
+                   **_RESUME_FIT},
+    "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
+                   "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
+                   **_value("--n-samples")},
     "sbc": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--repeats", "--cal-n-scales"),
             "--n-cal": (VALUE, "2000"), "--posterior-samples": (VALUE, "1000"),
             "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),

@@ -117,7 +117,8 @@ def test_the_help_epilog_names_the_core_environment_settings():
 
 
 HOUSE_METAVARS = frozenset({"N", "X", "S", "K", "REF", "PATH", "NAME", "TEXT", "STAGE[,STAGE...]",
-                            "PATH[@HZ]", "NAME=VALUE", ("MIN", "MAX", "N")})
+                            "PATH[@HZ]", "NAME=VALUE", ("MIN", "MAX", "N"), "NAME[=PART,...]",
+                            "PATH=CONDITION[@S]"})
 
 
 def _parsers(parser=None, path=()):
@@ -190,6 +191,7 @@ def _owned_defaults() -> dict:
     """``{(leaf, flag): value}`` for every default the help table pins, read from what owns it."""
     import inspect
     from core.diagnostics import identifiability, probes, sbc
+    from core.SBI import set_training
 
     def sig(fn, name):
         return str(inspect.signature(fn).parameters[name].default)
@@ -224,6 +226,8 @@ def _owned_defaults() -> dict:
         ("probes drive", "--clarity-min"): sig(probes.probe_drive, "clarity_min"),
         ("probes drive", "--seed"): sig(probes.probe_drive, "seed"),
         ("smoke", "--t-obs"): str(config.T_MIN_EXP_S),
+        # the set trainer's wall-clock budget, in seconds, as the flag gives it, in minutes
+        ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
     }
 
 
@@ -522,6 +526,175 @@ def test_every_train_flag_reaches_build_posterior_as_a_keyword(tool_env, monkeyp
     assert kw["new_run"] is False, "a boolean is always passed; a value flag only when it is set"
 
 
+def _sets_train_argv(bounds, *more):
+    return ["sets", "train", *_cfg(bounds), "--prior", "tp", "--experiment", "development", *more]
+
+
+def test_every_sets_train_flag_reaches_train_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets train`` is one keyword of the set trainer, given only when the flag is: the budget, given in
+    minutes, in seconds; each ``--set`` a set's name and the numbers or groups chosen from it, None for the whole set;
+    the learned part's choice always. The prior is loaded by its reference and the experiment read by its name from the
+    model's folder of experiments. Without --seed a seed is drawn and handed on, and a resumed training's own is read
+    from it, since a resume with another would be refused. A --set or an --experiment that cannot be one is a usage
+    error, and nothing is loaded."""
+    from core import experiments
+    from core.artifacts import ArtifactStore
+    from core.SBI import set_fit_state, set_training
+    bounds, cell, root = tool_env
+    loaded_prior = _art(root, "prior")
+    priors, read = [], []
+    monkeypatch.setattr(ArtifactStore, "load_prior", lambda self, cfg, ref: priors.append(ref) or loaded_prior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    trained = _Rec(_art(root, "posterior"))
+    monkeypatch.setattr(set_training, "train_sets", trained)
+    monkeypatch.setattr(set_fit_state, "kept_set_fit",
+                        lambda store, ref: SimpleNamespace(id=ref, identity={"settings": {"seed": 77}}))
+
+    assert main(_sets_train_argv(bounds, "--name", "s1", "--note", "n", "--set", "generic=spectrum,peak", "--set",
+                                 "features", "--no-learned", "--seed", "5", "--budget-minutes", "1.5", "--pass-rows",
+                                 "64", "--validation-rows", "32", "--batch-frames", "4096", "--call-frames", "16384",
+                                 "--max-passes", "3", "--resume-fit", "kf")) == 0
+    assert priors == ["tp"], "sets train LOADS its prior"
+    (cfg, prior, experiment), kw = trained.calls[0]
+    assert prior is loaded_prior and experiment == "EXPERIMENT"
+    assert read == [config.experiments_folder(cfg.model) / "development.json"]
+    assert set(kw) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
+                       "call_frames", "max_passes", "resume_fit", "device", "name", "note", "store"}
+    assert kw["sets"] == (("generic", ("spectrum", "peak")), ("features", None))
+    assert (kw["learned"], kw["seed"], kw["wall_s"]) == (False, 5, 90.0)
+    assert (kw["pass_rows"], kw["validation_rows"], kw["max_passes"]) == (64, 32, 3)
+    assert (kw["batch_frames"], kw["call_frames"], kw["resume_fit"]) == (4096, 16384, "kf")
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "s1", "n")
+
+    trained.calls.clear()
+    assert main(_sets_train_argv(bounds)) == 0
+    kw = trained.calls[0][1]
+    assert set(kw) == {"learned", "seed", "device", "name", "note", "store"}
+    assert kw["learned"] is True and isinstance(kw["seed"], int) and 0 <= kw["seed"] < 2 ** 31
+    trained.calls.clear()
+    assert main(_sets_train_argv(bounds, "--resume-fit", "kf")) == 0
+    assert trained.calls[0][1]["seed"] == 77, "a resume without --seed takes the kept training's own"
+
+    for bad in (["--set", ""], ["--set", "=spectrum"], ["--set", "generic="], ["--set", "generic=spectrum,"]):
+        trained.calls.clear()
+        capsys.readouterr()
+        assert main(_sets_train_argv(bounds, *bad)) == 2, bad
+        assert trained.calls == [] and "--set" in capsys.readouterr().err, bad
+    for bad in ("../development", "a/b", ""):
+        priors.clear()
+        capsys.readouterr()
+        assert main(["sets", "train", *_cfg(bounds), "--prior", "tp", "--experiment", bad]) == 2, bad
+        assert priors == [] and "--experiment" in capsys.readouterr().err, bad
+
+
+def _sets_infer_argv(bounds, *more):
+    return ["sets", "infer", *_cfg(bounds), "--posterior", "sp", "--experiment", "development", *more]
+
+
+def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets infer`` is one keyword of the inference, given only when the flag is; each --recording is
+    one recording, its file, its condition (None for spontaneous) and its frame interval, from after its @ or else
+    --frame-interval, or none at all, which the inference refuses. A file's name may hold an = or an @: the condition
+    is after the last =. A recording that cannot be one is a usage error, and nothing is loaded."""
+    from core import experiments
+    from core.SBI import set_inference, set_records
+    from core.SBI.set_inference import GivenRecording
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    loads, read = [], []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    inferred = _Rec(SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
+                                    manifest=SimpleNamespace(parents={})))
+    monkeypatch.setattr(set_inference, "infer_sets", inferred)
+
+    assert main(_sets_infer_argv(bounds, "--recording", "a.npy=spontaneous@0.001", "--recording", "b.npy=tone",
+                                 "--recording", "c=d@e.npy=tone@0.00101", "--frame-interval", "0.002",
+                                 "--n-samples", "50", "--name", "i1", "--note", "n")) == 0
+    assert loads == ["sp"]
+    (cfg, got, experiment, recordings), kw = inferred.calls[0]
+    assert got is posterior and experiment == "EXPERIMENT"
+    assert read == [config.experiments_folder(cfg.model) / "development.json"]
+    assert recordings == [GivenRecording("a.npy", None, 0.001), GivenRecording("b.npy", "tone", 0.002),
+                          GivenRecording("c=d@e.npy", "tone", 0.00101)]
+    assert set(kw) == {"n_samples", "name", "note", "store"}
+    assert (kw["n_samples"], kw["name"], kw["note"]) == (50, "i1", "n")
+
+    inferred.calls.clear()
+    assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone")) == 0
+    (_cfg_, _posterior, _experiment, recordings), kw = inferred.calls[0]
+    assert recordings == [GivenRecording("a.npy", "tone", None)], "neither @ nor --frame-interval: no interval"
+    assert set(kw) == {"name", "note", "store"}
+
+    for bad in ("a.npy", "a.npy=", "=tone", "a.npy=tone@", "a.npy=tone@fast"):
+        inferred.calls.clear()
+        loads.clear()
+        capsys.readouterr()
+        assert main(_sets_infer_argv(bounds, "--recording", bad)) == 2, bad
+        assert inferred.calls == [] and loads == [] and "--recording" in capsys.readouterr().err, bad
+
+
+def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
+    """The family's two modes, train and infer, take none of today's chi, cache or acceptance flags and none of each
+    other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets each
+    mode's own note: a set training names its kept training, and an inference keeps nothing. ``--help`` costs no
+    torch import, checked in a FRESH interpreter because this process imported torch long ago."""
+    import subprocess
+    import sys
+
+    from core.artifacts import ArtifactStore
+    from core.tool import sets as tool_sets
+    bounds, cell, root = tool_env
+    p = build_parser().subcommands["sets"]
+    modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
+             for name, sub in a.choices.items()}
+    assert set(modes) == {"train", "infer"}, sorted(modes)
+    assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
+    train, infer = modes["train"], modes["infer"]
+    for mode in (train, infer):
+        for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--accept-truncated",
+                     "--accept-other-observation", "--cell", "--t-obs", "--num-runs", "--checkpoint-every"):
+            assert flag not in mode._option_string_actions, flag
+        assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
+    for flag in ("--posterior", "--recording", "--frame-interval", "--n-samples"):
+        assert flag not in train._option_string_actions, flag
+    for flag in ("--prior", "--set", "--no-learned", "--seed", "--budget-minutes", "--pass-rows", "--resume-fit"):
+        assert flag not in infer._option_string_actions, flag
+    assert train.get_default("interrupt_note") == tool_sets.TRAIN_INTERRUPT_NOTE
+    assert infer.get_default("interrupt_note") == tool_sets.INFER_INTERRUPT_NOTE
+
+    capsys.readouterr()
+    assert main(["sets"]) == 2
+    assert "{train,infer}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
+    assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
+
+    def _interrupted(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ArtifactStore, "load_prior", _interrupted)
+    capsys.readouterr()
+    assert main(_sets_train_argv(bounds)) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.TRAIN_INTERRUPT_NOTE), err
+    assert "--resume-fit" in err and "--resume require" not in err, err
+    monkeypatch.setattr("core.SBI.set_records.load_set_posterior", _interrupted)
+    assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone@0.001")) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.INFER_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
+
+    probe = ("import sys\n"
+             "from core.tool import main\n"
+             "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help'])]\n"
+             "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
+             "sys.exit(0 if rc == [0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+    r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "--budget-minutes" in r.stdout and "--recording" in r.stdout and "{train,infer}" in r.stdout, r.stdout
+
+
 def test_usage_errors_exit_2(tool_env, capsys):
     bounds, cell, root = tool_env
     assert main(["nosuchcommand"]) == 2
@@ -537,12 +710,12 @@ def test_usage_errors_exit_2(tool_env, capsys):
 def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     """PRISM infers a cell's parameters and does nothing else, so the commands of the effective temperature -- its
     measurement, its sweep study and the comparisons of their records -- are neither parsed nor listed: the parser
-    holds the eleven commands below and no other, and the help names none of the three."""
+    holds the twelve commands below and no other, and the help names none of the three."""
     import re
     parser = build_parser()
     commands, = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
-    assert set(commands) == {"prior", "train", "validate", "infer", "tsnpe", "sbc", "identifiability", "ablation",
-                             "probes", "smoke", "artifacts"}
+    assert set(commands) == {"prior", "train", "validate", "infer", "tsnpe", "sets", "sbc", "identifiability",
+                             "ablation", "probes", "smoke", "artifacts"}
     capsys.readouterr()
     assert main(["--help"]) == 0
     said = capsys.readouterr().out

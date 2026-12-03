@@ -81,9 +81,11 @@ sub-batch, with a warning record, and the halves are reduced again, down to one 
 ``torch.OutOfMemoryError``; the learned cap, which sizes the parts, is left as it is, since a part's size changes no
 sub-batch. There the generic set's numbers stay the same, bit for bit, and a set whose numbers depend on the recordings
 beside them may differ. The generic set's numbers of a recording are its own whatever the recordings beside it, so a
-recording reduced alone, as inference reduces an observation's, is reduced as in its batch, bit for bit.
+recording reduced among others, as the inference from sets of recordings reduces an observation's together
+(core/SBI/set_inference.py), has the generic set's numbers it has in its batch, bit for bit.
 
-Nothing here writes a file, and no front end reaches this module.
+Nothing here writes a file. Of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this
+module, ``sets train`` to simulate its rows and ``sets infer`` to reduce bench recordings; the window does not yet.
 """
 from __future__ import annotations
 

@@ -4853,6 +4853,34 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
                                                 device=device, store=_EntryStore(case))
 
 
+def _leg_infer_sets(case, monkeypatch, tmp_path):
+    """The inference from sets of recordings' leg. It hands its working config to its checks of the recordings before
+    anything else, so the seam is there: the checks, standing in, write on the config they are handed and, for
+    "boom", raise after that write; for "success" the reduction, the reading and the draws stand in too, and the
+    records are written to the store's stand-in. Its own pre-spend refusal is a number of samples below 1."""
+    from core.SBI import set_inference
+
+    cfg = _nad_cfg()
+
+    def _checks(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return []
+
+    monkeypatch.setattr(set_inference, "checked", _checks)
+    monkeypatch.setattr(set_inference, "observed_batch", lambda *a, **k: (None, None))
+    monkeypatch.setattr(set_inference, "read", lambda *a, **k: (torch.zeros((1, 8)), []))
+    monkeypatch.setattr(set_inference, "draws", lambda c, posterior, representation, n: torch.zeros(
+        (n, len(c.params_dict) + len(c.rescale_params))))
+    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(width=8), spread=None)
+    channel = SimpleNamespace(name="x", expr="x", scale="x_scale", offset=0.0, noise=0.0)
+    experiment = SimpleNamespace(name="family", frame_interval=0.001, channels=(channel,))
+    n_samples = 0 if case == "refusal" else 4
+    return cfg, lambda: set_inference.infer_sets(cfg, posterior, experiment, [], n_samples=n_samples,
+                                                 store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -4874,6 +4902,7 @@ _UNTOUCHED_LEGS = {
     "probe_drive": _leg_probe_drive,
     "card_test": _leg_card_test,
     "train_sets": _leg_train_sets,
+    "infer_sets": _leg_infer_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -4903,6 +4932,7 @@ _REFUSAL_FIELDS = {
     "probe_drive": "drive_repeats",
     "card_test": "cell",                             # a cell that names no file, checked before the prior
     "train_sets": "device",                          # a device that is not a card, refused before anything
+    "infer_sets": "n_samples",
 }
 
 
@@ -4910,7 +4940,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     """Every public stage works on a private copy of its config, and that copy is kept by ONE
     decorator on exactly the functions named below: the ten stages and compositions of
     core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
-    card test, core/diagnostics/card.py, and the set trainer, core/SBI/set_training.py. Read off the source
+    card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, and the inference from sets of
+    recordings, core/SBI/set_inference.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -4939,6 +4970,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/diagnostics/card.py", "card_test")}
     # The set trainer trains a posterior from sets of recordings drawn from an experiment's family.
     want |= {("core/SBI/set_training.py", "train_sets")}
+    # The inference from sets of recordings reads bench recordings with a set posterior.
+    want |= {("core/SBI/set_inference.py", "infer_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

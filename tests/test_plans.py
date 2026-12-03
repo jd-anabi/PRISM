@@ -297,6 +297,10 @@ def _bytes(folder, data) -> Path:
     # named like a recording's drive, but the drive check's own knob
     ("drive_t_obs", "it is not a setting of the inference steps"),
     ("drive_repeats", "it is not a setting of the inference steps"),
+    # a training and an inference on sets of recordings, which only the command line runs
+    ("pass_rows", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    ("sets", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
 ])
 def test_what_a_plan_may_not_hold_is_refused_with_its_reason(tmp_path, key, reason):
     """A registered name that is no plan setting is told apart from a misspelt one: it says why, and the
@@ -345,13 +349,18 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
-        "it is a consent": 4, "it is a pick, not a setting": 13, "it is the folder the plan stands in": 1,
+        "it is a consent": 4, "it is a pick, not a setting": 18, "it is the folder the plan stands in": 1,
         "an experiment is chosen with the model, which a plan does not set yet": 1,
+        "it is a setting of a training on sets of recordings, which no step of the window runs yet": 8,
         "it is not a setting of the inference steps": 40}
     assert reasons["an experiment is chosen with the model, which a plan does not set yet"] == {"experiment"}
     assert reasons["it is a pick, not a setting"] == {
         "prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si", "recording_spont",
-        "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency", "drive_phase"}
+        "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency", "drive_phase",
+        # the bench recordings an inference from sets of recordings is given, each with its condition and interval
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval"}
+    assert reasons["it is a setting of a training on sets of recordings, which no step of the window runs yet"] == {
+        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned"}
 
 
 # One value for each allowed name: a value the rules allow, with the built-ins beside it.

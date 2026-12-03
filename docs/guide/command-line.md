@@ -25,10 +25,11 @@ flag's entry here ends with the same clause. The examples are run from the repos
   The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
   `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
   tool's carries the key), so a refusal that names one is the window's and never the tool's.
-- **Experiment files.** The tool reads none: no subcommand takes an experiment yet
+- **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`:
+  the file of that name, with `.json`, in the model's `experiments/` folder
   ([The experiment file](recordings.md#the-experiment-file)). So `experiment`, the key of an
-  experiment file's refusals and of what a model cannot take of one, maps to no flag in the tool's
-  table either, and no refusal of the tool's carries it.
+  experiment file's refusals and of what a model cannot take of one, maps to `--experiment` in the
+  tool's table. No other subcommand takes an experiment.
 - **What goes where.** The tool's own framing lines (`[cfg]`, `[prism]`, `[smoke]`, and the `artifacts`
   family's listings and reports) are prints on stdout. They
   are not records, so no `log.txt` holds them. A stage's messages are records: information goes to
@@ -45,18 +46,22 @@ flag's entry here ends with the same clause. The examples are run from the repos
 - **The parameter order is printed on every run.** Every command that builds a configuration opens
   with its `[cfg]` lines: the model, the observation mode and the device; the cell and bounds files;
   in chi mode the probe settings; then the ND order, the rescale order and the forcing order
-  (`core.tool.config_args.describe`). The simulators bind parameter columns by position, so a bounds
-  file whose order differs from the one a command assumes mis-binds values with no error and no
-  crash. The printed order, beside the bounds path, is the only place that difference shows.
+  (`core.tool.config_args.describe`); the [sets](#sets) modes print `mode=SETS`, the kind of
+  observation they read, and no cell, chi or forcing line. The simulators bind parameter columns by
+  position, so a bounds file whose order differs from the one a command assumes mis-binds values
+  with no error and no crash. The printed order, beside the bounds path, is the only place that
+  difference shows.
 - **Defaults stay with their stage.** A value flag is forwarded only when it is given
   (`core.tool.config_args.knobs`), so the stage's own default applies: the one `core/config.py` or
-  the stage's signature holds, which is the one each entry below states. The one exception is
-  `validate --seed`: when none is given the tool draws a seed and passes it, so the calibration
-  record names the seed it ran with. `smoke` is the other way round: its defaults are its own small
-  sizes, which it always passes.
+  the stage's signature holds, which is the one each entry below states. The exceptions are
+  `validate --seed` and `sets train --seed`: when none is given the tool draws a seed and passes it,
+  so the record names the seed it ran with (a resumed set training takes its own instead).
+  `sets train --budget-minutes` is the one value the tool converts: it is given in minutes and handed
+  to the trainer in seconds, the unit its refusal states. `smoke` is the other way round: its
+  defaults are its own small sizes, which it always passes.
 - **Flags in full.** argparse accepts an unambiguous prefix of a long flag on every command except
-  the `probes` modes, which refuse abbreviations so that a flag typed from habit cannot silently set
-  a longer one. This page always writes flags in full.
+  the `probes` and `sets` modes, which refuse abbreviations so that a flag typed from habit cannot
+  silently set a longer one. This page always writes flags in full.
 - **`--help` costs nothing.** It builds the parser only, which imports no torch, so it answers at
   once and needs no graphics card. A command imports its heavy modules after its flags parse.
 
@@ -70,7 +75,8 @@ command that takes them. Each command's section lists them again, briefly, with 
 
 Taken by `prior`, `train`, `validate`, `infer`, `tsnpe`, `sbc`, the three `identifiability` modes,
 `ablation` and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because
-each sets its own observation mode. `artifacts` takes none of them.
+each sets its own observation mode, and so do the `sets` modes, whose recordings are no chi
+observation. `artifacts` takes none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box, and whether a drive is declared (a Forcing section). With `--no-chi`, a bounds
@@ -102,10 +108,12 @@ each sets its own observation mode. `artifacts` takes none of them.
 ### Naming flags
 
 Taken by every command that writes a record except `smoke`, whose `--save` names what it builds:
-the five stages, `sbc`, the `identifiability` modes, `ablation` and the `probes` modes.
+the five stages, the `sets` modes, `sbc`, the `identifiability` modes, `ablation` and the `probes`
+modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
-  name is refused when the stage starts, before anything is spent. `infer` names only its inference.
+  name is refused when the stage starts, before anything is spent. `infer` and `sets infer` name
+  only their inference.
   What a name may hold is in
   [The artifact store](getting-started.md#the-artifact-store).
 - `--note TEXT` — free text recorded in the record's manifest; `''`, the default, means no note. It
@@ -171,7 +179,9 @@ the rows are read back, a kept
 training whose split, network shape or fitted standardisers no longer come out as they were kept is
 refused and marked as one that cannot be resumed, saying why. Once the posterior is written, the kept
 training is removed; `artifacts rm fit <id>` removes one by hand, and refuses one a process is
-training.
+training. `sets train` keeps its trainings the same way, after every pass, with no simulation cache
+and none of these flags, since it draws its rows fresh every pass; [sets train](#sets-train) says how
+it resumes one.
 
 ### Acceptance flags
 
@@ -186,7 +196,8 @@ narrowed parent around another observation is refused outright ([tsnpe](#tsnpe))
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `validate`, `infer`,
   `tsnpe`, `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
-  that load a posterior.
+  that load one of today's posteriors; no round narrows a set posterior, and `sets infer` takes
+  neither flag.
 - `--accept-other-observation` — `infer` only: run a narrowed posterior on an observation other
   than its region's. A simulated inference always needs it for a narrowed posterior: re-simulating a
   cell draws new noise, so the observation can never be the region's own.
@@ -238,7 +249,7 @@ Two more are set rather than read as settings:
   `python -m core [<command>]: error: <message>`. A flag combination that only the built
   configuration can judge is a usage error too (`core.tool.config_args.UsageError`), printed as
   `prism <subcommand>: usage: <message>`: the recording rules of [infer](#infer), the resume rules
-  of [smoke](#smoke).
+  of [smoke](#smoke), and the forms of `--experiment`, `--set` and `--recording` in [sets](#sets).
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
   ending with the flag that answers it, for example `(--n-cal)` (`core.tool.fields.FLAG`). A missing
   or blank `--bounds`, `--cell`, `--spont` or `--forced` file is such a refusal, and names its flag
@@ -254,7 +265,8 @@ Two more are set rather than read as settings:
   mode's `<ref>`), `--resume require` with no cache to resume, a missing units file (the tool has no
   units flag), and a rule two settings answer together. The narrowed-parent rule of
   [tsnpe](#tsnpe) ends `(--observation)`, and the posterior refusals of [ablation](#ablation) and of
-  [identifiability laplace](#identifiability-laplace) end `(--posterior)`. A kept training that cannot
+  [identifiability laplace](#identifiability-laplace) end `(--posterior)`, as do those of
+  [sets infer](#sets-infer), a reference that resolves to nothing among them. A kept training that cannot
   be resumed for a reason no setting of the command
   answers (its code, a constant, a library or its cache changed, or its rows read back do not give its
   fit; [Training-cache flags](#training-cache-flags)) is refused ending `(--resume-fit)`, the flag that
@@ -265,14 +277,19 @@ Two more are set rather than read as settings:
   `prism <subcommand>: *** FAILED ***`. An `artifacts sweep` that could not read or remove something
   exits 1 too.
 - **130, Ctrl-C.** `prism <subcommand>: interrupted: ` and advice for what was cut short: the
-  `interrupt_note` a family's parser sets, where it sets one (`core.tool.probes`, `core.tool.browse`),
-  else the generic advice.
+  `interrupt_note` a family's parser sets, where it sets one (`core.tool.probes`, `core.tool.browse`,
+  `core.tool.sets`), else the generic advice.
   - `smoke`: for the case where a `[checkpoint]` line said batches were saved, the flags to re-run
     with to continue them ([smoke](#smoke), `core.tool._smoke_interrupt_advice`);
   - the `probes` modes: a check writes its record only when it finishes, so nothing is left, and the
     same command starts it again;
   - the `artifacts` modes: they keep no batches and nothing resumes them, and `artifacts list` shows
     the store as the interrupted command left it ([artifacts](#artifacts));
+  - `sets train`: the posterior is written only when the training finishes; if a `[fit]` line said
+    the training is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
+    its last saved pass, and otherwise nothing was kept and the same command starts it again;
+  - `sets infer`: the records are written only when the inference finishes, so nothing was kept, and
+    the same command starts it again;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -599,6 +616,119 @@ inside it, then `[prism] posterior <name>__<id>  <path>`.
 latent width `(--directions)`; a `--level` not strictly between 0 and 1 `(--level)`; a training
 setting out of range, naming its flag, as [train](#train) does; a parent posterior or an observation
 that does not match `--bounds`; and a narrowed parent without `--accept-truncated`.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+## sets
+
+Training and inferring on sets of recordings, each made under one of an experiment's conditions or
+under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains a set
+posterior on a prior, over the recordings the experiment's family draws; `infer` draws from one
+given bench recordings. Both name the experiment by its name (`--experiment NAME`): the file
+`NAME.json` in the model's `experiments/` folder, read when the command runs. Both build their
+configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
+mode is a parser of its own, and neither takes an abbreviated flag. The window runs neither yet.
+
+### sets train
+
+Trains a set posterior (`core.SBI.set_training.train_sets`): its rows drawn fresh every pass from the
+experiment's family, simulated on the card, each a set of recordings read by the set encoder, from
+the chosen statistic sets and, unless `--no-learned`, the learned part. It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the training needs the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--prior REF` — required: the prior to train on, by name or id.
+- `--experiment NAME` — required: the experiment whose family the rows are drawn from, by its name.
+- `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set (default the generic set, whole).
+- `--no-learned` — read the statistic sets alone, not the learned part, which reads each recording's frames and spectrogram.
+- `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded, or a resumed training's own).
+- `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool hands the trainer seconds (default 55).
+- `--pass-rows N` — the rows of a training pass (default 262144).
+- `--validation-rows N` — the rows of the validation, drawn once (default 8192).
+- `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed training's own).
+- `--call-frames N` — the most frames a simulation call holds, the rows of many training batches simulated at once (default measured on the card, or a resumed training's own).
+- `--max-passes N` — the most training passes (default 1000).
+- `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with (default a new training).
+
+**Writes** a set posterior, a record of the kind `posterior` whose mode is `sets`, its parent the
+prior, and prints `[prism] posterior <name>__<id>  <path>`. Today's posterior loader refuses it by
+its mode, so `validate`, `infer`, `tsnpe` and the diagnostics do not load it; `sets infer` does. Its
+fit is kept after every pass as a record of the kind `fit` (`artifacts list fit`), removed once the
+posterior is written. After a Ctrl-C, a crash or a power cut, the same command with
+`--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
+kept training's own, since a resume on another seed is refused.
+
+**Refuses**, before anything is spent: a prior that is not there or does not match `--bounds`; an
+experiment file that is not there or that the experiment's reader refuses `(--experiment)`; a device
+that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a knob that is not a number
+of its kind, naming its flag (`--pass-rows`, `--validation-rows`, `--batch-frames`, `--call-frames`,
+`--max-passes`, and `--budget-minutes`, whose refusal states the budget in seconds); a statistic set
+or a number of one this version does not know `(--set)`; a choice with nothing to read, no
+statistic set's numbers and no learned part `(--no-learned)`; a model that is not one of one's own
+`(--model)`; an experiment the training cannot take `(--experiment)`: of another model or of more
+than one channel, or whose family's shortest recording is too short for the readers chosen, or whose
+longest the simulator's fine-step guard does not let run, or lets run at too few of the box's time
+scales; a box whose parameters are not the model's `(--bounds)`; a taken name; and a kept training
+that is not there, cannot be resumed or was trained otherwise `(--resume-fit)`. Then, once the card
+is measured and before any row is drawn to train on, a memory limit that leaves no room for a
+training batch of the family's longest row `(--device)`.
+
+**Usage errors**: an `--experiment` with a folder in it, and a `--set` with no name, or with an `=`
+and an empty part.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets infer
+
+Draws a set posterior's samples given bench recordings (`core.SBI.set_inference.infer_sets`), each
+made under one of the experiment's conditions or under none. The recordings are read together, as
+one set: a group of each length, each recording reduced at its own frame interval, with its
+condition's drive at its own frame times, as a training reduces the recordings it simulates.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
+- `--name NAME` — names the inference only; see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to draw from, by name or id, one `sets train` wrote over this bounds file.
+- `--experiment NAME` — required: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
+- `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
+- `--frame-interval S` — the seconds between the frames of every recording that gives none after `@` (default none: each recording gives its own after @).
+- `--n-samples N` — the samples drawn from the posterior (default 1000).
+
+**Writes** two records and prints a line for each: the observation, never named,
+`[prism] observation _unnamed__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
+observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
+file and its hash, its condition with its components and their settings, its channel, its frame
+interval, its frames and its length, and the recordings themselves. Today's observation loader
+refuses it by its mode, so `tsnpe --observation` does not take it. The inference holds the samples
+and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
+and kept as `results.posterior_summary`, and each recording's reading against the recordings the
+posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
+warned about on stderr, by its number and its file, and the inference still runs.
+
+**Refuses**, before any recording is reduced: a posterior that is not there, is not a set
+posterior, or does not match `--bounds` `(--posterior)`; an experiment file that is not there or
+that the experiment's reader refuses, and an experiment of another model, of more than one channel,
+or that records its channel or its frame interval otherwise than the posterior's training did
+`(--experiment)`; an `--n-samples` below 1 `(--n-samples)`; a taken name; and a model that is not
+one of one's own `(--model)`. Then the recordings, each refusal naming the recording at fault by its
+number among the `--recording` flags, from 1, and its file, and ending `(--recording)`: a frame
+interval missing, not a number above 0, or more than 1 % from the experiment's; a condition the
+experiment does not hold, or one the family the posterior was trained on could not draw; a recording
+past the most recordings, spontaneous recordings, conditions or recordings a condition the family
+draws in a set, and fewer than its fewest, which names no recording; a file that is not there, that
+cannot be read as one trace, or that holds a frame that is not a finite number; and a recording of
+fewer than 4 frames, of fewer than 513 when the posterior reads the learned part, or longer or
+shorter than the family's recordings, each end widened by 1 %. Once the recordings are reduced,
+before anything is drawn or written, a recording that reduces to numbers that are not all finite,
+such as one holding a single value throughout, is refused `(--recording)`.
+
+**Usage errors**: an `--experiment` with a folder in it, and a `--recording` with no `=`, no file
+or no condition, or with an `@` and no number after it.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

@@ -61,7 +61,8 @@ when it holds nothing but a docstring.
   family) and leaves what the model can take to the recordings path
   ([An experiment's recordings](#an-experiments-recordings)). The writer reads its own text back
   before returning it. It imports the standard library and `core.refusals` only, so an experiment
-  can be read before torch is imported; nothing in the window or the command line reads one yet
+  can be read before torch is imported; of the front ends, only the command line's
+  [sets](command-line.md#sets) family reads one, and the window does not yet
   ([The experiment file](recordings.md#the-experiment-file)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
@@ -97,8 +98,9 @@ when it holds nothing but a docstring.
   still in the file's physical units, and a component's settings and the model's constants are put
   into the cell's units (`component_in_cell_units`, `constants_in_cell_units`). It reads no
   `t_offset` and no `f_offset` column, and `entry_drive` refuses a box that declares either, field
-  `bounds`, when it is handed a component. Nothing in the window or the command line calls it yet;
-  the recordings path (`core.SBI.recordings`) and the suites do.
+  `bounds`, when it is handed a component. The window does not reach it yet; the command line's
+  [sets](command-line.md#sets) family does, through the recordings path (`core.SBI.recordings`) and
+  the set modules, and so do the suites.
 - `progress.py`: `SOLVER`, the step counter the solver publishes, which a run's page reads as the
   solver's sign of life.
 
@@ -176,8 +178,8 @@ when it holds nothing but a docstring.
   (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
   design of an experiment's own recordings (`designs_of`); and what is read of a recording's drive,
   its tones, for the generic set's driven numbers (`Designs.tones`), and each component's tag, for
-  the network (`tag_features`). It simulates nothing, and only the set simulation call and the set
-  trainer import it
+  the network (`tag_features`). It simulates nothing, and only the set simulation call, the set
+  trainer and the inference from sets of recordings import it
   ([Drawing designs from a family](recordings.md#drawing-designs-from-a-family)).
 - `set_simulation.py`: the set simulation call (`SetSimulator`): a batch of designs, each row's
   recordings at their own lengths and under their own drives, simulated on the card in one launch of
@@ -187,22 +189,25 @@ when it holds nothing but a docstring.
   trainer's call shares (`normalised`), the amplitude a drive is read over
   (`reference_amplitudes`), and what a part is counted at beside its kernel's outputs
   (`beside_bytes`: what the statistics' graphs hold of the card, `STATISTICS_BYTES`, and a
-  sub-batch's reduction), which the set trainer counts too. It writes nothing, and no front end
-  reaches it ([The set simulation call](#the-set-simulation-call)).
+  sub-batch's reduction), which the set trainer counts too. It writes nothing; of the front ends,
+  only the command line's [sets](command-line.md#sets) family reaches it
+  ([The set simulation call](#the-set-simulation-call)).
 - `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
   recordings as sets: each recording an element, from the hybrid network's two branches over its
   trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
   condition's tag and the log of its length, and a row's elements pooled by their mean, their
   maximum and their count, each element written at its own row and slot and the slots summed in
   order; its scaling (`fit_set_scaling`), the hybrid network's with a flagged number fitted where
-  its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing, and no front end
-  reaches it ([The set encoder](science.md#the-set-encoder)).
+  its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
+  only the command line's [sets](command-line.md#sets) family reaches it
+  ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
   recordings, drawn fresh every batch from an experiment's family (`RowDraws`), simulated by the set
   simulation call in calls of many training batches (`pass_calls`, `cut_call`), read by the set
   encoder and learnt by sbi's spline flow, its fit kept after every pass; the frames a training
   batch and a call hold, measured once (`measured_frames`), and the identity a kept set training is
-  held to (`fit_identity`). No front end reaches it ([The set trainer](#the-set-trainer)).
+  held to (`fit_identity`). Of the front ends, only the command line's
+  [sets train](command-line.md#sets-train) reaches it ([The set trainer](#the-set-trainer)).
 - `set_fit_state.py`: a set training's kept fit, a `fit` record whose identity names its design
   (`DESIGN`), kept through today's session with this design's parts (`SetFitSession`); the code it
   is held to (`SET_FIT_CODE`, `present_code`); and the list of those kept (`kept_set_fits`,
@@ -212,6 +217,13 @@ when it holds nothing but a docstring.
   the networks built in their recorded shapes (`build_networks`); and the element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
   `fit_element_spread`).
+- `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
+  made under one of an experiment's conditions or under none (`GivenRecording`), checked before
+  anything is reduced (`checked`), reduced together as one row's set, a group of each length
+  (`observed_batch`), read by a set posterior with each recording's in-distribution reading
+  (`read`) and drawn from (`draws`); the observation, of the mode `"sets"`, and the inference
+  written as records. Of the front ends, only the command line's
+  [sets infer](command-line.md#sets-infer) reaches it.
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
@@ -344,6 +356,7 @@ when it holds nothing but a docstring.
   outcome into an exit code.
 - `stages.py`: `prior`, `train`, `validate`, `infer` and `tsnpe`, one thin handler per stage.
 - `diagnostics.py`: `sbc`, `identifiability` and `ablation`.
+- `sets.py`: the `sets` family: training and inferring on sets of recordings.
 - `probes.py`: the `probes` family.
 - `smoke.py`: `smoke`, every stage end to end at tiny sizes.
 - `browse.py`: the `artifacts` family: read, annotate and tidy the store.
@@ -961,16 +974,17 @@ is how the store is built, in `core/artifacts/`.
 This section is how `core/tool/` is put together.
 
 - **One module per family**, each with a `register` function that `core.tool.build_parser` calls:
-  `stages`, `diagnostics`, `probes`, `smoke` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
+  `stages`, `sets`, `diagnostics`, `probes`, `smoke` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
   shared.
 - **Parsers are built torch-free.** Each handler imports its heavy modules inside its own body;
   `fields` imports nothing, and `help_defaults` only `core.refusals` and `fields`; `main` loads the
   user models only after the parse. So `--help` never imports torch.
 - **Knobs are forwarded only when given** (`config_args.knobs`), so each default lives in the stage
-  that owns it, read from `core/config.py` or the stage's signature. The exception is
-  `validate --seed`: the handler always passes a seed, drawing one with `random.randrange(2**31)` when
-  none is given, so the calibration record names the seed it ran with. `smoke` passes its own small
-  sizes.
+  that owns it, read from `core/config.py` or the stage's signature. The exceptions are
+  `validate --seed` and `sets train --seed`: the handler always passes a seed, drawing one with
+  `random.randrange(2**31)` when none is given (a resumed set training's own instead), so the record
+  names the seed it ran with. `sets train --budget-minutes` is handed to the trainer in seconds.
+  `smoke` passes its own small sizes.
 - **`core.tool.main(argv)` returns an exit code** and never calls `sys.exit`, because the suite runs
   it in process. It parses (argparse's own exit becomes 0 or 2), chooses the store root, installs the
   root-logger sink, judges `--note` once, and runs the handler inside `use_store(ArtifactStore(root))`
@@ -1521,20 +1535,27 @@ compiles and launches that C on the card. Under `core/`, only `simulate_recordin
 ([An experiment's recordings](#an-experiments-recordings)), the trainer's simulation call
 (`core.SBI.training_rows`, [The hybrid representation](#the-hybrid-representation)) and the set
 simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) run
-them, and no front end reaches any of the three: everything a user runs today, training, the
-observation, the prior's screen, the predictive check, chi and the forced mode, keeps today's
-simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator leaves as it was.
-`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment` holds
-that line: under `core/`, the files that import `core.drives`, directly or through other files that
-do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`, the set
-simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`, which give
-a drawn design's components as a drive's and simulate nothing, the set trainer
-`core/SBI/set_training.py`, which runs the set simulation call, and its records
-`core/SBI/set_records.py`, which read the simulator's version, and the fused simulator's two
-modules; the two calls and the set trainer, which reads a family's settling as they do, are the
+them, and of the front ends only the command line's [sets train](command-line.md#sets-train) runs
+any of the three, the set simulation call, through the set trainer: everything else a user runs
+today, training, the observation, the prior's screen, the predictive check, chi and the forced
+mode, keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator
+leaves as it was. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
+holds that line: under `core/`, the files that import `core.drives`, directly or through other
+files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
+the set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
+which give a drawn design's components as a drive's and simulate nothing, the set trainer
+`core/SBI/set_training.py`, which runs the set simulation call, its records
+`core/SBI/set_records.py`, which read the simulator's version, the inference from sets of
+recordings `core/SBI/set_inference.py`, which reduces bench recordings as the set call reduces its
+own and simulates nothing, the fused simulator's two modules, and the command line's `sets` family
+`core/tool/sets.py`, with the files the scan reaches through the tool's package:
+`core/tool/__init__.py`, which registers the family, `core/__main__.py`, and
+`core/tool/diagnostics.py`, `core/tool/probes.py` and `core/tool/smoke.py`, which import the
+package's shared modules through it; the two calls, the set trainer, which reads a family's settling
+as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator, and no front end
-reaches any of them.
+trainer's call; so no file under `core/` but these imports the fused simulator, and no file of the
+window is among them.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there
@@ -1757,8 +1778,9 @@ Six modules build a new way for a posterior to read one spontaneous recording of
 generic set's code in the second), and `core.SBI.statistics_graphs`, the same numbers with the
 generic set's computed on the card by captured graphs; `core.SBI.training_rows`, a
 training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
-and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. Nothing in the window
-or the command line calls them yet, and none writes a file; the suites run them
+and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. Of the front ends,
+only the command line's [sets](command-line.md#sets) family reaches them, through the set modules
+built on them, and the window does not yet; none writes a file, and the suites run them
 ([The representation's card tests](testing.md#the-representations-card-tests)). What they compute,
 and how the representation was set against the hand-made features, is in
 [The statistic sets](science.md#the-statistic-sets),
@@ -2085,8 +2107,10 @@ network and the trainer import and annotate with
 parameters its design (`core.SBI.design_draws`), the row's recordings at their own lengths and under
 their own drives, simulated on the card by the fused simulator's mixed-clock entry
 ([The fused simulator](#the-fused-simulator), "The mixed clock"), each on the record clock of its
-row's time scale, and each reduced on the card to what the trainer reads. Nothing in the window or
-the command line calls it yet, and it writes no file; the suites run it
+row's time scale, and each reduced on the card to what the trainer reads. Of the front ends, only
+the command line's [sets](command-line.md#sets) family calls it, `sets train` to simulate its rows
+and `sets infer` to reduce bench recordings (`reduce_group`), and the window does not yet; it writes
+no file, and the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)).
 
 - **Prepared once** (`SetSimulator`), for a model of one's own and an experiment of one channel,
@@ -2217,7 +2241,8 @@ the set simulation call ([The set simulation call](#the-set-simulation-call)) an
 encoder ([The set encoder](science.md#the-set-encoder)), and sbi's neural spline flow
 (`hybrid_training.FLOW`) conditioned on the encoder's representation. Its fit is kept after every
 pass (`core.SBI.set_fit_state`) and its posterior written as a record of its own
-(`core.SBI.set_records`). Nothing in the window or the command line calls it yet; the suites run it
+(`core.SBI.set_records`). Of the front ends, only the command line's
+[sets train](command-line.md#sets-train) calls it, and the window does not yet; the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)). Every knob is an
 argument, and the store's records are the only files it writes.
 
@@ -2233,10 +2258,13 @@ argument, and the store's records are the only files it writes.
   an experiment that cannot be written as its file (under the experiment); a box whose
   non-dimensional parameters are not the model's (under the bounds); a prior over other parameters
   (under the prior); a taken name; and a kept training that is not there, cannot be resumed or was
-  trained otherwise (under the kept training). A knob or a statistic set that is not one is a
-  `ValueError`. When the frames are measured, before any row is drawn to train on, a room the
-  memory limit leaves that cannot hold a training batch of the family's longest row is refused
-  under the device.
+  trained otherwise (under the kept training). A knob that is not a number of its kind is refused
+  under its own key (the rows of a pass and of the validation, the two frames budgets, the passes
+  and the wall-clock budget); a statistic set or a number of one this version does not know, or an
+  empty choice of one, under the sets; and a choice with nothing to read, no statistic set's numbers
+  and no learned part, under the learned part. When the frames are measured, before any row is
+  drawn to train on, a room the memory limit leaves that cannot hold a training batch of the
+  family's longest row is refused under the device.
 - **A row.** Its parameters are drawn from the prior's latent product
   (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the
   non-dimensional parameters, and the box's prior of the dimensional ones pulled back through their

@@ -78,7 +78,8 @@ training as one that cannot be resumed.
 THE END. The element spread is fitted on the validation set's element vectors (``set_records.fit_element_spread``),
 the posterior's record written, and the kept fit removed.
 
-Every knob is an argument; the store's records are the only files written, and no front end reaches this module.
+Every knob is an argument; the store's records are the only files written. The command line's ``sets train``
+(core/tool/sets.py) reaches this module, and the window does not yet.
 """
 from __future__ import annotations
 
@@ -503,33 +504,40 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
 
 
 # ── the identity ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def _whole(value, what: str, least: int = 1) -> int:
+def _whole(value, what: str, least: int = 1, *, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < least:
-        raise ValueError(f"{what} is a whole number from {least}; got {value!r}.")
+        raise Refusal(f"{what} is a whole number from {least}; got {value!r}.", field=field)
     return int(value)
 
 
 def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_frames, max_passes) -> dict:
-    """The training's knobs, each resolved to its default when None, the frames left None until measured; a ValueError
-    for one that is not a number of its kind."""
+    """The training's knobs, each resolved to its default when None, the frames left None until measured; one that is
+    not a number of its kind refused under its own key."""
     if wall_s is None:
         wall_s = SetRecipe().wall_s
     elif (isinstance(wall_s, bool) or not isinstance(wall_s, numbers.Real) or not math.isfinite(wall_s)
           or wall_s <= 0):
-        raise ValueError(f"The wall-clock cap is a finite number of seconds above 0; got {wall_s!r}.")
+        raise Refusal(f"The wall-clock budget is a finite number of seconds above 0; got {wall_s!r}.", field="wall_s")
     return {"wall_s": float(wall_s),
-            "pass_rows": _whole(PASS_ROWS if pass_rows is None else pass_rows, "A pass's rows"),
+            "pass_rows": _whole(PASS_ROWS if pass_rows is None else pass_rows, "A pass's rows", field="pass_rows"),
             "validation_rows": _whole(VALIDATION_ROWS if validation_rows is None else validation_rows,
-                                      "The validation's rows"),
-            "batch_frames": None if batch_frames is None else _whole(batch_frames, "A training batch's frames"),
-            "call_frames": None if call_frames is None else _whole(call_frames, "A simulation call's frames"),
-            "max_passes": _whole(MAX_PASSES if max_passes is None else max_passes, "The most passes")}
+                                      "The validation's rows", field="validation_rows"),
+            "batch_frames": (None if batch_frames is None
+                             else _whole(batch_frames, "A training batch's frames", field="batch_frames")),
+            "call_frames": (None if call_frames is None
+                            else _whole(call_frames, "A simulation call's frames", field="call_frames")),
+            "max_passes": _whole(MAX_PASSES if max_passes is None else max_passes, "The most passes",
+                                 field="max_passes")}
 
 
 def _chosen(sets) -> tuple:
     """The statistic sets ``sets`` names, each a set's name and the numbers or groups chosen from it (None for the whole
-    set), as ``statistic_sets.choose`` takes them; a ValueError as it gives one."""
-    return tuple(statistic_sets.choose(name, None if only is None else tuple(only)) for name, only in sets)
+    set), as ``statistic_sets.choose`` takes them; a set or a number it does not know, or an empty choice of one,
+    refused under the sets, as it says."""
+    try:
+        return tuple(statistic_sets.choose(name, None if only is None else tuple(only)) for name, only in sets)
+    except ValueError as error:
+        raise Refusal(f"The statistic sets chosen cannot be read: {error}.", field="sets") from None
 
 
 def _clock_of(cfg, experiment) -> tuple[float, float, int]:
@@ -1022,16 +1030,17 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     posterior is written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken``
     says what is done with a name another posterior takes meanwhile), and read back.
 
-    Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a model
-    that is not one of one's own, under the model; an experiment of another model or of another number of channels than
+    Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a knob
+    that is not a number of its kind, under its own key; a statistic set or a number of one this version does not know,
+    or an empty choice of one, under the sets, and a choice with nothing to read, under the learned part; a model that
+    is not one of one's own, under the model; an experiment of another model or of another number of channels than
     one, a family too short for its readers or past the fine-step guard, one whose longest recording too few of the
     box's time scales let run inside the guard, and an experiment that cannot be written as its file, under the
     experiment; a box of other parameters than the model's, under the bounds; a prior of other parameters, under the
     prior; a name that is taken; and a kept training that is not there, cannot be resumed or was trained otherwise,
     under the kept training. Refused when the frames are measured, before any row is drawn to train on: a room the
-    memory limit leaves that cannot hold a training batch of the family's longest row, under the device. A ValueError
-    for a knob or a statistic set that is not one. A stop or a failure once a pass is kept leaves the kept training,
-    which the exception carries as ``kept_fit``."""
+    memory limit leaves that cannot hold a training batch of the family's longest row, under the device. A stop or a
+    failure once a pass is kept leaves the kept training, which the exception carries as ``kept_fit``."""
     store = resolve_store(store)
     card = torch.device(device)
     if card.type != "cuda":
@@ -1042,7 +1051,8 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
                    call_frames=call_frames, max_passes=max_passes)
     chosen = _chosen(sets)
     if not learned and not any(one.columns for one in chosen):
-        raise ValueError("A choice with nothing to read: neither the learned part nor any statistic set's numbers.")
+        raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
+                      field="learned")
     spec = registry.get(cfg.model)
     grid, *clock_of = _refuse_what_cannot_train(cfg, prior, experiment, learned, spec,
                                                 rows=knobs["pass_rows"] + knobs["validation_rows"])

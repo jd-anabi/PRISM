@@ -62,6 +62,10 @@ TOOL_ONLY_KEYS = ("repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "re
                   "mask_num_runs", "mask_run_size",
                   "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths", "free_min",
                   "captured_max", "drive_peak_window", "clarity_min")
+# The keys of training and inferring on sets of recordings, each named by a flag of the command line's sets family:
+# the set trainer's knobs, and the checks of the recordings an inference is given.
+SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
+             "recording", "recording_condition", "recordings", "recording_length", "recording_interval")
 
 
 def _shape(exc, key):
@@ -111,8 +115,8 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     number, so a message shows the default as the operator would type it. ``describe`` is the public
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
-    assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) == 98, "a key is listed twice above"
+    assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS) | set(SETS_KEYS)
+    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 111, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -578,8 +582,17 @@ def test_every_registry_default_is_the_trees_own_default():
     p = argparse.ArgumentParser()
     config_args.add_config_flags(p)
     assert FIELDS["device"].default == p.get_default("device") == "auto"
+    # the set trainer's knobs, its own constants; and an inference from sets of recordings draws as many samples as
+    # today's inference does
+    from core.SBI import set_inference, set_training
+    owned_by_the_set_trainer = {"pass_rows": str(set_training.PASS_ROWS),
+                                "validation_rows": str(set_training.VALIDATION_ROWS),
+                                "max_passes": str(set_training.MAX_PASSES)}
+    for key, expected in owned_by_the_set_trainer.items():
+        assert FIELDS[key].default == expected, (key, expected, FIELDS[key].default)
+    assert str(set_inference.N_SAMPLES) == FIELDS["n_samples"].default
 
-    looked_at = set(owned_by_config) | set(owned_by_a_signature) | {"device"}
+    looked_at = set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer) | {"device"}
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
     no_constant = {"t_obs": "none: it must be given", "seed": "none: one is drawn and recorded"}
     assert rest == {k: no_constant.get(k) for k in rest}, rest
@@ -1192,6 +1205,11 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert (tool_fields.FLAG["drive_amplitude"] == tool_fields.FLAG["drive_frequency"]
             == tool_fields.FLAG["drive_phase"] == "--drive")
     assert tool_fields.FLAG["max_num_epochs"] == "--max-epochs" and tool_fields.FLAG["run_size_cap"] == "--run-size"
+    # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
+    # carries each recording an inference is given, so it answers every check of a recording
+    assert tool_fields.FLAG["wall_s"] == "--budget-minutes" and tool_fields.FLAG["learned"] == "--no-learned"
+    assert {key for key, flag in tool_fields.FLAG.items() if flag == "--recording"} == {
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval"}
     # the note is a flag so this table can name one (config_args.add_name_flags), and the
     # artifact is positional, so its entry is None and fix_sentence adds NOTHING -- set_note's
     # "no complete <kind> artifact named or id'd ..." refusal carries field="artifact", and the
@@ -1228,7 +1246,12 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "mask_run_size": "--run-size", "drive_t_obs": "--t-obs", "drive_repeats": "--repeats",
         "drive_detune": "--detune", "drive_strengths": "--strengths", "free_min": "--free-min",
         "captured_max": "--captured-max", "drive_peak_window": "--peak-window", "clarity_min": "--clarity-min",
-        "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None, "experiment": None,
+        "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
+        "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
+        "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
+        "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
+        "recording_condition": "--recording", "recordings": "--recording", "recording_length": "--recording",
+        "recording_interval": "--recording",
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

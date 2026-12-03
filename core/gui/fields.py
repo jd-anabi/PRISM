@@ -22,7 +22,8 @@ Three shapes of entry:
   corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
   as a box's sentence does.
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the experiment
-  file, which no control chooses yet, and the settings of the checks that no check's form offers.
+  file, which no control chooses yet, the settings of the checks that no check's form offers, and the settings of
+  training and inferring on sets of recordings, which only the command line runs yet.
 
 Two settings stand only on the Training page, for its own run: the resume policy and the expected epochs; with no
 step named, no box is named for them (``ON_TRAINING_ALONE``).
@@ -182,6 +183,10 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "min_valid": None, "probe_multipliers": None, "probe_drives": None, "probe_cycle_caps": None, "cv_max": None,
     "phase_max": None, "snr_min": None, "sup_min": None, "band_peak_window": None, "free_min": None,
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
+    # training and inferring on sets of recordings, which only the command line runs yet
+    "pass_rows": None, "validation_rows": None, "batch_frames": None, "call_frames": None, "max_passes": None,
+    "wall_s": None, "sets": None, "learned": None, "recording": None, "recording_condition": None,
+    "recordings": None, "recording_length": None, "recording_interval": None,
 }
 
 

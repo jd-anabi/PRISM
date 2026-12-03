@@ -44,7 +44,9 @@ the trained network: a classifier two-sample test, a small network told to tell 
 of the rows and scored on the other, both ways, passes when its accuracy is within three binomial errors of chance
 (0.5). Beside it, the mean log density of the same rows at each step.
 
-Every knob is an argument; nothing here writes a file, and no front end reaches this module.
+Every knob is an argument; nothing here writes a file. Of the front ends, only the command line's ``sets`` family
+(core/tool/sets.py) reaches this module, through the set trainer and the set records, which build their flow here; the
+window does not yet.
 """
 from __future__ import annotations
 

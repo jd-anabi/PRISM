@@ -33,7 +33,8 @@ condition: a tag a component, its kind, its entry point, its settings placed in 
 component's own whatever its place among its condition's, so that a sum over a condition's components does not depend
 on their order.
 
-Nothing here writes a file or touches the card, and no front end reaches this module.
+Nothing here writes a file or touches the card; of the front ends, only the command line's ``sets`` family
+(core/tool/sets.py) reaches this module, and the window does not yet.
 """
 from __future__ import annotations
 

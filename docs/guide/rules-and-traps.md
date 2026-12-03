@@ -164,10 +164,12 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   every key it can receive, and a plan's own problems are told in the reader's sentences with their
   line (`core.plans.PlanRefusal`);
 - `experiment`, the key of an experiment file's refusals and of what a model cannot take of one when
-  its recordings are simulated, maps to no flag in the tool's table and to no control in the
-  window's (`core/tool/fields.py`, `core/gui/fields.py`): nothing in either front end reads an
-  experiment file yet, since no subcommand takes one and no control of the window chooses one, so
-  neither is ever handed a refusal under it.
+  its recordings are simulated, and the keys of a training and an inference on sets of recordings
+  (the rows of a pass and of the validation, the two frames budgets, the passes, the wall-clock
+  budget, the statistic sets, the learned part, and the five of a bench recording) map to the flags
+  of the tool's [sets](command-line.md#sets) family and to no control in the window's
+  (`core/tool/fields.py`, `core/gui/fields.py`): no control of the window chooses an experiment, or
+  trains or infers on sets of recordings, yet, so the window is never handed a refusal under them.
 
 How the tool prints each is in [Exit codes](command-line.md#exit-codes). Pinned by
 `tests/test_refusals.py::test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_registered`,
@@ -919,7 +921,9 @@ and what it computes against today's simulator in
 How the statistic sets, the trainer's simulation call, the network and its trainer are built is in
 [The hybrid representation](architecture.md#the-hybrid-representation), and the reasons in
 [The statistic sets](science.md#the-statistic-sets) and
-[The hybrid representation](science.md#the-hybrid-representation). No front end reaches them yet.
+[The hybrid representation](science.md#the-hybrid-representation). Of the front ends, only the
+command line's [sets](command-line.md#sets) family reaches them, through the set modules built on
+them; the window does not yet.
 
 - **A set is the same, bit for bit, however it is cut.** The trainer's call cuts a pass into parts by
   the memory it finds, which another reading of the free memory, or a halving after an out-of-memory

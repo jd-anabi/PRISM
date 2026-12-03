@@ -181,7 +181,8 @@ corrected one wherever the model admits it.
 
 ## Conditioning features
 
-The flow never sees a trace (the hybrid representation, which no front end reaches yet, reads one:
+The flow never sees a trace (the hybrid representation reads one, and so does the set encoder built
+on it, which of the front ends only the command line's [sets](command-line.md#sets) family reaches:
 [The hybrid representation](#the-hybrid-representation)). It conditions on one row per
 observation, built by `core.SBI.statistics.conditioning_rows`. That function is the one constructor
 of the layout: training, the simulated observation, the posterior predictive check and the
@@ -1268,10 +1269,11 @@ not: its time grows with the rows. The two budget numbers are therefore not inte
 An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
 thread of one kernel, generated from a model of one's own and compiled at run time, on the card or,
 as a copy of the same text, on the processor
-([The fused simulator](architecture.md#the-fused-simulator)). Nothing a user runs simulates on it:
+([The fused simulator](architecture.md#the-fused-simulator)). Of what a user runs, only the command
+line's [sets train](command-line.md#sets-train) simulates on it, through the set simulation call:
 training, the observation, the prior's screen, the predictive check, chi and the forced mode keep
 today's simulator. The trainer's simulation call of the hybrid representation, which no front end
-reaches yet, runs it too ([The hybrid representation](#the-hybrid-representation)). What it
+runs yet, runs it too ([The hybrid representation](#the-hybrid-representation)). What it
 computes, set against today's:
 
 - **The printed arithmetic is today's compiled step's.** `core.Models.cuda_model` prints the model's
@@ -1391,7 +1393,8 @@ they are computed is under
 [The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
 chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
 so that no number is read without the flag that says whether it is a measurement. Two sets ship;
-nothing in the window or the command line chooses one yet.
+of the front ends, only the command line's [sets train](command-line.md#sets-train) chooses them
+(`--set`), and the window does not yet.
 
 - **The generic set** (`generic`, version 3) is computed the same way for any model, from a
   recording of one channel: 73 numbers, the 47 of its version 2 first, then 26 driven numbers read
@@ -1749,7 +1752,8 @@ The set encoder (`core.SBI.set_encoder`) reads a row of recordings as one set, s
 can be conditioned on several recordings of one cell, of different lengths and each under its own
 drive or none, where the hybrid representation reads one spontaneous recording. Each recording
 becomes one vector, its element; a row's elements are pooled; and the pool is mapped to the row's
-representation. Nothing in the window or the command line reaches it yet.
+representation. Of the front ends, only the command line's [sets](command-line.md#sets) family
+reaches it, and the window does not yet.
 
 - **The element.** Its trace branch and its spectrogram branch are the hybrid representation's
   ([The hybrid representation](#the-hybrid-representation), above), of the same widths, each pooled

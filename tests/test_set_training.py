@@ -501,6 +501,31 @@ def test_a_resume_refuses_a_different_prior(cfg, store, nothing_built):
     assert "prior" in said, said
 
 
+@pytest.mark.parametrize("knobs, field, said", [
+    (dict(pass_rows=0), "pass_rows", "0"),
+    (dict(validation_rows=-1), "validation_rows", "-1"),
+    (dict(batch_frames=1.5), "batch_frames", "1.5"),
+    (dict(call_frames=0), "call_frames", "0"),
+    (dict(max_passes=0), "max_passes", "0"),
+    (dict(wall_s=-60.0), "wall_s", "-60"),
+    (dict(sets=(("generic", ("no_such_number",)),)), "sets", "no_such_number"),
+    (dict(sets=(("no_such_set", None),)), "sets", "no_such_set"),
+    (dict(sets=(), learned=False), "learned", "nothing to read"),
+], ids=["pass-rows", "validation-rows", "batch-frames", "call-frames", "max-passes", "wall-clock", "unknown-number",
+        "unknown-set", "nothing-to-read"])
+def test_each_knob_of_the_trainer_is_refused_under_its_own_key_before_anything_runs(cfg, store, nothing_built, knobs,
+                                                                                    field, said):
+    """A knob that is not one of its kind, a statistic set or a number of one the trainer does not know, and a choice
+    with nothing to read are each refused under the key its own setting answers, before anything is built or
+    written."""
+    prior = _prior(store, cfg)
+    with pytest.raises(Refusal) as refused:
+        set_training.train_sets(cfg, prior, _experiment(), **{"seed": _SEED, **_TINY, **knobs})
+    assert refused.value.field == field, (refused.value.field, str(refused.value))
+    assert said in str(refused.value), str(refused.value)
+    assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
+
+
 def test_a_family_too_short_for_its_readers_is_refused_before_anything_runs(cfg, store, nothing_built):
     prior = _prior(store, cfg)
     # 400 frames, fewer than the learned part's spectrogram reads; 2, fewer than the generic set reads.

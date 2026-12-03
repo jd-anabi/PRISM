@@ -45,7 +45,8 @@ NaN.
 
 A batch runs through the network at once, in float32 on its device; outside a training its representations are computed
 1,024 rows at a time, and its distances and excursions in double precision on the processor. Nothing here writes a
-file, and no front end reaches this module.
+file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, through the
+set encoder, the set records and the inference from sets of recordings, and the window does not yet.
 """
 from __future__ import annotations
 

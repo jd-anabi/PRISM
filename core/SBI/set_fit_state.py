@@ -29,7 +29,8 @@ prior from its record, the model from its file, the experiment from its file, ea
 
 A resume's other checks (the prior, the family, the sets, the simulator, the clock and the settings) are the trainer's,
 made before anything is built; the network's shape is checked once the networks are built. Nothing here touches the
-card, and no front end reaches this module.
+card; of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this module, and the window
+does not yet.
 """
 from __future__ import annotations
 

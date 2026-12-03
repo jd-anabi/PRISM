@@ -1,0 +1,440 @@
+"""Inference from sets of recordings (core/SBI/set_inference.py): bench recordings read with a set posterior (core/SBI/
+set_records.py), each checked before anything runs, reduced as the set simulation call reduces a training's recordings,
+and the posterior drawn from; the observation and the inference written as records.
+
+WHAT THESE LOCK DOWN.
+On the processor, for the typed 3D model on its master box and a set posterior of its development family cut to
+recordings of 1 to 2 s, its networks fresh:
+    * a recording's tones are read in cycles per unit of the cell's time: a tone of 31.64 Hz at frames of 1 ms reads as
+      present, and left in hertz it would not;
+    * a recording's drive is its condition's at each of the family's entry points over the entry point's reference
+      amplitude, at the recording's own frame times, and a spontaneous recording's is 0;
+    * an observation's recordings are reduced as a group of their own, one group a length, the longest first, a
+      recording a slot of one row, each at its own frame interval, and a recording's numbers are the ones it reduces
+      to alone;
+    * a recording of a length between the lengths a training draws is read;
+    * the observation's record holds each recording's file, its hash, its condition with its components and their
+      settings, its channel, its frame interval and its length, the recordings themselves and a digest over them in
+      their order; the inference's record holds the samples and each recording's in-distribution reading, and the
+      command line's list and show read both;
+    * a recording past the range the training saw is warned about by its number and its file, and the inference still
+      runs;
+    * each check of a recording refuses before anything is reduced, naming the recording and the setting at fault, and
+      nothing is written; an experiment that records otherwise than the posterior's is refused the same way;
+    * today's observation loader refuses an observation of sets by its mode.
+On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
+inside the box.
+
+Everything is written to the suites' temp store; the models are registered from their files and taken out again.
+"""
+import functools
+import hashlib
+import logging
+import math
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from core import cli, config, registry, rng
+from core.artifacts import ArtifactStore
+from core.experiments import Box, ComponentSpec, Condition, read_experiment
+from core.Helpers import units
+from core.refusals import Refusal
+from core.SBI import design_draws, hybrid, set_inference, set_records, set_simulation, set_training, statistic_sets
+from core.SBI.set_encoder import flags_of
+from core.SBI.set_inference import GivenRecording
+from tests._fixtures import _prior_artifact
+
+_NAME = "HAIRBUNDLEGATINGSPRING3D"
+_CPU = torch.device("cpu")
+_GENERIC = (statistic_sets.choose("generic"),)
+_TONE = 31.64           # the development experiment's tone, in hertz
+_INTERVAL = 0.001       # its frame interval, in seconds
+
+
+# ── the model, its box, the experiment and the posterior ─────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def models():
+    """Every model of one's own registered from its file, the typed 3D model among them; the models this registered are
+    taken out again when the module ends."""
+    before = set(registry.user_model_names())
+    registry.load_user_models()
+    try:
+        assert _NAME in set(registry.user_model_names()), registry.load_errors
+        yield
+    finally:
+        for name in set(registry.user_model_names()) - before:
+            registry.unregister(name)
+
+
+def _config(device: str):
+    """The typed 3D model's master box with its entrained cell put in, on ``device``."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
+    hw = config.DeviceConfig(device=torch.device(device), dtype=torch.float32, batch_size=8)
+    made = cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME),
+                               str(config.bounds_folder(_NAME) / "master.txt"), hw=hw)
+    cli.load_and_validate_gt(made, str(config.cells_folder(_NAME) / "master_entrained.txt"))
+    return made
+
+
+@pytest.fixture(scope="module")
+def cfg(models):
+    return _config("cpu")
+
+
+def _experiment(lo: float = 1.0, hi: float = 2.0, *, noise: "float | None" = None):
+    """The typed 3D model's development experiment, its family's recordings ``lo`` to ``hi`` seconds long and its own
+    recordings ``lo`` long; with ``noise``, x recorded with that measurement noise, in nm."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
+    (channel,) = experiment.channels
+    if noise is not None:
+        channel = replace(channel, noise=noise)
+    return replace(experiment, channels=(channel,),
+                   recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
+                   family=replace(experiment.family, length=Box(lo, hi, "log")))
+
+
+@pytest.fixture(scope="module")
+def held(cfg, tmp_path_factory):
+    """A set posterior of the development family cut to recordings of 1 to 2 s, reading the generic set and the
+    learned part, its networks fresh, written with its prior in a store of its own; its element spread flags nothing."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-inference"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    experiment = _experiment()
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
+    with rng.seeded(5, _CPU):
+        encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+    width = shape["element_width"]
+    spread = hybrid.Spread(mean=torch.zeros(width, dtype=torch.float64),
+                           precision=torch.eye(width, dtype=torch.float64) * 1e-12, distance_threshold=1e30,
+                           scaling=encoder.scaling, excursion_threshold=1e30)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=_GENERIC, learned=True, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=spread,
+        training={"passes": 1, "stop": "max_passes"}, name="held")
+    return SimpleNamespace(store=store, posterior=posterior, experiment=experiment)
+
+
+def _recording(folder: Path, name: str, frames: int, *, tone: bool = False, interval: float = _INTERVAL,
+               scale: float = 1.0, seed: int = 0) -> Path:
+    """A recording of ``frames`` frames ``interval`` seconds apart, written as ``name``.npy: a level of 3 nm, white
+    noise of 0.5 nm and, with ``tone``, a sinusoid of 2 nm at the experiment's tone, all times ``scale``."""
+    t = np.arange(frames) * interval
+    trace = 3.0 + np.random.default_rng(seed).normal(0.0, 0.5, frames)
+    if tone:
+        trace = trace + 2.0 * np.sin(2 * np.pi * _TONE * t)
+    path = folder / f"{name}.npy"
+    np.save(path, scale * trace)
+    return path
+
+
+def _reduced(cfg, posterior, experiment, given):
+    """The recordings ``given`` checked and reduced as an inference reduces them: their batch and its tags."""
+    observed = set_inference.checked(cfg, posterior, experiment, given)
+    return set_inference.observed_batch(cfg, posterior, experiment, observed)
+
+
+def _statistics(posterior):
+    return functools.partial(statistic_sets.compute, posterior.sets)
+
+
+# ── how a recording is read ──────────────────────────────────────────────────────────────────────────────────────────
+def test_a_tone_is_read_in_cycles_per_unit_of_the_cells_time(cfg, held, tmp_path):
+    """A tone of 31.64 Hz at frames of 1 ms is 0.03164 cycles a millisecond, the cell's time unit: the generic set reads
+    it at its fundamental. Its frequency left in hertz, 31.64 cycles a millisecond, lies past the sampling limit and
+    reads as absent."""
+    path = _recording(tmp_path, "tone", 1500, tone=True)
+    batch, _tags = _reduced(cfg, held.posterior, held.experiment, [GivenRecording(str(path), "tone", _INTERVAL)])
+    (group,) = batch.groups
+    present = [name for one in held.posterior.sets for name in one.names].index("tone1_present_1f")
+    assert float(group.statistics[0, present]) == 1.0
+    in_hertz = torch.tensor([[[_TONE, 0.0], [math.nan, math.nan]]], dtype=torch.float64)
+    trace = torch.from_numpy(np.load(path)).to(torch.float32)[None]
+    left = set_simulation.reduce_group(trace, group.drive, in_hertz, rows=torch.zeros(1, dtype=torch.int64),
+                                       slots=torch.zeros(1, dtype=torch.int64), frame_interval=1.0,
+                                       statistics=_statistics(held.posterior))
+    assert float(left.statistics[0, present]) == 0.0
+
+
+def test_a_recordings_drive_is_its_conditions_at_its_own_frame_times(cfg, held, tmp_path):
+    """The drive a recording is read with is its condition's at each of the family's entry points over the entry
+    point's reference amplitude, the largest the family draws (6 pN, for a tone of 2 pN), at the recording's own frame
+    times: a tone recorded at frames of 1.005 ms is read with its drive at them, not at the experiment's 1 ms. A
+    spontaneous recording's drive is 0."""
+    slow = 0.001005
+    given = [GivenRecording(str(_recording(tmp_path, "driven", 1500, tone=True, interval=slow)), "tone", slow),
+             GivenRecording(str(_recording(tmp_path, "quiet", 1500, seed=1)), None, _INTERVAL)]
+    batch, _tags = _reduced(cfg, held.posterior, held.experiment, given)
+    (group,) = batch.groups
+    assert group.slot.tolist() == [0, 1] and tuple(group.drive.shape) == (2, 1, 1500)
+    frames = torch.arange(1500, dtype=torch.float64)
+    at_its_own = (2e-12 / 6e-12) * torch.sin(2 * math.pi * _TONE * frames * slow)
+    assert torch.allclose(group.drive[0, 0].double(), at_its_own, atol=1e-6, rtol=0)
+    at_the_experiments = (2e-12 / 6e-12) * torch.sin(2 * math.pi * _TONE * frames * _INTERVAL)
+    assert not torch.allclose(group.drive[0, 0].double(), at_the_experiments, atol=1e-3, rtol=0)
+    assert torch.equal(group.drive[1], torch.zeros((1, 1500)))
+
+
+def test_an_observations_recordings_are_reduced_together_one_group_a_length_each_at_its_own_interval(cfg, held,
+                                                                                                    tmp_path):
+    """Three recordings, of 1,200, 1,500 and 1,200 frames, the third a tone recorded at frames of 1.005 ms: one row of
+    three slots, a group of 1,500 frames and then one of 1,200 holding the first and the third in their order; the
+    third's numbers are the ones it reduces to alone at its own frame interval, and not at the experiment's."""
+    s_to_cell = units.to_cell(1.0, "s", cfg.units_dict)
+    slow = 0.001005
+    given = [GivenRecording(str(_recording(tmp_path, "a", 1200, seed=2)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "b", 1500, seed=3)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "c", 1200, tone=True, interval=slow, seed=4)), "tone", slow)]
+    batch, tags = _reduced(cfg, held.posterior, held.experiment, given)
+    assert batch.rows == 1 and tuple(tags.shape[:2]) == (1, 3)
+    assert [group.frames for group in batch.groups] == [1500, 1200]
+    assert [group.slot.tolist() for group in batch.groups] == [[1], [0, 2]]
+    assert [group.row.tolist() for group in batch.groups] == [[0], [0, 0]]
+    group = batch.groups[1]
+    trace = torch.from_numpy(np.load(given[2].path)).to(torch.float32)[None]
+    tones = torch.tensor([[[_TONE / s_to_cell, 0.0], [math.nan, math.nan]]], dtype=torch.float64)
+
+    def alone(interval: float):
+        return set_simulation.reduce_group(trace, group.drive[1:], tones, rows=torch.zeros(1, dtype=torch.int64),
+                                           slots=torch.full((1,), 2, dtype=torch.int64),
+                                           frame_interval=interval * s_to_cell, statistics=_statistics(held.posterior))
+
+    assert torch.equal(group.statistics[1:], alone(slow).statistics)
+    assert not torch.equal(group.statistics[1:], alone(_INTERVAL).statistics)
+
+
+def test_an_observation_at_a_length_between_grid_points_reads(cfg, held, store, tmp_path):
+    """A training draws its recordings' lengths from a grid of sixteen; a recording of a length between two of them is
+    read all the same, and the posterior drawn from."""
+    grid = held.posterior.manifest.body["conditioning"]["length_grid"]
+    frames = next(n for n in range(grid[0], grid[-1]) if n not in grid)
+    path = _recording(tmp_path, "between", frames)
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                         [GivenRecording(str(path), None, _INTERVAL)], n_samples=16, store=store)
+    samples = torch.load(inference.samples_path, weights_only=False)
+    assert tuple(samples.shape) == (16, len(cfg.params_dict) + len(cfg.rescale_params))
+    assert bool(torch.isfinite(samples).all())
+
+
+# ── the records ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_observation_record_holds_each_recordings_file_hash_condition_interval_and_length(
+        cfg, held, store, tmp_path, monkeypatch, capsys):
+    from core.tool import main
+    a = _recording(tmp_path, "a", 1500, seed=6)
+    b = _recording(tmp_path, "b", 1800, tone=True, seed=7)
+    given = [GivenRecording(str(a), None, _INTERVAL), GivenRecording(str(b), "tone", _INTERVAL)]
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=16, name="bench",
+                                         note="two recordings", store=store)
+    assert (inference.name, inference.manifest.note) == ("bench", "two recordings")
+    parents = inference.manifest.parents
+    assert set(parents) == {"posterior", "observation"} and parents["posterior"] == held.posterior.id
+    observation = store.get("observation", parents["observation"])
+    body = observation.body
+    traces = [torch.from_numpy(np.load(path)) for path in (a, b)]
+    digest = set_inference.recordings_digest(traces)
+    assert (body["mode"], body["n_obs"], body["x_obs_digest"], body["T_obs_cell"], body["forcing_vals"],
+            body["chi_obs_freqs"]) == ("sets", 2, digest, None, None, None)
+    assert digest != set_inference.recordings_digest(traces[::-1]), "the digest reads the recordings in their order"
+    assert observation.fingerprints["x_obs"] == inference.manifest.fingerprints["x_obs"] == digest
+    (channel,) = held.experiment.channels
+    assert body["conditioning"] == {
+        "experiment": held.experiment.name, "frame_interval": _INTERVAL,
+        "channel": {"name": channel.name, "expr": channel.expr, "scale": channel.scale, "offset": channel.offset,
+                    "noise": channel.noise},
+        "width": held.posterior.encoder.width}
+    source = body["source"]
+    assert (source["kind"], source["experiment"]) == ("experimental", held.experiment.name)
+    tone = {"name": "tone", "components": [{"kind": "sin", "entry_point": "F", "sign": 1,
+                                            "settings": {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}}]}
+    assert len(source["recordings"]) == 2
+    for kept, path, frames, condition in zip(source["recordings"], (a, b), (1500, 1800), (None, tone)):
+        assert kept == {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                        "condition": condition, "channel": "x", "frame_interval": _INTERVAL, "frames": frames,
+                        "length": pytest.approx(frames * _INTERVAL)}, kept
+    payload = torch.load(store.path("observation", observation.id) / "recordings.pt", weights_only=False)
+    assert len(payload["recordings"]) == 2
+    for kept, trace in zip(payload["recordings"], traces):
+        assert kept.dtype == torch.float64 and torch.equal(kept, trace)
+    results = inference.results
+    assert results["n_samples"] == 16 and results["in_distribution_checked"] is True
+    readings = results["recordings"]
+    assert [(r["recording"], r["path"], r["condition"], r["outside"]) for r in readings] == [
+        (1, str(a), None, False), (2, str(b), "tone", False)]
+    assert [entry["name"] for entry in results["posterior_summary"]] == (list(cfg.params_dict)
+                                                                         + list(cfg.rescale_params))
+    samples = torch.load(inference.samples_path, weights_only=False)
+    assert tuple(samples.shape) == (16, len(cfg.params_dict) + len(cfg.rescale_params))
+    assert inference.manifest.config["n_samples"] == 16
+    # The command line's list and show read both, the observation's mode column reading sets.
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(store.root))
+    capsys.readouterr()
+    assert main(["artifacts", "list", "observation"]) == 0
+    listed = capsys.readouterr().out
+    rows = [line.split() for line in listed.splitlines() if observation.id in line]
+    assert len(rows) == 1 and "sets" in rows[0], listed
+    assert main(["artifacts", "show", "inference", inference.id]) == 0
+    assert inference.id in capsys.readouterr().out
+
+
+def test_todays_observation_loader_refuses_an_observation_of_sets(cfg, held, store, tmp_path):
+    path = _recording(tmp_path, "a", 1500)
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                         [GivenRecording(str(path), None, _INTERVAL)], n_samples=4, store=store)
+    with pytest.raises(Refusal) as refused:
+        store.load_observation(cfg, inference.manifest.parents["observation"])
+    assert refused.value.field == "observation"
+    assert "SETS-mode" in str(refused.value), str(refused.value)
+
+
+# ── in distribution ──────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_recording_past_the_training_range_is_warned_not_stopped(cfg, held, store, tmp_path, caplog):
+    """The posterior's scaling cut to a unit about the first recording's numbers, offset and log scale, and its spread
+    to an excursion of a quarter of that range: a second recording, the first a thousand times over, lies past it, and
+    a warning names it by its number and its file; the first is not warned about, and the inference is written."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    inside = _recording(tmp_path, "inside", 1500, seed=8)
+    past = _recording(tmp_path, "past", 1500, seed=8, scale=1000.0)
+    given = [GivenRecording(str(inside), None, _INTERVAL), GivenRecording(str(past), None, _INTERVAL)]
+    batch, _tags = _reduced(cfg, posterior, held.experiment, given)
+    (group,) = batch.groups
+    read = torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)[0]
+    encoder = posterior.encoder
+    with torch.no_grad():
+        encoder.lo.copy_(read - 1.0)
+        encoder.hi.copy_(read + 1.0)
+        encoder.mean.copy_(read)
+        encoder.std.fill_(1.0)
+    posterior.spread = replace(posterior.spread, scaling=encoder.scaling, excursion_threshold=0.25)
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, given, n_samples=16, store=store)
+    warned = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warned) == 1, warned
+    assert "Recording 2" in warned[0] and str(past) in warned[0] and str(inside) not in warned[0], warned
+    readings = inference.results["recordings"]
+    assert [reading["outside"] for reading in readings] == [False, True]
+    assert readings[0]["excursion"] == 0.0 and readings[1]["excursion"] > 0.25
+    assert readings[1]["excursion_threshold"] == 0.25
+    assert inference.results["in_distribution_checked"] is True
+
+
+# ── the checks made before anything runs ─────────────────────────────────────────────────────────────────────────────
+def _ok(folder: Path, name: str, frames: int = 1500) -> str:
+    return str(_recording(folder, name, frames, seed=12))
+
+
+def _two_columns(folder: Path) -> str:
+    path = folder / "two.npy"
+    np.save(path, np.ones((1500, 2)))
+    return str(path)
+
+
+def _not_finite(folder: Path) -> str:
+    path = folder / "gap.npy"
+    trace = np.full(1500, 3.0) + np.random.default_rng(13).normal(0.0, 0.5, 1500)
+    trace[700] = np.nan
+    np.save(path, trace)
+    return str(path)
+
+
+def _text(folder: Path) -> str:
+    path = folder / "trace.txt"
+    path.write_text("1\n2\n3\n", encoding="utf-8")
+    return str(path)
+
+
+def _loud(experiment):
+    """The experiment with a condition of its own, a tone of 7 pN, louder than the family draws."""
+    loud = Condition("loud", (ComponentSpec("sin", "F", {"amp": 7e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0},
+                                            1),))
+    return replace(experiment, conditions=experiment.conditions + (loud,))
+
+
+@pytest.mark.parametrize("bad, field, label, said", [
+    (lambda f, e: ([GivenRecording(str(f / "absent.npy"), None, _INTERVAL)], e), "recording", "Recording 2",
+     "not found"),
+    (lambda f, e: ([GivenRecording(_two_columns(f), None, _INTERVAL)], e), "recording", "Recording 2", "one trace"),
+    (lambda f, e: ([GivenRecording(_not_finite(f), None, _INTERVAL)], e), "recording", "Recording 2", "not finite"),
+    (lambda f, e: ([GivenRecording(_text(f), None, _INTERVAL)], e), "recording", "Recording 2", ".txt"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b"), "drum", _INTERVAL)], e), "recording_condition", "Recording 2",
+     "'drum'"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b"), "loud", _INTERVAL)], _loud(e)), "recording_condition",
+     "Recording 2", "amp"),
+    (lambda f, e: ([GivenRecording(_ok(f, f"s{k}"), None, _INTERVAL) for k in range(8)], e), "recordings",
+     "Recording 9", "at most 8"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b", 3), None, _INTERVAL)], e), "recording_length", "Recording 2",
+     "4 frames"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b", 400), None, _INTERVAL)], e), "recording_length", "Recording 2",
+     "513 frames"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b", 2500), None, _INTERVAL)], e), "recording_length", "Recording 2",
+     "2.5 s"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b"), None, None)], e), "recording_interval", "Recording 2",
+     "no frame interval"),
+    (lambda f, e: ([GivenRecording(_ok(f, "b"), None, 0.00102)], e), "recording_interval", "Recording 2", "1 %"),
+], ids=["missing", "two-columns", "not-finite", "text-file", "unknown-condition", "condition-outside-the-family",
+        "nine-spontaneous", "three-frames", "too-short-for-the-learned-part", "past-the-box", "no-interval",
+        "interval-off"])
+def test_each_check_of_a_recording_refuses_before_anything_is_reduced_naming_it(cfg, held, store, tmp_path,
+                                                                                monkeypatch, bad, field, label, said):
+    def reduced(*_args, **_kwargs):
+        raise AssertionError("a recording was reduced")
+
+    monkeypatch.setattr(set_inference, "observed_batch", reduced)
+    first = GivenRecording(str(_recording(tmp_path, "first", 1500, seed=11)), None, _INTERVAL)
+    rest, experiment = bad(tmp_path, held.experiment)
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, held.posterior, experiment, [first, *rest], n_samples=4, store=store)
+    message = str(refused.value)
+    assert refused.value.field == field, (refused.value.field, message)
+    assert label in message and said in message, message
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+@pytest.mark.parametrize("edit, said", [
+    (lambda e: replace(e, channels=(replace(e.channels[0], expr="x + 0"),)), "channel"),
+    (lambda e: replace(e, frame_interval=0.002), "frame interval"),
+    (lambda e: replace(e, model="NADROWSKI"), "model"),
+], ids=["channel", "frame-interval", "model"])
+def test_an_experiment_that_records_otherwise_than_the_posteriors_is_refused(cfg, held, store, tmp_path, monkeypatch,
+                                                                            edit, said):
+    def reduced(*_args, **_kwargs):
+        raise AssertionError("a recording was reduced")
+
+    monkeypatch.setattr(set_inference, "observed_batch", reduced)
+    given = [GivenRecording(str(_recording(tmp_path, "a", 1500)), None, _INTERVAL)]
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, held.posterior, edit(held.experiment), given, n_samples=4, store=store)
+    assert refused.value.field == "experiment" and said in str(refused.value), str(refused.value)
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+# ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_a_tiny_inference_runs_on_the_card(cfg, store, tmp_path):
+    """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
+    two passes), its posterior read back on the card: two recordings, one spontaneous and one a tone, give 64 samples,
+    every one finite and inside the box."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    trained = set_training.train_sets(cfg, prior, experiment, seed=11, pass_rows=64, validation_rows=32, max_passes=2,
+                                      batch_frames=2 ** 17, call_frames=2 ** 19, store=store)
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(store, card, trained.id)
+    assert hybrid.device_of(posterior.encoder).type == "cuda"
+    given = [GivenRecording(str(_recording(tmp_path, "quiet", 1500, seed=9)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "tone", 1800, tone=True, seed=10)), "tone", _INTERVAL)]
+    inference = set_inference.infer_sets(card, posterior, experiment, given, n_samples=64, store=store)
+    samples = torch.load(inference.samples_path, weights_only=False).double()
+    ends = [b for _, b in cfg.params_dict.values()] + [b for _, b in cfg.rescale_params.values()]
+    lows = torch.tensor([float(lo) for lo, _hi in ends], dtype=torch.float64)
+    highs = torch.tensor([float(hi) for _lo, hi in ends], dtype=torch.float64)
+    slack = 1e-5 * (highs - lows)
+    assert tuple(samples.shape) == (64, len(ends)) and bool(torch.isfinite(samples).all())
+    assert bool(((samples >= lows - slack) & (samples <= highs + slack)).all())
+    assert inference.results["in_distribution_checked"] is True
