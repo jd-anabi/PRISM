@@ -15,27 +15,40 @@ or more) is drawn again from its own marginal until none does, the rest of the r
 drawn again recorded. The drives are scaled at each entry point as the recordings call scales them, by the box's own
 dimensional parameters; the prior record's forcing part is never read.
 
-THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its designs, then any
-time scale drawn again) into a queue; a batch takes rows from the queue's front while their frames stay within
-``batch_frames``, a row at least, and is one simulation call under one pair of keys (``training_rows.pass_keys``); a
-pass ends at its rows, the queue's rest dropped (``pass_batches``). The designs and the keys come from the training's
-own generator, ``torch.Generator().manual_seed(seed)``, the recordings' starts from a ``numpy`` generator seeded alike,
-and the parameters from torch's generators, seeded from the seed for the call (``core.rng.seeded``). ``batch_frames``,
-when not given, is measured once (``measured_batch_frames``): the encoder's and the flow's forward and backward on
-synthetic recordings of the family's shortest length, where a recording's own part weighs most on each frame, at two
-sizes after a first call, give a fixed part and a share a frame, as the reduction's working memory is measured, times
-1.25; beside them a batch's results hold its traces, its drives and its recordings' numbers; the largest power of two
-of frames that fits the memory limit (``pipeline.sim_memory_budget_elements``) less what the statistics' graphs hold
-(``set_simulation.STATISTICS_BYTES``) is taken. It is recorded in the fit's settings and the posterior, and a resume
-reuses it, whatever the card's memory reads then.
+THE CALLS AND THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its
+designs, then any time scale drawn again) into a queue. A simulation call takes rows from the queue's front while their
+frames stay within ``call_frames``, the rows of a training batch at least (``call_length``), and is simulated once,
+under one pair of keys (``training_rows.pass_keys``); its rows are then trained on in their order, in training batches
+of rows whose frames stay within ``batch_frames``, a row at least (``split_batches``), each batch its own rows'
+recordings of the call (``cut_call``) and one step of the optimiser. A pass ends at its rows, the queue's rest dropped
+(``pass_calls``). The designs and the keys come from the training's own generator,
+``torch.Generator().manual_seed(seed)``, the recordings' starts from a ``numpy`` generator seeded alike, and the
+parameters from torch's generators, seeded from the seed for the call (``core.rng.seeded``). A call costs its launches
+once for all its batches, so a call of many batches spends far less a row than a call of one. Before each call is
+simulated, every call before it is let go, its batches with it, and then the card's cached memory
+(``_Training.simulated``).
 
-THE VALIDATION. ``validation_rows`` rows drawn once, their designs, keys and the seed of their starts from a generator of
-their own (``training_rows.fixed_generator``), cut into batches as a pass is, and simulated again every pass from the
-same keys and starts: the same rows in the same batches, so the same bits every pass, whatever set is read.
+THE FRAMES. ``batch_frames`` and ``call_frames``, when not given, are measured once (``measured_frames``), in the room
+the memory limit (``pipeline.sim_memory_budget_elements``) leaves beside what the set call holds beside its parts, the
+statistics' graphs and a sub-batch's reduction (``set_simulation.beside_bytes``). A training batch's step is the
+encoder's and the flow's forward and backward, measured on synthetic recordings of the family's shortest length, where a
+recording's own part weighs most on each frame, at two sizes after a first call, which give a fixed part and a share a
+frame, as the reduction's working memory is measured, times 1.25; and the batch's copy of its recordings out of its
+call. A call's results are each frame's trace and drive and each recording's numbers and place, counted at the same
+length. The batch is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at
+which a row costs least, measured), and the call as many whole batches as the rest of the room holds of a call's
+results, one at least: a call's results are held beside each step of its batches, while its launches, which the set
+call cuts into parts against the memory limit less the results it holds, run with no step held. Both are recorded in
+the fit's settings and the posterior, and a resume reuses them, whatever the card's memory reads then.
 
-THE SCALING. Fitted on the first pass's finite recordings (``set_encoder.fit_set_scaling``): the first pass is simulated
-once for their numbers, every generator put back as it was, and then again to train on, the same rows in the same
-batches, so the same bits.
+THE VALIDATION. ``validation_rows`` rows drawn once, their designs, keys and the seed of their starts from a generator
+of their own (``training_rows.fixed_generator``), cut into calls, and each call into batches, as a pass's are, and
+simulated again every pass from the same keys and starts: the same rows in the same calls, read in the same batches, so
+the same bits every pass, whatever set is read.
+
+THE SCALING. Fitted on the first pass's finite recordings (``set_encoder.fit_set_scaling``): the first pass's calls are
+simulated once for their numbers, every generator put back as it was, and then again to train on, the same rows in the
+same calls, so the same bits.
 
 THE TRAINING. The flow (``hybrid_training.FLOW``) is built on the representation with no standardisation of it
 (``set_records.build_networks``); the encoder is applied outside the flow, and both are trained through the flow's loss,
@@ -89,7 +102,7 @@ from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline,
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of
-from core.SBI.set_simulation import STATISTICS_BYTES, SetBatch, SetGroup, SetSimulator
+from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator, beside_bytes
 from core.Solvers import fused
 
 log = logging.getLogger(__name__)
@@ -110,6 +123,13 @@ FEWEST_READ_FRAMES = 4
 ELEMENT_WIDTH = 64
 #: What the measured working memory is multiplied by: the order in which torch lets temporaries go is not counted.
 MARGIN = 1.25
+#: The share of the room the memory limit leaves that a training batch's step may take, the rest the call's results.
+#: A step costs about the same whatever its size (0.16 to 0.21 s from 60 to 240 rows of the development family), and a
+#: call's launches about the same whatever its rows (0.5 to 1 s), so a row costs least where the two, each paid once
+#: for the rows it serves, are paid least often together in the room they share: at a step of about seven tenths of it.
+#: Measured under a limit of 6 GiB, the batch of 2^23 frames this gives, 28 to a call, trained on 1.38 million rows an
+#: hour, against 0.94 million at 2^22 (82 to a call) and 0.56 million at 2^24 (one to a call).
+BATCH_SHARE = 0.7
 #: The most rounds a chunk's time scales are drawn again before the family is refused.
 REDRAW_ROUNDS = 1000
 #: The measurement's sizes, in recordings of the family's shortest length: as many as hold about ``_PROBE_FRAMES``
@@ -261,7 +281,7 @@ class RowDraws:
         return Rows(theta=theta, nd=nd, rescale=rescale, designs=designs)
 
 
-# ── the batches ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the calls and the batches ────────────────────────────────────────────────────────────────────────────────────────
 def batch_length(frames: torch.Tensor, budget: int, most: int) -> int:
     """How many of the rows whose frames are ``frames``, from the first, a batch takes: as many as stay within
     ``budget`` frames, a row at least, and no more than ``most``."""
@@ -269,29 +289,77 @@ def batch_length(frames: torch.Tensor, budget: int, most: int) -> int:
     return max(1, min(within, int(most)))
 
 
-def pass_batches(draw: Callable[[], Rows], pass_rows: int, batch_frames: int) -> Iterator[Rows]:
-    """A pass's batches, ``pass_rows`` rows in all: rows drawn a chunk at a time (``draw``) into a queue, while the queue
-    holds fewer rows than the pass still takes and no more frames than a batch holds; each batch the rows from the
-    queue's front a batch takes (``batch_length``). The queue's rest is dropped when the pass ends."""
+def call_length(frames: torch.Tensor, call_frames: int, batch_frames: int, most: int) -> int:
+    """How many of the rows whose frames are ``frames``, from the first, a call takes: as many as stay within
+    ``call_frames`` frames, the rows of a training batch at least (``batch_length``), and no more than ``most``."""
+    return max(batch_length(frames, call_frames, most), batch_length(frames, batch_frames, most))
+
+
+def pass_calls(draw: Callable[[], Rows], pass_rows: int, call_frames: int, batch_frames: int) -> Iterator[Rows]:
+    """A pass's calls, ``pass_rows`` rows in all: rows drawn a chunk at a time (``draw``) into a queue, while the queue
+    holds fewer rows than the pass still takes and no more frames than a call or a batch holds; each call the rows from
+    the queue's front a call takes (``call_length``). The queue's rest is dropped when the pass ends."""
     queue, left = None, int(pass_rows)
+    most = max(int(call_frames), int(batch_frames))
     while left > 0:
-        while queue is None or (queue.count < left and int(queue.frames().sum()) <= batch_frames):
+        parts = [] if queue is None else [queue]
+        count = 0 if queue is None else queue.count
+        held = 0 if queue is None else int(queue.frames().sum())
+        while not parts or (count < left and held <= most):
             chunk = draw()
-            queue = chunk if queue is None else Rows.joined([queue, chunk])
-        take = batch_length(queue.frames(), batch_frames, left)
-        batch, queue = queue.taken(0, take), queue.taken(take, queue.count)
+            parts.append(chunk)
+            count, held = count + chunk.count, held + int(chunk.frames().sum())
+        # Joined once a call, not a chunk at a time: a call of thousands of rows is a hundred chunks.
+        queue = parts[0] if len(parts) == 1 else Rows.joined(parts)
+        take = call_length(queue.frames(), call_frames, batch_frames, left)
+        call, queue = queue.taken(0, take), queue.taken(take, queue.count)
         left -= take
-        yield batch
+        yield call
 
 
 def split_batches(rows: Rows, batch_frames: int) -> list[Rows]:
-    """``rows`` cut, in their order, into batches as a pass's are."""
+    """``rows`` cut, in their order, into training batches as a call's are."""
     out, start, frames = [], 0, rows.frames()
     while start < rows.count:
         take = batch_length(frames[start:], batch_frames, rows.count - start)
         out.append(rows.taken(start, start + take))
         start += take
     return out
+
+
+def split_calls(rows: Rows, call_frames: int, batch_frames: int) -> list[Rows]:
+    """``rows`` cut, in their order, into calls as a pass's are."""
+    out, start, frames = [], 0, rows.frames()
+    while start < rows.count:
+        take = call_length(frames[start:], call_frames, batch_frames, rows.count - start)
+        out.append(rows.taken(start, start + take))
+        start += take
+    return out
+
+
+def cut_call(call: SetBatch, parts) -> Iterator[SetBatch]:
+    """The simulated call ``call`` cut into the training batches of ``parts``, its rows cut in their order
+    (``split_batches``): each batch the recordings of its own rows of each length, in the call's order, their rows
+    counted from the batch's first, a length none of them holds left out, with its rows' designs; the call itself when
+    it is one batch. Each batch is a copy of its recordings, made when it is reached."""
+    if len(parts) == 1:
+        yield call
+        return
+    rows = [group.row.cpu() for group in call.groups]
+    start = 0
+    for part in parts:
+        stop = start + part.count
+        groups = []
+        for group, row in zip(call.groups, rows):
+            at = ((row >= start) & (row < stop)).nonzero().flatten()
+            if at.numel():
+                at = at.to(group.row.device)
+                groups.append(SetGroup(frames=group.frames, row=group.row.index_select(0, at) - start,
+                                       **{name: getattr(group, name).index_select(0, at)
+                                          for name in ("slot", "traces", "drive", "statistics", "offset", "log_scale",
+                                                       "finite")}))
+        yield SetBatch(groups=tuple(groups), designs=part.designs, rows=part.count)
+        start = stop
 
 
 # ── the networks and the memory ──────────────────────────────────────────────────────────────────────────────────────
@@ -341,15 +409,19 @@ def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, ca
     return int(peak)
 
 
-def measured_batch_frames(encoder, estimator, family, grid, *, n_params: int, card) -> int:
-    """The frames a batch holds (the module's account): the largest power of two whose encoder's and flow's forward and
-    backward, multiplied by ``MARGIN``, and whose results, fit the memory limit beside the statistics' graphs; 1 when
-    none does. The forward and backward are measured (``_peak``) on synthetic recordings of the family's shortest
-    length, where a recording's own part of them (its element, its tags, its row of the flow) weighs most on each frame,
-    so that a batch of any lengths is counted at most: once to let go what a first call takes for good, then at two
-    sizes, the share of a frame the second's peak less the first's over the frames between them, and the fixed part
-    what the first took beyond its share. The results are each frame's trace and drive and each recording's numbers and
-    place, counted at the same length. Torch's generators are left as they were."""
+def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
+                    batch_frames: int | None = None) -> tuple[int, int]:
+    """The frames a training batch and a simulation call hold (the module's account), in the room the memory limit
+    leaves beside what the set call holds beside its parts (``set_simulation.beside_bytes``). A batch's step is its
+    encoder's and flow's forward and backward, multiplied by ``MARGIN``, and its copy of its recordings; the batch, when
+    ``batch_frames`` is not given, is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room, 1
+    when none does. The call is as many whole batches as the rest of the room holds of a call's results, one at least.
+    The forward and backward are measured (``_peak``) on synthetic recordings of the family's shortest length, where a
+    recording's own part of them (its element, its tags, its row of the flow) weighs most on each frame, so that a batch
+    of any lengths is counted at most: once to let go what a first call takes for good, then at two sizes, the share of
+    a frame the second's peak less the first's over the frames between them, and the fixed part what the first took
+    beyond its share. A call's results, and a batch's copy of its own, are each frame's trace and drive and each
+    recording's numbers and place, counted at the same length. Torch's generators are left as they were."""
     card = torch.device(card)
     shortest = int(grid[0])
     few = max(1, min(_PROBE_MOST, _PROBE_FRAMES // shortest))
@@ -359,16 +431,25 @@ def measured_batch_frames(encoder, estimator, family, grid, *, n_params: int, ca
         peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card) for count in sizes]
     share = max(0.0, (peaks[1] - peaks[0]) / ((sizes[1] - sizes[0]) * shortest))
     fixed = max(0.0, peaks[0] - share * sizes[0] * shortest)
-    budget = 4 * pipeline.sim_memory_budget_elements(card, torch.float32)
-    room = budget - STATISTICS_BYTES - MARGIN * fixed
+    room = 4 * pipeline.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
     results = 4 * (1 + len(family.entry_points)) + (4 * encoder.n_numbers + 25) / shortest
     each = MARGIN * share + results
-    frames = 1 if room < each else 2 ** int(math.floor(math.log2(room / each)))
-    log.info(f"[sets] a batch holds at most {frames:,} frames: the encoder and the flow take {fixed / 2 ** 20:.0f} MiB "
-             f"and {share:.0f} bytes a frame of recordings of {shortest:,} frames, times {MARGIN:g}, and the results "
-             f"{results:.0f} bytes a frame, beside the statistics' graphs, of the {budget / 2 ** 30:.2f} GiB the memory "
-             f"limit leaves.")
-    return frames
+    given = batch_frames is not None
+    if not given:
+        within = BATCH_SHARE * room - MARGIN * fixed
+        batch_frames = 1 if within < each else 2 ** int(math.floor(math.log2(within / each)))
+    batch_frames = int(batch_frames)
+    batches = max(1, int((room - MARGIN * fixed - each * batch_frames) // (results * batch_frames)))
+    call_frames = batches * batch_frames
+    log.info(f"[sets] a training batch holds at most {batch_frames:,} frames"
+             + (", as given," if given else "") + f" and a simulation call {call_frames:,}, "
+             + ("1 batch" if batches == 1 else f"{batches:,} batches") + ": the "
+             f"encoder and the flow take {fixed / 2 ** 20:.0f} MiB and {share:.0f} bytes a frame of recordings of "
+             f"{shortest:,} frames, times {MARGIN:g}, and a call's results, and a batch's copy of its own, "
+             f"{results:.0f} bytes a frame, in the {room / 2 ** 30:.2f} GiB the memory limit leaves beside what the "
+             f"simulation call holds beside its launches"
+             + ("." if given else f", the batch's step at most {BATCH_SHARE:g} of it."))
+    return batch_frames, call_frames
 
 
 # ── the identity ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -378,9 +459,9 @@ def _whole(value, what: str, least: int = 1) -> int:
     return int(value)
 
 
-def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, max_passes) -> dict:
-    """The training's knobs, each resolved to its default when None; a ValueError for one that is not a number of its
-    kind."""
+def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_frames, max_passes) -> dict:
+    """The training's knobs, each resolved to its default when None, the frames left None until measured; a ValueError
+    for one that is not a number of its kind."""
     if wall_s is None:
         wall_s = SetRecipe().wall_s
     elif (isinstance(wall_s, bool) or not isinstance(wall_s, numbers.Real) or not math.isfinite(wall_s)
@@ -390,7 +471,8 @@ def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, max_passes) -> d
             "pass_rows": _whole(PASS_ROWS if pass_rows is None else pass_rows, "A pass's rows"),
             "validation_rows": _whole(VALIDATION_ROWS if validation_rows is None else validation_rows,
                                       "The validation's rows"),
-            "batch_frames": None if batch_frames is None else _whole(batch_frames, "A batch's frames"),
+            "batch_frames": None if batch_frames is None else _whole(batch_frames, "A training batch's frames"),
+            "call_frames": None if call_frames is None else _whole(call_frames, "A simulation call's frames"),
             "max_passes": _whole(MAX_PASSES if max_passes is None else max_passes, "The most passes")}
 
 
@@ -411,15 +493,16 @@ def _clock_of(cfg, experiment) -> tuple[float, float, int]:
 
 
 def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
-                 wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, max_passes=None) -> dict:
+                 wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
+                 max_passes=None) -> dict:
     """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape, as its kept fit records it:
     the design; the prior, by its id and fingerprint, with the box's parameters, ends and log box; the experiment's
     frame interval, channels and family; the statistic sets, each with its version and its numbers; the simulator, by
     its version, the model and the file it was read from, the units file, the box's longest time scale and the clock's
     steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
-    (``batch_frames`` as given, None until measured); the code; and the libraries."""
+    (``batch_frames`` and ``call_frames`` as given, None until measured); the code; and the libraries."""
     knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
-                   max_passes=max_passes)
+                   call_frames=call_frames, max_passes=max_passes)
     chosen = _chosen(sets)
     spec = registry.get(cfg.model)
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
@@ -450,7 +533,7 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
         "clock": {"record_clock": clock.RECORD_CLOCK, "step_divisor": set_records.STEP_DIVISOR},
         "settings": {"learned": bool(learned), "seed": int(seed), "pass_rows": knobs["pass_rows"],
                      "validation_rows": knobs["validation_rows"], "max_passes": knobs["max_passes"],
-                     "batch_frames": knobs["batch_frames"],
+                     "batch_frames": knobs["batch_frames"], "call_frames": knobs["call_frames"],
                      "recipe": {"lr": recipe.lr, "clip": recipe.clip, "halve_after": recipe.halve_after,
                                 "stop_after": recipe.stop_after, "min_delta": recipe.min_delta,
                                 "wall_s": recipe.wall_s},
@@ -524,25 +607,28 @@ def _refuse_a_changed_identity(kept, identity: dict) -> None:
 # ── one training ─────────────────────────────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True, eq=False)
 class Validation:
-    """The validation set (the module's account): its rows, its batches, each batch's pair of keys, and the seed of its
-    starts' generator, drawn once; and the time scales its draws drew again."""
+    """The validation set (the module's account): its rows, its calls, each call's training batches and pair of keys,
+    and the seed of its starts' generator, drawn once; and the time scales its draws drew again."""
     rows: Rows
+    calls: tuple
     batches: tuple
     keys: tuple
     word: int
     redrawn: int
 
     @classmethod
-    def drawn(cls, draws: RowDraws, generator: torch.Generator, count: int, batch_frames: int) -> "Validation":
+    def drawn(cls, draws: RowDraws, generator: torch.Generator, count: int, call_frames: int,
+              batch_frames: int) -> "Validation":
         before = draws.redrawn
         rows = draws.chunk(generator, rows=count)
-        batches = tuple(split_batches(rows, batch_frames))
-        keys = tuple(training_rows.pass_keys(generator) for _batch in batches)
+        calls = tuple(split_calls(rows, call_frames, batch_frames))
+        batches = tuple(tuple(split_batches(call, batch_frames)) for call in calls)
+        keys = tuple(training_rows.pass_keys(generator) for _call in calls)
         word = int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64))
-        return cls(rows=rows, batches=batches, keys=keys, word=word, redrawn=draws.redrawn - before)
+        return cls(rows=rows, calls=calls, batches=batches, keys=keys, word=word, redrawn=draws.redrawn - before)
 
     def starts(self) -> np.random.RandomState:
-        """The starts' generator, as it is at the validation's first batch."""
+        """The starts' generator, as it is at the validation's first call."""
         return np.random.RandomState(self.word)
 
 
@@ -558,7 +644,8 @@ class _Training:
         self.family, self.experiment, self.chosen, self.learned = experiment.family, experiment, chosen, learned
         self.seed, self.card, self.spec, self.cfg = seed, card, spec, cfg
         self.pass_rows, self.validation_rows = knobs["pass_rows"], knobs["validation_rows"]
-        self.max_passes, self.batch_frames = knobs["max_passes"], knobs["batch_frames"]
+        self.max_passes, self.batch_frames, self.call_frames = (knobs["max_passes"], knobs["batch_frames"],
+                                                                knobs["call_frames"])
         self.recipe = SetRecipe(wall_s=knobs["wall_s"])
         self.grid = grid
         dt_exp, dt_nd_min, _steady = clock_of
@@ -568,9 +655,10 @@ class _Training:
         self.passes, self.best, self.best_state, self.stop = 0, math.inf, None, None
         self.since_best = self.since_change = self.halvings = 0
         self.halved = False
+        # ``calls`` holds, for each pass, the training batches each of its calls was cut into.
         self.history = {name: [] for name in ("training_loss", "validation_loss", "epoch_durations_sec",
                                               "learning_rate", "rows_dropped", "recordings_dropped", "batches",
-                                              "time_scales_redrawn")}
+                                              "calls", "time_scales_redrawn")}
         self.validation_dropped = {"recordings": 0, "rows": 0}
         self.wall_before, self.started, self.started_at = 0.0, time.monotonic(), time.time()
 
@@ -578,8 +666,8 @@ class _Training:
     def prepare(self, settings: dict, resumed: "tuple[dict, dict] | None") -> None:
         """Everything before the first pass, in a fixed order of draws from torch's generators, the same in a new
         training and a resumed one: the z-scoring, the networks, then (a resumed one's networks checked against the
-        kept shape) the simulation call, the frames a batch holds and the validation set; then the scaling of a new
-        training, or a resumed one's state put back."""
+        kept shape) the simulation call, the frames a training batch and a call hold and the validation set; then the
+        scaling of a new training, or a resumed one's state put back."""
         self.draws.z_score()
         shape = encoder_shape(self.experiment, self.chosen, learned=self.learned, n_params=len(self.draws.theta_mean))
         self.encoder, self.estimator = set_records.build_networks(shape, flags_of(self.chosen), self.card)
@@ -592,12 +680,15 @@ class _Training:
         self.simulator = SetSimulator(self.spec, self.experiment, rescale_idx=self.cfg.rescale_idx,
                                       tokens=self.cfg.units_dict, t_scale_hi=self.cfg.t_scale_bounds[1],
                                       chosen=self.chosen, device=self.card)
-        if self.batch_frames is None:
-            self.batch_frames = measured_batch_frames(self.encoder, self.estimator, self.family, self.grid,
-                                                      n_params=len(self.draws.theta_mean), card=self.card)
-        self.settings = {**settings, "batch_frames": self.batch_frames}
+        if self.batch_frames is None or self.call_frames is None:
+            batch_frames, call_frames = measured_frames(self.encoder, self.estimator, self.family, self.grid,
+                                                        n_params=len(self.draws.theta_mean), card=self.card,
+                                                        batch_frames=self.batch_frames)
+            self.batch_frames = batch_frames
+            self.call_frames = call_frames if self.call_frames is None else self.call_frames
+        self.settings = {**settings, "batch_frames": self.batch_frames, "call_frames": self.call_frames}
         self.validation = Validation.drawn(self.draws, training_rows.fixed_generator(self.seed), self.validation_rows,
-                                           self.batch_frames)
+                                           self.call_frames, self.batch_frames)
         self.generator = torch.Generator().manual_seed(self.seed)
         self.starts = np.random.RandomState(self.seed % 2 ** 32)
         if resumed is None:
@@ -620,27 +711,40 @@ class _Training:
             torch.cuda.set_rng_state(state, device)
 
     def simulated(self, rows: Rows, keys, starts) -> SetBatch:
+        """The call of ``rows``, simulated under ``keys`` from ``starts``, the card's cached memory let go first. Every
+        call before it is let go by then, its batches with it; what torch's allocator keeps cached of them, cut into
+        blocks by the batches' steps, is not found whole by this call's results and launches, which would take more of
+        the card beside it, past the memory limit: a call of thousands of rows under a limit of 6 GiB reserved 9.6 GiB,
+        and 5.6 with the cache let go before each call."""
+        torch.cuda.empty_cache()
         key, noise_key = keys
         return self.simulator.simulate(rows.nd, rows.rescale, rows.designs, key=key, noise_key=noise_key, rng=starts)
 
-    def batches(self) -> Iterator[tuple[Rows, SetBatch]]:
-        """A pass's batches, each simulated under the next pair of keys of the training's generator."""
-        for rows in pass_batches(lambda: self.draws.chunk(self.generator), self.pass_rows, self.batch_frames):
+    def calls(self) -> Iterator[tuple[Rows, SetBatch]]:
+        """A pass's calls, each simulated under the next pair of keys of the training's generator."""
+        for rows in pass_calls(lambda: self.draws.chunk(self.generator), self.pass_rows, self.call_frames,
+                               self.batch_frames):
             yield rows, self.simulated(rows, training_rows.pass_keys(self.generator), self.starts)
 
+    def cut(self, rows: Rows, call: SetBatch) -> Iterator[tuple[Rows, SetBatch]]:
+        """The call's training batches, its rows cut in their order (``split_batches``), each with its own rows'
+        recordings of the call (``cut_call``)."""
+        parts = split_batches(rows, self.batch_frames)
+        yield from zip(parts, cut_call(call, parts))
+
     def fit_scaling(self) -> None:
-        """Fit the encoder's scaling on the first pass's finite recordings, the pass simulated for their numbers and
-        every generator then put back as it was."""
+        """Fit the encoder's scaling on the first pass's finite recordings, the pass's calls simulated for their
+        numbers and every generator then put back as it was."""
         held, redrawn = self.generators(), self.draws.redrawn
         groups = []
-        for _rows, batch in self.batches():
-            for group in batch.groups:
-                finite = group.finite
-                groups.append(SimpleNamespace(statistics=group.statistics[finite].cpu(),
-                                              offset=group.offset[finite].cpu(),
-                                              log_scale=group.log_scale[finite].cpu(),
-                                              finite=torch.ones(int(finite.sum()), dtype=torch.bool)))
-            del batch
+        for _rows, call in self.calls():
+            # Read in an expression of its own, so that no name is left holding a group of the call once it is let go.
+            groups.extend(SimpleNamespace(statistics=group.statistics[group.finite].cpu(),
+                                          offset=group.offset[group.finite].cpu(),
+                                          log_scale=group.log_scale[group.finite].cpu(),
+                                          finite=torch.ones(int(group.finite.sum()), dtype=torch.bool))
+                          for group in call.groups)
+            del call
         scaling = fit_set_scaling(SimpleNamespace(groups=groups), flags_of(self.chosen))
         self.put_generators(held)
         self.draws.redrawn = redrawn
@@ -680,36 +784,45 @@ class _Training:
         self.halvings, self.halved = self.halvings + int(self.halved), False
         self.encoder.train()
         self.estimator.train()
-        total, read_rows, lost_rows, lost_recordings, batches = 0.0, 0, 0, 0, 0
+        total, read_rows, lost_rows, lost_recordings, cuts = 0.0, 0, 0, 0, []
         redrawn = self.draws.redrawn
-        for rows, batch in self.batches():
-            tags = design_draws.tag_features(rows.designs, self.family)
-            representation, some = self.encoder(batch, tags)
-            lost_recordings += sum(int((~group.finite).sum()) for group in batch.groups)
-            read = int(some.sum())
-            lost_rows += rows.count - read
-            if read:
-                loss = self.estimator.loss(rows.theta.to(self.card)[some], representation[some]).mean()
-                self.optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(self.params, self.recipe.clip)
-                self.optimizer.step()
-                total += float(loss.detach().double()) * read
-                read_rows += read
-            batches += 1
-            del batch, representation, some
+        for rows, call in self.calls():
+            lost_recordings += sum(int((~group.finite).sum()) for group in call.groups)
+            batches = 0
+            for part, batch in self.cut(rows, call):
+                tags = design_draws.tag_features(part.designs, self.family)
+                representation, some = self.encoder(batch, tags)
+                read = int(some.sum())
+                lost_rows += part.count - read
+                if read:
+                    loss = self.estimator.loss(part.theta.to(self.card)[some], representation[some]).mean()
+                    self.optimizer.zero_grad(set_to_none=True)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(self.params, self.recipe.clip)
+                    self.optimizer.step()
+                    total += float(loss.detach().double()) * read
+                    read_rows += read
+                batches += 1
+                del batch, representation, some
+            cuts.append(batches)
+            # Let go before the next call is simulated, which allocates its own results first.
+            del call
         self.history["training_loss"].append(total / read_rows if read_rows else math.nan)
         self.history["learning_rate"].append(float(self.optimizer.param_groups[0]["lr"]))
         self.history["rows_dropped"].append(lost_rows)
         self.history["recordings_dropped"].append(lost_recordings)
-        self.history["batches"].append(batches)
+        self.history["batches"].append(sum(cuts))
+        self.history["calls"].append(cuts)
         self.history["time_scales_redrawn"].append(self.draws.redrawn - redrawn)
 
     def validated(self) -> Iterator[tuple[Rows, SetBatch]]:
-        """The validation's batches, simulated from their own keys and starts."""
+        """The validation's training batches, its calls simulated from their own keys and starts, each call let go
+        before the next is simulated."""
         starts = self.validation.starts()
-        for rows, keys in zip(self.validation.batches, self.validation.keys):
-            yield rows, self.simulated(rows, keys, starts)
+        for rows, parts, keys in zip(self.validation.calls, self.validation.batches, self.validation.keys):
+            call = self.simulated(rows, keys, starts)
+            yield from zip(parts, cut_call(call, parts))
+            del call
 
     @torch.no_grad()
     def validation_loss(self) -> float:
@@ -748,7 +861,8 @@ class _Training:
         history = self.history
         log.info(f"[sets] pass {self.passes}: training loss {history['training_loss'][-1]:.4f}, validation loss "
                  f"{loss:.4f}, the best {self.best:.4f}; learning rate {history['learning_rate'][-1]:.3g}; "
-                 f"{history['batches'][-1]:,} batches, {history['rows_dropped'][-1]:,} rows and "
+                 f"{len(history['calls'][-1]):,} calls of {history['batches'][-1]:,} batches, "
+                 f"{history['rows_dropped'][-1]:,} rows and "
                  f"{history['recordings_dropped'][-1]:,} recordings left out, "
                  f"{history['time_scales_redrawn'][-1]:,} time scales drawn again; {elapsed / 60:.1f} minutes in.")
         if self.since_best >= self.recipe.stop_after:
@@ -787,9 +901,13 @@ class _Training:
             self.estimator.load_state_dict(self.best_state["estimator"])
         self.encoder.eval()
         self.estimator.eval()
+        parts = []
         with torch.no_grad():
-            parts = [set_records.element_rows(self.encoder, batch, design_draws.tag_features(rows.designs, self.family))
-                     for rows, batch in self.validated()]
+            for rows, batch in self.validated():
+                parts.append(set_records.element_rows(self.encoder, batch,
+                                                      design_draws.tag_features(rows.designs, self.family)))
+                # Let go before the next call is simulated.
+                del batch
         try:
             return set_records.fit_element_spread(set_records.joined_rows(parts), self.encoder)
         except ValueError as error:
@@ -804,8 +922,9 @@ class _Training:
                            "stop_after": recipe.stop_after, "min_delta": recipe.min_delta, "wall_s": recipe.wall_s},
                 "seed": self.seed, "learned": self.learned, "passes": self.passes, "best_validation_loss": self.best,
                 "stop": self.stop, "minutes": self.elapsed() / 60, "batch_frames": self.batch_frames,
-                "pass_rows": self.pass_rows, "validation_rows": self.validation_rows, "max_passes": self.max_passes,
-                "batches": list(history["batches"]),
+                "call_frames": self.call_frames, "pass_rows": self.pass_rows, "validation_rows": self.validation_rows,
+                "max_passes": self.max_passes, "batches": list(history["batches"]),
+                "calls": [list(cut) for cut in history["calls"]],
                 "dropped": {"recordings": list(history["recordings_dropped"]), "rows": list(history["rows_dropped"]),
                             "validation_recordings": self.validation_dropped["recordings"],
                             "validation_rows": self.validation_dropped["rows"]},
@@ -827,17 +946,18 @@ class _Training:
 @public_entry
 def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
                wall_s: "float | None" = None, pass_rows: "int | None" = None, validation_rows: "int | None" = None,
-               batch_frames: "int | None" = None, max_passes: "int | None" = None, device: str = "cuda",
-               name: str = "", note: str = "", store=None, resume_fit: "str | None" = None,
+               batch_frames: "int | None" = None, call_frames: "int | None" = None, max_passes: "int | None" = None,
+               device: str = "cuda", name: str = "", note: str = "", store=None, resume_fit: "str | None" = None,
                if_name_taken: str = "refuse") -> set_records.LoadedSetPosterior:
     """A set posterior of ``cfg``'s model on its box, trained from ``prior`` (a ``LoadedPrior``) on rows drawn from
     ``experiment``'s family (the module's account), reading the statistic sets ``sets`` (each a set's name and the
     numbers or groups chosen from it, None for the whole set) and, when ``learned``, the learned part; from ``seed``, on
     the card ``device``; a pass of ``pass_rows`` rows (262,144 when None), a validation of ``validation_rows`` (8,192),
-    at most ``max_passes`` passes (1,000) and the wall-clock cap ``wall_s`` (3,300 s); a batch of at most
-    ``batch_frames`` frames, measured when None. ``resume_fit`` names a kept set training to resume instead of starting
-    one. The posterior is written to ``store`` (the process's store when None) under ``name``, with ``note``
-    (``if_name_taken`` says what is done with a name another posterior takes meanwhile), and read back.
+    at most ``max_passes`` passes (1,000) and the wall-clock cap ``wall_s`` (3,300 s); a training batch of at most
+    ``batch_frames`` frames and a simulation call of at most ``call_frames``, each measured when None, and a resume's
+    read from its kept training. ``resume_fit`` names a kept set training to resume instead of starting one. The
+    posterior is written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken``
+    says what is done with a name another posterior takes meanwhile), and read back.
 
     Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a model
     that is not one of one's own, under the model; an experiment of another model or of another number of channels than
@@ -853,7 +973,7 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
                       field="device")
     seed = rng.require_seed(seed)
     knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
-                   max_passes=max_passes)
+                   call_frames=call_frames, max_passes=max_passes)
     chosen = _chosen(sets)
     if not learned and not any(one.columns for one in chosen):
         raise ValueError("A choice with nothing to read: neither the learned part nor any statistic set's numbers.")
@@ -863,16 +983,20 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     check_if_name_taken(if_name_taken)
     given = dict(sets=sets, learned=learned, seed=seed, wall_s=knobs["wall_s"], pass_rows=knobs["pass_rows"],
                  validation_rows=knobs["validation_rows"], max_passes=knobs["max_passes"])
-    identity = fit_identity(cfg, prior, experiment, batch_frames=knobs["batch_frames"], **given)
+    identity = fit_identity(cfg, prior, experiment, batch_frames=knobs["batch_frames"],
+                            call_frames=knobs["call_frames"], **given)
     kept = None
     if resume_fit is not None:
         kept = set_fit_state.kept_set_fit(store, resume_fit)
         if not kept.can_resume:
             raise Refusal(f"The kept training {kept.id} cannot be resumed: {kept.why_not}.", field="resume_fit")
-        held = (kept.identity.get("settings") or {}).get("batch_frames")
-        if knobs["batch_frames"] is None and held is not None:
-            knobs["batch_frames"] = int(held)
-            identity = fit_identity(cfg, prior, experiment, batch_frames=knobs["batch_frames"], **given)
+        # The frames it was trained in, measured or given, whatever the card's memory reads now.
+        held = kept.identity.get("settings") or {}
+        for knob in ("batch_frames", "call_frames"):
+            if knobs[knob] is None and held.get(knob) is not None:
+                knobs[knob] = int(held[knob])
+        identity = fit_identity(cfg, prior, experiment, batch_frames=knobs["batch_frames"],
+                                call_frames=knobs["call_frames"], **given)
         _refuse_a_changed_identity(kept, identity)
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and the set trainer simulates its rows on the card.",

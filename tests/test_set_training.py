@@ -4,20 +4,32 @@ experiment's family and simulated on the card, its fit saved after every pass an
 
 WHAT THESE LOCK DOWN.
 On the card, for the typed 3D model on its master box and its development family cut to recordings of 1 to 2 s:
-    * the frames a batch holds, measured where the memory limit leaves 256 MiB beside the statistics' graphs, are a
-      power of two, and a batch of that many frames of the shortest recordings, its results with it, fits that room;
-    * at a pass of 64 rows, a validation of 32 rows and two passes, a training writes its posterior, a record of the
-      mode "sets" that loads back whole, and removes its kept fit;
-    * the validation set is simulated again every pass and once more for the element spread, the same bits each time,
-      and the first pass's recordings, which the scaling is fitted on, are simulated twice, the same bits;
-    * a training stopped after its first pass resumes, its frames budget read from the kept fit while the card's memory
-      reads otherwise, to the same bits as the training that never stopped;
+    * the frames a training batch holds, measured where the memory limit leaves 256 MiB beside what the set call holds
+      beside its parts, are a power of two, and a batch of that many frames of the shortest recordings, its copy of
+      its recordings with it, fits the batch's share of that room;
+    * the frames a simulation call holds, measured with the batch's, are whole batches, one at least, and the call's
+      results for that many frames of the shortest recordings, beside such a batch's forward and backward, fit that
+      room;
+    * at a pass of 64 rows, a validation of 32 rows and two passes, in calls of 2^19 frames and batches of 2^17, a
+      training writes its posterior, a record of the mode "sets" that loads back whole, and removes its kept fit;
+    * the validation set, two calls of several batches, is simulated again every pass and once more for the element
+      spread, the same bits each time, and the first pass's calls, which the scaling is fitted on, are simulated twice,
+      the same bits;
+    * a training in batches of 2^16 frames and calls of 2^19, each pass four calls of more than one batch each,
+      stopped after its first pass, resumes, both its frames read from the kept fit while the card's memory reads
+      otherwise, to the same bits as the training that never stopped;
     * a row none of whose recordings is finite is left out of the loss and counted, and so is each recording that is
-      not finite.
+      not finite, across calls of several batches.
 On the processor:
     * a resume refuses a kept training whose code, family or prior differs, before anything is built or simulated;
     * a family too short for the readers chosen is refused before anything runs;
-    * a pass's batches hold their frames budget, a row at least, in the order drawn, and the pass its rows;
+    * a pass's calls hold their frames, the rows of a batch at least, each cut in its order into batches that hold
+      theirs, a row at least, the rows in the order drawn and the pass its rows; a call's frames under a batch's make
+      each call the rows of one batch;
+    * each call is simulated once, under a pair of keys drawn for it alone, and each of its batches holds its own rows'
+      recordings of the call, in the call's order;
+    * the card's cached memory is let go before each call is simulated, the scaling's, a pass's, the validation's and
+      the element spread's, and every call before it, its batches with it, is let go by then;
     * today's lists of kept trainings skip a set fit, which the set trainer's own list holds;
     * a kept set training's lines name no simulation set: a stop before its first pass and a resume say their own;
     * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, box,
@@ -36,10 +48,12 @@ import json
 import logging
 import math
 import time
+import weakref
 from collections import Counter, defaultdict
 from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
@@ -48,8 +62,9 @@ from core.artifacts import ArtifactStore, use_store
 from core.experiments import Box, read_experiment
 from core.refusals import Refusal
 from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_fit_state,
-                      set_records, set_simulation, set_training, statistic_sets)
+                      set_records, set_simulation, set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
+from core.SBI.set_simulation import SetBatch, SetGroup
 from core.Solvers import fused
 from tests._fixtures import _prior_artifact
 
@@ -57,6 +72,8 @@ _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _SEED = 11
 # A tiny training: a pass of 64 rows, a validation of 32, two passes.
 _TINY = dict(pass_rows=64, validation_rows=32, max_passes=2)
+# Its frames: a training batch of 2^17, about five rows of 1 to 2 s, and a call of 2^19, about twenty.
+_CUT = dict(batch_frames=2 ** 17, call_frames=2 ** 19)
 _GENERIC = (statistic_sets.choose("generic"),)
 _CPU = torch.device("cpu")
 
@@ -156,8 +173,8 @@ def _made(batch) -> str:
 
 @pytest.fixture(scope="module")
 def tiny(cfg, tmp_path_factory):
-    """A tiny training on the card, in a store of its own, every simulation call it made recorded: what it was handed
-    and what it gave."""
+    """A tiny training on the card, in calls of several batches, in a store of its own, every simulation call it made
+    recorded: what it was handed and what it gave."""
     calls = []
     simulate = set_simulation.SetSimulator.simulate
 
@@ -171,32 +188,77 @@ def tiny(cfg, tmp_path_factory):
             pytest.MonkeyPatch.context() as patch:
         patch.setattr(set_simulation.SetSimulator, "simulate", recorded)
         prior = _prior(store, cfg)
-        loaded = set_training.train_sets(cfg, prior, _experiment(), seed=_SEED, name="tiny", **_TINY)
+        loaded = set_training.train_sets(cfg, prior, _experiment(), seed=_SEED, name="tiny", **_TINY, **_CUT)
         yield SimpleNamespace(store=store, prior=prior, loaded=loaded, calls=list(calls))
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _room_beside_the_call(monkeypatch, experiment, room: int) -> None:
+    """The memory budget reads ``room`` bytes beside what the set call holds beside its parts: the statistics' graphs
+    and a sub-batch's reduction."""
+    beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: (beside + room) // 4)
+
+
+def _networks(experiment, n_params: int, card):
+    """The encoder and the flow a training of ``experiment``'s family builds, reading the generic set and the learned
+    part."""
+    shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
+    return set_records.build_networks(shape, flags_of(_GENERIC), card)
+
+
 @pytest.mark.gpu
 def test_a_batch_of_the_frames_measured_fits_the_room_it_was_measured_in(cfg, monkeypatch):
-    """The frames a batch holds, measured where the memory limit leaves 256 MiB beside the statistics' graphs, are a
-    power of two, and the encoder's and the flow's forward and backward over a batch of that many frames of the
-    family's shortest recordings, where a frame weighs the most, with the batch's results, stay inside that room."""
-    room = 2 ** 28
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements",
-                        lambda device, dtype: (set_simulation.STATISTICS_BYTES + room) // 4)
-    experiment, card = _experiment(), torch.device("cuda")
+    """The frames a training batch holds, measured where the memory limit leaves 256 MiB beside what the set call holds
+    beside its parts, are a power of two, and the encoder's and the flow's forward and backward over a batch of that
+    many frames of the family's shortest recordings, where a frame weighs the most, with the batch's copy of its
+    recordings, stay inside the batch's share of that room."""
+    room, experiment, card = 2 ** 28, _experiment(), torch.device("cuda")
+    _room_beside_the_call(monkeypatch, experiment, room)
     n = len(cfg.params_dict) + len(cfg.rescale_params)
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     with rng.seeded(_SEED, card):
-        encoder, estimator = set_records.build_networks(
-            set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n), flags_of(_GENERIC), card)
-        frames = set_training.measured_batch_frames(encoder, estimator, experiment.family, grid, n_params=n,
-                                                    card=card)
+        encoder, estimator = _networks(experiment, n, card)
+        frames, _call = set_training.measured_frames(encoder, estimator, experiment.family, grid, n_params=n,
+                                                     card=card)
         count = frames // grid[0]
         assert frames & (frames - 1) == 0 and count >= 1, frames
         peak = set_training._peak(encoder, estimator, experiment.family, grid[0], count, n, card)
     results = count * (grid[0] * 4 * (1 + len(experiment.family.entry_points)) + 4 * encoder.n_numbers + 25)
-    assert peak + results <= room, (frames, peak, results)
+    assert peak + results <= set_training.BATCH_SHARE * room, (frames, peak, results)
+
+
+@pytest.mark.gpu
+def test_a_call_of_the_frames_measured_fits_beside_a_training_batch_in_the_room_measured(cfg, monkeypatch):
+    """The frames a simulation call holds, measured with a training batch's where the memory limit leaves 256 MiB
+    beside what the set call holds beside its parts, are whole batches, one at least; and the call's results, allocated
+    on the card as the set call allocates them, for that many frames of the family's shortest recordings, where a
+    frame's results weigh the most, and beside them the encoder's and the flow's forward and backward over a batch of
+    the batch's frames of them, with its copy of its recordings, stay inside that room."""
+    room, experiment, card = 2 ** 28, _experiment(), torch.device("cuda")
+    _room_beside_the_call(monkeypatch, experiment, room)
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    shortest, entries = grid[0], len(experiment.family.entry_points)
+    with rng.seeded(_SEED, card):
+        encoder, estimator = _networks(experiment, n, card)
+        batch, call = set_training.measured_frames(encoder, estimator, experiment.family, grid, n_params=n,
+                                                   card=card)
+        assert call % batch == 0 and call >= batch, (batch, call)
+        count = call // shortest
+        torch.cuda.synchronize(card)
+        base = torch.cuda.memory_allocated(card)
+        # The call's results: each recording's trace, its drive, its numbers, its offset and log scale, whether it is
+        # finite, and its row and slot.
+        results = [torch.empty((count, shortest), device=card), torch.empty((count, entries, shortest), device=card),
+                   torch.empty((count, encoder.n_numbers), device=card), torch.empty(count, device=card),
+                   torch.empty(count, device=card), torch.empty(count, dtype=torch.bool, device=card),
+                   torch.empty(count, dtype=torch.int64, device=card),
+                   torch.empty(count, dtype=torch.int64, device=card)]
+        set_training._peak(encoder, estimator, experiment.family, shortest, batch // shortest, n, card)
+        held = torch.cuda.max_memory_allocated(card) - base
+        del results
+    assert held <= room, (batch, call, held)
 
 
 @pytest.mark.gpu
@@ -210,8 +272,10 @@ def test_a_tiny_training_writes_its_posterior_and_removes_its_fit(tiny, cfg):
     training = body["training"]
     assert (training["passes"], training["stop"], training["seed"]) == (2, "max_passes", _SEED)
     assert (training["pass_rows"], training["validation_rows"]) == (64, 32)
-    frames = training["batch_frames"]
-    assert frames >= 1 and frames & (frames - 1) == 0, frames
+    assert (training["batch_frames"], training["call_frames"]) == (_CUT["batch_frames"], _CUT["call_frames"])
+    # Each pass a list of its calls, each the batches it was cut into.
+    assert len(training["calls"]) == 2 and all(len(cut) >= 2 for cut in training["calls"]), training["calls"]
+    assert [sum(cut) for cut in training["calls"]] == training["batches"], training["calls"]
     assert len(training["batches"]) == len(training["dropped"]["rows"]) == len(training["dropped"]["recordings"]) == 2
     assert isinstance(training["fit_id"], str) and training["resumed_fit"] is False
     # The fit was kept after each pass, and removed once the posterior was written.
@@ -230,6 +294,9 @@ def test_a_tiny_training_writes_its_posterior_and_removes_its_fit(tiny, cfg):
 
 @pytest.mark.gpu
 def test_the_validation_set_is_the_same_bits_every_pass(tiny):
+    """The validation set, two calls of several batches, gives the same bits every time it is simulated: once a pass
+    and once more for the element spread; and the first pass's calls, simulated at the preparation for the scaling's
+    numbers and again to train on, give the same bits both times."""
     made, count = defaultdict(set), Counter()
     for given, gave in tiny.calls:
         made[given].add(gave)
@@ -237,21 +304,26 @@ def test_the_validation_set_is_the_same_bits_every_pass(tiny):
     # The same inputs gave the same bits every time.
     assert [given for given, gave in made.items() if len(gave) != 1] == []
     training = tiny.loaded.manifest.body["training"]
-    first, second = training["batches"]
+    first, second = (len(cut) for cut in training["calls"])
     passes = training["passes"]
-    # The validation's batches, simulated once a pass and once more for the element spread; the first pass's, at its
+    # The validation's calls, simulated once a pass and once more for the element spread; the first pass's, at its
     # preparation (the scaling's numbers) and again to train on; the second pass's, once.
     held = Counter(count.values())
     assert set(held) <= {1, 2, passes + 1}, held
-    assert (held[2], held[1]) == (first, second), (held, training["batches"])
-    assert held[passes + 1] >= 1
+    assert (held[2], held[1]) == (first, second), (held, training["calls"])
+    assert held[passes + 1] >= 2, held
 
 
 @pytest.mark.gpu
 def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, monkeypatch):
     prior, experiment = _prior(store, cfg), _experiment()
-    # The card's memory, as the budget reads it: enough beside the statistics' graphs for several batches a pass.
-    reading = int((set_simulation.STATISTICS_BYTES + 0.4 * 2 ** 30) / 4)
+    # Its frames: a training batch of 2^16 frames, two rows or so, and a call of 2^19, with which the rows this seed
+    # draws make four calls a pass, of five batches or more each.
+    frames = dict(batch_frames=2 ** 16, call_frames=2 ** 19)
+    recorded = (frames["batch_frames"], frames["call_frames"])
+    # The card's memory, as the budget reads it: 8 MiB beside what the set call holds beside its parts.
+    beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
+    reading = (beside + 2 ** 23) // 4
     monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
     save_pass = set_fit_state.SetFitSession.save_pass
 
@@ -263,20 +335,26 @@ def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, mo
     with monkeypatch.context() as stopping:
         stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_first)
         with pytest.raises(KeyboardInterrupt) as stopped:
-            set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", **_TINY)
+            set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", **frames, **_TINY)
     note = stopped.value.kept_fit
     assert (note.passes, note.resumed) == (1, False)
     (kept,) = set_fit_state.kept_set_fits(store)
     assert (kept.id, kept.can_resume, kept.passes) == (note.id, True, 1)
-    recorded = kept.identity["settings"]["batch_frames"]
-    whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", batch_frames=recorded, **_TINY)
-    assert whole.manifest.body["training"]["batches"][0] >= 2, whole.manifest.body["training"]["batches"]
-    # The card's memory now reads otherwise, twice as much, which a measurement would read as a larger budget of frames.
+    held = kept.identity["settings"]
+    assert (held["batch_frames"], held["call_frames"]) == recorded
+    whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **frames, **_TINY)
+    calls = whole.manifest.body["training"]["calls"]
+    # Each pass two calls or more, each of more than one batch.
+    assert all(len(cut) >= 2 and min(cut) >= 2 for cut in calls), calls
+    # The card's memory now reads otherwise, twice as much, where a measurement would give other frames (a batch of
+    # 2^15 and a call of about thirty batches): the resume, given neither, reads both from the kept fit.
     monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
     resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
                                       **_TINY)
     training = resumed.manifest.body["training"]
-    assert (training["batch_frames"], training["resumed_fit"], training["passes"]) == (recorded, True, 2)
+    assert (training["batch_frames"], training["call_frames"]) == recorded
+    assert (training["resumed_fit"], training["passes"]) == (True, 2)
+    assert training["calls"] == calls
     assert training["batches"] == whole.manifest.body["training"]["batches"]
     _same_state(resumed.encoder, whole.encoder)
     _same_state(resumed.estimator, whole.estimator)
@@ -326,17 +404,19 @@ def test_a_row_with_no_finite_recording_is_left_out_and_counted(cfg, store, monk
 
     monkeypatch.setattr(set_simulation.SetSimulator, "simulate", blanking)
     monkeypatch.setattr(hybrid_training, "build_flow", counting)
-    loaded = set_training.train_sets(cfg, _prior(store, cfg), _experiment(), seed=_SEED, batch_frames=2 ** 17,
-                                     **_TINY)
+    loaded = set_training.train_sets(cfg, _prior(store, cfg), _experiment(), seed=_SEED, **_TINY, **_CUT)
     training = loaded.manifest.body["training"]
-    dropped, batches = training["dropped"], training["batches"]
-    # Every simulation call is counted once by the training: the first pass's at its preparation and again to train
-    # on, and the validation's once a pass and once more for the element spread, beside the second pass's.
+    dropped, calls = training["dropped"], training["calls"]
+    # Every simulation call is counted once by the training, across the batches it was cut into: the first pass's at
+    # its preparation and again to train on, and the validation's once a pass and once more for the element spread,
+    # beside the second pass's.
     passes = training["passes"]
     for what in ("recordings", "rows"):
         each = dropped[what]
         assert blanked[what] == 2 * each[0] + each[1] + (passes + 1) * dropped["validation_" + what], (what, dropped)
-    assert all(rows >= count for rows, count in zip(dropped["rows"], batches)), (dropped, batches)
+    # A call's first row is left out whole: each pass left out a row at least for each of its calls.
+    assert all(len(cut) >= 2 for cut in calls), calls
+    assert all(rows >= len(cut) for rows, cut in zip(dropped["rows"], calls)), (dropped, calls)
     assert dropped["validation_rows"] >= 1
     assert trained["rows"] == passes * 64 - sum(dropped["rows"])
 
@@ -418,10 +498,9 @@ def test_a_family_too_short_for_its_readers_is_refused_before_anything_runs(cfg,
     assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
 
 
-def test_batches_hold_their_frames_budget_and_a_pass_its_rows():
-    family = _experiment().family
-    grid = design_draws.length_grid(family.length, 1e-3)
-    generator = torch.Generator().manual_seed(3)
+def _counting_draws(family, grid, generator):
+    """A draw of rows a chunk at a time, each row's one parameter its place among every row drawn; and the chunks
+    drawn."""
     drawn = []
 
     def draw():
@@ -433,24 +512,204 @@ def test_batches_hold_their_frames_budget_and_a_pass_its_rows():
         drawn.append(made)
         return made
 
-    budget = 90_000
+    return draw, drawn
+
+
+def _within(parts, budget: int, least) -> None:
+    """Each of ``parts`` (rows in their order) holds ``budget`` frames at most, or ``least(part)`` rows; and none but
+    the last is shorter than it may be: with the next part's first row it would hold more."""
+    for part, after in zip(parts, parts[1:]):
+        held = int(part.frames().sum())
+        assert held <= budget or part.count == least(part), (held, part.count)
+        assert held + int(after.frames()[0]) > budget, (held, budget)
+    assert int(parts[-1].frames().sum()) <= budget or parts[-1].count == least(parts[-1])
+
+
+def test_calls_and_batches_hold_their_frames_and_a_pass_its_rows():
+    family = _experiment().family
+    grid = design_draws.length_grid(family.length, 1e-3)
+    draw, drawn = _counting_draws(family, grid, torch.Generator().manual_seed(3))
+    call_frames, batch_frames = 400_000, 90_000
     for _pass in range(2):
         start = len(drawn) * set_training.CHUNK_ROWS
-        batches = list(set_training.pass_batches(draw, 150, budget))
-        assert sum(batch.count for batch in batches) == 150
+        calls = list(set_training.pass_calls(draw, 300, call_frames, batch_frames))
+        assert sum(call.count for call in calls) == 300 and len(calls) >= 3, [call.count for call in calls]
         # The rows in the order drawn, a pass starting at the first row of the first chunk it drew.
-        order = torch.cat([batch.theta[:, 0] for batch in batches])
-        assert torch.equal(order, torch.arange(start, start + 150, dtype=torch.float32))
-        for batch, after in zip(batches, batches[1:]):
-            held = int(batch.frames().sum())
-            # Within the budget, a row at least; and no longer, or the next row would have fitted.
-            assert held <= budget or batch.count == 1, (held, batch.count)
-            assert held + int(after.frames()[0]) > budget
-        assert int(batches[-1].frames().sum()) <= budget or batches[-1].count == 1
+        order = torch.cat([call.theta[:, 0] for call in calls])
+        assert torch.equal(order, torch.arange(start, start + 300, dtype=torch.float32))
+        # Each call within its frames, the rows of a batch at least; and each cut, in its order, into batches within
+        # theirs, a row at least.
+        _within(calls, call_frames,
+                lambda call: set_training.batch_length(call.frames(), batch_frames, call.count))
+        for call in calls:
+            batches = set_training.split_batches(call, batch_frames)
+            assert torch.equal(torch.cat([batch.theta[:, 0] for batch in batches]), call.theta[:, 0])
+            _within(batches, batch_frames, lambda batch: 1)
+        assert min(len(set_training.split_batches(call, batch_frames)) for call in calls[:-1]) >= 2
+    # A call's frames under a batch's: each call the rows of one batch.
+    calls = list(set_training.pass_calls(draw, 100, 20_000, batch_frames))
+    assert sum(call.count for call in calls) == 100
+    assert [len(set_training.split_batches(call, batch_frames)) for call in calls] == [1] * len(calls)
+    _within(calls, batch_frames, lambda call: 1)
     # A row alone past the budget is a batch of its own.
     assert set_training.batch_length(torch.tensor([5, 3, 2]), 4, 10) == 1
     assert set_training.batch_length(torch.tensor([1, 3, 2]), 4, 10) == 2
     assert set_training.batch_length(torch.tensor([1, 1, 1]), 4, 2) == 2
+
+
+def _processor_training(cfg, store, *, pass_rows: int, validation_rows: int, batch_frames: int, call_frames: int):
+    """A set training of the development family cut to 1 to 2 s on the processor, its frames given, one pass, its
+    generators made and nothing else prepared: no networks, no simulation call and no validation set."""
+    experiment = _experiment()
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    knobs = set_training._knobs(wall_s=None, pass_rows=pass_rows, validation_rows=validation_rows,
+                                batch_frames=batch_frames, call_frames=call_frames, max_passes=1)
+    training = set_training._Training(cfg=cfg, prior=_prior(store, cfg), experiment=experiment, chosen=_GENERIC,
+                                      learned=True, seed=_SEED, knobs=knobs, grid=grid,
+                                      clock_of=set_training._clock_of(cfg, experiment), spec=registry.get(_NAME),
+                                      card=_CPU)
+    training.generator = torch.Generator().manual_seed(_SEED)
+    training.starts = np.random.RandomState(_SEED)
+    return training
+
+
+def _stand_in_call(nd, designs, n_numbers: int = 3) -> SetBatch:
+    """What a stand-in for the set call gives: a group a length, the longest first, its recordings the last row's
+    first; each recording's first frame its row and its second its slot, its ``n_numbers`` numbers 0, and every
+    recording finite."""
+    pairs = designs.present.nonzero()
+    row, slot = pairs[:, 0], pairs[:, 1]
+    frames = designs.frames[row, slot]
+    groups = []
+    for length in sorted(set(frames.tolist()), reverse=True):
+        at = (frames == length).nonzero().flatten().flip(0)
+        n = int(at.numel())
+        traces = torch.zeros((n, length))
+        traces[:, 0], traces[:, 1] = row[at].float(), slot[at].float()
+        groups.append(SetGroup(frames=length, row=row[at], slot=slot[at], traces=traces,
+                               drive=torch.zeros((n, 1, length)), statistics=torch.zeros((n, n_numbers)),
+                               offset=torch.zeros(n), log_scale=torch.zeros(n), finite=torch.ones(n, dtype=torch.bool)))
+    return SetBatch(groups=tuple(groups), designs=designs, rows=int(nd.shape[0]))
+
+
+def test_each_call_is_simulated_once_under_keys_of_its_own_and_cut_into_its_batches(cfg, store, monkeypatch):
+    """Each call of a pass is simulated once, under a pair of keys drawn for it alone; its rows are trained on in their
+    order, in batches within the batch's frames, a row at least; and each batch holds its own rows' recordings of the
+    call, in the call's order within each length, their rows counted from the batch's first, a length none of them
+    holds left out."""
+    training = _processor_training(cfg, store, pass_rows=200, validation_rows=8, batch_frames=60_000,
+                                   call_frames=300_000)
+    keys, handed = [], []
+    pass_keys = training_rows.pass_keys
+
+    def drawn(generator):
+        made = pass_keys(generator)
+        keys.append(made)
+        return made
+
+    class Simulator:
+        def simulate(self, nd, rescale, designs, *, key, noise_key, rng):
+            handed.append(((key, noise_key), int(nd.shape[0])))
+            return _stand_in_call(nd, designs)
+
+    monkeypatch.setattr(training_rows, "pass_keys", drawn)
+    training.simulator = Simulator()
+    with rng.seeded(_SEED, _CPU):
+        training.draws.z_score()
+        calls = [(rows, call, list(training.cut(rows, call))) for rows, call in training.calls()]
+    # A simulation a call, each under the keys drawn for it, in order; and the pass its rows.
+    assert len(calls) >= 3 and len(keys) == len(handed) == len(calls), (len(calls), len(keys), len(handed))
+    assert [one for one, _count in handed] == keys and len(set(keys)) == len(keys)
+    assert [rows.count for rows, _call, _cut in calls] == [count for _keys, count in handed]
+    assert sum(rows.count for rows, _call, _cut in calls) == 200
+    assert min(len(cut) for _rows, _call, cut in calls[:-1]) >= 2
+    for rows, call, cut in calls:
+        # The call's rows, in their order, in batches within the batch's frames, a row at least.
+        assert torch.equal(torch.cat([part.theta for part, _batch in cut]), rows.theta)
+        _within([part for part, _batch in cut], 60_000, lambda part: 1)
+        start = 0
+        for part, batch in cut:
+            stop = start + part.count
+            assert batch.rows == part.count and torch.equal(batch.designs.present, part.designs.present)
+            want = [(group.frames, [(r - start, s) for r, s in zip(group.row.tolist(), group.slot.tolist())
+                                    if start <= r < stop]) for group in call.groups]
+            got = [(group.frames, list(zip(group.row.tolist(), group.slot.tolist()))) for group in batch.groups]
+            assert got == [(frames, pairs) for frames, pairs in want if pairs], (start, stop)
+            for group in batch.groups:
+                assert torch.equal(group.traces[:, 0], (group.row + start).float())
+                assert torch.equal(group.traces[:, 1], group.slot.float())
+            start = stop
+        assert start == rows.count
+
+
+def test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simulated(cfg, store, monkeypatch):
+    """Before each call is simulated, the scaling's, a pass's, the validation's and the element spread's, the card's
+    cached memory is let go, and by then every call simulated before it has been let go too, its last batch with it:
+    what the cache keeps of a call, cut into blocks by its batches' steps, is not found whole by the next call's results
+    and launches, which would take more of the card beside it."""
+    training = _processor_training(cfg, store, pass_rows=200, validation_rows=64, batch_frames=60_000,
+                                   call_frames=300_000)
+    n_numbers = len(flags_of(_GENERIC))
+    events, made = [], []
+
+    class Simulator:
+        def simulate(self, nd, rescale, designs, *, key, noise_key, rng):
+            batch = _stand_in_call(nd, designs, n_numbers)
+            events.append("simulated")
+            made.extend(weakref.ref(group.traces) for group in batch.groups)
+            return batch
+
+    class Encoder(torch.nn.Module):
+        """A stand-in for the set encoder: every row read, its representation one weight; and the scaling's buffers."""
+
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.ones(1))
+            for name in ("lo", "hi", "mean", "std"):
+                self.register_buffer(name, torch.zeros(n_numbers + 2))
+
+        def forward(self, batch, tags):
+            return self.weight.expand(batch.rows, 1) * 1.0, torch.ones(batch.rows, dtype=torch.bool)
+
+    class Estimator(torch.nn.Module):
+        def loss(self, theta, representation):
+            return (representation ** 2).sum(-1)
+
+    cut_call = set_training.cut_call
+
+    def cut_and_followed(call, parts):
+        for batch in cut_call(call, parts):
+            made.extend(weakref.ref(group.traces) for group in batch.groups)
+            yield batch
+
+    def emptied():
+        # How many of the traces of the calls simulated so far, and of their batches, are still held.
+        events.append(("emptied", sum(ref() is not None for ref in made)))
+
+    monkeypatch.setattr(set_training, "cut_call", cut_and_followed)
+    monkeypatch.setattr(torch.cuda, "empty_cache", emptied)
+    # The element spread's rows a count of each batch's rows, holding nothing of it.
+    monkeypatch.setattr(set_records, "element_rows", lambda encoder, batch, tags: batch.rows)
+    monkeypatch.setattr(set_records, "joined_rows", sum)
+    monkeypatch.setattr(set_records, "fit_element_spread", lambda rows, encoder: None)
+    training.simulator, training.encoder, training.estimator = Simulator(), Encoder(), Estimator()
+    training.params = list(training.encoder.parameters())
+    training.optimizer = torch.optim.Adam(training.params, lr=1e-3)
+    with rng.seeded(_SEED, _CPU):
+        training.draws.z_score()
+        training.validation = set_training.Validation.drawn(training.draws, training_rows.fixed_generator(_SEED), 64,
+                                                            300_000, 60_000)
+        training.fit_scaling()
+        training.one_pass()
+        training.validation_loss()
+        assert training.finish() is None
+    calls = events.count("simulated")
+    # The scaling's calls and the pass's (the same rows again); the validation's, for its loss and for the spread.
+    assert calls == 2 * len(training.history["calls"][0]) + 2 * len(training.validation.calls), events
+    assert len(training.history["calls"][0]) >= 2 and len(training.validation.calls) >= 2, events
+    assert min(len(parts) for parts in training.validation.batches) >= 2, training.validation.batches
+    # Each call simulated right after the cache is let go, with nothing of any call before it still held.
+    assert events == [("emptied", 0), "simulated"] * calls, events
 
 
 def test_todays_lists_of_kept_trainings_skip_a_set_fit(cfg, store):

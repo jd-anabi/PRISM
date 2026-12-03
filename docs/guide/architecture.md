@@ -185,9 +185,10 @@ when it holds nothing but a docstring.
   its row's time scale, and reduced on the card a length at a time (`SetBatch`, `SetGroup`); the
   reduction an observation's recordings go through too (`reduce_group`), the normalisation the
   trainer's call shares (`normalised`), the amplitude a drive is read over
-  (`reference_amplitudes`), and what the statistics' graphs hold of the card (`STATISTICS_BYTES`),
-  which the set trainer counts too. It writes nothing, and no front end reaches it
-  ([The set simulation call](#the-set-simulation-call)).
+  (`reference_amplitudes`), and what a part is counted at beside its kernel's outputs
+  (`beside_bytes`: what the statistics' graphs hold of the card, `STATISTICS_BYTES`, and a
+  sub-batch's reduction), which the set trainer counts too. It writes nothing, and no front end
+  reaches it ([The set simulation call](#the-set-simulation-call)).
 - `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
   recordings as sets: each recording an element, from the hybrid network's two branches over its
   trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
@@ -197,11 +198,11 @@ when it holds nothing but a docstring.
   its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing, and no front end
   reaches it ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
-  recordings, drawn fresh every batch from an experiment's family (`RowDraws`, `pass_batches`),
-  simulated by the set simulation call, read by the set encoder and learnt by sbi's spline flow, its
-  fit kept after every pass; the frames a batch holds, measured once (`measured_batch_frames`), and
-  the identity a kept set training is held to (`fit_identity`). No front end reaches it
-  ([The set trainer](#the-set-trainer)).
+  recordings, drawn fresh every batch from an experiment's family (`RowDraws`), simulated by the set
+  simulation call in calls of many training batches (`pass_calls`, `cut_call`), read by the set
+  encoder and learnt by sbi's spline flow, its fit kept after every pass; the frames a training
+  batch and a call hold, measured once (`measured_frames`), and the identity a kept set training is
+  held to (`fit_identity`). No front end reaches it ([The set trainer](#the-set-trainer)).
 - `set_fit_state.py`: a set training's kept fit, a `fit` record whose identity names its design
   (`DESIGN`), kept through today's session with this design's parts (`SetFitSession`); the code it
   is held to (`SET_FIT_CODE`, `present_code`); and the list of those kept (`kept_set_fits`,
@@ -887,12 +888,12 @@ is how the store is built, in `core/artifacts/`.
     saved through the same session after every pass whatever its settings, since its rows are drawn
     fresh every batch and no simulation set holds them; its one parent is its prior. Its identity
     names its design (`"sets/1"`), then the prior, the family, the statistic sets, the simulator, the
-    record clock, the settings (the frames a batch holds among them), the code
-    `set_fit_state.SET_FIT_CODE` names, the libraries and the network's shape; its state holds the
-    encoder, the flow, the optimiser, the best state, the histories and the counters, and the state of
-    every generator the next pass draws from, so that a resume makes the next pass at once and reads
-    nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and through it
-    `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it
+    record clock, the settings (the frames a training batch and a simulation call hold among them),
+    the code `set_fit_state.SET_FIT_CODE` names, the libraries and the network's shape; its state
+    holds the encoder, the flow, the optimiser, the best state, the histories and the counters, and
+    the state of every generator the next pass draws from, so that a resume makes the next pass at
+    once and reads nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and
+    through it `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it
     ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
@@ -2154,8 +2155,11 @@ the command line calls it yet, and it writes no file; the suites run it
   are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
   its out-of-memory error with nothing drawn from the generator
   (`::test_a_batch_whose_results_do_not_fit_raises_before_anything_is_drawn`), and each part's budget
-  has them taken off. An out-of-memory error in a part is noted in the learned cap and halves it,
-  with a warning record, the halves run again
+  has them taken off: the free memory the card reports leaves them out by itself, and the memory
+  limit, which reads nothing of the card, has their count taken off it
+  (`::test_under_the_memory_limit_a_part_leaves_the_batchs_results_their_room`), so that a caller
+  holding a batch of many recordings' results keeps within the limit. An out-of-memory error in a
+  part is noted in the learned cap and halves it, with a warning record, the halves run again
   (`::test_a_part_whose_launch_runs_out_of_memory_is_halved_and_changes_no_number`); one recording
   that does not fit raises `torch.OutOfMemoryError`
   (`::test_one_recording_that_does_not_fit_raises_out_of_memory`); a batch that completes is one unit
@@ -2240,30 +2244,51 @@ argument, and the store's records are the only files it writes.
   (`RowDraws.chunk`; a family whose time scales 1,000 rounds leave past the guard is refused under
   the experiment). The drives are scaled as the recordings call scales them, by the row's own
   dimensional parameters; the prior record's forcing part is never read.
-- **The batches.** A pass's rows are drawn 64 at a time into a queue; a batch takes rows from its
-  front while their frames stay within `batch_frames`, a row at least, and is one call of the set
-  simulation under one pair of keys (`training_rows.pass_keys`); a pass ends at its rows, the
-  queue's rest dropped (`pass_batches`). The designs and the keys come from the training's own
-  generator, seeded from the seed, the recordings' starts from a `numpy` generator seeded alike, and
-  the parameters from torch's generators, seeded for the call (`core.rng.seeded`).
-- **The frames a batch holds** (`measured_batch_frames`), when not given: the encoder's and the
-  flow's forward and backward are measured on synthetic recordings of the family's shortest length,
-  where a recording's own part (its element, its tags, its row of the flow) weighs most on each
-  frame, so that a batch of any lengths is counted at most: once to let go what a first call takes
-  for good, then at two sizes, as the trainer's call measures its reduction's working memory. Their
-  fixed part and share a frame, times 1.25, and the results' traces, drives and numbers must fit the
-  memory limit (`pipeline.sim_memory_budget_elements`) beside the statistics' graphs
-  (`set_simulation.STATISTICS_BYTES`); the largest power of two of frames that does is taken. It is
-  recorded in the kept fit's settings and in the posterior, and a resume reuses it whatever the
-  card's memory reads then, so that it makes the batches of the training that never stopped.
+- **The calls and the batches.** A pass's rows are drawn 64 at a time into a queue. A simulation
+  call takes rows from its front while their frames stay within `call_frames`, the rows of a
+  training batch at least, and is simulated once, under one pair of keys
+  (`training_rows.pass_keys`); its rows are then trained on in their order, in training batches of
+  rows whose frames stay within `batch_frames`, a row at least, each batch its own rows' recordings
+  of the call (`cut_call`) and one step of the optimiser. A pass ends at its rows, the queue's rest
+  dropped (`pass_calls`). A call costs its launches once for all its batches, so a call of many
+  batches spends far less a row than a call of one. Before each call is simulated, every call
+  before it is let go, its batches with it, and then the card's cached memory: what torch's
+  allocator keeps of a call, cut into blocks by its batches' steps, is not found whole by the next
+  call's results and launches, which would take more of the card beside it
+  (`::test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simulated`). The
+  designs and the keys come from the training's own generator, seeded from the seed, the
+  recordings' starts from a `numpy` generator seeded alike, and the parameters from torch's
+  generators, seeded for the call (`core.rng.seeded`).
+- **The frames a batch and a call hold** (`measured_frames`), when not given, are measured once, in
+  the room the memory limit (`pipeline.sim_memory_budget_elements`) leaves beside what the set call
+  holds beside its parts (`set_simulation.beside_bytes`: the statistics' graphs and a sub-batch's
+  reduction). A training batch's step is the encoder's and the flow's forward and backward,
+  measured on synthetic recordings of the family's shortest length, where a recording's own part
+  (its element, its tags, its row of the flow) weighs most on each frame, so that a batch of any
+  lengths is counted at most: once to let go what a first call takes for good, then at two sizes,
+  as the trainer's call measures its reduction's working memory; their fixed part and share a
+  frame, times 1.25, and the batch's copy of its recordings out of its call. A call's results are
+  each frame's trace and drive and each recording's numbers and place, counted at the same length.
+  The batch is the largest power of two of frames whose step fits `BATCH_SHARE` of the room, and
+  the call as many whole batches as the rest of the room holds of a call's results, one at least:
+  a call's results are held beside each step of its batches, while its launches, which the set call
+  cuts into parts against the memory limit less the results it holds, run with no step held.
+  `BATCH_SHARE` is 0.7: a step costs about the same whatever its size (0.16 to 0.21 s from 60 to
+  240 rows of the development family), and a call's launches about the same whatever its rows (0.5
+  to 1 s), so a row costs least where the two, each paid once for the rows it serves, are paid
+  least often together in the room they share, at a step of about seven tenths of it ("Its cost"
+  below gives the splits measured). Both are recorded in the kept fit's settings and in the
+  posterior, and a resume reuses them whatever the card's memory reads then, so that it makes the
+  calls and the batches of the training that never stopped.
 - **The validation.** `validation_rows` rows drawn once, their designs, keys and the seed of their
-  starts from a generator of their own (`training_rows.fixed_generator`), cut into batches as a pass
-  is (`split_batches`), and simulated again every pass from the same keys and starts: the same rows
-  in the same batches, so the same bits every pass, whichever sets are read, today's features too,
-  whose numbers depend on the recordings reduced beside them.
+  starts from a generator of their own (`training_rows.fixed_generator`), cut into calls and each
+  call into batches as a pass's are (`split_calls`, `split_batches`), and simulated again every pass
+  from the same keys and starts: the same rows in the same calls, read in the same batches, so the
+  same bits every pass, whichever sets are read, today's features too, whose numbers depend on the
+  recordings reduced beside them.
 - **The scaling** (`set_encoder.fit_set_scaling`) is fitted on the first pass's finite recordings:
-  the first pass is simulated once for their numbers, every generator put back as it was, and then
-  again to train on, the same rows in the same batches, so the same bits.
+  the first pass's calls are simulated once for their numbers, every generator put back as it was,
+  and then again to train on, the same rows in the same calls, so the same bits.
 - **The training.** The flow is built on the representation with no standardisation of it
   (`set_records.build_networks`); the encoder is applied outside the flow, and both are trained
   through the flow's loss by Adam over every parameter of both (the scaling is no parameter). The
@@ -2298,23 +2323,38 @@ argument, and the store's records are the only files it writes.
   representation's width; its transform holds the box, no rotation, and the z-scoring; it is
   amortized, with no truncation; its training block says how the training went (the recipe, the
   seed, the passes, the best loss and the stop, the minutes and each pass's seconds, the frames a
-  batch holds, each pass's batches, the recordings and rows left out, the time scales drawn again,
-  and the kept fit's id). Beside the manifest, `set_posterior.pt` (the networks' states, the
+  training batch and a simulation call hold, each pass's batches and the batches each of its calls
+  was cut into, the recordings and rows left out, the time scales drawn again, and the kept fit's
+  id). Beside the manifest, `set_posterior.pt` (the networks' states, the
   z-scoring and the spread) and `experiment.json` (the experiment's file).
 - **Its cost.** Measured on 3 December 2026 on the card (an RTX 5070 Ti, quiet), the memory limit at
   6 GiB, on the typed 3D model's development family (recordings of 1 to 10 s at 1 ms, about 17 a row,
-  69,500 frames a row on average), the generic set and the learned part read, a stand-in prior, a
-  pass of 16,384 rows and a validation of 2,048. The batch was measured at 16,777,216 frames (2^24,
-  the encoder and the flow at 165 bytes a frame of recordings of 1,000 frames), about 237 rows: 69
-  batches a pass. Torch's peak was 1.70 GiB allocated and 3.60 GiB reserved, the statistics' graphs'
-  pool among it. A row cost 4.6 ms to simulate (66 ns a frame: at about 237 rows a batch the set
-  simulation call runs at about 250 rows a second, [The set simulation call](#the-set-simulation-call),
-  "Its speed") and about 0.9 ms to read and train on, 5.5 ms in all; the pass took 100 s with its
-  validation, and the scaling's own simulation of the first pass 78 s. At the defaults (a pass of
-  262,144 rows and a validation of 8,192) a pass would take about 25 minutes and the first about 21
-  more for the scaling, so the wall-clock cap of 3,300 s ends a training after its second pass; the
-  batch, bound by the encoder's memory beside the statistics' graphs, is what holds the simulation
-  to that rate.
+  69,500 frames a row on average), the generic set and the learned part read, a stand-in prior; the
+  encoder and the flow measured at 165 bytes a frame of recordings of 1,000 frames.
+  - Before calls of many batches, a call was one training batch, measured at 16,777,216 frames
+    (2^24), about 237 rows. At a pass of 16,384 rows and a validation of 2,048, a row cost 4.6 ms
+    to simulate (66 ns a frame: at about 237 rows a call the set simulation call runs at about 250
+    rows a second, [The set simulation call](#the-set-simulation-call), "Its speed") and about
+    0.9 ms to read and train on; the pass took 100 s with its validation, about 590,000 rows an
+    hour, and the scaling's own simulation of the first pass 78 s. Torch's peak was 1.70 GiB
+    allocated and 3.60 GiB reserved. At the defaults (a pass of 262,144 rows and a validation of
+    8,192) a pass would have taken about 25 minutes and the first about 21 more for the scaling, so
+    the wall-clock cap of 3,300 s ended a training after its second pass.
+  - With calls of many batches, at a pass of 32,768 rows, a validation of 4,096 and two passes, the
+    batch was measured at 8,388,608 frames (2^23, about 121 rows) and a call at 234,881,024 (28
+    batches' frames, about 3,400 rows, which their lengths cut into 29 batches): ten calls a pass. A
+    row cost 0.88 ms to simulate (12.6 ns a frame) and 1.5 ms to read and train on; a pass took 83
+    to 88 s with its validation, about 1.38 million rows an hour, and the preparation 35 s, 33 of
+    them the scaling's simulation of the first pass. Torch's peak was 3.92 GiB allocated and 5.24
+    GiB reserved, the statistics' graphs' pool among it; before the card's cached memory was let go
+    before each call, a call of about 5,000 rows had reached 9.55 GiB reserved under the 6 GiB
+    limit. At the defaults a pass would take about 11 minutes and the scaling about 4 more, so the
+    cap ends a training after its fifth pass. The training step, about 0.18 s a batch, is now most
+    of a row's cost.
+  - The other splits, measured alike: at 2^22 frames a batch (82 batches a call, about 4,900 rows)
+    a row cost 0.83 ms to simulate and 2.7 ms to read and train on, about 940,000 rows an hour; at
+    2^24 (one batch a call, as before) 4.6 ms and 0.9 ms, about 560,000 rows an hour, or 590,000
+    with the measurement's own readings of the card at each of its 137 calls a pass taken off.
 
 ## Memory planning and out-of-memory recovery
 

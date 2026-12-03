@@ -58,10 +58,12 @@ batch's widest drive; beside it, what the statistics' graphs hold of the card (t
 memory budget counts as free though nothing but the graphs can use them, and what the first run of a length leaves
 cached on the graphs' own stream), counted as ``STATISTICS_BYTES``, and what one sub-batch of the statistics holds
 while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame
-of it, a margin on them). That is checked against the budget the kernel's own check reads
+of it, a margin on them; ``beside_bytes``). That is checked against the budget the kernel's own check reads
 (``pipeline.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
 The batch's results are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
-its out-of-memory error with nothing drawn from the generator, and the budget each part reads has them taken off. An
+its out-of-memory error with nothing drawn from the generator, and the budget each part reads has them taken off: the
+free memory the card reports leaves them out by itself, and the memory limit (``pipeline.vram_ceiling_gib``), which
+reads nothing of the card, has their count taken off it. An
 out-of-memory error in a part is noted in the learned cap and halves it, with a warning record, and the halves run
 again; one recording that does not fit raises ``torch.OutOfMemoryError``. A batch that completes is one unit of work for
 the cap, as a training batch is in today's training.
@@ -119,6 +121,17 @@ _REDUCTION_BYTES_A_FRAME = 24
 _DRIVE_BYTES_A_FRAME = 16
 #: What the reduction's count is multiplied by: the order in which torch lets temporaries go is not counted exactly.
 _MARGIN = 1.25
+#: A group's tensors, every one of them a batch's results on the card.
+_RESULTS = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite")
+
+
+def beside_bytes(entry_points: int) -> int:
+    """What a part of a batch is counted at beside its kernel's outputs, in bytes, for a family of ``entry_points``
+    entry points: what the statistics' graphs hold (``STATISTICS_BYTES``), and what one sub-batch of the statistics
+    holds while it is copied out of a part's outputs and reduced, a margin on it. A caller that holds a batch's results
+    and works beside them leaves the call this much beside its parts."""
+    reduction = (_REDUCTION_BYTES_A_FRAME + _DRIVE_BYTES_A_FRAME * int(entry_points)) * _MARGIN
+    return math.ceil(STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH)
 
 
 @dataclass(frozen=True, eq=False)
@@ -324,8 +337,7 @@ class SetSimulator:
         self._width = sum(len(one.columns) for one in self.chosen)
         # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
         # the batch's results and its reduction.
-        reduction = (_REDUCTION_BYTES_A_FRAME + _DRIVE_BYTES_A_FRAME * len(self._at)) * _MARGIN
-        self._beside = math.ceil((STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH) / 4)
+        self._beside = math.ceil(beside_bytes(len(self._at)) / 4)
 
     # ── a batch ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def simulate(self, nd: torch.Tensor, rescale: torch.Tensor, designs: Designs, *, key: fused.Key,
@@ -381,13 +393,15 @@ class SetSimulator:
         # The batch's results, on the card, before anything is drawn: a batch whose results the card cannot hold raises
         # its out-of-memory error with nothing drawn from the generator.
         groups = self._empty(row, slot, frames)
+        held = math.ceil(sum(getattr(group, name).numel() * getattr(group, name).element_size()
+                             for _first, group in groups for name in _RESULTS) / 4)
         starts = drawn_inits(self._spec, count, rng)
         scale, offset = recordings.channel_columns(self._experiment.channels, rescale, self._rescale_idx)
         tones = designs.tones()[row, slot]
         tones[:, :, 0] = tones[:, :, 0] / self._s_to_cell
         batch = _Batch(row=row, slot=slot, clk=clk, params=nd[row], starts=starts, scale=scale[row],
                        offset=offset[row], packed=packed, factor=factor.to(self._card),
-                       tones=tones.to(self._card), key=key, noise_key=noise_key, groups=groups)
+                       tones=tones.to(self._card), key=key, noise_key=noise_key, groups=groups, held=held)
         start = 0
         while start < count:
             stop = start + self._part_length(batch, start, count)
@@ -508,10 +522,14 @@ class SetSimulator:
 
     def _part_length(self, batch: _Batch, start: int, count: int) -> int:
         """The recordings of the part from place ``start``: as many as the budget holds counted at its first, longest,
-        recording's frames, at most ``part_rows`` and the batch's rest. One recording the budget does not hold raises an
-        out-of-memory error, before anything of the part is spent."""
+        recording's frames, at most ``part_rows`` and the batch's rest; under the memory limit, the limit with the
+        batch's results taken off. One recording the budget does not hold raises an out-of-memory error, before anything
+        of the part is spent."""
         frames, components = int(batch.clk.frames[start]), batch.components
         budget = pipeline.sim_memory_budget_elements(self._card, torch.float32)
+        limit = pipeline.vram_ceiling_gib()
+        if limit > 0:
+            budget = min(budget, int(limit * 2 ** 30) // 4 - batch.held)
         one = self._counted(1, frames, components)
         room = max(0, (budget - self._beside) // (one - self._beside))
         length = min(count - start, room, self._part_rows or count)
@@ -520,7 +538,8 @@ class SetSimulator:
                 f"Out of memory: one recording of {frames:,} frames would hold {one:,} elements on the card while it "
                 f"is simulated and reduced ({one * 4 / 2 ** 30:.2f} GiB: the kernel's outputs, the statistics' graphs "
                 f"and a sub-batch's reduction), past the memory budget of {budget:,} elements (the free memory "
-                f"reported, less its headroom, within the learned cap and the memory limit).")
+                f"reported, less its headroom, within the learned cap and the memory limit less the batch's "
+                f"results).")
         return length
 
     def _part(self, batch: _Batch, start: int, stop: int) -> None:
@@ -644,8 +663,8 @@ class SetSimulator:
 class _Batch:
     """What a batch's parts read: each recording's row and slot, its clock, its parameters, start, channel scale and
     offset (on the processor), its packed drive (None for a batch of spontaneous recordings), its drive's factor and its
-    tones (on the card), the batch's keys, and the groups its parts are copied into and its sub-batches reduced into,
-    each with its first place."""
+    tones (on the card), the batch's keys, the groups its parts are copied into and its sub-batches reduced into, each
+    with its first place, and the elements those groups hold on the card, the batch's results."""
     row: torch.Tensor
     slot: torch.Tensor
     clk: fused.MixedClock
@@ -659,6 +678,7 @@ class _Batch:
     key: fused.Key
     noise_key: fused.Key
     groups: list
+    held: int
 
     @property
     def components(self) -> int:

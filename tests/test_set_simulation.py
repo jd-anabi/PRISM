@@ -7,7 +7,8 @@ from 1 to 40 ms, frames of 1 ms), recording x at x_scale with a measurement nois
 designs drawn at lengths of 240 and 480 frames:
     * A batch is the same, bit for bit, however memory cuts it: whole, and in parts of 7 recordings and of 1, reading
       the generic set and reading today's features, whose numbers depend on the recordings beside them. A part holds as
-      many recordings as the memory budget holds at its first, and no more; a part whose launch runs out of memory is
+      many recordings as the memory budget holds at its first, and no more, and under the memory limit as many as the
+      limit holds beside the batch's results; a part whose launch runs out of memory is
       halved, with a warning and the learned cap told, and a reduction that runs out of memory halves its sub-batch,
       with a warning, launching nothing again and leaving the cap as it was, and neither changes a number; one
       recording that does not fit, in its part or in its reduction, raises torch's out-of-memory error; and a length
@@ -266,6 +267,31 @@ def test_a_part_holds_as_many_recordings_as_the_budget_holds_at_its_first(cfg, s
             assert simulator._counted(launch.count, launch.frames[0], widest) <= budget, launch
         for launch in launches[:-1]:
             assert simulator._counted(launch.count + 1, launch.frames[0], widest) > budget, launch
+
+
+@pytest.mark.gpu
+def test_under_the_memory_limit_a_part_leaves_the_batchs_results_their_room(cfg, simulator, monkeypatch):
+    """The memory limit is not read against what the card holds, so a part is as long as the limit holds once the
+    batch's results, allocated before anything is drawn, are taken off it: with a limit that holds the results and
+    exactly 9 recordings of the batch's longest beside them, the first part is 9 recordings, and one element less
+    makes it 8, while the free memory read holds every recording. What a part is counted at beside its outputs is
+    ``beside_bytes``. The batch is the same, bit for bit, as one launch."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    whole = _batch(simulator, designs, nd, rescale)
+    longest, widest = max(_GRID), _widest(designs)
+    entries = len(_development().family.entry_points)
+    assert simulator._counted(0, longest, widest) == math.ceil(set_simulation.beside_bytes(entries) / 4)
+    results = math.ceil(sum(getattr(group, name).numel() * getattr(group, name).element_size()
+                            for group in whole.groups for name in ("row", "slot") + _FIELDS) / 4)
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    for first, limit in ((9, results + simulator._counted(9, longest, widest)),
+                         (8, results + simulator._counted(9, longest, widest) - 1)):
+        with monkeypatch.context() as tight:
+            tight.setattr(pipeline, "vram_ceiling_gib", lambda: limit * 4 / 2 ** 30)
+            launches = _launches(tight)
+            _same(_batch(simulator, designs, nd, rescale), whole)
+        assert launches[0].count == first and launches[0].frames[0] == longest, launches[0]
 
 
 @pytest.mark.gpu

@@ -122,8 +122,8 @@ and the session guards).
     representation's, the set simulation call's, the set encoder's and the set trainer's: 8 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
     `tests/test_statistics_graphs.py`, 29 in `tests/test_training_rows.py`, 1 in
-    `tests/test_hybrid.py`, 19 in `tests/test_set_simulation.py`, 4 in
-    `tests/test_set_encoder.py` and 5 in `tests/test_set_training.py`
+    `tests/test_hybrid.py`, 20 in `tests/test_set_simulation.py`, 4 in
+    `tests/test_set_encoder.py` and 6 in `tests/test_set_training.py`
     ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -275,11 +275,12 @@ and the session guards).
   `tests/test_hybrid.py` (30 tests, 1 of them on the card): the network, its scaling, the trainer,
   the evaluation and the two checks, on synthetic rows of an autoregressive recording whose
   coefficient is the parameter, and what the trainer reads of a recording imported without the
-  trainer's simulation call. `tests/test_set_simulation.py` (24
-  tests, 19 of them on the card): the set simulation call for the typed 3D model on its master box,
+  trainer's simulation call. `tests/test_set_simulation.py` (25
+  tests, 20 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
-  long as the budget holds, a launch's and a reduction's out-of-memory error each halving what
+  long as the budget holds, and under the memory limit as long as the limit holds beside the
+  batch's results, a launch's and a reduction's out-of-memory error each halving what
   failed, one recording that does not fit, and a length reduced in several sub-batches; each
   recording at its own length, with its row's parameters, in the order of its global place; the
   drive returned against its condition's carriers, every kind of component among them, an
@@ -304,14 +305,17 @@ and the session guards).
   the representation; a box of lengths or a group too short for the spectrogram, tags of another
   shape than the batch's, a group whose length is not its traces' or its drive's, and what else the
   encoder cannot read, refused; and, on the card, a batch read as on the processor and steps of
-  training. `tests/test_set_training.py` (23 tests, 5 of them on the card): the set trainer, its kept
+  training. `tests/test_set_training.py` (26 tests, 6 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
-  card, a batch of the frames measured fitting the room measured in, a tiny training writing its
-  posterior and removing its kept fit, the validation set the same bits every pass, a training
-  stopped after a pass resumed to the same bits with its frames budget read from the kept fit, and a
-  row with no finite recording left out and counted; on the processor, a resume refused for a
-  changed code, family or prior, a family too short for its readers refused, a pass's batches,
+  card, a training batch of the frames measured fitting its share of the room measured in, and a
+  call of the frames measured fitting beside such a batch in that room, a tiny training in calls of
+  several batches writing its posterior and removing its kept fit, the validation set the same bits
+  every pass, a training stopped after a pass resumed to the same bits with both its frames read
+  from the kept fit, and a row with no finite recording left out and counted; on the processor, a
+  resume refused for a changed code, family or prior, a family too short for its readers refused, a
+  pass's calls and their batches, each call simulated once under keys of its own and cut into its
+  batches, the card's cached memory let go before each call with every call before it let go,
   today's lists of kept trainings skipping a set fit, a kept set training's lines naming no
   simulation set, today's posterior loader refusing a set posterior and the set loader refusing
   another mode, model, box, simulator, clock or set version, the record's conditioning, the time
@@ -796,7 +800,7 @@ three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set
 called by no front end yet ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
-and nothing the card smoke gate runs reaches them. Their card tests are the 81 gpu-marked tests of
+and nothing the card smoke gate runs reaches them. Their card tests are the 83 gpu-marked tests of
 their eight suites, which run inside every fast gate when a card is present. After touching one of
 the eleven, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
 they run on the card, run them alone, from the repository root:
@@ -843,10 +847,11 @@ they run on the card, run them alone, from the repository root:
 - `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
-- `tests/test_set_simulation.py`, 19: the set simulation call for the typed 3D model on its master
+- `tests/test_set_simulation.py`, 20: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, reading the generic set and today's features (two tests); a part as long as the
-  budget holds; a launch's and a reduction's out-of-memory error, each halving what failed; one
+  budget holds, and under the memory limit as long as the limit holds beside the batch's results; a
+  launch's and a reduction's out-of-memory error, each halving what failed; one
   recording that does not fit, by the count, in its launch and in its reduction; a length reduced in
   several sub-batches, whole and in parts whose ends fall inside them; each recording's length, place
   and row's parameters; the drive returned against its condition's carriers, every kind of component
@@ -862,18 +867,22 @@ they run on the card, run them alone, from the repository root:
   batch of eight rows within 1e-4 of the processor (about 1e-6 apart as measured), float32
   throughout, every weight's gradient finite and not 0 throughout at the first step, forty steps of
   Adam bringing a loss below half its first value, and the scaling's buffers unmoved.
-- `tests/test_set_training.py`, 5: the set trainer for the typed 3D model on its master box, its
-  development family cut to recordings of 1 to 2 s: the frames a batch holds, measured where the
-  memory limit leaves 256 MiB beside the statistics' graphs, a power of two whose forward and
-  backward over the family's shortest recordings, with the batch's results, stay inside that room;
-  and, at a pass of 64 rows, a validation of 32 and two passes, a training writing its posterior,
-  which loads back whole, and removing its kept fit; the validation set simulated again every pass
-  and once more for the element spread, the same bits each time, and the first pass's recordings,
-  which the scaling is fitted on, simulated twice, the same bits; a training stopped after its
-  first pass resumed, its frames budget read from the kept fit while the card's memory reads twice
-  as much, to the same bits as the training that never stopped, at two batches a pass or more; and
-  a row none of whose recordings is finite left out of the loss and counted, and each recording
-  that is not finite counted.
+- `tests/test_set_training.py`, 6: the set trainer for the typed 3D model on its master box, its
+  development family cut to recordings of 1 to 2 s: the frames a training batch holds, measured
+  where the memory limit leaves 256 MiB beside what the set call holds beside its parts, a power of
+  two whose forward and backward over the family's shortest recordings, with the batch's copy of
+  its recordings, stay inside the batch's share of that room; the frames a simulation call holds,
+  measured with them, whole batches, whose results, allocated as the set call allocates them, and
+  such a batch's forward and backward beside them stay inside that room; and, at a pass of 64 rows,
+  a validation of 32 and two passes, in calls of 2^19 frames and batches of 2^17, a training
+  writing its posterior, which loads back whole, and removing its kept fit; the validation set,
+  two calls of several batches, simulated again every pass and once more for the element spread,
+  the same bits each time, and the first pass's calls, which the scaling is fitted on, simulated
+  twice, the same bits; a training stopped after its first pass resumed, both its frames read from
+  the kept fit while the card's memory reads twice as much, to the same bits as the training that
+  never stopped, at two calls a pass or more, each of more than one batch; and a row none of whose
+  recordings is finite left out of the loss and counted, and each recording that is not finite
+  counted.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.
