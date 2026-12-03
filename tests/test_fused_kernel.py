@@ -651,7 +651,7 @@ def test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry(specs, 
     channels = [(f"v_{variable}", variable) for variable in compiled.var_names]
     for from_buffer in (False, True):
         kernel = fused.build(compiled, channels, corrected=corrected, normals_from_buffer=from_buffer)
-        layouts = [kernel] + ([fused._with_components(kernel, k) for k in (1, 3)] if compiled.entry_points else [])
+        layouts = [kernel] + ([fused.with_components(kernel, k) for k in (1, 3)] if compiled.entry_points else [])
         for layout in layouts:
             assert nvrtc.unexpected_double_precision(layout.ptx) == [], (name, corrected, from_buffer, layout.components)
 
@@ -701,8 +701,8 @@ def test_a_kernel_is_built_once_for_its_source_and_refuses_what_it_cannot_build(
     first = fused.build(compiled, [("x", "x")], corrected=True)
     assert fused.build(compiled, [("x", "x")], corrected=True) is first and first.components == 0
     assert fused.build(compiled, [("x", "x")], corrected=False) is not first
-    two = fused._with_components(first, 2)
-    assert two.components == 2 and fused._with_components(first, 2) is two and fused._with_components(two, 0) is first
+    two = fused.with_components(first, 2)
+    assert two.components == 2 and fused.with_components(first, 2) is two and fused.with_components(two, 0) is first
     compiles, real = [], nvrtc.compile_ptx
     monkeypatch.setattr(nvrtc, "compile_ptx", lambda *args, **kwargs: compiles.append(args[1]) or real(*args, **kwargs))
     clk = _clock()

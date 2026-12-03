@@ -5,8 +5,9 @@ THE RECORD. A record of the store's kind ``fit``, as today's: its header, its tw
 log, saved after every pass by the three-step atomic save inside the deferred-cancel section, made at the first pass
 saved and removed once the training's posterior is written (``SetFitSession``, today's session with this design's
 identity). Its identity holds ``design``, ``DESIGN``, and the parts the set trainer fills (``IDENTITY_PARTS``): the
-prior, the family, the statistic sets, the simulator, the clock, the training's settings, the code, the libraries and
-the network's shape. Today's lists of kept trainings skip a record whose identity names a design (``fit_state.kept_fits``
+prior, the family, the statistic sets, the simulator, the clock, the training's settings, the code, the libraries, the
+network's shape and the kernels (a digest of each kernel's source the set simulation call built, NVRTC's version and the
+card's driver's). Today's lists of kept trainings skip a record whose identity names a design (``fit_state.kept_fits``
 and the two that read it), and this module's list holds only the records of this design (``kept_set_fits``).
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
@@ -18,17 +19,21 @@ simulator the set call runs, each whole, their helpers and their constants with 
 draws, the set simulation call, the generic set, the statistic sets and their graphs; the fused simulator, the module
 that prints its kernel and the record clock); and each shared function and class the trainer's draws, its simulation
 call, the features it reads and its networks run, with the helpers each calls in its own module, down to a library:
-the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws and the box's bijections,
-a pass's keys and the validation's generator, the starts, the channel's and the drives' scales and their units,
-today's features, and the builders of the networks. It leaves out the shared modules' constants (a constant has no
-source of its own, and naming such a module whole would tie every set training to today's code beside it), and what
+the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
+parameters put in log space, a pass's keys and the validation's generator, the starts, the settling, the channel's and
+the drives' scales and their units, today's features, and the builders of the networks. It leaves out the shared
+modules' constants (a constant has no source of its own, and naming such a module whole would tie every set training to
+today's code beside it; the one the design draws read, each kind of component's settings in their order, the identity's
+family holds by value), and what
 decides no bit of a pass or decides it through a value the identity holds: the checks that only refuse, the memory's
 planning (a call's bits do not depend on how memory cuts it), the code that builds what the trainer is handed (the
 prior from its record, the model from its file, the experiment from its file, each held by the identity), the end
 (the element spread and the record) and the kept record's own saving. The libraries are held as today's are.
 
 A resume's other checks (the prior, the family, the sets, the simulator, the clock and the settings) are the trainer's,
-made before anything is built; the network's shape is checked once the networks are built. Nothing here touches the
+made before anything is built; the network's shape is checked once the networks are built, and the kernels once the
+set simulation call is built, each before any pass: another shape, a kernel of another source or another NVRTC marks the
+kept training as one that cannot be resumed, and another driver is warned about. Nothing here touches the
 card; of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this module, and the window
 does not yet.
 """
@@ -47,7 +52,8 @@ log = logging.getLogger(__name__)
 DESIGN = "sets/1"
 
 #: The parts of a kept set training's identity, in the order they are compared.
-IDENTITY_PARTS = ("design", "prior", "family", "sets", "simulator", "clock", "settings", "code", "libraries", "network")
+IDENTITY_PARTS = ("design", "prior", "family", "sets", "simulator", "clock", "settings", "code", "libraries", "network",
+                  "kernel")
 
 #: The functions, classes and modules whose source makes up a kept set training's code (the module's account): every
 #: function and class of the trainer's own, in its order; the set path's own modules and the simulator the set call
@@ -78,6 +84,9 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.fit_identity",
     "core.SBI.set_training._refuse_what_cannot_train",
     "core.SBI.set_training._refuse_a_changed_identity",
+    "core.SBI.set_training.kernel_identity",
+    "core.SBI.set_training._layout",
+    "core.SBI.set_training._hold_to_the_kept_kernels",
     "core.SBI.set_training.Validation",
     "core.SBI.set_training._state_of",
     "core.SBI.set_training._Training",
@@ -96,14 +105,15 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.Models.cuda_model",
     "core.SBI.clock",
     "core.Solvers.nvrtc.compile_ptx",
-    # the rows' draws: the generators' seeding, the prior's product and log-uniform draws, the box's bijections, a
-    # pass's keys and the validation's generator
+    # the rows' draws: the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
+    # parameters it puts in log space, a pass's keys and the validation's generator
     "core.rng.seeded",
     "core.SBI.Priors.Product Prior.product_prior.ProductPrior",
     "core.SBI.Priors.log_uniform.LogUniform",
     "core.SBI.reparam.UnitToBoxTransform",
     "core.SBI.reparam.build_box_bijection",
     "core.SBI.reparam._resolve_log_params",
+    "core.SBI.reparam.resolved_log_params",
     "core.SBI.reparam._log_mask",
     "core.SBI.reparam.build_rescale_bijection",
     "core.SBI.reparam.KeptInverse",
@@ -111,7 +121,8 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.reparam.build_inferred_bijection",
     "core.SBI.training_rows.pass_keys",
     "core.SBI.training_rows.fixed_generator",
-    # the set call's starts, its kernel's preparation, its channel's and its drives' scales, and their units
+    # the set call's starts, its kernel's preparation, its settling, its channel's and its drives' scales, and their
+    # units
     "core.SBI.Priors.user_prior.declared_inits",
     "core.SBI.Priors.user_prior.drawn_inits",
     "core.Helpers.model_store.is_random_start",
@@ -119,6 +130,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.recordings.channel_columns",
     "core.SBI.recordings.entry_scales",
     "core.SBI.recordings.into_entry_units",
+    "core.SBI.recordings.settling",
     "core.drives.Component",
     "core.drives._drive_unit",
     "core.drives.scale_source",

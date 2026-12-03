@@ -20,9 +20,16 @@ On the card, for the typed 3D model on its master box and its development family
       otherwise, to the same bits as the training that never stopped, and to the same losses, the same rows and
       recordings left out and the same time scales drawn again, pass by pass;
     * a row none of whose recordings is finite is left out of the loss and counted, and so is each recording that is
-      not finite, across calls of several batches.
+      not finite, across calls of several batches;
+    * the kernels a training records are a digest of each layout's source its set simulation call built, NVRTC's
+      version and the card's driver's; a resume whose kept kernels differ in a source, or in NVRTC's version, is
+      refused once the call is built and its kept training marked as one that cannot be resumed, and one under
+      another driver is warned about and goes on.
 On the processor:
-    * a resume refuses a kept training whose code, family or prior differs, before anything is built or simulated;
+    * a resume refuses a kept training whose code, family (each kind of component's settings in their order among
+      it) or prior differs, before anything is built or simulated;
+    * a resume's kernels are held to the kept ones: another source, another count of them or another NVRTC refused,
+      naming what changed, and another driver warned about;
     * a family too short for the readers chosen is refused before anything runs;
     * a family whose longest recording next to none of the box's time scales lets run inside the fine-step guard is
       refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
@@ -76,7 +83,7 @@ from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, p
                       set_records, set_simulation, set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
-from core.Solvers import fused
+from core.Solvers import fused, nvrtc
 from tests._fixtures import _prior_artifact
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -353,6 +360,8 @@ def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, mo
     assert (kept.id, kept.can_resume, kept.passes) == (note.id, True, 1)
     held = kept.identity["settings"]
     assert (held["batch_frames"], held["call_frames"]) == recorded
+    kernels = kept.identity["kernel"]
+    assert set(kernels) == {"sources", "nvrtc", "driver"} and len(kernels["sources"]) >= 2, kernels
     whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **frames, **_TINY)
     calls = whole.manifest.body["training"]["calls"]
     # Each pass two calls or more, each of more than one batch.
@@ -442,15 +451,21 @@ def _identity(cfg, prior, experiment):
                                      batch_frames=4096, **_TINY)
 
 
-def _kept_set_fit(store, cfg, prior, experiment) -> str:
-    """A kept set training of ``prior`` and ``experiment``, stopped after its first pass, as the trainer keeps one."""
+# The kernels a kept training records, made up: its two layouts' sources, NVRTC's version and the card's driver's.
+_KERNEL = {"sources": ["a" * 64, "b" * 64], "nvrtc": "13.0", "driver": "610.88"}
+
+
+def _kept_set_fit(store, cfg, prior, experiment, *, network: str = "0" * 16, kernel: "dict | None" = None) -> str:
+    """A kept set training of ``prior`` and ``experiment``, stopped after its first pass, as the trainer keeps one: its
+    networks of the shape ``network`` and its kernels ``kernel`` (``_KERNEL`` when None)."""
     identity = _identity(cfg, prior, experiment)
-    session = set_fit_state.SetFitSession(store, identity={k: v for k, v in identity.items() if k != "settings"},
-                                          region=None, posterior_name="", note="", cfg=cfg, config={},
-                                          parents={"prior": prior.id}, fingerprints={})
+    session = set_fit_state.SetFitSession(
+        store, identity={**{k: v for k, v in identity.items() if k != "settings"},
+                         "kernel": _KERNEL if kernel is None else kernel},
+        region=None, posterior_name="", note="", cfg=cfg, config={}, parents={"prior": prior.id}, fingerprints={})
     summary = {"training_loss": [1.0], "validation_loss": [1.0], "epoch_durations_sec": [1.0]}
     session.save_pass(lambda: ({"passes": 1, "summary": summary},
-                               {"settings": identity["settings"], "network": "0" * 16, "started": time.time()}))
+                               {"settings": identity["settings"], "network": network, "started": time.time()}))
     session.stopped(KeyboardInterrupt())
     (kept,) = set_fit_state.kept_set_fits(store)
     assert kept.can_resume, kept.why_not
@@ -500,6 +515,104 @@ def test_a_resume_refuses_a_different_prior(cfg, store, nothing_built):
     kept = _kept_set_fit(store, cfg, prior, _experiment())
     said = _refused_resume(cfg, store, other, _experiment(), kept)
     assert "prior" in said, said
+
+
+def test_a_resume_refuses_the_kinds_of_component_holding_their_settings_in_another_order(cfg, store, monkeypatch,
+                                                                                       nothing_built):
+    """The family's part of the identity holds each kind of component with its settings, in the order the design draws
+    read them; another order of the kinds, or of a kind's settings, is another family."""
+    prior, experiment = _prior(store, cfg), _experiment()
+    held = _identity(cfg, prior, experiment)["family"]["component_settings"]
+    assert held == [[kind, list(names)] for kind, names in experiments.SETTINGS.items()]
+    kept = _kept_set_fit(store, cfg, prior, experiment)
+    monkeypatch.setattr(experiments, "SETTINGS", dict(reversed(list(experiments.SETTINGS.items()))))
+    said = _refused_resume(cfg, store, prior, experiment, kept)
+    assert "family" in said and "component_settings" in said, said
+
+
+@pytest.mark.parametrize("change, said", [
+    (dict(sources=["a" * 64, "c" * 64]), "its simulation kernel for recordings of 1 component at an entry point"),
+    (dict(sources=["c" * 64, "b" * 64]), "its simulation kernel for spontaneous recordings"),
+    (dict(sources=["a" * 64]), "2 simulation kernels when it was kept, and 1 now"),
+    (dict(nvrtc="13.1"), "compiled by NVRTC 13.0 when it was kept, and NVRTC is 13.1 now"),
+], ids=["a-driven-layout", "the-spontaneous-layout", "fewer-layouts", "nvrtc"])
+def test_a_resume_whose_kernels_or_compiler_differ_is_refused_naming_what_changed(change, said):
+    """A resumed training's kernels are held to the ones it was kept with, as its networks' shape is: a layout of
+    another source, another count of layouts, or kernels compiled by another NVRTC make it one that cannot be resumed,
+    naming what changed."""
+    with pytest.raises(fit_state.FitMismatch) as mismatch:
+        set_training._hold_to_the_kept_kernels(_KERNEL, {**_KERNEL, **change})
+    assert said in str(mismatch.value), str(mismatch.value)
+
+
+def test_a_resume_under_another_driver_is_warned_and_goes_on(caplog):
+    caplog.set_level(logging.INFO, logger="core")
+    set_training._hold_to_the_kept_kernels(_KERNEL, dict(_KERNEL))
+    assert [record for record in caplog.records if record.levelno >= logging.WARNING] == []
+    set_training._hold_to_the_kept_kernels(_KERNEL, {**_KERNEL, "driver": "611.02"})
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "610.88" in warned[0] and "611.02" in warned[0], warned
+
+
+class _Reached(Exception):
+    """The preparation of a resumed training went past the check of its kernels."""
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("change, said", [
+    (dict(sources=["0" * 64]), "simulation kernel"),
+    (dict(nvrtc="1.0"), "NVRTC 1.0"),
+    (dict(driver="1.0"), None),
+], ids=["kernel", "nvrtc", "driver"])
+def test_a_resume_is_held_to_the_kernels_it_was_kept_with_once_they_are_built(cfg, store, monkeypatch, caplog,
+                                                                            change, said):
+    """A kept training whose networks are of the shape a resume builds: once the set simulation call is built, a kernel
+    of another source, or NVRTC of another version, is refused under the kept training, which is marked as one that
+    cannot be resumed; another driver is warned about, and the preparation goes on (to the frames' measurement, stopped
+    there), the kept training left as it was. The kernels recorded are each layout's source the call built, NVRTC's
+    version and the driver's."""
+    prior, experiment = _prior(store, cfg), _experiment()
+    card = torch.device("cuda")
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    network = fit_state.network_digest(torch.nn.ModuleDict(dict(zip(("encoder", "estimator"),
+                                                                    _networks(experiment, n_params, card)))))
+    simulator = set_simulation.SetSimulator(registry.get(_NAME), experiment, rescale_idx=cfg.rescale_idx,
+                                            tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1],
+                                            chosen=_GENERIC, device=card)
+    try:
+        built = set_training.kernel_identity(simulator)
+        sources = simulator.kernel_sources()
+    finally:
+        simulator.statistics.drop()
+    # A layout for spontaneous recordings, and one for each count of components up to the most at one entry point that
+    # the family draws or the experiment's own tone holds; the first the mixed-clock kernel itself.
+    assert built["sources"] == [hashlib.sha256(source.encode()).hexdigest() for source in sources]
+    assert len(sources) == max(experiment.family.components[1], 1) + 1 and len(set(sources)) == len(sources)
+    compiled = registry.get(_NAME).compiled
+    assert sources[0] == fused.build(compiled, [(c.name, c.expr) for c in experiment.channels],
+                                     corrected=not compiled.self_dependent_noise, mixed=True).source
+    assert built["nvrtc"] == nvrtc.version() and built["nvrtc"].count(".") == 1
+    assert built["driver"] == nvrtc.driver_version()
+    kept = _kept_set_fit(store, cfg, prior, experiment, network=network, kernel={**built, **change})
+
+    def reached(*_args, **_kwargs):
+        raise _Reached
+
+    monkeypatch.setattr(set_training, "measured_frames", reached)
+    caplog.set_level(logging.INFO, logger="core")
+    if said is None:
+        with pytest.raises(_Reached):
+            set_training.train_sets(cfg, prior, experiment, seed=_SEED, batch_frames=4096, resume_fit=kept, **_TINY)
+        warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+        assert len(warned) == 1 and "driver" in warned[0] and "1.0" in warned[0], warned
+        assert set_fit_state.kept_set_fit(store, kept).can_resume
+        return
+    with pytest.raises(Refusal) as refused:
+        set_training.train_sets(cfg, prior, experiment, seed=_SEED, batch_frames=4096, resume_fit=kept, **_TINY)
+    assert refused.value.field == "resume_fit" and kept in str(refused.value), str(refused.value)
+    assert said in str(refused.value), str(refused.value)
+    (listed,) = set_fit_state.kept_set_fits(store)
+    assert listed.id == kept and not listed.can_resume and said in listed.why_not, listed.why_not
 
 
 @pytest.mark.parametrize("knobs, field, said", [
@@ -1111,7 +1224,7 @@ _HELD_SHARED = (
     "core.SBI.Priors.user_prior.declared_inits", "core.SBI.Priors.user_prior.drawn_inits",
     "core.Helpers.model_store.is_random_start",
     "core.SBI.recordings.card_kernel", "core.SBI.recordings.channel_columns", "core.SBI.recordings.entry_scales",
-    "core.SBI.recordings.into_entry_units",
+    "core.SBI.recordings.into_entry_units", "core.SBI.recordings.settling", "core.SBI.reparam.resolved_log_params",
     "core.drives.Component", "core.drives._drive_unit", "core.drives.scale_source", "core.drives.entry_scale",
     "core.drives._setting_names", "core.drives.component_in_cell_units", "core.drives.constants_in_cell_units",
     "core.Helpers.units.dimension", "core.Helpers.units._token_dimensions", "core.Helpers.units._first_of",

@@ -73,7 +73,9 @@ the best state, the histories and the counters, and the state of every generator
 generator, the starts' generator, and torch's processor and card generators the prior samples with. A resume is refused
 before anything is built when its prior, family, sets, simulator, clock or settings differ from the kept ones, or when
 the code or the libraries have changed; once the networks are built, a network of another shape marks the kept
-training as one that cannot be resumed.
+training as one that cannot be resumed, and once the simulation call is built, so does a kernel of another source or one
+compiled by another NVRTC (``kernel_identity``, which a new training records); a card's driver other than the one it
+was kept under is warned about.
 
 THE END. The element spread is fitted on the validation set's element vectors (``set_records.fit_element_spread``),
 the posterior's record written, and the kept fit removed.
@@ -83,6 +85,7 @@ Every knob is an argument; the store's records are the only files written. The c
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
 import itertools
 import json
@@ -110,7 +113,7 @@ from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline,
 from core.SBI.design_draws import Designs
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator, beside_bytes
-from core.Solvers import fused
+from core.Solvers import fused, nvrtc
 
 log = logging.getLogger(__name__)
 
@@ -553,10 +556,12 @@ def _clock_of(cfg, experiment) -> tuple[float, float, int]:
 def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
                  wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
                  max_passes=None) -> dict:
-    """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape, as its kept fit records it:
-    the design; the prior, by its id, its fingerprint and the model it was made for, which may be another model over
-    this box (``set_records.load_training_prior``), with the box's parameters, ends and log box; the experiment's
-    frame interval, channels and family; the statistic sets, each with its version and its numbers; the simulator, by
+    """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape and its kernels, as its kept
+    fit records it: the design; the prior, by its id, its fingerprint and the model it was made for, which may be another
+    model over this box (``set_records.load_training_prior``), with the box's parameters, ends and log box; the
+    experiment's frame interval, channels and family, and each kind of component with its settings in the order the
+    design draws read them (``experiments.SETTINGS``, held by value, a constant having no source of its own to digest);
+    the statistic sets, each with its version and its numbers; the simulator, by
     its version, the model and the file it was read from, the units file, the box's longest time scale and the clock's
     steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
     (``batch_frames`` and ``call_frames`` as given, None until measured); the code; and the libraries."""
@@ -580,7 +585,8 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
                   "rescale_highs": [float(b[1]) for _, b in cfg.rescale_params.values()],
                   "log_params": log_params_of(cfg)},
         "family": {"frame_interval": document["frame_interval"], "channels": document["channels"],
-                   "family": document["family"]},
+                   "family": document["family"],
+                   "component_settings": [[kind, list(names)] for kind, names in experiments.SETTINGS.items()]},
         "sets": [[one.set.name, one.set.version, list(one.names)] for one in chosen],
         "simulator": {"version": fused.SIMULATOR_VERSION, "model": cfg.model,
                       "model_file": (provenance.sha256_file(spec.spec_path)
@@ -660,7 +666,8 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
 
 def _refuse_a_changed_identity(kept, identity: dict) -> None:
     """Refuse, naming the kept training, a resume whose identity differs from the kept one's in a part a resume holds
-    to (every part but the code and the libraries, which the list reads, and the network's shape, known once built)."""
+    to (every part but the code and the libraries, which the list reads, and the network's shape and the kernels, known
+    once built)."""
     parts = ("design", "prior", "family", "sets", "simulator", "clock", "settings")
     difference = fit_state.first_difference(kept.identity, identity, parts=parts)
     if difference is None:
@@ -674,6 +681,44 @@ def _refuse_a_changed_identity(kept, identity: dict) -> None:
             "settings": (f"its setting {difference.name} was {difference.kept!r} when it was kept, and is "
                          f"{difference.now!r} now")}[difference.part]
     raise Refusal(f"The kept training {kept.id} cannot be resumed: {said}.", field="resume_fit")
+
+
+def kernel_identity(simulator: SetSimulator) -> dict:
+    """The kernels a set training simulates with, as its kept fit records them: a digest of the source of each kernel
+    its set simulation call built (``SetSimulator.kernel_sources``: the mixed-clock kernel's spontaneous layout, then
+    each driven one in order of its components), NVRTC's version, which compiled them all, and the card's driver's,
+    which compiled their PTX for the card (``nvrtc.driver_version``, None when it cannot be read)."""
+    return {"sources": [hashlib.sha256(source.encode("utf-8")).hexdigest() for source in simulator.kernel_sources()],
+            "nvrtc": nvrtc.version(), "driver": nvrtc.driver_version()}
+
+
+def _layout(components: int) -> str:
+    return ("its simulation kernel for spontaneous recordings" if components == 0 else
+            f"its simulation kernel for recordings of {components} component{'' if components == 1 else 's'} at an "
+            f"entry point")
+
+
+def _hold_to_the_kept_kernels(kept: "dict | None", now: dict) -> None:
+    """Hold a resumed training's kernels (``kernel_identity``) to the ones it was kept with, ``kept``, as its networks'
+    shape is held: another count of kernels, a kernel of another source, or kernels compiled by another NVRTC make it a
+    training that cannot be resumed (``fit_state.FitMismatch``, naming what changed); another driver is warned about,
+    and the training goes on, its kernels' PTX compiled for the card by this one."""
+    kept = kept if isinstance(kept, dict) else {}
+    held, sources = kept.get("sources"), now["sources"]
+    if not isinstance(held, list) or len(held) != len(sources):
+        count = len(held) if isinstance(held, list) else 0
+        raise fit_state.FitMismatch(f"it was trained with {count} simulation kernel{'' if count == 1 else 's'} when "
+                                    f"it was kept, and {len(sources)} now")
+    changed = next((k for k, (old, new) in enumerate(zip(held, sources)) if old != new), None)
+    if changed is not None:
+        raise fit_state.FitMismatch(f"{_layout(changed)} is not the one it was kept with")
+    if kept.get("nvrtc") != now["nvrtc"]:
+        raise fit_state.FitMismatch(f"its simulation kernels were compiled by NVRTC {kept.get('nvrtc')} when it was "
+                                    f"kept, and NVRTC is {now['nvrtc']} now")
+    if kept.get("driver") != now["driver"]:
+        log.warning(f"[sets] the kept training was trained under the card's driver {kept.get('driver')}, and resumes "
+                    f"under {now['driver']}, which compiles its kernels for the card: a resume under another driver "
+                    f"is not held to the same bits.")
 
 
 # ── one training ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -723,7 +768,7 @@ class _Training:
         dt_exp, dt_nd_min, _steady = clock_of
         self.draws = RowDraws(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min,
                               log_params=log_params_of(cfg), model_names=spec.compiled.param_names)
-        self.simulator = None
+        self.simulator = self.kernels = None
         self.passes, self.best, self.best_state, self.stop = 0, math.inf, None, None
         self.since_best = self.since_change = self.halvings = 0
         self.halved = False
@@ -735,11 +780,12 @@ class _Training:
         self.wall_before, self.started, self.started_at = 0.0, time.monotonic(), time.time()
 
     # ── preparation ──
-    def prepare(self, settings: dict, resumed: "tuple[dict, dict] | None") -> None:
+    def prepare(self, settings: dict, resumed: "tuple[dict, dict] | None", kept_kernels: "dict | None" = None) -> None:
         """Everything before the first pass, in a fixed order of draws from torch's generators, the same in a new
         training and a resumed one: the z-scoring, the networks, then (a resumed one's networks checked against the
-        kept shape) the simulation call, the frames a training batch and a call hold and the validation set; then the
-        scaling of a new training, or a resumed one's state put back."""
+        kept shape) the simulation call, its kernels recorded (``kernel_identity``; a resumed one's held to
+        ``kept_kernels``, the ones it was kept with), the frames a training batch and a call hold and the validation
+        set; then the scaling of a new training, or a resumed one's state put back."""
         self.draws.z_score()
         shape = encoder_shape(self.experiment, self.chosen, learned=self.learned, n_params=len(self.draws.theta_mean))
         self.encoder, self.estimator = set_records.build_networks(shape, flags_of(self.chosen), self.card)
@@ -752,6 +798,9 @@ class _Training:
         self.simulator = SetSimulator(self.spec, self.experiment, rescale_idx=self.cfg.rescale_idx,
                                       tokens=self.cfg.units_dict, t_scale_hi=self.cfg.t_scale_bounds[1],
                                       chosen=self.chosen, device=self.card)
+        self.kernels = kernel_identity(self.simulator)
+        if resumed is not None:
+            _hold_to_the_kept_kernels(kept_kernels, self.kernels)
         if self.batch_frames is None or self.call_frames is None:
             batch_frames, call_frames = measured_frames(self.encoder, self.estimator, self.family, self.grid,
                                                         n_params=len(self.draws.theta_mean), card=self.card,
@@ -1100,7 +1149,12 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
         with rng.seeded(seed, card):
             training = _Training(cfg=cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned,
                                  seed=seed, knobs=knobs, grid=grid, clock_of=clock_of, spec=spec, card=card)
-            training.prepare(identity["settings"], session.resume_pair if kept is not None else None)
+            training.prepare(identity["settings"], session.resume_pair if kept is not None else None,
+                             session.identity.get("kernel") if kept is not None else None)
+            if kept is None:
+                # The kernels are known once the simulation call is built: recorded with the rest of the identity, which
+                # the first pass's save writes.
+                session.identity = {**session.identity, "kernel": training.kernels}
             training.run(session)
             spread = training.finish()
         session.finished()

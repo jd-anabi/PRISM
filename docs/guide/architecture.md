@@ -904,7 +904,9 @@ is how the store is built, in `core/artifacts/`.
     fresh every batch and no simulation set holds them; its one parent is its prior. Its identity
     names its design (`"sets/1"`), then the prior, the family, the statistic sets, the simulator, the
     record clock, the settings (the frames a training batch and a simulation call hold among them),
-    the code `set_fit_state.SET_FIT_CODE` names, the libraries and the network's shape; its state
+    the code `set_fit_state.SET_FIT_CODE` names, the libraries, the network's shape and the kernels
+    (a digest of each kernel's source the set simulation call built, NVRTC's version and the card's
+    driver's); its state
     holds the encoder, the flow, the optimiser, the best state, the histories and the counters, and
     the state of every generator the next pass draws from, so that a resume makes the next pass at
     once and reads nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and
@@ -2367,8 +2369,13 @@ argument, and the store's records are the only files it writes.
   and the record clock, each whole, their helpers and constants with them; and the shared functions
   and classes the trainer's draws, its simulation call, the features it reads and its networks run,
   each with the helpers it calls in its own module (the module's docstring says what is left out,
-  and why). Once the networks are built, networks of another shape mark the kept training as one
-  that cannot be resumed. A stop or a failure once a pass is kept leaves the kept training, which
+  and why); the one constant the design draws read, each kind of component's settings in their
+  order (`experiments.SETTINGS`), is held by value in the family's part. Once the networks are
+  built, networks of another shape mark the kept training as one that cannot be resumed; once the
+  set simulation call is built, so do a kernel whose source differs from the kept one's, another
+  count of kernels, or kernels compiled by another NVRTC, each refused naming what changed, while
+  another driver of the card is warned about and the training goes on. A stop or a failure once a
+  pass is kept leaves the kept training, which
   the exception carries as `kept_fit`. Two of the session's lines are the set trainer's own, since
   it keeps no simulation set: a resume says the pass it starts after and that nothing is read back
   first, and a stop before the first pass was kept says only that no kept training was made.

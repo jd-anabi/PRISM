@@ -4798,7 +4798,7 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
         return (1024,), 1.0, 1.0, 1
 
     class _Session:
-        resumed, log_before, id = False, "", "fit"
+        resumed, log_before, id, identity = False, "", "fit", {}
 
         def __init__(self, *a, **k):
             pass
@@ -4816,7 +4816,7 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
             return None
 
     class _Training:
-        stop, passes, best, settings, encoder, estimator = "stub", 0, 0.0, {}, None, None
+        stop, passes, best, settings, encoder, estimator, kernels = "stub", 0, 0.0, {}, None, None, None
         draws = SimpleNamespace(theta_mean=None, theta_std=None)
 
         def __init__(self, **k):

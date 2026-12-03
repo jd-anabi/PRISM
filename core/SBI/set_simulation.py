@@ -16,7 +16,8 @@ configuration's settling at that step). Then the card's kernel of the mixed-cloc
 every drive layout a batch may launch (none, and up to the most components at one entry point that a condition the
 family draws may hold or one of the experiment's own conditions holds), by the card's one preparation, which the
 recordings call shares (``recordings.card_kernel``), with no fallback to the processor's copy: a card that cannot run
-its kernel refuses the call under the model; an out-of-memory error is raised as it is. Last the statistics are made
+its kernel refuses the call under the model; an out-of-memory error is raised as it is. The source of each layout
+built is read back by ``SetSimulator.kernel_sources``, which a kept set training records. Last the statistics are made
 (``GraphedStatistics``), their graphs captured as lengths are met and held until ``statistics.drop``.
 
 A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each design of a batch (``Designs``, as
@@ -334,12 +335,19 @@ class SetSimulator:
                                for k in range(1, most + 1)]
         self._kernel = recordings.card_kernel(compiled, model, [(channel.name, channel.expr)], self._noise, device,
                                               conditions=layouts, mixed=True)
+        self._most = most
         self._card = self._kernel.device
         self.statistics = statistics_graphs.GraphedStatistics(self.chosen, device=self._card)
         self._width = sum(len(one.columns) for one in self.chosen)
         # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
         # the batch's results and its reduction.
         self._beside = math.ceil(beside_bytes(len(self._at)) / 4)
+
+    def kernel_sources(self) -> tuple[str, ...]:
+        """The source of every kernel this call built: the mixed-clock kernel's spontaneous layout, then its layout of
+        each count of components at an entry point, 1 up to the most a batch may launch, in that order; each built
+        and test-launched when the call was prepared, so read here without building anything."""
+        return tuple(fused.with_components(self._kernel, k).source for k in range(self._most + 1))
 
     # ── a batch ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def simulate(self, nd: torch.Tensor, rescale: torch.Tensor, designs: Designs, *, key: fused.Key,

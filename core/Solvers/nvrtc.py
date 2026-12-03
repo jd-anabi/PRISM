@@ -13,6 +13,11 @@ product and a sum into one fused multiply-add as the compiler does by default un
 fast maths: each float operation and function then rounds as torch's own kernels' do (an exactly rounded division and
 square root, the smallest numbers kept rather than flushed to zero).
 
+THE VERSIONS. ``version`` says NVRTC's version, and ``driver_version`` the card's display driver's, read through NVIDIA's
+management library, which ships with the driver (``nvml.dll``, ``libnvidia-ml.so.1``): the compiler a kernel's PTX
+comes from and the driver that compiles that PTX for the card, which a kept set training records with its kernels
+(core/SBI/set_training.py).
+
 DOUBLE PRECISION. A card computes double precision at a small fraction of its single-precision rate, and today's
 simulator computes in single precision; a double literal or a double function slipped into a kernel would make it
 slower and compute otherwise, unseen. ``double_precision_lines`` lists the PTX lines that declare or use a double.
@@ -70,6 +75,7 @@ def _nvrtc() -> ctypes.CDLL:
             "nvrtcGetPTXSize": [_VOID, _P(ctypes.c_size_t)],
             "nvrtcGetPTX": [_VOID, _P(ctypes.c_char)],
             "nvrtcDestroyProgram": [_P(_VOID)],
+            "nvrtcVersion": [_P(ctypes.c_int), _P(ctypes.c_int)],
         }
         for name, argtypes in signatures.items():
             getattr(lib, name).argtypes = argtypes
@@ -121,6 +127,49 @@ def compile_ptx(source: str, name: str, *, fmad: bool = True, arch: str | None =
         return ptx.value
     finally:
         lib.nvrtcDestroyProgram(ctypes.byref(program))
+
+
+# ── the versions a kernel is compiled and loaded under ───────────────────────────────────────────────────────────────
+def version() -> str:
+    """NVRTC's version, as its major and minor numbers ("13.0"): the compiler every kernel's PTX comes from. A
+    ``CompileError`` when NVRTC cannot be loaded or does not say."""
+    lib = _nvrtc()
+    major, minor = ctypes.c_int(), ctypes.c_int()
+    _nvrtc_check(lib.nvrtcVersion(ctypes.byref(major), ctypes.byref(minor)), "say its version")
+    return f"{major.value}.{minor.value}"
+
+
+# NVIDIA's management library, which ships with the display driver, under its name on each system.
+_NVML = ("nvml.dll", "libnvidia-ml.so.1")
+
+
+@functools.cache
+def driver_version() -> "str | None":
+    """The card's display driver's version, as NVIDIA's management library reads it ("610.88"): the driver that loads a
+    kernel's PTX and compiles it for the card. None when the library cannot be loaded or does not say (no NVIDIA driver
+    here). Read once in the process: a driver is not changed under a running one."""
+    for name in _NVML:
+        try:
+            lib = ctypes.CDLL(name)
+        except OSError:
+            continue
+        try:
+            lib.nvmlInit_v2.restype = ctypes.c_int
+            lib.nvmlSystemGetDriverVersion.argtypes = [ctypes.c_char_p, ctypes.c_uint]
+            lib.nvmlSystemGetDriverVersion.restype = ctypes.c_int
+            lib.nvmlShutdown.restype = ctypes.c_int
+            if lib.nvmlInit_v2() != 0:
+                return None
+            try:
+                text = ctypes.create_string_buffer(96)
+                if lib.nvmlSystemGetDriverVersion(text, len(text)) != 0:
+                    return None
+                return text.value.decode("ascii", errors="replace") or None
+            finally:
+                lib.nvmlShutdown()
+        except AttributeError:
+            return None
+    return None
 
 
 # ── double precision in PTX ───────────────────────────────────────────────────────────────────────────────────────────

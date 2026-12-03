@@ -45,7 +45,7 @@ an exponential's exponent counts from its exact onset, formed as a tone's phase 
 skipped because an amplitude is 0. A kernel serves one drive layout, the most components a recording has at one entry
 point, compiled in as a number so that each recording's settings are held in registers through its run: ``build`` gives
 the spontaneous layout, which evaluates no drive at all, and a driven call launches its pack's layout, built from it
-the first time a call asks for it (``_with_components``).
+the first time a call asks for it (``with_components``).
 
 THE TARGETS. The text a kernel is compiled from is a target's prelude, then ``template`` (the model's two functions,
 the random numbers, the drive and ``prism_record``, the body of one recording, all of it C that compiles both as CUDA
@@ -493,7 +493,7 @@ def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, cor
     return kernel
 
 
-def _with_components(kernel: Kernel, components: int) -> Kernel:
+def with_components(kernel: Kernel, components: int) -> Kernel:
     """``kernel``'s drive layout for recordings of ``components`` places at each entry point: the same model,
     channels, step, noise and entry, built once in the process, the first time a call asks for it."""
     components = _components(kernel.compiled, components)
@@ -518,7 +518,7 @@ def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corre
     launches, each recording at a stride and a length of its own; today's prints the source it always has, byte for
     byte. Kept for the process: a second call with the same generated source returns the same kernel. The kernel
     returned is its spontaneous layout; a call driven by a packed drive launches the layout of its components
-    (``_with_components``), built from it the first time a call asks for it.
+    (``with_components``), built from it the first time a call asks for it.
 
     A ValueError for ``corrected`` on a model that keeps the plain step (``_check_step``), and for a mixed-clock kernel
     that reads its unit normals from a buffer, which none does. What the printer refuses (a constant with no value in
@@ -896,7 +896,7 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
     if getattr(kernel, "mixed", False):
         raise ValueError("This kernel runs the mixed-clock entry, each recording at a stride and a length of its own: "
                          "simulate_mixed launches it.")
-    return _simulated(kernel, _with_components, _launch, params=params, inits=inits, clk=clk,
+    return _simulated(kernel, with_components, _launch, params=params, inits=inits, clk=clk,
                       recordings_per_row=recordings_per_row, drive=drive, channel_scale=channel_scale,
                       channel_offset=channel_offset, measurement_noise=measurement_noise, key=key, noise_key=noise_key,
                       row0=row0, normals=normals)
@@ -949,7 +949,7 @@ def simulate_mixed(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor,
         raise ValueError(f"A key is two unsigned 32-bit words; got {key!r} and {noise_key!r}.")
     components = 0 if drive is None else (int(drive.shape[2]) - 1) // _WIDTH
     held = _refuse_past_the_budget(kernel, n, 1, longest, components, pipeline)
-    layout = _with_components(kernel, components)
+    layout = with_components(kernel, components)
 
     def on_device(tensor: torch.Tensor) -> torch.Tensor:
         return tensor.to(device=device, dtype=torch.float32).contiguous()
