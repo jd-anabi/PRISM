@@ -1104,11 +1104,12 @@ The designs a training draws from an experiment's family are drawn by `core.SBI.
 writes nothing and runs nothing on the card; of the front ends, only the command line's
 [sets](command-line.md#sets) family reaches it, and the window does not yet.
 
-- **A design** is one row of recordings (`Designs`): its spontaneous recordings first, then each
-  condition's recordings together, the conditions in their order, each recording with its length in
-  frames and its condition's components, each a kind, an entry point, its settings in physical units
-  and its sign. `designs_of` gives an experiment's own recordings, or recordings named by their
-  condition and length, as a design of one row, laid out as a drawn one is.
+- **A design** is one row of recordings (`Designs`), each recording with its length in frames and
+  its condition's components, each a kind, an entry point, its settings in physical units and its
+  sign. A drawn design holds its spontaneous recordings first, then each condition's recordings
+  together, the conditions in their order. `designs_of` gives an experiment's own recordings, or
+  recordings named by their condition and length, as a design of one row, its recordings in the
+  order they are given, a slot each, whatever their conditions.
 - **The draw** (`draw_designs`). Each count is drawn uniformly over its range in the family: the
   spontaneous recordings, the conditions, and each condition's recordings and components; and all of
   a design's counts are drawn again, together, until its recordings in all lie within `recordings`

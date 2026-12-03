@@ -25,7 +25,8 @@ statistics, 30 numbers, then their 8 validity flags, computed by calling today's
 (``summaries.gen_stats`` on the spontaneous recordings, as today's training computes them), group G's 11 columns, the
 response to a tone, left out. Each flag marks the features its comment in core/SBI/statistics.py names; groups "A" to
 "F" are shortcuts for their letters' features. Today's code is not held to what the generic set guarantees: it computes
-in sub-batches of 256 rows, so a row's last bits can depend on the rows beside it.
+in sub-batches of 256 rows, so a row's features depend on the rows reduced beside it, and in their ill-conditioned
+numbers can move far past their last bits when those change.
 """
 from __future__ import annotations
 

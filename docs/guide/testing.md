@@ -438,10 +438,15 @@ and the session guards).
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
     exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
-    set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py` and
-    the fused simulator's two modules; the two calls are the files that import
-    `core.SBI.recordings`, and no file imports the trainer's call, so nothing the front ends run
-    reaches the fused simulator
+    set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
+    the set trainer `core/SBI/set_training.py`, its records `core/SBI/set_records.py`, the inference
+    from sets of recordings `core/SBI/set_inference.py`, the fused simulator's two modules, and the
+    command line's `sets` family `core/tool/sets.py` with, through it, the tool's package
+    `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a package names that
+    module alone, so the tool's other modules are not counted through the package); the two calls,
+    the set trainer and the inference are the files that import `core.SBI.recordings`, and the set
+    trainer is the one file that imports the trainer's call, so of the front ends only the command
+    line's `sets` family reaches the fused simulator, and no file of the window
     ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which

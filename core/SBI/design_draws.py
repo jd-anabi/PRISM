@@ -5,13 +5,14 @@ grid of lengths a drawn recording takes (``length_grid``).
 A DESIGN is one row of recordings: how many are spontaneous; which conditions the others are made under, and how many
 times each is recorded; each condition's components, each a carrier of a kind of ``experiments.SETTINGS`` on an entry
 point, with its settings; and each recording's length, in frames. ``Designs`` holds a batch of them, a row a design and
-a slot a recording, each tensor on the processor. A row's slots are filled from its first: its spontaneous recordings,
-then each condition's recordings together, the conditions in their order; its other slots are absent. A slot's
-condition is its condition's place among its row's (-1 for a spontaneous recording and an absent slot), and its
-components are its condition's, in their order: each its kind's place in ``KINDS``, its entry point's place among the
-family's (``Designs.entry_points`` names them), its settings in its kind's order in ``SETTINGS``, in physical units as
-an experiment gives them, NaN past its kind's, and its sign, an exponential's, 1 for every other kind. An absent
-component's kind and entry point are -1, and its settings and its sign NaN.
+a slot a recording, each tensor on the processor. A drawn row's slots are filled from its first: its spontaneous
+recordings, then each condition's recordings together, the conditions in their order; its other slots are absent. An
+experiment's own design (``designs_of``) holds its recordings in the order they are given, a slot each, whatever their
+conditions. A slot's condition is its condition's place among its row's (-1 for a spontaneous recording and an absent
+slot), and its components are its condition's, in their order: each its kind's place in ``KINDS``, its entry point's
+place among the family's (``Designs.entry_points`` names them), its settings in its kind's order in ``SETTINGS``, in
+physical units as an experiment gives them, NaN past its kind's, and its sign, an exponential's, 1 for every other
+kind. An absent component's kind and entry point are -1, and its settings and its sign NaN.
 
 THE DRAW (``draw_designs``) reads the generator it is given and no other, in a fixed order, so that the same generator in
 the same state gives the same designs, bit for bit, and torch's own generators are left as they were. Each count is

@@ -214,7 +214,9 @@ def _register_train(modes) -> None:
     train.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
     _value_flag(train, _TRAIN, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
                 help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
-                     "chosen from it, separated by commas; give it once a set")
+                     "chosen from it, separated by commas; give it once a set. Today's features depend on the "
+                     "recordings reduced beside them, so a training that reads features reads, at an inference, "
+                     "numbers that depend on the recordings given with each")
     train.add_argument("--no-learned", action="store_true",
                        help="read the statistic sets alone, and not the learned part, which reads each recording's "
                             "frames and spectrogram")

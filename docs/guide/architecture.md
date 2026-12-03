@@ -1555,10 +1555,10 @@ which give a drawn design's components as a drive's and simulate nothing, the se
 `core/SBI/set_records.py`, which read the simulator's version, the inference from sets of
 recordings `core/SBI/set_inference.py`, which reduces bench recordings as the set call reduces its
 own and simulates nothing, the fused simulator's two modules, and the command line's `sets` family
-`core/tool/sets.py`, with the files the scan reaches through the tool's package:
-`core/tool/__init__.py`, which registers the family, `core/__main__.py`, and
-`core/tool/diagnostics.py`, `core/tool/probes.py` and `core/tool/smoke.py`, which import the
-package's shared modules through it; the two calls, the set trainer, which reads a family's settling
+`core/tool/sets.py`, with, through it, the tool's package `core/tool/__init__.py`, which registers
+the family, and `core/__main__.py`, which takes the tool's entry from the package (a module taken
+from a package names that module alone, so the tool's other modules, which take their siblings from
+the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
 trainer's call; so no file under `core/` but these imports the fused simulator, and no file of the
@@ -1793,10 +1793,10 @@ and how the representation was set against the hand-made features, is in
 [The statistic sets](science.md#the-statistic-sets),
 [The hybrid representation](science.md#the-hybrid-representation) and
 [The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features).
-No file under `core/` imports the
-trainer's call, which reaches the drives of an experiment
-([The fused simulator](#the-fused-simulator) says why that is held), so the `Reduced` it returns
-lives in a module of its own (`core/SBI/reduced.py`, which imports nothing of PRISM), which the
+The trainer's call reaches the drives
+of an experiment, and the one file under `core/` that imports it is the set trainer, which draws its
+pass keys as the call does ([The fused simulator](#the-fused-simulator) says why that is held), so
+the `Reduced` it returns lives in a module of its own (`core/SBI/reduced.py`, which imports nothing of PRISM), which the
 network and the trainer import and annotate with
 (`tests/test_hybrid.py::test_reduced_imports_without_the_row_maker`).
 
@@ -1840,8 +1840,9 @@ network and the trainer import and annotate with
   fits are solved by Gauss-Jordan elimination, elementwise, every other sum taken a term at a time in
   a fixed order. So a batch cut into parts of any size gives the same numbers, on either device
   (`tests/test_statistic_sets.py::test_a_batch_gives_what_its_rows_give_one_at_a_time`). Today's
-  features are not held to it: today's code computes in sub-batches of 256 rows, so a row's last bits
-  can depend on the rows beside it.
+  features are not held to it: today's code computes in sub-batches of 256 rows, so a row's features
+  depend on the rows reduced beside it, and in their ill-conditioned numbers can move far past their
+  last bits when those change.
 - **On the card**, for float32 recordings, two kernels compiled at run time through
   `core.Solvers.nvrtc` take the sums over frames that torch's operations would take in dozens of
   passes over the whole batch: `frame_sums`, the moments of the standardised recording, its
@@ -2024,8 +2025,9 @@ network and the trainer import and annotate with
   any set, today's features included, with measurement noise and without
   (`::test_a_set_is_the_same_bit_for_bit_however_it_is_cut`). Below one sub-batch (a budget that
   holds less than one, or a halving past one), the traces, offsets, log scales, marks and final
-  states, and a batch-invariant set's numbers, stay the same, bit for bit; today's features may move
-  in their last bits there. A pass's traces are pinned processor memory allocated on each call (torch
+  states, and a batch-invariant set's numbers, stay the same, bit for bit; today's features depend on
+  the recordings reduced beside each there, and in their ill-conditioned numbers can move far past
+  their last bits. A pass's traces are pinned processor memory allocated on each call (torch
   keeps freed pinned blocks and hands them back), so that a `Reduced` a caller holds is never
   overwritten by a later call. `reduce_recordings` reduces recordings a caller already holds by the
   same code, in sub-batches from its first row, with no final states
@@ -2296,7 +2298,9 @@ argument, and the store's records are the only files it writes.
   again from its own marginal until none does, the rest of the row kept, and counted
   (`RowDraws.chunk`; a family whose time scales 1,000 rounds leave past the guard is refused under
   the experiment, a chance the check made before anything is spent keeps below one in a million).
-  The drives are scaled as the recordings call scales them, by the row's own dimensional
+  The share of the box's time scales that would take the family's longest recording past the guard,
+  by which drawing again cuts the prior a row of that recording is drawn from, is logged once, as
+  the training is prepared. The drives are scaled as the recordings call scales them, by the row's own dimensional
   parameters; the prior record's forcing part is never read.
 - **The calls and the batches.** A pass's rows are drawn 64 at a time into a queue. A simulation
   call takes rows from its front while their frames stay within `call_frames`, the rows of a

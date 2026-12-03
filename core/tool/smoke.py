@@ -146,8 +146,7 @@ def run_smoke(args, store):
     from core import cli, config, orchestrator
     from core.diagnostics import card_test
     from core.SBI.statistics import FEATURE_LABELS, SUMMARY_WIDTH, VALID_FLAG_LABELS
-    from core.tool import UsageError
-    from core.tool.config_args import build_cfg, close_sink, make_cfg
+    from core.tool.config_args import UsageError, build_cfg, close_sink, make_cfg
 
     stages = [s.strip() for s in args.stages.split(",") if s.strip()]
     unknown = [s for s in stages if s not in STAGES]

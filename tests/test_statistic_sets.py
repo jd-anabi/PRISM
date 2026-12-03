@@ -653,8 +653,9 @@ def test_a_constant_recording_gives_finite_numbers_with_both_flags_0():
 def test_a_non_finite_recording_gives_a_row_of_nan(which, device):
     """A NaN, an infinity or a negative infinity in one frame: that row all NaN, flags included; its neighbours the
     numbers they have beside a finite recording in its place, bit for bit. Today's features are not batch-invariant (a
-    row's last bits can depend on the batch it is computed in), so that for them this holds because each neighbour keeps
-    its place in a batch of the same size, the one row replaced; the generic set's rows are their own in any batch."""
+    row's features depend on the rows computed beside it, and in their ill-conditioned numbers can move far past their
+    last bits when those change), so that for them this holds because each neighbour keeps its place in a batch of the
+    same size, the one row replaced; the generic set's rows are their own in any batch."""
     n = 2000
     good = _mixed(n, seed=37)
     chosen = [sets.choose(which)]

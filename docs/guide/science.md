@@ -1411,8 +1411,10 @@ of the front ends, only the command line's [sets train](command-line.md#sets-tra
   channel's units at the frame interval in the cell's time unit; its groups are the letters `A` to
   `F`. Group G, the response to a tone, has nothing to read in a spontaneous recording and is left
   out. They keep today's definitions, sentinels and flags, and are not held to what the generic set
-  guarantees: today's code computes in sub-batches of 256 rows, so a row's last bits can depend on
-  the rows beside it.
+  guarantees: today's code computes in sub-batches of 256 rows, so a row's features depend on the
+  rows reduced beside it, and in their ill-conditioned numbers can move far past their last bits
+  when those change. A training that reads them therefore reads, at an inference, numbers that
+  depend on the recordings given with each.
 
 **The generic set's 47 numbers.** A recording of N frames, at least 4, gives z, the recording less
 its mean over its population standard deviation; X, the real FFT of z zero-padded to 2N, so that

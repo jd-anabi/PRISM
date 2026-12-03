@@ -1496,10 +1496,17 @@ def test_the_planner_counts_the_largest_segment_of_the_clock():
     assert pipeline.largest_segment(long.n_fine, long.n_transient) == max(steps)
 
 
+def _is_module(dotted: str) -> bool:
+    """Whether ``dotted`` names a module of the repository: a file of that name, or a package's folder."""
+    where = REPO.joinpath(*dotted.split("."))
+    return where.with_suffix(".py").is_file() or (where / "__init__.py").is_file()
+
+
 def _imported(path: Path) -> set:
     """Every module a file imports, by its full dotted name, however the import is written: ``import a.b``; ``from a
-    import b``, kept as ``a`` and as ``a.b``, for ``b`` may be a module or a name in it; a relative import, read from
-    the file's own package; and a name handed to ``importlib.import_module``."""
+    import b``, kept as ``a.b`` when ``b`` is a module of the repository and as ``a`` when it is a name in ``a``, so
+    that a module taken from a package names that module and not every other its package imports; a relative import,
+    read from the file's own package; and a name handed to ``importlib.import_module``."""
     package = path.relative_to(REPO).with_suffix("").parts[:-1]
     names = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -1508,8 +1515,9 @@ def _imported(path: Path) -> set:
         elif isinstance(node, ast.ImportFrom):
             base = list(package[:len(package) - node.level + 1]) if node.level else []
             module = ".".join(base + (node.module.split(".") if node.module else []))
-            names.add(module)
-            names.update(f"{module}.{alias.name}" for alias in node.names)
+            for alias in node.names:
+                taken = f"{module}.{alias.name}"
+                names.add(taken if _is_module(taken) else module)
         elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
             called = getattr(node.func, "attr", getattr(node.func, "id", None))
             if called == "import_module" and isinstance(node.args[0].value, str):
@@ -1538,9 +1546,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/SBI/set_simulation.py, the design draws core/SBI/design_draws.py, the set trainer core/SBI/set_training.py,
     its records core/SBI/set_records.py, the inference core/SBI/set_inference.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with,
-    through it, the tool's package core/tool/__init__.py, which registers it, the tool's entry core/__main__.py, and
-    the three of the tool's modules that import from the package as a whole (``from . import ...``),
-    core/tool/diagnostics.py, core/tool/probes.py and core/tool/smoke.py; no file of the window is among them. The two
+    through it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
+    which takes the tool's entry from the package; no file of the window is among them. A module taken from a package
+    names that module alone, so the tool's other modules, which take their siblings from the package, are not counted
+    through it, and one that imported the drives' path itself would be. The two
     calls, the set trainer, which reads a family's settling as they do, and the inference are the files that import
     core.SBI.recordings, and the set trainer, which draws its keys as the trainer's call does, is the one file that
     imports the trainer's call, however the import is written."""
@@ -1560,8 +1569,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_inference.py",
             "core/SBI/set_records.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
             "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py",
-            "core/tool/__init__.py", "core/tool/diagnostics.py", "core/tool/probes.py", "core/tool/sets.py",
-            "core/tool/smoke.py"]
+            "core/tool/__init__.py", "core/tool/sets.py"]
     calls = ["core/SBI/set_inference.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
              "core/SBI/training_rows.py"]
     assert (reach_the_drives, reach_the_path, reach_the_call) == (want, calls, ["core/SBI/set_training.py"]), (

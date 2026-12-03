@@ -33,6 +33,7 @@ On the processor:
     * a family too short for the readers chosen is refused before anything runs;
     * a family whose longest recording next to none of the box's time scales lets run inside the fine-step guard is
       refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
+      the share the drawing again cuts from the prior is said once, as the training is prepared;
     * where the memory limit leaves less room than a training batch of the family's longest row needs, the frames'
       measurement refuses under the device, the room and the need said, and where it leaves that much it plans; a
       family's longest row is the most recordings a design of it holds, each of its longest length;
@@ -678,6 +679,23 @@ def test_a_family_few_time_scales_let_run_inside_the_guard_is_refused_before_any
         grid, *_clock = set_training._refuse_what_cannot_train(cfg, prior, experiment, True, registry.get(_NAME),
                                                                rows=rows)
         assert grid[-1] == round(hi * 1000)
+
+
+def test_the_share_of_the_prior_the_redraw_cuts_is_said_once_when_the_training_is_prepared(cfg, store, caplog):
+    """The time scales that would take the family's longest recording past the fine-step guard are drawn again in a row
+    of that recording, so the prior the training draws from is cut by up to their share: said once, as the training is
+    prepared. Up to 8,000 s about four fifths of the box's are; up to 2 s, none."""
+    prior = _prior(store, cfg)
+    rows = _TINY["pass_rows"] + _TINY["validation_rows"]
+    caplog.set_level(logging.INFO, logger="core")
+    for hi in (8000.0, 2.0):
+        experiment = _experiment(1.0, hi)
+        cut = 1.0 - _draws(cfg, prior, experiment).inside_share(_CPU)
+        caplog.clear()
+        set_training._refuse_what_cannot_train(cfg, prior, experiment, True, registry.get(_NAME), rows=rows)
+        said = [record.getMessage() for record in caplog.records if "fine-step guard" in record.getMessage()]
+        assert len(said) == 1, said
+        assert f"{cut:.2%} of the time scales" in said[0] and f"{round(hi * 1000):,} frames" in said[0], said
 
 
 def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_refused(monkeypatch):

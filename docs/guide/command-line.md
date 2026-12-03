@@ -55,7 +55,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
   (`core.tool.config_args.knobs`), so the stage's own default applies: the one `core/config.py` or
   the stage's signature holds, which is the one each entry below states. The exceptions are
   `validate --seed` and `sets train --seed`: when none is given the tool draws a seed and passes it,
-  so the record names the seed it ran with (a resumed set training takes its own instead).
+  so the record names the seed it ran with (a resumed set training takes its own instead). Such a
+  run is therefore not reproduced from its command line alone: the seed it drew is recorded in its
+  manifest, to be given back with `--seed`.
   `sets train --budget-minutes` is the one value the tool converts: it is given in minutes and handed
   to the trainer in seconds; the tool refuses a budget that is not a finite number of minutes above
   0 itself, in the minutes typed. `smoke` is the other way round: its defaults are its own small
@@ -664,9 +666,9 @@ the chosen statistic sets and, unless `--no-learned`, the learned part. It runs 
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--prior REF` — required: the prior to train on, by name or id.
 - `--experiment NAME` — required: the experiment whose family the rows are drawn from, by its name.
-- `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set (default the generic set, whole).
+- `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set. The generic set's numbers of a recording are its own; today's features' are not: they depend on the recordings reduced beside them, so a training that reads `features` reads at inference numbers that depend on the recordings given with each (default the generic set, whole).
 - `--no-learned` — read the statistic sets alone, not the learned part, which reads each recording's frames and spectrogram.
-- `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded, or a resumed training's own).
+- `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it, and the run is not reproduced from its command line alone (default none: one is drawn and recorded, or a resumed training's own).
 - `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool refuses one that is not a finite number of minutes above 0, in the minutes typed, and hands the trainer seconds (default 55).
 - `--pass-rows N` — the rows of a training pass (default 262144).
 - `--validation-rows N` — the rows of the validation, drawn once (default 8192).

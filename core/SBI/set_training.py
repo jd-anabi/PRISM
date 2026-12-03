@@ -14,9 +14,10 @@ which the row's longest recording would pass the kernel's fine-step guard (or wh
 or more) is drawn again from its own marginal until none does, the rest of the row kept, and the count of time scales
 drawn again recorded. A family is refused before anything is spent when, at the share of the box's time scales that
 let its longest recording run inside the guard (``RowDraws.inside_share``), some row of a pass or of the validation
-would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``. The drives are
-scaled at each entry point as the recordings call scales them, by the box's own dimensional parameters; the prior
-record's forcing part is never read.
+would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``; otherwise the
+share outside, by which the drawing again cuts the prior a row of that longest recording is drawn from, is said once,
+as the training is prepared. The drives are scaled at each entry point as the recordings call scales them, by the box's
+own dimensional parameters; the prior record's forcing part is never read.
 
 THE CALLS AND THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its
 designs, then any time scale drawn again) into a queue. A simulation call takes rows from the queue's front while their
@@ -618,8 +619,9 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     time scale, a box whose non-dimensional parameters are not the model's, a prior of other parameters, and a family
     whose longest recording so few of the box's time scales let run inside the guard (``RowDraws.inside_share``) that
     one of ``rows`` rows, a pass's and the validation's, would run through ``REDRAW_ROUNDS`` rounds of time scales drawn
-    again with none inside with a chance above ``GUARD_SHARE_RISK``. Returns the grid of lengths and the clock's three
-    numbers."""
+    again with none inside with a chance above ``GUARD_SHARE_RISK``. Past them, says the share of the box's time scales
+    that would take the family's longest recording past the guard, by which a row of that recording's redraw cuts the
+    prior. Returns the grid of lengths and the clock's three numbers."""
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"The set trainer simulates a model of one's own, compiled from its model file; {cfg.model!r} "
                       f"is not one.", field="model")
@@ -661,6 +663,9 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
                       f"validation draws its time scale {REDRAW_ROUNDS:,} times over with none inside is above one in "
                       f"a million. Shorten the family's longest recordings, or raise the box's shortest time scale.",
                       field="experiment")
+    log.info(f"[sets] {1.0 - share:.2%} of the time scales drawn from the box would take the family's longest "
+             f"recording, {grid[-1]:,} frames, past the simulator's fine-step guard: a row whose longest recording is "
+             f"that long draws its time scale again, so the prior the training draws from is cut by up to that share.")
     return grid, dt_exp, dt_nd_min, steady_idx
 
 
