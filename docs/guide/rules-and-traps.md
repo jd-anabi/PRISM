@@ -813,6 +813,23 @@ and what it computes against today's simulator in
   the launches of one call, by
   `tests/test_recordings.py::test_recordings_of_different_lengths_draw_different_noise`, at three
   rows, where the next launch's first row found by rounding down would overlap the last's.
+- **A set's batch is one order of global places, cut only between them.** The set simulation call
+  runs recordings of every stride and length in one launch of the mixed-clock entry; were a
+  recording's place to depend on how memory cut the batch, or on which recordings shared its launch,
+  a batch cut otherwise, after another reading of the free memory or a halving, would draw other
+  normals and give other recordings, with nothing to show it. Guard:
+  `core.SBI.set_simulation.SetSimulator.simulate` puts every recording of a batch in one order, by
+  its count of frames, the longest first, then by its row's stride, the most fine steps a frame
+  first, then by row, then by slot, its global index being its place in that order; it cuts the
+  batch only into parts of consecutive places, each launched by `fused.simulate_mixed` at its first
+  place (`row0`), which draws the recording at its row `i` at `row0 + i`; it draws the starts once a
+  batch, in place order; and it packs each recording's drive on the clock of its own stride and
+  length, whatever part it falls in. Pinned by
+  `tests/test_set_simulation.py::test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it`
+  (whole, and in parts of 7 and of 1 recording, with measurement noise) and
+  `tests/test_fused_kernel.py::test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit`
+  (each recording of a mixed launch the one a launch of its own stride and length gives at the same
+  global place).
 - **A call of `simulate_recordings` is counted whole before anything is spent.** The kernel's own
   check counts one launch's outputs. A call holds every launch's recordings, each cut out of its
   launch's frame-major outputs as a tensor of its own while those are still held, its drive put

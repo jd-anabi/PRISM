@@ -98,12 +98,13 @@ is. Then the call is counted whole against the budget of the device its kernel r
 (THE CALL'S MEMORY). Then the kernel is built, from the call's own model, channels and step, and test-launched on two
 rows, once for each launch the call will make, so that each launch's drive layout is built and run (``trial_launch``);
 the card's by the card's one preparation (``card_kernel``), which the trainer's simulation call
-(core/SBI/training_rows.py) shares. The card's kernel that cannot be built or test-launched (no CUDA device, a card
-whose free memory cannot be read, NVRTC refusing its source, the driver refusing to load or launch it) sends the call to
-the processor's copy with ``fallback``, counted again against the processor's budget, and the call logs one warning
-record saying why once the copy is built and test-launched; without ``fallback`` the call is refused under the model,
-saying why. A card whose free memory cannot be read is taken as one that cannot run its kernel, so that a small job runs
-on the processor's copy rather than on the card against the small budget the planner keeps for a card it cannot read.
+(core/SBI/training_rows.py) and the set simulation call (core/SBI/set_simulation.py) share. The card's kernel that
+cannot be built or test-launched (no CUDA device, a card whose free memory cannot be read, NVRTC refusing its source,
+the driver refusing to load or launch it) sends the call to the processor's copy with ``fallback``, counted again
+against the processor's budget, and the call logs one warning record saying why once the copy is built and
+test-launched; without ``fallback`` the call is refused under the model, saying why. A card whose free memory cannot
+be read is taken as one that cannot run its kernel, so that a small job runs on the processor's copy rather than on the
+card against the small budget the planner keeps for a card it cannot read.
 But an out-of-memory error in reading the card's free memory, or in building or test-launching its kernel, says that
 the card is short of memory, not that it cannot run the kernel: it is raised as it is, with ``fallback`` or without it,
 as a launch's is (a reading fails just so on a card refusing service). The processor's copy
@@ -299,14 +300,14 @@ def simulate_recordings(spec, experiment, nd, nd_idx, rescale, rescale_idx, *, r
         row0 = -(-taken // per_row)                # the first row whose recordings' indices are none of those
         taken = (row0 + rows) * per_row
         clk, driven = clocks[n_frames], _driven(compiled, conditions[n_frames])
-        scales = _entry_scales(compiled, driven, nd, nd_idx, rescale, rescale_idx, constants)
+        scales = entry_scales(compiled, driven, nd, nd_idx, rescale, rescale_idx, constants)
         pack = fused.pack_drive(compiled, conditions[n_frames], scales, clk, rows, per_row) if driven else None
         result = _launched(run, kernel, n_frames, params=nd,
                            inits=torch.stack([starts[slot] for slot in slots], dim=1).reshape(rows * per_row, -1),
                            clk=clk, recordings_per_row=per_row, drive=pack, channel_scale=channel_scale,
                            channel_offset=channel_offset, measurement_noise=noise, key=key, noise_key=noise_key,
                            row0=row0)
-        into_units = _into_entry_units(compiled, driven, scales, tokens).to(result.drive.device).unsqueeze(-1)
+        into_units = into_entry_units(compiled, driven, scales, tokens).to(result.drive.device).unsqueeze(-1)
         for j, slot in enumerate(slots):
             recording = design[slot]
             # The recordings of slot j are every per_row-th of the launch's, from the j-th.
@@ -546,13 +547,14 @@ class _CardCannotRun(Refusal):
 
 def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: torch.Tensor, device, *,
                 conditions=((None,),), params: torch.Tensor | None = None,
-                peak: _CallPeak | None = None) -> fused.Kernel:
+                peak: _CallPeak | None = None, mixed: bool = False) -> fused.Kernel:
     """The card's kernel of ``compiled`` recording ``channels``, on the step today's simulator takes for the model,
-    built on ``device``'s card (torch's current one for a device that is not a card) and test-launched
-    (``trial_launch``) for each of ``conditions``, each launch's slots' conditions (one launch of a spontaneous
-    recording by default), at ``params``, a row of the model's parameters (ones by default), with the measurement
-    ``noise``: the card's one preparation, which the recordings call and the trainer's simulation call
-    (core/SBI/training_rows.py) share. The card's free memory is read first: a card whose reading fails cannot run its
+    built on ``device``'s card (torch's current one for a device that is not a card), its entry today's or with
+    ``mixed`` the mixed-clock one (``fused.build``), and test-launched (``trial_launch``) for each of ``conditions``,
+    each launch's slots' conditions (one launch of a spontaneous recording by default), at ``params``, a row of the
+    model's parameters (ones by default), with the measurement ``noise``: the card's one preparation, which the
+    recordings call, the trainer's simulation call (core/SBI/training_rows.py) and the set simulation call
+    (core/SBI/set_simulation.py) share. The card's free memory is read first: a card whose reading fails cannot run its
     kernel, rather than run against the small budget the planner keeps for a card it cannot read. Then ``peak``, when
     given, is counted against the card's budget, and past it an out-of-memory error is raised as it is
     (``_CallPeak.refuse_past_the_budget``).
@@ -581,8 +583,8 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
             peak.refuse_past_the_budget(card)
         try:
             with torch.cuda.device(card):
-                kernel = fused.build(compiled, channels, corrected=not compiled.self_dependent_noise)
-            trial_launch(fused.simulate, kernel, compiled, conditions,
+                kernel = fused.build(compiled, channels, corrected=not compiled.self_dependent_noise, mixed=mixed)
+            trial_launch(fused.simulate_mixed if mixed else fused.simulate, kernel, compiled, conditions,
                          torch.ones((1, len(compiled.param_names))) if params is None else params, noise)
             return kernel
         except _FAILURES as err:
@@ -644,14 +646,15 @@ def _why(err: BaseException) -> str:
 
 
 def trial_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, noise: torch.Tensor) -> None:
-    """``kernel`` launched by ``run`` (``fused.simulate`` or ``cpu_kernel.simulate``) on two rows at ``params``, the
-    call's first row, once for each of the call's launches, ``conditions`` holding each launch's slots' conditions, so
-    that each launch's drive layout is built and run: on ``_TEST_CLOCK``, from starts of 0, every channel at a scale of
-    1 and an offset of 0 with the call's measurement ``noise``, and each entry point at a scale of 1, under keys of 0. A
-    kernel that cannot be loaded, a layout that cannot be compiled, or a launch that fails, fails here, before anything
-    is spent; on the card the launches are waited for, so that a fault in one is raised here too. It draws from no
-    generator, and its outputs are let go. Named a trial, not a test, so that a test module that imports it by name
-    never has pytest collect it as a test of its own."""
+    """``kernel`` launched by ``run`` (``fused.simulate`` or ``cpu_kernel.simulate``, or ``fused.simulate_mixed`` for a
+    kernel of the mixed-clock entry) on two rows at ``params``, the call's first row, once for each of the call's
+    launches, ``conditions`` holding each launch's slots' conditions, so that each launch's drive layout is built and
+    run: on ``_TEST_CLOCK`` (the mixed-clock entry on that clock for each of its recordings, a row each), from starts of
+    0, every channel at a scale of 1 and an offset of 0 with the call's measurement ``noise``, and each entry point at a
+    scale of 1, under keys of 0. A kernel that cannot be loaded, a layout that cannot be compiled, or a launch that
+    fails, fails here, before anything is spent; on the card the launches are waited for, so that a fault in one is
+    raised here too. It draws from no generator, and its outputs are let go. Named a trial, not a test, so that a test
+    module that imports it by name never has pytest collect it as a test of its own."""
     rows, n_channels = 2, int(noise.shape[0])
     for slots in conditions:
         per_row = len(slots)
@@ -659,11 +662,28 @@ def trial_launch(run, kernel, compiled, conditions: list, params: torch.Tensor, 
         if any(slot is not None for slot in slots):
             pack = fused.pack_drive(compiled, list(slots), torch.ones((rows, len(compiled.entry_points))), _TEST_CLOCK,
                                     rows, per_row)
-        run(kernel, params=params.expand(rows, -1), inits=torch.zeros((rows * per_row, len(compiled.var_names))),
-            clk=_TEST_CLOCK, recordings_per_row=per_row, drive=pack, channel_scale=torch.ones((rows, n_channels)),
-            channel_offset=torch.zeros((rows, n_channels)), measurement_noise=noise, key=(0, 0), noise_key=(0, 0))
+        inits = torch.zeros((rows * per_row, len(compiled.var_names)))
+        if getattr(kernel, "mixed", False):
+            count = rows * per_row
+            run(kernel, params=params.expand(count, -1), inits=inits, clk=_mixed_test_clock(count), drive=pack,
+                channel_scale=torch.ones((count, n_channels)), channel_offset=torch.zeros((count, n_channels)),
+                measurement_noise=noise, key=(0, 0), noise_key=(0, 0))
+            continue
+        run(kernel, params=params.expand(rows, -1), inits=inits, clk=_TEST_CLOCK, recordings_per_row=per_row,
+            drive=pack, channel_scale=torch.ones((rows, n_channels)), channel_offset=torch.zeros((rows, n_channels)),
+            measurement_noise=noise, key=(0, 0), noise_key=(0, 0))
     if kernel.device.type == "cuda":
         torch.cuda.synchronize(kernel.device)
+
+
+def _mixed_test_clock(count: int) -> fused.MixedClock:
+    """``_TEST_CLOCK`` for each of ``count`` recordings of the mixed-clock entry."""
+    return fused.MixedClock(strides=torch.full((count,), _TEST_CLOCK.stride, dtype=torch.int64),
+                            frames=torch.full((count,), _TEST_CLOCK.n_points, dtype=torch.int64),
+                            step=torch.full((count,), float(_TEST_CLOCK.step), dtype=torch.float64),
+                            t_scale=torch.full((count,), float(_TEST_CLOCK.t_scale), dtype=torch.float64),
+                            n_transient=_TEST_CLOCK.n_transient, transient_step=_TEST_CLOCK.transient_step,
+                            dt_exp=_TEST_CLOCK.dt_exp)
 
 
 def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
@@ -707,7 +727,7 @@ def _driven(compiled, conditions: list) -> list[int]:
     return [k for k, entry in enumerate(compiled.entry_points) if entry.name in names]
 
 
-def _entry_scales(compiled, driven: list[int], nd, nd_idx: dict, rescale, rescale_idx: dict,
+def entry_scales(compiled, driven: list[int], nd, nd_idx: dict, rescale, rescale_idx: dict,
                   constants: dict) -> torch.Tensor:
     """Each entry point's scale for each row, ``(rows, entry points)`` in the cell's units and the box's dtype, read as
     ``drives.entry_drive`` reads the scale of an entry point its components drive (``drives.scale_source``: the box's
@@ -722,7 +742,7 @@ def _entry_scales(compiled, driven: list[int], nd, nd_idx: dict, rescale, rescal
     return scales
 
 
-def _into_entry_units(compiled, driven: list[int], scales: torch.Tensor, tokens) -> torch.Tensor:
+def into_entry_units(compiled, driven: list[int], scales: torch.Tensor, tokens) -> torch.Tensor:
     """What a kernel's drive at the frames, each entry point's sum over its scale, is multiplied by to be in that entry
     point's own unit, ``(rows, entry points)`` in double: for each entry point in ``driven`` its ``scales``, which give
     back the sum in the cell's units, over the factor ``drives.component_in_cell_units`` puts a component's amplitude

@@ -1,5 +1,6 @@
 """The record clock (core/SBI/clock.py): how a simulated cell is put on a recording's frames. The stride and the
-recorded step at every time scale; a clock with a step per row, and its every fine step divided once by a step divisor;
+recorded step at every time scale, and the strides of many ratios at once within what 64-bit whole numbers hold; a
+clock with a step per row, and its every fine step divided once by a step divisor;
 the transient at the step the prior's screen certified, as a segment of its own;
 the drive's time counted from the first kept frame; the schedule's filter and the batch loop on one arithmetic; and
 a response equal to its drive, read through the clock and the lock-in, reading 1 at phase 0."""
@@ -114,6 +115,21 @@ def test_a_divided_clock_equals_one_built_at_the_divided_step():
     one = clock.rows_clock(DT_EXP, ts, 300, DT_MIN, STEADY, config.CHUNK_LEN, step_divisor=1)
     assert (one.stride, one.n_transient, one.transient_step) == (plain.stride, plain.n_transient, plain.transient_step)
     assert torch.equal(one.step, plain.step)
+
+
+def test_strides_for_takes_ratios_below_two_to_the_63_and_refuses_the_rest():
+    """``clock.strides_for`` takes the ratios its 64-bit whole numbers hold the strides of, those below 2^63: there
+    each stride is the one ``clock.stride_for`` gives that ratio alone, 2^62 and the largest double below 2^63 among
+    them. A ratio at or past 2^63, whose stride the 64-bit cast need not hold (soon past it, the cast comes back with a
+    negative number), and one that is not a finite number are a ValueError, naming the ratio, never a stride."""
+    largest = float(np.nextafter(2.0 ** 63, 0.0))
+    ratios = (2.0 ** 62, largest, 40.0, 1.0, 0.3)
+    got = clock.strides_for(torch.tensor(ratios, dtype=torch.float64))
+    assert got.tolist() == [clock.stride_for(ratio) for ratio in ratios] and bool((got > 0).all())
+    for bad in (2.0 ** 63, 1e300, math.inf, -math.inf, math.nan):
+        with pytest.raises(ValueError) as caught:
+            clock.strides_for(torch.tensor([1.0, bad, 2.0], dtype=torch.float64))
+        assert "below 2**63" in str(caught.value) and repr(bad) in str(caught.value), str(caught.value)
 
 
 def test_the_schedule_filter_and_the_batch_loop_share_one_arithmetic():

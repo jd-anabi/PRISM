@@ -67,11 +67,12 @@ AND ELSEWHERE
       planned exactly as it was, at its shortest and at its longest recording: every shipped box but those of the two
       test models, SHM and SHM2, which are planned larger.
     * Only the recordings path reaches the drives of an experiment: under core/, only core/SBI/recordings.py, the
-      trainer's simulation call that reuses its helpers (core/SBI/training_rows.py) and the fused simulator they run
-      import core.drives, directly or through each other; only the trainer's call imports core.SBI.recordings, and
-      nothing imports the trainer's call.
-    * No module of the trainer's path (the recordings call, the trainer's call, what it hands back, the network, the
-      trainer and the fused simulator) reads another module's private name, but today's training module's helpers.
+      trainer's simulation call and the set simulation call that reuse its helpers (core/SBI/training_rows.py,
+      core/SBI/set_simulation.py), the design draws and the fused simulator they run import core.drives, directly or
+      through each other; only the two calls import core.SBI.recordings, and nothing imports the trainer's call.
+    * No module of the trainer's path (the recordings call, the trainer's call, the set simulation call, what they
+      hand back, the network, the trainer and the fused simulator) reads another module's private name, but today's
+      training module's helpers.
 
 Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
 and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
@@ -1525,13 +1526,14 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     """STANDING, until a front end takes experiments. An entry point's step and exponential start at their onset and
     take no offset (core/drives.py), where the forced mode's keep both, and the fused simulator packs a condition's
     drive by the same rules, so the promise that nothing the window or the command line runs computes anything
-    different rests on core.drives being reached only through core.SBI.recordings, the trainer's simulation call that
-    reuses its helpers, the fused simulator they run and the design draws, which give a drawn design's components as a
-    drive's and simulate nothing, and those through nothing else under core/: under core/, the files that import
-    core.drives, directly or through other files that do, are core/SBI/recordings.py, the trainer's call
-    core/SBI/training_rows.py, the design draws core/SBI/design_draws.py, and the fused simulator's two modules,
-    core/Solvers/fused.py and core/Solvers/cpu_kernel.py; the trainer's call is the one file that imports
-    core.SBI.recordings, and no file imports the trainer's call, however the import is written."""
+    different rests on core.drives being reached only through core.SBI.recordings, the trainer's simulation call and
+    the set simulation call that reuse its helpers, the fused simulator they run and the design draws, which give a
+    drawn design's components as a drive's and simulate nothing, and those through nothing else under core/: under
+    core/, the files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the
+    trainer's call core/SBI/training_rows.py, the set simulation call core/SBI/set_simulation.py, the design draws
+    core/SBI/design_draws.py, and the fused simulator's two modules, core/Solvers/fused.py and
+    core/Solvers/cpu_kernel.py; the two calls are the files that import core.SBI.recordings, and no file imports the
+    trainer's call, however the import is written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -1545,9 +1547,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/training_rows.py",
-            "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py"]
-    assert (reach_the_drives, reach_the_path, reach_the_call) == (want, ["core/SBI/training_rows.py"], []), (
+    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_simulation.py",
+            "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py"]
+    calls = ["core/SBI/set_simulation.py", "core/SBI/training_rows.py"]
+    assert (reach_the_drives, reach_the_path, reach_the_call) == (want, calls, []), (
         reach_the_drives, reach_the_path, reach_the_call)
 
 
@@ -1556,7 +1559,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
 _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
                          "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
                          "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
-                         "core/SBI/design_draws.py")
+                         "core/SBI/design_draws.py", "core/SBI/set_simulation.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

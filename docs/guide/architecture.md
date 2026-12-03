@@ -173,8 +173,16 @@ when it holds nothing but a docstring.
   (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
   design of an experiment's own recordings (`designs_of`); and what is read of a recording's drive,
   its tones, for the generic set's driven numbers (`Designs.tones`), and each component's tag, for
-  the network (`tag_features`). It simulates nothing, and no file imports it
+  the network (`tag_features`). It simulates nothing, and only the set simulation call imports it
   ([Drawing designs from a family](recordings.md#drawing-designs-from-a-family)).
+- `set_simulation.py`: the set simulation call (`SetSimulator`): a batch of designs, each row's
+  recordings at their own lengths and under their own drives, simulated on the card in one launch of
+  the fused simulator's mixed-clock entry, cut only by memory, each recording on the record clock of
+  its row's time scale, and reduced on the card a length at a time (`SetBatch`, `SetGroup`); the
+  reduction an observation's recordings go through too (`reduce_group`), the normalisation the
+  trainer's call shares (`normalised`), and the amplitude a drive is read over
+  (`reference_amplitudes`). It writes nothing, and no front end reaches it
+  ([The set simulation call](#the-set-simulation-call)).
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
@@ -234,7 +242,9 @@ when it holds nothing but a docstring.
   a call simulated by one thread of one kernel, generated from the model and compiled at run time
   (`build`, `simulate`, `Result`), with its keys (`draw_key`, `key_from_seed`), its packed drive
   (`pack_drive`), its memory (`peak_elements`, `rows_that_fit`), its guard (`MAX_FINE_STEPS`) and the
-  name its recordings carry (`SIMULATOR_VERSION`) ([The fused simulator](#the-fused-simulator)).
+  name its recordings carry (`SIMULATOR_VERSION`); and the mixed-clock entry, each recording of a
+  launch at a stride and a length of its own (`MixedClock`, `simulate_mixed`, `build`'s `mixed`)
+  ([The fused simulator](#the-fused-simulator)).
 - `Solvers/cpu_kernel.py`: the fused simulator's kernel on the processor: the card's kernel's text
   compiled by Zig's C compiler, which the `ziglang` package ships, loaded with ctypes and run over the
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
@@ -1463,18 +1473,19 @@ does.
 recordings of a model of one's own in one kernel, generated from the model's grammar and compiled at
 run time, over `core.Models.cuda_model`, which prints the model as C, and `core.Solvers.nvrtc`, which
 compiles and launches that C on the card. Under `core/`, only `simulate_recordings`
-([An experiment's recordings](#an-experiments-recordings)) and the trainer's simulation call
-(`core.SBI.training_rows`, [The hybrid representation](#the-hybrid-representation)) run them, and
-no front end reaches either: everything a user runs today, training, the observation, the prior's
-screen, the predictive check, chi and the forced mode, keeps today's simulator (`core.Simulator`,
-`core.Solvers.sdeint`), which the fused simulator leaves as it was.
+([An experiment's recordings](#an-experiments-recordings)), the trainer's simulation call
+(`core.SBI.training_rows`, [The hybrid representation](#the-hybrid-representation)) and the set
+simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) run
+them, and no front end reaches any of the three: everything a user runs today, training, the
+observation, the prior's screen, the predictive check, chi and the forced mode, keeps today's
+simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator leaves as it was.
 `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment` holds
 that line: under `core/`, the files that import `core.drives`, directly or through other files that
-do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`, the
-design draws `core/SBI/design_draws.py`, which give a drawn design's components as a drive's and
-simulate nothing, and the fused simulator's two modules; the trainer's call is the one file that
-imports `core.SBI.recordings`, and no file imports the trainer's call; so no file under `core/`
-but these imports the fused simulator.
+do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`, the set
+simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`, which give
+a drawn design's components as a drive's and simulate nothing, and the fused simulator's two
+modules; the two calls are the files that import `core.SBI.recordings`, and no file imports the
+trainer's call; so no file under `core/` but these imports the fused simulator.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there
@@ -1630,6 +1641,26 @@ but these imports the fused simulator.
   its first frame is refused under the experiment, before anything is allocated or launched, saying
   how to bring it under the bound (`fused.refuse_past_the_guard`): below 2^24 a single-precision
   count of the steps is exact, and so is a tone's phase, to about 1e-7 of a cycle.
+- **The mixed clock.** `build(..., mixed=True)` compiles a second entry point beside today's, whose
+  source `mixed=False` prints byte for byte as before: one recording a thread, by the same
+  `prism_record`, but each recording's stride and count of frames read from two arrays of whole
+  numbers beside the step it reads today, so that one launch runs recordings of every stride and
+  length. Its clock (`fused.MixedClock`) holds each recording's stride, frames, recorded step and
+  time scale, and the settling and the frame interval they share; `MixedClock.run(i, j)` is the
+  `FrameClock` of recordings that share a stride and a count of frames, the clock their drive is
+  packed on. `fused.simulate_mixed` launches it, one recording a row, the recording at row `i`
+  drawing its normals at the global index `row0 + i`. Its outputs are frame-major over its longest
+  recording's frames, and a recording's frames past its own are never written and never read; each
+  recording is held to the guard before anything is allocated (`fused.refuse_mixed_past_the_guard`);
+  and the call is counted at `peak_elements(n, 1, channels, entry points, longest, variables,
+  components=K)` against the budget `simulate` reads. So a recording of a mixed launch is, bit for
+  bit, the one today's entry gives in a launch of its own stride and length at the same global place:
+  its channel, its drive at the frames and its final state
+  (`tests/test_fused_kernel.py::test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit`,
+  three strides by three lengths, spontaneous and driven, with measurement noise;
+  `::test_a_mixed_call_refuses_a_recording_past_the_guard`). The mixed entry draws its own normals,
+  so it is never built to read them from a buffer; `simulate` refuses a mixed kernel and
+  `simulate_mixed` one that is not, each a `ValueError`. Only the set simulation call launches it.
 - **When a build fails.** On the card, NVRTC's failure is an `nvrtc.CompileError` holding the
   compiler's log, a kernel whose PTX computes in double precision an `nvrtc.CompileError` naming the
   lines (below), NVRTC or the driver that the binding cannot load (the library missing, a function
@@ -1989,6 +2020,100 @@ network and the trainer import and annotate with
   of the rows to tell the two steps apart, scoring it on the other half, both ways, on the processor.
   It passes when the accuracy is at most 0.5 plus three binomial errors at chance; beside it stands
   the mean log density of the same rows at each step.
+
+## The set simulation call
+
+`core.SBI.set_simulation` simulates the batches a set's trainer reads: for each row of the box's
+parameters its design (`core.SBI.design_draws`), the row's recordings at their own lengths and under
+their own drives, simulated on the card by the fused simulator's mixed-clock entry
+([The fused simulator](#the-fused-simulator), "The mixed clock"), each on the record clock of its
+row's time scale, and each reduced on the card to what the trainer reads. Nothing in the window or
+the command line calls it yet, and it writes no file; the suites run it
+([The representation's card tests](testing.md#the-representations-card-tests)).
+
+- **Prepared once** (`SetSimulator`), for a model of one's own and an experiment of one channel,
+  whose family the batches' designs are drawn from. What the model, the box or the units cannot take
+  is refused as `simulate_recordings` refuses it, by that call's own helpers and in its order, before
+  the card is touched; an entry point the family names that the model does not declare is refused
+  under the experiment, as a condition on one is, whether or not the family draws a condition, each
+  of its entry points being a track of every recording's drive returned. Another number of channels
+  than one, a device that is not a card and a `part_rows` that is not a whole number from 1 are each
+  a `ValueError`. The kernel of the mixed-clock entry is built and test-launched for every drive
+  layout a batch may launch by the card's one preparation, which the recordings call and the
+  trainer's call share (`recordings.card_kernel`), with no fallback to the processor's copy: a card
+  that cannot run it refuses the call under the model. The factors a setting of each kind the family
+  draws on each of its entry points is put into the cell's units by, those
+  `drives.component_in_cell_units` multiplies it by, are found then and kept: reading the units again
+  for each pack of a batch took about half of a batch's time at 256 and 1,024 rows. Last the
+  statistics' graphs are made (`GraphedStatistics`), and held until `statistics.drop`.
+- **The order.** `SetSimulator.simulate` puts every recording of a batch in one order: by its count
+  of frames, the longest first; then by its row's stride, the most fine steps a frame first; then by
+  row; then by slot. A recording's place in that order is its global index, at which its normals are
+  drawn. A batch is one `fused.simulate_mixed` call, cut only by memory into parts of consecutive
+  places, each launched at its first place (`row0`), so that no cut changes a number
+  (`tests/test_set_simulation.py::test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it`,
+  whole and in parts of 7 and of 1 recording). Each recording carries its row's parameters, channel
+  scale and offset, stride and step: the stride `clock.strides_for` gives the frame interval over the
+  row's time scale, over the fine step, and the step that interval over the stride, as
+  `clock.rows_clock` takes them; the starts are drawn once a batch, a recording each, in the order of
+  their places. The longest recordings come first, so that the launch's first blocks hold its
+  longest threads.
+- **The drive.** A recording's components are its design's, in its condition's order, each entry
+  point's sum divided by its row's scale there (`recordings.entry_scales`), as the recordings call
+  drives a recording. They are packed by `fused.pack_drive` once for each run of places that share a
+  stride and a count of frames and, within it, for the recordings of each structure of components
+  (their kinds, entry points and an exponential's sign, in order), on that run's clock
+  (`MixedClock.run`), each pack padded with empty places to the batch's widest. What a drive is
+  refused for on the box is refused as the recordings call refuses it, by a drive at a single time
+  on each entry point the batch drives (`drives.entry_drive`), before anything is drawn or launched.
+  The drive returned is, at each of the family's entry points in its order, the drive the kernel read
+  at each frame, put back into the entry point's own unit (`recordings.into_entry_units`) and over
+  its reference amplitude (`reference_amplitudes`: the largest limit, in size, of the amplitude of
+  any kind the family draws, 1 for a family that draws none), so that its numbers are of order one; a
+  spontaneous recording's is 0. A design's tones, in hertz, are read in cycles per unit of the cell's
+  time (`tests/test_set_simulation.py::test_the_drive_returned_is_the_conditions_carrier_at_the_frames`,
+  every kind of component among them; `::test_a_tone_is_read_at_its_frequency_in_the_cell_s_time_unit`).
+- **The memory.** The kernel's outputs run over a part's longest recording for every recording of
+  it, so a part of `n` is counted at `fused.peak_elements(n, 1, 1, entry points, its first
+  recording's frames, variables, components=K)`, K the batch's widest drive, and beside it what the
+  statistics' graphs hold (`_STATISTICS_BYTES`, 2.25 GiB: their pool's free blocks and what a
+  length's first run leaves cached, which the budget counts as free though nothing but the graphs can
+  use them; torch's peak of reserved memory was 2.11 to 2.19 GiB with every length of the
+  development family's grid captured) and what reducing one sub-batch holds (24 bytes a frame, and
+  16 for each of the family's entry points, times 1.25). That is checked against the budget the
+  kernel's own check reads (`pipeline.sim_memory_budget_elements`), read again for each part, and
+  `part_rows`, when given, makes no part longer. The batch's results are allocated before its first
+  part, so that each part's budget has them taken off. An out-of-memory error in a part is noted in
+  the learned cap and halves it, with a warning record; one recording that does not fit raises
+  `torch.OutOfMemoryError`; a batch that completes is one unit of work for the cap.
+- **The reduction.** Each part is reduced as soon as it is simulated, a length at a time, a
+  sub-batch of the statistics' at a time (`statistics_graphs.sub_batch_rows`), by `reduce_group`,
+  which inference reduces an observation's recordings by: the chosen sets' numbers, read off the raw
+  recording, its drive and its tones; then the recording normalised (`normalised`, its frames less
+  their mean over their population standard deviation, which the trainer's call normalises its
+  recordings by too); its offset and log scale; and whether all of these are finite
+  (`::test_an_observed_recording_reduces_as_a_simulated_one`, bit for bit;
+  `::test_a_recording_that_blows_up_is_marked_and_its_neighbours_kept`). A batch comes back as a
+  `SetBatch`, a `SetGroup` for each length, the longest first, every field on the card.
+- **Its speed.** Measured on 2 December 2026 on the card (an RTX 5070 Ti, quiet) at the development
+  family's draws: recordings of its 16 lengths from 1,000 to 10,000 frames, about 17.3 a row and
+  4,000 frames each on average, the entrained cell's parameters at time scales drawn log-uniformly
+  from 1 to 40 ms, about 11 fine steps a frame; five batches at each size, after a warm-up.
+
+  | rows a batch | a batch | rows a second | the kernel | the reduction | the drive's packing | the rest |
+  |---:|---:|---:|---:|---:|---:|---:|
+  | 64 | 915 ms | 70 | 28 % | 58 % | 6 % | 7 % |
+  | 256 | 1,024 ms | 250 | 28 % | 47 % | 12 % | 13 % |
+  | 1,024 | 1,433 ms | 715 | 21 % | 52 % | 12 % | 15 % |
+  | 2,048 | 2,032 ms | 1,008 | 16 % | 61 % | 9 % | 14 % |
+  | 4,096 | 2,857 ms | 1,434 | 12 % | 67 % | 6 % | 14 % |
+
+  The launch lasts about as long as its longest thread, a recording of 10,000 frames at up to 40
+  fine steps a frame: 259 ms at 64 rows, 353 ms at 4,096. The reduction pays a whole sub-batch,
+  padded with zeros, for each length a part holds: at 64 rows, 16 sub-batches of 5,120,000 frames
+  for 4.4 million frames of recordings, at 4,096 rows about 63 for 287 million. The drive is packed
+  in at most about 1,250 calls a batch, one for each run of a stride and a length and each structure
+  of components in it. So a batch is best as large as the memory allows.
 
 ## Memory planning and out-of-memory recovery
 

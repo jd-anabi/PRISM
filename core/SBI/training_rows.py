@@ -88,7 +88,7 @@ import torch
 from core import config, drives
 from core.Helpers import units
 from core.Models import user_model
-from core.SBI import clock, generic_set, pipeline, recordings, statistic_sets
+from core.SBI import clock, pipeline, recordings, set_simulation, statistic_sets
 from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.reduced import Reduced
 from core.Solvers import fused
@@ -234,7 +234,8 @@ class RowSimulator:
         divided by it. A ``Reduced``, in the caller's row order, as the module says.
 
         A ValueError, a caller's mistake, for parameters of the wrong shape, a time scale that is not a finite number
-        above 0, or a step divisor that is not a whole number from 1 (``clock.rows_clock``'s). Refused under the
+        above 0 or is so short that a frame holds 2^63 certified steps or more (``clock.strides_for``'s), or a step
+        divisor that is not a whole number from 1 (``clock.rows_clock``'s). Refused under the
         experiment, before anything is drawn or launched, for a recording past the fine-step guard.
         ``torch.OutOfMemoryError`` for one row that does not fit."""
         rows = recordings.row_count(nd, rescale, None, self._compiled)
@@ -253,8 +254,8 @@ class RowSimulator:
             stop = first + count
             clk = clock.rows_clock(self._dt_exp, t_scales[order[first:stop]], self.frames, self._dt_nd_min,
                                    self._steady_idx, config.CHUNK_LEN, step_divisor=step_divisor)
-            # The guard first: a stride past it can be too large for the strides' tensor of 64-bit whole numbers, though
-            # never for the clock's.
+            # The guard, before anything is drawn or launched. The strides' tensor holds each stride exactly:
+            # ``clock.strides_for`` takes no ratio whose stride its 64-bit whole numbers could not hold.
             fused.refuse_past_the_guard(clk)
             assert clk.stride == stride * step_divisor, (clk.stride, stride, step_divisor)
             runs.append((first, stop, clk))
@@ -419,23 +420,14 @@ def _reduce_into(out: Reduced, recorded: torch.Tensor, places: torch.Tensor, fra
 @torch.no_grad()
 def _reduced_rows(x: torch.Tensor, frame_interval: float, chosen: tuple) -> tuple[torch.Tensor, ...]:
     """One sub-batch's reduction on x's device, x (rows, frames) float32: its traces, offsets, log scales, numbers and
-    marks, as ``Reduced`` holds them. The chosen sets' numbers first, while nothing else is held; then each recording's
-    mean and population standard deviation in double precision, its deviations from the mean summed after the mean is
-    taken off, each sum in an order fixed by the length alone (``generic_set.row_sums``), so that a row's values are
-    its own; and its trace, the deviations over the standard deviation, rounded once to single precision, 0 where that
-    is not above 0. A recording's mean is finite exactly when every frame is."""
+    marks, as ``Reduced`` holds them. The chosen sets' numbers first, while nothing else is held; then each recording
+    normalised as the set simulation call normalises its own (``set_simulation.normalised``): its mean and population
+    standard deviation in double precision, its deviations from the mean summed after the mean is taken off, each sum in
+    an order fixed by the length alone (``generic_set.row_sums``), so that a row's values are its own; and its trace,
+    the deviations over the standard deviation, rounded once to single precision, 0 where that is not above 0. A
+    recording's mean is finite exactly when every frame is."""
     numbers = statistic_sets.compute(chosen, statistic_sets.SetInput(x, frame_interval))
-    frames = x.shape[1]
-    z = x.double()
-    mean = generic_set.row_sums(z) / frames
-    z.sub_(mean[:, None])
-    deviation = torch.sqrt(generic_set.row_sums(z * z) / frames)
-    spread = deviation > 0
-    z.div_(torch.where(spread, deviation, torch.ones_like(deviation))[:, None])
-    traces = z.to(torch.float32)
-    del z
-    traces.masked_fill_(~spread[:, None], 0.0)
-    offset, log_scale = mean.to(torch.float32), torch.log(deviation).to(torch.float32)
+    traces, offset, log_scale = set_simulation.normalised(x)
     finite = torch.isfinite(offset) & torch.isfinite(log_scale) & torch.isfinite(numbers).all(dim=1)
     return traces, offset, log_scale, numbers, finite
 

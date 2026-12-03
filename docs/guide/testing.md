@@ -117,11 +117,12 @@ and the session guards).
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
     capture, and that the corrected step's graph equals its eager loop), one in
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
-    all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
+    all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
-    `tests/test_statistics_graphs.py`, 28 in `tests/test_training_rows.py` and 1 in
-    `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
+    representation's and the set simulation call's: 8 in `tests/test_statistic_sets.py`, 5 in
+    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 28 in
+    `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py` and 9 in
+    `tests/test_set_simulation.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -209,13 +210,15 @@ and the session guards).
   shipped typed model's box and of a synthetic model that uses every function and every power of
   the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
   of argument reaching a kernel, from a thread that has run nothing on the card as from any other.
-  `tests/test_fused_kernel.py` (35 tests, all on the card): the kernel's step against today's
+  `tests/test_fused_kernel.py` (37 tests, all on the card): the kernel's step against today's
   compiled step on shared normals, its random numbers (Random123's published answers, two calls, a
   restored generator, a seed, a split batch and a row alone at its place), its memory budget, each
   drive kind against its exact form, an offset alone, the drive at the frames, the guard, a
   recording that blows up, the measurement noise's own stream and shape, the double-precision scan
   of every shipped model's whole kernel and of each kernel as it is built, its refusal counting the
-  lines it found in words that fit the count, and what the kernel would misread.
+  lines it found in words that fit the count, what the kernel would misread, and the mixed-clock
+  entry, each recording of a launch of three strides by three lengths the one a launch of its own
+  stride and length gives, and its guard.
   `tests/test_cpu_kernel.py` (25 tests, 5 of them on the card): the processor's
   copy, its printed arithmetic against the same reference, Random123's published answers and the
   card's Philox words, the counter's second block, the measurement noise kept off the dynamics'
@@ -269,9 +272,17 @@ and the session guards).
   credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
   the network, its scaling, the trainer, the evaluation and the two checks, on synthetic rows of an
   autoregressive recording whose coefficient is the parameter, and what the trainer reads of a
-  recording imported without the trainer's simulation call. None writes a
-  file; `tests/test_training_rows.py` registers the models of your own from their files and takes
-  out at its end those it registered.
+  recording imported without the trainer's simulation call. `tests/test_set_simulation.py` (10
+  tests, 9 of them on the card): the set simulation call for the typed 3D model on its master box,
+  six rows of the development family's designs at 240 and 480 frames: a batch the same however
+  memory cuts it, with measurement noise; each recording at its own length, with its row's
+  parameters, in the order of its global place; the drive returned against its condition's carriers,
+  every kind of component among them; a spontaneous recording's drive and driven numbers 0; a tone
+  read at its frequency in the cell's time unit; the keys; a recording that blows up beside
+  neighbours it leaves as they were; one launch when the batch fits; an observed recording reduced
+  as a simulated one, bit for bit; and two channels and a processor refused. None writes a
+  file; `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your
+  own from their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -383,9 +394,10 @@ and the session guards).
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
     exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
-    design draws `core/SBI/design_draws.py` and the fused simulator's two modules; the trainer's
-    call is the one file that imports `core.SBI.recordings`, and no file imports the trainer's call,
-    so nothing the front ends run reaches the fused simulator
+    set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py` and
+    the fused simulator's two modules; the two calls are the files that import
+    `core.SBI.recordings`, and no file imports the trainer's call, so nothing the front ends run
+    reaches the fused simulator
     ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
@@ -696,23 +708,25 @@ Then delete the scratch folder, as the recipe says.
 ## The kernel's card tests
 
 Nothing the card smoke gate runs reaches the fused simulator
-([The fused simulator](architecture.md#the-fused-simulator)): no stage simulates on it, and its two
-callers, `simulate_recordings` and the trainer's simulation call, are called by no front end yet. Its
-card tests are the 76 gpu-marked tests of the four suites written for it and for
-`simulate_recordings`, which run inside every fast gate when a card is present.
+([The fused simulator](architecture.md#the-fused-simulator)): no stage simulates on it, and its three
+callers, `simulate_recordings`, the trainer's simulation call and the set simulation call, are called
+by no front end yet. Its card tests are the 78 gpu-marked tests of the four suites written for it and
+for `simulate_recordings`, which run inside every fast gate when a card is present.
 After touching `core/Models/cuda_model.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py`,
 `core/Solvers/cpu_kernel.py` or `core/SBI/recordings.py`, run them alone, from the repository root:
 `python -m pytest -m gpu tests/test_kernel_printer.py tests/test_fused_kernel.py tests/test_cpu_kernel.py tests/test_recordings.py -q`.
-The trainer's simulation call runs the card's kernel and the recordings call's helpers too, and the
-statistic sets compile their own kernels through `core/Solvers/nvrtc.py`, so after touching
+The trainer's simulation call and the set simulation call run the card's kernel and the recordings
+call's helpers too, and the statistic sets compile their own kernels through `core/Solvers/nvrtc.py`,
+so after touching
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py` run
 [the representation's card tests](#the-representations-card-tests) as well.
 
 - `tests/test_kernel_printer.py`, 19: the printed text compiled by NVRTC against the arithmetic of
   today's compiled step, the scan of the PTX for double precision, the compiler's log, and the
   arguments a kernel takes.
-- `tests/test_fused_kernel.py`, all 35: the kernel itself, its PTX scanned as it is built among
-  them, and the refusal of a PTX that computes in double counting the lines it found.
+- `tests/test_fused_kernel.py`, all 37: the kernel itself, its PTX scanned as it is built among
+  them, the refusal of a PTX that computes in double counting the lines it found, and the mixed-clock
+  entry against a launch of each stride and length, and its guard.
 - `tests/test_cpu_kernel.py`, 5: the processor's copy drawing the card's Philox words, and its frames
   against the card's on shared normals, on both steps, spontaneous and driven.
 - `tests/test_recordings.py`, 17: the card's engine, the default engine on a CUDA device, the
@@ -739,13 +753,15 @@ process has built the processor's copy.
 
 The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/generic_set.py`, `core/SBI/statistics_graphs.py`, `core/SBI/training_rows.py`,
-`core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by no front end yet
-([The hybrid representation](architecture.md#the-hybrid-representation)), and nothing the card
-smoke gate runs reaches them. Their card tests are the 52 gpu-marked tests of their five suites,
-which run inside every fast gate when a card is present. After touching one of the six, or
+`core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, and the set simulation call,
+`core/SBI/set_simulation.py`, are called by no front end yet
+([The hybrid representation](architecture.md#the-hybrid-representation),
+[The set simulation call](architecture.md#the-set-simulation-call)), and nothing the card smoke gate
+runs reaches them. Their card tests are the 61 gpu-marked tests of their six suites, which run
+inside every fast gate when a card is present. After touching one of the seven, or
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
 card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -788,6 +804,12 @@ card, run them alone, from the repository root:
 - `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
+- `tests/test_set_simulation.py`, 9: the set simulation call for the typed 3D model on its master
+  box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
+  memory cuts it; each recording's length, place and row's parameters; the drive returned against
+  its condition's carriers, every kind of component among them; a spontaneous recording's zero
+  drive; a tone read at its frequency; the keys; a recording that blows up; one launch; and an
+  observed recording reduced as a simulated one, bit for bit.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.
@@ -870,8 +892,9 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   ([The kernel's card tests](#the-kernels-card-tests)). The hybrid representation's run the
   trainer's simulation call on at most nineteen rows of 1 s and the network on a tiny training of
   synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
-  frames, as many as the card's memory budget holds; the
-  smoke gate reaches none of the four modules, and only a training at full size, such as the
+  frames, as many as the card's memory budget holds; the set simulation call's run six rows of
+  designs at 240 and 480 frames, never the development family's lengths of 1,000 to 10,000; the
+  smoke gate reaches none of these modules, and only a training at full size, such as the
   comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)),
   runs them at real size ([The representation's card tests](#the-representations-card-tests)).
 - **TorchScript's first runs** are not bitwise-reproducible on CUDA; warm up before any bitwise

@@ -65,6 +65,15 @@ and the template calls C's float functions besides (sqrtf, logf, expf, floorf, f
 on NVIDIA's intrinsics; the card's entry point runs one thread a recording, in blocks of 128. The host's work around a
 launch is the same on every target (``_simulated``): the same refusals and checks, the same budget, the same result.
 
+THE MIXED CLOCK. A kernel built with ``mixed`` runs the mixed-clock entry (``_mixed_entry``), which ``simulate_mixed``
+launches: one recording a row, each at a stride and a count of frames of its own, read from two arrays of 32-bit whole
+numbers beside the step it reads as today's entry does (``MixedClock``), the settling shared. Recording ``t`` of a call
+is at global index ``row0 + t``, and runs exactly what today's entry runs for it in a launch of its own stride and
+length at that place, with the same arguments, so that its frames, its drive and its final state are that launch's, bit
+for bit. A call's outputs run over its longest recording's frames; a recording's frames past its own are never written,
+and never read. Each recording is held to the fine-step guard before anything is allocated
+(``refuse_mixed_past_the_guard``).
+
 MEMORY. A call holds its outputs, its starts and its packed drive (``peak_elements``): no time segments, no buffer of
 fine points and no drive tensor. Its outputs are its result, so a call is held whole, in one launch: no split inside a
 call could lower what it holds. Before allocating anything, ``simulate`` checks the call against the budget today's
@@ -383,14 +392,49 @@ extern "C" __global__ void {_NAME}(
 """
 
 
+#: The parameters of the mixed-clock entry, in their order: today's (``_ENTRY_PARAMETERS``), but that a recording is a
+#: row, so there is no count of recordings a row, and each recording's stride and frames are read from two arrays of
+#: 32-bit whole numbers beside its step, in place of the call's one stride and count of frames.
+_MIXED_ENTRY_PARAMETERS = """\
+    const float* __restrict__ params, const float* __restrict__ starts, const float* __restrict__ steps,
+    const int* __restrict__ strides, const int* __restrict__ frames, const float* __restrict__ drive,
+    const float* __restrict__ scale, const float* __restrict__ offset, const float* __restrict__ noise,
+    const float* __restrict__ normals, float* __restrict__ out, float* __restrict__ drive_out,
+    float* __restrict__ final_state, int count, unsigned int row0, int n_tr, float dt_tr, float sq_tr, int pitch,
+    unsigned int k0, unsigned int k1, unsigned int m0, unsigned int m1"""
+
+
+def _mixed_entry(compiled: CompiledUserModel, n_channels: int, components: int) -> str:
+    """The card's mixed-clock entry: thread ``t`` of a call's one launch runs the call's recording ``t``, a row of its
+    own, at global index ``row0 + t``, on its own step, stride and count of frames, with what today's entry hands
+    ``prism_record`` for a recording at that place: its row's parameters, its start, its drive's settings, its channels'
+    scales and offsets, and its column of the outputs."""
+    nv, ne, npar = len(compiled.var_names), len(compiled.entry_points), len(compiled.param_names)
+    nk = _components(compiled, components)
+    drive = f"drive + (long long)t * {ne * (1 + nk * _WIDTH)}" if nk else "drive"      # a spontaneous layout reads none
+    return f"""\
+extern "C" __global__ void {_NAME}(
+{_MIXED_ENTRY_PARAMETERS}) {{
+  const int t = blockIdx.x * blockDim.x + threadIdx.x;
+  if (t < count) {{
+    prism_record(row0 + (unsigned int)t, (long long)t, pitch, params + (long long)t * {npar},
+                 starts + (long long)t * {nv}, {drive}, scale + (long long)t * {n_channels},
+                 offset + (long long)t * {n_channels}, noise, normals, n_tr, dt_tr, sq_tr, steps[2 * (long long)t],
+                 steps[2 * (long long)t + 1], strides[t], frames[t], k0, k1, m0, m1, out, drive_out, final_state);
+  }}
+}}
+"""
+
+
 @dataclass(frozen=True)
 class Kernel:
     """A typed model's simulation kernel, loaded on the card: its generated ``source`` and its ``ptx``, the
     ``function`` launched and the ``device`` it runs on; the step it takes (``corrected``), whether it was compiled
-    with fused multiply-adds (``fmad``), whether it reads its unit normals from a buffer (``normals_from_buffer``), and
-    its drive layout: ``components`` places at each entry point a recording, none for spontaneous recordings; its sizes,
-    the model's variables, parameters and entry points and the channels it records; and what it was built from, the
-    model and the channels, from which its other layouts are built."""
+    with fused multiply-adds (``fmad``), whether it reads its unit normals from a buffer (``normals_from_buffer``),
+    whether it runs the mixed-clock entry (``mixed``, launched by ``simulate_mixed``) or today's (launched by
+    ``simulate``), and its drive layout: ``components`` places at each entry point a recording, none for spontaneous
+    recordings; its sizes, the model's variables, parameters and entry points and the channels it records; and what it
+    was built from, the model and the channels, from which its other layouts are built."""
     source: str
     ptx: bytes
     function: nvrtc.Function
@@ -398,6 +442,7 @@ class Kernel:
     corrected: bool
     fmad: bool
     normals_from_buffer: bool
+    mixed: bool
     components: int
     n_vars: int
     n_params: int
@@ -415,15 +460,17 @@ _LAYOUTS: dict[tuple[str, bool, int, int], Kernel] = {}
 
 
 def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool,
-            normals_from_buffer: bool, components: int, device: torch.device) -> Kernel:
-    """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process. Its
-    PTX is scanned as it is compiled, before it is loaded or kept: a line computing in double precision but those inside
-    NVIDIA's own sin, cos and tan (``nvrtc.unexpected_double_precision``) raises ``nvrtc.CompileError``, naming it."""
+            normals_from_buffer: bool, components: int, device: torch.device, mixed: bool = False) -> Kernel:
+    """The kernel of this recipe on ``device``, compiled and loaded the first time it is asked for in the process, its
+    entry today's or, with ``mixed``, the mixed-clock one. Its PTX is scanned as it is compiled, before it is loaded or
+    kept: a line computing in double precision but those inside NVIDIA's own sin, cos and tan
+    (``nvrtc.unexpected_double_precision``) raises ``nvrtc.CompileError``, naming it."""
     components = _components(compiled, components)
+    entry = _mixed_entry if mixed else _card_entry
     source = (CARD_PRELUDE
               + template(compiled, channels, corrected=corrected, normals_from_buffer=normals_from_buffer,
                          components=components)
-              + _card_entry(compiled, len(channels), components))
+              + entry(compiled, len(channels), components))
     key = (source, bool(fmad), device.index)
     kernel = _BUILT.get(key)
     if kernel is None:
@@ -438,8 +485,8 @@ def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, cor
                                          f"{'; '.join(doubles[:5])}{more}.")
             function = nvrtc.load(ptx, _NAME)
         kernel = Kernel(source=source, ptx=ptx, function=function, device=device, corrected=bool(corrected),
-                        fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer), components=components,
-                        n_vars=len(compiled.var_names), n_params=len(compiled.param_names),
+                        fmad=bool(fmad), normals_from_buffer=bool(normals_from_buffer), mixed=bool(mixed),
+                        components=components, n_vars=len(compiled.var_names), n_params=len(compiled.param_names),
                         n_entries=len(compiled.entry_points), n_channels=len(channels), compiled=compiled,
                         channels=tuple(channels))
         _BUILT[key] = kernel
@@ -448,7 +495,7 @@ def _kernel(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, cor
 
 def _with_components(kernel: Kernel, components: int) -> Kernel:
     """``kernel``'s drive layout for recordings of ``components`` places at each entry point: the same model,
-    channels, step and noise, built once in the process, the first time a call asks for it."""
+    channels, step, noise and entry, built once in the process, the first time a call asks for it."""
     components = _components(kernel.compiled, components)
     if components == kernel.components:
         return kernel
@@ -456,29 +503,35 @@ def _with_components(kernel: Kernel, components: int) -> Kernel:
     layout = _LAYOUTS.get(key)
     if layout is None:
         layout = _kernel(kernel.compiled, list(kernel.channels), corrected=kernel.corrected, fmad=kernel.fmad,
-                         normals_from_buffer=kernel.normals_from_buffer, components=components, device=kernel.device)
+                         normals_from_buffer=kernel.normals_from_buffer, components=components, device=kernel.device,
+                         mixed=kernel.mixed)
         _LAYOUTS[key] = layout
     return layout
 
 
 def build(compiled: CompiledUserModel, channels: list[tuple[str, str]], *, corrected: bool, fmad: bool = True,
-          normals_from_buffer: bool = False) -> Kernel:
+          normals_from_buffer: bool = False, mixed: bool = False) -> Kernel:
     """The simulation kernel of ``compiled`` recording ``channels`` ((name, expression) pairs, in their order), on the
     corrected step or the plain one, compiled for torch's current card (with fused multiply-adds unless ``fmad`` is
     off) and loaded there; its unit normals drawn, or read from a buffer with ``normals_from_buffer``, a check's mode.
-    Kept for the process: a second call with the same generated source returns the same kernel. The kernel returned is
-    its spontaneous layout; a call driven by a packed drive launches the layout of its components
+    Its entry is today's, which ``simulate`` launches, or with ``mixed`` the mixed-clock one, which ``simulate_mixed``
+    launches, each recording at a stride and a length of its own; today's prints the source it always has, byte for
+    byte. Kept for the process: a second call with the same generated source returns the same kernel. The kernel
+    returned is its spontaneous layout; a call driven by a packed drive launches the layout of its components
     (``_with_components``), built from it the first time a call asks for it.
 
-    A ValueError for ``corrected`` on a model that keeps the plain step (``_check_step``). What the printer refuses (a
-    constant with no value in single precision) is refused under the model before anything is compiled, or under the
-    experiment when it stands in a recorded channel. ``nvrtc.CompileError`` when NVRTC cannot compile the source, or
-    compiles it to PTX that computes in double precision but inside NVIDIA's own sin, cos and tan, which is found as
-    each kernel and each of its layouts is built, before it is loaded."""
+    A ValueError for ``corrected`` on a model that keeps the plain step (``_check_step``), and for a mixed-clock kernel
+    that reads its unit normals from a buffer, which none does. What the printer refuses (a constant with no value in
+    single precision) is refused under the model before anything is compiled, or under the experiment when it stands in
+    a recorded channel. ``nvrtc.CompileError`` when NVRTC cannot compile the source, or compiles it to PTX that computes
+    in double precision but inside NVIDIA's own sin, cos and tan, which is found as each kernel and each of its layouts
+    is built, before it is loaded."""
     _check_step(compiled, corrected)
+    if mixed and normals_from_buffer:
+        raise ValueError("The mixed-clock entry draws its own unit normals: it is built without normals_from_buffer.")
     return _kernel(compiled, [(str(name), str(text)) for name, text in channels], corrected=corrected, fmad=fmad,
                    normals_from_buffer=normals_from_buffer, components=0,
-                   device=torch.device("cuda", torch.cuda.current_device()))
+                   device=torch.device("cuda", torch.cuda.current_device()), mixed=mixed)
 
 
 def _check_step(compiled: CompiledUserModel, corrected: bool) -> None:
@@ -693,6 +746,77 @@ def refuse_past_the_guard(clk: FrameClock) -> None:
                   f"scale.", field="experiment")
 
 
+@dataclass(frozen=True)
+class MixedClock:
+    """The record clock of a mixed call (``simulate_mixed``), each recording at a stride and a length of its own: for
+    each of its recordings, in their order, ``strides`` (n,) int64, its fine steps a frame; ``frames`` (n,) int64, its
+    count of frames; ``step`` (n,) float64, its recorded step in the cell's time; and ``t_scale`` (n,) float64, its time
+    scale, which its settling's drive times are counted at; and, shared by every recording, the settling's
+    ``n_transient`` steps of ``transient_step`` and the frame interval ``dt_exp``, in the cell's time unit. A
+    ValueError, when it is made, for tensors that are not these, or a stride or a count of frames below 1."""
+    strides: torch.Tensor
+    frames: torch.Tensor
+    step: torch.Tensor
+    t_scale: torch.Tensor
+    n_transient: int
+    transient_step: float
+    dt_exp: float
+
+    def __post_init__(self):
+        n = self.strides.shape[0] if torch.is_tensor(self.strides) and self.strides.dim() == 1 else -1
+        kinds = (("strides", torch.int64), ("frames", torch.int64), ("step", torch.float64),
+                 ("t_scale", torch.float64))
+        for name, dtype in kinds:
+            value = getattr(self, name)
+            if not torch.is_tensor(value) or value.dim() != 1 or value.dtype != dtype or value.shape[0] != n or n < 1:
+                given = (f"{tuple(value.shape)} {value.dtype}" if torch.is_tensor(value) else type(value).__name__)
+                raise ValueError(f"A mixed clock holds one value for each of its recordings, at least one, in "
+                                 f"strides and frames (int64) and in step and t_scale (float64); got {name} {given} "
+                                 f"for {max(n, 0)} recordings.")
+        if not bool((self.strides >= 1).all() & (self.frames >= 1).all()):
+            raise ValueError("A recording of a mixed clock takes one fine step a frame at least, and holds one frame "
+                             "at least.")
+        if int(self.n_transient) < 0:
+            raise ValueError(f"A settling takes 0 fine steps or more; got {self.n_transient}.")
+
+    @property
+    def count(self) -> int:
+        """Its recordings."""
+        return int(self.strides.shape[0])
+
+    def run(self, i: int, j: int) -> FrameClock:
+        """The ``FrameClock`` of recordings ``i`` to ``j`` (``j`` excluded), when they share a stride and a count of
+        frames: that stride and count, their steps and time scales, the shared settling and frame interval, and the
+        whole of its fine steps in one segment, as the fused simulator integrates it. A ValueError for recordings that
+        do not share them, or a range that holds none of the clock's."""
+        i, j = int(i), int(j)
+        if not 0 <= i < j <= self.count:
+            raise ValueError(f"A run is one recording at least of the clock's {self.count}; got {i} to {j}.")
+        stride, frames = int(self.strides[i]), int(self.frames[i])
+        if not bool((self.strides[i:j] == stride).all() & (self.frames[i:j] == frames).all()):
+            raise ValueError(f"Recordings {i} to {j} of a mixed clock do not share a stride and a count of frames, "
+                             f"which a run's clock is one of.")
+        return FrameClock(stride=stride, step=self.step[i:j], t_scale=self.t_scale[i:j],
+                          n_transient=int(self.n_transient), transient_step=float(self.transient_step),
+                          n_points=frames, dt_exp=float(self.dt_exp), chunk_len=stride * frames)
+
+
+def refuse_mixed_past_the_guard(clk: MixedClock) -> None:
+    """``refuse_past_the_guard`` for each recording of a mixed clock: the first, in their order, whose fine steps after
+    its first frame reach ``MAX_FINE_STEPS``, then the shared settling, refused under the experiment as that function
+    refuses them, naming that recording's own steps. Read with no product of a stride by a count of frames, which a
+    64-bit whole number need not hold: a recording's steps after its first frame reach the guard exactly when its
+    stride reaches the guard over its frames less one, rounded up."""
+    gaps = clk.frames - 1
+    reach = (MAX_FINE_STEPS + gaps - 1) // gaps.clamp(min=1)
+    past = (gaps > 0) & (clk.strides >= reach)
+    if bool(past.any()):
+        first = int(past.nonzero()[0, 0])
+        refuse_past_the_guard(clk.run(first, first + 1))
+    if int(clk.n_transient) >= MAX_FINE_STEPS:
+        refuse_past_the_guard(clk.run(0, 1))
+
+
 def _check(kernel: Kernel, *, rows: int, recordings: int, given: dict, drive, normals, n_steps: int, row0: int) -> None:
     """A ValueError, before anything is launched, for what the kernel would read out of bounds or misread."""
     if rows < 1 or recordings < 1:
@@ -766,7 +890,11 @@ def simulate(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: 
     out-of-memory error (``torch.OutOfMemoryError``), before anything is allocated, for a call whose ``peak_elements``
     pass the budget ``rows_that_fit`` reads, naming the rows that fit, for the caller to split or halve the call; and
     an out-of-memory in allocating the call is noted in the planner's learned cap (``pipeline._budget_note_oom``), the
-    call's elements the ones that failed, and raised."""
+    call's elements the ones that failed, and raised. A ValueError for a kernel of the mixed-clock entry, which
+    ``simulate_mixed`` launches."""
+    if getattr(kernel, "mixed", False):
+        raise ValueError("This kernel runs the mixed-clock entry, each recording at a stride and a length of its own: "
+                         "simulate_mixed launches it.")
     return _simulated(kernel, _with_components, _launch, params=params, inits=inits, clk=clk,
                       recordings_per_row=recordings_per_row, drive=drive, channel_scale=channel_scale,
                       channel_offset=channel_offset, measurement_noise=measurement_noise, key=key, noise_key=noise_key,
@@ -777,6 +905,84 @@ def _launch(layout: Kernel, count: int, args: list) -> None:
     """The card's launch of a call's ``count`` recordings: one thread a recording, in blocks of ``_BLOCK``, queued on
     torch's current stream."""
     layout.function(((count + _BLOCK - 1) // _BLOCK, 1, 1), (_BLOCK, 1, 1), args)
+
+
+def simulate_mixed(kernel: Kernel, *, params: torch.Tensor, inits: torch.Tensor, clk: MixedClock,
+                   drive: torch.Tensor | None, channel_scale: torch.Tensor, channel_offset: torch.Tensor,
+                   measurement_noise: torch.Tensor, key: Key, noise_key: Key, row0: int = 0) -> Result:
+    """Simulate ``params.shape[0]`` recordings, one a row, each on its own stride, count of frames and step of the mixed
+    clock ``clk``, in one launch of a kernel built with ``mixed`` (the module's THE MIXED CLOCK): a ``Result``, float32
+    on the kernel's card, its outputs over the call's longest recording's frames, a recording's frames past its own
+    never written. Recording ``t`` is at global index ``row0 + t``, and is, bit for bit, what ``simulate`` gives it in a
+    launch of its own stride and length at that place.
+
+    ``params`` is (recordings, the model's parameters); ``inits`` (recordings, variables); ``drive`` the recordings'
+    packed drive (``pack_drive``, a run of recordings that share a stride and frames packed on ``clk.run``), or None for
+    every recording spontaneous; ``channel_scale`` and ``channel_offset`` (recordings, channels); ``measurement_noise``
+    (channels,); ``key`` and ``noise_key`` as ``simulate`` takes them.
+
+    Refused under the experiment, before anything is allocated or launched: a recording whose fine steps reach
+    ``MAX_FINE_STEPS`` after its first frame, or a settling that does (``refuse_mixed_past_the_guard``). A ValueError,
+    before anything is allocated, for a kernel of today's entry, a clock of another count of recordings, inputs the
+    kernel would read out of bounds or misread, or keys that are not two unsigned 32-bit words. The call is held whole,
+    in one launch, against the budget ``simulate`` reads, its memory ``peak_elements(recordings, 1, channels, entry
+    points, its longest recording's frames, variables, components=K)``: past it an out-of-memory error before anything
+    is allocated, and an out-of-memory in allocating it noted in the learned cap and raised, as ``simulate`` does."""
+    from core.SBI import pipeline        # here, not at the top: the pipeline brings the training stack with it
+
+    if not getattr(kernel, "mixed", False):
+        raise ValueError("This kernel runs today's entry, one stride and length a call: simulate launches it, and "
+                         "simulate_mixed a kernel built with mixed=True.")
+    refuse_mixed_past_the_guard(clk)
+    device = kernel.device
+    n, row0 = int(params.shape[0]), int(row0)
+    if clk.count != n:
+        raise ValueError(f"A mixed clock holds one stride, length and step for each of the call's {n} recordings; "
+                         f"this one holds {clk.count}.")
+    longest = int(clk.frames.max())
+    given = {"params": params, "inits": inits, "channel_scale": channel_scale, "channel_offset": channel_offset,
+             "measurement_noise": measurement_noise}
+    _check(kernel, rows=n, recordings=1, given=given, drive=drive, normals=None, n_steps=0, row0=row0)
+    words = [nvrtc.U32(int(word)) for word in (*key, *noise_key)]
+    if len(words) != 4:
+        raise ValueError(f"A key is two unsigned 32-bit words; got {key!r} and {noise_key!r}.")
+    components = 0 if drive is None else (int(drive.shape[2]) - 1) // _WIDTH
+    held = _refuse_past_the_budget(kernel, n, 1, longest, components, pipeline)
+    layout = _with_components(kernel, components)
+
+    def on_device(tensor: torch.Tensor) -> torch.Tensor:
+        return tensor.to(device=device, dtype=torch.float32).contiguous()
+
+    try:
+        placeholder = torch.zeros(1, dtype=torch.float32, device=device)
+        step = clk.step.detach().to(device="cpu", dtype=torch.float64)
+        steps = torch.stack([step, torch.sqrt(step)], dim=1).to(torch.float32).to(device).contiguous()
+        # A recording of one frame takes no step after it, so its stride is never read: it is handed as 1, which a
+        # 32-bit whole number holds whatever the stride. Every other stride is below the guard, and so is every count.
+        strides = torch.where(clk.frames > 1, clk.strides, 1).to(device=device, dtype=torch.int32).contiguous()
+        frames = clk.frames.to(device=device, dtype=torch.int32).contiguous()
+        inputs = {name: on_device(tensor) for name, tensor in given.items()}
+        packed = placeholder if drive is None else on_device(drive)
+        out = torch.empty((longest, kernel.n_channels, n), dtype=torch.float32, device=device)
+        drive_out = torch.empty((longest, kernel.n_entries, n), dtype=torch.float32, device=device)
+        final = torch.empty((n, kernel.n_vars), dtype=torch.float32, device=device)
+    except RuntimeError as err:
+        # As in simulate: the free memory was read too high, and the learned cap is what makes the next plan lower.
+        if pipeline._is_oom(err):
+            pipeline._budget_note_oom(held)
+        raise
+
+    def pointer(tensor: torch.Tensor) -> torch.Tensor:
+        # As in simulate: an empty tensor has no storage, and the kernel never reads where it would be.
+        return tensor if tensor.numel() else placeholder
+
+    layout.function(((n + _BLOCK - 1) // _BLOCK, 1, 1), (_BLOCK, 1, 1),
+                    [pointer(inputs["params"]), pointer(inputs["inits"]), steps, strides, frames, pointer(packed),
+                     pointer(inputs["channel_scale"]), pointer(inputs["channel_offset"]),
+                     pointer(inputs["measurement_noise"]), placeholder, pointer(out), pointer(drive_out),
+                     pointer(final), n, nvrtc.U32(row0), int(clk.n_transient), float(clk.transient_step),
+                     math.sqrt(float(clk.transient_step)), n, *words])
+    return Result(channels=out.permute(2, 1, 0), drive=drive_out.permute(2, 1, 0), final=final)
 
 
 def _simulated(kernel, layout_of, launch, *, params: torch.Tensor, inits: torch.Tensor, clk: FrameClock,

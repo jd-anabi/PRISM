@@ -14,6 +14,11 @@ a row run alone at its place equals that row of the batch.
 MEMORY. A call is held whole: one over the memory budget, its packed drive counted, is refused by an out-of-memory
 error before anything is allocated, and an allocation that fails is noted in the planner's learned cap.
 
+THE MIXED CLOCK. One launch of the mixed-clock entry, each recording at a stride and a length of its own, gives each
+recording, bit for bit, what today's entry gives it in a launch of its own stride and length at the same global places,
+driven or spontaneous, with measurement noise; and it holds each recording to the fine-step guard before anything is
+allocated.
+
 THE DRIVE. Each kind of component follows its exact form over a long recording, where today's single-precision tone
 drifts, and on a clock of a time scale for each row with onsets inside the settling (the checks the processor's copy is
 held to as well); an offset with no amplitude still drives the model; and the drive written at the frames is the one
@@ -271,6 +276,119 @@ def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, m
         _simulate(kernel, spec, rows, recordings, key=(1, 2), clk=clk)
     failed = fused.peak_elements(rows, recordings, *sizes)
     assert pipeline._BUDGET_CAP_ELEMENTS == int(failed * pipeline._BUDGET_OOM_BACKOFF)
+
+
+# ── the mixed clock ───────────────────────────────────────────────────────────────────────────────────────────────────
+# Time scales, in ms, at which a frame of 1 ms takes 11, 4 and 1 fine steps of at most 0.025 (the master box's fine
+# step, its longest time scale 40 ms): six of each, so that every recording of a stride has a step of its own.
+_MIXED_TIME_SCALES = {11: torch.linspace(3.64, 3.99, 6, dtype=torch.float64),
+                      4: torch.linspace(10.0, 13.3, 6, dtype=torch.float64),
+                      1: torch.linspace(40.0, 60.0, 6, dtype=torch.float64)}
+
+
+def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs):
+    """One launch of the mixed-clock entry runs recordings of three strides (11, 4 and 1 fine steps a frame) by three
+    lengths (64, 40 and 17 frames), in the order a set's batch puts them in, the longest first and, within a length, the
+    longest stride first; at each stride and length two spontaneous recordings, two driven by a tone and two by a tone,
+    a decaying exponential and a step, each recording at a step, a start, a channel scale and offset and a drive scale
+    of its own, with measurement noise on. Each recording's channel, its drive at the frames and its final state are, bit
+    for bit, those today's entry gives it in a launch of its own stride and length, at the same global places. The
+    mixed launch's outputs run over its longest recording's frames, and each recording is read at its own frames alone:
+    those past them are never written."""
+    spec = specs[_TYPED]
+    compiled = spec.compiled
+    today = fused.build(compiled, [("x", "x")], corrected=True)
+    mixed = fused.build(compiled, [("x", "x")], corrected=True, mixed=True)
+    assert mixed.mixed and not today.mixed and mixed.source != today.source
+    conditions, each, row0 = _conditions(), 2, 5
+    runs, strides, frames, t_scales = [], [], [], []
+    for n_frames in (64, 40, 17):
+        for stride in (11, 4, 1):
+            scales = _MIXED_TIME_SCALES[stride]
+            for slot in range(len(conditions)):
+                first = len(strides)
+                runs.append((first, first + each, slot))
+                strides += [stride] * each
+                frames += [n_frames] * each
+                t_scales.append(scales[slot * each:(slot + 1) * each])
+    n = len(strides)
+    t_scales = torch.cat(t_scales)
+    strides = torch.tensor(strides, dtype=torch.int64)
+    assert torch.equal(clock.strides_for((1.0 / t_scales) / 0.025), strides)
+    clk = fused.MixedClock(strides=strides, frames=torch.tensor(frames, dtype=torch.int64),
+                           step=(1.0 / t_scales) / strides.double(), t_scale=t_scales, n_transient=40,
+                           transient_step=0.025, dt_exp=1.0)
+    params, starts = _params(spec, n), _starts(n, 1)
+    channel_scale = torch.linspace(0.5, 1.5, n, device=_CARD).unsqueeze(1)
+    channel_offset = torch.linspace(-1.0, 1.0, n, device=_CARD).unsqueeze(1)
+    drive_scale = torch.linspace(5.0, 15.0, n, device=_CARD).unsqueeze(1)
+    noise = torch.tensor([0.05], device=_CARD)
+    key, noise_key = fused.key_from_seed(21), fused.key_from_seed(22)
+    width = 1 + 3 * 9
+    packed = torch.zeros((n, 1, width), device=_CARD)
+    packed[:, :, 0] = 1.0
+    wanted = []
+    for first, stop, slot in runs:
+        run = clk.run(first, stop)
+        assert (run.stride, run.n_points) == (int(strides[first]), frames[first])
+        pack = None
+        if conditions[slot] is not None:
+            pack = fused.pack_drive(compiled, [conditions[slot]], drive_scale[first:stop], run, stop - first, 1)
+            packed[first:stop, :, :pack.shape[2]] = pack
+        wanted.append(fused.simulate(today, params=params[first:stop], inits=starts[first:stop], clk=run,
+                                     recordings_per_row=1, drive=pack, channel_scale=channel_scale[first:stop],
+                                     channel_offset=channel_offset[first:stop], measurement_noise=noise, key=key,
+                                     noise_key=noise_key, row0=row0 + first))
+    got = fused.simulate_mixed(mixed, params=params, inits=starts, clk=clk, drive=packed, channel_scale=channel_scale,
+                               channel_offset=channel_offset, measurement_noise=noise, key=key, noise_key=noise_key,
+                               row0=row0)
+    assert got.channels.shape == (n, 1, 64) and got.drive.shape == (n, 1, 64) and got.final.shape == (n, 3)
+    for (first, stop, slot), want in zip(runs, wanted):
+        own = frames[first]
+        assert torch.equal(got.channels[first:stop, :, :own], want.channels), (first, slot)
+        assert torch.equal(got.drive[first:stop, :, :own], want.drive), (first, slot)
+        assert torch.equal(got.final[first:stop], want.final), (first, slot)
+    driven = [first for first, _stop, slot in runs if slot]
+    assert all(bool((got.drive[first, :, :frames[first]] != 0).any()) for first in driven)
+
+
+def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):
+    """The mixed-clock entry holds each recording of a call to the fine-step guard, before anything is allocated or
+    launched: a recording whose fine steps after its first frame reach 2^24, though the recordings before it stay within
+    the guard, refuses the call under the experiment, naming its own steps, and so does a settling as long; a call
+    whose recordings each stop one step short of it reaches the launch."""
+    kernel = fused.build(specs["SHM"].compiled, [("x", "x")], corrected=True, mixed=True)
+    monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
+    budget, read = pipeline.sim_memory_budget_elements, []
+
+    def reading(*args, **kwargs):
+        read.append(args)
+        return budget(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", reading)
+
+    def run(strides: list, frames: list, n_transient: int):
+        count = len(strides)
+        clk = fused.MixedClock(strides=torch.tensor(strides, dtype=torch.int64),
+                               frames=torch.tensor(frames, dtype=torch.int64),
+                               step=torch.full((count,), 0.01, dtype=torch.float64),
+                               t_scale=torch.ones(count, dtype=torch.float64), n_transient=n_transient,
+                               transient_step=0.01, dt_exp=1.0)
+        fused.simulate_mixed(kernel, params=torch.zeros((count, 0), device=_CARD),
+                             inits=torch.ones((count, 2), device=_CARD), clk=clk, drive=None,
+                             channel_scale=torch.ones((count, 1), device=_CARD),
+                             channel_offset=torch.zeros((count, 1), device=_CARD),
+                             measurement_noise=torch.zeros(1, device=_CARD), key=(1, 2), noise_key=(3, 4))
+
+    for strides, frames, n_transient, said in (([1, 2, 4096], [2, 3, 4097], 10, "16,777,216 fine steps after"),
+                                               ([1, 1], [2, 2], 2 ** 24, "settle for 16,777,216 fine steps")):
+        with pytest.raises(Refusal) as caught:
+            run(strides, frames, n_transient)
+        assert caught.value.field == "experiment" and said in caught.value.message, caught.value.message
+    assert read == []
+    with pytest.raises(_Launched):
+        run([1, 4095], [2, 4098], 10)                         # 4095 * 4097 = 2^24 - 1 fine steps
+    assert read
 
 
 # ── the step, against today's compiled step ───────────────────────────────────────────────────────────────────────────

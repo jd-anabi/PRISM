@@ -38,6 +38,8 @@ import torch
 RECORD_CLOCK = "frame-exact/2"
 
 _BELOW_ONE = 1.0 - 1e-6
+# The ratios ``strides_for`` takes lie below this: their strides are within 64-bit whole numbers.
+_STRIDES_BELOW = 2.0 ** 63
 
 
 def stride_for(r: float) -> int:
@@ -48,7 +50,13 @@ def stride_for(r: float) -> int:
 def strides_for(ratios: torch.Tensor) -> torch.Tensor:
     """``stride_for`` of each of ``ratios`` (each a frame's certified steps, a float64 tensor) in one tensor operation,
     the same arithmetic in double precision: a whole number of fine steps per frame for each, int64, of the ratios'
-    shape."""
+    shape. It takes the ratios below 2^63, whose strides 64-bit whole numbers hold: a ValueError, naming the first,
+    for a ratio at or past it, whose stride the cast need not hold (soon past it, it comes back negative), or one that
+    is not a finite number."""
+    bad = ~(torch.isfinite(ratios) & (ratios < _STRIDES_BELOW))
+    if bool(bad.any()):
+        raise ValueError(f"A frame's certified steps are a finite number below 2**63, whose stride 64-bit whole "
+                         f"numbers hold; got {float(ratios[bad].reshape(-1)[0])!r}.")
     return torch.clamp(torch.ceil(_BELOW_ONE * ratios), min=1).to(torch.int64)
 
 
