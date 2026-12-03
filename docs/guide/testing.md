@@ -119,8 +119,8 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 7 in `tests/test_statistic_sets.py`, 28 in `tests/test_training_rows.py` and 1
-    in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
+    representation's: 8 in `tests/test_statistic_sets.py`, 3 in `tests/test_driven_numbers.py`, 28 in
+    `tests/test_training_rows.py` and 1 in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -222,13 +222,21 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (36 tests, 7 of them on the card): the generic set's 47 numbers
-  against independent float64 computations of their definitions in numpy and scipy, and against
-  known answers; its properties (an offset or a scale, a stationary recording's start, a batch
-  against its rows one at a time, float32 against float64) and its edges (a constant recording, a
-  non-finite one, no peak); today's features bit for bit as today's code computes them; and
-  choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
-  nearest names). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
+  `tests/test_statistic_sets.py` (40 tests, 8 of them on the card): the generic set's first 47
+  numbers against independent float64 computations of their definitions in numpy and scipy, and
+  against known answers; its properties (an offset or a scale, a stationary recording's start, a
+  batch against its rows one at a time, float32 against float64) and its edges (a constant
+  recording, a non-finite one, no peak); version 3 opening with version 2's numbers, bit for bit;
+  today's features bit for bit as today's code computes them; what a set is given and its refusals;
+  and choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
+  nearest names). `tests/test_driven_numbers.py` (19 tests, 3 of them on the card): the generic
+  set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
+  nonlinearity's second harmonic, a locked tone's coherence and an unlocked neighbour's) and against
+  an independent float64 computation (numpy's least squares and FFT) on random tones; their flags (a
+  multiple at the Nyquist limit, a component of no amplitude or of another kind, two regressors
+  closer than a bin, a constant response, a spontaneous recording); and their properties (the tones'
+  order, a batch against its rows one at a time, float32 against float64, nothing read back to the
+  processor on the card). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
@@ -705,25 +713,31 @@ process has built the processor's copy.
 
 ## The representation's card tests
 
-The four modules of the hybrid representation, `core/SBI/statistic_sets.py`,
-`core/SBI/training_rows.py`, `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by
-no front end yet ([The hybrid representation](architecture.md#the-hybrid-representation)), and
-nothing the card smoke gate runs reaches them. Their card tests are the 36 gpu-marked tests of their
-three suites, which run inside every fast gate when a card is present. After touching one of the
-four, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run
-on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_training_rows.py tests/test_hybrid.py -q`.
+The five modules of the hybrid representation, `core/SBI/statistic_sets.py`,
+`core/SBI/generic_set.py`, `core/SBI/training_rows.py`, `core/SBI/hybrid.py` and
+`core/SBI/hybrid_training.py`, are called by no front end yet
+([The hybrid representation](architecture.md#the-hybrid-representation)), and nothing the card
+smoke gate runs reaches them. Their card tests are the 40 gpu-marked tests of their four suites,
+which run inside every fast gate when a card is present. After touching one of the five, or
+`core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
+card, run them alone, from the repository root:
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_training_rows.py tests/test_hybrid.py -q`.
 
-- `tests/test_statistic_sets.py`, 7: on the card, the generic set's two kernels compiled and loaded,
+- `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
   the same numbers, and every other card test passing); float32 within each number's tolerance of
   float64; a batch against its rows one at a time, its halves and its frame-major copy, bit for bit, and
   1,024 recordings of 1,000 frames against their halves; a recording that is not finite, in either
   set, a row of NaN beside neighbours it leaves as they were; today's features bit for bit as today's
-  code computes them on the card; and each set at the shortest and the longest recording, 1,024
-  recordings of 1,000 frames and as many of 60,000 as the card's memory budget holds at the most
-  either set was measured to hold, 93 bytes a frame a recording, at most 1,024 (so a card short of
-  memory runs fewer rather than failing), finite, of its width, with no out-of-memory error.
+  code computes them on the card; version 3's first 47 numbers bit for bit version 2's; and each set
+  at the shortest and the longest recording, the generic set driven too, 1,024 recordings of 1,000
+  frames and as many of 60,000 as the card's memory budget holds at the most either set was measured
+  to hold, 93 bytes a frame a recording, at most 1,024 (so a card short of memory runs fewer rather
+  than failing), finite, of its width, with no out-of-memory error.
+- `tests/test_driven_numbers.py`, 3: on the card, the driven numbers of a batch against its rows one
+  at a time and its halves, bit for bit; float32 within each number's tolerance of float64; and the
+  driven numbers computed with torch's synchronisation check set to raise, so that nothing reads a
+  value back to the processor.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
@@ -779,6 +793,13 @@ recordings of 10,000 frames it took 152.6 µs a recording alone, and a sub-batch
 to 5.7 s for the network's pass over the same rows (7.9 s the first time, cuDNN choosing its
 kernels) and 0.4 s for the validation loss; in the fresh-rows training a pass took 18.0 s on
 average, and an epoch with its pass 24.0 s.
+
+The generic set's version 3 adds the driven numbers. Measured on 2 December 2026 on the card, at a
+batch of 1,024 float32 recordings driven by two tones on one entry point, the driven numbers alone
+took 8.2 and 22.4 µs a recording at 1,000 and 10,000 frames, against version 2's 22.0 and 34.3 µs in
+the same run (0.37 and 0.65 of it). At 60,000 frames version 3 of a driven batch peaked at about 78
+bytes a frame a recording, the recordings and the drive held: version 2's own peak, the driven
+numbers' being about 50.
 
 ## What a green suite does not certify
 

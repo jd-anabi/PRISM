@@ -145,11 +145,14 @@ when it holds nothing but a docstring.
   through `gen_obs`, only when it is asked for by name; it writes nothing
   ([An experiment's recordings](#an-experiments-recordings)).
 - `statistic_sets.py`: the named, versioned statistic sets a posterior can read off a batch of one
-  channel's recordings (`StatisticSet`, `SETS`): the generic set's 47 numbers (`GENERIC`) and
-  today's features, groups A to F with their flags (`FEATURES`); a choice of sets, each whole or
-  some of its numbers by name or by group (`choose`, `Chosen`); and a choice's numbers for a batch
-  (`compute`), each row's its own whatever batch it is in
-  ([The hybrid representation](#the-hybrid-representation)).
+  channel's recordings (`StatisticSet`, `SETS`): the generic set's 73 numbers (`GENERIC`) and
+  today's features, groups A to F with their flags (`FEATURES`); what a set is given of a batch
+  (`SetInput`); a choice of sets, each whole or some of its numbers by name or by group (`choose`,
+  `Chosen`); and a choice's numbers for a batch (`compute`), each row's its own whatever batch it is
+  in ([The hybrid representation](#the-hybrid-representation)).
+- `generic_set.py`: the generic set's code: version 2's 47 numbers off the response alone
+  (`version_2`), the 26 driven numbers read at the tones of a driven recording's drive
+  (`driven_numbers`), and version 3, the two joined (`version_3`).
 - `reduced.py`: what the trainer reads of a recording (`Reduced`), in a module of its own that
   imports nothing of PRISM, so that the network and the trainer read it without importing the
   trainer's simulation call.
@@ -1647,8 +1650,9 @@ imports the fused simulator.
 
 ## The hybrid representation
 
-Four modules build a new way for a posterior to read one spontaneous recording of one channel:
-`core.SBI.statistic_sets`, the numbers computed from a recording; `core.SBI.training_rows`, a
+Five modules build a new way for a posterior to read one spontaneous recording of one channel:
+`core.SBI.statistic_sets` and `core.SBI.generic_set`, the numbers computed from a recording (the
+generic set's code in the second); `core.SBI.training_rows`, a
 training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
 and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. Nothing in the window
 or the command line calls them yet, and none writes a file; the suites run them
@@ -1667,10 +1671,16 @@ network and the trainer import and annotate with
 - **A statistic set** (`statistic_sets.StatisticSet`) is a name; a version, raised by hand when what
   the set computes changes, as `fused.SIMULATOR_VERSION` is; the names of its numbers, in order, its
   validity flags among them; which numbers each flag marks; groups, each a shortcut for several of
-  its names; and a function of a batch of recordings, `(rows, frames)` in the channel's units, and
-  of the frame interval in the cell's time unit, to `(rows, numbers)` float32 on the recordings'
-  device, which computes in the recordings' own precision and leaves them as they were. Two ship:
-  `generic`, version 2, 47 numbers computed the same way for any model; and `features`, version
+  its names; and a function of a batch's `statistic_sets.SetInput` to `(rows, numbers)` float32 on
+  the recordings' device, which computes in the recordings' own precision and leaves them as they
+  were. A `SetInput` holds the recordings' raw response, `(rows, frames)` in the channel's units; the
+  frame interval in the cell's time unit; and, for driven recordings, the drive at each entry point,
+  `(rows, entry points, frames)`, and each recording's tones, `(rows, 2, 2)` float64, a frequency in
+  cycles per unit of the frame interval's time and an entry point's index each, NaN where there is
+  none; it is checked when made, a `ValueError` for what does not fit. Two sets ship: `generic`,
+  version 3, 73 numbers computed the same way for any model (`core.SBI.generic_set`: version 2's 47
+  off the response alone, `version_2`, then 26 read at the tones of the drive, the group `driven`,
+  `driven_numbers`), a spontaneous recording reading the 26 as 0; and `features`, version
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
   computed by calling today's code unchanged (`summaries.gen_stats` on the spontaneous recordings,
   as today's training computes them), group G's eleven columns, the response to a tone, left out.
@@ -1686,16 +1696,17 @@ network and the trainer import and annotate with
 - **A batch is its rows, bit for bit.** The generic set computes every number of a row from that row
   alone, by operations whose result for one element does not depend on how many rows there are:
   elementwise arithmetic, sorting, the largest and the smallest, gathers, counts in integers, FFTs,
-  and sums in an order fixed by the length alone (`statistic_sets.row_sums`: windows of 64 summed in
+  and sums in an order fixed by the length alone (`generic_set.row_sums`: windows of 64 summed in
   turn, then their sums, by average pooling with a divisor of 1; the peak width's smoothings,
-  `statistic_sets._smoothings`, from blocks whose sums are two of the last level's). torch's own
+  `generic_set._smoothings`, from blocks whose sums are two of the last level's). torch's own
   reductions are not used for a sum: on the card the order in which they add a row depends on how
   many rows there are. On the processor the FFTs and the arc tangent are numpy's: torch's FFT there
   gives a row alone other
   bits than the same row in a batch, and torch's arc tangent computes the last elements of a buffer
   otherwise than the rest. A batch in another layout, a frame-major block handed over transposed as
-  a simulator's output is, is copied into rows once (`statistic_sets._checked`). So a batch cut into
-  parts of any size gives the same numbers, on either device
+  a simulator's output is, is copied into rows once (`generic_set.checked`). The driven numbers'
+  fits are solved by Gauss-Jordan elimination, elementwise, every other sum taken a term at a time in
+  a fixed order. So a batch cut into parts of any size gives the same numbers, on either device
   (`tests/test_statistic_sets.py::test_a_batch_gives_what_its_rows_give_one_at_a_time`). Today's
   features are not held to it: today's code computes in sub-batches of 256 rows, so a row's last bits
   can depend on the rows beside it.
@@ -1708,9 +1719,11 @@ network and the trainer import and annotate with
   without fused multiply-adds (a frame's powers it takes in double), and sums in double precision. The
   spectrum, the FFTs, the band-pass, the sort and the bicoherence stay torch's. The processor, float64
   recordings and a card where NVRTC cannot compile the kernels (one warning record,
-  `statistic_sets._card_kernels`) take torch's path for everything, and the two paths agree within
-  float32's rounding. At its peak the generic set holds about 68 bytes a frame a recording on the
-  card, about 4 GB for 1,024 recordings of 60,000 frames.
+  `generic_set._card_kernels`) take torch's path for everything, and the two paths agree within
+  float32's rounding. The driven numbers are torch's operations in float64 on either device, and read
+  no value back to the processor. At its peak the generic set holds about 74 bytes a frame a
+  recording on the card, the recordings among them, and 78 with a drive of one entry point beside
+  them, about 4.5 GB for 1,024 recordings of 60,000 frames.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the
@@ -1810,7 +1823,7 @@ network and the trainer import and annotate with
   above 0: a constant recording, or one with a frame that is not finite); its offset, the mean; its
   log scale, the log of the deviation; the chosen sets' numbers, at the frame interval in the cell's
   time unit; whether all of these are finite; and its final state. Every sum over frames is taken in
-  an order fixed by the recording's length alone (`statistic_sets.row_sums`), so that a recording's
+  an order fixed by the recording's length alone (`generic_set.row_sums`), so that a recording's
   trace, offset and log scale are its own whatever batch it is in. Since parts are cut in whole
   sub-batches aligned to each stride's first row, a recording's batch-mates in the statistic sets
   never depend on how memory cut the pass: a pass is the same, bit for bit, however it is cut, for

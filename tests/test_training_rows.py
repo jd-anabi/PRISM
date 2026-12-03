@@ -55,8 +55,11 @@ from core.SBI.reduced import Reduced
 from core.Solvers import fused, nvrtc
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
-_GENERIC = (statistic_sets.choose("generic"),)
-_BOTH = (statistic_sets.choose("generic"), statistic_sets.choose("features"))
+# The generic set without its driven numbers: the recordings here are spontaneous, and the numbers the set then gives
+# are its first 47, those of the version before the driven numbers, bit for bit.
+_SPONTANEOUS = tuple(group for group in statistic_sets.GENERIC.groups if group != "driven")
+_GENERIC = (statistic_sets.choose("generic", _SPONTANEOUS),)
+_BOTH = (statistic_sets.choose("generic", _SPONTANEOUS), statistic_sets.choose("features"))
 _FIELDS = ("traces", "offset", "log_scale", "statistics", "finite", "final")
 # Time scales, in ms, whose strides on the master box (its longest time scale 40 ms, a frame of 1 ms) are 1 fine step a
 # frame (40), 2 (from 38 to 22), 4 (from 12 to 10.5) and 8 (from 5.2 to 5): fourteen rows at four strides.
@@ -406,7 +409,7 @@ def test_the_reduction_equals_the_kernels_own_output(noisy, typed, cfg):
     torch.testing.assert_close(got.traces.double(), torch.from_numpy(z), rtol=2 ** -23, atol=1e-9)
     torch.testing.assert_close(got.offset.double(), torch.from_numpy(mean), rtol=2 ** -23, atol=0.0)
     torch.testing.assert_close(got.log_scale.double(), torch.from_numpy(np.log(std)), rtol=2 ** -23, atol=0.0)
-    numbers = statistic_sets.compute(_BOTH, recorded, cfg.dt_exp).cpu()
+    numbers = statistic_sets.compute(_BOTH, statistic_sets.SetInput(recorded, cfg.dt_exp)).cpu()
     assert torch.equal(_bits(got.statistics), _bits(numbers))
     assert torch.equal(_bits(got.final), _bits(final.cpu())) and bool(got.finite.all())
     assert got.statistics.shape == (6, len(_BOTH[0].columns) + len(_BOTH[1].columns))
@@ -723,11 +726,11 @@ def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(request, 
         else:
             real, calls = statistic_sets.compute, []
 
-            def compute(chosen, recordings, frame_interval):
-                calls.append(recordings.shape[0])
+            def compute(chosen, inputs):
+                calls.append(inputs.traces.shape[0])
                 if len(calls) == 1:
                     raise short
-                return real(chosen, recordings, frame_interval)
+                return real(chosen, inputs)
 
             failing.setattr(statistic_sets, "compute", compute)
         with caplog.at_level(logging.INFO, logger="core"):

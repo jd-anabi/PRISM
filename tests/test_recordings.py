@@ -1553,7 +1553,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
 # The modules that read no other module's private name, by their paths under the repository. A module of the path that
 # trains a posterior on recordings simulated on the card joins the list as it lands.
 _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
-                         "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py")
+                         "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
+                         "core/SBI/generic_set.py", "core/SBI/statistic_sets.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

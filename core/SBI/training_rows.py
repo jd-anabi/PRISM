@@ -64,7 +64,7 @@ deviation, both in double precision, rounded once to single precision (0 through
 0: a constant recording, or one with a frame that is not finite); its offset, the mean; its log scale, the log of the
 deviation; the chosen sets' numbers (``statistic_sets.compute``, at the frame interval in the cell's time unit); and
 whether all of these are finite. Every sum over frames is taken in an order fixed by the recording's length alone
-(``statistic_sets.row_sums``), so that a recording's trace, offset and log scale are its own whatever batch it is in.
+(``generic_set.row_sums``), so that a recording's trace, offset and log scale are its own whatever batch it is in.
 Since parts are cut in whole sub-batches aligned to their stride's first row, a recording's batch-mates in the statistic
 sets never depend on how memory cut the pass: a pass is the same, bit for bit, however it is cut, for any set. Below one
 sub-batch (a budget that holds less than one, or a halving past one), the traces, offsets, log scales and marks and the
@@ -87,7 +87,7 @@ import torch
 from core import config, drives
 from core.Helpers import units
 from core.Models import user_model
-from core.SBI import clock, pipeline, recordings, statistic_sets
+from core.SBI import clock, generic_set, pipeline, recordings, statistic_sets
 from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.reduced import Reduced
 from core.Solvers import fused
@@ -417,15 +417,15 @@ def _reduced_rows(x: torch.Tensor, frame_interval: float, chosen: tuple) -> tupl
     """One sub-batch's reduction on x's device, x (rows, frames) float32: its traces, offsets, log scales, numbers and
     marks, as ``Reduced`` holds them. The chosen sets' numbers first, while nothing else is held; then each recording's
     mean and population standard deviation in double precision, its deviations from the mean summed after the mean is
-    taken off, each sum in an order fixed by the length alone (``statistic_sets.row_sums``), so that a row's values are
+    taken off, each sum in an order fixed by the length alone (``generic_set.row_sums``), so that a row's values are
     its own; and its trace, the deviations over the standard deviation, rounded once to single precision, 0 where that
     is not above 0. A recording's mean is finite exactly when every frame is."""
-    numbers = statistic_sets.compute(chosen, x, frame_interval)
+    numbers = statistic_sets.compute(chosen, statistic_sets.SetInput(x, frame_interval))
     frames = x.shape[1]
     z = x.double()
-    mean = statistic_sets.row_sums(z) / frames
+    mean = generic_set.row_sums(z) / frames
     z.sub_(mean[:, None])
-    deviation = torch.sqrt(statistic_sets.row_sums(z * z) / frames)
+    deviation = torch.sqrt(generic_set.row_sums(z * z) / frames)
     spread = deviation > 0
     z.div_(torch.where(spread, deviation, torch.ones_like(deviation))[:, None])
     traces = z.to(torch.float32)

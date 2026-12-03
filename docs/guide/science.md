@@ -1386,19 +1386,22 @@ computes, set against today's:
 
 The hybrid representation ([The hybrid representation](#the-hybrid-representation), below) reads,
 beside its learned part or in its place, numbers that named, versioned statistic sets compute from
-each recording (`core.SBI.statistic_sets`; how they are computed is under
+each recording (`core.SBI.statistic_sets`, the generic set's code in `core.SBI.generic_set`; how
+they are computed is under
 [The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
 chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
 so that no number is read without the flag that says whether it is a measurement. Two sets ship;
 nothing in the window or the command line chooses one yet.
 
-- **The generic set** (`generic`, version 2) is computed the same way for any model, from a
-  recording of one channel. Every number is read off the recording standardised by its own
-  mean and standard deviation, which travel beside the numbers as the recording's offset and log
-  scale, so that an offset or a scale of the recording changes none of the 47; and frequencies are in
-  cycles a frame and lags in frames, so that every band edge and every lag is fixed whatever the
-  model's time scale. Its groups are `spectrum`, `peak`, `rolloff`, `autocorrelation`, `amplitude`,
-  `around_peak` and `shape`.
+- **The generic set** (`generic`, version 3) is computed the same way for any model, from a
+  recording of one channel: 73 numbers, the 47 of its version 2 first, then 26 driven numbers read
+  at the tones of a driven recording's drive, which a spontaneous recording reads as 0. Each of the
+  47 is read off the recording standardised by its own mean and standard deviation, which travel
+  beside the numbers as the recording's offset and log scale, so that an offset or a scale of the
+  recording changes none of them; and frequencies are in cycles a frame and lags in frames, so that
+  every band edge and every lag is fixed whatever the model's time scale. Its groups are `spectrum`,
+  `peak`, `rolloff`, `autocorrelation`, `amplitude`, `around_peak` and `shape`, and `driven` for the
+  26; the set chosen without `driven` reads version 2's 47 numbers, bit for bit.
 - **Today's features** (`features`, version `core.SBI.statistics.FEATURE_SET_VERSION`, 1) are groups
   A to F of [Conditioning features](#conditioning-features), 30 features, and their eight flags,
   computed by calling today's code as today's training computes them, on the recording in the
@@ -1425,6 +1428,35 @@ ratio whose denominator is 0, as a constant recording's are, reads 0.
 
 `peak_clear` marks the four numbers around the peak and `bicoherence_peak`, and `crossings_enough`
 marks `crossing_cv`; each of the flags is chosen with any number it marks.
+
+**The generic set's 26 driven numbers.** A driven recording's tones are at most two of its drive's
+sinusoidal components, each a frequency f and the entry point it drives, read in order of frequency,
+tone 1 the lower; f is in cycles per unit of the frame interval's time (Hz for a frame interval in
+seconds), and a component of another kind (a step, a ramp, a square wave) is no tone. The drive at
+each tone comes from a least-squares fit of the drive at the tone's entry point on a constant and the
+cosine and the sine of the fundamental of each tone there, the response's from one least-squares fit
+of the response on a constant and the cosine and the sine at every multiple read; a cos + b sin is
+read as M sin(2π f t + φ), M = √(a² + b²) and φ = atan2(a, b), here M_d and φ_d for the drive and M_r
+and φ_r for the response. For each tone, at its fundamental and its second and third multiples
+(k = 1, 2, 3), with T the recording's length:
+
+| numbers | each |
+|---|---|
+| `tone1_gain_1f`, `tone1_gain_2f`, `tone1_gain_3f`, and tone 2's | log(max(M_r, 1e-6 std(r))) − log(M_d), std(r) the response's standard deviation: the response's amplitude at k f over the drive's at f |
+| `tone1_phase_cos_1f`, `tone1_phase_sin_1f`, ..., and tone 2's | the cosine and the sine of φ_r − k φ_d, the response's phase at k f less k times the drive's at f |
+| `tone1_present_1f`, `tone1_present_2f`, `tone1_present_3f`, and tone 2's | 1 when the multiple is read, else 0 with its gain and phase |
+| `tone1_coherence`, `tone2_coherence` | P / (P + B): P = M_r² / 2 at the fundamental and B the power of the fit's residual in the bins within 2/T of the tone; 1 for a response locked to the tone, 1 / (1 + a²) beside an unlocked neighbour of a times its amplitude on a bin of the band; 0 when the fundamental is not read |
+
+A tone is present when its drive's amplitude is more than 1e-6 of the root mean square of the drive
+at its entry point, so that a component of no amplitude reads as absent whatever the fit's rounding
+leaves of it. A multiple is read when its tone is present, the response is not constant, and it lies
+at least a bin, 1/T, from 0, from its own mirror at the Nyquist limit and from every multiple read
+before it, in the order tone 1's fundamental, tone 2's, tone 1's second multiple, and so on: T frames
+cannot tell apart two sinusoids closer than a bin, so the later is left out of the fit, its flag 0,
+and every number stays finite. A multiple at or within half a bin of the Nyquist limit, and a tone of
+less than one cycle in T, are not read. `tone1_present_kf` marks that multiple's gain and phase, and
+at k = 1 the coherence too. The fits are solved in float64 by their normal equations, without forming
+their design matrices or the residual (closed forms in the Dirichlet kernel and sums over the frames).
 
 **Choices made by measurement.**
 
@@ -1461,6 +1493,10 @@ spread and the phase diffusion. The peak's bin, the smoothing its width was read
 the crossings came out the same in both precisions: they move only for a value within float32's
 rounding of a threshold. Each number's tolerance in the suite is about ten times its largest
 deviation, rounded up (`tests/test_statistic_sets.py::test_float32_stays_within_its_tolerance_of_float64`).
+The driven numbers compute in float64 from the recordings and the drive as they are handed over:
+measured on 2 December 2026, float32 recordings and drives read as the same in float64 within 1.7e-6
+in a gain, 1.6e-6 in a phase's cosine or sine and 4e-7 in a coherence, every flag the same
+(`tests/test_driven_numbers.py::test_float32_traces_read_as_float64_ones_within_tolerance`).
 An amplitude of 1e-20 or 1e20, whose squares leave float32's range, costs nothing, the deviations
 being scaled by a power of two before they are squared; an offset far above the spread costs the
 recording's own resolution, a float32 near 1e3 spreads holding it to 6e-5 of the spread
@@ -1493,7 +1529,13 @@ pairs the coupling makes; and the peak's flag switches where the reference's rat
 same file holds the set's properties (an offset or a scale, a stationary recording's start, a batch
 against its rows one at a time, float32 against float64) and its edges (a constant recording finite
 with both flags 0, a non-finite one a row of NaN, no peak the flagged numbers 0), and today's
-features to today's code, bit for bit.
+features to today's code, bit for bit. `tests/test_driven_numbers.py` holds each driven number to an
+independent float64 computation of its definition (`numpy.linalg.lstsq` on the design matrices and
+numpy's FFT of the residual), on one or two random tones, on one entry point or two, beside a
+component of another kind and in noise, at 1,000 and 10,000 frames
+(`::test_driven_numbers_match_a_float64_reference`); and to known answers: a linear filter's gain and
+phase at its tone, a quadratic nonlinearity's second harmonic, a coherence of 1 for a locked tone and
+1 / (1 + a²) beside an unlocked neighbour, and each flag's edges.
 
 ## The hybrid representation
 

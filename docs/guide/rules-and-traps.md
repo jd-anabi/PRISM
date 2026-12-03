@@ -903,7 +903,7 @@ How the statistic sets, the trainer's simulation call, the network and its train
   the memory it finds, which another reading of the free memory, or a halving after an out-of-memory
   error, changes from pass to pass; a cut that moved a recording's numbers would give a training
   other rows from the same seed, with nothing to show it. Guard: the generic set computes every
-  number of a row from that row alone (`core.SBI.statistic_sets.row_sums`, sums in an order fixed by
+  number of a row from that row alone (`core.SBI.generic_set.row_sums`, sums in an order fixed by
   the length; numpy's FFTs and arc tangent on the processor; on the card, its two kernels, one block
   a row); and `core.SBI.training_rows.RowSimulator` launches each part at its rows' global places
   and cuts and halves parts in whole sub-batches of `training_rows.SUB_BATCH` recordings, counted
@@ -951,7 +951,7 @@ How the statistic sets, the trainer's simulation call, the network and its train
   weight, and the spread's covariance; and today's statistics map a value that is not finite to 0,
   so the row's flags would read as valid ([Conditioning features](science.md#conditioning-features)).
   Guard: a frame that is not finite makes a set's row NaN, its neighbours left as they were
-  (`statistic_sets._standardised` zeroes it before the generic set computes anything, and the
+  (`generic_set._standardised` zeroes it before the generic set computes anything, and the
   features' function hands today's code zeros in its place and makes its row NaN after); the
   trainer's call marks a row not finite when a frame, its offset, its log scale or a number is not
   (`reduced.Reduced.finite`); and the scaling, the spread, the trainer and the evaluation read

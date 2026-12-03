@@ -1,7 +1,11 @@
-"""The statistic sets a posterior can read (core/SBI/statistic_sets.py): the generic set against independent float64
-references and known answers, its properties and its edges, today's features through the set, and choosing.
+"""The statistic sets a posterior can read (core/SBI/statistic_sets.py, the generic set's code in
+core/SBI/generic_set.py): the generic set's first 47 numbers against independent float64 references and known answers,
+their properties and their edges, today's features through the set, and choosing. Its 26 driven numbers have a suite of
+their own (tests/test_driven_numbers.py).
 
 WHAT THESE LOCK DOWN
+    * The generic set is version 3: version 2's 47 numbers, bit for bit, then the 26 driven numbers, a group of their
+      own, whose flags mark what they flag; chosen without that group it reads version 2's numbers alone.
     * Each of the generic set's 47 numbers equals an independent float64 computation of its definition, written here in
       numpy and scipy, on Ornstein-Uhlenbeck, noisy-sinusoid and skewed recordings of 1,000, 10,000 and 60,000 frames,
       the module run in float64; the flags are equal. The references share nothing with the module but the definitions:
@@ -28,7 +32,7 @@ WHAT THESE LOCK DOWN
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
     * On the card: the generic set's two kernels compile and load, and each set runs at the shortest and the longest
-      recordings, the longest in as many as the card's memory budget holds, at most 1,024.
+      recordings, spontaneous and driven, the longest in as many as the card's memory budget holds, at most 1,024.
 
 The card's tests are marked for the card. Nothing here writes a file.
 """
@@ -43,6 +47,7 @@ from numpy.polynomial import hermite_e
 
 # pipeline first: it imports summaries at its foot, and summaries imported first would meet it half-built
 from core.SBI import pipeline
+from core.SBI import generic_set
 from core.SBI import statistic_sets as sets
 from core.SBI import statistics, summaries
 
@@ -55,15 +60,29 @@ NAMES = (*(f"band_{i:02d}" for i in range(1, 13)), "peak_freq", "peak_width", "p
          "bicoherence_peak", "bicoherence_mean", "crossing_cv", "crossings_enough")
 FLAGS = ("peak_clear", "crossings_enough")
 MARKED_BY_THE_PEAK = ("envelope_cv", "inst_freq_spread", "phase_diffusion", "envelope_freq_corr", "bicoherence_peak")
+# The driven numbers, for each tone (two, in order of frequency): at each multiple of its frequency the gain, the
+# phase's cosine and sine, and the flag that marks them; then the coherence, which the fundamental's flag marks too.
+DRIVEN = tuple(name for c in (1, 2) for name in (
+    *(f"tone{c}_{what}_{k}f" for k in (1, 2, 3) for what in ("gain", "phase_cos", "phase_sin", "present")),
+    f"tone{c}_coherence"))
+DRIVEN_FLAGS = {f"tone{c}_present_{k}f": (*(f"tone{c}_{what}_{k}f" for what in ("gain", "phase_cos", "phase_sin")),
+                                          *((f"tone{c}_coherence",) if k == 1 else ()))
+                for c in (1, 2) for k in (1, 2, 3)}
 ON_THE_CARD = pytest.param("cuda", marks=pytest.mark.gpu)
 
 
 def _generic(recordings, device="cpu"):
-    """The generic set of a batch of recordings, as a float64 numpy array: the module runs in the recordings' dtype."""
+    """Version 2 of the generic set, its first 47 numbers, of a batch of recordings, as a float64 numpy array: the
+    module runs in the recordings' dtype."""
     x = torch.as_tensor(np.asarray(recordings)).to(device)
-    out = sets.compute([sets.choose("generic")], x, 1.0)
+    out = generic_set.version_2(x, 1.0)
     assert out.dtype == torch.float32 and out.device == x.device and out.shape == (x.shape[0], len(NAMES))
     return out.cpu().double().numpy()
+
+
+def _computed(chosen, recordings, frame_interval, drive=None, tones=None):
+    """The chosen sets' numbers for a batch of recordings, through the registry."""
+    return sets.compute(chosen, sets.SetInput(recordings, frame_interval, drive=drive, tones=tones))
 
 
 def _named(row):
@@ -598,22 +617,22 @@ def test_a_batch_gives_what_its_rows_give_one_at_a_time(device):
         rows = _mixed(n, seed=200 + n)
         rows = np.concatenate([rows, np.full((1, n), 3.0), rows[:1] * np.where(np.arange(n) == n // 2, np.nan, 1.0)])
         x = torch.as_tensor(rows.astype(np.float32)).to(device)
-        whole = _bits(sets.compute(chosen, x, 1.0))
+        whole = _bits(_computed(chosen, x, 1.0))
         for i in range(x.shape[0]):
-            alone = _bits(sets.compute(chosen, x[i:i + 1], 1.0))
+            alone = _bits(_computed(chosen, x[i:i + 1], 1.0))
             assert torch.equal(alone[0], whole[i]), (n, i)
         half = x.shape[0] // 2
-        halves = torch.cat([_bits(sets.compute(chosen, part, 1.0)) for part in (x[:half], x[half:])])
+        halves = torch.cat([_bits(_computed(chosen, part, 1.0)) for part in (x[:half], x[half:])])
         assert torch.equal(halves, whole), n
         time_major = x.t().contiguous().t()
         assert not time_major.is_contiguous()
-        assert torch.equal(_bits(sets.compute(chosen, time_major, 1.0)), whole), n
+        assert torch.equal(_bits(_computed(chosen, time_major, 1.0)), whole), n
     x = torch.as_tensor(_many(1024, 1000, seed=211).astype(np.float32)).to(device)
-    whole = _bits(sets.compute(chosen, x, 1.0))
-    halves = torch.cat([_bits(sets.compute(chosen, part, 1.0)) for part in (x[:512], x[512:])])
+    whole = _bits(_computed(chosen, x, 1.0))
+    halves = torch.cat([_bits(_computed(chosen, part, 1.0)) for part in (x[:512], x[512:])])
     assert torch.equal(halves, whole)
     for i in (0, 1, 511, 512, 1023):
-        assert torch.equal(_bits(sets.compute(chosen, x[i:i + 1], 1.0))[0], whole[i]), i
+        assert torch.equal(_bits(_computed(chosen, x[i:i + 1], 1.0))[0], whole[i]), i
 
 
 # ── edges ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -644,9 +663,9 @@ def test_a_non_finite_recording_gives_a_row_of_nan(which, device):
         bad[n // 3] = bad_value
         x = torch.as_tensor(np.stack([good[1], bad, good[2]]).astype(np.float32)).to(device)
         swapped = torch.as_tensor(good[[1, 0, 2]].astype(np.float32)).to(device)
-        got = sets.compute(chosen, x, 0.5)
+        got = _computed(chosen, x, 0.5)
         assert torch.isnan(got[1]).all(), bad_value
-        assert torch.equal(_bits(got[[0, 2]]), _bits(sets.compute(chosen, swapped, 0.5)[[0, 2]])), bad_value
+        assert torch.equal(_bits(got[[0, 2]]), _bits(_computed(chosen, swapped, 0.5)[[0, 2]])), bad_value
 
 
 def test_no_spectral_peak_sets_the_flagged_numbers_to_0():
@@ -665,7 +684,7 @@ def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
     """The set against summaries.gen_stats on the same recordings, the frame interval in the cell's time unit: its
     columns of groups A to F and its eight flags, group G's eleven left out, on the recordings' device."""
     x = torch.as_tensor(_mixed(3000, seed=43).astype(np.float32)).to(device)
-    got = sets.compute([sets.choose("features")], x, 0.25)
+    got = _computed([sets.choose("features")], x, 0.25)
     assert got.device == x.device and got.dtype == torch.float32 and got.shape == (3, 38)
     today = summaries.gen_stats(x, None, 0.25, None, None, None, device=x.device, spontaneous_only=True)
     n_features = len(statistics.FEATURE_LABELS)
@@ -690,11 +709,12 @@ FEATURE_FLAGS = {
 
 
 def test_the_two_sets_carry_their_names_versions_flags_and_groups():
-    assert sets.GENERIC_NAMES == NAMES and len(NAMES) == 47
+    assert generic_set.GENERIC_NAMES == NAMES and len(NAMES) == 47
     assert sets.SETS == {"generic": sets.GENERIC, "features": sets.FEATURES}
-    assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 2, NAMES)
-    assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",)}
-    assert sets.GENERIC.groups == GENERIC_GROUPS
+    assert (sets.GENERIC.name, sets.GENERIC.version, sets.GENERIC.names) == ("generic", 3, NAMES + DRIVEN)
+    assert sets.GENERIC.flags == {"peak_clear": MARKED_BY_THE_PEAK, "crossings_enough": ("crossing_cv",),
+                                  **DRIVEN_FLAGS}
+    assert sets.GENERIC.groups == {**GENERIC_GROUPS, "driven": DRIVEN}
     labels = tuple(statistics.FEATURE_LABELS[:30])
     assert all(label[0] in "ABCDEF" for label in labels) and statistics.FEATURE_LABELS[30][0] == "G"
     assert sets.FEATURES.name == "features" and sets.FEATURES.version == statistics.FEATURE_SET_VERSION == 1
@@ -702,6 +722,47 @@ def test_the_two_sets_carry_their_names_versions_flags_and_groups():
     assert sets.FEATURES.flags == FEATURE_FLAGS
     assert sets.FEATURES.groups == {letter: tuple(label for label in labels if label[0] == letter)
                                     for letter in "ABCDEF"}
+
+
+def test_the_generic_set_is_version_3_with_73_numbers_and_a_driven_group():
+    """Version 3: version 2's 47 numbers, then the 26 driven numbers, a tone's thirteen (at each of its three multiples
+    the gain, the phase's cosine and sine and their flag; then the coherence), the lower tone's first; the group
+    "driven" stands for the 26, each flag brings what it marks, and the set chosen without the group reads version 2's
+    47 numbers alone."""
+    assert generic_set.GENERIC_V3_NAMES == NAMES + DRIVEN and len(DRIVEN) == 26 and len(sets.GENERIC.names) == 73
+    assert generic_set.DRIVEN_NAMES == DRIVEN
+    assert sets.choose("generic", ["driven"]).names == DRIVEN
+    assert sets.choose("generic", ["tone2_coherence"]).names == ("tone2_present_1f", "tone2_coherence")
+    assert sets.choose("generic", ["tone1_phase_sin_3f"]).names == ("tone1_phase_sin_3f", "tone1_present_3f")
+    assert sets.choose("generic", list(GENERIC_GROUPS)).names == NAMES
+    x = torch.as_tensor(_mixed(2000, seed=49).astype(np.float32))
+    whole = _computed([sets.choose("generic")], x, 1.0)
+    assert whole.shape == (3, 73) and bool((whole[:, 47:] == 0).all())
+
+
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
+def test_version_3_opens_with_version_2s_numbers_bit_for_bit(device):
+    """Driven and spontaneous recordings, a constant and a non-finite one among them, through the registry: version 3's
+    first 47 numbers are what version 2 computes, bit for bit, and so are the numbers of version 3 chosen without its
+    driven group."""
+    n, dt = 2000, 1e-3
+    rows = _mixed(n, seed=51)
+    rows = np.concatenate([rows, np.full((1, n), 3.0), rows[:1] * np.where(np.arange(n) == n // 2, np.nan, 1.0)])
+    t = np.arange(n) * dt
+    drive = np.zeros((rows.shape[0], 1, n))
+    drive[:3, 0] = np.sin(2 * np.pi * 31.64 * t)
+    tones = np.full((rows.shape[0], 2, 2), np.nan)
+    tones[:3, 0] = (31.64, 0.0)
+    x = torch.as_tensor((rows + drive[:, 0]).astype(np.float32)).to(device)
+    drive_t = torch.as_tensor(drive.astype(np.float32)).to(device)
+    tones_t = torch.as_tensor(tones).to(device)
+    want = _bits(generic_set.version_2(x, dt))
+    whole = _computed([sets.choose("generic")], x, dt, drive_t, tones_t)
+    assert torch.equal(_bits(whole[:, :47]), want)
+    v2_groups = [group for group in sets.GENERIC.groups if group != "driven"]
+    assert torch.equal(_bits(_computed([sets.choose("generic", v2_groups)], x, dt, drive_t, tones_t)), want)
+    assert torch.equal(_bits(_computed([sets.choose("generic", v2_groups)], x, dt)), want)
+    assert bool((whole[:3, 47:] != 0).any()) and bool(torch.isnan(whole[4]).all())
 
 
 def test_a_subset_brings_the_flags_of_what_it_names():
@@ -713,8 +774,8 @@ def test_a_subset_brings_the_flags_of_what_it_names():
     chosen = sets.choose("generic", ["envelope_cv"])
     assert chosen.set is sets.GENERIC and chosen.columns == (NAMES.index("peak_clear"), NAMES.index("envelope_cv"))
     x = torch.as_tensor(_mixed(2000, seed=47).astype(np.float32))
-    whole = sets.compute([sets.choose("generic")], x, 1.0)
-    assert torch.equal(sets.compute([chosen], x, 1.0), whole[:, list(chosen.columns)])
+    whole = _computed([sets.choose("generic")], x, 1.0)
+    assert torch.equal(_computed([chosen], x, 1.0), whole[:, list(chosen.columns)])
 
 
 def test_a_group_shortcut_stands_for_its_names():
@@ -732,12 +793,12 @@ def test_a_group_shortcut_stands_for_its_names():
 def test_the_chosen_sets_are_joined_in_the_order_chosen():
     x = torch.as_tensor(_mixed(2000, seed=53).astype(np.float32))
     features, generic = sets.choose("features", ["A"]), sets.choose("generic", ["acf_1", "acf_2"])
-    whole_features = sets.compute([sets.choose("features")], x, 0.5)
-    whole_generic = sets.compute([sets.choose("generic")], x, 0.5)
+    whole_features = _computed([sets.choose("features")], x, 0.5)
+    whole_generic = _computed([sets.choose("generic")], x, 0.5)
     want = torch.cat([whole_features[:, list(features.columns)], whole_generic[:, list(generic.columns)]], dim=1)
-    assert torch.equal(sets.compute([features, generic], x, 0.5), want)
-    assert torch.equal(sets.compute([generic, features], x, 0.5), want[:, [4, 5, 0, 1, 2, 3]])
-    nothing = sets.compute([], x, 0.5)
+    assert torch.equal(_computed([features, generic], x, 0.5), want)
+    assert torch.equal(_computed([generic, features], x, 0.5), want[:, [4, 5, 0, 1, 2, 3]])
+    nothing = _computed([], x, 0.5)
     assert nothing.shape == (3, 0) and nothing.dtype == torch.float32
 
 
@@ -750,7 +811,7 @@ def test_an_unknown_set_or_name_is_refused_naming_the_nearest():
         sets.choose("generic", ["peak_frq"])
     assert "'peak_frq'" in str(err.value)
     listed = _listed(str(err.value))
-    assert listed[0] == "peak_freq" and set(listed) == set(NAMES) | set(GENERIC_GROUPS)
+    assert listed[0] == "peak_freq" and set(listed) == set(NAMES) | set(DRIVEN) | set(GENERIC_GROUPS) | {"driven"}
     with pytest.raises(ValueError) as err:
         sets.choose("features", ["B1_log_q"])
     assert _listed(str(err.value))[0] == "B1_log_Q"
@@ -768,13 +829,31 @@ def test_an_empty_choice_is_refused():
 def test_what_is_not_a_batch_of_recordings_is_refused():
     chosen = [sets.choose("generic")]
     with pytest.raises(ValueError, match="rows, frames"):
-        sets.compute(chosen, torch.zeros(1000), 1.0)
+        sets.SetInput(torch.zeros(1000), 1.0)
     with pytest.raises(ValueError, match="float32 or float64"):
-        sets.compute(chosen, torch.zeros(2, 1000, dtype=torch.int32), 1.0)
+        sets.SetInput(torch.zeros(2, 1000, dtype=torch.int32), 1.0)
     with pytest.raises(ValueError, match="frame interval"):
-        sets.compute(chosen, torch.zeros(2, 1000), 0.0)
+        sets.SetInput(torch.zeros(2, 1000), 0.0)
     with pytest.raises(ValueError, match="frames"):
-        sets.compute(chosen, torch.zeros(2, 3), 1.0)
+        _computed(chosen, torch.zeros(2, 3), 1.0)
+
+
+def test_a_drive_or_tones_not_shaped_to_the_recordings_are_refused():
+    """The drive is (rows, entry points, frames) in float32 or float64, the tones (rows, 2, 2) in float64, each on the
+    recordings' device; tones without a drive are refused, a drive without tones holds no tone."""
+    x, tones = torch.zeros(2, 1000), torch.full((2, 2, 2), math.nan, dtype=torch.float64)
+    for drive in (torch.zeros(2, 1000), torch.zeros(3, 1, 1000), torch.zeros(2, 1, 999),
+                  torch.zeros(2, 1, 1000, dtype=torch.int32)):
+        with pytest.raises(ValueError, match="drive"):
+            sets.SetInput(x, 1.0, drive=drive, tones=tones)
+    for held in (tones[:, :1], tones.float(), tones[:1], torch.full((2, 2, 3), math.nan, dtype=torch.float64)):
+        with pytest.raises(ValueError, match="tones"):
+            sets.SetInput(x, 1.0, drive=torch.zeros(2, 1, 1000), tones=held)
+    with pytest.raises(ValueError, match="tones"):
+        sets.SetInput(x, 1.0, tones=tones)
+    held = sets.SetInput(x, 1.0, drive=torch.zeros(2, 1, 1000))
+    assert held.tones is None and held.drive.shape == (2, 1, 1000)
+    assert sets.SetInput(x, 1).frame_interval == 1.0 and isinstance(sets.SetInput(x, 1).frame_interval, float)
 
 
 # ── on the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -785,31 +864,36 @@ def test_the_generic_set_kernels_compile_and_load_on_the_card(caplog):
     torch's operations computing the same numbers within float32's rounding, so that every other test on the card would
     pass while the card ran other code than the code measured."""
     card = torch.cuda.current_device()
-    with caplog.at_level(logging.WARNING, logger="core.SBI.statistic_sets"):
-        built = sets._card_kernels.__wrapped__(card)
+    with caplog.at_level(logging.WARNING, logger="core.SBI.generic_set"):
+        built = generic_set._card_kernels.__wrapped__(card)
     assert built is not None and built.frames is not None and built.around is not None
     assert [record.getMessage() for record in caplog.records] == []
-    assert sets._card_kernels(card) is not None
+    assert generic_set._card_kernels(card) is not None
 
 
 # The most either set holds on the card while it computes a batch of recordings of 60,000 frames, the recordings
-# themselves among it, in bytes a frame a recording. Measured on 2 December 2026 on the card (an RTX 5070 Ti), from
-# torch's count of the memory allocated (torch.cuda.max_memory_allocated), at 1,024, 256, 64, 16, 4 and 1 rows: the
-# generic set 73.75, 73.77, 74.41, 76.19, 75.92 and 82.48; today's features, computed 256 rows at a time, 24.58 at
-# 1,024 rows and 86.04, 87.75, 86.41, 87.59 and 92.31 at the others; making the recordings, 16.4 to 17.5. The largest,
-# rounded up, so that the rows the card's budget gives fit at any count from 1 to 1,024.
+# themselves among it (and the drive, when driven), in bytes a frame a recording. Measured on 2 December 2026 on the
+# card (an RTX 5070 Ti), from torch's count of the memory allocated (torch.cuda.max_memory_allocated), at 1,024, 256,
+# 64, 16, 4 and 1 rows: the generic set 73.75, 73.77, 74.41, 76.19, 75.92 and 82.48, and driven, with a drive of one
+# entry point holding two tones, 77.84, 77.87, 78.78, 80.56, 80.02 and 86.59 (its driven numbers alone 49.30 to
+# 57.69); today's features, computed 256 rows at a time, 24.58 at 1,024 rows and 86.04, 87.75, 86.41, 87.59 and 92.31
+# at the others; making the recordings, 16.4 to 20.5. The largest, rounded up, so that the rows the card's budget
+# gives fit at any count from 1 to 1,024.
 _SET_PEAK_BYTES_A_FRAME = 93
 
 
 @pytest.mark.gpu
 def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
-    """A batch of recordings at the shortest and the longest length, through each set: finite numbers (every recording
-    is finite), each set's width, on the card, and no out-of-memory error. The shortest batch is 1,024 recordings; the
-    longest is as many as the card's memory budget holds (``pipeline.sim_memory_budget_elements``, as the planner reads
-    it) at the most either set holds a frame a recording, at most 1,024 and at least one, so that a card short of memory
-    runs fewer recordings rather than failing."""
+    """A batch of recordings at the shortest and the longest length, through each set, and through the generic set
+    driven too (a drive of one entry point holding two tones, which the recordings then follow): finite numbers (every
+    recording is finite), each set's width, every driven flag up when driven, on the card, and no out-of-memory error.
+    The shortest batch is 1,024 recordings; the longest is as many as the card's memory budget holds
+    (``pipeline.sim_memory_budget_elements``, as the planner reads it) at the most either set holds a frame a
+    recording, the drive among it, at most 1,024 and at least one, so that a card short of memory runs fewer
+    recordings rather than failing."""
     generator = torch.Generator(device="cuda").manual_seed(59)
     card = torch.device("cuda", torch.cuda.current_device())
+    flags = [47 + DRIVEN.index(flag) for flag in DRIVEN_FLAGS]
     for n in (1000, 60000):
         rows = 1024
         if n == 60000:
@@ -818,10 +902,18 @@ def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
         steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(rows, n, device="cuda", generator=generator)
         x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(rows, n, device="cuda", generator=generator)
         del steps
-        for which, width in (("generic", 47), ("features", 38)):
-            got = sets.compute([sets.choose(which)], x, 1.0)
+        for which, width in (("generic", 73), ("features", 38)):
+            got = _computed([sets.choose(which)], x, 1.0)
             assert got.device.type == "cuda" and got.shape == (rows, width), (which, n, rows)
             assert torch.isfinite(got).all(), (which, n)
             del got
-        del x
+        frames = torch.arange(n, device="cuda", dtype=torch.float32)
+        drive = torch.sin(2 * math.pi * 0.0123 * frames) + 0.5 * torch.sin(2 * math.pi * 0.0517 * frames + 1.0)
+        drive = drive.expand(rows, 1, n).contiguous()
+        x.add_(drive[:, 0], alpha=0.5)
+        tones = torch.tensor([[0.0123, 0.0], [0.0517, 0.0]], dtype=torch.float64, device="cuda").repeat(rows, 1, 1)
+        got = _computed([sets.choose("generic")], x, 1.0, drive, tones)
+        assert got.device.type == "cuda" and got.shape == (rows, 73), (n, rows)
+        assert torch.isfinite(got).all() and bool((got[:, flags] == 1).all()), n
+        del got, x, drive, frames
         torch.cuda.empty_cache()
