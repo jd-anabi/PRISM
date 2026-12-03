@@ -878,7 +878,9 @@ def test_the_generic_set_kernels_compile_and_load_on_the_card(caplog):
 # entry point holding two tones, 77.84, 77.87, 78.78, 80.56, 80.02 and 86.59 (its driven numbers alone 49.30 to
 # 57.69); today's features, computed 256 rows at a time, 24.58 at 1,024 rows and 86.04, 87.75, 86.41, 87.59 and 92.31
 # at the others; making the recordings, 16.4 to 20.5. The largest, rounded up, so that the rows the card's budget
-# gives fit at any count from 1 to 1,024.
+# gives fit at any count from 1 to 1,024. Measured again the same day once the driven numbers read the drive only at
+# the tones' entry points: the same within 0.05. A drive of more entry points adds its own 4 bytes for each (with six,
+# the generic set driven 97.78 to 106.52), past this figure: the test's drive has one.
 _SET_PEAK_BYTES_A_FRAME = 93
 
 

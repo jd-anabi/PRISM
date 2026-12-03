@@ -7,12 +7,15 @@ WHAT THESE LOCK DOWN
     * The flags: a multiple at or past the Nyquist limit, a component of no amplitude, a component of another kind and
       a spontaneous recording read 0, with every number they mark 0; two regressors closer than 1/T leave the later one
       out of the fit, its flag down, every number finite; a constant response reads every flag 0, every number finite.
+      A response or a drive with a frame that is not finite reads a row of NaN, the drive whether or not it holds a
+      tone.
     * Each number equals an independent float64 computation of its definition (numpy.linalg.lstsq on the design
       matrices, numpy's FFT of the residual), on random tones, one or two, on one entry point or two, beside a
-      component of another kind, in noise, at 1,000 and 10,000 frames.
-    * Properties: two tones are read in order of frequency whatever order they are given in; a batch gives what its
-      rows give one at a time, bit for bit, on the processor and on the card; float32 recordings read as float64 ones
-      within each number's tolerance; on the card the numbers read nothing back to the processor.
+      component of another kind, in noise, at 1,000 and 10,000 frames, on the processor and on the card.
+    * Properties: two tones are read in order of frequency whatever order they are given in, two at one frequency in
+      order of entry point; a batch gives what its rows give one at a time, bit for bit, on the processor and on the
+      card; float32 recordings read as float64 ones within each number's tolerance; on the card the numbers read
+      nothing back to the processor.
 
 The card's tests are marked for the card. Nothing here writes a file.
 """
@@ -114,7 +117,7 @@ def _reference(r, dt, drive, tones):
     nyquist = 1 / (2 * dt)
     listed = [(float(f), int(e)) for f, e in tones
               if np.isfinite(f) and f > 0 and np.isfinite(e) and e == int(e) and 0 <= e < drive.shape[0]]
-    listed.sort(key=lambda fe: fe[0])
+    listed.sort()   # in order of frequency, two at one frequency in order of entry point
     spread = r.std()
     # each tone's drive: its entry point's track fitted on a constant and the fundamentals of the tones on it
     amplitude, phase = [], []
@@ -402,21 +405,44 @@ def test_a_recording_with_a_frame_that_is_not_finite_reads_a_row_of_nan():
             assert np.array_equal(got[[0, 2]], want[[0, 2]]), (where, bad)
 
 
+def test_a_drive_that_is_not_finite_reads_nan_whether_or_not_it_holds_a_tone():
+    """A drive with a frame that is not finite reads a row of NaN whether it holds no tone (its tones left out, or each
+    NaN) or a tone, beside finite drives that read 0 when they hold no tone; version 3's first 47 numbers, read off the
+    response alone, stay finite beside the NaN."""
+    n, dt, f = 2_000, 1e-3, 31.64
+    t = np.arange(n) * dt
+    rng = np.random.default_rng(31)
+    responses = np.stack([np.sin(2 * np.pi * f * t + k) + 0.1 * rng.standard_normal(n) for k in range(3)])
+    for bad in (NAN, math.inf, -math.inf):
+        drives = np.stack([np.sin(2 * np.pi * f * t)[None]] * 3)
+        drives[1, 0, n // 2] = bad
+        for tones in (None, np.stack([_tones()] * 3)):
+            got = _driven(responses, dt, drives, tones)
+            assert np.all(np.isnan(got[1])) and np.all(got[[0, 2]] == 0.0), (bad, tones)
+        got = _driven(responses, dt, drives, np.stack([_tones((f, 0))] * 3))
+        assert np.all(np.isnan(got[1])) and np.all(np.isfinite(got[[0, 2]])), bad
+        whole = generic_set.version_3(_inputs(responses, dt, drives))
+        assert torch.isfinite(whole[:, :47]).all() and torch.isnan(whole[1, 47:]).all(), bad
+        assert (whole[[0, 2], 47:] == 0).all(), bad
+
+
 # ── against the reference ───────────────────────────────────────────────────────────────────────────────────────────
 KINDS = ("one", "two on one", "two on two", "beside another kind", "spontaneous")
 
 
+@pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
 @pytest.mark.parametrize("n", [1000, 10000])
-def test_driven_numbers_match_a_float64_reference(n):
-    """Random recordings of each kind, three of each, at 1 ms: each number within 1e-4 of the reference, every flag
-    equal; the comparison reaches both values of every flag of the first tone, and present second tones."""
+def test_driven_numbers_match_a_float64_reference(n, device):
+    """Random recordings of each kind, three of each, at 1 ms, on the processor and on the card (whose FFT is
+    cuFFT's): each number within 1e-4 of the reference, every flag equal; the comparison reaches both values of each
+    flag of the first tone, and present second tones."""
     dt = 1e-3
     rng = np.random.default_rng(n)
     cases = [_random_case(n, dt, rng, kind) for kind in KINDS for _ in range(3)]
     responses = np.stack([case[0] for case in cases])
     drives = np.stack([case[1] for case in cases])
     tones = np.stack([case[2] for case in cases])
-    got = _driven(responses, dt, drives, tones)
+    got = _driven(responses, dt, drives, tones, device)
     for row, (response, drive, tone) in enumerate(cases):
         want = _reference(response, dt, drive, tone)
         for col, name in enumerate(NAMES):
@@ -425,13 +451,17 @@ def test_driven_numbers_match_a_float64_reference(n):
             else:
                 assert abs(got[row, col] - want[name]) <= 1e-4, (row, name, got[row, col], want[name])
     flags = got[:, [NAMES.index(name) for name in FLAGS]]
-    assert set(flags[:, :3].ravel()) == {0.0, 1.0} and flags[:, 3].max() == 1.0, flags
+    for col in range(3):
+        assert set(flags[:, col]) == {0.0, 1.0}, (FLAGS[col], flags[:, col])
+    assert flags[:, 3].max() == 1.0, flags[:, 3]
 
 
 # ── properties ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_two_tones_are_read_in_order_of_frequency():
     """Two tones given in either order, on one track or on two, read the same 26 numbers, bit for bit, the lower tone
-    first."""
+    first; and two at one frequency on two entry points, the drive three times larger on the second, the same in
+    either order too, the one on the lower entry point first (the other, less than a bin from it, left out of the
+    response's fit), every number its reference's."""
     n, dt = 10_000, 1e-3
     rng = np.random.default_rng(17)
     for kind in ("two on one", "two on two"):
@@ -443,14 +473,26 @@ def test_two_tones_are_read_in_order_of_frequency():
         lower = tones[np.argmin(tones[:, 0])]
         want = _reference(response, dt, drive, _tones(tuple(lower), tuple(tones[np.argmax(tones[:, 0])])))
         assert abs(forward[0, NAMES.index("tone1_gain_1f")] - want["tone1_gain_1f"]) <= 1e-4, kind
+    f = 31.64
+    t = np.arange(n) * dt
+    drive = np.stack([np.sin(2 * np.pi * f * t), 3.0 * np.sin(2 * np.pi * f * t + 0.5)])
+    response = 0.7 * np.sin(2 * np.pi * f * t + 0.2) + 0.05 * rng.standard_normal(n)
+    forward = _driven(response, dt, drive[None], _tones((f, 0), (f, 1))[None])
+    backward = _driven(response, dt, drive[None], _tones((f, 1), (f, 0))[None])
+    assert np.array_equal(forward, backward), (forward, backward)
+    got, want = _named(forward[0]), _reference(response, dt, drive, _tones((f, 1), (f, 0)))
+    assert got["tone1_present_1f"] == 1.0 and got["tone2_present_1f"] == 0.0, got
+    assert abs(got["tone1_gain_1f"] - math.log(0.7)) <= 0.01, got
+    for name in NAMES:
+        assert abs(got[name] - want[name]) <= (0.0 if name in FLAGS else 1e-4), (name, got[name], want[name])
 
 
 @pytest.mark.parametrize("device", ["cpu", ON_THE_CARD])
 def test_driven_numbers_are_the_same_alone_and_in_a_batch(device):
     """A batch of 7, float32 (every kind, a constant response and a non-finite one among them), against each row alone
-    and each half, bit for bit, at 1,000 and 10,000 frames."""
+    and each half, bit for bit, at 1,000, 1,001 (an odd length) and 10,000 frames."""
     dt = 1e-3
-    for n in (1000, 10000):
+    for n in (1000, 1001, 10000):
         rng = np.random.default_rng(19 + n)
         cases = [_random_case(n, dt, rng, kind) for kind in KINDS]
         responses = np.stack([case[0] for case in cases] + [np.full(n, 3.0), cases[0][0].copy()])
@@ -501,6 +543,7 @@ def test_float32_traces_read_as_float64_ones_within_tolerance(device):
 
 
 @pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:Synchronization debug mode is a prototype feature:UserWarning")
 def test_the_driven_numbers_read_nothing_back_to_the_processor_on_the_card():
     """On the card the driven numbers are computed with no read of a value back to the processor (no copy to it, no
     wait on the card), so that they can be captured and replayed: torch's synchronisation check, set to raise, raises

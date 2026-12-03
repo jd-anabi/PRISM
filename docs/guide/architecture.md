@@ -1723,7 +1723,8 @@ network and the trainer import and annotate with
   float32's rounding. The driven numbers are torch's operations in float64 on either device, and read
   no value back to the processor. At its peak the generic set holds about 74 bytes a frame a
   recording on the card, the recordings among them, and 78 with a drive of one entry point beside
-  them, about 4.5 GB for 1,024 recordings of 60,000 frames.
+  them, about 4.5 GB for 1,024 recordings of 60,000 frames; each further entry point adds only its
+  own 4 bytes, the driven numbers reading the drive at the tones' entry points alone.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the

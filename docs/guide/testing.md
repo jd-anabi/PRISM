@@ -119,7 +119,7 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 8 in `tests/test_statistic_sets.py`, 3 in `tests/test_driven_numbers.py`, 28 in
+    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 28 in
     `tests/test_training_rows.py` and 1 in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -229,14 +229,16 @@ and the session guards).
   recording, a non-finite one, no peak); version 3 opening with version 2's numbers, bit for bit;
   today's features bit for bit as today's code computes them; what a set is given and its refusals;
   and choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
-  nearest names). `tests/test_driven_numbers.py` (19 tests, 3 of them on the card): the generic
+  nearest names). `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
   nonlinearity's second harmonic, a locked tone's coherence and an unlocked neighbour's) and against
-  an independent float64 computation (numpy's least squares and FFT) on random tones; their flags (a
-  multiple at the Nyquist limit, a component of no amplitude or of another kind, two regressors
-  closer than a bin, a constant response, a spontaneous recording); and their properties (the tones'
-  order, a batch against its rows one at a time, float32 against float64, nothing read back to the
-  processor on the card). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
+  an independent float64 computation (numpy's least squares and FFT) on random tones, on the
+  processor and on the card; their flags (a multiple at the Nyquist limit, a component of no
+  amplitude or of another kind, two regressors closer than a bin, a constant response, a spontaneous
+  recording) and their edges (a response or a drive that is not finite, the drive whether or not it
+  holds a tone); and their properties (the tones' order, two at one frequency among them, a batch
+  against its rows one at a time, float32 against float64, nothing read back to the processor on the
+  card). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
@@ -717,7 +719,7 @@ The five modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/generic_set.py`, `core/SBI/training_rows.py`, `core/SBI/hybrid.py` and
 `core/SBI/hybrid_training.py`, are called by no front end yet
 ([The hybrid representation](architecture.md#the-hybrid-representation)), and nothing the card
-smoke gate runs reaches them. Their card tests are the 40 gpu-marked tests of their four suites,
+smoke gate runs reaches them. Their card tests are the 42 gpu-marked tests of their four suites,
 which run inside every fast gate when a card is present. After touching one of the five, or
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
 card, run them alone, from the repository root:
@@ -734,10 +736,11 @@ card, run them alone, from the repository root:
   frames and as many of 60,000 as the card's memory budget holds at the most either set was measured
   to hold, 93 bytes a frame a recording, at most 1,024 (so a card short of memory runs fewer rather
   than failing), finite, of its width, with no out-of-memory error.
-- `tests/test_driven_numbers.py`, 3: on the card, the driven numbers of a batch against its rows one
-  at a time and its halves, bit for bit; float32 within each number's tolerance of float64; and the
-  driven numbers computed with torch's synchronisation check set to raise, so that nothing reads a
-  value back to the processor.
+- `tests/test_driven_numbers.py`, 5: on the card, each driven number against its independent float64
+  computation at 1,000 and 10,000 frames (the card's FFT is cuFFT's); the driven numbers of a batch
+  against its rows one at a time and its halves, bit for bit, at 1,000, 1,001 and 10,000 frames;
+  float32 within each number's tolerance of float64; and the driven numbers computed with torch's
+  synchronisation check set to raise, so that nothing reads a value back to the processor.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
@@ -799,7 +802,10 @@ batch of 1,024 float32 recordings driven by two tones on one entry point, the dr
 took 8.2 and 22.4 µs a recording at 1,000 and 10,000 frames, against version 2's 22.0 and 34.3 µs in
 the same run (0.37 and 0.65 of it). At 60,000 frames version 3 of a driven batch peaked at about 78
 bytes a frame a recording, the recordings and the drive held: version 2's own peak, the driven
-numbers' being about 50.
+numbers' being about 50. The driven numbers read the drive only at the tones' entry points, so that
+what they hold beside the drive does not grow with its entry points: with a drive of six, the tones
+on two of them, version 3 peaked at about 98 bytes, version 2's peak and the drive's 24, the driven
+numbers' being about 77, and they took 26 µs a recording at 10,000 frames, against version 2's 32.
 
 ## What a green suite does not certify
 

@@ -73,9 +73,10 @@ crossings_enough marks crossing_cv. Groups: spectrum, peak, rolloff, autocorrela
 
 THE DRIVEN NUMBERS (``driven_numbers``) read a recording's response at the tones of its drive: at most two of the
 drive's sinusoidal components, each a frequency f and the entry point it drives, read in order of frequency, the lower
-first (tone1, then tone2), f in cycles per unit of the frame interval's time (Hz for a frame interval in seconds). A
-component of another kind is no tone, and a slot without a tone (NaN), with a frequency that is not positive or an
-entry point the drive does not have reads as absent. With N frames, T = N times the frame interval, t a frame's time
+first (tone1, then tone2), two at one frequency in order of entry point, so that the order they are given in does not
+matter; f in cycles per unit of the frame interval's time (Hz for a frame interval in seconds). A component of another
+kind is no tone, and a slot without a tone (NaN), with a frequency that is not positive or an entry point the drive
+does not have reads as absent. With N frames, T = N times the frame interval, t a frame's time
 (its index times the frame interval) and the Nyquist limit 1 / (2 times the frame interval):
     * The drive at each tone: a least-squares fit of the drive at the tone's entry point on a constant and the cosine
       and the sine of the fundamental of each tone on that entry point; a cos + b sin is M sin(2 pi f t + phi), M =
@@ -84,13 +85,13 @@ entry point the drive does not have reads as absent. With N frames, T = N times 
       amplitude reads as absent, whatever the fit's rounding leaves of it.
     * The response: one least-squares fit on a constant and the cosine and the sine at each multiple k f (k = 1, 2, 3)
       of each present tone that is read (below), M_r and phi_r at each.
-    * tone{c}_gain_{k}f = log(max(M_r, 1e-6 std(r))) - log(M_d), std(r) the response's population standard deviation;
-      tone{c}_phase_cos_{k}f and tone{c}_phase_sin_{k}f, the cosine and the sine of phi_r - k phi_d (phi_r read as 0
-      where M_r is 0); tone{c}_present_{k}f, 1 when the multiple is read, else 0 with its three numbers; and
-      tone{c}_coherence = P / (P + B), P = M_r^2 / 2 at the fundamental and B the power of the fit's residual in the
-      bins k, 1 <= k < N/2, within 2/T of the tone (|k/T - f| <= 2/T), a bin's power 2 |X_k|^2 / N^2, X the residual's
-      DFT; 0 when present_1f is 0 or P + B is 0. A response locked to the tone reads 1; an unlocked neighbour on a bin
-      of the band, of a times the tone's amplitude, 1 / (1 + a^2).
+    * tone{c}_gain_{k}f = log(max(M_r, 1e-6 std(r))) - log(M_d), std(r) the response's population standard deviation
+      (over N: numpy's ddof 0); tone{c}_phase_cos_{k}f and tone{c}_phase_sin_{k}f, the cosine and the sine of phi_r -
+      k phi_d (phi_r read as 0 where M_r is 0); tone{c}_present_{k}f, 1 when the multiple is read, else 0 with its
+      three numbers; and tone{c}_coherence = P / (P + B), P = M_r^2 / 2 at the fundamental and B the power of the
+      fit's residual in the bins k, 1 <= k < N/2, within 2/T of the tone (|k/T - f| <= 2/T), a bin's power 2 |X_k|^2 /
+      N^2, X the residual's DFT; 0 when present_1f is 0 or P + B is 0. A response locked to the tone reads 1; an
+      unlocked neighbour on a bin of the band, of a times the tone's amplitude, 1 / (1 + a^2).
     * A multiple is read when its tone is present, the response is not constant, and it lies at least a bin (1/T) from
       0, from its own mirror at the Nyquist limit (one within half a bin of the limit, or past it, is not read) and from
       every multiple read before it and that one's mirror, in the order tone 1's fundamental, tone 2's, tone 1's second
@@ -98,8 +99,8 @@ entry point the drive does not have reads as absent. With N frames, T = N times 
       cannot tell apart two sinusoids closer than a bin: the later is left out of the fit, its flag 0, so that every
       system stays solvable and every number finite. A tone of less than one cycle in T reads as absent, and so does
       every tone of a constant response.
-    * A spontaneous recording (no drive, or no tones) reads its 26 as 0; a recording whose response or drive has a frame
-      that is not finite, as NaN.
+    * A spontaneous recording (no drive, or a drive without tones) reads its 26 as 0; a recording whose response or
+      drive has a frame that is not finite, as NaN, whether or not its drive holds a tone.
 Flags: tone{c}_present_{k}f marks tone{c}_gain_{k}f, tone{c}_phase_cos_{k}f and tone{c}_phase_sin_{k}f, and at k = 1
 tone{c}_coherence too. Group: driven, the 26.
 The fits are solved in float64 by their normal equations, built without their design matrices: the matrices' entries are
@@ -135,9 +136,12 @@ card where NVRTC cannot compile the kernels (one warning record) take torch's pa
 within float32's rounding. At its peak version 2 holds about 74 bytes a frame a recording on the card, the recordings
 among them (82 for one recording alone). The driven numbers take torch's operations, in float64, on the card as on the
 processor, and hold at their peak about 50 bytes a frame a recording, the recordings and a drive of one entry point
-among them (58 for one alone), so that version 3 of a driven batch peaks in version 2's numbers, at about 78 bytes with
-the drive held, about 4.5 GB for 1,024 recordings of 60,000 frames (measured at 60,000 frames). Neither reads a value
-back to the processor.
+among them (58 for one alone). They read the drive only at the tones' entry points, gathered first, so that what they
+hold beside the recordings and the drive does not grow with its entry points: about 41 bytes with one entry point,
+whose track is read where it lies, and 49 with two or more (77 in all with a drive of six, its 24 among them). So
+version 3 of a driven batch peaks in version 2's numbers, the drive held: at about 78 bytes with a drive of one entry
+point, about 4.5 GB for 1,024 recordings of 60,000 frames, and 98 with a drive of six (measured at 60,000 frames).
+Neither reads a value back to the processor.
 
 FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
 float32; a row's sums (``row_sums``) are taken in float32 at every level, the windows of 64 and the sums of their sums,
@@ -892,7 +896,7 @@ def _card_kernels(device: int) -> _CardKernels | None:
     from core.Solvers import nvrtc
     with torch.cuda.device(device):
         try:
-            ptx = nvrtc.compile_ptx(_CARD_SOURCE, "statistic_sets", fmad=False)
+            ptx = nvrtc.compile_ptx(_CARD_SOURCE, "generic_set", fmad=False)
         except nvrtc.CompileError as err:
             log.warning("the generic set's kernels could not be compiled on the card, so torch's operations compute "
                         "its numbers there: %s", err)
@@ -1081,14 +1085,16 @@ def _solve(gram: torch.Tensor, rhs: torch.Tensor) -> torch.Tensor:
 
 
 def _tones(held: torch.Tensor, frame_interval: float, entries: int, n: int):
-    """The tones in order of frequency, the lower first: each one's frequency in cycles a frame (the spare frequency
-    where there is none), its entry point, and whether it can be read (a finite, positive frequency on an entry point
-    the drive has, with at least a bin between it and 0 and between it and its mirror at the Nyquist limit)."""
+    """The tones in order of frequency, the lower first, and two at one frequency in order of entry point, the lower
+    first, so that the order they are given in does not matter: each one's frequency in cycles a frame (the spare
+    frequency where there is none), its entry point, and whether it can be read (a finite, positive frequency on an
+    entry point the drive has, with at least a bin between it and 0 and between it and its mirror at the Nyquist
+    limit)."""
     frequency, entry = held[:, :, 0], held[:, :, 1]
     there = (torch.isfinite(frequency) & (frequency > 0) & torch.isfinite(entry) & (entry == torch.floor(entry))
              & (entry >= 0) & (entry < entries))
     key = torch.where(there, frequency, torch.full_like(frequency, math.inf))
-    lower_second = key[:, 1] < key[:, 0]
+    lower_second = (key[:, 1] < key[:, 0]) | ((key[:, 1] == key[:, 0]) & (entry[:, 1] < entry[:, 0]))
     order = torch.stack([lower_second.long(), (~lower_second).long()], dim=1)
     frequency, entry, there = frequency.gather(1, order), entry.gather(1, order), there.gather(1, order)
     nu = frequency * frame_interval
@@ -1097,13 +1103,13 @@ def _tones(held: torch.Tensor, frame_interval: float, entries: int, n: int):
     return nu, torch.where(there, entry, torch.zeros_like(entry)).long(), readable
 
 
-def _frame_sums(r: torch.Tensor, drive: torch.Tensor, nu: torch.Tensor) -> tuple[list, list]:
+def _frame_sums(r: torch.Tensor, tracks: torch.Tensor, nu: torch.Tensor) -> tuple[list, list]:
     """The right-hand sides' sums over the frames, float64: the response times the cosine and the sine of each
-    regressor in the order of _ORDER, (rows,) each, the cosine's first; and the drive at every entry point times the
-    cosine and the sine of each tone's fundamental, (rows, entries) each, tone by tone. A tone's phase at frame j is
-    2 pi frac(nu j), and its multiples' cosines and sines come from its own by the angle formulas."""
-    rows, frames = r.shape
-    entries = drive.shape[1]
+    regressor in the order of _ORDER, (rows,) each, the cosine's first; and each of ``tracks`` (rows, tracks, frames),
+    the drive at the tones' entry points, times the cosine and the sine of each tone's fundamental, (rows, tracks) each,
+    tone by tone, a track at a time. A tone's phase at frame j is 2 pi frac(nu j), and its multiples' cosines and sines
+    come from its own by the angle formulas."""
+    frames = r.shape[1]
     frame = torch.arange(frames, dtype=torch.float64, device=r.device)
     response: dict = {}
     on_drive: list = []
@@ -1112,7 +1118,7 @@ def _frame_sums(r: torch.Tensor, drive: torch.Tensor, nu: torch.Tensor) -> tuple
         return row_sums(r * cos), row_sums(r * sin)
 
     def driven(cos: torch.Tensor) -> torch.Tensor:
-        return row_sums((drive * cos[:, None, :]).reshape(rows * entries, frames)).reshape(rows, entries)
+        return torch.stack([row_sums(track * cos) for track in tracks.unbind(1)], dim=1)
 
     for tone in (0, 1):
         phase = torch.frac(nu[:, tone, None] * frame).mul_(_TWO_PI)
@@ -1129,6 +1135,12 @@ def _frame_sums(r: torch.Tensor, drive: torch.Tensor, nu: torch.Tensor) -> tuple
         response[tone, 3] = both(cos3, sin3)
         del cos1, sin1, cos2, cos3, sin3
     return [one for key in _ORDER for one in response[key]], on_drive
+
+
+def _sum_and_squares(track: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """A track's sum over the frames and its sum of squares, (rows,) each, float64."""
+    values = track.double()
+    return row_sums(values), row_sums(values * values)
 
 
 def _band(spectrum: torch.Tensor, nu: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -1153,31 +1165,38 @@ def _by_regressor(per_tone: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def driven_numbers(inputs: SetInput) -> torch.Tensor:
     """The 26 driven numbers of a batch (the module's account), ``(rows, 26)`` float32 on the recordings' device: 0 for
-    a spontaneous recording (no drive or no tones), NaN for one whose response or drive has a frame that is not finite.
-    Every step is computed on the recordings' device, in float64, with no value read back to the processor."""
+    a spontaneous recording (no drive, or a drive without tones), NaN for one whose response or drive has a frame that
+    is not finite, whether or not the drive holds a tone. Every step is computed on the recordings' device, in float64,
+    with no value read back to the processor, and what it holds beside the recordings does not grow with the drive's
+    entry points: the drive is read an entry point at a time for its finiteness, then only at the tones' own."""
     r, drive, held = inputs.traces, inputs.drive, inputs.tones
     rows, n = r.shape
     finite = torch.isfinite(r).all(dim=1)
+    if drive is not None:
+        for one in drive.unbind(1):
+            finite = finite & torch.isfinite(one).all(dim=1)
     if drive is None or held is None or rows == 0 or n == 0:
         nothing = torch.zeros((rows, len(DRIVEN_NAMES)), dtype=torch.float32, device=r.device)
         return torch.where(finite[:, None], nothing, torch.full_like(nothing, math.nan))
     entries = drive.shape[1]
     nu, entry, readable = _tones(held, inputs.frame_interval, entries, n)
-    finite = finite & torch.isfinite(drive).reshape(rows, -1).all(dim=1)
     # the response's spread and its spectrum at each tone's band, while nothing else is held (a recording that is not
     # finite as zeros, its row then NaN)
     wide = torch.where(finite[:, None], r, torch.zeros((), dtype=r.dtype, device=r.device)).double()
     whole = row_sums(wide)
     centred = wide - (whole / n)[:, None]
-    spread = torch.sqrt(row_sums(centred * centred) / n)
+    spread = torch.sqrt(row_sums(centred * centred) / n)   # over n: the population standard deviation, numpy's ddof 0
     del centred
     bins, inside, (x_real, x_imag) = _band(_rfft(wide, n), nu, n)
     del wide
-    on_response, on_drive = _frame_sums(r, drive, nu)
-    flat = drive.reshape(rows * entries, n).double()
-    totals = row_sums(flat).reshape(rows, entries)
-    powers = row_sums(flat * flat).reshape(rows, entries)
-    del flat
+    # the drive at each tone's entry point (rows, tracks, frames), gathered: with one entry point, its one track; each
+    # track's sum and sum of squares, then its sums against the fundamentals
+    tracks = drive if entries == 1 else drive.gather(1, entry[:, :, None].expand(rows, 2, n))
+    per_track = [_sum_and_squares(track) for track in tracks.unbind(1)]
+    totals = torch.stack([total for total, _ in per_track], dim=1).expand(rows, 2)
+    powers = torch.stack([power for _, power in per_track], dim=1).expand(rows, 2)
+    on_response, on_drive = _frame_sums(r, tracks, nu)
+    del tracks
     # every regressor's frequency in the order of _ORDER, the fundamentals first: the drive's fits are on a constant
     # and the fundamentals, the first five columns of the response's
     nus = torch.stack([nu[:, tone] * k for tone, k in _ORDER], dim=1)
@@ -1186,13 +1205,13 @@ def driven_numbers(inputs: SetInput) -> torch.Tensor:
     # tones on that entry point, the lower tone's kept first
     lower = readable[:, :1] & (entry[:, :1] == entry)
     upper = readable[:, 1:] & (entry[:, 1:] == entry) & (~lower | _apart(nu[:, :1], nu[:, 1:], n))
-    rhs = torch.stack([totals.gather(1, entry)] + [sums.gather(1, entry) for sums in on_drive], dim=2)
+    rhs = torch.stack([totals] + [sums.expand(rows, 2) for sums in on_drive], dim=2)
     matrix, rhs = _kept_only(gram[:, None, :5, :5].expand(rows, 2, 5, 5), rhs, torch.stack([lower, upper], dim=2))
     solved = _solve(matrix.reshape(2 * rows, 5, 5), rhs.reshape(2 * rows, 5)).reshape(rows, 2, 5)
     a = torch.stack([solved[:, 0, 1], solved[:, 1, 3]], dim=1)
     b = torch.stack([solved[:, 0, 2], solved[:, 1, 4]], dim=1)
     size = torch.sqrt(a * a + b * b)
-    present = size > _AMPLITUDE_FLOOR * torch.sqrt(powers.gather(1, entry) / n)
+    present = size > _AMPLITUDE_FLOOR * torch.sqrt(powers / n)
     safe = torch.where(present, size, torch.ones_like(size))
     amplitude = _by_regressor(torch.where(present, size, torch.zeros_like(size)))
     unit_real = _by_regressor(torch.where(present, b / safe, torch.ones_like(b)))
@@ -1211,6 +1230,7 @@ def driven_numbers(inputs: SetInput) -> torch.Tensor:
     solved = _solve(matrix, rhs)
     a, b = solved[:, 1::2], solved[:, 2::2]
     size = torch.sqrt(a * a + b * b)
+    # M_r floored at 1e-6 of the response's population standard deviation (over n, numpy's ddof 0), over M_d
     gain = (torch.log(torch.maximum(size, _AMPLITUDE_FLOOR * spread[:, None]))
             - torch.log(torch.where(kept, amplitude, torch.ones_like(amplitude))))
     has = size > 0
