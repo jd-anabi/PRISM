@@ -269,10 +269,11 @@ and the session guards).
   the kernel's own output,
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
   is not finite; what is refused or raised before anything is spent, a time scale too short for its
-  stride among it; and the memory, a pass's one credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
-  the network, its scaling, the trainer, the evaluation and the two checks, on synthetic rows of an
-  autoregressive recording whose coefficient is the parameter, and what the trainer reads of a
-  recording imported without the trainer's simulation call. `tests/test_set_simulation.py` (24
+  stride among it; and the memory, a pass's one credit inside a training batch among it.
+  `tests/test_hybrid.py` (30 tests, 1 of them on the card): the network, its scaling, the trainer,
+  the evaluation and the two checks, on synthetic rows of an autoregressive recording whose
+  coefficient is the parameter, and what the trainer reads of a recording imported without the
+  trainer's simulation call. `tests/test_set_simulation.py` (24
   tests, 19 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
@@ -287,8 +288,9 @@ and the session guards).
   as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; and two channels, a processor
-  and an entry point the model does not declare refused. None writes a file; `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your
-  own from their files and take out at their end those they registered.
+  and an entry point the model does not declare refused. None writes a file;
+  `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your own
+  from their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
