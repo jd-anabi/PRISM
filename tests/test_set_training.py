@@ -17,12 +17,18 @@ On the card, for the typed 3D model on its master box and its development family
       the same bits;
     * a training in batches of 2^16 frames and calls of 2^19, each pass four calls of more than one batch each,
       stopped after its first pass, resumes, both its frames read from the kept fit while the card's memory reads
-      otherwise, to the same bits as the training that never stopped;
+      otherwise, to the same bits as the training that never stopped, and to the same losses, the same rows and
+      recordings left out and the same time scales drawn again, pass by pass;
     * a row none of whose recordings is finite is left out of the loss and counted, and so is each recording that is
       not finite, across calls of several batches.
 On the processor:
     * a resume refuses a kept training whose code, family or prior differs, before anything is built or simulated;
     * a family too short for the readers chosen is refused before anything runs;
+    * a family whose longest recording next to none of the box's time scales lets run inside the fine-step guard is
+      refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
+    * where the memory limit leaves less room than a training batch of the family's longest row needs, the frames'
+      measurement refuses under the device, the room and the need said, and where it leaves that much it plans; a
+      family's longest row is the most recordings a design of it holds, each of its longest length;
     * a pass's calls hold their frames, the rows of a batch at least, each cut in its order into batches that hold
       theirs, a row at least, the rows in the order drawn and the pass its rows; a call's frames under a batch's make
       each call the rows of one batch;
@@ -32,22 +38,26 @@ On the processor:
       the element spread's, and every call before it, its batches with it, is let go by then;
     * today's lists of kept trainings skip a set fit, which the set trainer's own list holds;
     * a kept set training's lines name no simulation set: a stop before its first pass and a resume say their own;
-    * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, box,
-      simulator, record clock or set version;
+    * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, set
+      of inferred parameters or order of them, box, simulator, record clock or set version;
     * the posterior's record holds the family, the sets with their versions, the simulator and the clock;
     * time scales that would take a row's longest recording past the fine-step guard are drawn again, and counted;
     * the parameters are z-scored by the mean and spread of 65,536 seeded draws;
-    * the code a kept set training is held to names every function and class of the trainer.
+    * the code a kept set training is held to names every function and class of the trainer, and the code its draws,
+      its simulation call, its encoder and its networks run: a module whose own helpers decide a bit named whole, none
+      of its members besides, and every name read.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
 import ast
 import hashlib
+import importlib
 import inspect
 import json
 import logging
 import math
 import time
+import types
 import weakref
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -347,18 +357,22 @@ def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, mo
     # Each pass two calls or more, each of more than one batch.
     assert all(len(cut) >= 2 and min(cut) >= 2 for cut in calls), calls
     # The card's memory now reads otherwise, twice as much, where a measurement would give other frames (a batch of
-    # 2^15 and a call of about thirty batches): the resume, given neither, reads both from the kept fit.
+    # 2^15, and a call of other batches): the resume, given neither, reads both from the kept fit.
     monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
     resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
                                       **_TINY)
-    training = resumed.manifest.body["training"]
+    training, never_stopped = resumed.manifest.body["training"], whole.manifest.body["training"]
     assert (training["batch_frames"], training["call_frames"]) == recorded
     assert (training["resumed_fit"], training["passes"]) == (True, 2)
     assert training["calls"] == calls
-    assert training["batches"] == whole.manifest.body["training"]["batches"]
+    assert training["batches"] == never_stopped["batches"]
     _same_state(resumed.encoder, whole.encoder)
     _same_state(resumed.estimator, whole.estimator)
-    assert training["best_validation_loss"] == whole.manifest.body["training"]["best_validation_loss"]
+    assert training["best_validation_loss"] == never_stopped["best_validation_loss"]
+    # The best state put back may be the first pass's: the histories show the resumed pass is the one the training that
+    # never stopped made, its losses, the rows and recordings it left out and the time scales it drew again.
+    for part in ("losses", "dropped", "time_scales_redrawn"):
+        assert training[part] == never_stopped[part], (part, training[part], never_stopped[part])
     assert set_fit_state.kept_set_fits(store) == []
 
 
@@ -496,6 +510,76 @@ def test_a_family_too_short_for_its_readers_is_refused_before_anything_runs(cfg,
         assert refused.value.field == "experiment"
         assert fewest in str(refused.value), str(refused.value)
     assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
+
+
+def test_a_family_few_time_scales_let_run_inside_the_guard_is_refused_before_anything_runs(cfg, store, nothing_built):
+    """A family of recordings up to 9,000 s at frames of 1 ms: only a time scale within a millionth of the box's
+    longest, 40 ms, takes its longest recording, of 9,000,000 frames, inside the fine-step guard, at one fine step a
+    frame, and the box's longest takes it inside, so the check at the box's longest time scale lets it by; but next to
+    none of the time scales drawn from the box does, and some row of a pass would run through its rounds of time scales
+    drawn again with none inside: refused under the experiment, the share said, before anything is built. Up to 8,000
+    s, every time scale from about 20 ms does, at two fine steps a frame, about a fifth of the box's drawn
+    log-uniformly; up to 2 s, every one: neither is refused."""
+    prior = _prior(store, cfg)
+    long = _experiment(1.0, 9000.0)
+    with pytest.raises(Refusal) as refused:
+        set_training.train_sets(cfg, prior, long, seed=_SEED, **_TINY)
+    assert refused.value.field == "experiment"
+    share = _draws(cfg, prior, long).inside_share(_CPU)
+    assert share < 1e-4, share
+    said = str(refused.value)
+    assert f"{share:.2%}" in said and "9,000,000 frames" in said, said
+    assert [row for row in store.list("posterior")] == [] and [row for row in store.list("fit")] == []
+    rows = _TINY["pass_rows"] + _TINY["validation_rows"]
+    for hi, least in ((8000.0, 0.15), (2.0, 1.0)):
+        experiment = _experiment(1.0, hi)
+        assert _draws(cfg, prior, experiment).inside_share(_CPU) >= least
+        grid, *_clock = set_training._refuse_what_cannot_train(cfg, prior, experiment, True, registry.get(_NAME),
+                                                               rows=rows)
+        assert grid[-1] == round(hi * 1000)
+
+
+def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_refused(monkeypatch):
+    """The frames measured on the processor, the encoder's and the flow's forward and backward standing in as a fixed
+    part of 3 MiB and 2,000 bytes a frame: where the memory limit leaves 1 KiB less than a training batch of the
+    family's longest row needs, its step, times 1.25, its copy of its recordings and its call's results, the
+    measurement is refused under the device, the room and the need said; where it leaves 1 MiB more, it plans, a call
+    holding the room's results beside a batch of that row. The development family cut to 1 to 2 s draws rows of 32
+    recordings at most, so that its longest row is 32 recordings of 2 s; a family whose ranges give 8 recordings at
+    most, whatever its range of recordings in all says, rows of 8."""
+    experiment = _experiment()
+    family, entries = experiment.family, len(experiment.family.entry_points)
+    grid = design_draws.length_grid(family.length, experiment.frame_interval)
+    fixed, share = 3 * 2 ** 20, 2_000
+
+    def peak(_encoder, _estimator, _family, frames, count, _n_params, _card):
+        return fixed + share * frames * count
+
+    monkeypatch.setattr(set_training, "_peak", peak)
+    encoder = SimpleNamespace(n_numbers=3)
+    longest = 32 * grid[-1]
+    results = 4 * (1 + entries) + (4 * encoder.n_numbers + 25) / grid[0]
+    each = set_training.MARGIN * share + results
+    need = set_training.MARGIN * fixed + (each + results) * longest
+    beside = set_simulation.beside_bytes(entries)
+    for room in (int(need) - 2 ** 10, int(need) + 2 ** 20):
+        reading = (beside + room) // 4
+        monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
+        held = 4 * reading - beside
+        if held < need:
+            with pytest.raises(Refusal) as refused:
+                set_training.measured_frames(encoder, None, family, grid, n_params=8, card=_CPU)
+            assert refused.value.field == "device"
+            said = str(refused.value)
+            assert f"{need / 2 ** 20:,.1f} MiB" in said and f"{held / 2 ** 20:,.1f} MiB" in said, said
+            assert f"{longest:,} frames" in said, said
+        else:
+            batch, call = set_training.measured_frames(encoder, None, family, grid, n_params=8, card=_CPU)
+            assert batch < longest <= call and call % batch == 0, (batch, call)
+            assert set_training.MARGIN * fixed + each * longest + results * call <= held, (batch, call)
+    assert set_training.longest_row(family, grid) == longest
+    few = replace(family, spontaneous=(0, 2), conditions=(0, 3), repeats=(1, 2), recordings=(1, 40))
+    assert set_training.longest_row(few, grid) == 8 * grid[-1]
 
 
 def _counting_draws(family, grid, generator):
@@ -816,6 +900,8 @@ def test_the_posterior_record_holds_the_family_sets_simulator_and_clock(cfg, sto
 @pytest.mark.parametrize("edit, said", [
     (lambda m: m["body"].update(mode="spontaneous"), "mode"),
     (lambda m: m["config"].update(model="NADROWSKI"), "model"),
+    (lambda m: m["body"]["transform"]["param_keys"].reverse(), "inferred parameters"),
+    (lambda m: m["body"]["transform"]["param_keys"].__setitem__(-1, "y_scale"), "inferred parameters"),
     (lambda m: m["body"]["transform"]["nd_lows"].__setitem__(0, -123.0), "box"),
     (lambda m: m["body"]["conditioning"].update(simulator_version="fused/0"), "simulator"),
     (lambda m: m["body"]["conditioning"].update(record_clock="frame-exact/1"), "clock"),
@@ -905,10 +991,57 @@ def test_theta_is_z_scored_by_seeded_draws(cfg, store):
     assert rows.theta.dtype == rows.nd.dtype == rows.rescale.dtype == torch.float32
 
 
-def test_the_code_a_kept_set_training_is_held_to_names_every_function_of_the_trainer():
+# The code a kept set training is held to beside the trainer's own: the set path's own modules and the simulator the set
+# call runs, each whole, then the shared functions and classes its draws, its simulation call, the features it reads and
+# its networks run.
+_HELD_WHOLE = (
+    "core.SBI.set_encoder", "core.SBI.design_draws", "core.SBI.set_simulation", "core.SBI.generic_set",
+    "core.SBI.statistic_sets", "core.SBI.statistics_graphs", "core.Solvers.fused", "core.Models.cuda_model",
+    "core.SBI.clock",
+)
+_HELD_SHARED = (
+    "core.Solvers.nvrtc.compile_ptx",
+    "core.rng.seeded",
+    "core.SBI.Priors.Product Prior.product_prior.ProductPrior",
+    "core.SBI.Priors.log_uniform.LogUniform",
+    "core.SBI.reparam.UnitToBoxTransform", "core.SBI.reparam.build_box_bijection",
+    "core.SBI.reparam._resolve_log_params", "core.SBI.reparam._log_mask", "core.SBI.reparam.build_rescale_bijection",
+    "core.SBI.reparam.KeptInverse", "core.SBI.reparam.kept_inverse", "core.SBI.reparam.build_inferred_bijection",
+    "core.SBI.training_rows.pass_keys", "core.SBI.training_rows.fixed_generator",
+    "core.SBI.Priors.user_prior.declared_inits", "core.SBI.Priors.user_prior.drawn_inits",
+    "core.Helpers.model_store.is_random_start",
+    "core.SBI.recordings.card_kernel", "core.SBI.recordings.channel_columns", "core.SBI.recordings.entry_scales",
+    "core.SBI.recordings.into_entry_units",
+    "core.drives.Component", "core.drives._drive_unit", "core.drives.scale_source", "core.drives.entry_scale",
+    "core.drives._setting_names", "core.drives.component_in_cell_units", "core.drives.constants_in_cell_units",
+    "core.Helpers.units.dimension", "core.Helpers.units._token_dimensions", "core.Helpers.units._first_of",
+    "core.Helpers.units._power", "core.Helpers.units.cell_unit", "core.Helpers.units.to_cell",
+    "core.SBI.summaries.gen_stats", "core.SBI.statistics._logp", "core.SBI.statistics._cossin",
+    "core.SBI.statistics._resolve_dt", "core.SBI.statistics.SummaryStatistics",
+    "core.SBI.statistics.derive_valid_flags",
+    "core.SBI.hybrid.convolutions", "core.SBI.hybrid_training.build_flow", "core.SBI.set_records.build_networks",
+)
+
+
+def _resolved(dotted: str):
+    """What a dotted name of the code list names, as the digests read it: a module path and an attribute."""
+    module, _, attr = dotted.rpartition(".")
+    return getattr(importlib.import_module(module), attr)
+
+
+def test_the_code_a_kept_set_training_is_held_to_names_the_trainer_and_the_code_it_runs():
     tree = ast.parse(inspect.getsource(set_training))
     defined = {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
-    named = {name.rpartition(".")[2] for name in set_fit_state.SET_FIT_CODE if name.startswith("core.SBI.set_training.")}
-    assert defined - named == set(), sorted(defined - named)
-    assert set(set_fit_state.present_code()) == set(set_fit_state.SET_FIT_CODE)
+    code = set_fit_state.SET_FIT_CODE
+    mine = [name for name in code if name.startswith("core.SBI.set_training.")]
+    assert {name.rpartition(".")[2] for name in mine} == defined
+    # Beside the trainer's own, exactly these: a name dropped from the list fails here.
+    assert len(set(code)) == len(code)
+    assert sorted(set(code) - set(mine)) == sorted(_HELD_WHOLE + _HELD_SHARED)
+    # A module named whole is a module, and none of its members is named besides; every other name is a function or a
+    # class, whose own source is digested.
+    assert all(isinstance(_resolved(name), types.ModuleType) for name in _HELD_WHOLE)
+    assert not any(isinstance(_resolved(name), types.ModuleType) for name in mine + list(_HELD_SHARED))
+    assert [name for name in code if name.rpartition(".")[0] in _HELD_WHOLE] == []
+    assert set(set_fit_state.present_code()) == set(code)
     assert "unreadable" not in set(set_fit_state.present_code().values())

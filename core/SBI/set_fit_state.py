@@ -12,7 +12,20 @@ and the two that read it), and this module's list holds only the records of this
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
 module whose source is digested, as this process loaded it (``present_code``). An edit inside any of it, a comment
-even, leaves every set training kept before it one that cannot be resumed. The libraries are held as today's are.
+even, leaves every set training kept before it one that cannot be resumed. A name's digest covers its own source
+alone, so the list names, beside every function and class of the trainer: the set path's own modules and the
+simulator the set call runs, each whole, their helpers and their constants with them (the set encoder, the design
+draws, the set simulation call, the generic set, the statistic sets and their graphs; the fused simulator, the module
+that prints its kernel and the record clock); and each shared function and class the trainer's draws, its simulation
+call, the features it reads and its networks run, with the helpers each calls in its own module, down to a library:
+the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws and the box's bijections,
+a pass's keys and the validation's generator, the starts, the channel's and the drives' scales and their units,
+today's features, and the builders of the networks. It leaves out the shared modules' constants (a constant has no
+source of its own, and naming such a module whole would tie every set training to today's code beside it), and what
+decides no bit of a pass or decides it through a value the identity holds: the checks that only refuse, the memory's
+planning (a call's bits do not depend on how memory cuts it), the code that builds what the trainer is handed (the
+prior from its record, the model from its file, the experiment from its file, each held by the identity), the end
+(the element spread and the record) and the kept record's own saving. The libraries are held as today's are.
 
 A resume's other checks (the prior, the family, the sets, the simulator, the clock and the settings) are the trainer's,
 made before anything is built; the network's shape is checked once the networks are built. Nothing here touches the
@@ -35,10 +48,12 @@ DESIGN = "sets/1"
 #: The parts of a kept set training's identity, in the order they are compared.
 IDENTITY_PARTS = ("design", "prior", "family", "sets", "simulator", "clock", "settings", "code", "libraries", "network")
 
-#: The functions, classes and modules whose source makes up a kept set training's code: every function and class of the
-#: trainer's own, in its order, the set encoder and the convolutions it builds, the generic set's computations, the
-#: draws of designs and their tags, the set simulation call and its reduction, and the flow's builder.
+#: The functions, classes and modules whose source makes up a kept set training's code (the module's account): every
+#: function and class of the trainer's own, in its order; the set path's own modules and the simulator the set call
+#: runs, each whole; then the shared functions and classes the trainer's draws, its simulation call, the features it
+#: reads and its networks run. The first name is the trainer's, whose import brings every module named whole with it.
 SET_FIT_CODE: tuple[str, ...] = (
+    # the trainer
     "core.SBI.set_training.SetRecipe",
     "core.SBI.set_training.log_params_of",
     "core.SBI.set_training.latent_prior_and_transform",
@@ -53,6 +68,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.cut_call",
     "core.SBI.set_training.encoder_shape",
     "core.SBI.set_training._peak",
+    "core.SBI.set_training.longest_row",
     "core.SBI.set_training.measured_frames",
     "core.SBI.set_training._whole",
     "core.SBI.set_training._knobs",
@@ -65,17 +81,67 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training._state_of",
     "core.SBI.set_training._Training",
     "core.SBI.set_training.train_sets",
-    "core.SBI.set_encoder.SetEncoder",
-    "core.SBI.set_encoder.fit_set_scaling",
-    "core.SBI.set_encoder.flags_of",
-    "core.SBI.hybrid.convolutions",
+    # the set path's own modules, whole: the set encoder, the design draws, the set simulation call, the generic set,
+    # the statistic sets and their graphs
+    "core.SBI.set_encoder",
+    "core.SBI.design_draws",
+    "core.SBI.set_simulation",
     "core.SBI.generic_set",
-    "core.SBI.design_draws.draw_designs",
-    "core.SBI.design_draws.tag_features",
-    "core.SBI.set_simulation.SetSimulator",
-    "core.SBI.set_simulation.reduce_group",
-    "core.SBI.set_simulation.normalised",
+    "core.SBI.statistic_sets",
+    "core.SBI.statistics_graphs",
+    # the simulator the set call runs, whole: the fused simulator, the module that prints its kernel, and the record
+    # clock that decides each recording's strides and steps; and the compiler's options
+    "core.Solvers.fused",
+    "core.Models.cuda_model",
+    "core.SBI.clock",
+    "core.Solvers.nvrtc.compile_ptx",
+    # the rows' draws: the generators' seeding, the prior's product and log-uniform draws, the box's bijections, a
+    # pass's keys and the validation's generator
+    "core.rng.seeded",
+    "core.SBI.Priors.Product Prior.product_prior.ProductPrior",
+    "core.SBI.Priors.log_uniform.LogUniform",
+    "core.SBI.reparam.UnitToBoxTransform",
+    "core.SBI.reparam.build_box_bijection",
+    "core.SBI.reparam._resolve_log_params",
+    "core.SBI.reparam._log_mask",
+    "core.SBI.reparam.build_rescale_bijection",
+    "core.SBI.reparam.KeptInverse",
+    "core.SBI.reparam.kept_inverse",
+    "core.SBI.reparam.build_inferred_bijection",
+    "core.SBI.training_rows.pass_keys",
+    "core.SBI.training_rows.fixed_generator",
+    # the set call's starts, its kernel's preparation, its channel's and its drives' scales, and their units
+    "core.SBI.Priors.user_prior.declared_inits",
+    "core.SBI.Priors.user_prior.drawn_inits",
+    "core.Helpers.model_store.is_random_start",
+    "core.SBI.recordings.card_kernel",
+    "core.SBI.recordings.channel_columns",
+    "core.SBI.recordings.entry_scales",
+    "core.SBI.recordings.into_entry_units",
+    "core.drives.Component",
+    "core.drives._drive_unit",
+    "core.drives.scale_source",
+    "core.drives.entry_scale",
+    "core.drives._setting_names",
+    "core.drives.component_in_cell_units",
+    "core.drives.constants_in_cell_units",
+    "core.Helpers.units.dimension",
+    "core.Helpers.units._token_dimensions",
+    "core.Helpers.units._first_of",
+    "core.Helpers.units._power",
+    "core.Helpers.units.cell_unit",
+    "core.Helpers.units.to_cell",
+    # today's features, which the features set reads
+    "core.SBI.summaries.gen_stats",
+    "core.SBI.statistics._logp",
+    "core.SBI.statistics._cossin",
+    "core.SBI.statistics._resolve_dt",
+    "core.SBI.statistics.SummaryStatistics",
+    "core.SBI.statistics.derive_valid_flags",
+    # the networks' builders
+    "core.SBI.hybrid.convolutions",
     "core.SBI.hybrid_training.build_flow",
+    "core.SBI.set_records.build_networks",
 )
 
 

@@ -46,7 +46,9 @@ BODY_KEYS = {
     # A training kept partway (its files are ``core.SBI.fit_state``'s), written like the simulation
     # cache, with no writer (``store.write_fit_manifest``), and refreshed at every saved pass.
     # ``posterior_name`` is the name the posterior is to take (a kept training is itself unnamed);
-    # ``identity`` holds every part of ``fit_state.IDENTITY_PARTS``; ``region`` is a narrowing round's
+    # ``identity`` holds every part of ``fit_state.IDENTITY_PARTS``, or, for a set training's kept fit
+    # (``core.SBI.set_fit_state``), every part of ``set_fit_state.IDENTITY_PARTS``, its ``design``
+    # among them, by which today's lists of kept trainings skip it; ``region`` is a narrowing round's
     # region (``region_to_json``), None for an amortized training; ``progress`` is the passes, the best
     # and the last validation loss, the passes since the best, when it was saved, the wall time and the
     # number of processes that trained it, a loss that is not finite recorded as None; ``stopped`` is

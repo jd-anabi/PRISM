@@ -12,8 +12,11 @@ standard deviation of 65,536 draws made from the seed when the training begins (
 drawn from the family (``design_draws.draw_designs``), each recording at a length of the family's grid. A time scale at
 which the row's longest recording would pass the kernel's fine-step guard (or whose frame would hold 2^63 certified steps
 or more) is drawn again from its own marginal until none does, the rest of the row kept, and the count of time scales
-drawn again recorded. The drives are scaled at each entry point as the recordings call scales them, by the box's own
-dimensional parameters; the prior record's forcing part is never read.
+drawn again recorded. A family is refused before anything is spent when, at the share of the box's time scales that
+let its longest recording run inside the guard (``RowDraws.inside_share``), some row of a pass or of the validation
+would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``. The drives are
+scaled at each entry point as the recordings call scales them, by the box's own dimensional parameters; the prior
+record's forcing part is never read.
 
 THE CALLS AND THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its
 designs, then any time scale drawn again) into a queue. A simulation call takes rows from the queue's front while their
@@ -38,8 +41,11 @@ call. A call's results are each frame's trace and drive and each recording's num
 length. The batch is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at
 which a row costs least, measured), and the call as many whole batches as the rest of the room holds of a call's
 results, one at least: a call's results are held beside each step of its batches, while its launches, which the set
-call cuts into parts against the memory limit less the results it holds, run with no step held. Both are recorded in
-the fit's settings and the posterior, and a resume reuses them, whatever the card's memory reads then.
+call cuts into parts against the memory limit less the results it holds, run with no step held. A row longer than a
+batch is a batch of its own, so the rest is counted beside a batch of the family's longest row (``longest_row``) when
+that is the longer; and a room that cannot hold a batch of that row, its step, its copy and its call's results, is
+refused under the device. Both are recorded in the fit's settings and the posterior, and a resume reuses them, whatever
+the card's memory reads then.
 
 THE VALIDATION. ``validation_rows`` rows drawn once, their designs, keys and the seed of their starts from a generator
 of their own (``training_rows.fixed_generator``), cut into calls, and each call into batches, as a pass's are, and
@@ -132,6 +138,11 @@ MARGIN = 1.25
 BATCH_SHARE = 0.7
 #: The most rounds a chunk's time scales are drawn again before the family is refused.
 REDRAW_ROUNDS = 1000
+#: The time scales drawn to count the share of the box's that let the family's longest recording run inside the
+#: fine-step guard (``RowDraws.inside_share``); and the most chance, at that share, that some row of a pass or of the
+#: validation runs through ``REDRAW_ROUNDS`` rounds with none inside, past which the family is refused.
+GUARD_SHARE_DRAWS = 65_536
+GUARD_SHARE_RISK = 1e-6
 #: The measurement's sizes, in recordings of the family's shortest length: as many as hold about ``_PROBE_FRAMES``
 #: frames, at most ``_PROBE_MOST`` and one at least, and ``_PROBE_TIMES`` times as many.
 _PROBE_FRAMES, _PROBE_MOST, _PROBE_TIMES = 2 ** 19, 256, 4
@@ -252,6 +263,17 @@ class RowDraws:
         gaps = longest.to("cpu", torch.int64) - 1
         reach = (fused.MAX_FINE_STEPS + gaps - 1) // gaps.clamp(min=1)
         return past | ((gaps > 0) & (strides >= reach))
+
+    def inside_share(self, device, draws: int = GUARD_SHARE_DRAWS) -> float:
+        """The share of ``draws`` rows' time scales, drawn from the latent prior as a chunk draws them, at which the
+        family's longest recording runs inside the fine-step guard (``past_the_guard``): drawn from torch's generators
+        on the processor and on ``device``, where the prior draws, seeded alike every time, so that the share is the
+        box's and the family's alone, and left as they were (``core.rng.seeded``)."""
+        with rng.seeded(0, torch.device(device)):
+            latent = self.latent.sample((int(draws),))
+        _nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
+        longest = torch.full((int(draws),), self.grid[-1], dtype=torch.int64)
+        return float((~self.past_the_guard(rescale[:, self.t_column], longest)).double().mean())
 
     def chunk(self, generator: torch.Generator, rows: int = CHUNK_ROWS) -> Rows:
         """``rows`` rows: their latent parameters drawn from torch's generators, their designs from ``generator``, then
@@ -409,24 +431,43 @@ def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, ca
     return int(peak)
 
 
+def longest_row(family, grid) -> int:
+    """The most frames a row of ``family`` holds, each recording one of the lengths ``grid``: the most recordings a
+    design of the family holds, each of the grid's longest length. With a count of conditions, a row's recordings in
+    all run over every whole number from the fewest spontaneous and fewest recordings a condition to the most of each,
+    and a design holds the most of them that lie within the family's range of recordings in all."""
+    least, most = max(family.recordings[0], 1), family.recordings[1]
+    (spontaneous_lo, spontaneous_hi), (repeats_lo, repeats_hi) = family.spontaneous, family.repeats
+    held = [min(most, spontaneous_hi + count * repeats_hi)
+            for count in range(family.conditions[0], family.conditions[1] + 1)
+            if spontaneous_lo + count * repeats_lo <= most and spontaneous_hi + count * repeats_hi >= least]
+    return max(held, default=most) * int(grid[-1])
+
+
 def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
                     batch_frames: int | None = None) -> tuple[int, int]:
     """The frames a training batch and a simulation call hold (the module's account), in the room the memory limit
     leaves beside what the set call holds beside its parts (``set_simulation.beside_bytes``). A batch's step is its
     encoder's and flow's forward and backward, multiplied by ``MARGIN``, and its copy of its recordings; the batch, when
     ``batch_frames`` is not given, is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room, 1
-    when none does. The call is as many whole batches as the rest of the room holds of a call's results, one at least.
-    The forward and backward are measured (``_peak``) on synthetic recordings of the family's shortest length, where a
-    recording's own part of them (its element, its tags, its row of the flow) weighs most on each frame, so that a batch
-    of any lengths is counted at most: once to let go what a first call takes for good, then at two sizes, the share of
-    a frame the second's peak less the first's over the frames between them, and the fixed part what the first took
-    beyond its share. A call's results, and a batch's copy of its own, are each frame's trace and drive and each
-    recording's numbers and place, counted at the same length. Torch's generators are left as they were."""
+    when none does. The call is as many whole batches as the rest of the room holds of a call's results, one at least,
+    the rest counted beside a batch of the family's longest row (``longest_row``) when that is longer than the batch,
+    since a row longer than a batch is a batch of its own. The forward and backward are measured (``_peak``) on
+    synthetic recordings of the family's shortest length, where a recording's own part of them (its element, its tags,
+    its row of the flow) weighs most on each frame, so that a batch of any lengths is counted at most: once to let go
+    what a first call takes for good, then at two sizes, the share of a frame the second's peak less the first's over
+    the frames between them, and the fixed part what the first took beyond its share. A call's results, and a batch's
+    copy of its own, are each frame's trace and drive and each recording's numbers and place, counted at the same
+    length. Torch's generators are left as they were.
+
+    Refused under the device, before any row is drawn to train on: a room that cannot hold a training batch of the
+    family's longest row, its step, its copy of its recordings and its call's results, the message saying the room and
+    what the row needs."""
     card = torch.device(card)
     shortest = int(grid[0])
     few = max(1, min(_PROBE_MOST, _PROBE_FRAMES // shortest))
     sizes = (few, _PROBE_TIMES * few)
-    with torch.random.fork_rng(devices=[card]):
+    with torch.random.fork_rng(devices=[card] if card.type == "cuda" else []):
         _peak(encoder, estimator, family, shortest, few, n_params, card)
         peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card) for count in sizes]
     share = max(0.0, (peaks[1] - peaks[0]) / ((sizes[1] - sizes[0]) * shortest))
@@ -434,12 +475,21 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
     room = 4 * pipeline.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
     results = 4 * (1 + len(family.entry_points)) + (4 * encoder.n_numbers + 25) / shortest
     each = MARGIN * share + results
+    longest = longest_row(family, grid)
+    need = MARGIN * fixed + (each + results) * longest
+    if need > room:
+        raise Refusal(f"The card's room cannot hold a training batch of the family's longest row, {longest:,} frames: "
+                      f"the encoder's and the flow's forward and backward over it, times {MARGIN:g}, its copy of its "
+                      f"recordings and its call's results need {need / 2 ** 20:,.1f} MiB, and the memory limit leaves "
+                      f"{max(room, 0) / 2 ** 20:,.1f} MiB beside what the simulation call holds beside its launches. "
+                      f"Raise the memory limit, or shorten the family's longest recordings or lower the most "
+                      f"recordings its rows hold.", field="device")
     given = batch_frames is not None
     if not given:
         within = BATCH_SHARE * room - MARGIN * fixed
         batch_frames = 1 if within < each else 2 ** int(math.floor(math.log2(within / each)))
     batch_frames = int(batch_frames)
-    batches = max(1, int((room - MARGIN * fixed - each * batch_frames) // (results * batch_frames)))
+    batches = max(1, int((room - MARGIN * fixed - each * max(batch_frames, longest)) // (results * batch_frames)))
     call_frames = batches * batch_frames
     log.info(f"[sets] a training batch holds at most {batch_frames:,} frames"
              + (", as given," if given else "") + f" and a simulation call {call_frames:,}, "
@@ -546,12 +596,15 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
 
 
 # ── the checks made before anything is spent ─────────────────────────────────────────────────────────────────────────
-def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec) -> tuple:
+def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, rows: int) -> tuple:
     """Refuse, before anything is spent, what the training cannot take: a model that is not one of one's own, an
     experiment of another model or of more than one channel, a family whose shortest recording the readers chosen cannot
     read, an experiment that cannot be written as its file, a clock past the fine-step guard even at the box's longest
-    time scale, a box whose non-dimensional parameters are not the model's, and a prior of other parameters. Returns
-    the grid of lengths and the clock's three numbers."""
+    time scale, a box whose non-dimensional parameters are not the model's, a prior of other parameters, and a family
+    whose longest recording so few of the box's time scales let run inside the guard (``RowDraws.inside_share``) that
+    one of ``rows`` rows, a pass's and the validation's, would run through ``REDRAW_ROUNDS`` rounds of time scales drawn
+    again with none inside with a chance above ``GUARD_SHARE_RISK``. Returns the grid of lengths and the clock's three
+    numbers."""
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"The set trainer simulates a model of one's own, compiled from its model file; {cfg.model!r} "
                       f"is not one.", field="model")
@@ -583,6 +636,16 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec) -> tu
     if gmm.get("param_keys") is not None and list(gmm["param_keys"]) != names:
         raise Refusal(f"The prior '{prior.name or prior.id}' is over the parameters {list(gmm['param_keys'])}, and "
                       f"this box infers {names}.", field="prior")
+    draws = RowDraws(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min,
+                     log_params=log_params_of(cfg), model_names=model_names)
+    share = draws.inside_share(cfg.hw.device)
+    if rows * (1.0 - share) ** REDRAW_ROUNDS > GUARD_SHARE_RISK:
+        raise Refusal(f"Of {GUARD_SHARE_DRAWS:,} time scales drawn from the box, {share:.2%} let the family's longest "
+                      f"recording, {grid[-1]:,} frames, run inside the simulator's fine-step guard at this frame "
+                      f"interval: at that share, the chance that one of the {rows:,} rows of a pass and of the "
+                      f"validation draws its time scale {REDRAW_ROUNDS:,} times over with none inside is above one in "
+                      f"a million. Shorten the family's longest recordings, or raise the box's shortest time scale.",
+                      field="experiment")
     return grid, dt_exp, dt_nd_min, steady_idx
 
 
@@ -961,11 +1024,14 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
 
     Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a model
     that is not one of one's own, under the model; an experiment of another model or of another number of channels than
-    one, a family too short for its readers or past the fine-step guard, and an experiment that cannot be written as
-    its file, under the experiment; a box of other parameters than the model's, under the bounds; a prior of other
-    parameters, under the prior; a name that is taken; and a kept training that is not there, cannot be resumed or was
-    trained otherwise, under the kept training. A ValueError for a knob or a statistic set that is not one. A stop or a
-    failure once a pass is kept leaves the kept training, which the exception carries as ``kept_fit``."""
+    one, a family too short for its readers or past the fine-step guard, one whose longest recording too few of the
+    box's time scales let run inside the guard, and an experiment that cannot be written as its file, under the
+    experiment; a box of other parameters than the model's, under the bounds; a prior of other parameters, under the
+    prior; a name that is taken; and a kept training that is not there, cannot be resumed or was trained otherwise,
+    under the kept training. Refused when the frames are measured, before any row is drawn to train on: a room the
+    memory limit leaves that cannot hold a training batch of the family's longest row, under the device. A ValueError
+    for a knob or a statistic set that is not one. A stop or a failure once a pass is kept leaves the kept training,
+    which the exception carries as ``kept_fit``."""
     store = resolve_store(store)
     card = torch.device(device)
     if card.type != "cuda":
@@ -978,7 +1044,8 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     if not learned and not any(one.columns for one in chosen):
         raise ValueError("A choice with nothing to read: neither the learned part nor any statistic set's numbers.")
     spec = registry.get(cfg.model)
-    grid, *clock_of = _refuse_what_cannot_train(cfg, prior, experiment, learned, spec)
+    grid, *clock_of = _refuse_what_cannot_train(cfg, prior, experiment, learned, spec,
+                                                rows=knobs["pass_rows"] + knobs["validation_rows"])
     store.assert_name_free("posterior", name)
     check_if_name_taken(if_name_taken)
     given = dict(sets=sets, learned=learned, seed=seed, wall_s=knobs["wall_s"], pass_rows=knobs["pass_rows"],

@@ -2226,11 +2226,17 @@ argument, and the store's records are the only files it writes.
   model or of more than one channel, a family whose shortest recording the readers chosen cannot
   read (513 frames with the learned part, whose spectrogram's windows of 1,024 frames are padded by
   half a window reflected from the recording; 4 without), a family past the fine-step guard at the
-  box's longest time scale, and an experiment that cannot be written as its file (under the
-  experiment); a box whose non-dimensional parameters are not the model's (under the bounds); a
-  prior over other parameters (under the prior); a taken name; and a kept training that is not
-  there, cannot be resumed or was trained otherwise (under the kept training). A knob or a statistic
-  set that is not one is a `ValueError`.
+  box's longest time scale, a family whose longest recording so few of the box's time scales let
+  run inside the guard that one of the rows of a pass and of the validation would draw its time
+  scale 1,000 times over with none inside, with a chance above one in a million (the share counted
+  on 65,536 time scales drawn from the box, seeded alike every time: `RowDraws.inside_share`), and
+  an experiment that cannot be written as its file (under the experiment); a box whose
+  non-dimensional parameters are not the model's (under the bounds); a prior over other parameters
+  (under the prior); a taken name; and a kept training that is not there, cannot be resumed or was
+  trained otherwise (under the kept training). A knob or a statistic set that is not one is a
+  `ValueError`. When the frames are measured, before any row is drawn to train on, a room the
+  memory limit leaves that cannot hold a training batch of the family's longest row is refused
+  under the device.
 - **A row.** Its parameters are drawn from the prior's latent product
   (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the
   non-dimensional parameters, and the box's prior of the dimensional ones pulled back through their
@@ -2242,8 +2248,9 @@ argument, and the store's records are the only files it writes.
   would pass the fine-step guard, or whose frame would hold 2^63 certified steps or more, is drawn
   again from its own marginal until none does, the rest of the row kept, and counted
   (`RowDraws.chunk`; a family whose time scales 1,000 rounds leave past the guard is refused under
-  the experiment). The drives are scaled as the recordings call scales them, by the row's own
-  dimensional parameters; the prior record's forcing part is never read.
+  the experiment, a chance the check made before anything is spent keeps below one in a million).
+  The drives are scaled as the recordings call scales them, by the row's own dimensional
+  parameters; the prior record's forcing part is never read.
 - **The calls and the batches.** A pass's rows are drawn 64 at a time into a queue. A simulation
   call takes rows from its front while their frames stay within `call_frames`, the rows of a
   training batch at least, and is simulated once, under one pair of keys
@@ -2272,7 +2279,11 @@ argument, and the store's records are the only files it writes.
   The batch is the largest power of two of frames whose step fits `BATCH_SHARE` of the room, and
   the call as many whole batches as the rest of the room holds of a call's results, one at least:
   a call's results are held beside each step of its batches, while its launches, which the set call
-  cuts into parts against the memory limit less the results it holds, run with no step held.
+  cuts into parts against the memory limit less the results it holds, run with no step held. A row
+  longer than a batch is a batch of its own, so the rest is counted beside a batch of the family's
+  longest row (`longest_row`: the most recordings a design of the family holds, each of its longest
+  length) when that is the longer; a room that cannot hold such a batch, its step, its copy and its
+  call's results, is refused under the device, the room and what the row needs said.
   `BATCH_SHARE` is 0.7: a step costs about the same whatever its size (0.16 to 0.21 s from 60 to
   240 rows of the development family), and a call's launches about the same whatever its rows (0.5
   to 1 s), so a row costs least where the two, each paid once for the rows it serves, are paid
@@ -2307,12 +2318,18 @@ argument, and the store's records are the only files it writes.
   next pass draws from (the training's, the starts', and torch's on the processor and the card). A
   resume (`resume_fit`) is refused, naming the kept training, before anything is built when its
   prior, family, sets, simulator, clock or settings differ from the kept ones, or when the code or
-  the libraries have changed (`set_fit_state.kept_set_fits` says why it cannot be resumed); once the
-  networks are built, networks of another shape mark the kept training as one that cannot be
-  resumed. A stop or a failure once a pass is kept leaves the kept training, which the exception
-  carries as `kept_fit`. Two of the session's lines are the set trainer's own, since it keeps no
-  simulation set: a resume says the pass it starts after and that nothing is read back first, and a
-  stop before the first pass was kept says only that no kept training was made.
+  the libraries have changed (`set_fit_state.kept_set_fits` says why it cannot be resumed). The code
+  is what `set_fit_state.SET_FIT_CODE` names, each name's own source digested: every function and
+  class of the trainer; the set encoder, the design draws, the set simulation call, the generic
+  set, the statistic sets and their graphs, the fused simulator, the module that prints its kernel
+  and the record clock, each whole, their helpers and constants with them; and the shared functions
+  and classes the trainer's draws, its simulation call, the features it reads and its networks run,
+  each with the helpers it calls in its own module (the module's docstring says what is left out,
+  and why). Once the networks are built, networks of another shape mark the kept training as one
+  that cannot be resumed. A stop or a failure once a pass is kept leaves the kept training, which
+  the exception carries as `kept_fit`. Two of the session's lines are the set trainer's own, since
+  it keeps no simulation set: a resume says the pass it starts after and that nothing is read back
+  first, and a stop before the first pass was kept says only that no kept training was made.
 - **The end.** The element spread (`hybrid.fit_spread`, on each recording's element vector) is
   fitted on the validation set's recordings (`set_records.element_rows`, `fit_element_spread`), the
   posterior's record written, and the kept fit removed. The record's body has the mode `"sets"`; its

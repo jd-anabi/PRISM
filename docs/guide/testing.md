@@ -305,21 +305,25 @@ and the session guards).
   the representation; a box of lengths or a group too short for the spectrogram, tags of another
   shape than the batch's, a group whose length is not its traces' or its drive's, and what else the
   encoder cannot read, refused; and, on the card, a batch read as on the processor and steps of
-  training. `tests/test_set_training.py` (26 tests, 6 of them on the card): the set trainer, its kept
+  training. `tests/test_set_training.py` (30 tests, 6 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
   call of the frames measured fitting beside such a batch in that room, a tiny training in calls of
   several batches writing its posterior and removing its kept fit, the validation set the same bits
-  every pass, a training stopped after a pass resumed to the same bits with both its frames read
-  from the kept fit, and a row with no finite recording left out and counted; on the processor, a
-  resume refused for a changed code, family or prior, a family too short for its readers refused, a
-  pass's calls and their batches, each call simulated once under keys of its own and cut into its
-  batches, the card's cached memory let go before each call with every call before it let go,
-  today's lists of kept trainings skipping a set fit, a kept set training's lines naming no
-  simulation set, today's posterior loader refusing a set posterior and the set loader refusing
-  another mode, model, box, simulator, clock or set version, the record's conditioning, the time
-  scales drawn again past the guard, the z-scoring, and the code a kept set training is held to.
+  every pass, a training stopped after a pass resumed to the same bits and the same histories with
+  both its frames read from the kept fit, and a row with no finite recording left out and counted;
+  on the processor, a resume refused for a changed code, family or prior, a family too short for its
+  readers refused, a family whose longest recording next to none of the box's time scales lets run
+  inside the fine-step guard refused, a room that cannot hold a training batch of the family's
+  longest row refused when the frames are measured, a pass's calls and their batches, each call
+  simulated once under keys of its own and cut into its batches, the card's cached memory let go
+  before each call with every call before it let go, today's lists of kept trainings skipping a set
+  fit, a kept set training's lines naming no simulation set, today's posterior loader refusing a set
+  posterior and the set loader refusing another mode, model, set or order of inferred parameters,
+  box, simulator, clock or set version, the record's conditioning, the time scales drawn again past
+  the guard, the z-scoring, and the code a kept set training is held to, the trainer's and the code
+  it runs.
   None but `tests/test_set_training.py`, which writes to the suites' temporary store, writes a file;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py` and `tests/test_set_training.py`
   register the models of your own from their files and take out at their end those they registered.
@@ -880,7 +884,8 @@ they run on the card, run them alone, from the repository root:
   the same bits each time, and the first pass's calls, which the scaling is fitted on, simulated
   twice, the same bits; a training stopped after its first pass resumed, both its frames read from
   the kept fit while the card's memory reads twice as much, to the same bits as the training that
-  never stopped, at two calls a pass or more, each of more than one batch; and a row none of whose
+  never stopped, at two calls a pass or more, each of more than one batch, and to the same losses,
+  rows and recordings left out and time scales drawn again, pass by pass; and a row none of whose
   recordings is finite left out of the loss and counted, and each recording that is not finite
   counted.
 
