@@ -879,8 +879,13 @@ def test_the_generic_set_kernels_compile_and_load_on_the_card(caplog):
 # 57.69); today's features, computed 256 rows at a time, 24.58 at 1,024 rows and 86.04, 87.75, 86.41, 87.59 and 92.31
 # at the others; making the recordings, 16.4 to 20.5. The largest, rounded up, so that the rows the card's budget
 # gives fit at any count from 1 to 1,024. Measured again the same day once the driven numbers read the drive only at
-# the tones' entry points: the same within 0.05. A drive of more entry points adds its own 4 bytes for each (with six,
-# the generic set driven 97.78 to 106.52), past this figure: the test's drive has one.
+# the tones' entry points: the same within 0.05. Measured again the same day once the peak's width was read last, the
+# spectrum's power held through the band-pass and the transform let go before the width: the generic set 77.84, 77.85,
+# 78.45, 80.30, 78.99 and 82.47, and driven 81.94, 81.95, 82.81, 84.40, 83.09 and 86.58; the driven numbers alone and
+# today's features as they were. A drive of more entry points adds its own 4 bytes for each (with six, the generic set
+# driven 101.87 to 106.51), and recordings whose peaks lie high in the spectrum hold more at a few rows (half of them
+# white noise, up to 93.91 at 16 rows), past this figure: the test's drive has one entry point, and its recordings are
+# oscillations at 0.02 cycles a frame.
 _SET_PEAK_BYTES_A_FRAME = 93
 
 

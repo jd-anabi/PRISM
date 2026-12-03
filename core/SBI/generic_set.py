@@ -133,15 +133,23 @@ compute each per-frame float32 quantity as torch's path does, without fused mult
 they take in double), and sum in double precision. The
 spectrum, the FFTs, the band-pass, the sort and the bicoherence stay torch's. The processor, float64 recordings, and a
 card where NVRTC cannot compile the kernels (one warning record) take torch's path for everything; the two paths agree
-within float32's rounding. At its peak version 2 holds about 74 bytes a frame a recording on the card, the recordings
-among them (82 for one recording alone). The driven numbers take torch's operations, in float64, on the card as on the
-processor, and hold at their peak about 50 bytes a frame a recording, the recordings and a drive of one entry point
-among them (58 for one alone). They read the drive only at the tones' entry points, gathered first, so that what they
-hold beside the recordings and the drive does not grow with its entry points: about 41 bytes with one entry point,
-whose track is read where it lies, and 49 with two or more (77 in all with a drive of six, its 24 among them). So
-version 3 of a driven batch peaks in version 2's numbers, the drive held: at about 78 bytes with a drive of one entry
-point, about 4.5 GB for 1,024 recordings of 60,000 frames, and 98 with a drive of six (measured at 60,000 frames).
-Neither reads a value back to the processor.
+within float32's rounding. At its peak version 2 holds about 78 bytes a frame a recording on the card, the recordings
+among them (82 for one recording alone), while it band-passes the spectrum about the peak, P held for the width, which
+is read last; a few recordings whose peaks lie high in the spectrum, the width's floor then sorting most of it, hold up
+to about 94 (16 recordings of 60,000 frames, half of them white noise). That is at 10,000 and 60,000 frames; at 1,000
+it is about 103 (1,024 recordings or 10,240), and at a length whose doubled length has a large prime factor, cuFFT's
+workspace brings the peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length 2 x 3 x 3 x 953).
+The driven numbers take torch's operations, in float64, on the card as on the processor, and hold at their peak about
+50 bytes a frame a recording, the recordings and a drive of one entry point among them (58 for one alone). They read
+the drive only at the tones' entry points, gathered first, so that what they hold beside the recordings and the drive
+does not grow with its entry points: about 41 bytes with one entry point, whose track is read where it lies, and 49
+with two or more (77 in all with a drive of six, its 24 among them). So version 3 of a driven batch peaks in version
+2's numbers, the drive held: at about 82 bytes with a drive of one entry point, about 4.7 GiB for 1,024 recordings of
+60,000 frames, and 102 with a drive of six (measured at 60,000 frames).
+Version 2 reads one value back to the processor, the batch's highest peak bin, which cuts the ladder of smoothings its
+width is read at: every number but the width is read first (``before_the_width``), then the width at that bin
+(``with_the_width``), any bin from it up giving the same bits, so that each part can be captured as a graph
+(core/SBI/statistics_graphs.py). The two parts read nothing back, and neither do the driven numbers.
 
 FLOAT32. The recordings are rounded to float32 (to 2^-24 of each value), and every per-frame and per-bin quantity is
 float32; a row's sums (``row_sums``) are taken in float32 at every level, the windows of 64 and the sums of their sums,
@@ -394,15 +402,16 @@ def _smoothings(power: torch.Tensor, n: int):
         yield h, stride, total
 
 
-def _peak_width(P: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
+def _peak_width(P: torch.Tensor, kp: torch.Tensor, n: int, widest: int) -> torch.Tensor:
     """The peak's half-power full width above its floor, in bins, (rows,) float64, read at the widest smoothing of the
     ladder that resolves it (the module's account). Every smoothing, crossing and width is taken in double precision.
-    The floor's samples are sorted within each row's own window, as many columns as the widest window of the batch. A
-    smoothing is read only where its width lies within half to twice the peak's frequency and it is at most 0.8 of that
-    width, so at most 1.2 times the peak's bin: the ladder stops past that, and a bin more, of the batch's highest peak
-    bin, where no row can read it."""
+    The floor's samples are sorted within each row's own window, as many columns as the widest window ``widest``
+    gives. A smoothing is read only where its width lies within half to twice the peak's frequency and it is at most
+    0.8 of that width, so at most 1.2 times the peak's bin: the ladder stops past that, and a bin more, of ``widest``,
+    where no row can read it. ``widest`` is at least the batch's highest peak bin, and any value from it up reads the
+    same widths, bit for bit: a longer ladder adds smoothings that no row reads, each leaving a row's width as it was,
+    and a wider window adds columns of infinity past a row's own, which sort after them."""
     power = P.double()
-    widest = int(kp.max())
     kp = kp[:, None]
     chosen = None
     for h, stride, S in _smoothings(power, n):
@@ -456,13 +465,13 @@ def _peak_width(P: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
 
 
 def _peak(P: torch.Tensor, n: int, live: torch.Tensor, out: dict) -> tuple[torch.Tensor, torch.Tensor]:
-    """The peak's three numbers; returns its bin (rows,) int64 and whether it is clear (rows,) bool."""
+    """The peak's frequency and whether it is clear; returns its bin (rows,) int64 and whether it is clear (rows,) bool.
+    Its width is read apart (``with_the_width``), once the batch's highest peak bin is known."""
     smooth = _smoothed(P, _PEAK_SMOOTHING)
     lowest = 4                                       # bins below 2 / N cycles a frame are k < 4
     kp = smooth[:, lowest:].argmax(dim=-1) + lowest
     del smooth
     out["peak_freq"] = torch.log(kp.double() / (2 * n))
-    out["peak_width"] = torch.log(_peak_width(P, kp, n) / kp.double())
     k = torch.arange(n + 1, device=P.device, dtype=torch.int32)
     at = kp[:, None]
     wide = _smoothed(P, _CLARITY_SMOOTHING)
@@ -520,6 +529,17 @@ def _four_periods(kp: torch.Tensor, n: int) -> torch.Tensor:
     return (16 * n + kp) // (2 * kp)
 
 
+@functools.cache
+def _doubling(n: int, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
+    """The one-sided transform's doubling at a length of n frames, (n + 1,) of ``dtype`` on ``device``: 2 inside, 1 at
+    DC and at bin n. Made once a process for each length and precision and kept for its life (about 4 bytes a frame in
+    float32), so that no batch writes its two ends again (a write of a number to the card waits on it, and a captured
+    graph replays what it read)."""
+    doubling = torch.full((n + 1,), 2.0, dtype=dtype, device=device)
+    doubling[0] = doubling[n] = 1.0
+    return doubling
+
+
 def _analytic(X: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
     """The analytic signal of z band-passed about each row's peak, (rows, 2n) complex: the one-sided transform times a
     window flat within a quarter of the peak's frequency of it and tapered as a squared cosine to nothing at half of it,
@@ -531,9 +551,7 @@ def _analytic(X: torch.Tensor, kp: torch.Tensor, n: int) -> torch.Tensor:
     gain = torch.cos((r - 0.25).mul_(_TWO_PI))
     gain.mul_(gain).masked_fill_(r <= 0.25, 1.0).masked_fill_(r >= 0.5, 0.0)
     del r
-    doubling = torch.full((n + 1,), 2.0, dtype=dtype, device=X.device)
-    doubling[0] = doubling[n] = 1.0
-    gain.mul_(doubling)
+    gain.mul_(_doubling(n, dtype, X.device))
     return _ifft(X * gain, 2 * n)
 
 
@@ -659,6 +677,16 @@ def _bicoherence(re: torch.Tensor, im: torch.Tensor, scale: torch.Tensor, a, b, 
     return _ratio(numerator, summed(pr * pr + pi * pi) * summed(cr * cr + ci * ci))
 
 
+@functools.cache
+def _pair_bins(n: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """The bins of the 15 pairs of the bicoherence's mean at a length of n frames, (15,) int64 each on ``device``: the
+    first of each pair and the second. Copied to the device once a process for each length and kept for its life, so
+    that no batch copies them again (a copy to the card waits on it, and a captured graph replays what it read)."""
+    bins = [int(math.floor(f * 2 * n + 0.5)) for f in _PAIR_FREQUENCIES]
+    pairs = [(p, q) for i, p in enumerate(bins) for q in bins[i:]]
+    return (torch.tensor([p for p, _q in pairs], device=device), torch.tensor([q for _p, q in pairs], device=device))
+
+
 def _coupling(X: torch.Tensor, total: torch.Tensor, kp: torch.Tensor, clear: torch.Tensor, n: int, out: dict) -> None:
     rows, dtype = X.shape[0], X.real.dtype
     # each bin over the root of the mean power, so that a product of three stays inside float32's range
@@ -667,10 +695,7 @@ def _coupling(X: torch.Tensor, total: torch.Tensor, kp: torch.Tensor, clear: tor
     at = kp[:, None]
     peak = _bicoherence(re, im, scale, *_band_terms(at, at, torch.clamp(at // 4, max=_WIDEST_BAND), n))[:, 0]
     out["bicoherence_peak"] = torch.where(clear, peak, torch.zeros_like(peak))
-    bins = [int(math.floor(f * 2 * n + 0.5)) for f in _PAIR_FREQUENCIES]
-    pairs = [(p, q) for i, p in enumerate(bins) for q in bins[i:]]
-    k1 = torch.tensor([p for p, _q in pairs], device=X.device)
-    k2 = torch.tensor([q for _p, q in pairs], device=X.device)
+    k1, k2 = _pair_bins(n, X.device)
     reach = torch.clamp(torch.minimum(k1, k2) // 4, max=_WIDEST_BAND)
     a, b, c, use = (t.expand(rows, *t.shape) for t in _band_terms(k1, k2, reach, n))
     out["bicoherence_mean"] = _mean(_bicoherence(re, im, scale, a, b, c, use))
@@ -946,16 +971,30 @@ def _around_sums_on_card(analytic: torch.Tensor, kp: torch.Tensor, n: int, kerne
             "walk_var": variance(_ratio(sums[:, 8], count) - walk_mean * walk_mean), "count": count}
 
 
+_WIDTH = GENERIC_NAMES.index("peak_width")
+
+
+class AtThePeak(NamedTuple):
+    """What version 2's numbers hold once all but the peak's width are read (``before_the_width``): ``numbers`` (rows,
+    47) float64, the width's column 0 and a recording that is not finite not yet masked; ``power``, P (rows, n + 1) in
+    the recordings' precision; ``peak``, the peak's bin (rows,) int64; ``finite`` (rows,) bool, whether each recording
+    is."""
+    numbers: torch.Tensor
+    power: torch.Tensor
+    peak: torch.Tensor
+    finite: torch.Tensor
+
+
 @torch.no_grad()
-def version_2(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
-    """Version 2's 47 numbers of a batch of recordings (the module's account), ``(rows, 47)`` float32 on the
-    recordings' device: frequencies are in cycles a frame, so the frame interval is not read."""
-    x, _interval = checked(recordings, frame_interval)
+def before_the_width(recordings: torch.Tensor) -> AtThePeak:
+    """Every number of version 2's but the peak's width, of a batch of at least one recording of at least 4 frames as
+    ``checked`` returns it, and what the width is read from (``AtThePeak``), on the recordings' device. Nothing is read
+    back to the processor: the width's ladder depends on the batch's highest peak bin, which only a read of the card
+    gives (``with_the_width``)."""
+    x = recordings
     rows, n = x.shape
-    if n < 4:
-        raise ValueError(f"the generic set needs recordings of at least 4 frames; these have {n} frames")
-    if rows == 0:
-        return torch.empty((0, len(GENERIC_NAMES)), dtype=torch.float32, device=x.device)
+    if rows == 0 or n < 4:
+        raise ValueError(f"version 2's numbers need at least one recording of at least 4 frames; got {(rows, n)}")
     z, finite = _standardised(x)
     kernels = _card_kernels(x.device.index) if x.is_cuda and x.dtype == torch.float32 else None
     out: dict[str, torch.Tensor] = {}
@@ -974,7 +1013,6 @@ def version_2(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
     _spectrum(P, total, n, out)
     _autocorrelation(P, n, out)
     kp, clear = _peak(P, n, finite, out)
-    del P
     _coupling(X, total, kp, clear, n, out)
     analytic = _analytic(X, kp, n)
     del X
@@ -984,9 +1022,36 @@ def version_2(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
         moments = _around_sums_on_card(analytic, kp, n, kernels.around)
     del analytic
     _around_peak(moments, kp, clear, n, out)
-    numbers = torch.stack([out[name] for name in GENERIC_NAMES], dim=1)
-    numbers = torch.where(finite[:, None], numbers, torch.full_like(numbers, math.nan))
+    out["peak_width"] = torch.zeros_like(total)
+    return AtThePeak(torch.stack([out[name] for name in GENERIC_NAMES], dim=1), P, kp, finite)
+
+
+@torch.no_grad()
+def with_the_width(at: AtThePeak, widest: int) -> torch.Tensor:
+    """Version 2's 47 numbers, ``(rows, 47)`` float32, from what ``before_the_width`` gave: the peak's width read at
+    the ladder ``widest`` gives (``_peak_width``), any whole number at or above the batch's highest peak bin, each
+    giving the same bits; a recording that is not finite, a row of NaN. Nothing is read back to the processor."""
+    n = at.power.shape[1] - 1
+    width = torch.log(_peak_width(at.power, at.peak, n, widest) / at.peak.double())
+    numbers = torch.cat([at.numbers[:, :_WIDTH], width[:, None], at.numbers[:, _WIDTH + 1:]], dim=1)
+    numbers = torch.where(at.finite[:, None], numbers, torch.full_like(numbers, math.nan))
     return numbers.to(torch.float32)
+
+
+@torch.no_grad()
+def version_2(recordings: torch.Tensor, frame_interval: float) -> torch.Tensor:
+    """Version 2's 47 numbers of a batch of recordings (the module's account), ``(rows, 47)`` float32 on the
+    recordings' device: frequencies are in cycles a frame, so the frame interval is not read. In two parts, all but the
+    peak's width (``before_the_width``), then the width at the batch's highest peak bin (``with_the_width``), which is
+    the one value version 2 reads back to the processor."""
+    x, _interval = checked(recordings, frame_interval)
+    rows, n = x.shape
+    if n < 4:
+        raise ValueError(f"the generic set needs recordings of at least 4 frames; these have {n} frames")
+    if rows == 0:
+        return torch.empty((0, len(GENERIC_NAMES)), dtype=torch.float32, device=x.device)
+    at = before_the_width(x)
+    return with_the_width(at, int(at.peak.max()))
 
 
 # ── version 3: the driven numbers ───────────────────────────────────────────────────────────────────────────────────

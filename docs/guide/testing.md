@@ -119,8 +119,9 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 28 in
-    `tests/test_training_rows.py` and 1 in `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
+    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 9 in
+    `tests/test_statistics_graphs.py`, 28 in `tests/test_training_rows.py` and 1 in
+    `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
     runs these on the real screen, since the root `conftest.py` only defaults the variable; they
@@ -238,7 +239,15 @@ and the session guards).
   recording) and their edges (a response or a drive that is not finite, the drive whether or not it
   holds a tone); and their properties (the tones' order, two at one frequency among them, a batch
   against its rows one at a time, float32 against float64, nothing read back to the processor on the
-  card). `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
+  card). `tests/test_statistics_graphs.py` (12 tests, 9 of them on the card): the generic set computed
+  by captured graphs, a sub-batch at a time, bit for bit as the direct computation computes it (1 to
+  1,000 recordings of 1,000 and 10,000 frames, of every kind, spontaneous and driven, with and without
+  tones; parts of it beside today's features; a choice without the driven numbers, which are then not
+  computed); a short last sub-batch; the width read at a bucketed bin, bit for bit the exact one's,
+  on the processor too; nothing read back inside a captured part; the sub-batches sized by frames; a
+  shape replayed without a second capture; the graphs captured again when cuFFT's plan cache has let
+  their plans go, and the numbers computed directly while it is full; `drop`; and the processor's
+  call and the refusals. `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
@@ -715,15 +724,15 @@ process has built the processor's copy.
 
 ## The representation's card tests
 
-The five modules of the hybrid representation, `core/SBI/statistic_sets.py`,
-`core/SBI/generic_set.py`, `core/SBI/training_rows.py`, `core/SBI/hybrid.py` and
-`core/SBI/hybrid_training.py`, are called by no front end yet
+The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
+`core/SBI/generic_set.py`, `core/SBI/statistics_graphs.py`, `core/SBI/training_rows.py`,
+`core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by no front end yet
 ([The hybrid representation](architecture.md#the-hybrid-representation)), and nothing the card
-smoke gate runs reaches them. Their card tests are the 42 gpu-marked tests of their four suites,
-which run inside every fast gate when a card is present. After touching one of the five, or
+smoke gate runs reaches them. Their card tests are the 51 gpu-marked tests of their five suites,
+which run inside every fast gate when a card is present. After touching one of the six, or
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
 card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_training_rows.py tests/test_hybrid.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -741,6 +750,16 @@ card, run them alone, from the repository root:
   against its rows one at a time and its halves, bit for bit, at 1,000, 1,001 and 10,000 frames;
   float32 within each number's tolerance of float64; and the driven numbers computed with torch's
   synchronisation check set to raise, so that nothing reads a value back to the processor.
+- `tests/test_statistics_graphs.py`, 9: on the card, the graphed generic set bit for bit the direct
+  computation's at 1, 7, 256 and 1,000 recordings of 1,000 and 10,000 frames (one sub-batch each,
+  10,240 and 1,024 recordings, filled up with zeros), every kind of recording among them,
+  spontaneous, driven with tones and driven without; parts of it beside today's features, and a
+  choice without the driven numbers, which are then not computed; a short last sub-batch, at 1,000
+  and 4,097 frames; the width read at a bucketed bin, bit for bit the exact one's; both parts captured
+  and replayed with torch's synchronisation check set to raise; the sub-batches' rows at three
+  lengths of a small budget; a shape seen before replayed without a capture; cuFFT's plan cache
+  cleared between two calls (the graphs captured again, where a replay would reach freed memory),
+  then full (the numbers computed directly, one warning record), then given room again; and `drop`.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
@@ -806,6 +825,20 @@ numbers' being about 50. The driven numbers read the drive only at the tones' en
 what they hold beside the drive does not grow with its entry points: with a drive of six, the tones
 on two of them, version 3 peaked at about 98 bytes, version 2's peak and the drive's 24, the driven
 numbers' being about 77, and they took 26 µs a recording at 10,000 frames, against version 2's 32.
+Once version 2 read the peak's width last, the spectrum's power held through the band-pass and the
+transform let go before the width, its peak moved by 4 bytes a frame either way, the same day: up on
+recordings whose peaks lie low (version 3 of the driven batch about 82 bytes, and 102 with a drive of
+six), down on recordings whose peaks lie high (version 2 alone at 4 to 64 recordings of 60,000
+frames, half of them white noise: 89 to 91 bytes, from 97 to 99.5); the time a batch was the same
+within the run's noise.
+
+Computed by the graphs (`core/SBI/statistics_graphs.py`, a sub-batch of 10,240,000 frames at a
+time), on 2 December 2026 on the card, at a full sub-batch of the noisy oscillation, the generic set
+took 2.73 and 21.40 µs a recording at 1,000 and 10,000 frames, and 4.82 and 40.91 driven by two tones
+on one entry point, against the direct computation's 3.33 and 42.90, and 5.58 and 67.29, in the same
+run; with half the recordings white noise, whose peaks lie anywhere and so lengthen the width's
+ladder, 3.58 and 43.44, against 4.61 and 58.29. Their memory is in
+[The hybrid representation](architecture.md#the-hybrid-representation).
 
 ## What a green suite does not certify
 

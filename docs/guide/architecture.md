@@ -151,8 +151,13 @@ when it holds nothing but a docstring.
   `Chosen`); and a choice's numbers for a batch (`compute`), each row's its own whatever batch it is
   in ([The hybrid representation](#the-hybrid-representation)).
 - `generic_set.py`: the generic set's code: version 2's 47 numbers off the response alone
-  (`version_2`), the 26 driven numbers read at the tones of a driven recording's drive
-  (`driven_numbers`), and version 3, the two joined (`version_3`).
+  (`version_2`, in two parts, every number but the peak's width and then the width,
+  `before_the_width` and `with_the_width`), the 26 driven numbers read at the tones of a driven
+  recording's drive (`driven_numbers`), and version 3, the two joined (`version_3`).
+- `statistics_graphs.py`: a choice's numbers with the generic set computed on the card a sub-batch at
+  a time, each shape's computation captured once as two CUDA graphs and replayed
+  (`GraphedStatistics`, `sub_batch_rows`, `widest_bucket`), bit for bit `statistic_sets.compute`'s
+  ([The hybrid representation](#the-hybrid-representation)).
 - `reduced.py`: what the trainer reads of a recording (`Reduced`), in a module of its own that
   imports nothing of PRISM, so that the network and the trainer read it without importing the
   trainer's simulation call.
@@ -1650,9 +1655,10 @@ imports the fused simulator.
 
 ## The hybrid representation
 
-Five modules build a new way for a posterior to read one spontaneous recording of one channel:
+Six modules build a new way for a posterior to read one spontaneous recording of one channel:
 `core.SBI.statistic_sets` and `core.SBI.generic_set`, the numbers computed from a recording (the
-generic set's code in the second); `core.SBI.training_rows`, a
+generic set's code in the second), and `core.SBI.statistics_graphs`, the same numbers with the
+generic set's computed on the card by captured graphs; `core.SBI.training_rows`, a
 training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
 and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. Nothing in the window
 or the command line calls them yet, and none writes a file; the suites run them
@@ -1721,10 +1727,60 @@ network and the trainer import and annotate with
   recordings and a card where NVRTC cannot compile the kernels (one warning record,
   `generic_set._card_kernels`) take torch's path for everything, and the two paths agree within
   float32's rounding. The driven numbers are torch's operations in float64 on either device, and read
-  no value back to the processor. At its peak the generic set holds about 74 bytes a frame a
-  recording on the card, the recordings among them, and 78 with a drive of one entry point beside
-  them, about 4.5 GB for 1,024 recordings of 60,000 frames; each further entry point adds only its
-  own 4 bytes, the driven numbers reading the drive at the tones' entry points alone.
+  no value back to the processor; version 2 reads one, the batch's highest peak bin, which cuts the
+  ladder of smoothings the peak's width is read at, between its two parts: every number but the
+  width (`generic_set.before_the_width`), then the width (`generic_set.with_the_width`), at any bin
+  from the highest up, each giving the same bits. At its peak the generic set holds about 78 bytes a
+  frame a recording on the card, the recordings among them, and 82 with a drive of one entry point
+  beside them, about 4.7 GiB for 1,024 recordings of 60,000 frames; each further entry point adds
+  only its own 4 bytes, the driven numbers reading the drive at the tones' entry points alone. That
+  is at 10,000 and 60,000 frames; at 1,000 each figure is about 25 bytes higher (1,024 recordings or
+  10,240), and at a length whose doubled length has a large prime factor cuFFT's workspace takes the
+  peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length 2 x 3 x 3 x 953).
+- **The graphs** (`statistics_graphs.GraphedStatistics`, made for a choice, a device and a budget of
+  frames) compute a choice's numbers bit for bit as `statistic_sets.compute` does, the generic set's
+  on the card a sub-batch at a time. A batch is cut into sub-batches of as many recordings as the
+  budget's frames hold (`sub_batch_rows`; by default `FRAMES_PER_SUB_BATCH`, 10,240,000 frames:
+  10,240 recordings of 1,000 frames or 1,024 of 10,000; at least one), the last filled up with
+  recordings of zeros whose numbers are dropped, so that every sub-batch of a length has one shape:
+  each row's numbers being its own, the zeros change no other row's bits. A shape (its rows and
+  frames, and, when the choice holds the driven numbers, the drive's entry points and precision,
+  whether tones are given and the frame interval they are read at) is captured once as two CUDA
+  graphs and replayed. The first computes every number but the peak's width, the driven numbers when
+  the choice holds them (a choice without them does not compute them) and the sub-batch's highest
+  peak bin, which is read back through pinned memory, the processor waiting on an event: the one
+  wait a sub-batch has. The second reads the width at that bin rounded up to a power of two
+  (`widest_bucket`, one graph for each power met): a longer ladder adds smoothings that no row
+  reads, and a wider window of the floor columns of infinity that sort past a row's own, so the
+  bits are those of the exact bin
+  (`tests/test_statistics_graphs.py::test_a_bucketed_widest_reads_the_same_bits_as_the_exact_one`).
+  Each part runs once on a stream of its own before it is captured, so that the card's kernels, the
+  constants that `generic_set` and `statistic_sets` copy to the card once a process (the
+  bicoherence's pairs, the band-pass's doubling, a choice's columns) and cuFFT's plans exist before
+  the capture, which is made in thread-local mode, so that another thread's work on the card neither
+  fails it nor is failed by it. An instance's graphs share one memory pool, which holds their
+  temporaries, and one buffer, which holds a sub-batch's recordings, drive and tones, what the first
+  part hands the second and the numbers, each graph reading and writing its own views of it: nothing
+  a graph leaves in the pool outlives its replay, replays are never concurrent, and each sub-batch's
+  numbers are copied out before the next is filled in. The buffer grows when a shape needs more,
+  every graph then dropped and captured again; `drop` lets the graphs, their pool and the buffer go.
+  A graph replays the cuFFT plans it captured, which torch's plan cache can let go (cleared, as an
+  out-of-memory recovery clears it, or evicted while it is full); so each call first runs a marker
+  FFT of a length nothing else asks for, and a marker's plan let go, or a changed capacity, has every
+  graph captured again, while a cache with room for fewer than eight plans has the numbers computed
+  directly, with one warning record. On the processor, for float64 recordings, for a batch of no
+  recordings or of fewer than 4 frames and for a choice without the generic set, the call is
+  `compute`; today's features are computed directly over the whole batch. Measured on 2 December 2026
+  on the card, at a full sub-batch of noisy oscillations (a cosine at 0.02 cycles a frame whose phase
+  diffuses, with noise), the graphs took 2.73 and 21.40 µs a recording at 1,000 and 10,000 frames,
+  against the direct computation's 3.33 and 42.90, and driven by two tones on one entry point 4.82
+  and 40.91, against 5.58 and 67.29; a capture took 20 to 82 ms. At the development family's 16
+  lengths (whole frames, log-spaced from 1,000 to 10,000), driven and spontaneous, an instance held
+  2.25 GiB from the longest length down (its pool 2.10, its buffer 0.13) and 2.43 GiB from the
+  shortest up, 1.14 GiB at half the budget and 0.58 GiB at a quarter, against 21.40, 22.36 and 26.25
+  µs a recording at 10,000 frames: one sub-batch's computation at a length whose doubled length has a
+  large prime factor holds 1.17 GiB itself (0.70 at 10,000 frames, the difference cuFFT's working
+  memory at such a length), and the pool keeps blocks of the sizes every shape asked for.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the

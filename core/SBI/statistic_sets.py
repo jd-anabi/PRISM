@@ -29,6 +29,7 @@ in sub-batches of 256 rows, so a row's last bits can depend on the rows beside i
 from __future__ import annotations
 
 import difflib
+import functools
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -193,6 +194,14 @@ def choose(name: str, only: Sequence[str] | None = None) -> Chosen:
     return Chosen(chosen_set, tuple(i for i, number in enumerate(chosen_set.names) if number in wanted))
 
 
+@functools.cache
+def places(columns: tuple[int, ...], device: torch.device) -> torch.Tensor:
+    """A choice's ``columns`` as an index on ``device``, (len(columns),) int64: copied to the device once a process for
+    each choice and kept for its life, so that no batch copies them again (a copy to the card waits on it, and a
+    captured graph replays what it read)."""
+    return torch.tensor(columns, dtype=torch.long, device=device)
+
+
 def compute(chosen: Sequence[Chosen] | Chosen, inputs: SetInput) -> torch.Tensor:
     """The chosen sets' numbers for a batch's ``SetInput``: ``(rows, sum of the chosen widths)`` float32 on the
     recordings' device, the sets in the order chosen, each set computed once however often it is chosen. A row whose
@@ -209,5 +218,5 @@ def compute(chosen: Sequence[Chosen] | Chosen, inputs: SetInput) -> torch.Tensor
     for part in chosen:
         if id(part.set) not in computed:
             computed[id(part.set)] = part.set.compute(inputs)
-        parts.append(computed[id(part.set)][:, list(part.columns)])
+        parts.append(computed[id(part.set)].index_select(1, places(part.columns, x.device)))
     return torch.cat(parts, dim=1)
