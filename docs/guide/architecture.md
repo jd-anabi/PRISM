@@ -1735,8 +1735,10 @@ network and the trainer import and annotate with
   beside them, about 4.7 GiB for 1,024 recordings of 60,000 frames; each further entry point adds
   only its own 4 bytes, the driven numbers reading the drive at the tones' entry points alone. That
   is at 10,000 and 60,000 frames; at 1,000 each figure is about 25 bytes higher (1,024 recordings or
-  10,240), and at a length whose doubled length has a large prime factor cuFFT's workspace takes the
-  peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length 2 x 3 x 3 x 953).
+  10,240), and at some lengths whose doubled length has a large prime factor cuFFT's workspace takes
+  the peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length 2 x 3 x 3 x 953):
+  at 8 of 16 lengths log-spaced from 1,000 to 10,000 frames, the generic set holding about 68 to 103
+  at the other 8 (1,585 frames, twice it 2 x 5 x 317, about 74).
 - **The graphs** (`statistics_graphs.GraphedStatistics`, made for a choice, a device and a budget of
   frames) compute a choice's numbers bit for bit as `statistic_sets.compute` does, the generic set's
   on the card a sub-batch at a time. A batch is cut into sub-batches of as many recordings as the
@@ -1778,9 +1780,9 @@ network and the trainer import and annotate with
   lengths (whole frames, log-spaced from 1,000 to 10,000), driven and spontaneous, an instance held
   2.25 GiB from the longest length down (its pool 2.10, its buffer 0.13) and 2.43 GiB from the
   shortest up, 1.14 GiB at half the budget and 0.58 GiB at a quarter, against 21.40, 22.36 and 26.25
-  µs a recording at 10,000 frames: one sub-batch's computation at a length whose doubled length has a
-  large prime factor holds 1.17 GiB itself (0.70 at 10,000 frames, the difference cuFFT's working
-  memory at such a length), and the pool keeps blocks of the sizes every shape asked for.
+  µs a recording at 10,000 frames: one sub-batch's computation at 8,577 frames, or at any of the 8
+  lengths of the 16 where cuFFT's workspace grows, holds 1.17 GiB itself (0.70 at 10,000 frames),
+  and the pool keeps blocks of the sizes every shape asked for.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the

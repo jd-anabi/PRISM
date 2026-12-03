@@ -137,8 +137,10 @@ within float32's rounding. At its peak version 2 holds about 78 bytes a frame a 
 among them (82 for one recording alone), while it band-passes the spectrum about the peak, P held for the width, which
 is read last; a few recordings whose peaks lie high in the spectrum, the width's floor then sorting most of it, hold up
 to about 94 (16 recordings of 60,000 frames, half of them white noise). That is at 10,000 and 60,000 frames; at 1,000
-it is about 103 (1,024 recordings or 10,240), and at a length whose doubled length has a large prime factor, cuFFT's
-workspace brings the peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length 2 x 3 x 3 x 953).
+it is about 103 (1,024 recordings or 10,240), and at some lengths whose doubled length has a large prime factor,
+cuFFT's workspace brings the peak to about 127 bytes (1,193 recordings of 8,577 frames, the doubled length
+2 x 3 x 3 x 953): at 8 of 16 lengths log-spaced from 1,000 to 10,000 frames, the other 8 holding about 68 to 103
+(1,585 frames, twice it 2 x 5 x 317, about 74).
 The driven numbers take torch's operations, in float64, on the card as on the processor, and hold at their peak about
 50 bytes a frame a recording, the recordings and a drive of one entry point among them (58 for one alone). They read
 the drive only at the tones' entry points, gathered first, so that what they hold beside the recordings and the drive
