@@ -120,8 +120,8 @@ and the session guards).
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's and the set simulation call's: 8 in `tests/test_statistic_sets.py`, 5 in
-    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 28 in
-    `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py` and 9 in
+    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
+    `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py` and 19 in
     `tests/test_set_simulation.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -261,27 +261,33 @@ and the session guards).
   without a second capture; the graphs captured again when cuFFT's plan cache has let their plans
   go, whatever transforms ran in between, and the numbers computed directly while it is full;
   `drop`; and the processor's call and the refusals.
-  `tests/test_training_rows.py` (35 tests, 28 of them on the card): the trainer's
+  `tests/test_training_rows.py` (36 tests, 29 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's, and the seeds
   a fixed set takes; the card prepared by the recordings call's own function; the reduction against
   the kernel's own output,
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
-  is not finite; what is refused or raised before anything is spent; and the memory, a pass's one
-  credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
+  is not finite; what is refused or raised before anything is spent, a time scale too short for its
+  stride among it; and the memory, a pass's one credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
   the network, its scaling, the trainer, the evaluation and the two checks, on synthetic rows of an
   autoregressive recording whose coefficient is the parameter, and what the trainer reads of a
-  recording imported without the trainer's simulation call. `tests/test_set_simulation.py` (10
-  tests, 9 of them on the card): the set simulation call for the typed 3D model on its master box,
+  recording imported without the trainer's simulation call. `tests/test_set_simulation.py` (24
+  tests, 19 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
-  memory cuts it, with measurement noise; each recording at its own length, with its row's
-  parameters, in the order of its global place; the drive returned against its condition's carriers,
-  every kind of component among them; a spontaneous recording's drive and driven numbers 0; a tone
+  memory cuts it, with measurement noise, reading the generic set and today's features; a part as
+  long as the budget holds, a launch's and a reduction's out-of-memory error each halving what
+  failed, one recording that does not fit, and a length reduced in several sub-batches; each
+  recording at its own length, with its row's parameters, in the order of its global place; the
+  drive returned against its condition's carriers, every kind of component among them, an
+  exponential at its own sign whatever its value; every layout the experiment's own designs take
+  launched when the call is prepared; a spontaneous recording's drive and driven numbers 0; a tone
   read at its frequency in the cell's time unit; the keys; a recording that blows up beside
   neighbours it leaves as they were; one launch when the batch fits; an observed recording reduced
-  as a simulated one, bit for bit; and two channels and a processor refused. None writes a
-  file; `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your
+  as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
+  handed, and the reference amplitude where the family draws none; a time scale too short for its
+  stride and results that do not fit, each before anything is drawn; and two channels, a processor
+  and an entry point the model does not declare refused. None writes a file; `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your
   own from their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
@@ -726,7 +732,8 @@ so after touching
   arguments a kernel takes.
 - `tests/test_fused_kernel.py`, all 37: the kernel itself, its PTX scanned as it is built among
   them, the refusal of a PTX that computes in double counting the lines it found, and the mixed-clock
-  entry against a launch of each stride and length, and its guard.
+  entry against a launch of each stride and length, each recording at its own parameters and its
+  frames past its own left unwritten, and its guard.
 - `tests/test_cpu_kernel.py`, 5: the processor's copy drawing the card's Philox words, and its frames
   against the card's on shared normals, on both steps, spontaneous and driven.
 - `tests/test_recordings.py`, 17: the card's engine, the default engine on a CUDA device, the
@@ -757,7 +764,7 @@ The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/set_simulation.py`, are called by no front end yet
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call)), and nothing the card smoke gate
-runs reaches them. Their card tests are the 61 gpu-marked tests of their six suites, which run
+runs reaches them. Their card tests are the 72 gpu-marked tests of their six suites, which run
 inside every fast gate when a card is present. After touching one of the seven, or
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
 card, run them alone, from the repository root:
@@ -793,23 +800,29 @@ card, run them alone, from the repository root:
   then full (the numbers computed directly, one warning record), then given room again; the cache
   cleared, then a direct computation's own transforms run (one driven recording of 30,030 frames)
   before the next call, which captures its graphs again all the same; and `drop`.
-- `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
+- `tests/test_training_rows.py`, 29: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
   reduction against the kernel's own output and in the caller's order, what is not finite, a card
   that cannot run its kernel or is short of memory, the card prepared by the recordings call's own
-  function, the refusals of a divisor, a time scale and a shape, the guard, a part's peak within its
-  count, the halving, one credit a pass, inside a training batch too, and one row that does not
-  fit.
+  function, the refusals of a divisor, a time scale and a shape, the guard, a time scale too short for
+  its stride refused as the guard refuses, a part's peak within its count, the halving, one credit a
+  pass, inside a training batch too, and one row that does not fit.
 - `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
-- `tests/test_set_simulation.py`, 9: the set simulation call for the typed 3D model on its master
+- `tests/test_set_simulation.py`, 19: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
-  memory cuts it; each recording's length, place and row's parameters; the drive returned against
-  its condition's carriers, every kind of component among them; a spontaneous recording's zero
-  drive; a tone read at its frequency; the keys; a recording that blows up; one launch; and an
-  observed recording reduced as a simulated one, bit for bit.
+  memory cuts it, reading the generic set and today's features (two tests); a part as long as the
+  budget holds; a launch's and a reduction's out-of-memory error, each halving what failed; one
+  recording that does not fit, by the count, in its launch and in its reduction; a length reduced in
+  several sub-batches, whole and in parts whose ends fall inside them; each recording's length, place
+  and row's parameters; the drive returned against its condition's carriers, every kind of component
+  among them, and an exponential at its own sign whatever its value; every layout the experiment's
+  own designs take launched when the call is prepared; a spontaneous recording's zero drive; a tone
+  read at its frequency; the keys; a recording that blows up; one launch; an observed recording
+  reduced as a simulated one, bit for bit; and a time scale too short for its stride, and results
+  that do not fit, each before anything is drawn.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.

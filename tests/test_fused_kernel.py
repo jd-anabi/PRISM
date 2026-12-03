@@ -286,15 +286,15 @@ _MIXED_TIME_SCALES = {11: torch.linspace(3.64, 3.99, 6, dtype=torch.float64),
                       1: torch.linspace(40.0, 60.0, 6, dtype=torch.float64)}
 
 
-def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs):
+def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs, monkeypatch):
     """One launch of the mixed-clock entry runs recordings of three strides (11, 4 and 1 fine steps a frame) by three
     lengths (64, 40 and 17 frames), in the order a set's batch puts them in, the longest first and, within a length, the
     longest stride first; at each stride and length two spontaneous recordings, two driven by a tone and two by a tone,
-    a decaying exponential and a step, each recording at a step, a start, a channel scale and offset and a drive scale
-    of its own, with measurement noise on. Each recording's channel, its drive at the frames and its final state are, bit
-    for bit, those today's entry gives it in a launch of its own stride and length, at the same global places. The
-    mixed launch's outputs run over its longest recording's frames, and each recording is read at its own frames alone:
-    those past them are never written."""
+    a decaying exponential and a step, each recording at a step, a start, a value of the parameter k, a channel scale
+    and offset and a drive scale of its own, with measurement noise on. Each recording's channel, its drive at the
+    frames and its final state are, bit for bit, those today's entry gives it in a launch of its own stride and length,
+    at the same global places. The mixed launch's outputs run over its longest recording's frames, and a recording's
+    frames past its own are never written: outputs allocated full of NaN hold NaN there after the launch."""
     spec = specs[_TYPED]
     compiled = spec.compiled
     today = fused.build(compiled, [("x", "x")], corrected=True)
@@ -319,6 +319,7 @@ def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs)
                            step=(1.0 / t_scales) / strides.double(), t_scale=t_scales, n_transient=40,
                            transient_step=0.025, dt_exp=1.0)
     params, starts = _params(spec, n), _starts(n, 1)
+    params[:, compiled.param_names.index("k")] *= torch.linspace(0.9, 1.1, n, device=_CARD)
     channel_scale = torch.linspace(0.5, 1.5, n, device=_CARD).unsqueeze(1)
     channel_offset = torch.linspace(-1.0, 1.0, n, device=_CARD).unsqueeze(1)
     drive_scale = torch.linspace(5.0, 15.0, n, device=_CARD).unsqueeze(1)
@@ -339,17 +340,28 @@ def test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit(specs)
                                      recordings_per_row=1, drive=pack, channel_scale=channel_scale[first:stop],
                                      channel_offset=channel_offset[first:stop], measurement_noise=noise, key=key,
                                      noise_key=noise_key, row0=row0 + first))
-    got = fused.simulate_mixed(mixed, params=params, inits=starts, clk=clk, drive=packed, channel_scale=channel_scale,
-                               channel_offset=channel_offset, measurement_noise=noise, key=key, noise_key=noise_key,
-                               row0=row0)
+    real = torch.empty
+
+    def empty(*args, **kwargs):
+        made = real(*args, **kwargs)
+        return made.fill_(float("nan")) if made.is_floating_point() else made
+
+    with monkeypatch.context() as filled:
+        filled.setattr(torch, "empty", empty)
+        got = fused.simulate_mixed(mixed, params=params, inits=starts, clk=clk, drive=packed,
+                                   channel_scale=channel_scale, channel_offset=channel_offset, measurement_noise=noise,
+                                   key=key, noise_key=noise_key, row0=row0)
     assert got.channels.shape == (n, 1, 64) and got.drive.shape == (n, 1, 64) and got.final.shape == (n, 3)
     for (first, stop, slot), want in zip(runs, wanted):
         own = frames[first]
         assert torch.equal(got.channels[first:stop, :, :own], want.channels), (first, slot)
         assert torch.equal(got.drive[first:stop, :, :own], want.drive), (first, slot)
         assert torch.equal(got.final[first:stop], want.final), (first, slot)
+        assert bool(torch.isnan(got.channels[first:stop, :, own:]).all()), (first, slot)
+        assert bool(torch.isnan(got.drive[first:stop, :, own:]).all()), (first, slot)
     driven = [first for first, _stop, slot in runs if slot]
     assert all(bool((got.drive[first, :, :frames[first]] != 0).any()) for first in driven)
+    assert not bool(torch.isnan(got.final).any())
 
 
 def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):

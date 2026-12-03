@@ -823,10 +823,15 @@ and what it computes against today's simulator in
   first, then by row, then by slot, its global index being its place in that order; it cuts the
   batch only into parts of consecutive places, each launched by `fused.simulate_mixed` at its first
   place (`row0`), which draws the recording at its row `i` at `row0 + i`; it draws the starts once a
-  batch, in place order; and it packs each recording's drive on the clock of its own stride and
-  length, whatever part it falls in. Pinned by
+  batch, in place order; it packs each recording's drive on the clock of its own stride and
+  length, whatever part it falls in; and it reduces each length a sub-batch of the statistics' at a
+  time counted from the length's first place, each once the part holding its last recording is
+  simulated, so that a set whose numbers depend on the recordings computed beside them (today's
+  features) reads the same sub-batches however the batch is cut. Pinned by
   `tests/test_set_simulation.py::test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it`
-  (whole, and in parts of 7 and of 1 recording, with measurement noise) and
+  (whole, and in parts of 7 and of 1 recording, with measurement noise, reading the generic set and
+  today's features), `::test_a_length_reduced_in_several_sub_batches_is_the_same_bit_for_bit` (parts
+  whose ends fall inside sub-batches) and
   `tests/test_fused_kernel.py::test_a_mixed_launch_equals_one_launch_a_stride_and_length_bit_for_bit`
   (each recording of a mixed launch the one a launch of its own stride and length gives at the same
   global place).

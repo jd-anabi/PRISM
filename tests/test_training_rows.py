@@ -26,7 +26,8 @@ WHAT THESE LOCK DOWN, on the card, for the typed 3D model at the master_spont ce
     * Before anything is spent: the card is prepared by the one function the recordings call prepares it by; a card
       that cannot build or test-launch its kernel, or whose free memory cannot be read, refuses the training under the
       model; an out-of-memory error in the test launch, or in reading the card's free memory, is an out-of-memory error;
-      a recording past the fine-step guard is refused under the experiment; what the call cannot take is refused as the
+      a recording past the fine-step guard is refused under the experiment, and so is a time scale so short that a
+      frame's stride is past what 64-bit whole numbers hold; what the call cannot take is refused as the
       recordings call refuses it, or is a caller's mistake; and so is a pass's step divisor, time scale or rows that it
       cannot take, each saying what was wrong. A part holds no more on the card than its count; a part whose allocation
       fails is halved and changes no number, with measurement noise and without; a pass, however many its parts, is one
@@ -630,6 +631,31 @@ def test_a_recording_past_the_fine_step_guard_is_refused_before_anything_is_spen
             key, noise_key = training_rows.set_keys(1)
             generic.simulate(nd, rescale, key=key, noise_key=noise_key, rng=generator, step_divisor=divisor)
         assert refused.value.field == "experiment" and steps in refused.value.message, refused.value.message
+        now = generator.get_state()
+        assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
+
+
+@pytest.mark.gpu
+def test_a_time_scale_too_short_for_its_stride_is_refused_as_the_guard_refuses(generic, cfg, monkeypatch):
+    """A row at a time scale near 1e-19 of the frame interval (1e-19 ms, against frames of 1 ms) would take about 4e20
+    fine steps a frame on the master box, a stride past what 64-bit whole numbers hold: the pass is refused under the
+    experiment as the fine-step guard refuses a recording past it, naming the row's steps after its first frame, its
+    frames and its stride, before anything is drawn or launched; at a step divisor of 2 the stride named is twice."""
+    monkeypatch.setattr(fused, "simulate", _never)
+    nd, rescale = _rows(cfg, (3.73, 1e-19))
+    t_scale = float(rescale[1, cfg.rescale_idx["t_scale"]])
+    for divisor in (1, 2):
+        stride = clock.stride_for((cfg.dt_exp / t_scale) / cfg.dt_nd_min) * divisor
+        assert stride >= 2 ** 63
+        generator = np.random.RandomState(3)
+        held = generator.get_state()
+        with pytest.raises(Refusal) as refused:
+            key, noise_key = training_rows.set_keys(1)
+            generic.simulate(nd, rescale, key=key, noise_key=noise_key, rng=generator, step_divisor=divisor)
+        frames = generic.frames
+        said = (f"{stride * (frames - 1):,} fine steps after its first frame ({frames:,} frames, {stride} fine steps "
+                f"apart)")
+        assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
         now = generator.get_state()
         assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
 

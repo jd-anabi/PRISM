@@ -13,10 +13,11 @@ model does not declare is refused under the experiment, as a condition on one is
 condition: each of the family's entry points is a track of every recording's drive returned. The recording's fine step
 and settling are that call's (the frame interval in the cell's time unit over the box's longest time scale, and the
 configuration's settling at that step). Then the card's kernel of the mixed-clock entry is built and test-launched for
-every drive layout a batch may launch, by the card's one preparation, which the recordings call shares
-(``recordings.card_kernel``), with no fallback to the processor's copy: a card that cannot run its kernel refuses the
-call under the model; an out-of-memory error is raised as it is. Last the statistics are made (``GraphedStatistics``),
-their graphs captured as lengths are met and held until ``statistics.drop``.
+every drive layout a batch may launch (none, and up to the most components at one entry point that a condition the
+family draws may hold or one of the experiment's own conditions holds), by the card's one preparation, which the
+recordings call shares (``recordings.card_kernel``), with no fallback to the processor's copy: a card that cannot run
+its kernel refuses the call under the model; an out-of-memory error is raised as it is. Last the statistics are made
+(``GraphedStatistics``), their graphs captured as lengths are met and held until ``statistics.drop``.
 
 A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each design of a batch (``Designs``, as
 ``design_draws.draw_designs`` draws them or ``design_draws.designs_of`` gives an experiment's own), and returns a
@@ -29,15 +30,17 @@ stride, the most fine steps a frame first; then by row; then by slot. A recordin
 index, at which its normals are drawn, so that the recordings of a batch never draw the same normals and a batch is the
 same however memory cuts it. Each recording carries its row's parameters, its row's channel scale and offset, and its
 row's stride and step: the stride ``clock.strides_for`` gives the frame interval over the row's time scale, over the
-fine step, and the step that interval over the stride, as ``clock.rows_clock`` takes them. The starts are drawn once a
-batch, one a recording, in the order of their places (``user_prior.drawn_inits``).
+fine step, and the step that interval over the stride, as ``clock.rows_clock`` takes them. A row whose time scale is so
+short that a frame holds 2^63 certified steps or more, a stride no 64-bit whole number holds, is refused first, under
+the experiment, as the fine-step guard refuses its first recording in that order, on that recording's own clock. The
+starts are drawn once a batch, one a recording, in the order of their places (``user_prior.drawn_inits``).
 
 THE DRIVE. A recording's components are its design's, in its condition's order, converted into the cell's units by the
 factors ``drives.component_in_cell_units`` multiplies their settings by, found once for each kind on each entry point
 and kept, each entry point's sum divided by its row's scale there (``recordings.entry_scales``), as the recordings call
-drives a recording. They are packed by ``fused.pack_drive`` once for each run of
-places that share a stride and a count of frames and, within it, for the recordings of each structure of components
-(their kinds, entry points and signs, in their order), on that run's clock (``MixedClock.run``), each pack padded with
+drives a recording. They are packed by ``fused.pack_drive`` once for each run of places that share a stride and a count
+of frames and, within it, for the recordings of each structure of components (their kinds, entry points and an
+exponential's sign, read by its value, in their order), on that run's clock (``MixedClock.run``), each pack padded with
 empty places to the batch's widest and set at its recordings' places; a spontaneous recording packs none, and empty
 places change no recording, bit for bit. What a drive is refused for on the box is refused as the recordings call
 refuses it, by a drive at a single time on each entry point the batch drives (``drives.entry_drive``), before anything
@@ -53,21 +56,30 @@ it, allows: the kernel's outputs run over a part's longest frames for every reco
 counted at ``fused.peak_elements(n, 1, 1, entry points, its first recording's frames, variables, components=K)``, K the
 batch's widest drive; beside it, what the statistics' graphs hold of the card (their pool's free blocks, which the
 memory budget counts as free though nothing but the graphs can use them, and what the first run of a length leaves
-cached on the graphs' own stream), counted as ``_STATISTICS_BYTES``, and what reducing one sub-batch of the statistics
-holds (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame of it, a margin on them). That is checked
-against the budget the kernel's own check reads (``pipeline.sim_memory_budget_elements``), read again for each part;
-``part_rows``, when given, makes no part longer. The batch's results are allocated before its first part, so that the
-budget each part reads has them taken off. An out-of-memory error in a part is noted in the learned cap and halves it,
-with a warning record, and the halves run again; one recording that does not fit raises ``torch.OutOfMemoryError``. A
-batch that completes is one unit of work for the cap, as a training batch is in today's training.
+cached on the graphs' own stream), counted as ``_STATISTICS_BYTES``, and what one sub-batch of the statistics holds
+while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame
+of it, a margin on them). That is checked against the budget the kernel's own check reads
+(``pipeline.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
+The batch's results are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
+its out-of-memory error with nothing drawn from the generator, and the budget each part reads has them taken off. An
+out-of-memory error in a part is noted in the learned cap and halves it, with a warning record, and the halves run
+again; one recording that does not fit raises ``torch.OutOfMemoryError``. A batch that completes is one unit of work for
+the cap, as a training batch is in today's training.
 
-THE REDUCTION. Each part is reduced as soon as it is simulated, a length at a time, each length's recordings of the part
-a sub-batch of the statistics' at a time (``statistics_graphs.sub_batch_rows``), each by ``reduce_group``, which
-inference reduces an observation's recordings by: the recording's trace, its frames less their mean over their
-population standard deviation (``normalised``, the trainer's own reduction's); its offset and log scale; the chosen
-sets' numbers, read off its frames, its drive and its tones; and whether all of these are finite. The generic set's
-numbers of a recording are its own whatever the recordings beside it, so a batch is the same, bit for bit, however it is
-cut, and so is a recording reduced alone.
+THE REDUCTION. A part copies each recording's frames and drive out of its outputs into the batch's results, at its
+place, and lets its outputs go. Each length's recordings are reduced a sub-batch of the statistics' at a time
+(``statistics_graphs.sub_batch_rows``), counted from the length's first place, each sub-batch as soon as the part that
+holds its last recording is simulated, from what the parts copied, by ``reduce_group``, which inference reduces an
+observation's recordings by: the recording's trace, its frames less their mean over their population standard deviation
+(``normalised``, the trainer's own reduction's); its offset and log scale; the chosen sets' numbers, read off its
+frames, its drive and its tones; and whether all of these are finite. A sub-batch holds the same recordings however
+memory cuts the batch into parts, so a batch is the same, bit for bit, however it is cut, for any set: today's features
+too, whose numbers depend on the recordings computed beside them. An out-of-memory error in a reduction halves its
+sub-batch, with a warning record, and the halves are reduced again, down to one recording, whose error is raised as
+``torch.OutOfMemoryError``; the learned cap, which sizes the parts, is left as it is, since a part's size changes no
+sub-batch. There the generic set's numbers stay the same, bit for bit, and a set whose numbers depend on the recordings
+beside them may differ. The generic set's numbers of a recording are its own whatever the recordings beside it, so a
+recording reduced alone, as inference reduces an observation's, is reduced as in its batch, bit for bit.
 
 Nothing here writes a file, and no front end reaches this module.
 """
@@ -76,6 +88,7 @@ from __future__ import annotations
 import logging
 import math
 import numbers
+from collections import Counter
 from dataclasses import dataclass, replace
 
 import torch
@@ -96,13 +109,13 @@ log = logging.getLogger(__name__)
 #: on the graphs' own stream. Torch's peak of reserved memory while the graphs of the 16 lengths of a grid from 1,000 to
 #: 10,000 frames were captured and replayed, driven and spontaneous, was 2.11 to 2.19 GiB; rounded up.
 _STATISTICS_BYTES = int(2.25 * 2 ** 30)
-#: What reducing one sub-batch of the statistics holds beside a part's outputs, in bytes a frame of it: the recordings
-#: copied out of the outputs (4), normalised in double precision (8, and 8 for the squares summed) to traces in single
-#: precision (4).
+#: What reducing one sub-batch of the statistics holds, in bytes a frame of it: its recordings normalised in double
+#: precision (8, and 8 for the squares summed) to traces in single precision (4), and 4 to spare. Counted beside a
+#: part's outputs, though a sub-batch is reduced once they are let go.
 _REDUCTION_BYTES_A_FRAME = 24
-#: And for each of the family's entry points: the drive gathered out of the outputs (4), put in double precision (8),
-#: multiplied by its factor into the entry point's unit over its reference (8), and rounded to single (4, the first
-#: freed by then).
+#: And for each of the family's entry points, while a part's outputs are copied into the batch's results: the drive
+#: gathered out of the outputs (4), put in double precision (8), multiplied by its factor into the entry point's unit
+#: over its reference (8), and rounded to single (4, the first freed by then).
 _DRIVE_BYTES_A_FRAME = 16
 #: What the reduction's count is multiplied by: the order in which torch lets temporaries go is not counted exactly.
 _MARGIN = 1.25
@@ -154,14 +167,15 @@ def reference_amplitudes(family: experiments.Family) -> torch.Tensor:
 
 @torch.no_grad()
 def normalised(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Each recording of ``x`` (rows, frames) float32, its frames less their mean over their population standard
-    deviation, both in double precision, rounded once to single precision (0 throughout for a deviation that is not
-    above 0: a constant recording, or one with a frame that is not finite); its offset, the mean; and its log scale, the
-    log of the deviation, each float32. Every sum over frames is taken in an order fixed by the length alone
-    (``generic_set.row_sums``), so that a recording's three are its own whatever the recordings beside it. The trainer's
-    reduction (core/SBI/training_rows.py) normalises its recordings by this function too."""
+    """Each recording of ``x`` (rows, frames), float32 or float64, its frames less their mean over their population
+    standard deviation, both in double precision, rounded once to single precision (0 throughout for a deviation that is
+    not above 0: a constant recording, or one with a frame that is not finite); its offset, the mean; and its log scale,
+    the log of the deviation, each float32. ``x`` is read and never written: it is copied into double precision first,
+    whatever its own. Every sum over frames is taken in an order fixed by the length alone (``generic_set.row_sums``),
+    so that a recording's three are its own whatever the recordings beside it. The trainer's reduction
+    (core/SBI/training_rows.py) normalises its recordings by this function too."""
     frames = x.shape[1]
-    z = x.double()
+    z = x.to(torch.float64, copy=True)
     mean = generic_set.row_sums(z) / frames
     z.sub_(mean[:, None])
     deviation = torch.sqrt(generic_set.row_sums(z * z) / frames)
@@ -185,18 +199,28 @@ def reduce_group(traces: torch.Tensor, drive: torch.Tensor, tones: torch.Tensor,
     ``statistics``, what computes the chosen sets' numbers of a ``statistic_sets.SetInput`` (a ``GraphedStatistics``).
     The numbers first, read off the recordings, their drive and their tones (none, for a drive of no entry point); then
     each recording normalised (``normalised``); a recording is finite when its offset, its log scale and every number
-    are. Everything the call holds beside its inputs and its result is of the size of what it is handed: a caller
-    hands it a sub-batch of the statistics' at a time to hold no more than that. A ValueError for inputs that are not
-    these."""
+    are. Its inputs are read and never written. Everything the call holds beside its inputs and its result is of the
+    size of what it is handed: a caller hands it a sub-batch of the statistics' at a time to hold no more than that. A
+    ValueError, before any number is computed, for inputs that are not these: recordings that are not (n, frames)
+    float32; a drive that is not (n, entry points, frames) float32 on their device; tones that are not (n, 2, 2) float64
+    on it; or rows and slots that are not one each a recording."""
     if not isinstance(traces, torch.Tensor) or traces.dim() != 2 or traces.dtype != torch.float32:
         given = f"{tuple(traces.shape)} {traces.dtype}" if isinstance(traces, torch.Tensor) else type(traces).__name__
         raise ValueError(f"The recordings are one tensor of (n, frames) float32; got {given}.")
     n, frames = traces.shape
     device = traces.device
-    if not isinstance(drive, torch.Tensor) or drive.dim() != 3 or drive.shape[0] != n or drive.shape[2] != frames:
-        given = tuple(drive.shape) if isinstance(drive, torch.Tensor) else type(drive).__name__
-        raise ValueError(f"The drive is one tensor of (n, entry points, frames) for recordings of {(n, frames)}; got "
-                         f"{given}.")
+    if (not isinstance(drive, torch.Tensor) or drive.dim() != 3 or drive.shape[0] != n or drive.shape[2] != frames
+            or drive.dtype != torch.float32 or drive.device != device):
+        given = (f"{tuple(drive.shape)} {drive.dtype} on {drive.device}" if isinstance(drive, torch.Tensor)
+                 else type(drive).__name__)
+        raise ValueError(f"The drive is one tensor of (n, entry points, frames) float32 on the recordings' device, for "
+                         f"recordings of {(n, frames)} on {device}; got {given}.")
+    if (not isinstance(tones, torch.Tensor) or tuple(tones.shape) != (n, 2, 2) or tones.dtype != torch.float64
+            or tones.device != device):
+        given = (f"{tuple(tones.shape)} {tones.dtype} on {tones.device}" if isinstance(tones, torch.Tensor)
+                 else type(tones).__name__)
+        raise ValueError(f"The tones are one tensor of (n, 2, 2) float64 on the recordings' device, for {n} "
+                         f"recordings on {device}; got {given}.")
     row, slot = torch.as_tensor(rows, device=device), torch.as_tensor(slots, device=device)
     if tuple(row.shape) != (n,) or tuple(slot.shape) != (n,):
         raise ValueError(f"The rows and the slots are one each a recording, ({n},); got {tuple(row.shape)} and "
@@ -254,8 +278,8 @@ class SetSimulator:
         recordings.refuse_channel_parameters(experiment.channels, rescale_idx)
         s_to_cell = units.to_cell(1.0, "s", tokens)
         entries = {entry.name: entry for entry in compiled.entry_points}
-        own = [component for condition in experiment.conditions
-               for component in drives.condition_components(condition)]
+        each_own = [drives.condition_components(condition) for condition in experiment.conditions]
+        own = [component for components in each_own for component in components]
         for component in own:
             drives.component_in_cell_units(component, entries[component.entry], tokens)
         # Each kind the family draws on each of its entry points: the factors its settings are put into the cell's
@@ -284,17 +308,22 @@ class SetSimulator:
         # every recording's drive returned, 0 throughout for a spontaneous one.
         self._at = torch.tensor([compiled.entry_names.index(name) for name in self._entry_points], dtype=torch.int64)
         self._noise = torch.tensor([float(channel.noise)], dtype=torch.float32)
-        # Every layout a batch may launch: none, and up to the most components a condition draws, which may all lie on
-        # one entry point; each test-launched on a step of each count on the family's first entry point.
-        most = family.components[1] if draws else 0
-        layouts = [(None,)] + [([drives.Component(self._entry_points[0], "step", {"amp": 1.0, "onset": 0.0})] * k,)
+        # Every layout a batch may launch: none, and up to the most components at one entry point that a condition the
+        # family draws may hold (all of them may lie on one) or one of the experiment's own conditions holds, which
+        # its own designs (``design_draws.designs_of``) take; each test-launched on a step of each count on the model's
+        # first entry point.
+        most = max([family.components[1] if draws else 0]
+                   + [max(Counter(component.entry for component in components).values())
+                      for components in each_own if components])
+        layouts = [(None,)] + [([drives.Component(compiled.entry_names[0], "step", {"amp": 1.0, "onset": 0.0})] * k,)
                                for k in range(1, most + 1)]
         self._kernel = recordings.card_kernel(compiled, model, [(channel.name, channel.expr)], self._noise, device,
                                               conditions=layouts, mixed=True)
         self._card = self._kernel.device
         self.statistics = statistics_graphs.GraphedStatistics(self.chosen, device=self._card)
         self._width = sum(len(one.columns) for one in self.chosen)
-        # What a part holds beside its kernel's outputs: the statistics' graphs, and one sub-batch's reduction.
+        # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
+        # the batch's results and its reduction.
         reduction = (_REDUCTION_BYTES_A_FRAME + _DRIVE_BYTES_A_FRAME * len(self._at)) * _MARGIN
         self._beside = math.ceil((_STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH) / 4)
 
@@ -309,11 +338,14 @@ class SetSimulator:
         ``SetBatch``, as the module says.
 
         A ValueError, a caller's mistake, for parameters of the wrong shape, designs that are not one a row or not of
-        the family's entry points, or hold no recording, and a time scale that is not a finite number above 0 or is so
-        short that a frame holds 2^63 certified steps or more. Refused under the experiment, before anything is drawn or
-        launched, for a recording past the fine-step guard; what a drive is refused for on the box, as the recordings
-        call refuses it, before anything is drawn or launched. ``torch.OutOfMemoryError`` for one recording that does
-        not fit."""
+        the family's entry points, or hold no recording, and a time scale that is not a finite number above 0. Refused
+        under the experiment, before anything is drawn or launched, for a recording past the fine-step guard, and first
+        for a time scale so short that a frame holds 2^63 certified steps or more, whose stride no 64-bit whole number
+        holds: the guard refuses its row's first recording in the batch's order on that recording's own clock, its
+        stride taken exactly. What a drive is refused for on the box is refused as the recordings call refuses it,
+        before anything is drawn or launched. ``torch.OutOfMemoryError`` for a batch whose results the card cannot
+        hold, before anything is drawn or launched, and for one recording that does not fit, in its part or in its
+        reduction."""
         rows = recordings.row_count(nd, rescale, None, self._compiled)
         if not isinstance(designs, Designs) or designs.present.dim() != 2 or designs.present.shape[0] != rows:
             given = tuple(designs.present.shape) if isinstance(designs, Designs) else type(designs).__name__
@@ -326,12 +358,16 @@ class SetSimulator:
         t_scales = rescale[:, self._rescale_idx["t_scale"]].double()
         if not bool((torch.isfinite(t_scales) & (t_scales > 0)).all()):
             raise ValueError(f"Each row's time scale is a finite number above 0; got {t_scales.tolist()}.")
-        # Each row's stride, from its own time scale; every recording in the batch's order, its place its global index.
-        delta = self._dt_exp / t_scales
-        strides = clock.strides_for(delta / self._dt_nd_min)
         pairs = designs.present.nonzero()
         if pairs.shape[0] == 0:
             raise ValueError("The designs hold no recording: a batch simulates one at least.")
+        # Each row's certified steps a frame, from its own time scale: a row whose stride no 64-bit whole number holds
+        # is past the fine-step guard too, refused first (``_refuse_past_the_strides``). Then each row's stride, and
+        # every recording in the batch's order, its place its global index.
+        delta = self._dt_exp / t_scales
+        ratios = delta / self._dt_nd_min
+        self._refuse_past_the_strides(designs, pairs, ratios, t_scales)
+        strides = clock.strides_for(ratios)
         row, slot = pairs[:, 0], pairs[:, 1]
         order = torch.argsort(-strides[row], stable=True)
         order = order[torch.argsort(-designs.frames[row[order], slot[order]], stable=True)]
@@ -342,22 +378,45 @@ class SetSimulator:
         fused.refuse_mixed_past_the_guard(clk)
         packed, factor = self._drive(designs, row, slot, clk, nd, rescale)
         count = int(row.shape[0])
+        # The batch's results, on the card, before anything is drawn: a batch whose results the card cannot hold raises
+        # its out-of-memory error with nothing drawn from the generator.
+        groups = self._empty(row, slot, frames)
         starts = drawn_inits(self._spec, count, rng)
         scale, offset = recordings.channel_columns(self._experiment.channels, rescale, self._rescale_idx)
         tones = designs.tones()[row, slot]
         tones[:, :, 0] = tones[:, :, 0] / self._s_to_cell
         batch = _Batch(row=row, slot=slot, clk=clk, params=nd[row], starts=starts, scale=scale[row],
                        offset=offset[row], packed=packed, factor=factor.to(self._card),
-                       tones=tones.to(self._card), key=key, noise_key=noise_key,
-                       groups=self._empty(row, slot, frames))
+                       tones=tones.to(self._card), key=key, noise_key=noise_key, groups=groups)
         start = 0
         while start < count:
             stop = start + self._part_length(batch, start, count)
             self._part(batch, start, stop)
+            self._reduce_through(batch, start, stop)
             start = stop
         # The batch is one unit of work for the learned cap, as a training batch is today's, however many its parts.
         pipeline._budget_note_ok(batch_level=True)
         return SetBatch(groups=tuple(group for _first, group in batch.groups), designs=designs, rows=rows)
+
+    def _refuse_past_the_strides(self, designs: Designs, pairs: torch.Tensor, ratios: torch.Tensor,
+                                 t_scales: torch.Tensor) -> None:
+        """Refuse under the experiment, as the fine-step guard refuses it, a recording of a row whose frame holds 2^63
+        certified steps or more (``ratios``, a row each), a stride no 64-bit whole number holds and so a recording past
+        the guard too: the first such recording of ``pairs`` (its row and slot, each) in the batch's order, the longest
+        first, then the most certified steps a frame, then by row and slot, on its own clock, its stride taken exactly
+        (``clock.stride_for``)."""
+        row, slot = pairs[:, 0], pairs[:, 1]
+        past = (ratios[row] >= clock.STRIDES_BELOW) & torch.isfinite(ratios[row])
+        if not bool(past.any()):
+            return
+        row, slot = row[past], slot[past]
+        frames = designs.frames[row, slot]
+        order = torch.argsort(-ratios[row], stable=True)
+        first = int(order[torch.argsort(-frames[order], stable=True)][0])
+        k, n = int(row[first]), int(frames[first])
+        stride = clock.stride_for(float(ratios[k]))
+        fused.refuse_past_the_guard(clock.frame_clock(self._dt_exp, float(t_scales[k]), n, self._dt_nd_min,
+                                                      self._steady_idx, stride * n, stride=stride))
 
     # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────
     def _drive(self, designs: Designs, row: torch.Tensor, slot: torch.Tensor, clk: fused.MixedClock, nd: torch.Tensor,
@@ -383,9 +442,10 @@ class SetSimulator:
                                          self._constants)
         into = recordings.into_entry_units(compiled, driven, scales, self._tokens)
         factor = (into[:, self._at] / self.reference)[row]
-        # Each recording's structure: its components' kinds, entry points and signs (an exponential's), in order.
-        decaying = (kind == design_draws.KINDS.index("exponential")) & (designs.sign[row, slot] < 0)
-        codes = torch.stack([kind, entry, decaying.to(torch.int64)], dim=2).reshape(count, 3 * places)
+        # Each recording's structure: its components' kinds, entry points and an exponential's sign, read by its value
+        # (a pack takes a structure's sign from its first recording, and multiplies the carrier by it), in order.
+        signs = torch.where(kind == design_draws.KINDS.index("exponential"), designs.sign[row, slot], 0.0)
+        codes = torch.stack([kind.double(), entry.double(), signs], dim=2).reshape(count, 3 * places)
         structures, structure = torch.unique(codes, dim=0, return_inverse=True)
         on_one = (structures[:, 0::3, None] >= 0) & (structures[:, 1::3, None] == torch.arange(len(self._at)))
         widest = int(on_one.sum(dim=1).max())
@@ -464,8 +524,8 @@ class SetSimulator:
         return length
 
     def _part(self, batch: _Batch, start: int, stop: int) -> None:
-        """The batch's places ``start`` to ``stop`` simulated and reduced into the batch's groups. An out-of-memory
-        error in it is noted in the learned cap and halves it, with a warning record, and the halves run again; at one
+        """The batch's places ``start`` to ``stop`` simulated and copied into the batch's groups. An out-of-memory error
+        in it is noted in the learned cap and halves it, with a warning record, and the halves run again; at one
         recording it is raised, as ``torch.OutOfMemoryError``."""
         frames = int(batch.clk.frames[start])
         try:
@@ -477,23 +537,24 @@ class SetSimulator:
             note = pipeline._short_err(err)
             if stop - start == 1:
                 raise torch.OutOfMemoryError(
-                    f"Out of memory: one recording of {frames:,} frames could not be simulated and reduced on the "
-                    f"card, though its count, {self._counted(1, frames, batch.components):,} elements, was within the "
-                    f"memory budget. {note}") from err
+                    f"Out of memory: one recording of {frames:,} frames could not be simulated on the card, though its "
+                    f"count, {self._counted(1, frames, batch.components):,} elements, was within the memory budget. "
+                    f"{note}") from err
             pipeline._budget_note_oom(self._counted(stop - start, frames, batch.components))
         # Outside the except: while the error is held, its traceback holds the failed part's tensors.
         middle = start + (stop - start) // 2
-        log.warning(f"Out of memory simulating and reducing {stop - start:,} recordings of up to {frames:,} frames on "
-                    f"the card; simulating them again in two parts, of {middle - start:,} and {stop - middle:,} "
-                    f"recordings. {note}")
+        log.warning(f"Out of memory simulating {stop - start:,} recordings of up to {frames:,} frames on the card; "
+                    f"simulating them again in two parts, of {middle - start:,} and {stop - middle:,} recordings. "
+                    f"{note}")
         pipeline._release_device_memory(self._card)
         self._part(batch, start, middle)
         self._part(batch, middle, stop)
 
     # ── a part ────────────────────────────────────────────────────────────────────────────────────────────────────────
     def _simulated(self, batch: _Batch, start: int, stop: int) -> None:
-        """One part: the mixed-clock entry launched at its first place, each recording on its own clock; then each of
-        its lengths reduced, a sub-batch of the statistics' at a time, into the batch's groups at their places."""
+        """One part: the mixed-clock entry launched at its first place, each recording on its own clock; then each
+        recording's frames, and its drive at each of the family's entry points over its reference amplitude, copied
+        into the batch's groups at its place, a sub-batch of the statistics' at a time, and the outputs let go."""
         clk = batch.clk
         part = replace(clk, strides=clk.strides[start:stop], frames=clk.frames[start:stop],
                        step=clk.step[start:stop], t_scale=clk.t_scale[start:stop])
@@ -509,18 +570,56 @@ class SetSimulator:
             size = statistics_graphs.sub_batch_rows(frames)
             for begin in range(low, high, size):
                 end = min(begin + size, high)
-                mine = slice(begin - start, end - start)
-                traces = result.channels[mine, 0, :frames].contiguous()
-                drive = (result.drive[mine, :, :frames].index_select(1, at).double()
-                         * batch.factor[begin:end, :, None]).to(torch.float32)
-                reduced = reduce_group(traces, drive, batch.tones[begin:end], rows=group.row[begin - first:end - first],
-                                       slots=group.slot[begin - first:end - first], frame_interval=self._dt_exp,
-                                       statistics=self.statistics)
-                into = slice(begin - first, end - first)
-                for name in ("traces", "drive", "statistics", "offset", "log_scale", "finite"):
-                    getattr(group, name)[into].copy_(getattr(reduced, name))
-                del reduced, traces, drive
+                mine, into = slice(begin - start, end - start), slice(begin - first, end - first)
+                group.traces[into].copy_(result.channels[mine, 0, :frames])
+                group.drive[into].copy_((result.drive[mine, :, :frames].index_select(1, at).double()
+                                         * batch.factor[begin:end, :, None]).to(torch.float32))
         del result
+
+    # ── the reduction ─────────────────────────────────────────────────────────────────────────────────────────────────
+    def _reduce_through(self, batch: _Batch, start: int, stop: int) -> None:
+        """Every sub-batch of the statistics' whose last recording lies in the part from place ``start`` to ``stop``,
+        just simulated, reduced (``_reduce``): each length's sub-batches are counted from its first place, so that none
+        depends on how memory cut the batch into parts."""
+        for first, group in batch.groups:
+            last = first + int(group.row.shape[0])
+            size = statistics_graphs.sub_batch_rows(group.frames)
+            for begin in range(first, last, size):
+                end = min(begin + size, last)
+                if start < end <= stop:
+                    self._reduce(batch, first, group, begin, end)
+
+    def _reduce(self, batch: _Batch, first: int, group: SetGroup, begin: int, end: int) -> None:
+        """The recordings of ``group``, whose first is at the batch's place ``first``, at the places ``begin`` to
+        ``end`` reduced (``reduce_group``) from the frames and the drive their parts copied into the group, into it. An
+        out-of-memory error in it halves it, with a warning record, and the halves are reduced again; at one recording
+        it is raised, as ``torch.OutOfMemoryError``. The learned cap is left as it is: it sizes the parts, and a part's
+        size changes no sub-batch."""
+        into = slice(begin - first, end - first)
+        try:
+            reduced = reduce_group(group.traces[into], group.drive[into], batch.tones[begin:end], rows=group.row[into],
+                                   slots=group.slot[into], frame_interval=self._dt_exp, statistics=self.statistics)
+        except RuntimeError as err:              # every form of an out-of-memory error derives from it
+            if not pipeline._is_oom(err):
+                raise
+            note = pipeline._short_err(err)
+            if end - begin == 1:
+                raise torch.OutOfMemoryError(f"Out of memory: one recording of {group.frames:,} frames could not be "
+                                             f"reduced on the card. {note}") from err
+        else:
+            # Nothing is written before the whole sub-batch is reduced: its frames are read again if it is halved.
+            for name in ("traces", "statistics", "offset", "log_scale", "finite"):
+                getattr(group, name)[into].copy_(getattr(reduced, name))
+            return
+        # Outside the except: while the error is held, its traceback holds the failed sub-batch's tensors.
+        middle = begin + (end - begin) // 2
+        log.warning(f"Out of memory reducing {end - begin:,} recordings of {group.frames:,} frames on the card; "
+                    f"reducing them again in two parts, of {middle - begin:,} and {end - middle:,} recordings, where a "
+                    f"set whose numbers depend on the recordings beside them may differ from the batch reduced whole. "
+                    f"{note}")
+        pipeline._release_device_memory(self._card)
+        self._reduce(batch, first, group, begin, middle)
+        self._reduce(batch, first, group, middle, end)
 
     def _empty(self, row: torch.Tensor, slot: torch.Tensor, frames: torch.Tensor) -> list[tuple[int, SetGroup]]:
         """The batch's groups to be filled, on the card, each with the place of its first recording: a group a length,
@@ -545,7 +644,8 @@ class SetSimulator:
 class _Batch:
     """What a batch's parts read: each recording's row and slot, its clock, its parameters, start, channel scale and
     offset (on the processor), its packed drive (None for a batch of spontaneous recordings), its drive's factor and its
-    tones (on the card), the batch's keys, and the groups its parts are reduced into, each with its first place."""
+    tones (on the card), the batch's keys, and the groups its parts are copied into and its sub-batches reduced into,
+    each with its first place."""
     row: torch.Tensor
     slot: torch.Tensor
     clk: fused.MixedClock

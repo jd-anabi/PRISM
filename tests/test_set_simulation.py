@@ -5,21 +5,37 @@ fused simulator's mixed-clock entry, and each recording reduced on the card, a l
 WHAT THESE LOCK DOWN, on the card, for the typed 3D model at its entrained cell's values on its master box (time scales
 from 1 to 40 ms, frames of 1 ms), recording x at x_scale with a measurement noise of 0.5 nm, its development family's
 designs drawn at lengths of 240 and 480 frames:
-    * A batch is the same, bit for bit, however memory cuts it: whole, and in parts of 7 recordings and of 1.
+    * A batch is the same, bit for bit, however memory cuts it: whole, and in parts of 7 recordings and of 1, reading
+      the generic set and reading today's features, whose numbers depend on the recordings beside them. A part holds as
+      many recordings as the memory budget holds at its first, and no more; a part whose launch runs out of memory is
+      halved, with a warning and the learned cap told, and a reduction that runs out of memory halves its sub-batch,
+      with a warning, launching nothing again and leaving the cap as it was, and neither changes a number; one
+      recording that does not fit, in its part or in its reduction, raises torch's out-of-memory error; and a length
+      reduced in several sub-batches of the statistics is the same, bit for bit, whole and cut into parts whose ends
+      fall inside its sub-batches.
     * Each recording has its own length and its row's parameters: the groups hold every recording of the designs, a
       group a length, the longest first, in the order of the recordings' global places (longest stride first, then
       row, then slot); and one row's parameters changed change that row's recordings alone.
     * The drive returned is the recording's condition's carriers at its frames, over the family's largest amplitude,
-      every kind of component among them; a spontaneous recording's is zero, and so are its driven numbers; a tone
-      given in hertz is read at its frequency in the cell's time unit.
+      every kind of component among them, an exponential at its own sign whatever its value; a spontaneous recording's
+      is zero, and so are its driven numbers; a tone given in hertz is read at its frequency in the cell's time unit.
+      The reference amplitude is 1 where the family draws none.
     * The same keys give the same batch, other keys another, and torch's own generator is left as it was.
     * A recording that blows up is marked not finite, and its neighbours are as they would be.
     * A batch is one launch when it fits.
-    * An observed recording reduced alone is reduced as a simulated one, bit for bit.
-    * Two channels, and a device that is not a card, are refused before the card is touched.
+    * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses a drive
+      and tones that are not its inputs, and ``normalised`` writes nothing it is handed.
+    * Every drive layout the experiment's own designs take is test-launched when the call is prepared.
+    * A time scale so short that a frame's stride is past what 64-bit whole numbers hold is refused under the
+      experiment as the fine-step guard refuses a recording, and a batch whose results the card cannot hold raises its
+      out-of-memory error, each before anything is drawn or launched.
+    * Two channels, and a device that is not a card, are refused before the card is touched, and so is an entry point
+      of the family's that the model does not declare.
 
 Nothing here writes a file: the models are registered from their files and taken out again.
 """
+import logging
+import math
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -28,9 +44,9 @@ import pytest
 import torch
 
 from core import cli, config, drives, registry
-from core.experiments import Box, Choice, read_experiment
+from core.experiments import Box, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import clock, generic_set, recordings, set_simulation, statistic_sets
+from core.SBI import clock, generic_set, pipeline, recordings, set_simulation, statistic_sets, statistics_graphs
 from core.SBI.design_draws import designs_of, draw_designs
 from core.SBI.statistics_graphs import GraphedStatistics
 from core.Solvers import fused
@@ -86,11 +102,12 @@ def _development(noise: float = 0.5):
     return replace(experiment, channels=(replace(channel, noise=noise),))
 
 
-def _simulator(typed, cfg, experiment=None, **given) -> set_simulation.SetSimulator:
-    """The set simulation call for the typed 3D model on the master box, reading the generic set."""
+def _simulator(typed, cfg, experiment=None, *, chosen=_GENERIC, **given) -> set_simulation.SetSimulator:
+    """The set simulation call for the typed 3D model on the master box, reading the generic set unless ``chosen``
+    names other sets."""
     return set_simulation.SetSimulator(typed, _development() if experiment is None else experiment,
                                        rescale_idx=cfg.rescale_idx, tokens=cfg.units_dict,
-                                       t_scale_hi=cfg.t_scale_bounds[1], chosen=_GENERIC, **given)
+                                       t_scale_hi=cfg.t_scale_bounds[1], chosen=chosen, **given)
 
 
 @pytest.fixture(scope="module")
@@ -118,8 +135,8 @@ def _designs(rows: int = len(_T_SCALES), seed: int = 7):
 
 
 def _batch(sim, designs, nd, rescale, *, seed: int = 3, key: int = 11, noise_key: int = 12):
-    """A batch of ``designs`` at the rows, its starts drawn from a numpy generator seeded at ``seed``, its keys made from
-    the seeds ``key`` and ``noise_key``."""
+    """A batch of ``designs`` at the rows, its starts drawn from a numpy generator seeded at ``seed``, its keys made
+    from the seeds ``key`` and ``noise_key``."""
     return sim.simulate(nd, rescale, designs, key=fused.key_from_seed(key),
                         noise_key=fused.key_from_seed(noise_key), rng=np.random.RandomState(seed))
 
@@ -167,18 +184,56 @@ def _never(*args, **kwargs):
     pytest.fail("the card was touched before the refusal")
 
 
+def _held(generator: np.random.RandomState, held) -> bool:
+    """Whether a numpy generator is in the state ``held``: nothing drawn from it since."""
+    now = generator.get_state()
+    return bool(np.array_equal(now[1], held[1])) and now[2:] == held[2:]
+
+
+def _short(monkeypatch, over: int) -> list:
+    """A spy on the mixed-clock entry that runs out of memory, as an allocation on the card would, in a call of more
+    than ``over`` recordings, and runs every other as it would: each call's first place, its recordings and whether it
+    ran, kept in order."""
+    real, kept = fused.simulate_mixed, []
+
+    def simulate_mixed(kernel, **kwargs):
+        count = kwargs["params"].shape[0]
+        kept.append(SimpleNamespace(row0=kwargs["row0"], count=count, ran=count <= over))
+        if count > over:
+            raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB, for the test")
+        return real(kernel, **kwargs)
+
+    monkeypatch.setattr(fused, "simulate_mixed", simulate_mixed)
+    return kept
+
+
+def _widest(designs) -> int:
+    """The most components a recording of ``designs`` has, all of them on the family's one entry point."""
+    return int((designs.kind >= 0).sum(dim=2).max())
+
+
 # ── the batch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("name", ["generic", "features"])
 @pytest.mark.gpu
-def test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it(typed, cfg, simulator, monkeypatch):
+def test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it(typed, cfg, simulator, monkeypatch, name):
     """A batch is simulated in parts of consecutive global places, as many as the memory holds, each at its first
     place: whole, in parts of 7 recordings and in parts of 1, it is the same, bit for bit, with measurement noise, the
-    recordings of a length cut across parts joined again in their group."""
+    recordings of a length cut across parts joined again in their group; reading the generic set, and reading today's
+    features, whose numbers depend on the recordings computed beside them: a length is reduced in the same sub-batches
+    however the batch is cut."""
+    chosen = (statistic_sets.choose(name),)
     designs = _designs()
     nd, rescale = _rows(cfg)
-    whole = _batch(simulator, designs, nd, rescale)
+    alone = simulator if name == "generic" else _simulator(typed, cfg, chosen=chosen)
+    try:
+        whole = _batch(alone, designs, nd, rescale)
+    finally:
+        if alone is not simulator:
+            alone.statistics.drop()
+    assert whole.groups[0].statistics.shape[1] == len(chosen[0].columns)
     count = int(designs.present.sum())
     for part_rows in (7, 1):
-        cut = _simulator(typed, cfg, part_rows=part_rows)
+        cut = _simulator(typed, cfg, chosen=chosen, part_rows=part_rows)
         launches = _launches(monkeypatch)
         try:
             _same(_batch(cut, designs, nd, rescale), whole)
@@ -187,6 +242,156 @@ def test_a_batch_is_the_same_bit_for_bit_however_memory_cuts_it(typed, cfg, simu
         assert [launch.row0 for launch in launches] == list(range(0, count, part_rows))
         assert sum(launch.count for launch in launches) == count
         monkeypatch.undo()
+
+
+@pytest.mark.gpu
+def test_a_part_holds_as_many_recordings_as_the_budget_holds_at_its_first(cfg, simulator, monkeypatch):
+    """A part is as long as the memory budget holds, counted at its first, longest, recording's frames, and no longer:
+    with a budget that holds exactly 9 recordings of the batch's longest, the first part is 9 recordings, and one
+    element less makes it 8; every part holds as many as fit at its first recording's frames, or the batch's rest. The
+    batch is the same, bit for bit, as one launch."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    whole = _batch(simulator, designs, nd, rescale)
+    count, longest, widest = int(designs.present.sum()), max(_GRID), _widest(designs)
+    for first, budget in ((9, simulator._counted(9, longest, widest)), (8, simulator._counted(9, longest, widest) - 1)):
+        with monkeypatch.context() as tight:
+            tight.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: budget)
+            launches = _launches(tight)
+            _same(_batch(simulator, designs, nd, rescale), whole)
+        assert launches[0].count == first and launches[0].frames[0] == longest, launches[0]
+        assert [launch.row0 for launch in launches] == np.cumsum([0] + [one.count for one in launches[:-1]]).tolist()
+        assert sum(launch.count for launch in launches) == count
+        for launch in launches:
+            assert simulator._counted(launch.count, launch.frames[0], widest) <= budget, launch
+        for launch in launches[:-1]:
+            assert simulator._counted(launch.count + 1, launch.frames[0], widest) > budget, launch
+
+
+@pytest.mark.gpu
+def test_a_part_whose_launch_runs_out_of_memory_is_halved_and_changes_no_number(cfg, simulator, monkeypatch, caplog):
+    """An out-of-memory error in a part's launch, here in any launch of more than 10 recordings, is noted in the learned
+    cap and halves the part, with a warning record each time, and the halves run again, each at its first place, the
+    first half next: the batch is the same, bit for bit, as the batch made with nothing failing."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    want = _batch(simulator, designs, nd, rescale)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    launches = _short(monkeypatch, over=10)
+    with caplog.at_level(logging.INFO, logger="core"):
+        got = _batch(simulator, designs, nd, rescale)
+    _same(got, want)
+    said = [record for record in caplog.records if record.name == "core.SBI.set_simulation"]
+    assert said and all(record.levelno == logging.WARNING for record in said), [one.getMessage() for one in said]
+    assert all("simulating them again in two parts" in record.getMessage() for record in said)
+    failed = [launch for launch in launches if not launch.ran]
+    assert len(said) == len(failed) >= 2 and max(launch.count for launch in launches if launch.ran) <= 10
+    for launch, after in zip(launches, launches[1:]):
+        if not launch.ran:
+            assert (after.row0, after.count) == (launch.row0, launch.count // 2), (launch, after)
+    assert pipeline._BUDGET_CAP_ELEMENTS is not None
+
+
+def _failing_reductions(monkeypatch, failures: int) -> list:
+    """A spy on ``reduce_group`` whose first ``failures`` calls run out of memory, as an allocation on the card would,
+    and whose others run as they would: each call's recordings, kept in order."""
+    real, calls = set_simulation.reduce_group, []
+
+    def reduce_group(*args, **kwargs):
+        calls.append(args[0].shape[0])
+        if len(calls) <= failures:
+            raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB, for the test")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(set_simulation, "reduce_group", reduce_group)
+    return calls
+
+
+@pytest.mark.gpu
+def test_a_reduction_that_runs_out_of_memory_is_halved_and_changes_no_number(cfg, simulator, monkeypatch, caplog):
+    """An out-of-memory error in a reduction, here the first, halves its sub-batch, with a warning record, and the
+    halves are reduced again from the frames the part copied, with no part launched again and the learned cap, which
+    sizes parts, left as it was: the batch, reading the generic set, is the same, bit for bit, as the batch made with
+    nothing failing."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    want = _batch(simulator, designs, nd, rescale)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    calls = _failing_reductions(monkeypatch, 1)
+    launches = _launches(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="core"):
+        got = _batch(simulator, designs, nd, rescale)
+    _same(got, want)
+    said = [record for record in caplog.records if record.name == "core.SBI.set_simulation"]
+    assert len(said) == 1 and said[0].levelno == logging.WARNING, [one.getMessage() for one in said]
+    assert "reducing them again in two parts" in said[0].getMessage(), said[0].getMessage()
+    assert calls[1:3] == [calls[0] // 2, calls[0] - calls[0] // 2], calls
+    assert len(launches) == 1 and pipeline._BUDGET_CAP_ELEMENTS is None
+
+
+@pytest.mark.gpu
+def test_one_recording_that_does_not_fit_raises_out_of_memory(cfg, simulator, monkeypatch):
+    """A budget that does not hold one recording of the batch's longest raises torch's out-of-memory error, naming
+    that recording's frames, before anything is launched; a part whose launch runs out of memory at every size is
+    halved down to one recording, whose error is raised, saying its count was within the budget; and a reduction that
+    runs out of memory at every size is halved down to one recording, whose error is raised, naming its frames."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    longest = max(_GRID)
+    one = simulator._counted(1, longest, _widest(designs))
+    with monkeypatch.context() as tight:
+        tight.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: one - 1)
+        launches = _launches(tight)
+        with pytest.raises(torch.OutOfMemoryError) as caught:
+            _batch(simulator, designs, nd, rescale)
+    assert f"one recording of {longest:,} frames would hold {one:,} elements" in str(caught.value), str(caught.value)
+    assert launches == []
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    with monkeypatch.context() as short:
+        launches = _short(short, over=0)
+        with pytest.raises(torch.OutOfMemoryError) as caught:
+            _batch(simulator, designs, nd, rescale)
+    assert f"one recording of {longest:,} frames could not be simulated" in str(caught.value), str(caught.value)
+    assert launches[-1].count == 1 and launches[-1].row0 == 0 and not any(launch.ran for launch in launches)
+    calls = _failing_reductions(monkeypatch, 10 ** 6)
+    with pytest.raises(torch.OutOfMemoryError) as caught:
+        _batch(simulator, designs, nd, rescale)
+    assert f"one recording of {longest:,} frames could not be reduced" in str(caught.value), str(caught.value)
+    assert calls[-1] == 1 and calls == sorted(calls, reverse=True), calls
+
+
+@pytest.mark.gpu
+def test_a_length_reduced_in_several_sub_batches_is_the_same_bit_for_bit(typed, cfg, simulator, monkeypatch):
+    """Each length is copied out of a part and reduced a sub-batch of the statistics' at a time, counted from its first
+    place: with sub-batches of 3 recordings, every length of a batch reduced in several, the batch is the same, bit for
+    bit, as with each length in one, reading the generic set, each sub-batch reading its own recordings' frames, drive,
+    factors and tones; and reading today's features, cut into parts of 7, whose ends fall inside sub-batches, it is the
+    same, bit for bit, as whole, a sub-batch reduced once its last recording is simulated."""
+    designs = _designs()
+    nd, rescale = _rows(cfg)
+    whole = _batch(simulator, designs, nd, rescale)
+    assert all(group.row.shape[0] > 6 for group in whole.groups)
+    asked = []
+
+    def three(frames, budget=statistics_graphs.FRAMES_PER_SUB_BATCH):
+        asked.append(frames)
+        return 3
+
+    monkeypatch.setattr(statistics_graphs, "sub_batch_rows", three)
+    _same(_batch(simulator, designs, nd, rescale), whole)
+    assert set(asked) == set(_GRID)
+    features = (statistic_sets.choose("features"),)
+    made = [_simulator(typed, cfg, chosen=features, part_rows=part_rows) for part_rows in (None, 7)]
+    try:
+        _same(*(_batch(one, designs, nd, rescale) for one in made))
+    finally:
+        for one in made:
+            one.statistics.drop()
 
 
 @pytest.mark.gpu
@@ -238,12 +443,12 @@ def _every_kind():
     return replace(experiment, family=replace(family, kinds=dict.fromkeys(boxes, 1.0), boxes=boxes))
 
 
-def _carriers(sim, designs, cfg, reference: float) -> list[list[tuple[str, float]]]:
-    """Each driven recording of a batch of ``designs`` checked: its drive returned, times ``reference``, is the sum of
-    its condition's components evaluated in the experiment's physical units at its frames' times in seconds
-    (``drives.carrier``, in double precision), within 1e-6 of that sum's largest size. Each recording checked, as the
-    kind and sign of each of its components."""
-    batch = _batch(sim, designs, *_rows(cfg))
+def _carriers(sim, designs, cfg, reference: float, t_scales=_T_SCALES) -> list[list[tuple[str, float]]]:
+    """Each driven recording of a batch of ``designs``, a row for each of ``t_scales``, checked: its drive returned,
+    times ``reference``, is the sum of its condition's components evaluated in the experiment's physical units at its
+    frames' times in seconds (``drives.carrier``, in double precision), within 1e-6 of that sum's largest size. Each
+    recording checked, as the kind and sign of each of its components."""
+    batch = _batch(sim, designs, *_rows(cfg, t_scales))
     checked = []
     for group in batch.groups:
         times = torch.arange(group.frames, dtype=torch.float64) * 0.001
@@ -281,6 +486,46 @@ def test_the_drive_returned_is_the_conditions_carrier_at_the_frames(typed, cfg, 
     seen = {pair for recording in checked for pair in recording}
     assert seen == {("sin", 1.0), ("step", 1.0), ("triangular", 1.0), ("exponential", 1.0), ("exponential", -1.0)}
     assert any(len(recording) == 2 for recording in checked), checked
+
+
+@pytest.mark.gpu
+def test_an_exponential_is_driven_at_its_own_sign_whatever_its_value(cfg, simulator):
+    """Recordings share a pack of their drive only when their components agree in kind, in entry point and in an
+    exponential's sign, read by its value: two decaying exponentials of one row and one length, at the signs -1 and
+    -0.5 (a design made in code: an experiment's signs are 1 and -1), are each driven at their own, the drive returned
+    each one's carrier."""
+    decay = Condition("decay", (ComponentSpec("exponential", "F", {"amp": 2e-12, "onset": 0.05, "tau": 0.1}, -1),))
+    designs = designs_of(replace(_development(), conditions=(decay,)), [("decay", 240), ("decay", 240)])
+    designs.sign[0, 1, 0] = -0.5
+    checked = _carriers(simulator, designs, cfg, 6e-12, t_scales=(3.73,))
+    assert sorted(recording[0][1] for recording in checked) == [-1.0, -0.5], checked
+
+
+@pytest.mark.gpu
+def test_every_layout_the_experiment_s_own_designs_take_is_launched_when_prepared(typed, cfg, monkeypatch):
+    """The card's kernel is test-launched, when the call is prepared, for every drive layout a batch may launch: up to
+    the most components a condition of the family's holds, and up to the most an experiment's own condition holds at
+    one entry point, which an experiment made in code may hold past its family's (here three sines on F, where the
+    family draws two at most). That condition's own designs then run, their drive its carriers."""
+    real, layouts = recordings.card_kernel, []
+
+    def card_kernel(*args, **kwargs):
+        layouts.extend(0 if slots[0] is None else len(slots[0]) for slots in kwargs["conditions"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(recordings, "card_kernel", card_kernel)
+    development = _development()
+    sines = [{"amp": 2e-12, "freq": freq, "phase": 0.0, "offset": 0.0} for freq in (20.0, 45.0, 70.0)]
+    chord = Condition("chord", tuple(ComponentSpec("sin", "F", one) for one in sines))
+    wide = replace(development, conditions=development.conditions + (chord,))
+    assert development.family.components[1] == 2
+    sim = _simulator(typed, cfg, wide)
+    try:
+        assert layouts == [0, 1, 2, 3], layouts
+        checked = _carriers(sim, designs_of(wide, [("chord", 240), (None, 240)]), cfg, 6e-12, t_scales=(3.73,))
+    finally:
+        sim.statistics.drop()
+    assert [len(recording) for recording in checked] == [3], checked
 
 
 @pytest.mark.gpu
@@ -403,7 +648,123 @@ def test_an_observed_recording_reduces_as_a_simulated_one(cfg, simulator, monkey
     assert kinds == {True, False}
 
 
+def test_reduce_group_refuses_a_drive_and_tones_that_are_not_its_inputs():
+    """``reduce_group`` takes what the set call hands it, as inference will hand it an observation's recordings: a
+    drive of (n, entry points, frames) float32 and tones of (n, 2, 2) float64, both on the recordings' device. A drive
+    of another precision or on another device, and tones of another shape, precision or device, or none, are each a
+    ValueError saying what was wrong, before any number is computed."""
+    n, frames, meta = 3, 64, torch.device("meta")
+    traces = torch.zeros((n, frames), dtype=torch.float32)
+    drive = torch.zeros((n, 1, frames), dtype=torch.float32)
+    tones = torch.full((n, 2, 2), math.nan, dtype=torch.float64)
+
+    def statistics(_inputs):
+        pytest.fail("a number was computed before the refusal")
+
+    for given, said in (({"drive": drive.double()}, "The drive is"), ({"drive": drive.to(meta)}, "The drive is"),
+                        ({"tones": tones[:, :1]}, "The tones are"), ({"tones": tones.float()}, "The tones are"),
+                        ({"tones": tones.to(meta)}, "The tones are"), ({"tones": None}, "The tones are")):
+        handed = {"drive": drive, "tones": tones, **given}
+        with pytest.raises(ValueError) as caught:
+            set_simulation.reduce_group(traces, handed["drive"], handed["tones"], rows=torch.arange(n),
+                                        slots=torch.zeros(n, dtype=torch.int64), frame_interval=1.0,
+                                        statistics=statistics)
+        assert said in str(caught.value), (given, str(caught.value))
+
+
+def test_normalised_writes_nothing_it_is_handed():
+    """``normalised`` never writes the recordings it is handed: a float64 copy of float32 recordings, a constant one
+    among them, is left as it was, and gives, bit for bit, what the float32 recordings give, which are left as they
+    were too (the float32 path takes its float64 copy itself)."""
+    x32 = torch.randn((4, 300), generator=torch.Generator().manual_seed(5), dtype=torch.float32) * 3 + 1
+    x32[2] = 7.0
+    x64 = x32.double()
+    kept32, kept64 = x32.clone(), x64.clone()
+    got32, got64 = set_simulation.normalised(x32), set_simulation.normalised(x64)
+    assert torch.equal(_bits(x32), _bits(kept32)) and torch.equal(_bits(x64), _bits(kept64))
+    for mine, theirs in zip(got32, got64):
+        assert mine.dtype == theirs.dtype == torch.float32 and torch.equal(_bits(mine), _bits(theirs))
+    assert not bool(got32[0][2].any())
+
+
+def test_the_reference_amplitude_is_1_where_the_family_draws_no_amplitude():
+    """The drive at each of the family's entry points is read over the largest amplitude the family draws, 6 pN for
+    the development family; over 1 where it draws none: a family that draws no condition, and one whose every
+    amplitude is 0, one 1 for each of its entry points."""
+    family = _development().family
+    assert set_simulation.reference_amplitudes(family).tolist() == [6e-12]
+    assert set_simulation.reference_amplitudes(replace(family, conditions=(0, 0))).tolist() == [1.0]
+    silent = {"sin": {**family.boxes["sin"], "amp": Fixed(0.0)}}
+    assert set_simulation.reference_amplitudes(replace(family, boxes=silent)).tolist() == [1.0]
+    two = replace(family, entry_points=("F", "G"), conditions=(0, 0))
+    assert set_simulation.reference_amplitudes(two).tolist() == [1.0, 1.0]
+
+
 # ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_a_time_scale_too_short_for_its_stride_is_refused_as_the_guard_refuses(cfg, simulator, monkeypatch):
+    """A row at a time scale near 1e-19 of the frame interval (1e-19 ms, against frames of 1 ms) would take about 4e20
+    fine steps a frame on the master box, a stride past what 64-bit whole numbers hold: the batch is refused under the
+    experiment as the fine-step guard refuses a recording past it, naming the steps after the first frame, the frames
+    and the stride of that row's longest recording, before anything is drawn or launched."""
+    launches = _launches(monkeypatch)
+    designs = _designs(rows=2)
+    nd, rescale = _rows(cfg, (3.73, 1e-19))
+    t_scale = float(rescale[1, cfg.rescale_idx["t_scale"]])
+    stride = clock.stride_for((cfg.dt_exp / t_scale) / cfg.dt_nd_min)
+    frames = int(designs.frames[1][designs.present[1]].max())
+    assert stride >= 2 ** 63
+    generator = np.random.RandomState(3)
+    held = generator.get_state()
+    with pytest.raises(Refusal) as refused:
+        simulator.simulate(nd, rescale, designs, key=fused.key_from_seed(11), noise_key=fused.key_from_seed(12),
+                           rng=generator)
+    said = f"{stride * (frames - 1):,} fine steps after its first frame ({frames:,} frames, {stride} fine steps apart)"
+    assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
+    assert launches == [] and _held(generator, held)
+
+
+@pytest.mark.gpu
+def test_a_batch_whose_results_do_not_fit_raises_before_anything_is_drawn(cfg, simulator, monkeypatch):
+    """A batch's results are held on the card, allocated before its starts are drawn: a batch whose results the card
+    cannot hold raises torch's out-of-memory error with nothing drawn from the generator and nothing launched."""
+    launches = _launches(monkeypatch)
+    real = torch.empty
+
+    def empty(*args, **kwargs):
+        if torch.device(kwargs.get("device", "cpu")).type == "cuda":
+            raise torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB, for the test")
+        return real(*args, **kwargs)
+
+    generator = np.random.RandomState(3)
+    held = generator.get_state()
+    with monkeypatch.context() as short:
+        short.setattr(torch, "empty", empty)
+        with pytest.raises(torch.OutOfMemoryError):
+            simulator.simulate(*_rows(cfg), _designs(), key=fused.key_from_seed(11),
+                               noise_key=fused.key_from_seed(12), rng=generator)
+    assert launches == [] and _held(generator, held)
+
+
+def test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused(typed, cfg, monkeypatch):
+    """Each of the family's entry points is a track of every recording's drive returned, so one the model does not
+    declare is refused under the experiment, naming it and the model's own, whether or not the family draws a
+    condition; and one named for a model that declares none (SHM) is refused saying so. Before the card is touched."""
+    monkeypatch.setattr(recordings, "card_kernel", _never)
+    monkeypatch.setattr(fused, "build", _never)
+    development = _development()
+    for family in (development.family, replace(development.family, conditions=(0, 0))):
+        with pytest.raises(Refusal) as refused:
+            _simulator(typed, cfg, replace(development, family=replace(family, entry_points=("F", "G"))))
+        said = f"'G', which the model '{_NAME}' does not declare: its entry points are 'F'."
+        assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
+    alone = replace(development, conditions=(), recordings=(Recording(None, 10.0),))
+    with pytest.raises(Refusal) as refused:
+        _simulator(registry.get("SHM"), cfg, alone)
+    said = "names the entry point 'F', but the model 'SHM' declares no entry point"
+    assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
+
+
 def test_the_simulator_refuses_two_channels_and_a_processor(typed, cfg, monkeypatch):
     """The call records one channel, on the card alone: an experiment of two channels, and a device that is not a
     card, are each a ValueError, a caller's mistake rather than a refusal, saying what was wrong, before the card is

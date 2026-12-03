@@ -35,7 +35,8 @@ interval is a power of two (the tests' is 1); its step in single precision, whic
 0.37 and 1/3, where a quarter of the steps' doubles differed in their last bit). ``step_divisor`` multiplies every
 stride and the settling's steps and divides their steps, each step taken in one division by ``clock.rows_clock`` (the
 step check's halving at 2). A recording whose fine steps reach ``fused.MAX_FINE_STEPS`` on either side of its first
-frame is refused under the experiment before anything is drawn or launched.
+frame is refused under the experiment before anything is drawn or launched; first among them a row whose time scale is
+so short that a frame holds 2^63 certified steps or more, whose stride no 64-bit whole number holds.
 
 THE MEMORY. A stride's rows are simulated in parts, each launched at its rows' global place, so that no cut changes a
 recording. A part's whole peak is counted against the budget the kernel's own check reads
@@ -234,19 +235,34 @@ class RowSimulator:
         divided by it. A ``Reduced``, in the caller's row order, as the module says.
 
         A ValueError, a caller's mistake, for parameters of the wrong shape, a time scale that is not a finite number
-        above 0 or is so short that a frame holds 2^63 certified steps or more (``clock.strides_for``'s), or a step
-        divisor that is not a whole number from 1 (``clock.rows_clock``'s). Refused under the
-        experiment, before anything is drawn or launched, for a recording past the fine-step guard.
-        ``torch.OutOfMemoryError`` for one row that does not fit."""
+        above 0, or a step divisor that is not a whole number from 1 (as ``clock.rows_clock`` refuses it). Refused
+        under the experiment, before anything is drawn or launched, for a recording past the fine-step guard, and first
+        for a time scale so short that a frame holds 2^63 certified steps or more, whose stride no 64-bit whole number
+        holds: the guard refuses that row's recording on its own clock, the clock ``clock.rows_clock`` would give it,
+        its stride taken exactly. ``torch.OutOfMemoryError`` for one row that does not fit."""
         rows = recordings.row_count(nd, rescale, None, self._compiled)
         nd = nd.detach().to(device="cpu", dtype=torch.float32)
         rescale = rescale.detach().to(device="cpu", dtype=torch.float32)
         t_scales = rescale[:, self._rescale_idx["t_scale"]].double()
         if not bool((torch.isfinite(t_scales) & (t_scales > 0)).all()):
             raise ValueError(f"Each row's time scale is a finite number above 0; got {t_scales.tolist()}.")
-        # Each row's stride, from its own time scale; the rows in a stable order of stride, a row's place its global
-        # index; and each stride's clock, every row on its own step, each fine step divided by the step divisor.
-        strides = clock.strides_for((self._dt_exp / t_scales) / self._dt_nd_min)
+        if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
+            raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
+        # Each row's certified steps a frame, from its own time scale. A row whose stride no 64-bit whole number holds
+        # is past the fine-step guard too: refused as the guard refuses it (the first such row in the order of stride),
+        # before ``clock.strides_for`` is handed it, on the clock ``clock.rows_clock`` would give it, made here in
+        # Python's own whole numbers, which hold its stride.
+        ratios = (self._dt_exp / t_scales) / self._dt_nd_min
+        past = (ratios >= clock.STRIDES_BELOW) & torch.isfinite(ratios)
+        if bool(past.any()):
+            k = int(torch.where(past, ratios, torch.inf).argmin())
+            fused.refuse_past_the_guard(clock.frame_clock(
+                self._dt_exp, float(t_scales[k]), self.frames, self._dt_nd_min / step_divisor,
+                self._steady_idx * step_divisor, config.CHUNK_LEN,
+                stride=clock.stride_for(float(ratios[k])) * step_divisor))
+        # Each row's stride; the rows in a stable order of stride, a row's place its global index; and each stride's
+        # clock, every row on its own step, each fine step divided by the step divisor.
+        strides = clock.strides_for(ratios)
         order = torch.argsort(strides, stable=True)
         each, counts = torch.unique_consecutive(strides[order], return_counts=True)
         runs, first = [], 0
@@ -254,8 +270,8 @@ class RowSimulator:
             stop = first + count
             clk = clock.rows_clock(self._dt_exp, t_scales[order[first:stop]], self.frames, self._dt_nd_min,
                                    self._steady_idx, config.CHUNK_LEN, step_divisor=step_divisor)
-            # The guard, before anything is drawn or launched. The strides' tensor holds each stride exactly:
-            # ``clock.strides_for`` takes no ratio whose stride its 64-bit whole numbers could not hold.
+            # The guard, before anything is drawn or launched. The strides' tensor holds each stride exactly: a row
+            # whose stride 64-bit whole numbers could not hold was refused above.
             fused.refuse_past_the_guard(clk)
             assert clk.stride == stride * step_divisor, (clk.stride, stride, step_divisor)
             runs.append((first, stop, clk))

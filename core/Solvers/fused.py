@@ -750,10 +750,11 @@ def refuse_past_the_guard(clk: FrameClock) -> None:
 class MixedClock:
     """The record clock of a mixed call (``simulate_mixed``), each recording at a stride and a length of its own: for
     each of its recordings, in their order, ``strides`` (n,) int64, its fine steps a frame; ``frames`` (n,) int64, its
-    count of frames; ``step`` (n,) float64, its recorded step in the cell's time; and ``t_scale`` (n,) float64, its time
-    scale, which its settling's drive times are counted at; and, shared by every recording, the settling's
-    ``n_transient`` steps of ``transient_step`` and the frame interval ``dt_exp``, in the cell's time unit. A
-    ValueError, when it is made, for tensors that are not these, or a stride or a count of frames below 1."""
+    count of frames; ``step`` (n,) float64, its recorded step in model time (the frame interval over its time scale,
+    over its stride); and ``t_scale`` (n,) float64, its time scale in the cell's time unit, which its settling's drive
+    times are counted at; and, shared by every recording, the settling's ``n_transient`` steps of ``transient_step``, in
+    model time, and the frame interval ``dt_exp``, in the cell's time unit. A ValueError, when it is made, for tensors
+    that are not these, or a stride or a count of frames below 1."""
     strides: torch.Tensor
     frames: torch.Tensor
     step: torch.Tensor
