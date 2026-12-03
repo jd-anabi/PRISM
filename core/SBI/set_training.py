@@ -554,7 +554,8 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
                  wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
                  max_passes=None) -> dict:
     """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape, as its kept fit records it:
-    the design; the prior, by its id and fingerprint, with the box's parameters, ends and log box; the experiment's
+    the design; the prior, by its id, its fingerprint and the model it was made for, which may be another model over
+    this box (``set_records.load_training_prior``), with the box's parameters, ends and log box; the experiment's
     frame interval, channels and family; the statistic sets, each with its version and its numbers; the simulator, by
     its version, the model and the file it was read from, the units file, the box's longest time scale and the clock's
     steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
@@ -571,7 +572,7 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
     recipe = SetRecipe(wall_s=knobs["wall_s"])
     identity = {
         "design": set_fit_state.DESIGN,
-        "prior": {"id": prior.id, "fingerprint": prior.fingerprint, "model": cfg.model,
+        "prior": {"id": prior.id, "fingerprint": prior.fingerprint, "model": prior.manifest.config.get("model"),
                   "param_keys": list(cfg.params_dict) + list(cfg.rescale_params),
                   "nd_lows": [float(b[0]) for _, b in cfg.params_dict.values()],
                   "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],

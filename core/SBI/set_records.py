@@ -1,5 +1,5 @@
 """A set posterior's record: what the set trainer (core/SBI/set_training.py) writes when its training ends, and how it is
-read back; and the element spread's reading of a batch.
+read back; the prior a set training draws from; and the element spread's reading of a batch.
 
 THE RECORD. A record of the store's kind ``posterior`` (``write_set_posterior``), its body's ``mode`` ``"sets"``, so that
 today's posterior loader, which reads a posterior of today's modes alone, refuses it by its mode. Its ``conditioning``
@@ -9,14 +9,26 @@ learned part is read; the encoder's shape and the flow's; the simulator's versio
 (1: the clock's own step); the grid of lengths the training drew from; and the representation's width. Its
 ``transform`` holds the box: the inferred parameters, those in a log box, each one's ends, no rotation, and the mean and
 spread the parameters' coordinates were z-scored by. It is amortized, with no truncation; ``training`` says how the
-training went. Its parent is the prior. Beside the manifest, two files: ``set_posterior.pt``, the encoder's and the
-flow's states, the z-scoring and the element spread, and ``experiment.json``, the experiment's file.
+training went. Its parent is the prior, and its ``conditioning`` names, under ``prior``, the prior's id and the model the
+prior was made for. Beside the manifest, two files: ``set_posterior.pt``, the encoder's and the flow's states, the
+z-scoring and the element spread, and ``experiment.json``, the experiment's file.
 
 THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: another
 mode, another model, another set of inferred parameters or another order of them, another box, another simulator
 version, record clock or step divisor, and a statistic set this version does not know or computes under another version.
 Then each file is checked against the digest the manifest holds, the experiment is read back from its file, the encoder
 and the flow are built in their recorded shapes, on the configuration's device, and their states loaded.
+
+THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
+simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
+training of such a model takes the prior it made for another model over the same box, as the typed 3D model takes the
+one made for the built-in model whose parameters it shares. A prior made for the configuration's model is loaded by
+today's loader. One made for another is loaded by the same loader against a configuration of its own model over this
+box, which refuses it when its non-dimensional parameters, their order, their ends or its log mask are not this box's,
+and is then refused unless its record's parameters, in their order, its dimensional parameters' ends and its log box
+(the parameters placed in a geometric box, by its model's rule) are this configuration's. Every refusal is under the
+prior and names what differs; a reference that names no prior is refused under the prior too. Today's loader, every
+other caller's, still refuses a prior of another model.
 
 THE ELEMENT SPREAD. The in-distribution check the hybrid representation fits (``hybrid.fit_spread``), on each
 recording's element vector: ``element_rows`` lays a batch's recordings out as rows the check reads, each row's trace its
@@ -35,7 +47,7 @@ from dataclasses import dataclass, replace
 import torch
 from torch import nn
 
-from core import experiments, registry
+from core import cli, experiments, registry
 from core.artifacts import provenance
 from core.artifacts.store import Loaded, StoreError
 from core.Helpers import file_manager
@@ -150,6 +162,8 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
         w.body = {
             "mode": "sets",
             "conditioning": {
+                # the model the prior was made for, which may be another over this box (``load_training_prior``)
+                "prior": {"id": prior.id, "model": prior.manifest.config.get("model")},
                 "experiment": {"name": experiment.name, "frame_interval": document["frame_interval"],
                                "channels": document["channels"], "family": document["family"]},
                 "sets": [{"name": one.set.name, "version": one.set.version, "numbers": list(one.names)}
@@ -255,6 +269,52 @@ def load_set_posterior(store, cfg, ref: str) -> LoadedSetPosterior:
     return LoadedSetPosterior("posterior", m.id, m.name, m, sub, encoder=encoder, estimator=estimator,
                               scaling=encoder.scaling, theta_mean=payload["theta_mean"], theta_std=payload["theta_std"],
                               family=experiment.family, sets=tuple(chosen), spread=spread, experiment=experiment)
+
+
+# ── the prior a set training draws from ──────────────────────────────────────────────────────────────────────────────
+def load_training_prior(store, cfg, ref: str):
+    """The prior ``ref`` (a name or an id) of ``store`` that a set training of the configuration ``cfg`` draws from, a
+    ``LoadedPrior`` (the module's account): one made for ``cfg``'s model as today's loader loads it, and one made for
+    another model when it is over this box."""
+    try:
+        m = store.get("prior", ref)
+    except StoreError as error:
+        raise StoreError(str(error), field="prior") from None
+    made_for = m.config.get("model")
+    if made_for == cfg.model:
+        return store.load_prior(cfg, ref)
+    label = m.name or m.id
+    spec = registry.get(made_for) if isinstance(made_for, str) else None
+    if spec is None:
+        raise Refusal(f"Prior '{label}' was made for the model {made_for!r}, which is not a model PRISM has, and this "
+                      f"configuration is of {cfg.model}.", field="prior")
+    # The prior's own model over this box: today's loader then checks the prior against the box as it checks a prior of
+    # the configuration's model, in its own coordinates.
+    own = cli.make_sim_config(made_for, list(spec.labels), spec.state_dep_drift,
+                              bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict),
+                              units_override=tuple(cfg.units_dict), chi_mode=False, hw=cfg.hw)
+    prior = store.load_prior(own, ref)
+
+    def differs(what: str, got, want):
+        raise Refusal(f"Prior '{label}' was made for the model {made_for}, and a set training of {cfg.model} takes a "
+                      f"prior made for another model over this box alone: {what}.\n  prior:  {got}\n  config: {want}",
+                      field="prior")
+
+    keys = list(cfg.params_dict) + list(cfg.rescale_params)
+    if list(m.config.get("param_keys") or []) != keys:
+        differs("its parameters or their order differ", m.config.get("param_keys"), keys)
+    lows = [float(b[0]) for _, b in cfg.rescale_params.values()]
+    highs = [float(b[1]) for _, b in cfg.rescale_params.values()]
+    got_lows, got_highs = list(m.config.get("rescale_lows") or []), list(m.config.get("rescale_highs") or [])
+    if len(got_lows) != len(lows) or len(got_highs) != len(highs) or not (
+            torch.allclose(torch.tensor(got_lows, dtype=torch.float64), torch.tensor(lows, dtype=torch.float64))
+            and torch.allclose(torch.tensor(got_highs, dtype=torch.float64), torch.tensor(highs, dtype=torch.float64))):
+        differs("its dimensional parameters' ends differ", list(zip(got_lows, got_highs)), list(zip(lows, highs)))
+    held = registry.get(cfg.model)
+    log_params = list(reparam.resolved_log_params(cfg, log_params=list(held.log_params) if held is not None else None))
+    if list(m.config.get("log_params") or []) != log_params:
+        differs("its log box differs (the parameters placed in a geometric box)", m.config.get("log_params"), log_params)
+    return prior
 
 
 # ── the element spread's reading ─────────────────────────────────────────────────────────────────────────────────────

@@ -89,7 +89,8 @@ observation. `artifacts` takes none of them.
   file in `Models/nadrowski/bounds/` gives NADROWSKI, the folder above `bounds/`, and a file in a
   folder of any other name, such as `elsewhere/shm/`, gives that folder's, SHM. A name that is
   neither a built-in model nor a user model eligible for inference is refused
-  (`core.tool.config_args.make_cfg`).
+  (`core.tool.config_args.make_cfg`); the [sets](#sets) family also takes a model of one's own
+  whose drives enter at its entry points, which every other command refuses.
 - `--chi` / `--no-chi` — chi mode on or off. The default is `core.config.CHI_MODE`, which is off, so
   every chi command passes `--chi`. A posterior loads only in the mode it was trained in, so keep the
   flag the same along a chain.
@@ -629,6 +630,24 @@ given bench recordings. Both name the experiment by its name (`--experiment NAME
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and neither takes an abbreviated flag. The window runs neither yet.
 
+The family is made for a model of one's own whose drives enter at its entry points, as the typed 3D
+model's do ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)), which every other command
+refuses `(--model)`. The prior stage makes no prior for such a model: its stability screen runs
+today's simulator, which drives no entry point. So `sets train` takes a prior the prior stage made
+for another model over the same bounds file, the typed 3D model's being the one made for the
+built-in Nadrowski model, whose parameters it shares, over Nadrowski's tier-1 box. The prior's
+model is named in the training's kept fit and in the set posterior's record. The route, run from
+the repository root (the first line builds the prior and prints its id; the second takes it by name
+or by that id):
+
+```bash
+python -m core prior --model NADROWSKI --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --name nadrowski_tier1
+python -m core sets train --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --prior nadrowski_tier1 --experiment development
+```
+
+The typed 3D model's own `master_tier1.txt` lists the same parameters in another order, and a prior
+is taken over its own order alone, so both lines name Nadrowski's file.
+
 ### sets train
 
 Trains a set posterior (`core.SBI.set_training.train_sets`): its rows drawn fresh every pass from the
@@ -661,7 +680,9 @@ posterior is written. After a Ctrl-C, a crash or a power cut, the same command w
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
 kept training's own, since a resume on another seed is refused.
 
-**Refuses**, before anything is spent: a prior that is not there or does not match `--bounds`; an
+**Refuses**, before anything is spent: a prior that is not there or does not match `--bounds`, one
+made for another model being taken when its parameters, their order and their ends and its log box
+are the box's, and refused naming what differs otherwise `(--prior)`; an
 experiment file that is not there or that the experiment's reader refuses `(--experiment)`; a device
 that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a knob that is not a number
 of its kind, naming its flag (`--pass-rows`, `--validation-rows`, `--batch-frames`, `--call-frames`,

@@ -538,12 +538,12 @@ def test_every_sets_train_flag_reaches_train_sets_as_a_keyword(tool_env, monkeyp
     from it, since a resume with another would be refused. A --set or an --experiment that cannot be one is a usage
     error, and nothing is loaded."""
     from core import experiments
-    from core.artifacts import ArtifactStore
-    from core.SBI import set_fit_state, set_training
+    from core.SBI import set_fit_state, set_records, set_training
     bounds, cell, root = tool_env
     loaded_prior = _art(root, "prior")
     priors, read = [], []
-    monkeypatch.setattr(ArtifactStore, "load_prior", lambda self, cfg, ref: priors.append(ref) or loaded_prior)
+    monkeypatch.setattr(set_records, "load_training_prior",
+                        lambda store, cfg, ref: priors.append(ref) or loaded_prior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
     trained = _Rec(_art(root, "posterior"))
     monkeypatch.setattr(set_training, "train_sets", trained)
@@ -642,7 +642,6 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     import subprocess
     import sys
 
-    from core.artifacts import ArtifactStore
     from core.tool import sets as tool_sets
     bounds, cell, root = tool_env
     p = build_parser().subcommands["sets"]
@@ -672,7 +671,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     def _interrupted(*a, **k):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ArtifactStore, "load_prior", _interrupted)
+    monkeypatch.setattr("core.SBI.set_records.load_training_prior", _interrupted)
     capsys.readouterr()
     assert main(_sets_train_argv(bounds)) == 130
     err = capsys.readouterr().err
@@ -693,6 +692,61 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "--budget-minutes" in r.stdout and "--recording" in r.stdout and "{train,infer}" in r.stdout, r.stdout
+
+
+_TYPED = "HAIRBUNDLEGATINGSPRING3D"
+
+
+def _refused_lines(err: str) -> list:
+    return [line for line in err.splitlines() if ": refused: " in line]
+
+
+def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points(tool_env, capsys):
+    """The typed 3D model declares an entry point, as every model whose folder holds experiments does, and the family
+    exists for it: ``sets infer`` and ``sets train`` get past the model to the posterior and the prior they are given,
+    here a reference that names nothing in the store, refused under its own flag. Every other command still refuses
+    such a model under the model, in the same words as before."""
+    typed = str(config.bounds_folder(_TYPED) / "master.txt")
+    for argv, flag in (
+            (["sets", "infer", "--bounds", typed, "--device", "cpu", "--posterior", "nosuch", "--experiment",
+              "development", "--recording", "a.npy=spontaneous@0.001"], " (--posterior)"),
+            (["sets", "train", "--bounds", typed, "--device", "cpu", "--prior", "nosuch", "--experiment",
+              "development"], " (--prior)")):
+        capsys.readouterr()
+        assert main(argv) == 1, argv
+        refused = _refused_lines(capsys.readouterr().err)
+        assert len(refused) == 1 and refused[0].endswith(flag) and "'nosuch'" in refused[0], refused
+    for argv in (["prior", "--bounds", typed, "--device", "cpu"],
+                 ["train", "--bounds", typed, "--device", "cpu", "--prior", "nosuch"]):
+        capsys.readouterr()
+        assert main(argv) == 1, argv
+        refused = _refused_lines(capsys.readouterr().err)
+        assert len(refused) == 1 and refused[0].endswith(" (--model)"), refused
+        assert (f"'{_TYPED}' is not a model this command can run: it is neither a built-in ['BP', 'NADROWSKI', "
+                f"'HOPF'] nor a registered user model eligible for inference" in refused[0]), refused
+        assert "with spontaneous dynamics and at least one ND parameter" in refused[0], refused
+
+
+def test_sets_train_takes_the_prior_the_prior_stage_made_for_the_built_in_twin(tool_env, monkeypatch):
+    """The route the guide gives: the prior stage makes the prior for the built-in model whose parameters the typed
+    model shares, over the built-in's bounds file, and ``sets train`` of the typed model over the same file takes it
+    and hands it to the trainer, the prior's record naming the model it was made for."""
+    from core import cli, registry
+    from core.artifacts import ArtifactStore
+    from core.SBI import set_training
+    from tests._fixtures import _prior_artifact
+    bounds, cell, root = tool_env
+    box = str(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
+    twin = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
+                               registry.state_dep_drift("NADROWSKI"), box, hw=config.cpu_device())
+    made = _prior_artifact(ArtifactStore(root), twin, name="the_twins_prior")
+    trained = _Rec(_art(root, "posterior"))
+    monkeypatch.setattr(set_training, "train_sets", trained)
+    assert main(["sets", "train", "--model", _TYPED, "--bounds", box, "--device", "cpu", "--prior", "the_twins_prior",
+                 "--experiment", "development"]) == 0
+    (cfg, prior, experiment), kw = trained.calls[0]
+    assert cfg.model == _TYPED and experiment.model == _TYPED
+    assert prior.id == made.id and prior.manifest.config["model"] == "NADROWSKI"
 
 
 def test_usage_errors_exit_2(tool_env, capsys):

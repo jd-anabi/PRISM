@@ -651,11 +651,15 @@ The rules themselves are in
   `::test_reading_a_model_file_rewrites_nothing_on_disk`,
   `::test_a_version_3_drive_becomes_an_entry_point_on_its_variable` and, for the entry point's name,
   `::test_a_migrated_entry_point_never_takes_a_taken_name`.
-- **A model with a drive stays out of parameter inference.** Inference builds no drive at an entry
-  point, so a model that declares one is kept out until it does. Guard:
+- **A model with a drive stays out of today's parameter inference.** Today's inference builds no
+  drive at an entry point, so a model that declares one is kept out until it does. Guard:
   `core.registry.user_model_has_forcing`, true for a model that declares an entry point (a version-3
   drive is read as one), which `is_sbi_user_model` refuses. Pinned by
-  `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`.
+  `tests/test_user_models.py::test_a_model_with_a_drive_is_still_refused_by_inference`. The command
+  line's [sets](command-line.md#sets) family, which drives a model at its entry points, admits one
+  (`core.tool.config_args.make_cfg(..., entry_points=True)`), and every other command still refuses
+  it. Pinned by
+  `tests/test_tool.py::test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points`.
 - **The builder never drops a part it cannot show.** A save writes only what the form holds, so a
   model with random starts, intermediates, entry points or constants saved from it would lose them.
   Guard: `model_store.builder_view` and `ModelBuilderScreen.load_existing` open such a model

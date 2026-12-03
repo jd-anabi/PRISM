@@ -59,7 +59,7 @@ import math
 import time
 import types
 import weakref
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -69,6 +69,7 @@ import torch
 
 from core import cli, config, experiments, registry, rng
 from core.artifacts import ArtifactStore, use_store
+from core.artifacts.store import StoreError
 from core.experiments import Box, read_experiment
 from core.refusals import Refusal
 from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_fit_state,
@@ -920,6 +921,80 @@ def test_the_posterior_record_holds_the_family_sets_simulator_and_clock(cfg, sto
     assert torch.equal(again.theta_mean, loaded.theta_mean) and torch.equal(again.theta_std, loaded.theta_std)
     assert torch.equal(again.spread.precision, loaded.spread.precision)
     assert again.spread.distance_threshold == 12.5 and again.spread.excursion_threshold == 0.25
+
+
+# ── a prior made for another model ───────────────────────────────────────────────────────────────────────────────────
+def _twin(cfg, *, rescale=None):
+    """The built-in model whose parameters the typed model shares, over the typed model's box, with the dimensional
+    parameters ``rescale`` when given."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
+    return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
+                               bounds_dicts=(cfg.params_dict, cfg.rescale_params if rescale is None else rescale,
+                                             cfg.force_params_dict), units_override=cfg.units_dict, hw=cfg.hw)
+
+
+def test_a_set_training_takes_a_prior_made_for_another_model_over_its_own_box(cfg, store):
+    """The prior stage makes no prior for a model with entry points, so a set training takes one it made for another
+    model, the typed model's built-in twin, over the same box; today's loader still refuses that prior, as one of
+    another model; a prior of the configuration's own model is loaded as today's loader loads it; and a reference that
+    names nothing is refused under the prior."""
+    made = _prior_artifact(store, _twin(cfg), name="twin")
+    loaded = set_records.load_training_prior(store, cfg, "twin")
+    assert loaded.id == made.id and loaded.manifest.config["model"] == "NADROWSKI"
+    assert loaded.fingerprint == made.fingerprints["gmm"]
+    with pytest.raises(Refusal) as refused:
+        store.load_prior(cfg, "twin")
+    assert refused.value.field == "prior" and "the model differs" in str(refused.value), str(refused.value)
+    own = _prior_artifact(store, cfg, name="own")
+    assert set_records.load_training_prior(store, cfg, "own").id == own.id
+    with pytest.raises(StoreError) as missing:
+        set_records.load_training_prior(store, cfg, "nosuch")
+    assert missing.value.field == "prior" and "'nosuch'" in str(missing.value)
+
+
+@pytest.mark.parametrize("case, said", [
+    ("an end", "the ND box differs"),
+    ("the order", "the ND parameter set or ORDER differs"),
+    ("the log mask", "the log-box mask"),
+    ("a dimensional end", "its dimensional parameters' ends differ"),
+    ("the log box", "its log box differs"),
+    ("no model", "which is not a model PRISM has"),
+])
+def test_a_prior_made_for_another_model_over_another_box_is_refused_naming_what_differs(cfg, store, monkeypatch, case,
+                                                                                       said):
+    names = list(cfg.params_dict)
+    if case == "an end":
+        lows = [b[0] for _, b in cfg.params_dict.values()]
+        lows[0] *= 2
+        _prior_artifact(store, _twin(cfg), name="t", lows=lows)
+    elif case == "the order":
+        _prior_artifact(store, _twin(cfg), name="t", keys=names[::-1])
+    elif case == "the log mask":
+        _prior_artifact(store, _twin(cfg), name="t", mask=[True] + [False] * (len(names) - 1))
+    elif case == "a dimensional end":
+        rescale = OrderedDict(cfg.rescale_params)
+        first, (value, (lo, hi)) = next(iter(rescale.items()))
+        rescale[first] = (value, (lo, hi * 2))
+        _prior_artifact(store, _twin(cfg, rescale=rescale), name="t")
+    elif case == "the log box":
+        # the built-in's log box follows the configuration's default, the typed model's its own file: here they differ
+        monkeypatch.setattr(config, "REPARAM_LOG_PARAMS", [names[0]])
+        _prior_artifact(store, _twin(cfg), name="t")
+    else:
+        _prior_artifact(store, _twin(cfg), name="t", model="NO_SUCH_MODEL")
+    with pytest.raises(Refusal) as refused:
+        set_records.load_training_prior(store, cfg, "t")
+    assert refused.value.field == "prior" and said in str(refused.value), str(refused.value)
+
+
+def test_the_identity_and_the_posteriors_record_name_the_model_the_prior_was_made_for(cfg, store):
+    experiment = _experiment()
+    made = _prior_artifact(store, _twin(cfg), name="twin")
+    twin = store.load_prior(_twin(cfg), "twin")
+    assert _identity(cfg, twin, experiment)["prior"]["model"] == "NADROWSKI"
+    assert _identity(cfg, _prior(store, cfg), experiment)["prior"]["model"] == _NAME
+    written = _written_posterior(store, cfg, twin, experiment)
+    assert written.manifest.body["conditioning"]["prior"] == {"id": made.id, "model": "NADROWSKI"}
 
 
 @pytest.mark.parametrize("edit, said", [

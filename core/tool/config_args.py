@@ -178,16 +178,29 @@ def build_cfg(args, *, load_gt: bool = False):
     return cfg, ignored
 
 
-def make_cfg(args):
+def make_cfg(args, *, entry_points: bool = False):
     """The SimConfig the shared flags describe, and nothing else: no truth loaded, nothing printed.
     ``build_cfg`` is this plus the cell and the banner; ``smoke`` also calls it alone, for a throwaway
-    config to check --cell against before the prior build."""
+    config to check --cell against before the prior build.
+
+    A model of one's own that declares an entry point, through which a drive enters it, is refused unless
+    ``entry_points``: the ``sets`` family, whose stages drive a model at its entry points, admits it; every
+    other command runs today's simulator, which drives no entry point."""
     from core import cli, config, registry
     from core.config import VALID_LABELS, VALID_MODELS
     from core.refusals import refuse
     model = model_for(args)
     spec = registry.get(model)
-    if spec is None or (spec.is_user_model and not registry.is_sbi_user_model(model)):
+    if entry_points:
+        runnable = spec is not None and (not spec.is_user_model or (
+            spec.compiled is not None and len(spec.compiled.param_names) >= 1))
+        if not runnable:
+            raise Refusal(
+                f"'{model}' is not a model this command can run: it is neither a built-in "
+                f"{list(VALID_MODELS)[:3]} nor a registered model of one's own with at least one ND parameter "
+                f"(one saved in its folder under Resources/Models/). "
+                f"Pass --model, or point --bounds at a file in Models/<model>/bounds/.", field="model")
+    elif spec is None or (spec.is_user_model and not registry.is_sbi_user_model(model)):
         # A refusal, answered by --model: the ladder then names the flag, as it does for every refusal, where a
         # bare error printed its class and the line it was raised at.
         raise Refusal(

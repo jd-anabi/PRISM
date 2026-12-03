@@ -214,7 +214,9 @@ when it holds nothing but a docstring.
   `kept_set_fit`).
 - `set_records.py`: a set posterior's record, a `posterior` of the mode `"sets"`
   (`write_set_posterior`), read back with its checks (`load_set_posterior`, `LoadedSetPosterior`);
-  the networks built in their recorded shapes (`build_networks`); and the element spread, the
+  the prior a set training draws from, one made for another model taken over the same box
+  (`load_training_prior`); the networks built in their recorded shapes (`build_networks`); and the
+  element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
   `fit_element_spread`).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
@@ -2265,6 +2267,18 @@ argument, and the store's records are the only files it writes.
   and no learned part, under the learned part. When the frames are measured, before any row is
   drawn to train on, a room the memory limit leaves that cannot hold a training batch of the
   family's longest row is refused under the device.
+- **Its prior** (`set_records.load_training_prior`). The prior stage screens a box with today's
+  simulator, which drives no entry point, so it makes no prior for a model whose drives enter at
+  its entry points; a set training of such a model takes the prior it made for another model over
+  the same box, as the typed 3D model takes the one made for the built-in Nadrowski model, whose
+  parameters it shares ([sets](command-line.md#sets) gives the route). A prior made for the
+  configuration's model is loaded by today's loader. One made for another is loaded by the same
+  loader against a configuration of its own model over this box, which refuses it when its
+  non-dimensional parameters, their order, their ends or its log mask are not the box's, and then
+  refused unless its record's parameters, in their order, its dimensional parameters' ends and its
+  log box are the configuration's; each refusal is under the prior and names what differs. Today's
+  loader, for every other caller, still refuses a prior of another model. The training's identity
+  and the posterior's record (its conditioning's `prior`) name the model the prior was made for.
 - **A row.** Its parameters are drawn from the prior's latent product
   (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the
   non-dimensional parameters, and the box's prior of the dimensional ones pulled back through their
@@ -2361,8 +2375,8 @@ argument, and the store's records are the only files it writes.
 - **The end.** The element spread (`hybrid.fit_spread`, on each recording's element vector) is
   fitted on the validation set's recordings (`set_records.element_rows`, `fit_element_spread`), the
   posterior's record written, and the kept fit removed. The record's body has the mode `"sets"`; its
-  conditioning holds the experiment's name, frame interval, channels and family as its file holds
-  them, the statistic sets with their versions and numbers, whether the learned part is read, the
+  conditioning holds the prior's id and the model it was made for, the experiment's name, frame
+  interval, channels and family as its file holds them, the statistic sets with their versions and numbers, whether the learned part is read, the
   encoder's and the flow's shapes, the simulator's version (`fused.SIMULATOR_VERSION`), the record
   clock (`clock.RECORD_CLOCK`) and the step divisor (1), the grid of lengths and the
   representation's width; its transform holds the box, no rotation, and the z-scoring; it is

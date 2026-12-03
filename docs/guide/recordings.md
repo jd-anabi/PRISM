@@ -854,7 +854,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   PRISM discards, and there a model started elsewhere gives other training recordings than the
   built-in's; started alike, the two agree. A simulated observation starts either model from its
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
-- **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
+- **Today's parameter inference refuses it**, because it declares an entry point; the command
+  line's [sets](command-line.md#sets) family trains and infers on it, from the prior the prior stage
+  makes for the built-in model over the same box. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
   model file, its bounds and cell files and its units file, as for any model of your own, and leaves
   its experiments in its folder; all of them are tracked in git, which can bring them back.

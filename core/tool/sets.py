@@ -24,6 +24,11 @@ NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
 The configuration's banner says the kind of observation is sets of recordings.
 
+THE MODEL. A model of one's own whose drives enter at its entry points is the family's own, and the configuration admits
+it (``config_args.make_cfg(..., entry_points=True)``), where every other command refuses it. The prior stage makes no
+prior for such a model, so ``sets train`` takes the prior it made for another model over the same box
+(``set_records.load_training_prior``).
+
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
 """
@@ -106,9 +111,10 @@ def _given_recordings(specs, frame_interval):
 
 
 def _config(args):
-    """The configuration the shared flags describe, and its banner: the model, the kind of observation, sets of
-    recordings, the device, the bounds file and the parameters' order, which every command prints."""
-    cfg = config_args.make_cfg(args)
+    """The configuration the shared flags describe, a model of one's own with entry points among those it admits, and
+    its banner: the model, the kind of observation, sets of recordings, the device, the bounds file and the parameters'
+    order, which every command prints."""
+    cfg = config_args.make_cfg(args, entry_points=True)
     print(f"[cfg] model={cfg.model} mode=SETS device={cfg.hw.device}", flush=True)
     print(f"[cfg] bounds={args.bounds}", flush=True)
     print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)
@@ -125,9 +131,9 @@ def _experiment(cfg, name: str):
 def _train(args, store) -> int:
     name = _experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
-    from core.SBI import set_fit_state, set_training
+    from core.SBI import set_fit_state, set_records, set_training
     cfg = _config(args)
-    prior = store.load_prior(cfg, args.prior)
+    prior = set_records.load_training_prior(store, cfg, args.prior)
     experiment = _experiment(cfg, name)
     if args.seed is not None:
         seed = args.seed
