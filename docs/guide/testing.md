@@ -119,11 +119,11 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's, the set simulation call's and the set encoder's: 8 in
+    representation's, the set simulation call's, the set encoder's and the set trainer's: 8 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
     `tests/test_statistics_graphs.py`, 29 in `tests/test_training_rows.py`, 1 in
-    `tests/test_hybrid.py`, 19 in `tests/test_set_simulation.py` and 4 in
-    `tests/test_set_encoder.py`
+    `tests/test_hybrid.py`, 19 in `tests/test_set_simulation.py`, 4 in
+    `tests/test_set_encoder.py` and 5 in `tests/test_set_training.py`
     ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -304,9 +304,21 @@ and the session guards).
   the representation; a box of lengths or a group too short for the spectrogram, tags of another
   shape than the batch's, a group whose length is not its traces' or its drive's, and what else the
   encoder cannot read, refused; and, on the card, a batch read as on the processor and steps of
-  training. None writes a file;
-  `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your own
-  from their files and take out at their end those they registered.
+  training. `tests/test_set_training.py` (23 tests, 5 of them on the card): the set trainer, its kept
+  trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
+  typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
+  card, a batch of the frames measured fitting the room measured in, a tiny training writing its
+  posterior and removing its kept fit, the validation set the same bits every pass, a training
+  stopped after a pass resumed to the same bits with its frames budget read from the kept fit, and a
+  row with no finite recording left out and counted; on the processor, a resume refused for a
+  changed code, family or prior, a family too short for its readers refused, a pass's batches,
+  today's lists of kept trainings skipping a set fit, a kept set training's lines naming no
+  simulation set, today's posterior loader refusing a set posterior and the set loader refusing
+  another mode, model, box, simulator, clock or set version, the record's conditioning, the time
+  scales drawn again past the guard, the z-scoring, and the code a kept set training is held to.
+  None but `tests/test_set_training.py`, which writes to the suites' temporary store, writes a file;
+  `tests/test_training_rows.py`, `tests/test_set_simulation.py` and `tests/test_set_training.py`
+  register the models of your own from their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -779,15 +791,16 @@ process has built the processor's copy.
 The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/generic_set.py`, `core/SBI/statistics_graphs.py`, `core/SBI/training_rows.py`,
 `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, the set simulation call,
-`core/SBI/set_simulation.py`, and the set encoder, `core/SBI/set_encoder.py`, are called by no
-front end yet ([The hybrid representation](architecture.md#the-hybrid-representation),
+`core/SBI/set_simulation.py`, the set encoder, `core/SBI/set_encoder.py`, and the set trainer's
+three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set_records.py`, are
+called by no front end yet ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
-[The set encoder](science.md#the-set-encoder)), and nothing the card smoke gate runs reaches them.
-Their card tests are the 76 gpu-marked tests of their seven suites, which run inside every fast
-gate when a card is present. After touching one of the eight, or `core/Solvers/nvrtc.py`,
-`core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the card, run them alone,
-from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py -q`.
+[The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
+and nothing the card smoke gate runs reaches them. Their card tests are the 81 gpu-marked tests of
+their eight suites, which run inside every fast gate when a card is present. After touching one of
+the eleven, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
+they run on the card, run them alone, from the repository root:
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -849,6 +862,18 @@ from the repository root:
   batch of eight rows within 1e-4 of the processor (about 1e-6 apart as measured), float32
   throughout, every weight's gradient finite and not 0 throughout at the first step, forty steps of
   Adam bringing a loss below half its first value, and the scaling's buffers unmoved.
+- `tests/test_set_training.py`, 5: the set trainer for the typed 3D model on its master box, its
+  development family cut to recordings of 1 to 2 s: the frames a batch holds, measured where the
+  memory limit leaves 256 MiB beside the statistics' graphs, a power of two whose forward and
+  backward over the family's shortest recordings, with the batch's results, stay inside that room;
+  and, at a pass of 64 rows, a validation of 32 and two passes, a training writing its posterior,
+  which loads back whole, and removing its kept fit; the validation set simulated again every pass
+  and once more for the element spread, the same bits each time, and the first pass's recordings,
+  which the scaling is fitted on, simulated twice, the same bits; a training stopped after its
+  first pass resumed, its frames budget read from the kept fit while the card's memory reads twice
+  as much, to the same bits as the training that never stopped, at two batches a pass or more; and
+  a row none of whose recordings is finite left out of the loss and counted, and each recording
+  that is not finite counted.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.

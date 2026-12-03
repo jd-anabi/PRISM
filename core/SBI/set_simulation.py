@@ -56,7 +56,7 @@ it, allows: the kernel's outputs run over a part's longest frames for every reco
 counted at ``fused.peak_elements(n, 1, 1, entry points, its first recording's frames, variables, components=K)``, K the
 batch's widest drive; beside it, what the statistics' graphs hold of the card (their pool's free blocks, which the
 memory budget counts as free though nothing but the graphs can use them, and what the first run of a length leaves
-cached on the graphs' own stream), counted as ``_STATISTICS_BYTES``, and what one sub-batch of the statistics holds
+cached on the graphs' own stream), counted as ``STATISTICS_BYTES``, and what one sub-batch of the statistics holds
 while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame
 of it, a margin on them). That is checked against the budget the kernel's own check reads
 (``pipeline.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
@@ -108,7 +108,7 @@ log = logging.getLogger(__name__)
 #: their private pool's blocks, reserved and free between replays, and what the first run of each length leaves cached
 #: on the graphs' own stream. Torch's peak of reserved memory while the graphs of the 16 lengths of a grid from 1,000 to
 #: 10,000 frames were captured and replayed, driven and spontaneous, was 2.11 to 2.19 GiB; rounded up.
-_STATISTICS_BYTES = int(2.25 * 2 ** 30)
+STATISTICS_BYTES = int(2.25 * 2 ** 30)
 #: What reducing one sub-batch of the statistics holds, in bytes a frame of it: its recordings normalised in double
 #: precision (8, and 8 for the squares summed) to traces in single precision (4), and 4 to spare. Counted beside a
 #: part's outputs, though a sub-batch is reduced once they are let go.
@@ -325,7 +325,7 @@ class SetSimulator:
         # What a part is counted at beside its kernel's outputs: the statistics' graphs, and one sub-batch's copy into
         # the batch's results and its reduction.
         reduction = (_REDUCTION_BYTES_A_FRAME + _DRIVE_BYTES_A_FRAME * len(self._at)) * _MARGIN
-        self._beside = math.ceil((_STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH) / 4)
+        self._beside = math.ceil((STATISTICS_BYTES + reduction * statistics_graphs.FRAMES_PER_SUB_BATCH) / 4)
 
     # ── a batch ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def simulate(self, nd: torch.Tensor, rescale: torch.Tensor, designs: Designs, *, key: fused.Key,

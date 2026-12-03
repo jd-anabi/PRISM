@@ -134,7 +134,10 @@ when it holds nothing but a docstring.
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
   the digests of the code, the constants and the libraries that make up its identity (`FIT_CODE`,
   `FIT_CONSTANTS`). `kept_fits` lists the kept trainings with the facts a window offers them by: how
-  and when each stopped, its processes, its wall time and a failed save.
+  and when each stopped, its processes, its wall time and a failed save; it skips a record whose
+  identity names a design, a set training's, which `set_fit_state.py` lists. Its session
+  (`FitSession`) is the one a trainer of another design keeps its fits through, with that design's
+  identity and its own lines of a resume and of a stop before the first pass.
 - `run_guards.py`: the checks that stop an expensive run before the spend, and the prior's
   fingerprint.
 - `prior_screen.py`: `gen_prior`, the entry to the stability screen.
@@ -166,22 +169,24 @@ when it holds nothing but a docstring.
   the memory budget, and each recording reduced on the card at once to what the trainer reads
   (`Reduced`); recordings a caller already holds reduced the same way (`reduce_recordings`); a
   pass's keys and a fixed set's (`pass_keys`, `set_keys`, `fixed_generator`). It refuses what the
-  model, the box or the units cannot take with the recordings call's own helpers, and no file
-  imports it.
+  model, the box or the units cannot take with the recordings call's own helpers, and only the set
+  trainer imports it, for a pass's keys and a fixed set's generator.
 - `design_draws.py`: the designs a training draws, a row a design and a slot a recording
   (`Designs`): each row's drawn from an experiment's family by the caller's generator
   (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
   design of an experiment's own recordings (`designs_of`); and what is read of a recording's drive,
   its tones, for the generic set's driven numbers (`Designs.tones`), and each component's tag, for
-  the network (`tag_features`). It simulates nothing, and only the set simulation call imports it
+  the network (`tag_features`). It simulates nothing, and only the set simulation call and the set
+  trainer import it
   ([Drawing designs from a family](recordings.md#drawing-designs-from-a-family)).
 - `set_simulation.py`: the set simulation call (`SetSimulator`): a batch of designs, each row's
   recordings at their own lengths and under their own drives, simulated on the card in one launch of
   the fused simulator's mixed-clock entry, cut only by memory, each recording on the record clock of
   its row's time scale, and reduced on the card a length at a time (`SetBatch`, `SetGroup`); the
   reduction an observation's recordings go through too (`reduce_group`), the normalisation the
-  trainer's call shares (`normalised`), and the amplitude a drive is read over
-  (`reference_amplitudes`). It writes nothing, and no front end reaches it
+  trainer's call shares (`normalised`), the amplitude a drive is read over
+  (`reference_amplitudes`), and what the statistics' graphs hold of the card (`STATISTICS_BYTES`),
+  which the set trainer counts too. It writes nothing, and no front end reaches it
   ([The set simulation call](#the-set-simulation-call)).
 - `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
   recordings as sets: each recording an element, from the hybrid network's two branches over its
@@ -191,6 +196,21 @@ when it holds nothing but a docstring.
   order; its scaling (`fit_set_scaling`), the hybrid network's with a flagged number fitted where
   its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing, and no front end
   reaches it ([The set encoder](science.md#the-set-encoder)).
+- `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
+  recordings, drawn fresh every batch from an experiment's family (`RowDraws`, `pass_batches`),
+  simulated by the set simulation call, read by the set encoder and learnt by sbi's spline flow, its
+  fit kept after every pass; the frames a batch holds, measured once (`measured_batch_frames`), and
+  the identity a kept set training is held to (`fit_identity`). No front end reaches it
+  ([The set trainer](#the-set-trainer)).
+- `set_fit_state.py`: a set training's kept fit, a `fit` record whose identity names its design
+  (`DESIGN`), kept through today's session with this design's parts (`SetFitSession`); the code it
+  is held to (`SET_FIT_CODE`, `present_code`); and the list of those kept (`kept_set_fits`,
+  `kept_set_fit`).
+- `set_records.py`: a set posterior's record, a `posterior` of the mode `"sets"`
+  (`write_set_posterior`), read back with its checks (`load_set_posterior`, `LoadedSetPosterior`);
+  the networks built in their recorded shapes (`build_networks`); and the element spread, the
+  in-distribution check fitted on each recording's element vector (`element_rows`,
+  `fit_element_spread`).
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
@@ -863,6 +883,17 @@ is how the store is built, in `core/artifacts/`.
     compares the validation rows, the network's shape and its fitted standardisers with the kept ones;
     a kept training that fails is marked as one that cannot be resumed, and nothing else of it changes.
     The resumed fit saves into the same record, which is removed once its posterior is written.
+  - A set training's kept fit (`core.SBI.set_fit_state`) is a record of the same kind and layout,
+    saved through the same session after every pass whatever its settings, since its rows are drawn
+    fresh every batch and no simulation set holds them; its one parent is its prior. Its identity
+    names its design (`"sets/1"`), then the prior, the family, the statistic sets, the simulator, the
+    record clock, the settings (the frames a batch holds among them), the code
+    `set_fit_state.SET_FIT_CODE` names, the libraries and the network's shape; its state holds the
+    encoder, the flow, the optimiser, the best state, the histories and the counters, and the state of
+    every generator the next pass draws from, so that a resume makes the next pass at once and reads
+    nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and through it
+    `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it
+    ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
@@ -874,7 +905,12 @@ is how the store is built, in `core/artifacts/`.
     ceiling and the drive (`chi_f0`); the conditioning width; the record clock (a record that names
     none, made before the clock was recorded, or names another is refused); then the trained network's
     own view of its mode and block width, its rotation against the prior pickled inside it, and the
-    amortization gate.
+    amortization gate. A set posterior is refused by its mode.
+  - `set_records.load_set_posterior`, a set posterior's: under the posterior, before any file but the
+    manifest is read, another mode, another model, another set of inferred parameters or another
+    order of them, another box, another simulator version, record clock or step divisor, and a
+    statistic set this version does not know, computes under another version or holds other numbers
+    of; then each file against the digest the manifest holds.
   - `load_observation`: the model, the parameter order, the mode, the width, and in chi mode the
     layout and slots; then the payload must hash to the manifest's digest and have the declared width.
   - Recorded but never compared on load:
@@ -1491,9 +1527,13 @@ simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator l
 that line: under `core/`, the files that import `core.drives`, directly or through other files that
 do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`, the set
 simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`, which give
-a drawn design's components as a drive's and simulate nothing, and the fused simulator's two
-modules; the two calls are the files that import `core.SBI.recordings`, and no file imports the
-trainer's call; so no file under `core/` but these imports the fused simulator.
+a drawn design's components as a drive's and simulate nothing, the set trainer
+`core/SBI/set_training.py`, which runs the set simulation call, and its records
+`core/SBI/set_records.py`, which read the simulator's version, and the fused simulator's two
+modules; the two calls and the set trainer, which reads a family's settling as they do, are the
+files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
+trainer's call; so no file under `core/` but these imports the fused simulator, and no front end
+reaches any of them.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there
@@ -2102,7 +2142,7 @@ the command line calls it yet, and it writes no file; the suites run it
 - **The memory.** The kernel's outputs run over a part's longest recording for every recording of
   it, so a part of `n` is counted at `fused.peak_elements(n, 1, 1, entry points, its first
   recording's frames, variables, components=K)`, K the batch's widest drive, and beside it what the
-  statistics' graphs hold (`_STATISTICS_BYTES`, 2.25 GiB: their pool's free blocks and what a
+  statistics' graphs hold (`STATISTICS_BYTES`, 2.25 GiB: their pool's free blocks and what a
   length's first run leaves cached, which the budget counts as free though nothing but the graphs can
   use them; torch's peak of reserved memory was 2.11 to 2.19 GiB with every length of the
   development family's grid captured) and what one sub-batch holds while it is copied out of a
@@ -2164,6 +2204,117 @@ the command line calls it yet, and it writes no file; the suites run it
   for 4.4 million frames of recordings, at 4,096 rows about 63 for 287 million. The drive is packed
   in at most about 1,250 calls a batch, one for each run of a stride and a length and each structure
   of components in it. So a batch is best as large as the memory allows.
+
+## The set trainer
+
+`core.SBI.set_training` trains a posterior on rows each a set of recordings (`train_sets`): a row's
+parameters drawn from the prior, its design from an experiment's family, its recordings simulated by
+the set simulation call ([The set simulation call](#the-set-simulation-call)) and read by the set
+encoder ([The set encoder](science.md#the-set-encoder)), and sbi's neural spline flow
+(`hybrid_training.FLOW`) conditioned on the encoder's representation. Its fit is kept after every
+pass (`core.SBI.set_fit_state`) and its posterior written as a record of its own
+(`core.SBI.set_records`). Nothing in the window or the command line calls it yet; the suites run it
+([The representation's card tests](testing.md#the-representations-card-tests)). Every knob is an
+argument, and the store's records are the only files it writes.
+
+- **Refused before anything is spent:** a device that is not a card (under the device); a seed out
+  of its range; a model that is not one of one's own (under the model); an experiment of another
+  model or of more than one channel, a family whose shortest recording the readers chosen cannot
+  read (513 frames with the learned part, whose spectrogram's windows of 1,024 frames are padded by
+  half a window reflected from the recording; 4 without), a family past the fine-step guard at the
+  box's longest time scale, and an experiment that cannot be written as its file (under the
+  experiment); a box whose non-dimensional parameters are not the model's (under the bounds); a
+  prior over other parameters (under the prior); a taken name; and a kept training that is not
+  there, cannot be resumed or was trained otherwise (under the kept training). A knob or a statistic
+  set that is not one is a `ValueError`.
+- **A row.** Its parameters are drawn from the prior's latent product
+  (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the
+  non-dimensional parameters, and the box's prior of the dimensional ones pulled back through their
+  part of the box, as today's training assembles its latent prior; the box's bijection takes them
+  to the simulator's parameters (`to_typed`). The flow learns the latent coordinates z-scored by the
+  mean and the standard deviation of 65,536 draws made from the seed when the training begins
+  (`RowDraws.z_score`). Its design is drawn from the family (`design_draws.draw_designs`), each
+  recording at a length of the family's grid. A time scale at which the row's longest recording
+  would pass the fine-step guard, or whose frame would hold 2^63 certified steps or more, is drawn
+  again from its own marginal until none does, the rest of the row kept, and counted
+  (`RowDraws.chunk`; a family whose time scales 1,000 rounds leave past the guard is refused under
+  the experiment). The drives are scaled as the recordings call scales them, by the row's own
+  dimensional parameters; the prior record's forcing part is never read.
+- **The batches.** A pass's rows are drawn 64 at a time into a queue; a batch takes rows from its
+  front while their frames stay within `batch_frames`, a row at least, and is one call of the set
+  simulation under one pair of keys (`training_rows.pass_keys`); a pass ends at its rows, the
+  queue's rest dropped (`pass_batches`). The designs and the keys come from the training's own
+  generator, seeded from the seed, the recordings' starts from a `numpy` generator seeded alike, and
+  the parameters from torch's generators, seeded for the call (`core.rng.seeded`).
+- **The frames a batch holds** (`measured_batch_frames`), when not given: the encoder's and the
+  flow's forward and backward are measured on synthetic recordings of the family's shortest length,
+  where a recording's own part (its element, its tags, its row of the flow) weighs most on each
+  frame, so that a batch of any lengths is counted at most: once to let go what a first call takes
+  for good, then at two sizes, as the trainer's call measures its reduction's working memory. Their
+  fixed part and share a frame, times 1.25, and the results' traces, drives and numbers must fit the
+  memory limit (`pipeline.sim_memory_budget_elements`) beside the statistics' graphs
+  (`set_simulation.STATISTICS_BYTES`); the largest power of two of frames that does is taken. It is
+  recorded in the kept fit's settings and in the posterior, and a resume reuses it whatever the
+  card's memory reads then, so that it makes the batches of the training that never stopped.
+- **The validation.** `validation_rows` rows drawn once, their designs, keys and the seed of their
+  starts from a generator of their own (`training_rows.fixed_generator`), cut into batches as a pass
+  is (`split_batches`), and simulated again every pass from the same keys and starts: the same rows
+  in the same batches, so the same bits every pass, whichever sets are read, today's features too,
+  whose numbers depend on the recordings reduced beside them.
+- **The scaling** (`set_encoder.fit_set_scaling`) is fitted on the first pass's finite recordings:
+  the first pass is simulated once for their numbers, every generator put back as it was, and then
+  again to train on, the same rows in the same batches, so the same bits.
+- **The training.** The flow is built on the representation with no standardisation of it
+  (`set_records.build_networks`); the encoder is applied outside the flow, and both are trained
+  through the flow's loss by Adam over every parameter of both (the scaling is no parameter). The
+  recipe is the hybrid representation's (`SetRecipe`): a learning rate of 1e-3, gradients clipped to
+  a norm of 5, the rate halved after 5 passes without an improvement of more than 1e-4 in the
+  validation loss since the last improvement or halving, a stop after 20 passes without one, after
+  `max_passes` passes, or at the wall-clock cap (3,300 s), counted over every process that trained
+  the fit, each from its start, and read after each pass; the best state is put back at the end. A
+  recording that is not finite is out of its row's pool and counted; a row with no finite recording
+  is left out of the loss and counted, every pass's and the validation's. The training runs with
+  cuDNN's deterministic algorithms, put back after it, so that a training resumed from a pass
+  repeats the one that never stopped, bit for bit.
+- **The kept fit.** After every pass the fit is saved, each pass's line said first
+  ([The artifact store](#the-artifact-store), "A kept training"): the encoder, the flow, the
+  optimiser, the best state, the histories and the counters, and the state of every generator the
+  next pass draws from (the training's, the starts', and torch's on the processor and the card). A
+  resume (`resume_fit`) is refused, naming the kept training, before anything is built when its
+  prior, family, sets, simulator, clock or settings differ from the kept ones, or when the code or
+  the libraries have changed (`set_fit_state.kept_set_fits` says why it cannot be resumed); once the
+  networks are built, networks of another shape mark the kept training as one that cannot be
+  resumed. A stop or a failure once a pass is kept leaves the kept training, which the exception
+  carries as `kept_fit`. Two of the session's lines are the set trainer's own, since it keeps no
+  simulation set: a resume says the pass it starts after and that nothing is read back first, and a
+  stop before the first pass was kept says only that no kept training was made.
+- **The end.** The element spread (`hybrid.fit_spread`, on each recording's element vector) is
+  fitted on the validation set's recordings (`set_records.element_rows`, `fit_element_spread`), the
+  posterior's record written, and the kept fit removed. The record's body has the mode `"sets"`; its
+  conditioning holds the experiment's name, frame interval, channels and family as its file holds
+  them, the statistic sets with their versions and numbers, whether the learned part is read, the
+  encoder's and the flow's shapes, the simulator's version (`fused.SIMULATOR_VERSION`), the record
+  clock (`clock.RECORD_CLOCK`) and the step divisor (1), the grid of lengths and the
+  representation's width; its transform holds the box, no rotation, and the z-scoring; it is
+  amortized, with no truncation; its training block says how the training went (the recipe, the
+  seed, the passes, the best loss and the stop, the minutes and each pass's seconds, the frames a
+  batch holds, each pass's batches, the recordings and rows left out, the time scales drawn again,
+  and the kept fit's id). Beside the manifest, `set_posterior.pt` (the networks' states, the
+  z-scoring and the spread) and `experiment.json` (the experiment's file).
+- **Its cost.** Measured on 3 December 2026 on the card (an RTX 5070 Ti, quiet), the memory limit at
+  6 GiB, on the typed 3D model's development family (recordings of 1 to 10 s at 1 ms, about 17 a row,
+  69,500 frames a row on average), the generic set and the learned part read, a stand-in prior, a
+  pass of 16,384 rows and a validation of 2,048. The batch was measured at 16,777,216 frames (2^24,
+  the encoder and the flow at 165 bytes a frame of recordings of 1,000 frames), about 237 rows: 69
+  batches a pass. Torch's peak was 1.70 GiB allocated and 3.60 GiB reserved, the statistics' graphs'
+  pool among it. A row cost 4.6 ms to simulate (66 ns a frame: at about 237 rows a batch the set
+  simulation call runs at about 250 rows a second, [The set simulation call](#the-set-simulation-call),
+  "Its speed") and about 0.9 ms to read and train on, 5.5 ms in all; the pass took 100 s with its
+  validation, and the scaling's own simulation of the first pass 78 s. At the defaults (a pass of
+  262,144 rows and a validation of 8,192) a pass would take about 25 minutes and the first about 21
+  more for the scaling, so the wall-clock cap of 3,300 s ends a training after its second pass; the
+  batch, bound by the encoder's memory beside the statistics' graphs, is what holds the simulation
+  to that rate.
 
 ## Memory planning and out-of-memory recovery
 

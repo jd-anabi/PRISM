@@ -4780,6 +4780,79 @@ def _leg_card_test(case, monkeypatch, tmp_path):
     return cfg, lambda: card.card_test(cfg, cell="", stages=("prior",), store=_EntryStore(case))
 
 
+def _leg_train_sets(case, monkeypatch, tmp_path):
+    """The set trainer's leg. It hands its working config to its checks before anything else, so the seam is
+    there: the checks, standing in, write on the config they are handed and, for "boom", raise after that write;
+    for "success" the kept training's session, the training and the posterior's record stand in too, with the
+    card's presence and its generators, and the stage returns the record. Its own pre-spend refusal is a device
+    that is not a card, refused before anything is read."""
+    import contextlib
+    from core.SBI import set_training
+
+    cfg = _nad_cfg()
+
+    def _checks(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return (1024,), 1.0, 1.0, 1
+
+    class _Session:
+        resumed, log_before, id = False, "", "fit"
+
+        def __init__(self, *a, **k):
+            pass
+
+        def finished(self):
+            pass
+
+        def done(self, name):
+            pass
+
+        def stopped(self, error):
+            pass
+
+        def kept_note(self):
+            return None
+
+    class _Training:
+        stop, passes, best, settings, encoder, estimator = "stub", 0, 0.0, {}, None, None
+        draws = SimpleNamespace(theta_mean=None, theta_std=None)
+
+        def __init__(self, **k):
+            pass
+
+        def prepare(self, *a):
+            pass
+
+        def run(self, session):
+            pass
+
+        def finish(self):
+            return None
+
+        def elapsed(self):
+            return 0.0
+
+        def training_block(self, *a):
+            return {}
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(set_training, "_refuse_what_cannot_train", _checks)
+    monkeypatch.setattr(set_training, "fit_identity", lambda *a, **k: {"settings": {}})
+    monkeypatch.setattr(set_training.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_training.rng, "seeded", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(set_training.set_fit_state, "SetFitSession", _Session)
+    monkeypatch.setattr(set_training, "_Training", _Training)
+    monkeypatch.setattr(set_training.set_records, "write_set_posterior",
+                        lambda *a, **k: SimpleNamespace(name="", id="posterior"))
+    device = "cpu" if case == "refusal" else "cuda"
+    return cfg, lambda: set_training.train_sets(cfg, _prior_stub(), SimpleNamespace(name="family"), seed=1,
+                                                device=device, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -4800,6 +4873,7 @@ _UNTOUCHED_LEGS = {
     "probe_mask": _leg_probe_mask,
     "probe_drive": _leg_probe_drive,
     "card_test": _leg_card_test,
+    "train_sets": _leg_train_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -4828,14 +4902,15 @@ _REFUSAL_FIELDS = {
     "probe_mask": "mask_num_runs",
     "probe_drive": "drive_repeats",
     "card_test": "cell",                             # a cell that names no file, checked before the prior
+    "train_sets": "device",                          # a device that is not a card, refused before anything
 }
 
 
 def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     """Every public stage works on a private copy of its config, and that copy is kept by ONE
     decorator on exactly the functions named below: the ten stages and compositions of
-    core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, and the
-    card test, core/diagnostics/card.py. Read off the source
+    core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
+    card test, core/diagnostics/card.py, and the set trainer, core/SBI/set_training.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -4862,6 +4937,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     # The card test runs four of the stages above as one step: as an entry of its own it shares one run
     # log with them, so each record it writes carries the lines since the card test began.
     want |= {("core/diagnostics/card.py", "card_test")}
+    # The set trainer trains a posterior from sets of recordings drawn from an experiment's family.
+    want |= {("core/SBI/set_training.py", "train_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

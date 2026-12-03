@@ -38,7 +38,9 @@ its folder at the first saved pass, refreshes its manifest and its ``log.txt`` a
 how the training stopped, and removes the record once the training's posterior is written.
 ``kept_fits`` lists the kept fits with whether each can be resumed and, when it cannot, why; it reads
 their manifests and never a fit's state files, since a reader holding one would make the next save's
-rename fail on Windows.
+rename fail on Windows. A trainer of another design keeps its fits as records of the same kind, through
+a session made from ``FitSession``, their identity naming the design; ``kept_fits`` skips them, and
+that design lists its own (core/SBI/set_fit_state.py).
 
 THE RESUME. ``kept_fit`` finds a kept fit by its id, as the listing reads it; ``FitSession.reopen``
 takes its lock and reads its header and its newest whole pass, and the session then saves the resumed
@@ -534,7 +536,15 @@ class FitSession:
     A kept fit resumed in a later process has a session of its own, made by ``reopen``: it holds the
     record's lock from the start, saves into the same record, and, until it has saved a pass, leaves
     the record as it found it when the training stops (but for a failed save's note).
+
+    A trainer of another design keeps its fits through a session of its own made from this one: its
+    identity's parts (``identity_parts``) and the two lines that name today's simulation set, the
+    resume's (``_say_resuming``) and a stop's before the first pass was kept (``_say_nothing_kept``),
+    are its own.
     """
+
+    #: The parts of the record's identity, in the order they are compared (``first_difference``).
+    identity_parts = IDENTITY_PARTS
 
     def __init__(self, store, *, identity: dict, region: "dict | None", posterior_name: str, note: str, cfg,
                  config: dict, parents: dict, fingerprints: dict):
@@ -642,7 +652,7 @@ class FitSession:
                               f"changed, and it can be tried again or deleted.", field="resume_fit")
             fell_back = state.pop("_state_file") == STATE_PREV
             session.identity = dict(header["identity"])
-            session._full = {part: session.identity.get(part) for part in IDENTITY_PARTS}
+            session._full = {part: session.identity.get(part) for part in cls.identity_parts}
             session.passes = int(state["passes"])
             session._wall_before = float(state.get("wall_seconds") or 0.0)
             session.processes = int(state.get("processes") or 1) + 1
@@ -655,15 +665,20 @@ class FitSession:
                 log.warning(f"[fit] the newest saved pass of the kept training {m.id} could not be read; it "
                             f"resumes from the pass before it, pass {session.passes}.")
             progress = _progress(state, 0.0, 0)
-            best, since = progress["best_validation_loss"], progress["passes_since_best"]
-            log.info(f"[fit] resuming the kept training {m.id} after pass {session.passes} ("
-                     + (f"best validation loss {best:.4g}, {since} passes since the best" if best is not None
-                        else "no finite validation loss yet")
-                     + "); its simulation set is read back first.")
+            cls._say_resuming(m.id, session.passes, progress["best_validation_loss"], progress["passes_since_best"])
             return session
         except BaseException:
             lock.release()
             raise
+
+    @classmethod
+    def _say_resuming(cls, fit_id: str, passes: int, best: "float | None", since: int) -> None:
+        """Say the pass the resume starts after and the best validation loss so far: today's training
+        reads its simulation set back first."""
+        log.info(f"[fit] resuming the kept training {fit_id} after pass {passes} ("
+                 + (f"best validation loss {best:.4g}, {since} passes since the best" if best is not None
+                    else "no finite validation loss yet")
+                 + "); its simulation set is read back first.")
 
     def mark_unresumable(self, reason: str) -> None:
         """Mark the kept fit as one that cannot be resumed, saying why, and let its lock go. Only the
@@ -701,7 +716,7 @@ class FitSession:
                 raise OSError(f"the lock of the new kept training {self.path} is held by another handle")
             self._lock = lock
         full = {**self.identity, "settings": _plain(start["settings"]), "network": start["network"]}
-        self._full = {part: full[part] for part in IDENTITY_PARTS}
+        self._full = {part: full[part] for part in self.identity_parts}
         write_header(self.path, {"format": FIT_FORMAT, "identity": self._full,
                                  "start": {k: v for k, v in start.items() if k != "started"}})
 
@@ -816,8 +831,7 @@ class FitSession:
         try:
             if not self._kept:
                 self._discard()
-                log.info("[fit] the training stopped before its fit saved a pass, so no kept training was made; "
-                         "the simulation set keeps the batches it committed.")
+                self._say_nothing_kept()
                 return
             if not self._saved_here:
                 # A resumed record this process has saved no pass into is left as it was found (a failed
@@ -842,6 +856,12 @@ class FitSession:
             pass
         finally:
             self._release()
+
+    def _say_nothing_kept(self) -> None:
+        """Say that a stop came before the first pass was kept: today's simulation set keeps what it
+        committed."""
+        log.info("[fit] the training stopped before its fit saved a pass, so no kept training was made; "
+                 "the simulation set keeps the batches it committed.")
 
     def _say_kept_epoch(self) -> None:
         """Say the record of the epoch this process saved last, when this run has not said it. That record
@@ -982,9 +1002,11 @@ def _why_not(store, state: str, body: dict, parents: dict, identity: dict, now: 
 
 
 def kept_fits(store) -> "list[KeptFit]":
-    """Every kept fit with a record, newest first, with whether it can be resumed now. The code, the
-    constants and the libraries are read once per call, the code and the libraries as this process
-    loaded them."""
+    """Every kept fit of today's training with a record, newest first, with whether it can be resumed
+    now. The code, the constants and the libraries are read once per call, the code and the libraries
+    as this process loaded them. A record whose identity names a design is a trainer of another design's
+    (core/SBI/set_fit_state.py lists its own) and is skipped, so neither this list nor the two that read
+    it (``matching_kept_fits`` and ``kept_fit``) holds one."""
     now = {"code": loaded_code(), "constants": constants(), "libraries": loaded_libraries()}
     out = []
     for row in store.list("fit"):
@@ -999,6 +1021,8 @@ def kept_fits(store) -> "list[KeptFit]":
         # reads as empty here rather than taking the whole listing down: such a record is listed, as one
         # that cannot be resumed (an empty identity names no rows and no batches).
         identity = body.get("identity") if isinstance(body.get("identity"), dict) else {}
+        if "design" in identity:
+            continue
         progress = body.get("progress") if isinstance(body.get("progress"), dict) else {}
         stopped = body.get("stopped") if isinstance(body.get("stopped"), dict) else {}
         state = row.fit_state or state_word(row.path, body)
