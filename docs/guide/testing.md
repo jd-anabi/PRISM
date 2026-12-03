@@ -173,8 +173,16 @@ and the session guards).
   does, and takes out at its end those it registered.
   `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
   problem it names by its place, the reader's rules across the file's parts and against its family,
-  the writer, which reads its own text back, the default experiment and the shipped acceptance
-  experiment; it imports no torch at its top, and writes only into a folder of the test's own.
+  the writer, which reads its own text back, the default experiment and the five shipped
+  experiments; it imports no torch at its top, and writes only into a folder of the test's own.
+  `tests/test_design_draws.py` (16 tests): the designs a training draws from an experiment's family
+  (`core.SBI.design_draws`): every draw within the family's caps; at fixed seeds, the counts against
+  the exact law of uniform counts cut by the cap on the recordings in all, the kinds against their
+  weights, the settings in their boxes (log-uniform on a log box) and the lengths uniform on their
+  grid; the same generator giving the same designs; a family with no spontaneous recording and one
+  with no condition; an experiment's own design; a slot's components as a drive's; the tones; the
+  tags and their indifference to the order of components; the grid of lengths; and every refusal.
+  It writes no file and runs nothing on the card.
   `tests/test_recordings.py` (52 tests, 17 of them on the card): an observation's recordings
   simulated from an experiment (`core.SBI.recordings`). On today's simulator, asked for by name,
   against the observation and the forced drive the simulated observation makes today, with its
@@ -187,9 +195,10 @@ and the session guards).
   every launch's layout test-launched before any launch, and what a kernel that cannot be built, a
   card whose free memory cannot be read, an out-of-memory error in reading it or in the card's test
   launch, or a launch that fails, does; and the memory planner's count of a long settling, the check
-  that only the recordings path and the trainer's simulation call reach an experiment's drive, and
-  the check that no module of the path that trains on simulated recordings reads another module's
-  private name (today's training module's memory helpers named as the exceptions). It writes
+  that only the recordings path, the trainer's simulation call and the design draws reach an
+  experiment's drive, and the check that no module of the path that trains on simulated recordings
+  reads another module's private name (today's training module's memory helpers named as the
+  exceptions). It writes
   nothing but today's observations, into a store of the test's own, and the processor's kernels, into the
   process's own temporary folder, and it registers the models of your own from their files and
   takes out at its end those it registered.
@@ -249,11 +258,12 @@ and the session guards).
   without a second capture; the graphs captured again when cuFFT's plan cache has let their plans
   go, whatever transforms ran in between, and the numbers computed directly while it is full;
   `drop`; and the processor's call and the refusals.
-  `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
+  `tests/test_training_rows.py` (35 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
-  the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
-  prepared by the recordings call's own function; the reduction against the kernel's own output,
+  the strides, and the step divisor; the keys, a fixed set's apart from a training's, and the seeds
+  a fixed set takes; the card prepared by the recordings call's own function; the reduction against
+  the kernel's own output,
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
   is not finite; what is refused or raised before anything is spent; and the memory, a pass's one
   credit inside a training batch among it. `tests/test_hybrid.py` (30 tests, 1 of them on the card):
@@ -372,10 +382,11 @@ and the session guards).
     count their own memory and take no plan, the trainer's simulation call holding one of them;
   - `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`:
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
-    exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py` and
-    the fused simulator's two modules; the trainer's call is the one file that imports
-    `core.SBI.recordings`, and no file imports the trainer's call, so nothing the front ends run
-    reaches the fused simulator ([The fused simulator](architecture.md#the-fused-simulator));
+    exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
+    design draws `core/SBI/design_draws.py` and the fused simulator's two modules; the trainer's
+    call is the one file that imports `core.SBI.recordings`, and no file imports the trainer's call,
+    so nothing the front ends run reaches the fused simulator
+    ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
     such a module joins as it lands) reads another module's private name, however it imports it,

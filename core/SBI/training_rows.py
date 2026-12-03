@@ -80,6 +80,7 @@ from __future__ import annotations
 
 import logging
 import math
+import numbers
 from dataclasses import replace
 
 import torch
@@ -123,11 +124,14 @@ def fixed_generator(seed: int) -> torch.Generator:
     That salted seed less the seed is odd, so the two differ in their lowest 32 bits, the bits torch's processor
     generator is seeded from: the fixed set's generator is never ``torch.Generator().manual_seed(seed)``, which a
     training of the same seed draws its passes' keys from, and a fixed set and a training may share a seed. The same
-    seed gives the same generator. A ValueError for a seed torch's generators do not take."""
-    seed = int(seed)
-    if seed not in _SEEDS:
+    seed gives the same generator; and seeds that differ only above their lowest 32 bits are one seed to torch's
+    processor generator, so they give one fixed set, as they give one training. A ValueError for a seed torch's
+    generators do not take: a whole number past either end of their range, a bool, or a float (2.0 among them) or
+    anything else that is not a whole number."""
+    if isinstance(seed, bool) or not isinstance(seed, numbers.Integral) or int(seed) not in _SEEDS:
         raise ValueError(f"A fixed set's seed is a whole number from -2**63 to 2**64 - 1, as torch's generators take "
-                         f"it; got {seed}.")
+                         f"it; got {seed!r}.")
+    seed = int(seed)
     salted = (_SALT_MULTIPLIER * (seed % 2 ** 64) + _SALT_ADDED) % 2 ** 63
     return torch.Generator().manual_seed(salted)
 

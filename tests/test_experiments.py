@@ -459,6 +459,44 @@ def test_the_shipped_experiment_lives_in_its_model_s_folder(tmp_path):
     assert read_experiment(loose) == ACCEPTANCE
 
 
+def test_the_four_shipped_experiments_load_with_their_counts():
+    """Beside the acceptance experiment, the typed 3D model's folder ships four: the development experiment, the
+    acceptance experiment with its family's recordings 1 to 10 s long; and three designs of that family, each an
+    experiment whose recordings are the design and whose family is the development family, so that the reader checks
+    the design is one of its family's: two spontaneous recordings; the acceptance experiment's four; and the largest,
+    32 recordings, 8 spontaneous and 24 driven, two at each of 12 tones of 2 pN on F, their frequencies log-spaced from
+    2.26 to 226 Hz to four significant figures. Every recording is 10 s long, and each file is its writer's text, with
+    LF line ends or with every one a CRLF."""
+    from core import config
+    folder = config.experiments_folder("HairBundleGatingSpring3D")
+    names = ("development", "spontaneous-pair", "bench", "largest")
+    read = {name: read_experiment(folder / f"{name}.json") for name in names}
+    development = read["development"]
+    assert development.family == replace(ACCEPTANCE.family, length=Box(1.0, 10.0, "log"))
+    assert replace(development, name="acceptance", about=ACCEPTANCE.about, family=ACCEPTANCE.family) == ACCEPTANCE
+    for name, experiment in read.items():
+        text = experiment_text(experiment)
+        assert (folder / f"{name}.json").read_bytes().decode("utf-8") in (text, text.replace("\n", "\r\n")), name
+        assert (experiment.name, experiment.model, experiment.family) == (name, ACCEPTANCE.model, development.family)
+        assert (experiment.channels, experiment.frame_interval) == (ACCEPTANCE.channels, 0.001), name
+        assert {recording.length for recording in experiment.recordings} == {10.0}, name
+        assert experiment.about and experiment.about != ACCEPTANCE.about, name
+    counts = {name: (len(experiment.recordings), sum(one.condition is None for one in experiment.recordings))
+              for name, experiment in read.items()}
+    assert counts == {"development": (4, 2), "spontaneous-pair": (2, 2), "bench": (4, 2), "largest": (32, 8)}
+    assert read["spontaneous-pair"].conditions == ()
+    assert (read["bench"].conditions, read["bench"].recordings) == (ACCEPTANCE.conditions, ACCEPTANCE.recordings)
+    largest = read["largest"]
+    frequencies = [float(f"{2.26 * 100 ** (i / 11):.4g}") for i in range(12)]
+    assert (frequencies[0], frequencies[-1]) == (2.26, 226.0)
+    assert largest.conditions == tuple(
+        Condition(f"tone_{i + 1:02d}", (ComponentSpec("sin", "F", {"amp": 2e-12, "freq": frequency, "phase": 0.0,
+                                                                   "offset": 0.0}, 1),))
+        for i, frequency in enumerate(frequencies))
+    assert largest.recordings == (Recording(None, 10.0),) * 8 + tuple(
+        Recording(f"tone_{i:02d}", 10.0) for i in range(1, 13) for _ in range(2))
+
+
 def test_the_writer_refuses_what_it_could_not_read_back():
     """``experiment_text`` reads its own text back: what the reader would refuse, or read as something else, is a
     refusal and no text. A list where the experiment holds a tuple, a frame interval that is no number, a sign on a

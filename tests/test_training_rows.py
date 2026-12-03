@@ -369,6 +369,23 @@ def test_the_fixed_set_keys_differ_from_a_trainings_pass_keys_at_the_same_seed()
     assert torch.equal(torch.get_rng_state(), held)
 
 
+def test_a_fixed_set_s_seed_is_a_whole_number_torch_s_generators_take():
+    """A fixed set's seed is a whole number from -2**63 to 2**64 - 1, as torch's generators take one: a seed past either
+    end, a bool and a fraction are each a ValueError naming the seed given, as torch's generators refuse a bool and a
+    float, and numpy's whole numbers are taken as Python's. Seeds that differ only above their lowest 32 bits are one
+    seed to torch's processor generator, so they make one fixed set, as they make one training."""
+    for seed in (2 ** 64, -2 ** 63 - 1, True, 1.5):
+        with pytest.raises(ValueError, match="whole number") as refused:
+            training_rows.fixed_generator(seed)
+        assert f"got {seed!r}." in str(refused.value), refused.value
+    for seed in (-2 ** 63, 2 ** 64 - 1, np.int64(5)):
+        assert isinstance(training_rows.fixed_generator(seed), torch.Generator), seed
+    assert training_rows.set_keys(np.int64(5)) == training_rows.set_keys(5)
+    assert training_rows.set_keys(5) == training_rows.set_keys(5 + 2 ** 32) != training_rows.set_keys(6)
+    assert (training_rows.pass_keys(torch.Generator().manual_seed(5))
+            == training_rows.pass_keys(torch.Generator().manual_seed(5 + 2 ** 32)))
+
+
 @pytest.mark.gpu
 def test_a_fixed_set_is_the_same_each_time_it_is_made(noisy, cfg):
     """A fixed set takes its keys from its own seed: the same two keys each time, two different keys, other keys for

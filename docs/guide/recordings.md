@@ -159,7 +159,7 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Only the typed 3D model's folder holds one, and nothing in the window or the command line
+drives. Five ship, all in the typed 3D model's folder, and nothing in the window or the command line
 reads one yet ([The experiment file](#the-experiment-file)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
@@ -834,8 +834,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `nm ms pN kHz`.
   Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
   typed model's parameter order and every other section as the built-in's; the units file is the
-  built-in's. Its folder holds one input more, of its own, the acceptance experiment
-  `experiments/acceptance.json` ([The experiment file](#the-experiment-file)).
+  built-in's. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
+  acceptance experiment, the development experiment and three designs of the development family
+  ([The shipped experiments](#the-shipped-experiments)).
 - **It computes what the built-in computes.** At points drawn across the master box its drift, its
   noise and its two generated steps equal the built-in's to rounding, and it takes the corrected
   step. Its drive at `F` is the built-in's forced drive bit for bit on the master box, which declares
@@ -853,7 +854,7 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
 - **Parameter inference refuses it**, because it declares an entry point. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
   model file, its bounds and cell files and its units file, as for any model of your own, and leaves
-  its experiment in its folder; all of them are tracked in git, which can bring them back.
+  its experiments in its folder; all of them are tracked in git, which can bring them back.
 
 ## The experiment file
 
@@ -863,10 +864,10 @@ designs a training draws its recordings from. Each experiment is one JSON file,
 `Resources/Models/<model>/experiments/<name>.json`, in its model's folder
 (`core.config.experiments_folder`), and is named by its file's stem.
 `core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
-standard library alone. Nothing in the window or the command line reads an experiment yet, a run
-plan cannot name one, and nothing draws from a family yet: the test suites read the shipped
-experiment and simulate its recordings
-([An experiment's recordings](architecture.md#an-experiments-recordings)).
+standard library alone. Nothing in the window or the command line reads an experiment yet, and a
+run plan cannot name one: the test suites read the shipped experiments, simulate their recordings
+([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
+their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
 
 The typed 3D model's acceptance experiment ships in its folder,
 `Resources/Models/hairbundlegatingspring3d/experiments/acceptance.json`. It is printed here with
@@ -1052,7 +1053,7 @@ channels[0].noise: the measurement noise must be a finite number at least 0, in 
 **The writer.** `experiment_text` gives an experiment's text: canonical JSON, with a two-space
 indent, the keys in the order above and one line end at the end. It reads its own text back before
 it returns it, so that what the reader would refuse, or read back as something else, is refused and
-never written. The shipped file is its writer's text.
+never written. Each shipped file is its writer's text.
 
 **The default experiment.** `core.experiments.default_experiment` gives any model a first
 experiment, named `default`: its first variable recorded at `x_scale`, with no offset and no noise;
@@ -1064,3 +1065,74 @@ of lengths a training draws its recordings from: a test holds them equal
 (`tests/test_experiments.py::test_the_default_experiment_is_spontaneous_and_round_trips`), so a
 change to `config.py` fails that test rather than moving the default. Nothing writes it to a file
 yet.
+
+### The shipped experiments
+
+Five experiments ship in the typed 3D model's folder,
+`Resources/Models/hairbundlegatingspring3d/experiments/`, each its writer's text and each read whole
+by the reader (`tests/test_experiments.py::test_the_four_shipped_experiments_load_with_their_counts`
+holds the four besides the acceptance experiment to their parts and their counts):
+
+- `acceptance.json`, printed above.
+- `development.json`, the development experiment: the acceptance experiment's channel, condition
+  and four recordings, and its family but for the lengths, which run from 1 to 10 s on a log scale
+  (`"length": {"lo": 1.0, "hi": 10.0, "scale": "log"}`).
+- `spontaneous-pair.json`: two spontaneous recordings of 10 s, and no condition.
+- `bench.json`: the typical bench design, the acceptance experiment's four recordings of 10 s, two
+  spontaneous and two driven at the entrained cell's tone.
+- `largest.json`: a design of as many recordings as the development family draws, 32 of 10 s: 8
+  spontaneous, then two at each of 12 tones, `tone_01` to `tone_12`, each a sine of 2 pN on `F`
+  with no phase and no offset, at frequencies log-spaced from 2.26 to 226 Hz and written to four
+  significant figures: 2.26, 3.435, 5.221, 7.935, 12.06, 18.33, 27.86, 42.35, 64.37, 97.83, 148.7
+  and 226 Hz.
+
+The last three are designs of the development family, and each carries that family as its own: an
+experiment's own recordings are one of its family's designs
+([The reader's rules](#the-readers-rules)), so the reader refuses any of the three that the
+development family could not draw.
+
+### Drawing designs from a family
+
+The designs a training draws from an experiment's family are drawn by `core.SBI.design_draws`, which
+writes nothing, runs nothing on the card, and is reached by nothing in the window or the command
+line yet.
+
+- **A design** is one row of recordings (`Designs`): its spontaneous recordings first, then each
+  condition's recordings together, the conditions in their order, each recording with its length in
+  frames and its condition's components, each a kind, an entry point, its settings in physical units
+  and its sign. `designs_of` gives an experiment's own recordings, or recordings named by their
+  condition and length, as a design of one row, laid out as a drawn one is.
+- **The draw** (`draw_designs`). Each count is drawn uniformly over its range in the family: the
+  spontaneous recordings, the conditions, and each condition's recordings and components; and all of
+  a design's counts are drawn again, together, until its recordings in all lie within `recordings`
+  and number at least one. Each component's kind is drawn by the weights of `kinds`, its entry point
+  uniformly among `entry_points`, and each of its settings from its box: uniformly on a linear box,
+  log-uniformly on a log box, a fixed box's value, and an exponential's sign uniformly among a
+  choice's. Each recording's length is drawn uniformly from the grid of lengths, each recording its
+  own. The draw reads the generator it is handed and no other, in a fixed order, so the same
+  generator in the same state gives the same designs, bit for bit, and torch's own generators are
+  left as they were.
+- **The grid of lengths** (`length_grid`). The statistics are computed in batches of one length, so
+  a drawn recording takes one of 16 lengths (`LENGTH_GRID_SIZE`) spread over the family's `length`,
+  its two ends among them, log-spaced on a log box and evenly on a linear one, each rounded to a
+  whole number of frames inside the box, the duplicates rounding makes taken out; a fixed length is
+  a grid of one. The development family's, 1 to 10 s at frames of 1 ms, is 1,000 frames times
+  10^(i/15), i from 0 to 15: 1,000, 1,166, 1,359 and so on to 8,577 and 10,000 frames. An
+  observation's recording is read at its own length, wherever it lies in the box.
+- **The tones** (`Designs.tones`) are what the generic set's driven numbers read of a recording's
+  drive: its `sin` components, the two lowest in frequency, two at one frequency in order of entry
+  point. A component of another kind is no tone, and a sine past the two lowest is told by its tag
+  alone. They are given in hertz, as the experiment gives them; the statistics read them in cycles
+  per unit of the cell's time (31.64 Hz is 0.03164 a millisecond).
+- **The tags** (`tag_features`) are what the network reads of a recording's condition, a tag a
+  component: its kind, one-hot over the family's kinds; its entry point, one-hot over the family's;
+  each of its settings placed in [0, 1] by its box in the family, from the box's low end to its high
+  one, in the log on a log box, 0.5 for a fixed setting and 0 past its kind's settings; and its
+  sign. An absent component's tag is all 0. A tag is its component's own, whatever the component's
+  place among its condition's, so that a sum over a condition's components does not depend on their
+  order. A component the family could not draw, of a kind it does not draw, on an entry point it
+  does not name or with a setting outside its box, is refused.
+
+`tests/test_design_draws.py` tests each law at a fixed seed: the counts against their exact law,
+the kinds against their weights, the settings, in the log on a log box, and the lengths on their
+grid.

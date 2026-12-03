@@ -1526,11 +1526,12 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     take no offset (core/drives.py), where the forced mode's keep both, and the fused simulator packs a condition's
     drive by the same rules, so the promise that nothing the window or the command line runs computes anything
     different rests on core.drives being reached only through core.SBI.recordings, the trainer's simulation call that
-    reuses its helpers and the fused simulator they run, and those through nothing else under core/: under core/, the
-    files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the trainer's
-    call core/SBI/training_rows.py, and the fused simulator's two modules, core/Solvers/fused.py and
-    core/Solvers/cpu_kernel.py; the trainer's call is the one file that imports core.SBI.recordings, and no file imports
-    the trainer's call, however the import is written."""
+    reuses its helpers, the fused simulator they run and the design draws, which give a drawn design's components as a
+    drive's and simulate nothing, and those through nothing else under core/: under core/, the files that import
+    core.drives, directly or through other files that do, are core/SBI/recordings.py, the trainer's call
+    core/SBI/training_rows.py, the design draws core/SBI/design_draws.py, and the fused simulator's two modules,
+    core/Solvers/fused.py and core/Solvers/cpu_kernel.py; the trainer's call is the one file that imports
+    core.SBI.recordings, and no file imports the trainer's call, however the import is written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -1544,8 +1545,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/recordings.py", "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py",
-            "core/Solvers/fused.py"]
+    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/training_rows.py",
+            "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py"]
     assert (reach_the_drives, reach_the_path, reach_the_call) == (want, ["core/SBI/training_rows.py"], []), (
         reach_the_drives, reach_the_path, reach_the_call)
 
@@ -1554,7 +1555,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
 # trains a posterior on recordings simulated on the card joins the list as it lands.
 _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
                          "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
-                         "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py")
+                         "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
+                         "core/SBI/design_draws.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

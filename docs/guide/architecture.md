@@ -168,6 +168,13 @@ when it holds nothing but a docstring.
   pass's keys and a fixed set's (`pass_keys`, `set_keys`, `fixed_generator`). It refuses what the
   model, the box or the units cannot take with the recordings call's own helpers, and no file
   imports it.
+- `design_draws.py`: the designs a training draws, a row a design and a slot a recording
+  (`Designs`): each row's drawn from an experiment's family by the caller's generator
+  (`draw_designs`), its lengths from a grid over the family's box of lengths (`length_grid`); the
+  design of an experiment's own recordings (`designs_of`); and what is read of a recording's drive,
+  its tones, for the generic set's driven numbers (`Designs.tones`), and each component's tag, for
+  the network (`tag_features`). It simulates nothing, and no file imports it
+  ([Drawing designs from a family](recordings.md#drawing-designs-from-a-family)).
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
@@ -1463,10 +1470,11 @@ screen, the predictive check, chi and the forced mode, keeps today's simulator (
 `core.Solvers.sdeint`), which the fused simulator leaves as it was.
 `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment` holds
 that line: under `core/`, the files that import `core.drives`, directly or through other files that
-do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py` and the
-fused simulator's two modules; the trainer's call is the one file that imports
-`core.SBI.recordings`, and no file imports the trainer's call; so no other file under `core/`
-imports the fused simulator.
+do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`, the
+design draws `core/SBI/design_draws.py`, which give a drawn design's components as a drive's and
+simulate nothing, and the fused simulator's two modules; the trainer's call is the one file that
+imports `core.SBI.recordings`, and no file imports the trainer's call; so no file under `core/`
+but these imports the fused simulator.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there
@@ -1816,6 +1824,10 @@ network and the trainer import and annotate with
   lowest 32 bits, the only bits torch's processor generator is seeded from: a fixed set's generator
   is never the one a training seeded alike draws its keys from, and the two may share a seed
   (`tests/test_training_rows.py::test_the_fixed_set_keys_differ_from_a_trainings_pass_keys_at_the_same_seed`).
+  A fixed set's seed is a whole number torch's generators take, from −2^63 to 2^64 − 1, and a bool,
+  a float or a number past either end is refused; seeds that differ only above their lowest 32 bits
+  give one fixed set, as they give one training
+  (`tests/test_training_rows.py::test_a_fixed_set_s_seed_is_a_whole_number_torch_s_generators_take`).
   A `step_divisor` multiplies every stride and the settling's steps and divides their steps, in one
   division each (`clock.rows_clock`'s own `step_divisor`, so that a divided clock is the one built at
   the divided step, `tests/test_record_clock.py::test_a_divided_clock_equals_one_built_at_the_divided_step`),

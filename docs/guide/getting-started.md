@@ -84,7 +84,8 @@ PRISM keeps its inputs apart from the records its runs generate.
   under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
   model in capitals. A model's `plans/` does not exist until its first plan is saved from the
   window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
-  acceptance experiment, and nothing in the window or the command line reads an experiment yet.
+  acceptance experiment, its development experiment and three designs of the development family,
+  and nothing in the window or the command line reads an experiment yet.
   Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
   rest of the inputs: commit a plan you saved before a long run, or every record the run writes is
   stamped as made from a changed tree. The window's model
