@@ -7,7 +7,7 @@ for a batch of a few hundred recordings, launching them costs more than computin
 sequence of them as one.
 
 SUB-BATCHES. A batch is cut into sub-batches of as many recordings as ``budget`` frames hold (``sub_batch_rows``: by
-default 10,240,000 frames, 10,240 recordings of 1,000 frames or 1,024 of 10,000; at least one), the last filled up with
+default 5,120,000 frames, 5,120 recordings of 1,000 frames or 512 of 10,000; at least one), the last filled up with
 recordings of zeros, whose numbers are dropped. Every row's numbers are its own, whatever the rows beside it
 (core/SBI/generic_set.py), so the zeros change no other row's bits, and every sub-batch of a length has one shape: a
 batch smaller than a sub-batch is computed as a whole one.
@@ -26,12 +26,14 @@ which holds the sub-batch's recordings (and its drive and tones), what the first
 numbers, the peak's bin, whether each recording is finite, the highest bin and the driven numbers) and the numbers; each
 graph reads and writes its own views of it. Nothing a graph leaves in the pool outlives its replay, so every graph's
 temporaries may lie where any other's did: the pool holds at least what one sub-batch's computation holds at its peak,
-and more as shapes of other lengths ask for blocks of sizes it does not hold (about 1.1 GiB for 1,024 recordings of
-10,000 frames, whose computation holds 0.7 at its peak, and 2.1 to 2.3 GiB once the 16 lengths log-spaced from 1,000 to
-10,000 frames have each been met, driven and spontaneous, at the default budget), and the buffer about 9 bytes a frame of a sub-batch (14 with a drive of one
-entry point), an eighth of it room to grow. Replays are never concurrent, and each sub-batch's numbers are copied out
-of the buffer before the next sub-batch is filled in. The buffer grows when a shape needs more, every graph then
-dropped and captured again. ``drop`` lets the graphs, their pool and the buffer go.
+and more as shapes of other lengths ask for blocks of sizes it does not hold. At the default budget the graphs of 512
+recordings of 10,000 frames hold about 0.6 GiB of the card with the buffer (their computation, made directly, 0.35 at
+its peak), and those of the 16 lengths log-spaced from 1,000 to 10,000 frames, driven and spontaneous, 1.1 to 1.2 GiB;
+at twice the budget they held 2.25 to 2.43 GiB, and were at most 6 % faster at 10,000 frames and no faster at 1,000.
+The buffer takes about 9 bytes a frame of a sub-batch (14 with a drive of one entry point), an eighth of it room to
+grow. Replays are never concurrent, and each sub-batch's numbers are copied out of the buffer before the next
+sub-batch is filled in. The buffer grows when a shape needs more, every graph then dropped and captured again.
+``drop`` lets the graphs, their pool and the buffer go.
 
 WHAT THE GRAPHS READ THAT IS NOT THEIRS. Each part runs once before it is captured, on a stream of its own: that run
 makes what the computation makes once a process (the card's kernels, the constants that generic_set and statistic_sets
@@ -67,7 +69,7 @@ from core.SBI import statistic_sets
 
 log = logging.getLogger(__name__)
 
-FRAMES_PER_SUB_BATCH = 10_240_000
+FRAMES_PER_SUB_BATCH = 5_120_000
 _ALIGN = 256                 # bytes: where each of the buffer's views begins
 _MARKER_FRAMES = 30_030      # the marker FFT's length, the product of the primes up to 13, which nothing else asks for
 _PLAN_ROOM = 8               # the plans a call may add to cuFFT's cache (the marker's, and four a capture), with room

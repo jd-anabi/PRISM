@@ -752,14 +752,15 @@ card, run them alone, from the repository root:
   synchronisation check set to raise, so that nothing reads a value back to the processor.
 - `tests/test_statistics_graphs.py`, 9: on the card, the graphed generic set bit for bit the direct
   computation's at 1, 7, 256 and 1,000 recordings of 1,000 and 10,000 frames (one sub-batch each,
-  10,240 and 1,024 recordings, filled up with zeros), every kind of recording among them,
-  spontaneous, driven with tones and driven without; parts of it beside today's features, and a
-  choice without the driven numbers, which are then not computed; a short last sub-batch, at 1,000
-  and 4,097 frames; the width read at a bucketed bin, bit for bit the exact one's; both parts captured
-  and replayed with torch's synchronisation check set to raise; the sub-batches' rows at three
-  lengths of a small budget; a shape seen before replayed without a capture; cuFFT's plan cache
-  cleared between two calls (the graphs captured again, where a replay would reach freed memory),
-  then full (the numbers computed directly, one warning record), then given room again; and `drop`.
+  5,120 and 512 recordings, filled up with zeros, but the 1,000 of 10,000 frames, which take two),
+  every kind of recording among them, spontaneous, driven with tones and driven without; parts of it
+  beside today's features, and a choice without the driven numbers, which are then not computed; a
+  short last sub-batch, at 1,000 and 4,097 frames; the width read at a bucketed bin, bit for bit the
+  exact one's; both parts captured and replayed with torch's synchronisation check set to raise; the
+  sub-batches' rows at three lengths of a small budget; a shape seen before replayed without a
+  capture; cuFFT's plan cache cleared between two calls (the graphs captured again, where a replay
+  would reach freed memory), then full (the numbers computed directly, one warning record), then
+  given room again; and `drop`.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the
@@ -832,13 +833,15 @@ six), down on recordings whose peaks lie high (version 2 alone at 4 to 64 record
 frames, half of them white noise: 89 to 91 bytes, from 97 to 99.5); the time a batch was the same
 within the run's noise.
 
-Computed by the graphs (`core/SBI/statistics_graphs.py`, a sub-batch of 10,240,000 frames at a
+Computed by the graphs (`core/SBI/statistics_graphs.py`, a sub-batch of 5,120,000 frames at a
 time), on 2 December 2026 on the card, at a full sub-batch of the noisy oscillation, the generic set
-took 2.73 and 21.40 µs a recording at 1,000 and 10,000 frames, and 4.82 and 40.91 driven by two tones
-on one entry point, against the direct computation's 3.33 and 42.90, and 5.58 and 67.29, in the same
-run; with half the recordings white noise, whose peaks lie anywhere and so lengthen the width's
-ladder, 3.58 and 43.44, against 4.61 and 58.29. Their memory is in
-[The hybrid representation](architecture.md#the-hybrid-representation).
+took 2.69 and 22.67 µs a recording at 1,000 and 10,000 frames, and 4.62 and 41.32 driven by two tones
+on one entry point; with half the recordings white noise, whose peaks lie anywhere and so lengthen
+the width's ladder, 3.58 and 44.94, and 4.68 and 41.04 driven. At sub-batches of twice as many
+frames, the same day, the graphs took 2.73 and 21.40 µs, and 4.82 and 40.91 driven, against the
+direct computation's 3.33 and 42.90, and 5.58 and 67.29, in the same run (half of them white noise,
+3.58 and 43.44, against 4.61 and 58.29). Their memory, and why the sub-batch is not the larger one,
+are in [The hybrid representation](architecture.md#the-hybrid-representation).
 
 ## What a green suite does not certify
 

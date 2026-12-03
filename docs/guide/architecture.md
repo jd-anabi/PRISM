@@ -1742,8 +1742,8 @@ network and the trainer import and annotate with
 - **The graphs** (`statistics_graphs.GraphedStatistics`, made for a choice, a device and a budget of
   frames) compute a choice's numbers bit for bit as `statistic_sets.compute` does, the generic set's
   on the card a sub-batch at a time. A batch is cut into sub-batches of as many recordings as the
-  budget's frames hold (`sub_batch_rows`; by default `FRAMES_PER_SUB_BATCH`, 10,240,000 frames:
-  10,240 recordings of 1,000 frames or 1,024 of 10,000; at least one), the last filled up with
+  budget's frames hold (`sub_batch_rows`; by default `FRAMES_PER_SUB_BATCH`, 5,120,000 frames:
+  5,120 recordings of 1,000 frames or 512 of 10,000; at least one), the last filled up with
   recordings of zeros whose numbers are dropped, so that every sub-batch of a length has one shape:
   each row's numbers being its own, the zeros change no other row's bits. A shape (its rows and
   frames, and, when the choice holds the driven numbers, the drive's entry points and precision,
@@ -1773,16 +1773,20 @@ network and the trainer import and annotate with
   directly, with one warning record. On the processor, for float64 recordings, for a batch of no
   recordings or of fewer than 4 frames and for a choice without the generic set, the call is
   `compute`; today's features are computed directly over the whole batch. Measured on 2 December 2026
-  on the card, at a full sub-batch of noisy oscillations (a cosine at 0.02 cycles a frame whose phase
-  diffuses, with noise), the graphs took 2.73 and 21.40 µs a recording at 1,000 and 10,000 frames,
-  against the direct computation's 3.33 and 42.90, and driven by two tones on one entry point 4.82
-  and 40.91, against 5.58 and 67.29; a capture took 20 to 82 ms. At the development family's 16
-  lengths (whole frames, log-spaced from 1,000 to 10,000), driven and spontaneous, an instance held
-  2.25 GiB from the longest length down (its pool 2.10, its buffer 0.13) and 2.43 GiB from the
-  shortest up, 1.14 GiB at half the budget and 0.58 GiB at a quarter, against 21.40, 22.36 and 26.25
-  µs a recording at 10,000 frames: one sub-batch's computation at 8,577 frames, or at any of the 8
-  lengths of the 16 where cuFFT's workspace grows, holds 1.17 GiB itself (0.70 at 10,000 frames),
-  and the pool keeps blocks of the sizes every shape asked for.
+  on the card, at a full sub-batch of the default budget of noisy oscillations (a cosine at 0.02
+  cycles a frame whose phase diffuses, with noise), the graphs took 2.69 and 22.67 µs a recording at
+  1,000 and 10,000 frames, and driven by two tones on one entry point 4.62 and 41.32; with half the
+  recordings white noise, whose peaks lie anywhere, 3.58 and 44.94, and 4.68 and 41.04 driven; a
+  capture took 21 to 55 ms. At the development family's 16 lengths (whole frames, log-spaced from
+  1,000 to 10,000), driven and spontaneous, an instance held 1.14 GiB from the longest length down
+  (its pool 1.06, its buffer 0.07) and 1.21 GiB from the shortest up (its pool 1.13), torch's
+  reserved memory peaking at 2.11 and 2.19 GiB with the batch and each capture's warm-up, which runs
+  outside the pool. The default is that budget because twice it held 2.25 and 2.43 GiB, for 2.73 and
+  21.40 µs a recording, and 4.82 and 40.91 driven, at most 6 % faster; and half of it held 0.58 GiB
+  from the longest length down, for 26.25 µs a recording at 10,000 frames. A sub-batch's own
+  computation, made directly, holds 0.59 GiB at its peak at 8,577 frames, or at any of the 8 lengths
+  of the 16 where cuFFT's workspace grows (0.35 at 10,000 frames), and the pool keeps blocks of the
+  sizes every shape asked for.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the

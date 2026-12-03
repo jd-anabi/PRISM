@@ -117,10 +117,11 @@ def _same(graphed, chosen, inputs, where):
 @pytest.mark.gpu
 def test_the_graphed_set_equals_the_direct_computation_bit_for_bit():
     """The whole generic set, graphed, against the direct computation, bit for bit: 1, 7, 256 and 1,000 recordings of
-    1,000 and 10,000 frames (each one sub-batch, filled up with recordings of zeros), noise, oscillations driven by one
-    tone or two, a constant recording and one that is not finite among them, spontaneous, driven with tones and driven
-    without. The comparison reaches the driven numbers: the tones' flags read 1 in a driven batch, the 26 read 0 in a
-    spontaneous one, and the recording that is not finite reads NaN."""
+    1,000 and 10,000 frames (one sub-batch each, filled up with recordings of zeros, but the 1,000 of 10,000 frames,
+    which take two: 512, then 488 and 24 of zeros), noise, oscillations driven by one tone or two, a constant recording
+    and one that is not finite among them, spontaneous, driven with tones and driven without. The comparison reaches
+    the driven numbers: the tones' flags read 1 in a driven batch, the 26 read 0 in a spontaneous one, and the
+    recording that is not finite reads NaN."""
     chosen = [sets.choose("generic")]
     graphed = graphs.GraphedStatistics(chosen, device=_card())
     for n in (1000, 10000):
@@ -135,7 +136,7 @@ def test_the_graphed_set_equals_the_direct_computation_bit_for_bit():
                     assert bool((got[finite][:, GENERIC:] == 0).all()), (n, rows)
                 if rows >= len(KINDS):
                     assert bool(torch.isnan(got[KINDS.index("not finite")]).all()), (n, rows, signature)
-    assert graphed.shapes == ((10240, 1000), (1024, 10000))
+    assert graphed.shapes == ((5120, 1000), (512, 10000))
 
 
 @pytest.mark.gpu
@@ -231,12 +232,12 @@ def test_no_device_to_host_read_happens_inside_a_captured_part():
 
 @pytest.mark.gpu
 def test_sub_batches_are_sized_by_frames():
-    """As many recordings a sub-batch as the budget's frames hold, at least one: 10,240 of 1,000 frames and 1,024 of
-    10,000 at the default of 10,240,000 frames; the widest bin rounded up to a power of two, at least 1; a length or a
+    """As many recordings a sub-batch as the budget's frames hold, at least one: 5,120 of 1,000 frames and 512 of
+    10,000 at the default of 5,120,000 frames; the widest bin rounded up to a power of two, at least 1; a length or a
     budget below one frame refused. A batch's graphs hold the rows the budget gives, at each length (each looked at as
     it is computed: a shape that needs a larger buffer drops the graphs held before it)."""
-    assert graphs.FRAMES_PER_SUB_BATCH == 10_240_000
-    assert [graphs.sub_batch_rows(n) for n in (1000, 10000, 60000, 10_240_000, 10_240_001)] == [10240, 1024, 170, 1, 1]
+    assert graphs.FRAMES_PER_SUB_BATCH == 5_120_000
+    assert [graphs.sub_batch_rows(n) for n in (1000, 10000, 60000, 5_120_000, 5_120_001)] == [5120, 512, 85, 1, 1]
     assert [graphs.sub_batch_rows(n, budget=250) for n in (1, 100, 125, 126, 300)] == [250, 2, 2, 1, 1]
     assert [graphs.widest_bucket(w) for w in (0, 1, 2, 3, 4, 5, 409, 512, 513, 10000)] == \
         [1, 1, 2, 4, 4, 8, 512, 512, 1024, 16384]
@@ -309,7 +310,7 @@ def test_drop_lets_the_graphs_go_and_the_next_call_captures_them_again():
     graphed.drop()
     assert graphed.shapes == ()
     _same(graphed, chosen, inputs, "after the drop")
-    assert graphed.captures == 4 and graphed.shapes == ((10240, 1000),)
+    assert graphed.captures == 4 and graphed.shapes == ((5120, 1000),)
 
 
 # ── the processor, and the refusals ─────────────────────────────────────────────────────────────────────────────────
