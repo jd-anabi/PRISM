@@ -3,10 +3,11 @@ and replayed (core/SBI/statistics_graphs.py).
 
 WHAT THESE LOCK DOWN
     * The graphed numbers are the direct computation's (``statistic_sets.compute``), bit for bit: at 1, 7, 256 and
-      1,000 recordings of 1,000 and 10,000 frames, noise, oscillations driven by one tone or two, a constant recording
-      and one that is not finite among them, spontaneous, driven with tones and driven without; parts of the generic set
-      beside today's features, joined in the order chosen; and a choice without the driven numbers, which the graphs
-      then do not compute.
+      1,000 recordings of 1,000 and 10,000 frames, and 1,000 of 8,577 frames, a length at which cuFFT's workspace
+      grows; noise, oscillations driven by one tone or two, a constant recording and one that is not finite among them;
+      spontaneous, driven with tones, driven without, and driven on one entry point, whose drive is read as it lies;
+      parts of the generic set beside today's features, joined in the order chosen; and a choice without the driven
+      numbers, which the graphs then do not compute.
     * A batch is cut into sub-batches of as many recordings as the frames budget holds, at least one, the last filled
       up with recordings of zeros, whose numbers are dropped: a short last sub-batch reads the same bits, whatever
       recordings that shape's sub-batches held before.
@@ -17,7 +18,8 @@ WHAT THESE LOCK DOWN
       which the check does not count).
     * A shape seen before is replayed without being captured again. When torch's cuFFT plan cache lets the graphs'
       plans go (cleared, as an out-of-memory recovery clears it), the graphs are captured again rather than replayed
-      onto freed memory; while the cache is full, the numbers are computed directly, with one warning record.
+      onto freed memory, whatever transforms run between the clear and the next call; while the cache is full, the
+      numbers are computed directly, with one warning record.
     * On the processor the numbers are the direct computation's, and nothing is captured; what is not a batch on the
       graphs' device, a budget below one frame and a choice that is not one are refused.
 
@@ -38,7 +40,7 @@ from core.SBI import statistics_graphs as graphs
 ON_THE_CARD = pytest.param("cuda", marks=pytest.mark.gpu)
 DT = 1e-3                 # the frame interval, in seconds: a tone's frequency is in Hz
 KINDS = ("one tone", "white noise", "two tones", "an AR(1) process", "constant", "not finite", "an oscillation")
-SIGNATURES = ("spontaneous", "driven", "a drive without tones")
+SIGNATURES = ("spontaneous", "driven", "a drive without tones", "driven on one entry point")
 GENERIC = len(generic_set.GENERIC_NAMES)                       # version 2's 47, then the 26 driven numbers
 PRESENT = [GENERIC + i for i, name in enumerate(generic_set.DRIVEN_NAMES) if "_present_" in name]
 
@@ -94,13 +96,17 @@ def _batch(rows, n, seed):
 
 
 def _inputs(batch, signature, device):
-    """A SetInput of a batch, float32 recordings and drive: spontaneous, driven with its tones, or driven without."""
+    """A SetInput of a batch, float32 recordings and drive: spontaneous, driven with its tones, driven without, or
+    driven on one entry point (the two entry points' drives summed onto one, every tone's entry point 0)."""
     responses, drives, tones = batch
     traces = torch.as_tensor(responses, dtype=torch.float32, device=device)
     if signature == "spontaneous":
         return sets.SetInput(traces, DT)
+    if signature == "driven on one entry point":
+        drives = drives.sum(axis=1, keepdims=True)
+        tones = np.stack([tones[..., 0], np.where(np.isnan(tones[..., 1]), np.nan, 0.0)], axis=-1)
     drive = torch.as_tensor(drives, dtype=torch.float32, device=device)
-    held = torch.as_tensor(tones, dtype=torch.float64, device=device) if signature == "driven" else None
+    held = None if signature == "a drive without tones" else torch.as_tensor(tones, dtype=torch.float64, device=device)
     return sets.SetInput(traces, DT, drive=drive, tones=held)
 
 
@@ -118,25 +124,27 @@ def _same(graphed, chosen, inputs, where):
 def test_the_graphed_set_equals_the_direct_computation_bit_for_bit():
     """The whole generic set, graphed, against the direct computation, bit for bit: 1, 7, 256 and 1,000 recordings of
     1,000 and 10,000 frames (one sub-batch each, filled up with recordings of zeros, but the 1,000 of 10,000 frames,
-    which take two: 512, then 488 and 24 of zeros), noise, oscillations driven by one tone or two, a constant recording
-    and one that is not finite among them, spontaneous, driven with tones and driven without. The comparison reaches
+    which take two: 512, then 488 and 24 of zeros), and 1,000 of 8,577 frames, one of the development family's lengths
+    at which cuFFT's workspace grows (two sub-batches: 596, then 404 and 192 of zeros); noise, oscillations driven by
+    one tone or two, a constant recording and one that is not finite among them; spontaneous, driven with tones, driven
+    without, and driven on one entry point, whose one track is read as it lies, not gathered. The comparison reaches
     the driven numbers: the tones' flags read 1 in a driven batch, the 26 read 0 in a spontaneous one, and the
     recording that is not finite reads NaN."""
     chosen = [sets.choose("generic")]
     graphed = graphs.GraphedStatistics(chosen, device=_card())
-    for n in (1000, 10000):
-        for rows in (1, 7, 256, 1000):
-            batch = _batch(rows, n, seed=rows + n)
-            for signature in SIGNATURES:
-                got = _same(graphed, chosen, _inputs(batch, signature, _card()), (n, rows, signature))
-                if signature == "driven":
-                    assert bool((got[:, PRESENT] == 1).any()), (n, rows)
-                if signature == "spontaneous":
-                    finite = torch.isfinite(got).all(dim=1)
-                    assert bool((got[finite][:, GENERIC:] == 0).all()), (n, rows)
-                if rows >= len(KINDS):
-                    assert bool(torch.isnan(got[KINDS.index("not finite")]).all()), (n, rows, signature)
-    assert graphed.shapes == ((5120, 1000), (512, 10000))
+    cases = [(n, rows) for n in (1000, 10000) for rows in (1, 7, 256, 1000)] + [(8577, 1000)]
+    for n, rows in cases:
+        batch = _batch(rows, n, seed=rows + n)
+        for signature in SIGNATURES:
+            got = _same(graphed, chosen, _inputs(batch, signature, _card()), (n, rows, signature))
+            if signature.startswith("driven"):
+                assert bool((got[:, PRESENT] == 1).any()), (n, rows, signature)
+            if signature == "spontaneous":
+                finite = torch.isfinite(got).all(dim=1)
+                assert bool((got[finite][:, GENERIC:] == 0).all()), (n, rows)
+            if rows >= len(KINDS):
+                assert bool(torch.isnan(got[KINDS.index("not finite")]).all()), (n, rows, signature)
+    assert graphed.shapes == ((5120, 1000), (512, 10000), (596, 8577))
 
 
 @pytest.mark.gpu
@@ -297,6 +305,24 @@ def test_a_plan_cache_that_lets_the_graphs_plans_go_makes_them_captured_again(ca
     assert len([r for r in caplog.records if r.name == "core.SBI.statistics_graphs"]) == 1, caplog.records
     _same(graphed, chosen, inputs, "the cache given room again")
     assert graphed.captures == 6
+
+
+@pytest.mark.gpu
+def test_a_cleared_plan_cache_is_seen_whatever_runs_before_the_next_call():
+    """cuFFT's plan cache cleared, then, before the next graphed call, a direct computation that makes plans of its
+    own, among them the float64 transform of one recording of 30,030 frames that its driven numbers ask for: the next
+    call still captures its graphs again, rather than replaying them onto the plans the clear let go, and reads the
+    direct computation's bits."""
+    chosen = [sets.choose("generic")]
+    graphed = graphs.GraphedStatistics(chosen, device=_card())
+    inputs = _inputs(_batch(7, 1000, seed=47), "driven", _card())
+    _same(graphed, chosen, inputs, "first")
+    assert graphed.captures == 2
+    torch.backends.cuda.cufft_plan_cache[_card().index].clear()
+    sets.compute(chosen, _inputs(_batch(1, 30030, seed=53), "driven", _card()))
+    got = graphed(inputs)
+    assert graphed.captures == 4
+    assert torch.equal(_bits(got), _bits(sets.compute(chosen, inputs)))
 
 
 @pytest.mark.gpu

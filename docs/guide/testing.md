@@ -119,7 +119,7 @@ and the session guards).
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,
     all 35 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
-    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 9 in
+    representation's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
     `tests/test_statistics_graphs.py`, 28 in `tests/test_training_rows.py` and 1 in
     `tests/test_hybrid.py` ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
@@ -239,15 +239,17 @@ and the session guards).
   recording) and their edges (a response or a drive that is not finite, the drive whether or not it
   holds a tone); and their properties (the tones' order, two at one frequency among them, a batch
   against its rows one at a time, float32 against float64, nothing read back to the processor on the
-  card). `tests/test_statistics_graphs.py` (12 tests, 9 of them on the card): the generic set computed
-  by captured graphs, a sub-batch at a time, bit for bit as the direct computation computes it (1 to
-  1,000 recordings of 1,000 and 10,000 frames, of every kind, spontaneous and driven, with and without
-  tones; parts of it beside today's features; a choice without the driven numbers, which are then not
-  computed); a short last sub-batch; the width read at a bucketed bin, bit for bit the exact one's,
-  on the processor too; nothing read back inside a captured part; the sub-batches sized by frames; a
-  shape replayed without a second capture; the graphs captured again when cuFFT's plan cache has let
-  their plans go, and the numbers computed directly while it is full; `drop`; and the processor's
-  call and the refusals. `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
+  card). `tests/test_statistics_graphs.py` (13 tests, 10 of them on the card): the generic set
+  computed by captured graphs, a sub-batch at a time, bit for bit as the direct computation computes
+  it (1 to 1,000 recordings of 1,000 and 10,000 frames, and 1,000 of 8,577, of every kind,
+  spontaneous and driven, with and without tones, and on one entry point; parts of it beside today's
+  features; a choice without the driven numbers, which are then not computed); a short last
+  sub-batch; the width read at a bucketed bin, bit for bit the exact one's, on the processor too;
+  nothing read back inside a captured part; the sub-batches sized by frames; a shape replayed
+  without a second capture; the graphs captured again when cuFFT's plan cache has let their plans
+  go, whatever transforms ran in between, and the numbers computed directly while it is full;
+  `drop`; and the processor's call and the refusals.
+  `tests/test_training_rows.py` (34 tests, 28 of them on the card): the trainer's
   simulation call for the typed 3D model on its spontaneous master box: a pass the same however
   memory cuts it, with measurement noise and without; each row on its own clock and at its place,
   the strides, and the step divisor; the keys, a fixed set's apart from a training's; the card
@@ -728,7 +730,7 @@ The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/generic_set.py`, `core/SBI/statistics_graphs.py`, `core/SBI/training_rows.py`,
 `core/SBI/hybrid.py` and `core/SBI/hybrid_training.py`, are called by no front end yet
 ([The hybrid representation](architecture.md#the-hybrid-representation)), and nothing the card
-smoke gate runs reaches them. Their card tests are the 51 gpu-marked tests of their five suites,
+smoke gate runs reaches them. Their card tests are the 52 gpu-marked tests of their five suites,
 which run inside every fast gate when a card is present. After touching one of the six, or
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the
 card, run them alone, from the repository root:
@@ -750,17 +752,20 @@ card, run them alone, from the repository root:
   against its rows one at a time and its halves, bit for bit, at 1,000, 1,001 and 10,000 frames;
   float32 within each number's tolerance of float64; and the driven numbers computed with torch's
   synchronisation check set to raise, so that nothing reads a value back to the processor.
-- `tests/test_statistics_graphs.py`, 9: on the card, the graphed generic set bit for bit the direct
+- `tests/test_statistics_graphs.py`, 10: on the card, the graphed generic set bit for bit the direct
   computation's at 1, 7, 256 and 1,000 recordings of 1,000 and 10,000 frames (one sub-batch each,
   5,120 and 512 recordings, filled up with zeros, but the 1,000 of 10,000 frames, which take two),
-  every kind of recording among them, spontaneous, driven with tones and driven without; parts of it
-  beside today's features, and a choice without the driven numbers, which are then not computed; a
-  short last sub-batch, at 1,000 and 4,097 frames; the width read at a bucketed bin, bit for bit the
-  exact one's; both parts captured and replayed with torch's synchronisation check set to raise; the
-  sub-batches' rows at three lengths of a small budget; a shape seen before replayed without a
-  capture; cuFFT's plan cache cleared between two calls (the graphs captured again, where a replay
-  would reach freed memory), then full (the numbers computed directly, one warning record), then
-  given room again; and `drop`.
+  and at 1,000 recordings of 8,577 frames, one of the lengths where cuFFT's workspace grows (596 a
+  sub-batch, the second short), every kind of recording among them, spontaneous, driven with tones,
+  driven without and driven on one entry point; parts of it beside today's features, and a choice
+  without the driven numbers, which are then not computed; a short last sub-batch, at 1,000 and
+  4,097 frames; the width read at a bucketed bin, bit for bit the exact one's; both parts captured
+  and replayed with torch's synchronisation check set to raise; the sub-batches' rows at three
+  lengths of a small budget; a shape seen before replayed without a capture; cuFFT's plan cache
+  cleared between two calls (the graphs captured again, where a replay would reach freed memory),
+  then full (the numbers computed directly, one warning record), then given room again; the cache
+  cleared, then a direct computation's own transforms run (one driven recording of 30,030 frames)
+  before the next call, which captures its graphs again all the same; and `drop`.
 - `tests/test_training_rows.py`, 28: the trainer's simulation call for the typed 3D model on its
   spontaneous master box, on recordings of 1 s (1,000 frames) and at most nineteen rows a pass: a
   pass the same however memory cuts it, the strides and the clocks, the step divisor, the keys, the

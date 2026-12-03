@@ -1768,25 +1768,26 @@ network and the trainer import and annotate with
   every graph then dropped and captured again; `drop` lets the graphs, their pool and the buffer go.
   A graph replays the cuFFT plans it captured, which torch's plan cache can let go (cleared, as an
   out-of-memory recovery clears it, or evicted while it is full); so each call first runs a marker
-  FFT of a length nothing else asks for, and a marker's plan let go, or a changed capacity, has every
-  graph captured again, while a cache with room for fewer than eight plans has the numbers computed
-  directly, with one warning record. On the processor, for float64 recordings, for a batch of no
-  recordings or of fewer than 4 frames and for a choice without the generic set, the call is
-  `compute`; today's features are computed directly over the whole batch. Measured on 2 December 2026
-  on the card, at a full sub-batch of the default budget of noisy oscillations (a cosine at 0.02
-  cycles a frame whose phase diffuses, with noise), the graphs took 2.69 and 22.67 µs a recording at
-  1,000 and 10,000 frames, and driven by two tones on one entry point 4.62 and 41.32; with half the
-  recordings white noise, whose peaks lie anywhere, 3.58 and 44.94, and 4.68 and 41.04 driven; a
-  capture took 21 to 55 ms. At the development family's 16 lengths (whole frames, log-spaced from
-  1,000 to 10,000), driven and spontaneous, an instance held 1.14 GiB from the longest length down
-  (its pool 1.06, its buffer 0.07) and 1.21 GiB from the shortest up (its pool 1.13), torch's
-  reserved memory peaking at 2.11 and 2.19 GiB with the batch and each capture's warm-up, which runs
-  outside the pool. The default is that budget because twice it held 2.25 and 2.43 GiB, for 2.73 and
-  21.40 µs a recording, and 4.82 and 40.91 driven, at most 6 % faster; and half of it held 0.58 GiB
-  from the longest length down, for 26.25 µs a recording at 10,000 frames. A sub-batch's own
-  computation, made directly, holds 0.59 GiB at its peak at 8,577 frames, or at any of the 8 lengths
-  of the 16 where cuFFT's workspace grows (0.35 at 10,000 frames), and the pool keeps blocks of the
-  sizes every shape asked for.
+  FFT that nothing else in PRISM asks for, a two-dimensional one (torch makes it one plan of its
+  own, and every other transform PRISM makes is one-dimensional), and a marker's plan let go, or a
+  changed capacity, has every graph captured again, while a cache with room for fewer than eight
+  plans has the numbers computed directly, with one warning record. On the processor, for float64
+  recordings, for a batch of no recordings or of fewer than 4 frames and for a choice without the
+  generic set, the call is `compute`; today's features are computed directly over the whole batch.
+  Measured on 2 December 2026 on the card, at a full sub-batch of the default budget of noisy
+  oscillations (a cosine at 0.02 cycles a frame whose phase diffuses, with noise), the graphs took
+  2.69 and 22.67 µs a recording at 1,000 and 10,000 frames, and driven by two tones on one entry
+  point 4.62 and 41.32; with half the recordings white noise, whose peaks lie anywhere, 3.58 and
+  44.94, and 4.68 and 41.04 driven; a capture took 21 to 55 ms. At the development family's 16
+  lengths (whole frames, log-spaced from 1,000 to 10,000), driven and spontaneous, an instance held
+  1.14 GiB from the longest length down (its pool 1.06, its buffer 0.07) and 1.21 GiB from the
+  shortest up (its pool 1.13), torch's reserved memory peaking at 2.11 and 2.19 GiB with the batch
+  and each capture's warm-up, which runs outside the pool. The default is that budget because twice
+  it held 2.25 and 2.43 GiB, for 2.73 and 21.40 µs a recording, and 4.82 and 40.91 driven, at most
+  6 % faster; and half of it held 0.58 GiB from the longest length down, for 26.25 µs a recording at
+  10,000 frames. A sub-batch's own computation, made directly, holds 0.59 GiB at its peak at 8,577
+  frames, or at any of the 8 lengths of the 16 where cuFFT's workspace grows (0.35 at 10,000
+  frames), and the pool keeps blocks of the sizes every shape asked for.
 - **The trainer's simulation call** (`training_rows.RowSimulator`) is prepared once a training, for a
   model of one's own and an experiment of exactly one spontaneous recording of one channel; any other
   model or experiment, or a device that is not a card, is a `ValueError`, a caller's mistake. What the

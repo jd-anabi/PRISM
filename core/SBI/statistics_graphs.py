@@ -39,11 +39,12 @@ WHAT THE GRAPHS READ THAT IS NOT THEIRS. Each part runs once before it is captur
 makes what the computation makes once a process (the card's kernels, the constants that generic_set and statistic_sets
 keep) and cuFFT's plans, kept in torch's plan cache. A graph replays the plans it captured, and a plan the cache
 lets go (cleared, as an out-of-memory recovery clears it, or evicted while the cache is full) would be replayed onto
-freed memory. So each call first runs a marker FFT of a length nothing else asks for: if the cache had let the marker's
-plan go, or its capacity changed, every graph is captured again; while the cache has room for fewer plans than a call
-could add, the numbers are computed directly, with one warning record, and the graphs are dropped. A replay does not
-refresh a plan's place in the cache, so a cache that evicts plans has first filled up, and the next call sees it full.
-A cache shrunk and grown back to its capacity between two calls, its marker kept, is not seen: nothing in PRISM
+freed memory. So each call first runs a marker FFT that nothing else in PRISM asks for, a two-dimensional one (torch
+makes it one plan of its own, and every other transform PRISM makes is one-dimensional): if the cache had let the
+marker's plan go, or its capacity changed, every graph is captured again; while the cache has room for fewer plans than
+a call could add, the numbers are computed directly, with one warning record, and the graphs are dropped. A replay does
+not refresh a plan's place in the cache, so a cache that evicts plans has first filled up, and the next call sees it
+full. A cache shrunk and grown back to its capacity between two calls, its marker kept, is not seen: nothing in PRISM
 resizes it.
 
 Each graph is captured in thread-local mode, so that another thread's work on the card neither fails a capture nor is
@@ -71,8 +72,11 @@ log = logging.getLogger(__name__)
 
 FRAMES_PER_SUB_BATCH = 5_120_000
 _ALIGN = 256                 # bytes: where each of the buffer's views begins
-_MARKER_FRAMES = 30_030      # the marker FFT's length, the product of the primes up to 13, which nothing else asks for
-_PLAN_ROOM = 8               # the plans a call may add to cuFFT's cache (the marker's, and four a capture), with room
+_MARKER = (1, 3, 5)          # the marker FFT's input, one image of 3 by 5: torch plans its two-dimensional transform as
+                             # one plan; of a 3 by 5 tensor it would make two one-dimensional ones, the first asked for
+                             # by the driven numbers of 3 recordings of 5 frames
+_PLAN_ROOM = 8               # the plans a call may add to cuFFT's cache, with room: the marker's, and up to four a
+                             # shape's, made once, when its first part runs before its capture (a capture makes none)
 _GENERIC = len(generic_set.GENERIC_NAMES)
 _DRIVEN = len(generic_set.DRIVEN_NAMES)
 
@@ -124,15 +128,14 @@ def _plan_epoch(device: torch.device) -> int | None:
     cache = torch.backends.cuda.cufft_plan_cache[device.index]
     plans = _PLANS.get(device.index)
     if plans is None:
-        plans = _PLANS[device.index] = _Plans(torch.zeros((1, 3), dtype=torch.float64, device=device),
-                                              cache.max_size)
+        plans = _PLANS[device.index] = _Plans(torch.zeros(_MARKER, dtype=torch.float64, device=device), cache.max_size)
     if cache.max_size != plans.capacity:
         plans.capacity = cache.max_size
         plans.epoch += 1
     if cache.max_size - cache.size < _PLAN_ROOM:
         return None
     before = cache.size
-    torch.fft.rfft(plans.marker, n=_MARKER_FRAMES, dim=-1)
+    torch.fft.rfft2(plans.marker)
     if cache.size != before:
         plans.epoch += 1
     return plans.epoch
