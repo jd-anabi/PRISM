@@ -183,6 +183,14 @@ when it holds nothing but a docstring.
   trainer's call shares (`normalised`), and the amplitude a drive is read over
   (`reference_amplitudes`). It writes nothing, and no front end reaches it
   ([The set simulation call](#the-set-simulation-call)).
+- `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
+  recordings as sets: each recording an element, from the hybrid network's two branches over its
+  trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
+  condition's tag and the log of its length, and a row's elements pooled by their mean, their
+  maximum and their count, each element written at its own row and slot and the slots summed in
+  order; its scaling (`fit_set_scaling`), the hybrid network's with a flagged number fitted where
+  its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing, and no front end
+  reaches it ([The set encoder](science.md#the-set-encoder)).
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the

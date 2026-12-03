@@ -8,7 +8,7 @@ the processor unless marked:
     * The learned part's branches and the clipping are the hybrid representation's, and given its weights each branch
       reads a recording as the hybrid's does, bit for bit.
     * The representation ignores the order of a row's recordings, within 1e-6; an empty slot changes nothing, bit for
-      bit, wherever it lies; and the same batch gives the same bits, on the processor and on the card.
+      bit, wherever it lies; and the same batch gives the same bits: each on the processor and on the card.
     * A recording that is not finite is out of its row's pool and out of its count, and nothing of it reaches the
       representation or a gradient; a row with no finite recording is unreadable, its representation finite.
     * A row of one recording and a row of thirty-two both read, each recording reaching its own row alone.
@@ -19,20 +19,23 @@ the processor unless marked:
     * The representation is at least twice the inferred parameters wide, by default the multiple of 8 at or above it.
     * A number whose flag is 0 enters as exactly 0 after scaling, and a flag passes unscaled; the scaling fits a flagged
       number over the recordings where its flag is 1, holds a flag as it is and reads finite recordings alone; each
-      number takes the flag its set names.
-    * The drive's tracks reach the representation.
-    * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read.
+      number takes the flag its set names, and a number two flags mark is refused.
+    * The drive's tracks reach the representation, and a group's tracks are made once, never copied again.
+    * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
+      among it tags of another shape than the batch's and a group whose length is not its frames'.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
 
 Nothing here writes a file or simulates.
 """
 import math
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from core import config, rng
 from core.experiments import Box, read_experiment
@@ -216,7 +219,7 @@ def _shapes(network, kind) -> list[tuple]:
 
 
 # ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_branches_and_the_clipping_are_the_hybrid_representations():
+def test_the_branches_and_the_clipping_are_the_hybrid_representations(development, family):
     """The learned part's two branches and the scaling's percentiles are the hybrid representation's: the same widths,
     kernels, strides and padding, the same spectrogram (windows of 1,024 frames, 256 apart, under a Hann window, the
     log of one plus each magnitude) and the same clipping; given the hybrid network's weights, each branch reads a
@@ -245,23 +248,26 @@ def test_the_branches_and_the_clipping_are_the_hybrid_representations():
         assert isinstance(network[1], torch.nn.GELU)
     assert torch.equal(encoder.window, torch.hann_window(1024))
 
-    # A spontaneous family's encoder, of no numbers, against the hybrid network of no numbers, sharing its weights.
+    # An encoder of no numbers and no drive, against the hybrid network of no numbers, sharing its weights, each reading
+    # three spontaneous recordings of 1,000 frames.
     frames = 1_000
     trace = torch.randn((3, frames), generator=torch.Generator().manual_seed(1))
     with rng.seeded(0, _CPU):
         theirs = HybridEmbedding(frames, 0, _wide(0))
-    mine = _encoder(_wide(0), n_numbers=0, flags=(), n_entries=0, n_tag=5)
+    mine = _encoder(_wide(0), n_numbers=0, flags=(), n_entries=0)
     mine.trace_branch.load_state_dict(theirs.trace_branch.state_dict())
     mine.spectrogram_branch.load_state_dict(theirs.spectrogram_branch.state_dict())
+    alone = designs_of(development, [(None, frames)])
+    designs = _stacked(alone, alone, alone)
     batch = SetBatch(groups=(SetGroup(frames=frames, row=torch.arange(3), slot=torch.zeros(3, dtype=torch.int64),
                                       traces=trace, drive=torch.zeros((3, 0, frames)), statistics=torch.zeros((3, 0)),
                                       offset=torch.zeros(3), log_scale=torch.zeros(3),
-                                      finite=torch.ones(3, dtype=torch.bool)),), designs=None, rows=3)
+                                      finite=torch.ones(3, dtype=torch.bool)),), designs=designs, rows=3)
     read = {}
     for name, network in (("theirs", theirs), ("mine", mine)):
         read[name] = [_inputs_to(branch) for branch in (network.trace_branch, network.spectrogram_branch)]
     theirs(torch.cat([trace, torch.zeros((3, 2))], dim=1))
-    mine(batch, torch.zeros((3, 1, 1, 5)))
+    mine(batch, tag_features(designs, family))
     for (their_seen, their_hook), (my_seen, my_hook) in zip(read["theirs"], read["mine"]):
         their_hook.remove()
         my_hook.remove()
@@ -270,14 +276,15 @@ def test_the_branches_and_the_clipping_are_the_hybrid_representations():
     assert torch.equal(*trace_outputs)
 
 
-def test_the_representation_ignores_the_order_of_a_rows_recordings(family):
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_the_representation_ignores_the_order_of_a_rows_recordings(family, device):
     """A row's recordings put in another order among its slots, each with its condition and its length, give the row's
-    representation within 1e-6, and every other row's too: the order is read by the pool's sum alone, and that by its
-    rounding."""
+    representation within 1e-6, and every other row's too, on the processor and on the card: the order is read by the
+    pool's sum alone, and that by its rounding."""
     designs = _drawn(family, 6, seed=2)
     recorded = _recorded(designs, seed=3)
-    encoder = _encoder()
-    want, readable = encoder(_batch(designs, recorded), tag_features(designs, family))
+    encoder = _encoder(device=torch.device(device))
+    want, readable = encoder(_batch(designs, recorded, device=device), tag_features(designs, family))
     counts = designs.present.sum(dim=1)
     row = int(torch.argmax(counts))
     count = int(counts[row])
@@ -286,25 +293,26 @@ def test_the_representation_ignores_the_order_of_a_rows_recordings(family):
     permuted = _slots_permuted(designs, row, order)
     moved = {place: one for place, one in recorded.items() if place[0] != row}
     moved.update({(row, slot): recorded[row, was] for slot, was in enumerate(order)})
-    got, readable_got = encoder(_batch(permuted, moved), tag_features(permuted, family))
+    got, readable_got = encoder(_batch(permuted, moved, device=device), tag_features(permuted, family))
     assert torch.equal(readable_got, readable) and bool(readable.all())
     torch.testing.assert_close(got, want, rtol=0.0, atol=1e-6)
 
 
-def test_an_empty_slot_changes_nothing(family):
-    """An empty slot changes nothing, bit for bit: the same recordings with an empty slot put first, after each row's
-    first slot and after its last, every recording after it moved one slot on, give the same representations, the same
-    readable rows and the same elements."""
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_an_empty_slot_changes_nothing(family, device):
+    """An empty slot changes nothing, bit for bit, on the processor and on the card: the same recordings with an empty
+    slot put first, after each row's first slot and after its last, every recording after it moved one slot on, give
+    the same representations, the same readable rows and the same elements."""
     designs = _drawn(family, 5, seed=4)
     recorded = _recorded(designs, seed=5)
-    encoder = _encoder()
-    batch, tags = _batch(designs, recorded), tag_features(designs, family)
+    encoder = _encoder(device=torch.device(device))
+    batch, tags = _batch(designs, recorded, device=device), tag_features(designs, family)
     want, readable = encoder(batch, tags)
     elements = encoder.elements(batch, tags)
     for at in (0, 1, int(designs.present.shape[1])):
         wider = _slots_inserted(designs, at)
         moved = {(row, slot + int(slot >= at)): one for (row, slot), one in recorded.items()}
-        wider_batch, wider_tags = _batch(wider, moved), tag_features(wider, family)
+        wider_batch, wider_tags = _batch(wider, moved, device=device), tag_features(wider, family)
         assert wider_tags.shape[1] == tags.shape[1] + 1
         got, readable_got = encoder(wider_batch, wider_tags)
         assert torch.equal(_bits(got), _bits(want)) and torch.equal(readable_got, readable), at
@@ -461,6 +469,28 @@ def test_the_element_joins_the_numbers_the_tag_and_the_length(family):
     assert not bool(torch.cat(seen)[:, -1].any())
 
 
+def test_a_groups_tracks_are_made_once(family):
+    """Reading a group makes its tracks, its trace and its drive joined, once: every tensor of the tracks' shape made
+    while the elements are read shares one storage, so that no second copy of a group's frames is held."""
+    designs = _drawn(family, 3, seed=39)
+    batch, tags = _batch(designs, _recorded(designs, seed=42)), tag_features(designs, family)
+    shapes = {(int(group.row.numel()), 1 + _ENTRIES, group.frames) for group in batch.groups}
+    made = {}
+
+    class Made(TorchDispatchMode):
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            out = func(*args, **(kwargs or {}))
+            for one in out if isinstance(out, (tuple, list)) else (out,):
+                if isinstance(one, torch.Tensor) and tuple(one.shape) in shapes:
+                    made.setdefault(tuple(one.shape), set()).add(one.untyped_storage().data_ptr())
+            return out
+
+    encoder = _encoder()
+    with Made():
+        encoder.elements(batch, tags)
+    assert set(made) == shapes and all(len(storages) == 1 for storages in made.values()), made
+
+
 def test_the_representation_is_at_least_twice_the_parameters_wide(family):
     """By default the representation is the multiple of 8 at or above twice the inferred parameters: 8 for one to four
     parameters, 16 for five, 24 for twelve, 32 for thirteen and 80 for forty; a width given is taken from twice the
@@ -605,6 +635,22 @@ def test_each_number_takes_the_flag_its_set_names():
     assert flagged_there >= 1
 
 
+def test_a_number_two_flags_mark_is_refused():
+    """The encoder reads one flag a number: the flags of a set two of whose flags mark the same number are refused,
+    alone or chosen beside another set, naming the number and both flags; a set whose flags mark each number once is
+    read."""
+    def made(flags):
+        return statistic_sets.Chosen(statistic_sets.StatisticSet(
+            name="made", version=1, names=("level", "clear", "steady"), flags=flags, groups={},
+            compute=lambda inputs: None), (0, 1, 2))
+
+    assert flags_of(made({"clear": ("level",)})) == (1, 1, -1)
+    twice = made({"clear": ("level",), "steady": ("level",)})
+    for chosen in (twice, [made({"clear": ("level",)}), twice]):
+        with pytest.raises(ValueError, match="'level'.*two flags, 'clear' and 'steady'"):
+            flags_of(chosen)
+
+
 # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_drive_tracks_reach_the_representation(family):
     """The drive's tracks reach the representation: its gradient with respect to each driven recording's drive is not 0
@@ -624,24 +670,27 @@ def test_the_drive_tracks_reach_the_representation(family):
 
 
 # ── the same bits ─────────────────────────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
-def test_the_same_batch_gives_the_same_bits(family, device):
+@pytest.mark.parametrize("device, rows, reads", [("cpu", 16, 3), pytest.param("cuda", 64, 20, marks=pytest.mark.gpu)])
+def test_the_same_batch_gives_the_same_bits(family, device, rows, reads):
     """The same batch gives the same bits, on the processor and on the card: each element is placed at its row and
     slot, written once, and the slots are summed in their order, so that nothing is added in an order of the device's
-    own; rows of up to thirty-two recordings read the same, their elements too, read again and read from a copy of the
-    batch."""
-    designs = _drawn(family, 16, seed=26)
+    own. Rows of up to thirty-two recordings read the same, their elements too, read again and again, from the batch
+    and from copies of it: sixteen rows three times on the processor, and sixty-four rows twenty times on the card,
+    where additions in an order of the card's own would show."""
+    designs = _drawn(family, rows, seed=26)
     assert int(designs.present.sum(dim=1).max()) >= 16
     recorded = _recorded(designs, seed=27)
     encoder = _encoder(device=torch.device(device))
     tags = tag_features(designs, family)
-    first, readable = encoder(_batch(designs, recorded, device=device), tags)
-    for batch in (_batch(designs, recorded, device=device), _batch(designs, recorded, device=device)):
-        again, readable_again = encoder(batch, tags)
-        assert torch.equal(_bits(again), _bits(first)) and torch.equal(readable_again, readable)
     batch = _batch(designs, recorded, device=device)
-    assert all(torch.equal(_bits(one), _bits(other))
-               for one, other in zip(encoder.elements(batch, tags), encoder.elements(batch, tags)))
+    first, readable = encoder(batch, tags)
+    elements = encoder.elements(batch, tags)
+    for read in range(reads):
+        again_batch = batch if read % 2 else _batch(designs, recorded, device=device)
+        again, readable_again = encoder(again_batch, tags)
+        assert torch.equal(_bits(again), _bits(first)) and torch.equal(readable_again, readable), read
+        assert all(torch.equal(_bits(one), _bits(other))
+                   for one, other in zip(encoder.elements(again_batch, tags), elements)), read
 
 
 # ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -675,8 +724,8 @@ def test_what_the_encoder_cannot_read_is_refused(family):
     """Each is a ValueError: a choice with nothing to read (no learned part and no numbers); a scaling of another width;
     flags of another count, a flag's place outside the numbers, and a number marked by one that is not a flag; a box of
     lengths that is not two finite lengths above 0, the shorter first; a frame interval that is not a finite number
-    above 0; tags of another width or another count of rows than the batch's; a group whose numbers or drive are of
-    another width than the encoder's; and a scaling fitted with flags of another count than the numbers."""
+    above 0; a group whose numbers or drive are of another width than the encoder's; and a scaling fitted with flags of
+    another count than the numbers."""
     designs = _drawn(family, 2, seed=22)
     batch, tags = _batch(designs, _recorded(designs, seed=23)), tag_features(designs, family)
     encoder = _encoder()
@@ -693,8 +742,6 @@ def test_what_the_encoder_cannot_read_is_refused(family):
         (lambda: _encoder(length_box=(0.6, math.inf)), "the shorter first"),
         (lambda: _encoder(frame_interval=0.0), "frame interval is a finite number above 0"),
         (lambda: _encoder(frame_interval=math.nan), "frame interval is a finite number above 0"),
-        (lambda: encoder(batch, tags[..., :-1]), r"\(rows, slots, components, 7\) for the batch's 2 rows"),
-        (lambda: encoder(batch, tags[:1]), r"\(rows, slots, components, 7\) for the batch's 2 rows"),
         (lambda: encoder.elements(narrow, tags), "reads 73 numbers.*holds 72"),
         (lambda: encoder(undriven, tags), "drive at 1 entry point.*holds 73 numbers and a drive at 0"),
         (lambda: fit_set_scaling(batch, _FLAGS[:-1]), "each of 72 numbers.*hold 73"),
@@ -702,6 +749,44 @@ def test_what_the_encoder_cannot_read_is_refused(family):
     for make, message in cases:
         with pytest.raises(ValueError, match=message):
             make()
+
+
+def test_tags_of_another_shape_than_the_batch_and_the_encoder_are_refused(family):
+    """The tags are read against the batch's designs and the encoder's tag: tags of another count of rows, slots or
+    components than the designs', or of another width than the encoder's tag, and tags that are not a tensor, are
+    refused by the representation and by the elements alike, naming the shape wanted and the one given."""
+    designs = _drawn(family, 3, seed=35)
+    batch, tags = _batch(designs, _recorded(designs, seed=36)), tag_features(designs, family)
+    wanted = re.escape(str(tuple(tags.shape)))
+    encoder = _encoder()
+    for wrong in (tags[:-1], tags[:, :-1], torch.cat([tags, tags[:, :1]], dim=1), tags[:, :, :1], tags[..., :-1],
+                  tags[None], tags.numpy()):
+        given = re.escape(str(tuple(wrong.shape)) if isinstance(wrong, torch.Tensor) else type(wrong).__name__)
+        for read in (encoder, encoder.elements):
+            with pytest.raises(ValueError, match=f"{wanted}; got {given}"):
+                read(batch, wrong)
+
+
+def test_a_group_whose_length_is_not_its_traces_or_its_drives_is_refused(family):
+    """A group's length is its traces' and its drive's: a group whose frames are not its traces' length, or its
+    drive's, is refused by the representation and by the elements alike, with the learned part and without, naming the
+    three lengths."""
+    designs = _drawn(family, 2, seed=37)
+    batch, tags = _batch(designs, _recorded(designs, seed=38)), tag_features(designs, family)
+    group = batch.groups[0]
+    n = group.frames
+    assert n - 1 >= FEWEST_LEARNED_FRAMES
+    cases = [(replace(group, frames=n - 1), (n - 1, n, n)),
+             (replace(group, traces=group.traces[:, :-1]), (n, n - 1, n)),
+             (replace(group, drive=group.drive[..., :-1]), (n, n, n - 1))]
+    for learned in (True, False):
+        encoder = _encoder(learned=learned)
+        for wrong, (frames, traces, drive) in cases:
+            broken = replace(batch, groups=(wrong,) + batch.groups[1:])
+            for read in (encoder, encoder.elements):
+                with pytest.raises(ValueError, match=f"{frames:,} frames holds traces of {traces:,} frames and a drive "
+                                                     f"of {drive:,}"):
+                    read(broken, tags)
 
 
 # ── on the card ───────────────────────────────────────────────────────────────────────────────────────────────────────

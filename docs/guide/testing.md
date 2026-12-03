@@ -122,7 +122,7 @@ and the session guards).
     representation's, the set simulation call's and the set encoder's: 8 in
     `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
     `tests/test_statistics_graphs.py`, 29 in `tests/test_training_rows.py`, 1 in
-    `tests/test_hybrid.py`, 19 in `tests/test_set_simulation.py` and 2 in
+    `tests/test_hybrid.py`, 19 in `tests/test_set_simulation.py` and 4 in
     `tests/test_set_encoder.py`
     ([The representation's card tests](#the-representations-card-tests));
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
@@ -290,19 +290,21 @@ and the session guards).
   as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; and two channels, a processor
-  and an entry point the model does not declare refused. `tests/test_set_encoder.py` (18 tests, 2 of
+  and an entry point the model does not declare refused. `tests/test_set_encoder.py` (24 tests, 4 of
   them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
   batches laid out as the set simulation call lays one out, of the development family's designs at
   600 and 1,000 frames: its branches and its clipping the hybrid representation's, each branch
   reading a recording as the hybrid's does given its weights, bit for bit; the order of a row's
-  recordings, an empty slot, bit for bit, and the same batch giving the same bits on the processor
-  and on the card; a recording that is not finite out of the pool and out of its count, a row with
-  none finite unreadable, and rows of one recording and of thirty-two; the pool and the element's
-  parts, the tag and the length among them; the representation's width; a number whose flag is 0
-  exactly 0 after scaling, the scaling of a flagged number, and each number's flag from its set; the
-  drive reaching the representation; a box of lengths or a group too short for the spectrogram, and
-  what else the encoder cannot read, refused; and, on the card, a batch read as on the processor and
-  steps of training. None writes a file;
+  recordings, an empty slot, bit for bit, and the same batch giving the same bits, each on the
+  processor and on the card; a recording that is not finite out of the pool and out of its count, a
+  row with none finite unreadable, and rows of one recording and of thirty-two; the pool and the
+  element's parts, the tag and the length among them; a group's tracks made once; the
+  representation's width; a number whose flag is 0 exactly 0 after scaling, the scaling of a flagged
+  number, each number's flag from its set, and a number two flags mark refused; the drive reaching
+  the representation; a box of lengths or a group too short for the spectrogram, tags of another
+  shape than the batch's, a group whose length is not its traces' or its drive's, and what else the
+  encoder cannot read, refused; and, on the card, a batch read as on the processor and steps of
+  training. None writes a file;
   `tests/test_training_rows.py` and `tests/test_set_simulation.py` register the models of your own
   from their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
@@ -781,7 +783,7 @@ The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 front end yet ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder)), and nothing the card smoke gate runs reaches them.
-Their card tests are the 74 gpu-marked tests of their seven suites, which run inside every fast
+Their card tests are the 76 gpu-marked tests of their seven suites, which run inside every fast
 gate when a card is present. After touching one of the eight, or `core/Solvers/nvrtc.py`,
 `core/Solvers/fused.py` or `core/SBI/recordings.py`, which they run on the card, run them alone,
 from the repository root:
@@ -840,11 +842,13 @@ from the repository root:
   read at its frequency; the keys; a recording that blows up; one launch; an observed recording
   reduced as a simulated one, bit for bit; and a time scale too short for its stride, and results
   that do not fit, each before anything is drawn.
-- `tests/test_set_encoder.py`, 2: on the card, the same batch read as the same bits, run again and
-  from a copy of the batch, its elements too, sixteen rows of up to thirty-two recordings; and the
-  encoder reading a batch of eight rows within 1e-4 of the processor (about 1e-6 apart as measured),
-  float32 throughout, every weight's gradient finite and not 0 throughout at the first step, forty
-  steps of Adam bringing a loss below half its first value, and the scaling's buffers unmoved.
+- `tests/test_set_encoder.py`, 4: on the card, another order of a row's recordings within 1e-6 and
+  an empty slot bit for bit; the same batch read as the same bits twenty times, from the batch and
+  from copies of it, its elements too, sixty-four rows of up to thirty-two recordings, where a sum
+  taken by the card's atomic additions differs at the first read again; and the encoder reading a
+  batch of eight rows within 1e-4 of the processor (about 1e-6 apart as measured), float32
+  throughout, every weight's gradient finite and not 0 throughout at the first step, forty steps of
+  Adam bringing a loss below half its first value, and the scaling's buffers unmoved.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s.
@@ -929,7 +933,7 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   synthetic rows, and only the statistic sets at a real size, up to 1,024 recordings of 60,000
   frames, as many as the card's memory budget holds; the set simulation call's run six rows of
   designs at 240 and 480 frames, never the development family's lengths of 1,000 to 10,000; the set
-  encoder's read sixteen rows of recordings of 600 and 1,000 frames and train eight for forty steps;
+  encoder's read up to sixty-four rows of recordings of 600 and 1,000 frames, and train on eight;
   the smoke gate reaches none of these modules, and only a training at full size, such as the
   comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)),
   runs them at real size ([The representation's card tests](#the-representations-card-tests)).

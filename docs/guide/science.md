@@ -1774,7 +1774,8 @@ representation. Nothing in the window or the command line reaches it yet.
   none finite is reported unreadable, its representation the last two layers' reading of a pool of
   zeros, finite. Each group's elements can be read out too, NaN for a recording that is not finite,
   for a check of whether each recording is like the training's.
-- **The same bits.** Each element is written at its row and slot, never added into another, and the
+- **The same bits.** Each element is written at its row and slot, which no other recording of the
+  batch shares, as the set simulation call lays a batch out, never added into another, and the
   slots are summed one at a time, in order: a batch reads as the same bits run after run, on the
   processor and on the card, and an empty slot changes nothing, bit for bit. Another order of a
   row's recordings changes its representation by the sum's rounding alone, 3e-8 as measured, within
@@ -1784,10 +1785,14 @@ representation. Nothing in the window or the command line reaches it yet.
 - **The scaling** is the hybrid representation's, one for every slot: each number, the offset and
   the log scale clipped at its 0.1 and 99.9 percentiles over the training's finite recordings and
   standardised by the clipped values' mean and standard deviation, held as constants no training
-  step moves. A number a flag marks (the peak's clarity marks the numbers about the peak, and each
-  multiple of a tone its gain and its phase) is fitted over the recordings where its flag is 1
-  alone, and enters as exactly 0 where its flag is 0: its set reads it as 0 there, and a
-  standardised 0 would read as a measurement. A flag enters as it is, 0 or 1.
+  step moves. A number a flag marks is fitted over the recordings where its flag is 1 alone, and
+  enters as exactly 0 where its flag is 0: what its set holds there, 0 in the generic set and a
+  sentinel in today's features, is no measurement, and standardised it would read as one. In the
+  generic set the peak's clarity marks the four numbers around the peak and the bicoherence at it,
+  the crossings' count marks their spread, and each multiple of a tone marks its gain and its phase,
+  the fundamental its coherence too; in today's features each of the eight validity flags marks the
+  feature or two it vouches for. A number reads one flag, and a number two flags mark is refused. A
+  flag enters as it is, 0 or 1.
 - **The shortest recording.** The spectrogram's windows of 1,024 frames are padded at each end by
   half a window reflected from the recording itself, which a recording of 512 frames or fewer cannot
   give, so the learned part reads recordings of 513 frames or more: an encoder with it refuses a box

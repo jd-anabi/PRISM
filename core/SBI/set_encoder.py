@@ -6,9 +6,11 @@ WHAT IT READS. A batch as the set simulation call returns it (``SetBatch``, core
 in groups of one length: each recording's row and slot; its trace, its frames less their mean over their standard
 deviation; its drive at each of the family's entry points, over that entry point's reference amplitude, 0 throughout
 for a spontaneous recording; the chosen sets' numbers; its offset and its log scale, the mean and the log of that
-deviation; and whether these are finite. Beside it, the batch's tags (``design_draws.tag_features``), (rows, slots,
+deviation; and whether these are finite. A group's traces and drive are as long as the group, and no two recordings
+share a row and a slot. Beside it, the tags of the batch's designs (``design_draws.tag_features``), (rows, slots,
 components, n_tag): each component's kind, entry point, settings placed in their boxes and sign, all 0 for a component
-that is absent.
+that is absent. Tags of another shape than the designs and the encoder give, and a group whose traces or drive are not
+as long as the group, are refused.
 
 THE ELEMENT. Each recording becomes one vector, its element, from five parts joined:
     * the learned part's two branches, the hybrid representation's (core/SBI/hybrid.py), each pooled by its mean and
@@ -32,24 +34,26 @@ element's width plus one, 128), GELU, Linear(128, width), maps the pool to the r
 times ceil(2 times the inferred parameters / 8) wide, and never narrower than twice the inferred parameters. A
 recording that is not finite is out of the pool and out of its count, its row read while one finite recording remains;
 a row with none is unreadable, and its representation, the final network's reading of a pool of zeros, finite. Each
-element is placed at its row and slot, never added into another, and the elements are summed over the slots one slot
-at a time, in order: the sum is taken in one order on the processor and on the card, so that the same batch gives the
-same bits, and an empty slot, which adds nothing, changes nothing, bit for bit. The order of a row's recordings changes
-the sum by its rounding alone.
+element is placed at its row and slot, which no other recording of the batch shares (the set simulation call places a
+recording at each present slot of its designs; nothing here checks it), never added into another, and the elements are
+summed over the slots one slot at a time, in order: the sum is taken in one order on the processor and on the card, so
+that the same batch gives the same bits, and an empty slot, which adds nothing, changes nothing, bit for bit. The order
+of a row's recordings changes the sum by its rounding alone.
 
 THE SCALING (``fit_set_scaling``). Each number, the offset and the log scale is clipped at its 0.1 and 99.9 percentiles
 over a batch's finite recordings, as numpy's linear percentile computes them in double precision, and standardised by
 the clipped values' mean and population standard deviation, a deviation of 0 read as 1: the hybrid representation's
 scaling, one for every slot. A number a flag marks is fitted over the recordings where its flag is 1 alone, and enters
-the element as exactly 0 where its flag is 0, where its set reads it as 0 and the standardised 0 would read as a
-measurement; one whose flag is 1 for no recording is held at 0 (clipped at 0 and 0). A flag passes as it is, 0 or 1:
+the element as exactly 0 where its flag is 0: what its set holds there (0 in the generic set, a sentinel in today's
+features) is no measurement, and standardised it would read as one; one whose flag is 1 for no recording is held at 0
+(clipped at 0 and 0). A flag passes as it is, 0 or 1:
 its scaling clips it at 0 and 1, less 0, over 1, and the element takes it unscaled whatever scaling is loaded. The
 encoder holds the scaling as buffers alone, never trained, and reports the one it holds (``SetEncoder.scaling``), so
 that a state loaded into it brings its own.
 
 THE FLAGS (``flags_of``): each chosen number's flag, by its place among the chosen numbers: the place of the flag that
 marks it, from its set's account (core/SBI/statistic_sets.py); a flag's own place for a flag; and -1 for a number no
-flag marks.
+flag marks. A number reads one flag: a number two flags mark is refused.
 
 THE SHORTEST RECORDING. torch's short-time Fourier transform pads a recording at each end by half a window, reflected
 from the recording itself, which a recording of 512 frames or fewer cannot give: the learned part reads recordings of
@@ -94,13 +98,19 @@ def flags_of(chosen) -> tuple[int, ...]:
     """Each chosen number's flag, as ``SetEncoder`` and ``fit_set_scaling`` take them, for ``chosen``, a
     ``statistic_sets.Chosen`` or several, their numbers joined in the order chosen (``statistic_sets.compute``): the
     place among them of the flag that marks the number, from its set's account; a flag's own place for a flag; and -1
-    for a number that no flag chosen beside it marks."""
+    for a number that no flag chosen beside it marks. A ValueError for a chosen number two of its set's flags mark: the
+    encoder reads one flag a number."""
     parts = (chosen,) if isinstance(chosen, statistic_sets.Chosen) else tuple(chosen)
     flags, first = [], 0
     for part in parts:
         names = part.names
         places = {name: first + i for i, name in enumerate(names)}
-        marked_by = {name: flag for flag, marked in part.set.flags.items() for name in marked}
+        marked_by = {}
+        for flag, marked in part.set.flags.items():
+            for name in marked:
+                if name in places and marked_by.setdefault(name, flag) != flag:
+                    raise ValueError(f"Number {name!r} of the set {part.set.name!r} is marked by two flags, "
+                                     f"{marked_by[name]!r} and {flag!r}: the encoder reads one flag a number.")
         flags += [places[name] if name in part.set.flags else places.get(marked_by.get(name), -1) for name in names]
         first += len(names)
     return tuple(flags)
@@ -265,10 +275,16 @@ class SetEncoder(nn.Module):
                           for name in ("lo", "hi", "mean", "std")})
 
     def forward(self, batch, tags: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """The representation of each row of ``batch`` (a ``SetBatch``), its tags ``tags`` (``tag_features``'), and
-        whether the row holds a finite recording: ``(rows, width)`` float32 and ``(rows,)`` bool, on the encoder's
-        device. A ValueError for tags of another shape than the batch's rows and the encoder's tag, and for a group of
-        recordings the encoder cannot read (``elements``)."""
+        """The representation of each row of ``batch`` (a ``SetBatch``), its tags ``tags`` (``tag_features``' of the
+        batch's designs), and whether the row holds a finite recording: ``(rows, width)`` float32 and ``(rows,)`` bool,
+        on the encoder's device.
+
+        No two recordings of ``batch`` share a row and a slot, as the set simulation call lays a batch out, a recording
+        at each present slot of its designs: each element is written at a place of its own, and the same batch's giving
+        the same bits, on either device, and each row's reading its own recordings alone rest on it. Nothing here
+        checks it, which would wait on the card at every call.
+
+        A ValueError as ``elements`` gives one."""
         read = self._read(batch, tags)
         rows, slots = int(tags.shape[0]), int(tags.shape[1])
         device = self.lo.device
@@ -292,8 +308,9 @@ class SetEncoder(nn.Module):
     def elements(self, batch, tags: torch.Tensor) -> list[torch.Tensor]:
         """Each group's element vectors, for ``batch`` (a ``SetBatch``) and its tags ``tags``: a ``(n, element width)``
         float32 tensor for each of its groups, in its order, a recording a row, NaN throughout for a recording that is
-        not finite. A ValueError for tags of another shape than the batch's rows and the encoder's tag, for a group
-        whose numbers or drive are of another width than the encoder's, and, with the learned part, for a group of
+        not finite. A ValueError for tags of another shape than the batch's designs and the encoder's tag give, (rows,
+        slots, components, tag), or that are not a tensor; for a group whose numbers or drive are of another width than
+        the encoder's, or whose traces or drive are not as long as the group; and, with the learned part, for a group of
         fewer than ``FEWEST_LEARNED_FRAMES``."""
         return [element.masked_fill(~finite[:, None], math.nan) for _group, element, finite in self._read(batch, tags)]
 
@@ -301,17 +318,22 @@ class SetEncoder(nn.Module):
     def _read(self, batch, tags: torch.Tensor) -> list[tuple]:
         """Each group of ``batch``, its recordings' elements and whether each is finite, the refusals ``elements``
         names made first."""
-        if (not isinstance(tags, torch.Tensor) or tags.dim() != 4 or tags.shape[0] != batch.rows
-                or tags.shape[3] != self.n_tag):
+        designs = batch.designs
+        wanted = (int(batch.rows), int(designs.present.shape[1]), int(designs.kind.shape[2]), self.n_tag)
+        if not isinstance(tags, torch.Tensor) or tuple(tags.shape) != wanted:
             given = tuple(tags.shape) if isinstance(tags, torch.Tensor) else type(tags).__name__
-            raise ValueError(f"The tags are one tensor of (rows, slots, components, {self.n_tag}) for the batch's "
-                             f"{batch.rows} rows; got {given}.")
+            raise ValueError(f"The tags are one tensor of (rows, slots, components, tag) as the batch's designs and "
+                             f"the encoder's tag give them, {wanted}; got {given}.")
         for group in batch.groups:
             if group.statistics.shape[1] != self.n_numbers or group.drive.shape[1] != self.n_entries:
                 points = "entry point" if self.n_entries == 1 else "entry points"
                 raise ValueError(f"The encoder reads {self.n_numbers} numbers and a drive at {self.n_entries} "
                                  f"{points}; a group holds {group.statistics.shape[1]} numbers and a drive at "
                                  f"{group.drive.shape[1]}.")
+            traces, drive = int(group.traces.shape[-1]), int(group.drive.shape[-1])
+            if (traces, drive) != (group.frames, group.frames):
+                raise ValueError(f"A group of {group.frames:,} frames holds traces of {traces:,} frames and a drive of "
+                                 f"{drive:,}: a group's traces and its drive are each as long as the group.")
             if self.learned and group.frames < FEWEST_LEARNED_FRAMES:
                 raise ValueError(f"The learned part reads recordings of {FEWEST_LEARNED_FRAMES} frames or more (its "
                                  f"spectrogram's windows of {_N_FFT:,} frames are padded at each end by half a window "
@@ -326,12 +348,14 @@ class SetEncoder(nn.Module):
         n = int(out.shape[0])
         parts = []
         if self.learned:
-            tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill(out[:, None, None], 0.0)
+            # Filled in place, the join being a tensor of its own (its backward keeps nothing of it): one copy of the
+            # group's frames, not two.
+            tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
             coded = self.trace_branch(tracks)
             spectrum = torch.stft(tracks[:, 0], _N_FFT, _HOP, window=self.window, return_complex=True)
             heard = self.spectrogram_branch(torch.log1p(spectrum.abs()))
             parts += [coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)]
-        inputs = _inputs(group).masked_fill(out[:, None], 0.0)
+        inputs = _inputs(group).masked_fill_(out[:, None], 0.0)
         scaled = (torch.minimum(torch.maximum(inputs, self.lo), self.hi) - self.mean) / self.std
         scaled = torch.where(self.is_flag, inputs, scaled)
         parts.append(scaled.masked_fill(self.flagged & (inputs.index_select(1, self.flag_index) == 0), 0.0))
