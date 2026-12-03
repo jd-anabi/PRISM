@@ -15,8 +15,8 @@ z-scoring and the element spread, and ``experiment.json``, the experiment's file
 
 THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: another
 mode, another model, another set of inferred parameters or another order of them, another box, another simulator
-version, record clock or step divisor, and a statistic set this version does not know or computes under another version.
-Then each file is checked against the digest the manifest holds, the experiment is read back from its file, the encoder
+version, record clock or step divisor, and a statistic set this version does not know or computes under another version;
+a record that lacks a part the reading reads is refused under the posterior too, naming the part. Then each file is checked against the digest the manifest holds, the experiment is read back from its file, the encoder
 and the flow are built in their recorded shapes, on the configuration's device, and their states loaded.
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
@@ -195,7 +195,9 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
 def load_set_posterior(store, cfg, ref: str) -> LoadedSetPosterior:
     """The set posterior ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the module's
     account): refused under the posterior for another mode, model, set or order of inferred parameters, box, simulator
-    version, record clock, step divisor or set version, and for a file that is not the one written."""
+    version, record clock, step divisor or set version, for a file that is not the one written, and for a record that
+    lacks a part it reads, naming the part (one that lacks its conditioning or its transform the store itself refuses,
+    as an incomplete record)."""
     try:
         m = store.get("posterior", ref)
         sub = store.path("posterior", ref)
@@ -212,6 +214,17 @@ def load_set_posterior(store, cfg, ref: str) -> LoadedSetPosterior:
                f"today's posterior loader, not as a set posterior.")
     if m.config.get("model") != cfg.model:
         refuse(f"was trained for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
+    try:
+        return _read_back(m, sub, cfg, refuse)
+    except KeyError as missing:
+        raise Refusal(f"Posterior '{label}' has a record that lacks {missing.args[0]!r}, which every set posterior's "
+                      f"record holds: it was changed since it was written.", field="posterior") from None
+
+
+def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
+    """The set posterior of the manifest ``m`` and the folder ``sub`` read back for ``cfg``, past its mode and its model
+    (``load_set_posterior``), ``refuse`` refusing under the posterior; a KeyError for a part its record lacks."""
+    body = m.body
     held, transform = body["conditioning"], body["transform"]
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     if list(transform["param_keys"]) != keys:

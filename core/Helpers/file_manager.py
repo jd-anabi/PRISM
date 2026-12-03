@@ -122,6 +122,14 @@ def atomic_savez(path, arrays: dict, *, retries: int = 3, backoff_s: float = 0.1
     """
     return _atomic_write(path, lambda fh: np.savez(fh, **arrays), retries=retries, backoff_s=backoff_s)
 
+
+def atomic_write_text(path, text: str, *, retries: int = 3, backoff_s: float = 0.1) -> Path:
+    """``text`` written to ``path`` as UTF-8, its line ends as given, so that a crash cannot leave it half-written.
+    Mechanism: :func:`_atomic_write`. For a record's copy to read, ``results.json`` among them: the store hashes every
+    payload into the manifest, and a truncated copy would be hashed as it is."""
+    data = text.encode("utf-8")
+    return _atomic_write(path, lambda fh: fh.write(data), retries=retries, backoff_s=backoff_s)
+
 # --- Regex Definitions ---
 # Float Value (Scientific Notation)
 FLOAT_REGEX = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'

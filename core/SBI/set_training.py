@@ -396,7 +396,7 @@ def encoder_shape(experiment, chosen, *, learned: bool, n_params: int, element_w
     family, length = experiment.family, experiment.family.length
     ends = (length.lo, length.hi) if isinstance(length, experiments.Box) else (length.value, length.value)
     grid = design_draws.length_grid(length, experiment.frame_interval)
-    n_tag = int(design_draws.tag_features(design_draws.draw_designs(family, 0, torch.Generator(), grid),
+    n_tag = int(design_draws.tag_features(design_draws.draw_designs(family, 1, torch.Generator(), grid),
                                           family).shape[-1])
     least = 2 * int(n_params)
     return {"n_numbers": sum(len(one.columns) for one in chosen), "n_entries": len(family.entry_points),
@@ -540,7 +540,7 @@ def _chosen(sets) -> tuple:
     try:
         return tuple(statistic_sets.choose(name, None if only is None else tuple(only)) for name, only in sets)
     except ValueError as error:
-        raise Refusal(f"The statistic sets chosen cannot be read: {error}.", field="sets") from None
+        raise Refusal(f"The statistic sets chosen cannot be read: {str(error).rstrip('.')}.", field="sets") from None
 
 
 def _clock_of(cfg, experiment) -> tuple[float, float, int]:

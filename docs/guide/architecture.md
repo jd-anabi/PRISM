@@ -987,7 +987,10 @@ This section is how `core/tool/` is put together.
   that owns it, read from `core/config.py` or the stage's signature. The exceptions are
   `validate --seed` and `sets train --seed`: the handler always passes a seed, drawing one with
   `random.randrange(2**31)` when none is given (a resumed set training's own instead), so the record
-  names the seed it ran with. `sets train --budget-minutes` is handed to the trainer in seconds.
+  names the seed it ran with. `sets train --budget-minutes` is refused by the handler, in the
+  minutes typed, when it is not a finite number of minutes above 0, and handed to the trainer in
+  seconds. `sets infer --frame-interval` is the inference's own keyword, checked there under its own
+  key, so a refusal of it names that flag and not `--recording`.
   `smoke` passes its own small sizes.
 - **`core.tool.main(argv)` returns an exit code** and never calls `sys.exit`, because the suite runs
   it in process. It parses (argparse's own exit becomes 0 or 2), chooses the store root, installs the

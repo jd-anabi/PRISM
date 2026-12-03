@@ -57,8 +57,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `validate --seed` and `sets train --seed`: when none is given the tool draws a seed and passes it,
   so the record names the seed it ran with (a resumed set training takes its own instead).
   `sets train --budget-minutes` is the one value the tool converts: it is given in minutes and handed
-  to the trainer in seconds, the unit its refusal states. `smoke` is the other way round: its
-  defaults are its own small sizes, which it always passes.
+  to the trainer in seconds; the tool refuses a budget that is not a finite number of minutes above
+  0 itself, in the minutes typed. `smoke` is the other way round: its defaults are its own small
+  sizes, which it always passes.
 - **Flags in full.** argparse accepts an unambiguous prefix of a long flag on every command except
   the `probes` and `sets` modes, which refuse abbreviations so that a flag typed from habit cannot
   silently set a longer one. This page always writes flags in full.
@@ -289,8 +290,10 @@ Two more are set rather than read as settings:
   - `sets train`: the posterior is written only when the training finishes; if a `[fit]` line said
     the training is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
     its last saved pass, and otherwise nothing was kept and the same command starts it again;
-  - `sets infer`: the records are written only when the inference finishes, so nothing was kept, and
-    the same command starts it again;
+  - `sets infer`: the observation's record is written and then the inference's, each only once it
+    is whole, so a stop between the two leaves the observation alone: `artifacts list observation`
+    shows it, newest first, and `artifacts rm observation <id>` removes it; the same command starts
+    the inference again;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -664,7 +667,7 @@ the chosen statistic sets and, unless `--no-learned`, the learned part. It runs 
 - `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set (default the generic set, whole).
 - `--no-learned` — read the statistic sets alone, not the learned part, which reads each recording's frames and spectrogram.
 - `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded, or a resumed training's own).
-- `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool hands the trainer seconds (default 55).
+- `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool refuses one that is not a finite number of minutes above 0, in the minutes typed, and hands the trainer seconds (default 55).
 - `--pass-rows N` — the rows of a training pass (default 262144).
 - `--validation-rows N` — the rows of the validation, drawn once (default 8192).
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed training's own).
@@ -680,13 +683,14 @@ posterior is written. After a Ctrl-C, a crash or a power cut, the same command w
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
 kept training's own, since a resume on another seed is refused.
 
-**Refuses**, before anything is spent: a prior that is not there or does not match `--bounds`, one
-made for another model being taken when its parameters, their order and their ends and its log box
-are the box's, and refused naming what differs otherwise `(--prior)`; an
-experiment file that is not there or that the experiment's reader refuses `(--experiment)`; a device
-that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a knob that is not a number
-of its kind, naming its flag (`--pass-rows`, `--validation-rows`, `--batch-frames`, `--call-frames`,
-`--max-passes`, and `--budget-minutes`, whose refusal states the budget in seconds); a statistic set
+**Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of
+minutes above 0, in the minutes typed `(--budget-minutes)`. Then, before anything is spent: a prior
+that is not there or does not match `--bounds`, one made for another model being taken when its
+parameters, their order and their ends and its log box are the box's, and refused naming what
+differs otherwise `(--prior)`; an experiment file that is not there or that the experiment's reader
+refuses `(--experiment)`; a device that is not the card `(--device)`; a `--seed` out of range
+`(--seed)`; a knob that is not a number of its kind, naming its flag (`--pass-rows`,
+`--validation-rows`, `--batch-frames`, `--call-frames` and `--max-passes`); a statistic set
 or a number of one this version does not know `(--set)`; a choice with nothing to read, no
 statistic set's numbers and no learned part `(--no-learned)`; a model that is not one of one's own
 `(--model)`; an experiment the training cannot take `(--experiment)`: of another model or of more
@@ -716,8 +720,8 @@ condition's drive at its own frame times, as a training reduces the recordings i
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to draw from, by name or id, one `sets train` wrote over this bounds file.
 - `--experiment NAME` — required: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
-- `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
-- `--frame-interval S` — the seconds between the frames of every recording that gives none after `@` (default none: each recording gives its own after @).
+- `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
+- `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
 - `--n-samples N` — the samples drawn from the posterior (default 1000).
 
 **Writes** two records and prints a line for each: the observation, never named,
@@ -734,9 +738,11 @@ warned about on stderr, by its number and its file, and the inference still runs
 **Refuses**, before any recording is reduced: a posterior that is not there, is not a set
 posterior, or does not match `--bounds` `(--posterior)`; an experiment file that is not there or
 that the experiment's reader refuses, and an experiment of another model, of more than one channel,
-or that records its channel or its frame interval otherwise than the posterior's training did
-`(--experiment)`; an `--n-samples` below 1 `(--n-samples)`; a taken name; and a model that is not
-one of one's own `(--model)`. Then the recordings, each refusal naming the recording at fault by its
+or that records its channel or its frame interval otherwise than the posterior's training did, and
+an experiment holding a condition named `spontaneous`, which stands for none `(--experiment)`; an
+`--n-samples` below 1 `(--n-samples)`; a taken name; a model that is not one of one's own
+`(--model)`; and a `--frame-interval` that is not a number above 0, or more than 1 % from the
+experiment's `(--frame-interval)`. Then the recordings, each refusal naming the recording at fault by its
 number among the `--recording` flags, from 1, and its file, and ending `(--recording)`: a frame
 interval missing, not a number above 0, or more than 1 % from the experiment's; a condition the
 experiment does not hold, or one the family the posterior was trained on could not draw; a recording

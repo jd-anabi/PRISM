@@ -163,12 +163,16 @@ def draw_designs(family: Family, rows: int, generator: torch.Generator, grid: tu
     entry points, their settings and their signs, at every place whether it is kept or not; then the lengths, at every
     slot.
 
-    A ValueError for rows that are not a whole number at least 0; a grid that is not whole numbers of frames, at least
-    two, ascending, each once; and a family that draws a condition with no kind or no entry point to draw its
-    components from, or none of whose designs holds a number of recordings within its range of recordings in all and
-    at least one, which would be drawn again for ever."""
-    if isinstance(rows, bool) or not isinstance(rows, numbers.Integral) or rows < 0:
-        raise ValueError(f"The rows drawn are a whole number at least 0; got {rows!r}.")
+    A ValueError for rows that are not a whole number from 1; a generator that is not a processor's torch generator
+    (with none, torch would read its own, and the same generator would no longer give the same designs); a grid that
+    is not whole numbers of frames, at least two, ascending, each once; and a family that draws a condition with no
+    kind or no entry point to draw its components from, or none of whose designs holds a number of recordings within
+    its range of recordings in all and at least one, which would be drawn again for ever."""
+    if isinstance(rows, bool) or not isinstance(rows, numbers.Integral) or rows < 1:
+        raise ValueError(f"The rows drawn are a whole number from 1; got {rows!r}.")
+    if not isinstance(generator, torch.Generator) or generator.device.type != "cpu":
+        raise ValueError(f"The designs are drawn by the generator given, a processor's torch generator, and by no "
+                         f"other; got {generator!r}.")
     grid = tuple(grid)
     fewest = experiments.FEWEST_FRAMES
     if (not grid or any(isinstance(frames, bool) or not isinstance(frames, numbers.Integral) or frames < fewest

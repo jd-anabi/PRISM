@@ -767,6 +767,19 @@ def test_tags_of_another_shape_than_the_batch_and_the_encoder_are_refused(family
                 read(batch, wrong)
 
 
+def test_a_batch_without_its_designs_is_refused_naming_them(family):
+    """A batch handed in without its designs (as the scaling's fit takes one, reading none) is refused by the
+    representation and by the elements alike, naming the designs the tags are read against, rather than failing on an
+    attribute of nothing."""
+    designs = _drawn(family, 3, seed=35)
+    batch, tags = _batch(designs, _recorded(designs, seed=36)), tag_features(designs, family)
+    bare = replace(batch, designs=None)
+    encoder = _encoder()
+    for read in (encoder, encoder.elements):
+        with pytest.raises(ValueError, match="designs.*got None"):
+            read(bare, tags)
+
+
 def test_a_group_whose_length_is_not_its_traces_or_its_drives_is_refused(family):
     """A group's length is its traces' and its drive's: a group whose frames are not its traces' length, or its
     drive's, is refused by the representation and by the elements alike, with the learned part and without, naming the

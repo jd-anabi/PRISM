@@ -186,7 +186,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # training and inferring on sets of recordings, which only the command line runs yet
     "pass_rows": None, "validation_rows": None, "batch_frames": None, "call_frames": None, "max_passes": None,
     "wall_s": None, "sets": None, "learned": None, "recording": None, "recording_condition": None,
-    "recordings": None, "recording_length": None, "recording_interval": None,
+    "recordings": None, "recording_length": None, "recording_interval": None, "frame_interval": None,
 }
 
 

@@ -87,9 +87,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is a pick, not a setting": ("prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si",
                                     "recording_spont", "recording_forced", "recording_probe",
                                     "drive_amplitude", "drive_frequency", "drive_phase",
-                                    # the bench recordings an inference from sets of recordings is given
+                                    # the bench recordings an inference from sets of recordings is given, and the
+                                    # frame interval given for those that give none of their own
                                     "recording", "recording_condition", "recordings", "recording_length",
-                                    "recording_interval"),
+                                    "recording_interval", "frame_interval"),
     "it is the folder the plan stands in": ("model",),
     "an experiment is chosen with the model, which a plan does not set yet": ("experiment",),
     "it is a setting of a training on sets of recordings, which no step of the window runs yet": (

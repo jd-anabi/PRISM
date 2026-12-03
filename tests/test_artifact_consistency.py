@@ -327,6 +327,20 @@ def test_atomic_savez_round_trips_and_cannot_be_torn(tmp_path):
         np.savez = real_savez
 
 
+def test_atomic_write_text_keeps_its_line_ends_and_cannot_be_torn(tmp_path, monkeypatch):
+    """A record's copy to read (an inference's results.json) is written as UTF-8 with its line ends as given, and a
+    write that fails once its bytes have landed leaves the file it was replacing whole and no copy beside it."""
+    path = tmp_path / "results.json"
+    first = '{\n  "median": 0.5,\n  "name": "ké"\n}'
+    file_manager.atomic_write_text(path, first)
+    assert path.read_bytes() == first.encode("utf-8")
+    monkeypatch.setattr(file_manager.os, "fsync", _failing(os.fsync))
+    with pytest.raises(_WriteFailed):
+        file_manager.atomic_write_text(path, '{"torn": true}')
+    assert path.read_bytes() == first.encode("utf-8"), "a torn write clobbered the copy it was replacing"
+    assert not (tmp_path / "results.json.tmp").exists(), "a failed write left its temp behind"
+
+
 def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(tmp_path):
     """The writer replaces a file by renaming a finished copy over it, and tries the rename ``retries`` times. Asked for
     no try at all it would write the copy and never rename it: nothing replaced, a stray copy left beside the file, and

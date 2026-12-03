@@ -123,6 +123,7 @@ FLAG: dict[str, str | None] = {
     "recordings": "--recording",
     "recording_length": "--recording",
     "recording_interval": "--recording",
+    "frame_interval": "--frame-interval",   # the frame interval of every recording that gives none of its own
     # the diagnostics' knobs
     "repeats": "--repeats",
     "n_points": "--n-points",

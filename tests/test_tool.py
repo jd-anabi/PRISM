@@ -593,17 +593,20 @@ def _sets_infer_argv(bounds, *more):
 
 def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeypatch, capsys):
     """Every flag of ``sets infer`` is one keyword of the inference, given only when the flag is; each --recording is
-    one recording, its file, its condition (None for spontaneous) and its frame interval, from after its @ or else
-    --frame-interval, or none at all, which the inference refuses. A file's name may hold an = or an @: the condition
-    is after the last =. A recording that cannot be one is a usage error, and nothing is loaded."""
+    one recording, its file, its condition (None for spontaneous) and its frame interval from after its @, or none;
+    --frame-interval is the inference's own keyword, the frame interval of each recording that gives none, checked
+    there under its own key, and a recording given none by either the inference refuses. A file's name may hold an =
+    or an @: the condition is after the last =. A recording that cannot be one is a usage error, and nothing is
+    loaded."""
     from core import experiments
     from core.SBI import set_inference, set_records
     from core.SBI.set_inference import GivenRecording
     bounds, cell, root = tool_env
     posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),))
     loads, read = [], []
     monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
-    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
     inferred = _Rec(SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
                                     manifest=SimpleNamespace(parents={})))
     monkeypatch.setattr(set_inference, "infer_sets", inferred)
@@ -613,12 +616,12 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
                                  "--n-samples", "50", "--name", "i1", "--note", "n")) == 0
     assert loads == ["sp"]
     (cfg, got, experiment, recordings), kw = inferred.calls[0]
-    assert got is posterior and experiment == "EXPERIMENT"
+    assert got is posterior and experiment is held
     assert read == [config.experiments_folder(cfg.model) / "development.json"]
-    assert recordings == [GivenRecording("a.npy", None, 0.001), GivenRecording("b.npy", "tone", 0.002),
+    assert recordings == [GivenRecording("a.npy", None, 0.001), GivenRecording("b.npy", "tone", None),
                           GivenRecording("c=d@e.npy", "tone", 0.00101)]
-    assert set(kw) == {"n_samples", "name", "note", "store"}
-    assert (kw["n_samples"], kw["name"], kw["note"]) == (50, "i1", "n")
+    assert set(kw) == {"frame_interval", "n_samples", "name", "note", "store"}
+    assert (kw["frame_interval"], kw["n_samples"], kw["name"], kw["note"]) == (0.002, 50, "i1", "n")
 
     inferred.calls.clear()
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone")) == 0
@@ -634,11 +637,52 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
         assert inferred.calls == [] and loads == [] and "--recording" in capsys.readouterr().err, bad
 
 
+def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
+    """A recording's condition ``spontaneous`` stands for none, so an experiment holding a condition of that name is
+    refused under the experiment, naming the condition and asking for it to be renamed, before any recording is
+    read."""
+    from core import experiments
+    from core.SBI import set_inference, set_records
+    bounds, cell, root = tool_env
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: SimpleNamespace(id="sp"))
+    held = SimpleNamespace(name="development",
+                           conditions=(SimpleNamespace(name="tone"), SimpleNamespace(name="spontaneous")))
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: held)
+    inferred = _Rec(None)
+    monkeypatch.setattr(set_inference, "infer_sets", inferred)
+    capsys.readouterr()
+    assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone@0.001")) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert len(refused) == 1 and refused[0].endswith(" (--experiment)"), refused
+    assert "'spontaneous'" in refused[0] and "no condition" in refused[0] and "rename" in refused[0], refused
+    assert inferred.calls == []
+
+
+def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(tool_env, monkeypatch, capsys):
+    """``--budget-minutes`` is refused by the tool, before anything is loaded, in the minutes typed, when it is not a
+    finite number of minutes above 0, or past what a finite number of seconds holds: never in the seconds the trainer
+    is handed."""
+    from core.SBI import set_records, set_training
+    bounds, cell, root = tool_env
+    priors = []
+    monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: priors.append(ref))
+    trained = _Rec(_art(root, "posterior"))
+    monkeypatch.setattr(set_training, "train_sets", trained)
+    for typed, said in (("-1.5", "-1.5"), ("0", "0"), ("nan", "nan"), ("inf", "inf"), ("1e307", "1e+307")):
+        capsys.readouterr()
+        assert main(_sets_train_argv(bounds, "--budget-minutes", typed)) == 1, typed
+        refused = _refused_lines(capsys.readouterr().err)
+        assert len(refused) == 1 and refused[0].endswith(" (--budget-minutes)"), refused
+        assert f"minutes above 0; got {said}." in refused[0] and "seconds" not in refused[0], refused
+    assert priors == [] and trained.calls == []
+
+
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     """The family's two modes, train and infer, take none of today's chi, cache or acceptance flags and none of each
     other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets each
-    mode's own note: a set training names its kept training, and an inference keeps nothing. ``--help`` costs no
-    torch import, checked in a FRESH interpreter because this process imported torch long ago."""
+    mode's own note: a set training names its kept training, and an inference names the observation a stop between
+    its two records leaves, and how to remove it. ``--help`` costs no torch import, checked in a FRESH interpreter
+    because this process imported torch long ago."""
     import subprocess
     import sys
 
@@ -682,6 +726,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.INFER_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    assert "artifacts rm observation <id>" in tool_sets.INFER_INTERRUPT_NOTE
 
     probe = ("import sys\n"
              "from core.tool import main\n"

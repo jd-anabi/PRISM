@@ -46,7 +46,9 @@ On the processor:
     * today's lists of kept trainings skip a set fit, which the set trainer's own list holds;
     * a kept set training's lines name no simulation set: a stop before its first pass and a resume say their own;
     * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, set
-      of inferred parameters or order of them, box, simulator, record clock or set version;
+      of inferred parameters or order of them, box, simulator, record clock or set version, and a record that lacks a
+      part it reads, naming the part; a choice of sets that cannot be read is refused, its reason ending the sentence
+      once;
     * the posterior's record holds the family, the sets with their versions, the simulator and the clock;
     * time scales that would take a row's longest recording past the fine-step guard are drawn again, and counted;
     * the parameters are z-scored by the mean and spread of 65,536 seeded draws;
@@ -1130,6 +1132,39 @@ def test_the_set_loader_refuses_another_mode_model_box_simulator_clock_or_set_ve
         set_records.load_set_posterior(store, cfg, loaded.id)
     assert refused.value.field == "posterior"
     assert said in str(refused.value), str(refused.value)
+
+
+@pytest.mark.parametrize("edit, missing", [
+    (lambda body: body["transform"].pop("param_keys"), "'param_keys'"),
+    (lambda body: body["conditioning"].pop("sets"), "'sets'"),
+    (lambda body: body["transform"].pop("nd_lows"), "'nd_lows'"),
+    (lambda body: body["conditioning"].pop("encoder"), "'encoder'"),
+    (lambda body: body["conditioning"]["experiment"].pop("name"), "'name'"),
+], ids=["parameters", "sets", "box", "encoder", "experiment-name"])
+def test_the_set_loader_refuses_a_record_missing_a_part_naming_it(cfg, store, edit, missing):
+    """A set posterior's record whose body lacks a part the loader reads is refused under the posterior, naming the
+    part, as the store's other malformed records are, not left to a bare KeyError. (A body that lacks its conditioning
+    or its transform whole the store itself refuses, as an incomplete record.)"""
+    loaded = _written_posterior(store, cfg, _prior(store, cfg))
+    path = loaded.path / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    edit(manifest["body"])
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(Refusal) as refused:
+        set_records.load_set_posterior(store, cfg, loaded.id)
+    assert refused.value.field == "posterior"
+    assert missing in str(refused.value) and "lacks" in str(refused.value), str(refused.value)
+
+
+def test_a_choice_of_sets_that_cannot_be_read_is_said_with_one_full_stop(monkeypatch):
+    """A choice the statistic sets refuse is refused under the sets, the reason given ending the sentence once."""
+    def refused(name, only=None):
+        raise ValueError("this choice cannot be read.")
+
+    monkeypatch.setattr(set_training.statistic_sets, "choose", refused)
+    with pytest.raises(Refusal) as said:
+        set_training._chosen((("generic", None),))
+    assert str(said.value).endswith(": this choice cannot be read.") and ".." not in str(said.value), str(said.value)
 
 
 def test_time_scales_past_the_guard_are_redrawn_and_counted(cfg, store):

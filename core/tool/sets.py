@@ -11,14 +11,17 @@ when the handler runs. A name with a folder in it is a usage error.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
-the trainer its budget in seconds, the unit the trainer takes and its refusal states. Each ``--set`` is a statistic
-set's name, alone for the whole set or followed by ``=`` and the numbers or groups chosen from it, separated by
-commas. And ``--seed``, when not given, is drawn and handed on, as ``validate`` draws its own, so that the record names
-the seed the training ran with; a resumed training's own is read from it instead, since a resume with another seed is
-refused. Each ``--recording`` is one recording: its file, then ``=`` and the condition it was recorded under
-(``spontaneous`` for none), then, after ``@``, the seconds between its frames, else ``--frame-interval``'s, else none,
-which the inference refuses. The condition is after the last ``=`` and its frame interval after the ``@`` that
-follows it, so a file's name may hold either.
+the trainer its budget in seconds, the unit the trainer takes; a budget that is not a finite number of minutes above 0
+is refused here, before anything is loaded, in the minutes typed. Each ``--set`` is a statistic set's name, alone for
+the whole set or followed by ``=`` and the numbers or groups chosen from it, separated by commas. And ``--seed``, when
+not given, is drawn and handed on, as ``validate`` draws its own, so that the record names the seed the training ran
+with; a resumed training's own is read from it instead, since a resume with another seed is refused. Each
+``--recording`` is one recording: its file, then ``=`` and the condition it was recorded under (``spontaneous`` for
+none), then, after ``@``, the seconds between its frames. The condition is after the last ``=`` and its frame interval
+after the ``@`` that follows it, so a file's name may hold either. ``--frame-interval`` is the inference's own keyword,
+the frame interval of each recording that gives none after ``@``, checked by the inference under a key of its own; a
+recording given none by either the inference refuses. Since ``spontaneous`` stands for no condition, an experiment
+holding a condition of that name is refused under the experiment, once it is read and before any recording is.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -32,6 +35,7 @@ prior for such a model, so ``sets train`` takes the prior it made for another mo
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
 """
+import math
 import random
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,9 +49,11 @@ TRAIN_INTERRUPT_NOTE = ("a training on sets of recordings writes its posterior o
                         "above says the training is kept as fit <id>, the same command with --resume-fit <id> "
                         "continues it from its last saved pass; otherwise nothing was kept, and the same command "
                         "starts it again.")
-#: What Ctrl-C leaves behind in an inference: nothing, since its records are written only when it ends.
-INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its records only when it finishes, so nothing "
-                        "was kept and there is nothing to clear; the same command starts it again.")
+#: What Ctrl-C leaves behind in an inference: its observation's record, when the stop falls between its two records.
+INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its observation's record and then its "
+                        "inference's, each only once it is whole. A stop between the two leaves the observation alone: "
+                        "python -m core artifacts list observation shows it, newest first, and python -m core artifacts "
+                        "rm observation <id> removes it. The same command starts the inference again.")
 
 _TRAIN = "sets train"
 _INFER = "sets infer"
@@ -89,14 +95,14 @@ def _chosen_sets(specs) -> "tuple | None":
     return tuple(chosen)
 
 
-def _given_recordings(specs, frame_interval):
-    """Each ``--recording`` as the inference takes it, its frame interval ``frame_interval`` when it gives none."""
+def _given_recordings(specs):
+    """Each ``--recording`` as the inference takes it, its frame interval None when it gives none after ``@``."""
     from core.SBI.set_inference import GivenRecording
     given = []
     for spec in specs:
         path, sep, rest = str(spec).rpartition("=")
         condition, at, seconds = rest.partition("@")
-        interval = frame_interval
+        interval = None
         if at:
             try:
                 interval = float(seconds)
@@ -127,10 +133,32 @@ def _experiment(cfg, name: str):
     return experiments.read_experiment(config.experiments_folder(cfg.model) / f"{name}.json")
 
 
+def _budget_s(minutes) -> "float | None":
+    """``--budget-minutes`` in seconds, None when not given; refused, in the minutes typed, for one that is not a finite
+    number of minutes above 0 or whose seconds are past a finite number."""
+    if minutes is None:
+        return None
+    if not math.isfinite(minutes) or minutes <= 0 or not math.isfinite(minutes * 60.0):
+        from core.refusals import Refusal
+        raise Refusal(f"The wall-clock budget is a finite number of minutes above 0; got {minutes:g}.", field="wall_s")
+    return minutes * 60.0
+
+
+def _refuse_a_condition_named_spontaneous(experiment) -> None:
+    """Refuse, under the experiment, an experiment holding a condition named ``spontaneous``: a ``--recording``'s
+    condition of that name stands for none, so no recording could be under it."""
+    if any(condition.name == "spontaneous" for condition in experiment.conditions):
+        from core.refusals import Refusal
+        raise Refusal(f"The experiment '{experiment.name}' holds a condition named 'spontaneous', and a recording's "
+                      f"condition spontaneous stands for no condition: rename the condition in the experiment's file.",
+                      field="experiment")
+
+
 # ── the handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _train(args, store) -> int:
     name = _experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
+    wall_s = _budget_s(args.budget_minutes)
     from core.SBI import set_fit_state, set_records, set_training
     cfg = _config(args)
     prior = set_records.load_training_prior(store, cfg, args.prior)
@@ -146,8 +174,8 @@ def _train(args, store) -> int:
     given = knobs(args, *_TRAIN_KNOBS)
     if sets is not None:
         given["sets"] = sets
-    if args.budget_minutes is not None:
-        given["wall_s"] = args.budget_minutes * 60.0
+    if wall_s is not None:
+        given["wall_s"] = wall_s
     posterior = set_training.train_sets(cfg, prior, experiment, learned=not args.no_learned, seed=seed,
                                         device=str(cfg.hw.device), name=args.name, note=args.note, store=store,
                                         **given)
@@ -157,13 +185,14 @@ def _train(args, store) -> int:
 
 def _infer(args, store) -> int:
     name = _experiment_name(args.experiment)
-    given = _given_recordings(args.recordings, args.frame_interval)
+    given = _given_recordings(args.recordings)
     from core.SBI import set_inference, set_records
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior)
     experiment = _experiment(cfg, name)
+    _refuse_a_condition_named_spontaneous(experiment)
     inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
-                                         store=store, **knobs(args, "n_samples"))
+                                         store=store, **knobs(args, "n_samples", "frame_interval"))
     observation = inference.manifest.parents.get("observation")
     if observation:
         report(SimpleNamespace(kind="observation", path=store.path("observation", observation)))
@@ -219,8 +248,9 @@ def _register_infer(modes) -> None:
     infer.add_argument("--recording", dest="recordings", action="append", required=True,
                        metavar="PATH=CONDITION[@S]",
                        help="a recording: its file (.npy, or .csv whose last column is read), = and the experiment's "
-                            "condition it was recorded under (spontaneous for none), and @ and the seconds between "
-                            "its frames; give it once a recording")
+                            "condition it was recorded under (spontaneous for none, so no condition of the "
+                            "experiment's may be named spontaneous), and @ and the seconds between its frames; give "
+                            "it once a recording")
     _value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
                 help="the seconds between the frames of each recording that gives none after @")
     _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",

@@ -18,9 +18,17 @@ recordings of 1 to 2 s, its networks fresh:
       their order; the inference's record holds the samples and each recording's in-distribution reading, and the
       command line's list and show read both;
     * a recording past the range the training saw is warned about by its number and its file, and the inference still
-      runs;
+      runs; one whose element lies past the distance threshold alone is warned about by its distance; a posterior
+      that holds no element spread checks no recording, says so once, and records that none was checked;
     * each check of a recording refuses before anything is reduced, naming the recording and the setting at fault, and
-      nothing is written; an experiment that records otherwise than the posterior's is refused the same way;
+      nothing is written; an experiment that records otherwise than the posterior's is refused the same way; so are the
+      counts a set is held to at their fewest, a condition from a family that draws spontaneous recordings alone, and
+      a condition of more components than the family draws;
+    * the frame interval given for the recordings that give none of their own is theirs, a recording's own kept, and
+      it is refused under its own key;
+    * a recording that reduces to numbers that are not all finite is refused once reduced, and nothing is written;
+    * the copy of the results to read is written by the atomic writer, and a stop between the observation's record and
+      the inference's leaves the observation;
     * today's observation loader refuses an observation of sets by its mode.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
 inside the box.
@@ -29,6 +37,7 @@ Everything is written to the suites' temp store; the models are registered from 
 """
 import functools
 import hashlib
+import json
 import logging
 import math
 from dataclasses import replace
@@ -42,7 +51,7 @@ import torch
 from core import cli, config, registry, rng
 from core.artifacts import ArtifactStore
 from core.experiments import Box, ComponentSpec, Condition, read_experiment
-from core.Helpers import units
+from core.Helpers import file_manager, units
 from core.refusals import Refusal
 from core.SBI import design_draws, hybrid, set_inference, set_records, set_simulation, set_training, statistic_sets
 from core.SBI.set_encoder import flags_of
@@ -412,6 +421,163 @@ def test_an_experiment_that_records_otherwise_than_the_posteriors_is_refused(cfg
         set_inference.infer_sets(cfg, held.posterior, edit(held.experiment), given, n_samples=4, store=store)
     assert refused.value.field == "experiment" and said in str(refused.value), str(refused.value)
     assert store.list("observation") == [] and store.list("inference") == []
+
+
+def test_the_frame_interval_given_for_recordings_that_give_none_is_theirs(cfg, held, tmp_path):
+    """The frame interval given beside the recordings is the frame interval of each that gives none of its own; one that
+    gives its own keeps it."""
+    given = [GivenRecording(_ok(tmp_path, "a"), None, None), GivenRecording(_ok(tmp_path, "b"), None, 0.001005)]
+    observed = set_inference.checked(cfg, held.posterior, held.experiment, given, frame_interval=0.000995)
+    assert [one.given.frame_interval for one in observed] == [0.000995, 0.001005]
+
+
+@pytest.mark.parametrize("shared, said", [
+    (-0.001, "-0.001"), (math.nan, "nan"), (True, "True"), (0.00102, "1 %"),
+], ids=["negative", "nan", "a-truth-value", "off"])
+def test_a_frame_interval_given_for_recordings_that_give_none_is_refused_under_its_own_key(
+        cfg, held, store, tmp_path, monkeypatch, shared, said):
+    """The frame interval given for every recording that gives none of its own is checked as a recording's is, and
+    refused under its own key, so that the front end names what gave it, before anything is read or reduced."""
+    def reduced(*_args, **_kwargs):
+        raise AssertionError("a recording was reduced")
+
+    monkeypatch.setattr(set_inference, "observed_batch", reduced)
+    given = [GivenRecording(_ok(tmp_path, "a"), None, None)]
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, held.posterior, held.experiment, given, frame_interval=shared, n_samples=4,
+                                 store=store)
+    message = str(refused.value)
+    assert refused.value.field == "frame_interval", (refused.value.field, message)
+    assert said in message and "Recording" not in message, message
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+def _with_family(held, cfg, **edits):
+    """The posterior read back afresh, its family's counts ``edits``."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    posterior.family = replace(posterior.family, **edits)
+    return posterior
+
+
+def _three_components(experiment):
+    """The experiment with a condition of its own of three tones on F, more than the family's two."""
+    tone = ComponentSpec("sin", "F", {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}, 1)
+    return replace(experiment, conditions=experiment.conditions + (Condition("three", (tone, tone, tone)),))
+
+
+@pytest.mark.parametrize("family, recordings, experiment, field, said", [
+    (dict(recordings=(3, 32)), [None], None, "recordings", "are 2, and the family"),
+    (dict(spontaneous=(3, 8)), [None], None, "recordings", "hold 2 spontaneous ones"),
+    (dict(conditions=(2, 12)), ["tone"], None, "recordings", "are under 1 conditions"),
+    (dict(repeats=(2, 6)), ["tone"], None, "recordings", "hold 1 under the condition 'tone'"),
+    (dict(conditions=(0, 0)), ["tone"], None, "recording_condition", "spontaneous recordings alone"),
+    (dict(), ["three"], _three_components, "recording_condition", "of 3 components"),
+], ids=["fewest-recordings", "fewest-spontaneous", "fewest-conditions", "fewest-repeats", "spontaneous-only-family",
+        "too-many-components"])
+def test_the_counts_and_the_family_a_set_is_held_to_refuse_it_before_anything_is_read(
+        cfg, held, store, tmp_path, monkeypatch, family, recordings, experiment, field, said):
+    """A set of recordings is held to the family the posterior was trained on: fewer recordings, spontaneous ones,
+    conditions or recordings of a condition than it draws in a set, a condition from a family that draws spontaneous
+    recordings alone, and a condition of more components than it draws, are each refused, before any recording is
+    read."""
+    def read_one(*_args, **_kwargs):
+        raise AssertionError("a recording was read")
+
+    monkeypatch.setattr(set_inference, "_read_one", read_one)
+    posterior = _with_family(held, cfg, **family)
+    given = [GivenRecording(str(tmp_path / "first.npy"), None, _INTERVAL)]
+    given += [GivenRecording(str(tmp_path / f"r{k}.npy"), name, _INTERVAL) for k, name in enumerate(recordings)]
+    chosen = held.experiment if experiment is None else experiment(held.experiment)
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, posterior, chosen, given, n_samples=4, store=store)
+    message = str(refused.value)
+    assert refused.value.field == field and said in message, (refused.value.field, message)
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+def test_a_recording_that_reduces_to_numbers_not_all_finite_is_refused_before_anything_is_written(cfg, held, store,
+                                                                                                tmp_path):
+    """A recording of one value throughout reads, and reduces to numbers that are not all finite: refused under the
+    recording, naming it, once reduced and before anything is drawn or written."""
+    flat = tmp_path / "flat.npy"
+    np.save(flat, np.full(1500, 3.0))
+    given = [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL), GivenRecording(str(flat), None, _INTERVAL)]
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=store)
+    message = str(refused.value)
+    assert refused.value.field == "recording" and "Recording 2" in message and "not all finite" in message, message
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+def test_a_posterior_with_no_element_spread_checks_no_recording_and_says_so(cfg, held, store, tmp_path, caplog):
+    """A posterior whose training fitted no element spread draws all the same: one warning says that no recording is
+    checked, each recording's reading is empty, and the record says the recordings were not checked."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    posterior.spread = None
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment,
+                                         [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)], n_samples=8,
+                                         store=store)
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "holds no element spread" in warned[0], warned
+    assert inference.results["in_distribution_checked"] is False
+    (reading,) = inference.results["recordings"]
+    assert [reading[key] for key in ("distance", "distance_threshold", "excursion", "excursion_threshold",
+                                     "outside")] == [None] * 5
+    assert tuple(torch.load(inference.samples_path, weights_only=False).shape)[0] == 8
+
+
+def test_a_recordings_element_far_from_the_training_ones_is_warned_by_its_distance(cfg, held, store, tmp_path, caplog):
+    """The element spread's distance threshold cut to 0, its excursion's left wide: each recording lies outside by its
+    element's squared distance alone, and is warned about, by its number and its file, the distance said; the
+    inference still runs."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    posterior.spread = replace(posterior.spread, distance_threshold=0.0, excursion_threshold=1e30)
+    path = _ok(tmp_path, "a")
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, [GivenRecording(path, None, _INTERVAL)],
+                                         n_samples=8, store=store)
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "Recording 1" in warned[0] and path in warned[0], warned
+    assert "squared distance" in warned[0] and "(the threshold, their 99.9th percentile, is 0)" in warned[0], warned
+    (reading,) = inference.results["recordings"]
+    assert reading["outside"] is True and reading["distance"] > 0.0 and reading["excursion"] <= 1e30
+
+
+def test_the_results_copy_to_read_is_written_by_the_atomic_writer(cfg, held, store, tmp_path, monkeypatch):
+    """The inference's ``results.json``, its results' copy to read, is written by the atomic writer, as the store's
+    other payloads are, so that a stop cannot leave it torn and hashed as it is; it holds the results the record
+    holds."""
+    written, atomic = [], file_manager.atomic_write_text
+
+    def recorded(path, text, **kwargs):
+        written.append(Path(path).name)
+        return atomic(path, text, **kwargs)
+
+    monkeypatch.setattr(file_manager, "atomic_write_text", recorded)
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                         [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)], n_samples=4,
+                                         store=store)
+    assert written == ["results.json"]
+    assert json.loads((inference.path / "results.json").read_text(encoding="utf-8")) == inference.results
+
+
+def test_a_stop_between_the_two_records_leaves_the_observation_alone(cfg, held, store, tmp_path, monkeypatch):
+    """The observation's record is written whole first, then the inference's: a stop between the two leaves the
+    observation, which the store lists, and no inference."""
+    create = type(store).create
+
+    def stopping(self, kind, *args, **kwargs):
+        if kind == "inference":
+            raise KeyboardInterrupt
+        return create(self, kind, *args, **kwargs)
+
+    monkeypatch.setattr(type(store), "create", stopping)
+    with pytest.raises(KeyboardInterrupt):
+        set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                 [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)], n_samples=4, store=store)
+    assert [row.complete for row in store.list("observation")] == [True]
+    assert store.list("inference") == []
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

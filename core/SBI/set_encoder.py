@@ -309,8 +309,9 @@ class SetEncoder(nn.Module):
     def elements(self, batch, tags: torch.Tensor) -> list[torch.Tensor]:
         """Each group's element vectors, for ``batch`` (a ``SetBatch``) and its tags ``tags``: a ``(n, element width)``
         float32 tensor for each of its groups, in its order, a recording a row, NaN throughout for a recording that is
-        not finite. A ValueError for tags of another shape than the batch's designs and the encoder's tag give, (rows,
-        slots, components, tag), or that are not a tensor; for a group whose numbers or drive are of another width than
+        not finite. A ValueError for a batch without its designs (None in their place); for tags of another shape
+        than the batch's designs and the encoder's tag give, (rows, slots, components, tag), or that are not a tensor;
+        for a group whose numbers or drive are of another width than
         the encoder's, or whose traces or drive are not as long as the group; and, with the learned part, for a group of
         fewer than ``FEWEST_LEARNED_FRAMES``."""
         return [element.masked_fill(~finite[:, None], math.nan) for _group, element, finite in self._read(batch, tags)]
@@ -320,6 +321,8 @@ class SetEncoder(nn.Module):
         """Each group of ``batch``, its recordings' elements and whether each is finite, the refusals ``elements``
         names made first."""
         designs = batch.designs
+        if designs is None:
+            raise ValueError("A batch is read with its designs, which its tags are read against; got None.")
         wanted = (int(batch.rows), int(designs.present.shape[1]), int(designs.kind.shape[2]), self.n_tag)
         if not isinstance(tags, torch.Tensor) or tuple(tags.shape) != wanted:
             given = tuple(tags.shape) if isinstance(tags, torch.Tensor) else type(tags).__name__

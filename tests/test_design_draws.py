@@ -497,18 +497,22 @@ def test_the_length_grid_lies_inside_its_box_on_whole_frames():
 # ── what cannot be drawn, designed or tagged ─────────────────────────────────────────────────────────────────────────
 
 def test_what_cannot_be_drawn_designed_or_tagged_is_a_value_error(development, family):
-    """A caller's mistake, each a ValueError saying what was wrong: a count of rows that is not a whole number at least
-    0; a grid that is not whole numbers of frames, at least two, ascending; a family none of whose designs holds a
-    recording within its range of recordings in all; a grid of lengths at a frame interval that is not above 0, of a
-    size below 2, of a fixed length that is not a whole number of frames, or of a box that holds no whole number of
-    frames, at least two; an experiment's design of no recording, of a condition it does not hold or of a length
-    below two frames; and a tag of a component its family could not draw, of a kind it does not draw, on an entry
-    point it does not name, or with a setting outside its box."""
+    """A caller's mistake, each a ValueError saying what was wrong: a count of rows that is not a whole number from 1; a
+    generator that is not a processor's torch generator (with none, torch's own would be read, and the same generator
+    would no longer give the same designs); a grid that is not whole numbers of frames, at least two, ascending; a
+    family none of whose designs holds a recording within its range of recordings in all; a grid of lengths at a frame
+    interval that is not above 0, of a size below 2, of a fixed length that is not a whole number of frames, or of a box
+    that holds no whole number of frames, at least two; an experiment's design of no recording, of a condition it does
+    not hold or of a length below two frames; and a tag of a component its family could not draw, of a kind it does not
+    draw, on an entry point it does not name, or with a setting outside its box."""
     generator = torch.Generator().manual_seed(0)
     cases = [
         (lambda: draw_designs(family, -1, generator, _GRID), "rows"),
         (lambda: draw_designs(family, True, generator, _GRID), "rows"),
         (lambda: draw_designs(family, 2.0, generator, _GRID), "rows"),
+        (lambda: draw_designs(family, 0, generator, _GRID), "rows"),
+        (lambda: draw_designs(family, 10, None, _GRID), "generator"),
+        (lambda: draw_designs(family, 10, 7, _GRID), "generator"),
         (lambda: draw_designs(family, 10, generator, ()), "grid"),
         (lambda: draw_designs(family, 10, generator, (2000, 1000)), "grid"),
         (lambda: draw_designs(family, 10, generator, (1, 1000)), "grid"),

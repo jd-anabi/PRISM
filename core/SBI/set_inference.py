@@ -168,6 +168,21 @@ def _refuse_an_interval(label: str, interval, experiment) -> None:
                       f"{100 * INTERVAL_TOLERANCE:g} % of the experiment's.", field="recording_interval")
 
 
+def _refuse_a_shared_interval(interval, experiment) -> None:
+    """Refuse, under its own key, the frame interval ``interval`` given for the recordings that give none of their own,
+    checked as a recording's is."""
+    said = "The frame interval given for the recordings that give none of their own"
+    if (isinstance(interval, bool) or not isinstance(interval, numbers.Real) or not math.isfinite(interval)
+            or interval <= 0):
+        raise Refusal(f"{said} is {interval!r}; a frame interval is a finite number of seconds above 0.",
+                      field="frame_interval")
+    off = abs(float(interval) - experiment.frame_interval) / experiment.frame_interval
+    if off > INTERVAL_TOLERANCE:
+        raise Refusal(f"{said} is {float(interval):g} s, {100 * off:.3g} % from the experiment's "
+                      f"{experiment.frame_interval:g} s; a recording is read at frames within "
+                      f"{100 * INTERVAL_TOLERANCE:g} % of the experiment's.", field="frame_interval")
+
+
 def _refuse_outside_the_family(label: str, condition, posterior, experiment) -> None:
     """Refuse, under the condition, a recording's ``condition`` the posterior's family could not draw."""
     family, plabel = posterior.family, _posterior_label(posterior)
@@ -271,16 +286,22 @@ def _refuse_a_length(label: str, frames: int, interval: float, posterior) -> flo
     return length
 
 
-def checked(cfg, posterior, experiment, given: Sequence[GivenRecording]) -> list[Observed]:
+def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
+            frame_interval: "float | None" = None) -> list[Observed]:
     """The recordings ``given`` checked for the set posterior ``posterior`` (a ``LoadedSetPosterior``) and the
     experiment ``experiment`` they were recorded under, and read (the module's account): each an ``Observed``, in the
-    order given. Every refusal is made before anything is reduced."""
+    order given, a recording that gives no frame interval of its own given ``frame_interval`` (when not None). Every
+    refusal is made before anything is reduced."""
     spec = registry.get(cfg.model)
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"A set posterior reads recordings of a model of one's own, compiled from its model file; "
                       f"{cfg.model!r} is not one.", field="model")
     _refuse_another_experiment(cfg, posterior, experiment)
     given = list(given)
+    if frame_interval is not None:
+        _refuse_a_shared_interval(frame_interval, experiment)
+        given = [one if one.frame_interval is not None else replace(one, frame_interval=float(frame_interval))
+                 for one in given]
     if not given:
         raise Refusal("An inference reads at least one recording; none was given.", field="recordings")
     labels = [_label(number, one) for number, one in enumerate(given, start=1)]
@@ -474,22 +495,25 @@ def _described(summary: list[dict]) -> str:
 
 
 @public_entry
-def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *, n_samples: "int | None" = None,
-               name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
+def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *,
+               frame_interval: "float | None" = None, n_samples: "int | None" = None, name: str = "", note: str = "",
+               store=None, if_name_taken: str = "refuse"):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the bench ``recordings`` (each a
-    ``GivenRecording``) made under ``experiment``'s conditions (the module's account): ``n_samples`` samples
-    (``N_SAMPLES`` when None). The observation is written to ``store`` (the process's store when None), unnamed, and
-    the inference under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another inference
-    takes meanwhile); returns the inference read back.
+    ``GivenRecording``) made under ``experiment``'s conditions (the module's account), each that gives no frame
+    interval of its own at ``frame_interval`` seconds (when not None): ``n_samples`` samples (``N_SAMPLES`` when None).
+    The observation is written to ``store`` (the process's store when None), unnamed, and then the inference under
+    ``name``, with ``note`` (``if_name_taken`` says what is done with a name another inference takes meanwhile), each
+    record only once it is whole, so a stop between the two leaves the observation; returns the inference read back.
 
     Refused before anything is reduced: a number of samples below 1, under the number of samples; a name that is
-    taken; and everything ``checked`` refuses. Refused once reduced, before anything is drawn or written: a recording
-    that reduces to numbers that are not all finite, under the recording."""
+    taken; a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
+    experiment's, under the frame interval; and everything ``checked`` refuses. Refused once reduced, before anything
+    is drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     store.assert_name_free("inference", name)
     check_if_name_taken(if_name_taken)
-    observed = checked(cfg, posterior, experiment, recordings)
+    observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval)
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
              f"'{_posterior_label(posterior)}', {n:,} samples to draw.")
     for one in observed:
@@ -530,8 +554,7 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
                "in_distribution_checked": posterior.spread is not None}
     with store.create("inference", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_torch_save(samples, w.payload("samples.pt"))
-        w.payload("results.json").write_text(json.dumps(results, indent=2, allow_nan=False), encoding="utf-8",
-                                             newline="\n")
+        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = {"posterior": posterior.id, "observation": observation}
         w.fingerprints["x_obs"] = digest
         w.config.update({"n_samples": n})

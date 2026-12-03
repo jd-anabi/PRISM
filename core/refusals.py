@@ -156,12 +156,14 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("wall_s", "the wall-clock budget", None),
     Field("sets", "the statistic sets read", None),
     Field("learned", "the choice of the learned part", None),
-    # an inference from sets of recordings (core/SBI/set_inference.py): what is checked of each recording given
+    # an inference from sets of recordings (core/SBI/set_inference.py): what is checked of each recording given, and
+    # the frame interval given for those that give none of their own
     Field("recording", "the recording", None),
     Field("recording_condition", "the recording's condition", None),
     Field("recordings", "the recordings given", None),
     Field("recording_length", "the recording's length", None),
     Field("recording_interval", "the recording's frame interval", None),
+    Field("frame_interval", "the frame interval of the recordings that give none of their own", None),
     # the model builder. Window-only settings: core/tool/fields.py maps each to None.
     Field("param_value", "the parameter's value", None),
     Field("param_min", "the parameter's lower bound", None),
