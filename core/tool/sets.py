@@ -1,13 +1,16 @@
-"""``python -m core sets <mode>``: training and inferring on sets of recordings made under an experiment's conditions.
+"""``python -m core sets <mode>``: training, inferring on and checking sets of recordings made under an experiment's
+conditions.
 
 ``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py);
 ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
-(core/SBI/set_inference.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
+(core/SBI/set_inference.py); ``sbc`` calibrates one at a design, the recordings an experiment gives, on observations
+simulated there (core/SBI/set_calibration.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
 (core/tool/browse.py), so a flag that means nothing to a mode is an argparse error rather than a setting silently
 ignored; every parser of the family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
-when the handler runs. A name with a folder in it is a usage error.
+when the handler runs. A name with a folder in it is a usage error. ``sbc``'s ``--design`` names one the same way; a
+design file the reader refuses is refused under the design, since there it is the design that is at fault.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -22,6 +25,7 @@ after the ``@`` that follows it, so a file's name may hold either. ``--frame-int
 the frame interval of each recording that gives none after ``@``, checked by the inference under a key of its own; a
 recording given none by either the inference refuses. Since ``spontaneous`` stands for no condition, an experiment
 holding a condition of that name is refused under the experiment, once it is read and before any recording is.
+``sbc``'s ``--seed``, when not given, is not handed on: the calibration draws one and records it.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -55,8 +59,13 @@ INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its observa
                         "python -m core artifacts list observation shows it, newest first, and python -m core artifacts "
                         "rm observation <id> removes it. The same command starts the inference again.")
 
+#: What Ctrl-C leaves behind in a calibration: nothing, since its record is written only once it is whole.
+SBC_INTERRUPT_NOTE = ("a calibration of a set posterior writes its record only once it is whole, so nothing was kept; "
+                      "the same command starts it again.")
+
 _TRAIN = "sets train"
 _INFER = "sets infer"
+_SBC = "sets sbc"
 _TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
 
 
@@ -71,11 +80,11 @@ def _value_flag(p, leaf, flag, *, help, **kw):
 
 
 # ── what a flag gives ────────────────────────────────────────────────────────────────────────────────────────────────
-def _experiment_name(name: str) -> str:
-    """``--experiment``'s name; a usage error for a name that is empty or holds a folder."""
+def _experiment_name(name: str, flag: str = "--experiment", example: str = "development") -> str:
+    """``flag``'s name of an experiment; a usage error for a name that is empty or holds a folder."""
     if not name or Path(name).name != name or name in (".", ".."):
-        raise UsageError(f"--experiment {name!r}: name an experiment of the model's by its name, the name of its file "
-                         f"in the model's folder of experiments without .json, with no folder: development, say.")
+        raise UsageError(f"{flag} {name!r}: name an experiment of the model's by its name, the name of its file "
+                         f"in the model's folder of experiments without .json, with no folder: {example}, say.")
     return name
 
 
@@ -131,6 +140,16 @@ def _config(args):
 def _experiment(cfg, name: str):
     from core import config, experiments
     return experiments.read_experiment(config.experiments_folder(cfg.model) / f"{name}.json")
+
+
+def _design(cfg, name: str):
+    """The experiment named ``name`` read as a design; a file the reader refuses refused under the design."""
+    from core import experiments
+    from core.refusals import Refusal
+    try:
+        return _experiment(cfg, name)
+    except experiments.ExperimentRefusal as error:
+        raise Refusal(str(error), field="design") from None
 
 
 def _budget_s(minutes) -> "float | None":
@@ -200,6 +219,19 @@ def _infer(args, store) -> int:
     return 0
 
 
+def _sbc(args, store) -> int:
+    name = _experiment_name(args.design, "--design", "spontaneous-pair")
+    from core.SBI import set_calibration, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior)
+    design = _design(cfg, name)
+    calibration = set_calibration.calibrate_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
+                                                 note=args.note, store=store,
+                                                 **knobs(args, "observations", "n_samples", "seed"))
+    report(calibration)
+    return 0
+
+
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 _EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
                     "experiments, without .json")
@@ -260,13 +292,33 @@ def _register_infer(modes) -> None:
     infer.set_defaults(handler=_infer, chi_mode=False, chi_n_freqs=None, interrupt_note=INFER_INTERRUPT_NOTE)
 
 
+def _register_sbc(modes) -> None:
+    text = "calibrate a set posterior at a design, the recordings an experiment gives, on observations simulated there"
+    sbc = modes.add_parser("sbc", help=text, description=text, allow_abbrev=False)
+    add_config_flags(sbc, chi=False)
+    add_name_flags(sbc)
+    sbc.add_argument("--posterior", required=True, metavar="REF",
+                     help="the set posterior to calibrate: its name, or its id")
+    sbc.add_argument("--design", required=True, metavar="NAME",
+                     help="the experiment whose recordings are the design, by its name: its file in the model's "
+                          "folder of experiments, without .json")
+    _value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
+                help="the observations simulated at the design, their truths drawn from the posterior's prior")
+    _value_flag(sbc, _SBC, "--n-samples", type=int, default=None, metavar="N",
+                help="the samples drawn from the posterior for each observation")
+    _value_flag(sbc, _SBC, "--seed", type=int, default=None, metavar="N",
+                help="the seed the observations' truths, their simulation and the draws are drawn from")
+    sbc.set_defaults(handler=_sbc, chi_mode=False, chi_n_freqs=None, interrupt_note=SBC_INTERRUPT_NOTE)
+
+
 def register(sub) -> dict:
     """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
-    text = "train and infer on sets of recordings made under an experiment's conditions"
+    text = "train, infer on and check sets of recordings made under an experiment's conditions"
     p = sub.add_parser("sets", help=text, description=text, allow_abbrev=False)
     modes = p.add_subparsers(dest="mode", required=True)
     _register_train(modes)
     _register_infer(modes)
+    _register_sbc(modes)
     # the metavar names the modes in a bare `sets` usage error, never the internal dest
     modes.metavar = "{" + ",".join(modes.choices) + "}"
     return {"sets": p}

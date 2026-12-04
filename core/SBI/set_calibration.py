@@ -1,0 +1,543 @@
+"""Checks of a set posterior (core/SBI/set_records.py) at a fixed design: observations simulated at an experiment's own
+recordings, from truths drawn as the set trainer draws its rows, and the calibration of the posterior there, with the
+floor of its spread, written as a record of kind ``calibration``.
+
+THE CHECKS' GENERATORS (``check_seed``, ``check_generator``). Each check draws from a seed of its own, 16 hexadecimal
+digits of the sha256 of its name and the seed it is given, joined by a colon, modulo 2**63: never the seed itself,
+which a training of that seed draws its parameters and its passes' keys from, nor the seed a fixed set's generator is
+salted to (``training_rows.fixed_generator``), which a training's validation draws from, so that a check shares no
+stream with a training or its validation, and no two checks share one. A check's truths are drawn from torch's
+generators seeded from it (``core.rng.seeded``), its keys and its starts from a processor generator seeded from it
+(``check_generator``). The calibration's posterior draws are a check of their own, ``DRAWS``, so that they never
+replay the normals its truths were drawn from.
+
+THE DESIGN (``design_of``). An experiment's own recordings, each its condition (or none) and its length, at its frame
+interval, are checked against the posterior's family as an inference from sets of recordings checks the recordings it
+is given (``set_inference.check_described``): the experiment's model, its channel, recorded as the posterior's
+training recorded it, and its frame interval, the posterior's; each condition one the family could draw; the counts in
+the family's ranges; and each length one the posterior reads and the family draws. Each refusal is made under the
+design, naming the design and the recording at fault by its place, from 1; a configuration whose model is not one of
+one's own stays under the model. The experiment's own family block is not read. The design is one row of designs of
+the posterior's family (``design_draws.designs_of``), each recording's frames its length over the frame interval.
+
+THE OBSERVATIONS (``simulated_observations``). The truths are the set trainer's rows (``set_training.RowDraws``) for the
+posterior: drawn from the prior it was trained from, at the clock the set simulation call reads for its experiment, on
+its grid of lengths, through its log box, z-scored by its own mean and spread, a chunk of ``set_training.CHUNK_ROWS``
+rows at a time, each time scale that would take the design's longest recording past the fine-step guard drawn again
+and counted; but at the design given, so that the check's generator is read for no design. Then the rows are cut into
+calls as the posterior's training cut its validation (``set_training.split_calls``, at the frames of a call and of a
+batch its record holds), a pair of keys drawn for each call (``training_rows.pass_keys``) and then the seed of the
+starts' generator, all from the check's generator, as the trainer draws its validation's; each call simulated on the
+card by the set simulation call built for the posterior's experiment and sets, the card's cached memory let go first,
+and its recordings copied into the processor's room for the whole batch, a length at a time, the longest first, before
+the next is simulated. An observation is readable when one of its recordings is finite.
+
+THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
+frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
+go once read; each recording is read against what the posterior was trained on (``set_inference.in_distribution``), and
+the share of the finite recordings each part flags is recorded. An observation none of whose recordings is finite is
+left out of the observations read, and counted. For each readable observation, ``n_samples`` draws of the flow given
+its representation (``ranked``), in the coordinates the flow was trained in: each parameter's map into the physical
+parameters is monotone, so a draw's rank there is its rank among the physical draws. The draws are drawn in batches
+sized by the room the memory limit leaves on the card (``DRAW_SHARE`` of it, a batch's memory measured on a small one
+times ``set_training.MARGIN``), as many observations a batch as hold all their draws, a power of two, or one
+observation's draws a power of two at a time; on the processor ``PROCESSOR_DRAWS`` draws a batch. The same seed gives
+the same truths and observations, bit for bit, and the same draws where the batches are the same.
+
+THE RESULTS (``calibration_results``). For each parameter, in the box's order: its rank, the number of draws below its
+truth, for each observation read; its coverage at each of ``LEVELS``, the share of the observations read whose rank
+lies in the central interval of that mass (``central``, both ends included); the line under the level,
+``level - 4 * sqrt(level * (1 - level) / n)``, ``n`` the observations read (``coverage_line``), which a coverage holds
+at or above, coverage above the level allowed; whether every level holds; the rank histogram, ``BINS`` bins over the
+ranks 0 to ``n_samples``; the mean coverage error, the mean of the distances of the four coverages from their levels;
+and the narrowing, the standard deviation of its draws in the flow's coordinates averaged over the observations read,
+the prior's spread there being 1. The floor's reading is the narrowing averaged over the box's parameters but the
+temperature ``T``, which is reported apart (None for a box without it). The design passes when every parameter holds.
+
+THE RECORD. Kind ``calibration``, its parents the posterior and the prior it was trained from; its body holds its
+results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`` ``"sets"`` and ``check``
+``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
+(``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
+time scales drawn again, each parameter's, whether the design passes, the floor, and the in-distribution check's
+shares; ``results.json`` is a copy of them to read. A seed of None draws one and records it.
+
+Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
+(core/tool/sets.py) reaches this module, and the window does not yet.
+"""
+from __future__ import annotations
+
+import fractions
+import hashlib
+import json
+import logging
+import math
+import random
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+import torch
+
+from core import experiments, registry, rng
+from core.artifacts.store import check_if_name_taken, resolve_store
+from core.Helpers import file_manager
+from core.refusals import Refusal, require_at_least
+from core.runs import public_entry
+from core.SBI import design_draws, hybrid, pipeline, set_inference, set_records, set_training, training_rows
+from core.SBI.design_draws import Designs
+from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
+from core.SBI.set_training import Rows, RowDraws
+
+log = logging.getLogger(__name__)
+
+#: The observations simulated and the draws of each when no number is given.
+OBSERVATIONS = 1000
+N_SAMPLES = 1000
+#: The calibration's name as a check, and its posterior draws'.
+CHECK = "calibration"
+DRAWS = "calibration draws"
+#: The levels each parameter's coverage is read at, and the rank histogram's bins.
+LEVELS = (0.5, 0.8, 0.9, 0.95)
+BINS = 20
+#: The binomial errors under a level its line lies at.
+ERRORS_UNDER = 4
+#: The parameter the floor leaves out and reports apart: the temperature, which no spontaneous recording informs.
+TEMPERATURE = "T"
+#: The share of the room the memory limit leaves on the card that a batch of draws may take; and the draws a batch
+#: takes on the processor, where no memory is measured. A batch's memory is measured on draws of a probe of
+#: ``_PROBE_OBSERVATIONS`` observations by ``_PROBE_DRAWS`` draws.
+DRAW_SHARE = 0.5
+PROCESSOR_DRAWS = 2 ** 16
+_PROBE_OBSERVATIONS, _PROBE_DRAWS = 8, 64
+#: A group's tensors.
+_GROUP_FIELDS = ("row", "slot", "traces", "drive", "statistics", "offset", "log_scale", "finite")
+
+
+# ── the check's generators ───────────────────────────────────────────────────────────────────────────────────────────
+def check_seed(name: str, seed: int) -> int:
+    """The seed the check ``name`` draws from at the seed ``seed``: 16 hexadecimal digits of the sha256 of the name and
+    the seed, joined by a colon, modulo 2**63 (the module's account)."""
+    digest = hashlib.sha256(f"{name}:{int(seed)}".encode("utf-8")).hexdigest()[:16]
+    return int(digest, 16) % 2 ** 63
+
+
+def check_generator(name: str, seed: int) -> torch.Generator:
+    """The processor generator the check ``name`` at the seed ``seed`` draws its keys and its starts from, seeded from
+    ``check_seed``."""
+    return torch.Generator().manual_seed(check_seed(name, seed))
+
+
+# ── the design ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def design_of(cfg, posterior, experiment) -> Designs:
+    """The design ``experiment`` gives, its own recordings in its order, checked against the set posterior
+    ``posterior``'s family as the module says, as one row of designs of that family. Refused under the design, naming
+    the recording at fault; a configuration whose model is not one of one's own under the model."""
+    name, interval = experiment.name, experiment.frame_interval
+    if not experiment.recordings:
+        raise Refusal(f"The design '{name}' gives no recording; a design is the recordings an experiment gives.",
+                      field="design")
+    labels = [f"Recording {number} of the design '{name}'" for number in range(1, len(experiment.recordings) + 1)]
+    given = [set_inference.GivenRecording("", recording.condition, interval) for recording in experiment.recordings]
+    frames = [round(recording.length / interval) for recording in experiment.recordings]
+    try:
+        set_inference.check_described(cfg, posterior, experiment, given, labels, frames)
+    except Refusal as error:
+        if error.field == "model":
+            raise
+        raise Refusal(str(error), field="design") from None
+    slots = [(recording.condition, count) for recording, count in zip(experiment.recordings, frames)]
+    return design_draws.designs_of(replace(experiment, family=posterior.family), slots)
+
+
+def _design_digest(experiment) -> str:
+    """The sha256 of the design's file's text as the software writes it; a design that cannot be written as its file
+    refused under the design."""
+    try:
+        text = experiments.experiment_text(experiment)
+    except experiments.ExperimentRefusal as error:
+        raise Refusal(str(error), field="design") from None
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# ── the observations ─────────────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True, eq=False)
+class Simulated:
+    """Observations simulated at a design (``simulated_observations``): ``rows``, their truths (``theta``, z-scored as
+    the posterior's training z-scored its rows, and the simulator's parameters) and their designs; ``physical``, each
+    truth in the physical parameters, (rows, the box's parameters in its order) float32; ``batch``, their recordings,
+    a ``SetBatch`` on the processor; ``tags``, its designs' (``design_draws.tag_features``); ``readable``, (rows,)
+    bool, whether an observation holds a finite recording; and ``redrawn``, the time scales drawn again."""
+    rows: Rows
+    physical: torch.Tensor
+    batch: SetBatch
+    tags: torch.Tensor
+    readable: torch.Tensor
+    redrawn: int
+
+
+def row_draws(cfg, posterior, prior) -> RowDraws:
+    """The set trainer's draws of rows for the set posterior ``posterior``, from ``prior`` (a ``LoadedPrior``, the one
+    it was trained from): at the clock the set simulation call reads for its experiment, on its grid of lengths,
+    through its log box, z-scored by its own mean and spread."""
+    body = posterior.manifest.body
+    draws = RowDraws.for_experiment(cfg, prior, posterior.experiment, body["conditioning"]["length_grid"],
+                                    log_params=list(body["transform"]["log_params"]),
+                                    model_names=registry.get(cfg.model).compiled.param_names)
+    draws.theta_mean, draws.theta_std = posterior.theta_mean, posterior.theta_std
+    return draws
+
+
+def drawn_truths(draws: RowDraws, designs: Designs, generator: torch.Generator, *, count: int, name: str, seed: int,
+                 device) -> Rows:
+    """``count`` truths of the check ``name`` at the seed ``seed``, drawn by ``draws`` a chunk of
+    ``set_training.CHUNK_ROWS`` rows at a time at the design ``designs`` (one row, or one a row), from torch's
+    generators seeded from ``check_seed`` on ``device`` and the processor, which are left as they were; ``generator``,
+    which a chunk draws designs from, is read for none."""
+    parts, left = [], int(count)
+    with rng.seeded(check_seed(name, seed), torch.device(device)):
+        while left > 0:
+            take = min(set_training.CHUNK_ROWS, left)
+            chunk = designs if int(designs.frames.shape[0]) == 1 else _taken(designs, count - left, take)
+            parts.append(draws.chunk(generator, rows=take, designs=chunk))
+            left -= take
+    return parts[0] if len(parts) == 1 else Rows.joined(parts)
+
+
+def _taken(designs: Designs, start: int, count: int) -> Designs:
+    names = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
+    return replace(designs, **{name: getattr(designs, name)[start:start + count] for name in names})
+
+
+def physical_of(cfg, rows: Rows) -> torch.Tensor:
+    """The truths of ``rows`` in the physical parameters, in the box's order: its non-dimensional parameters, read from
+    the simulator's, then its dimensional ones."""
+    model_names = list(registry.get(cfg.model).compiled.param_names)
+    nd = rows.nd[:, [model_names.index(name) for name in cfg.params_dict]]
+    return torch.cat([nd, rows.rescale], dim=1)
+
+
+def readable_rows(batch: SetBatch) -> torch.Tensor:
+    """Whether each row of ``batch`` holds a finite recording, (rows,) bool on the processor."""
+    readable = torch.zeros(int(batch.rows), dtype=torch.bool)
+    for group in batch.groups:
+        readable[group.row[group.finite].to("cpu")] = True
+    return readable
+
+
+def _room(rows: Rows, width: int, entries: int) -> dict:
+    """The processor's room for every recording of ``rows``, for each length, the longest first, with the place the
+    next copy goes to."""
+    frames = rows.designs.frames[rows.designs.present]
+    lengths, counts = torch.unique(frames, return_counts=True)
+    room = {}
+    for length, count in sorted(zip(lengths.tolist(), counts.tolist()), reverse=True):
+        room[int(length)] = {"at": 0, "row": torch.empty(count, dtype=torch.int64),
+                             "slot": torch.empty(count, dtype=torch.int64),
+                             "traces": torch.empty((count, length), dtype=torch.float32),
+                             "drive": torch.empty((count, entries, length), dtype=torch.float32),
+                             "statistics": torch.empty((count, width), dtype=torch.float32),
+                             "offset": torch.empty(count, dtype=torch.float32),
+                             "log_scale": torch.empty(count, dtype=torch.float32),
+                             "finite": torch.empty(count, dtype=torch.bool)}
+    return room
+
+
+def _kept(room: dict, call: SetBatch, start: int) -> None:
+    """Copy the recordings of the simulated call ``call``, whose first row is the batch's ``start``, into ``room``."""
+    for group in call.groups:
+        held = room[int(group.frames)]
+        at, count = held["at"], int(group.row.shape[0])
+        held["row"][at:at + count].copy_(group.row.to("cpu") + start)
+        for name in _GROUP_FIELDS[1:]:
+            held[name][at:at + count].copy_(getattr(group, name))
+        held["at"] = at + count
+
+
+@torch.no_grad()
+def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: int, name: str, seed: int,
+                           device) -> Simulated:
+    """``count`` observations of the check ``name`` at the seed ``seed`` for the set posterior ``posterior``, trained
+    from ``prior`` (a ``LoadedPrior``), simulated at ``designs`` (``design_of``'s) on the card ``device`` (the module's
+    account): their truths, their recordings on the processor, their tags and which are readable."""
+    card = torch.device(device)
+    draws = row_draws(cfg, posterior, prior)
+    generator = check_generator(name, seed)
+    rows = drawn_truths(draws, designs, generator, count=count, name=name, seed=seed, device=card)
+    training = posterior.manifest.body["training"]
+    calls = set_training.split_calls(rows, int(training["call_frames"]), int(training["batch_frames"]))
+    keys = [training_rows.pass_keys(generator) for _call in calls]
+    starts = np.random.RandomState(int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64)))
+    simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
+                             tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=posterior.sets,
+                             device=card)
+    room = _room(rows, sum(len(one.columns) for one in posterior.sets), len(posterior.family.entry_points))
+    try:
+        start = 0
+        for call, (key, noise_key) in zip(calls, keys):
+            torch.cuda.empty_cache()
+            # Read in a call of its own, so that no name holds the call's recordings on the card once copied.
+            _kept(room, simulator.simulate(call.nd, call.rescale, call.designs, key=key, noise_key=noise_key,
+                                           rng=starts), start)
+            start += call.count
+    finally:
+        simulator.statistics.drop()
+    groups = tuple(SetGroup(frames=length, **{field: held[field] for field in _GROUP_FIELDS})
+                   for length, held in room.items())
+    batch = SetBatch(groups=groups, designs=rows.designs, rows=rows.count)
+    return Simulated(rows=rows, physical=physical_of(cfg, rows), batch=batch,
+                     tags=design_draws.tag_features(rows.designs, posterior.family), readable=readable_rows(batch),
+                     redrawn=draws.redrawn)
+
+
+# ── the reading and the draws ────────────────────────────────────────────────────────────────────────────────────────
+def _on(batch: SetBatch, device) -> SetBatch:
+    groups = tuple(SetGroup(frames=group.frames, **{name: getattr(group, name).to(device) for name in _GROUP_FIELDS})
+                   for group in batch.groups)
+    return SetBatch(groups=groups, designs=batch.designs, rows=batch.rows)
+
+
+@torch.no_grad()
+def read_observations(posterior, simulated: Simulated, *, batch_frames: int) -> tuple[torch.Tensor, list]:
+    """The representation of each observation of ``simulated`` by the posterior's encoder, (rows, width) on its device,
+    read once, and each recording's in-distribution reading (``set_inference.in_distribution``), in the batch's order:
+    read in batches of at most ``batch_frames`` frames, a row at least (``set_training.split_batches``), each copied to
+    the encoder's device and let go once read."""
+    encoder = posterior.encoder
+    device = hybrid.device_of(encoder)
+    parts = set_training.split_batches(simulated.rows, batch_frames)
+    representation, readings, start = [], [], 0
+    for part, batch in zip(parts, set_training.cut_call(simulated.batch, parts)):
+        tags = simulated.tags[start:start + part.count].to(device)
+        held = _on(batch, device)
+        read, _readable = encoder(held, tags)
+        representation.append(read)
+        readings.extend(set_inference.in_distribution(posterior, held, tags))
+        del held, batch
+        start += part.count
+    return torch.cat(representation), readings
+
+
+def _draw_batch(estimator, condition: torch.Tensor, n_samples: int) -> tuple[int, int]:
+    """How many observations a batch of draws takes, and how many draws of each (the module's account)."""
+    rows, device = int(condition.shape[0]), condition.device
+    if device.type != "cuda":
+        fit = PROCESSOR_DRAWS
+    else:
+        observations, draws = min(rows, _PROBE_OBSERVATIONS), min(n_samples, _PROBE_DRAWS)
+        with torch.random.fork_rng(devices=[device]):
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+            before = torch.cuda.memory_allocated(device)
+            estimator.sample((draws,), condition[:observations])
+            torch.cuda.synchronize(device)
+            peak = torch.cuda.max_memory_allocated(device) - before
+        each = max(1.0, set_training.MARGIN * peak / (observations * draws))
+        room = DRAW_SHARE * 4 * pipeline.sim_memory_budget_elements(device, torch.float32)
+        fit = max(1, int(room // each))
+    if fit >= n_samples:
+        return min(rows, 2 ** int(math.log2(fit // n_samples))), n_samples
+    return 1, 2 ** int(math.log2(fit))
+
+
+@torch.no_grad()
+def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: int) -> tuple[torch.Tensor,
+                                                                                               torch.Tensor]:
+    """Each observation's rank of its truth among ``n_samples`` draws of the flow ``estimator`` given its
+    representation (``condition``, a row an observation), for each parameter, and the draws' standard deviation, in
+    the flow's coordinates (``truths``, a row an observation): (rows, parameters) int64 and float64 on the processor, a
+    rank the number of draws below the truth. Drawn from torch's generators, in batches as the module says; the
+    deviation is the draws' own, with one degree of freedom taken, NaN for a single draw."""
+    rows, params = int(truths.shape[0]), int(truths.shape[1])
+    if rows == 0:
+        return torch.zeros((0, params), dtype=torch.int64), torch.zeros((0, params), dtype=torch.float64)
+    device = condition.device
+    truths = truths.to(device=device, dtype=torch.float32)
+    observations, draws = _draw_batch(estimator, condition, n_samples)
+    ranks, spreads = [], []
+    for first in range(0, rows, observations):
+        given, truth = condition[first:first + observations], truths[first:first + observations]
+        below = torch.zeros(truth.shape, dtype=torch.int64, device=device)
+        mean = torch.zeros(truth.shape, dtype=torch.float64, device=device)
+        squares = torch.zeros_like(mean)
+        seen = 0
+        while seen < n_samples:
+            take = min(draws, n_samples - seen)
+            drawn = estimator.sample((take,), given)
+            below += (drawn < truth).sum(dim=0)
+            values = drawn.to(torch.float64)
+            part = values.mean(dim=0)
+            # The batch's spread joined to the draws before it, each kept about its own mean.
+            total = seen + take
+            delta = part - mean
+            squares += ((values - part) ** 2).sum(dim=0) + delta ** 2 * (seen * take / total)
+            mean += delta * (take / total)
+            seen = total
+            del drawn, values
+        ranks.append(below.to("cpu"))
+        spreads.append((squares / (n_samples - 1)).sqrt().to("cpu") if n_samples > 1
+                       else torch.full(truth.shape, math.nan, dtype=torch.float64))
+    return torch.cat(ranks), torch.cat(spreads)
+
+
+# ── the results ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def central(n_samples: int, level: float) -> tuple[int, int]:
+    """The ranks, among ``n_samples`` draws, of a truth inside the central interval of mass ``level``: from the least
+    whole number at or above ``n_samples * (1 - level) / 2`` to the largest at or below ``n_samples * (1 + level) / 2``,
+    both included, the level read exactly as the decimal it is written as."""
+    exact = fractions.Fraction(str(level))
+    return math.ceil(n_samples * (1 - exact) / 2), math.floor(n_samples * (1 + exact) / 2)
+
+
+def coverage_line(level: float, n: int) -> float:
+    """The line under ``level`` a coverage over ``n`` observations holds at or above: ``ERRORS_UNDER`` binomial errors
+    under it, ``level - 4 * sqrt(level * (1 - level) / n)``."""
+    return level - ERRORS_UNDER * math.sqrt(level * (1 - level) / n)
+
+
+def _finite_or_none(value) -> "float | None":
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torch.Tensor, *, n_samples: int,
+                        simulated: int, redrawn: int) -> dict:
+    """The results of a calibration (the module's account) from each read observation's ``ranks`` among ``n_samples``
+    draws and its draws' ``spreads``, (read, parameters) each, the parameters ``names`` in the box's order, of
+    ``simulated`` observations simulated, ``redrawn`` time scales drawn again: all but the in-distribution shares."""
+    read = int(ranks.shape[0])
+    parameters = []
+    for k, name in enumerate(names):
+        rank = ranks[:, k].to("cpu", torch.int64)
+        coverage = []
+        for level in LEVELS:
+            lo, hi = central(n_samples, level)
+            if read:
+                share = int(((rank >= lo) & (rank <= hi)).sum()) / read
+                line = coverage_line(level, read)
+                coverage.append({"level": level, "coverage": share, "line": line, "holds": bool(share >= line)})
+            else:
+                coverage.append({"level": level, "coverage": None, "line": None, "holds": False})
+        histogram = torch.bincount((rank * BINS) // (n_samples + 1), minlength=BINS).tolist()
+        errors = [abs(entry["coverage"] - entry["level"]) for entry in coverage if entry["coverage"] is not None]
+        parameters.append({"name": name, "coverage": coverage, "holds": all(entry["holds"] for entry in coverage),
+                           "rank_histogram": [int(count) for count in histogram],
+                           "mean_coverage_error": sum(errors) / len(errors) if errors else None,
+                           "narrowing": _finite_or_none(spreads[:, k].mean()) if read else None})
+    narrowing = {entry["name"]: entry["narrowing"] for entry in parameters}
+    floor = [name for name in names if name != TEMPERATURE]
+    spread = [narrowing[name] for name in floor]
+    return {"n_samples": int(n_samples),
+            "observations": {"simulated": int(simulated), "read": read, "left_out": int(simulated) - read,
+                             "time_scales_redrawn": int(redrawn)},
+            "parameters": parameters,
+            "passes": bool(read) and all(entry["holds"] for entry in parameters),
+            "floor": {"parameters": floor,
+                      "spread": sum(spread) / len(spread) if spread and None not in spread else None,
+                      "temperature": narrowing.get(TEMPERATURE)}}
+
+
+def in_distribution_shares(readings: Sequence, element_spread: bool) -> dict:
+    """The share of the finite recordings of ``readings`` (``set_inference.in_distribution``'s) each part flags: past
+    the element's distance threshold, past the numbers' excursion threshold (both None without an ``element_spread``),
+    past the range the training read, and any of them."""
+    finite = [reading for reading in readings if reading.finite]
+    count = len(finite)
+
+    def share(flags) -> "float | None":
+        return sum(1 for flag in flags if flag) / count if count else None
+
+    def past(value, threshold) -> bool:
+        return value is not None and threshold is not None and value > threshold
+
+    return {"recordings": count,
+            "distance": share(past(r.distance, r.distance_threshold) for r in finite) if element_spread else None,
+            "excursion": share(past(r.excursion, r.excursion_threshold) for r in finite) if element_spread else None,
+            "range": share(bool(r.past_range) for r in finite), "any": share(r.outside for r in finite),
+            "element_spread": bool(element_spread)}
+
+
+def _described(results: dict, design: str) -> str:
+    """The results as lines to read: each parameter's coverage at each level, its narrowing and whether it holds; the
+    floor; and the verdict."""
+    def shown(value, spec: str = ".3f") -> str:
+        return "-" if value is None else format(value, spec)
+    parameters = results["parameters"]
+    width = max((len(entry["name"]) for entry in parameters), default=0)
+    head = "  ".join(f"{level:g}".rjust(5) for level in LEVELS)
+    lines = [f"[sets] coverage at the design '{design}' (levels {head}), narrowing:"]
+    for entry in parameters:
+        cells = "  ".join(shown(level["coverage"]).rjust(5) for level in entry["coverage"])
+        lines.append(f"  {entry['name']:<{width}s}  {cells}  {shown(entry['narrowing'])}"
+                     + ("" if entry["holds"] else "  under the line"))
+    floor = results["floor"]
+    lines.append(f"[sets] the floor's reading, the narrowing over {len(floor['parameters'])} parameters: "
+                 f"{shown(floor['spread'])}" + ("" if floor["temperature"] is None else
+                                               f"; the temperature's, apart: {shown(floor['temperature'])}"))
+    lines.append(f"[sets] the design '{design}' " + ("passes: no parameter's coverage lies under its line."
+                                                     if results["passes"] else "does not pass."))
+    return "\n".join(lines)
+
+
+# ── the calibration ──────────────────────────────────────────────────────────────────────────────────────────────────
+@public_entry
+def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, n_samples: int = N_SAMPLES,
+                   seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
+                   if_name_taken: str = "refuse"):
+    """The set posterior ``posterior`` (a ``LoadedSetPosterior``) calibrated at the design the experiment ``design``
+    gives (the module's account): ``observations`` observations simulated on the card ``device`` from the seed
+    ``seed`` (one drawn and recorded when None), ``n_samples`` draws of each. The record is written to ``store`` (the
+    process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another
+    calibration takes meanwhile), and read back.
+
+    Refused before anything is simulated: a number of observations or of draws below 1, each under its own key; a
+    device that is not a card, under the device; a seed out of its range; a name that is taken; a design the posterior
+    cannot be calibrated at (``design_of``), or that cannot be written as its file, under the design, and a model that
+    is not one of one's own, under the model; a prior the posterior was trained from that cannot be read, under the
+    posterior; and no card available, under the device."""
+    store = resolve_store(store)
+    count = require_at_least("observations", observations, 1)
+    n = require_at_least("n_samples", n_samples, 1)
+    card = torch.device(device)
+    if card.type != "cuda":
+        raise Refusal(f"A calibration of a set posterior simulates its observations on the card alone; got the device "
+                      f"{device!r}.", field="device")
+    drawn = seed is None
+    seed = rng.require_seed(random.randrange(2 ** 31) if drawn else seed)
+    store.assert_name_free("calibration", name)
+    check_if_name_taken(if_name_taken)
+    designs = design_of(cfg, posterior, design)
+    digest = _design_digest(design)
+    label = posterior.name or posterior.id
+    reference = posterior.manifest.parents.get("prior")
+    try:
+        prior = set_records.load_training_prior(store, cfg, reference)
+    except Refusal as error:
+        raise Refusal(f"The posterior '{label}' was trained from the prior {reference!r}, which cannot be read: "
+                      f"{str(error).rstrip('.')}.", field="posterior") from None
+    if not torch.cuda.is_available():
+        raise Refusal("No card is available to this process, and a calibration of a set posterior simulates its "
+                      "observations on the card.", field="device")
+    log.info(f"[sets] calibrating the posterior '{label}' at the design '{design.name}': {count:,} observations "
+             f"simulated, {n:,} draws each, seed {seed}" + (" (drawn)." if drawn else "."))
+    simulated = simulated_observations(cfg, posterior, prior, designs, count=count, name=CHECK, seed=seed, device=card)
+    training = posterior.manifest.body["training"]
+    representation, readings = read_observations(posterior, simulated, batch_frames=int(training["batch_frames"]))
+    readable = simulated.readable
+    left_out = count - int(readable.sum())
+    log.info(f"[sets] {count - left_out:,} of the {count:,} observations read"
+             + (f"; {left_out:,} left out, none of their recordings finite." if left_out else "."))
+    condition = representation[readable.to(representation.device)]
+    with rng.seeded(check_seed(DRAWS, seed), condition.device):
+        ranks, spreads = ranked(posterior.estimator, condition, simulated.rows.theta[readable], n)
+    names = list(cfg.params_dict) + list(cfg.rescale_params)
+    results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed,
+               **calibration_results(names, ranks, spreads, n_samples=n, simulated=simulated.rows.count,
+                                     redrawn=simulated.redrawn),
+               "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
+    log.info(_described(results, design.name))
+    with store.create("calibration", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
+        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+        w.parents = {"posterior": posterior.id, "prior": prior.id}
+        w.config.update({"observations": count, "n_samples": n, "seed": seed})
+        w.body = {"results": results}
+    return store.load_calibration(w.id)

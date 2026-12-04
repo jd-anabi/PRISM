@@ -23,7 +23,8 @@ reads no plan, so none of them is ever a refusal of the tool's, whatever flag se
 plan's fourth, ``chi_mode``, the kind of observation, is a refusal of the tool's too: a kept training
 resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is the flag that answers it.
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
-names one of the model's experiments.
+names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
+calibrated at, is ``sets sbc``'s ``--design``, which names one too.
 One repeatable flag can carry several keys:
 ``--forced PATH[@HZ]`` is both the driven recording and a chi probe's, ``--drive NAME=VALUE`` is the
 amplitude, frequency and phase, and ``--recording PATH=CONDITION[@S]`` answers every check of a
@@ -124,6 +125,9 @@ FLAG: dict[str, str | None] = {
     "recording_length": "--recording",
     "recording_interval": "--recording",
     "frame_interval": "--frame-interval",   # the frame interval of every recording that gives none of its own
+    # a calibration of a set posterior at a design: the experiment that gives it, named by its name, and its draws
+    "design": "--design",
+    "observations": "--observations",
     # the diagnostics' knobs
     "repeats": "--repeats",
     "n_points": "--n-points",

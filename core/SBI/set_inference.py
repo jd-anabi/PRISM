@@ -15,6 +15,8 @@ spontaneous ones, the conditions and the recordings a condition, each from its f
 recordings; and each file there and read as one trace (a ``.npy`` of one dimension, or a ``.csv``'s last column) of
 finite frames, under the recording, of 4 frames or more, of 513 or more when the posterior reads the learned part, and
 as long as the family's recordings, its two ends widened by the same ``INTERVAL_TOLERANCE``, under the length.
+``check_described`` makes the same checks, in the same order and under the same keys, of recordings described rather
+than recorded, a design's own (core/SBI/set_calibration.py), their files left out.
 
 THE REDUCTION (``observed_batch``). An observation's recordings are reduced together, as a group of their own, and
 nothing else is reduced beside them: one design of one row, a slot a recording in the order given
@@ -60,7 +62,8 @@ lies outside) and whether the recordings were read against an element spread (``
 ``results.json`` is a copy of them to read.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
-(core/tool/sets.py) reaches this module, and the window does not yet.
+(core/tool/sets.py) reaches this module, and ``sets sbc`` through the calibration's checks of a design and its
+reading of the observations it simulates; the window does not yet.
 """
 from __future__ import annotations
 
@@ -293,25 +296,17 @@ def _refuse_a_length(label: str, frames: int, interval: float, posterior) -> flo
     return length
 
 
-def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
-            frame_interval: "float | None" = None) -> list[Observed]:
-    """The recordings ``given`` checked for the set posterior ``posterior`` (a ``LoadedSetPosterior``) and the
-    experiment ``experiment`` they were recorded under, and read (the module's account): each an ``Observed``, in the
-    order given, a recording that gives no frame interval of its own given ``frame_interval`` (when not None). Every
-    refusal is made before anything is reduced."""
+def _refuse_a_model_not_ones_own(cfg) -> None:
+    """Refuse, under the model, a configuration whose model is not one of one's own, compiled from its model file."""
     spec = registry.get(cfg.model)
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"A set posterior reads recordings of a model of one's own, compiled from its model file; "
                       f"{cfg.model!r} is not one.", field="model")
-    _refuse_another_experiment(cfg, posterior, experiment)
-    given = list(given)
-    if frame_interval is not None:
-        _refuse_a_shared_interval(frame_interval, experiment)
-        given = [one if one.frame_interval is not None else replace(one, frame_interval=float(frame_interval))
-                 for one in given]
-    if not given:
-        raise Refusal("An inference reads at least one recording; none was given.", field="recordings")
-    labels = [_label(number, one) for number, one in enumerate(given, start=1)]
+
+
+def _refuse_the_conditions(labels: list[str], given: Sequence[GivenRecording], posterior, experiment) -> dict:
+    """Refuse, in the order given, a recording's frame interval or condition, and then the counts, as the module's
+    account says; the experiment's conditions by their names."""
     conditions = {condition.name: condition for condition in experiment.conditions}
     judged = set()
     for label, one in zip(labels, given):
@@ -327,6 +322,42 @@ def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
             _refuse_outside_the_family(label, conditions[one.condition], posterior, experiment)
             judged.add(one.condition)
     _refuse_the_counts(labels, given, posterior)
+    return conditions
+
+
+def check_described(cfg, posterior, experiment, given: Sequence[GivenRecording], labels: Sequence[str],
+                    frames: Sequence[int]) -> list[float]:
+    """The recordings ``given``, named by ``labels``, of ``frames`` frames each, checked for the set posterior
+    ``posterior`` and the experiment ``experiment`` as ``checked`` checks the recordings it is given, in its order and
+    under its keys, but for their files, which are not read: recordings described, not recorded, as a design's are
+    (core/SBI/set_calibration.py). Each one's length in seconds, in the order given."""
+    _refuse_a_model_not_ones_own(cfg)
+    _refuse_another_experiment(cfg, posterior, experiment)
+    given, labels = list(given), list(labels)
+    if not given:
+        raise Refusal("A check of recordings reads at least one recording; none was given.", field="recordings")
+    _refuse_the_conditions(labels, given, posterior, experiment)
+    return [_refuse_a_length(label, int(count), one.frame_interval, posterior)
+            for label, one, count in zip(labels, given, frames)]
+
+
+def checked(cfg, posterior, experiment, given: Sequence[GivenRecording], *,
+            frame_interval: "float | None" = None) -> list[Observed]:
+    """The recordings ``given`` checked for the set posterior ``posterior`` (a ``LoadedSetPosterior``) and the
+    experiment ``experiment`` they were recorded under, and read (the module's account): each an ``Observed``, in the
+    order given, a recording that gives no frame interval of its own given ``frame_interval`` (when not None). Every
+    refusal is made before anything is reduced."""
+    _refuse_a_model_not_ones_own(cfg)
+    _refuse_another_experiment(cfg, posterior, experiment)
+    given = list(given)
+    if frame_interval is not None:
+        _refuse_a_shared_interval(frame_interval, experiment)
+        given = [one if one.frame_interval is not None else replace(one, frame_interval=float(frame_interval))
+                 for one in given]
+    if not given:
+        raise Refusal("An inference reads at least one recording; none was given.", field="recordings")
+    labels = [_label(number, one) for number, one in enumerate(given, start=1)]
+    conditions = _refuse_the_conditions(labels, given, posterior, experiment)
     observed = []
     for label, one in zip(labels, given):
         trace, file = _read_one(label, one)

@@ -60,6 +60,8 @@ On the processor:
     * the posterior's record holds the family, the sets with their versions, the simulator and the clock;
     * time scales that would take a row's longest recording past the fine-step guard are drawn again, and counted;
     * the parameters are z-scored by the mean and spread of 65,536 seeded draws;
+    * rows drawn at designs given, one repeated or one a row, take them and draw none, their parameters a chunk's at
+      the same seed; with none given a chunk draws its designs as it always did;
     * the code a kept set training is held to names every function and class of the trainer, and the code its draws,
       its simulation call, its encoder and its networks run: a module whose own helpers decide a bit named whole, none
       of its members besides, and every name read.
@@ -1546,6 +1548,53 @@ def test_theta_is_z_scored_by_seeded_draws(cfg, store):
     assert torch.equal(rows.nd, physical[:, [names.index(name) for name in model_names]].float())
     assert torch.equal(rows.rescale, physical[:, len(names):].float())
     assert rows.theta.dtype == rows.nd.dtype == rows.rescale.dtype == torch.float32
+
+
+def test_given_designs_draw_no_design_and_change_nothing_else(cfg, store):
+    """Rows drawn at designs given take those designs, one design repeated for every row or one a row, and draw none:
+    the generator is left as it was, and every row's parameters are those a chunk draws from torch's generators at the
+    same seed, where no time scale is drawn again. With no designs given a chunk is as it always was: its parameters
+    from torch's generators, then its designs from the generator, the generator left where drawing them leaves it."""
+    prior, experiment = _prior(store, cfg), _experiment()
+    draws = _draws(cfg, prior, experiment)
+    with rng.seeded(9, _CPU):
+        draws.z_score()
+    with rng.seeded(9, _CPU):
+        drawn = draws.chunk(torch.Generator().manual_seed(1))
+    with rng.seeded(9, _CPU):
+        latent = draws.latent.sample((set_training.CHUNK_ROWS,))
+    generator = torch.Generator().manual_seed(1)
+    designs = design_draws.draw_designs(experiment.family, set_training.CHUNK_ROWS, generator, draws.grid)
+    assert torch.equal(drawn.theta, ((latent.double() - draws.theta_mean) / draws.theta_std).float())
+    fields = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
+    assert all(torch.equal(getattr(drawn.designs, name), getattr(designs, name)) for name in fields
+               if name not in ("settings", "sign"))
+    assert all(torch.equal(getattr(drawn.designs, name).nan_to_num(-7.0), getattr(designs, name).nan_to_num(-7.0))
+               for name in ("settings", "sign"))
+    left = torch.Generator().manual_seed(1)
+    with rng.seeded(9, _CPU):
+        draws.chunk(left, designs=None)
+    assert torch.equal(left.get_state(), generator.get_state()), "None draws the designs as before"
+
+    one = design_draws.designs_of(experiment, [(None, 1500), ("tone", 2000)])
+    for given, each in ((designs, designs), (one, None)):
+        untouched = torch.Generator().manual_seed(1)
+        held = untouched.get_state()
+        with rng.seeded(9, _CPU):
+            rows = draws.chunk(untouched, designs=given)
+        assert torch.equal(untouched.get_state(), held), "no design was drawn"
+        for name in ("theta", "nd", "rescale"):
+            assert torch.equal(getattr(rows, name), getattr(drawn, name)), name
+        assert rows.designs.entry_points == given.entry_points
+        for name in fields:
+            want = getattr(given, name)
+            if each is None:
+                want = want.expand(set_training.CHUNK_ROWS, *want.shape[1:])
+            assert torch.equal(getattr(rows.designs, name).nan_to_num(-7.0), want.nan_to_num(-7.0)), name
+    assert draws.redrawn == 0
+    with pytest.raises(ValueError, match="one design repeated, or one a row"):
+        draws.chunk(torch.Generator().manual_seed(1), rows=3,
+                    designs=replace(designs, **{name: getattr(designs, name)[:2] for name in fields}))
 
 
 # The code a kept set training is held to beside the trainer's own: the set path's own modules and the simulator the set

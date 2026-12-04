@@ -4881,6 +4881,43 @@ def _leg_infer_sets(case, monkeypatch, tmp_path):
                                                  store=_EntryStore(case))
 
 
+def _leg_calibrate_sets(case, monkeypatch, tmp_path):
+    """The calibration of a set posterior at a design's leg. It hands its working config to its check of the design
+    before anything else, so the seam is there: the check, standing in, writes on the config it is handed and, for
+    "boom", raises after that write; for "success" the card's presence, the prior's loading, the simulated
+    observations, their reading and the draws stand in too, and the record is written to the store's stand-in. Its
+    own pre-spend refusal is a number of observations below 1."""
+    from core import experiments
+    from core.SBI import set_calibration
+
+    cfg = _nad_cfg()
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+
+    def _design(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return "DESIGNS"
+
+    simulated = SimpleNamespace(rows=SimpleNamespace(theta=torch.zeros((2, n)), count=2),
+                                readable=torch.ones(2, dtype=torch.bool), redrawn=0)
+    monkeypatch.setattr(set_calibration, "design_of", _design)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_calibration.set_records, "load_training_prior",
+                        lambda store, c, ref: SimpleNamespace(id=ref))
+    monkeypatch.setattr(set_calibration, "simulated_observations", lambda *a, **k: simulated)
+    monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((2, 8)), []))
+    monkeypatch.setattr(set_calibration, "ranked", lambda *a, **k: (torch.zeros((2, n), dtype=torch.int64),
+                                                                    torch.ones((2, n), dtype=torch.float64)))
+    posterior = SimpleNamespace(id="posterior", name="", spread=None, estimator=None,
+                                manifest=SimpleNamespace(parents={"prior": "prior"},
+                                                         body={"training": {"batch_frames": 1, "call_frames": 1}}))
+    observations = 0 if case == "refusal" else 2
+    design = experiments.default_experiment(cfg.model, "x")
+    return cfg, lambda: set_calibration.calibrate_sets(cfg, posterior, design, observations=observations, n_samples=4,
+                                                       seed=1, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -4903,6 +4940,7 @@ _UNTOUCHED_LEGS = {
     "card_test": _leg_card_test,
     "train_sets": _leg_train_sets,
     "infer_sets": _leg_infer_sets,
+    "calibrate_sets": _leg_calibrate_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -4933,6 +4971,7 @@ _REFUSAL_FIELDS = {
     "card_test": "cell",                             # a cell that names no file, checked before the prior
     "train_sets": "device",                          # a device that is not a card, refused before anything
     "infer_sets": "n_samples",
+    "calibrate_sets": "observations",
 }
 
 
@@ -4940,8 +4979,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     """Every public stage works on a private copy of its config, and that copy is kept by ONE
     decorator on exactly the functions named below: the ten stages and compositions of
     core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
-    card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, and the inference from sets of
-    recordings, core/SBI/set_inference.py. Read off the source
+    card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, the inference from sets of
+    recordings, core/SBI/set_inference.py, and the calibration of a set posterior at a design,
+    core/SBI/set_calibration.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -4972,6 +5012,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_training.py", "train_sets")}
     # The inference from sets of recordings reads bench recordings with a set posterior.
     want |= {("core/SBI/set_inference.py", "infer_sets")}
+    # The calibration of a set posterior simulates observations at a design and judges the posterior's coverage there.
+    want |= {("core/SBI/set_calibration.py", "calibrate_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

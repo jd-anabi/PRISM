@@ -1386,9 +1386,10 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the checks' settings no form offers: what decides a check's verdict
         "min_valid", "probe_multipliers", "probe_drives", "probe_cycle_caps", "cv_max", "phase_max", "snr_min",
         "sup_min", "band_peak_window", "free_min", "captured_max", "drive_peak_window", "clarity_min",
-        # training and inferring on sets of recordings, which only the command line runs yet
+        # training, inferring on and checking sets of recordings, which only the command line runs yet
         "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
-        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval"}
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
+        "design", "observations"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
     # (e) the drive labels, as the Inference step builds them

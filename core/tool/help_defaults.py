@@ -81,6 +81,8 @@ _PER_LEAF = {
     "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
                    **_value("--n-samples")},
+    "sets sbc": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design"),
+                 **_value("--observations", "--n-samples"), "--seed": (VALUE, None)},
     "sbc": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--repeats", "--cal-n-scales"),
             "--n-cal": (VALUE, "2000"), "--posterior-samples": (VALUE, "1000"),
             "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),

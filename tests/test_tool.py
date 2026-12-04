@@ -637,6 +637,63 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
         assert inferred.calls == [] and loads == [] and "--recording" in capsys.readouterr().err, bad
 
 
+def _sets_sbc_argv(bounds, *more):
+    return ["sets", "sbc", *_cfg(bounds), "--posterior", "sp", "--design", "spontaneous-pair", *more]
+
+
+def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets sbc`` is one keyword of the calibration, given only when the flag is, so that each default
+    stays with the calibration: without --seed none is handed on, and the calibration draws one and records it. The
+    posterior is loaded by its reference and the design read by its name from the model's folder of experiments. A
+    --design that cannot be one is a usage error, and nothing is loaded; a design file the reader refuses is refused
+    under the design, and nothing is calibrated."""
+    from core import experiments
+    from core.SBI import set_calibration, set_records
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    loads, read = [], []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
+    calibrated = _Rec(_art(root, "calibration"))
+    monkeypatch.setattr(set_calibration, "calibrate_sets", calibrated)
+
+    assert main(_sets_sbc_argv(bounds, "--observations", "8", "--n-samples", "50", "--seed", "3", "--name", "c1",
+                               "--note", "n")) == 0
+    assert loads == ["sp"]
+    (cfg, got, design), kw = calibrated.calls[0]
+    assert got is posterior and design is held
+    assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
+    assert set(kw) == {"observations", "n_samples", "seed", "device", "name", "note", "store"}
+    assert (kw["observations"], kw["n_samples"], kw["seed"]) == (8, 50, 3)
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "c1", "n")
+
+    calibrated.calls.clear()
+    assert main(_sets_sbc_argv(bounds)) == 0
+    assert set(calibrated.calls[0][1]) == {"device", "name", "note", "store"}, "a seed not given is not handed on"
+
+    for bad in ("../spontaneous-pair", "a/b", ""):
+        loads.clear()
+        capsys.readouterr()
+        assert main(["sets", "sbc", *_cfg(bounds), "--posterior", "sp", "--design", bad]) == 2, bad
+        assert loads == [] and "--design" in capsys.readouterr().err, bad
+
+    def unreadable(path):
+        problem = experiments.ExperimentProblem(None, f"The experiment file was not found: '{path}'.")
+        raise experiments.ExperimentRefusal(f"This experiment cannot be used: 1 problem in {Path(path).name}.\n"
+                                            f"{problem.message}", [problem])
+
+    monkeypatch.setattr(experiments, "read_experiment", unreadable)
+    calibrated.calls.clear()
+    capsys.readouterr()
+    assert main(_sets_sbc_argv(bounds)) == 1
+    err = capsys.readouterr().err
+    refused = _refused_lines(err)
+    assert len(refused) == 1 and "spontaneous-pair.json" in refused[0], err
+    assert err.rstrip().endswith("spontaneous-pair.json'. (--design)") and "--experiment" not in err, err
+    assert calibrated.calls == []
+
+
 def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
     """A recording's condition ``spontaneous`` stands for none, so an experiment holding a condition of that name is
     refused under the experiment, naming the condition and asking for it to be renamed, before any recording is
@@ -678,11 +735,11 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
-    """The family's two modes, train and infer, take none of today's chi, cache or acceptance flags and none of each
-    other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets each
-    mode's own note: a set training names its kept training, and an inference names the observation a stop between
-    its two records leaves, and how to remove it. ``--help`` costs no torch import, checked in a FRESH interpreter
-    because this process imported torch long ago."""
+    """The family's three modes, train, infer and sbc, take none of today's chi, cache or acceptance flags and none of
+    each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets
+    each mode's own note: a set training names its kept training, an inference names the observation a stop between
+    its two records leaves, and how to remove it, and a calibration says that it keeps nothing until it is whole.
+    ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch long ago."""
     import subprocess
     import sys
 
@@ -691,10 +748,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer"}, sorted(modes)
+    assert set(modes) == {"train", "infer", "sbc"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
-    train, infer = modes["train"], modes["infer"]
-    for mode in (train, infer):
+    train, infer, sbc = modes["train"], modes["infer"], modes["sbc"]
+    for mode in (train, infer, sbc):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--accept-truncated",
                      "--accept-other-observation", "--cell", "--t-obs", "--num-runs", "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
@@ -703,12 +760,19 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
         assert flag not in train._option_string_actions, flag
     for flag in ("--prior", "--set", "--no-learned", "--seed", "--budget-minutes", "--pass-rows", "--resume-fit"):
         assert flag not in infer._option_string_actions, flag
+    for flag in ("--design", "--observations"):
+        assert flag not in train._option_string_actions and flag not in infer._option_string_actions, flag
+    for flag in ("--prior", "--experiment", "--recording", "--frame-interval", "--set", "--no-learned",
+                 "--budget-minutes", "--pass-rows", "--validation-rows", "--batch-frames", "--call-frames",
+                 "--max-passes", "--resume-fit"):
+        assert flag not in sbc._option_string_actions, flag
     assert train.get_default("interrupt_note") == tool_sets.TRAIN_INTERRUPT_NOTE
     assert infer.get_default("interrupt_note") == tool_sets.INFER_INTERRUPT_NOTE
+    assert sbc.get_default("interrupt_note") == tool_sets.SBC_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert "{train,infer,sbc}" in capsys.readouterr().err, "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
 
@@ -727,16 +791,23 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     assert err.startswith("prism sets: interrupted: " + tool_sets.INFER_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
     assert "artifacts rm observation <id>" in tool_sets.INFER_INTERRUPT_NOTE
+    monkeypatch.setattr("core.SBI.set_records.load_set_posterior", _interrupted)
+    assert main(_sets_sbc_argv(bounds)) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.SBC_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
 
     probe = ("import sys\n"
              "from core.tool import main\n"
-             "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help'])]\n"
+             "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
+             "      main(['sets', 'sbc', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "--budget-minutes" in r.stdout and "--recording" in r.stdout and "{train,infer}" in r.stdout, r.stdout
+    assert "--budget-minutes" in r.stdout and "--recording" in r.stdout and "{train,infer,sbc}" in r.stdout, r.stdout
+    assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
 
 
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"

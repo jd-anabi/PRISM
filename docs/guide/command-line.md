@@ -25,11 +25,12 @@ flag's entry here ends with the same clause. The examples are run from the repos
   The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
   `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
   tool's carries the key), so a refusal that names one is the window's and never the tool's.
-- **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`:
-  the file of that name, with `.json`, in the model's `experiments/` folder
-  ([The experiment file](recordings.md#the-experiment-file)). So `experiment`, the key of an
-  experiment file's refusals and of what a model cannot take of one, maps to `--experiment` in the
-  tool's table. No other subcommand takes an experiment.
+- **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
+  or with `--design` for the design `sets sbc` calibrates at: the file of that name, with `.json`, in
+  the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So
+  `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
+  maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
+  No other subcommand takes an experiment.
 - **What goes where.** The tool's own framing lines (`[cfg]`, `[prism]`, `[smoke]`, and the `artifacts`
   family's listings and reports) are prints on stdout. They
   are not records, so no `log.txt` holds them. A stage's messages are records: information goes to
@@ -253,7 +254,8 @@ Two more are set rather than read as settings:
   `python -m core [<command>]: error: <message>`. A flag combination that only the built
   configuration can judge is a usage error too (`core.tool.config_args.UsageError`), printed as
   `prism <subcommand>: usage: <message>`: the recording rules of [infer](#infer), the resume rules
-  of [smoke](#smoke), and the forms of `--experiment`, `--set` and `--recording` in [sets](#sets).
+  of [smoke](#smoke), and the forms of `--experiment`, `--design`, `--set` and `--recording` in
+  [sets](#sets).
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
   ending with the flag that answers it, for example `(--n-cal)` (`core.tool.fields.FLAG`). A missing
   or blank `--bounds`, `--cell`, `--spont` or `--forced` file is such a refusal, and names its flag
@@ -296,6 +298,8 @@ Two more are set rather than read as settings:
     is whole, so a stop between the two leaves the observation alone: `artifacts list observation`
     shows it, newest first, and `artifacts rm observation <id>` removes it; the same command starts
     the inference again;
+  - `sets sbc`: the calibration writes its record only once it is whole, so nothing was kept, and
+    the same command starts it again;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -627,13 +631,15 @@ that does not match `--bounds`; and a narrowed parent without `--accept-truncate
 
 ## sets
 
-Training and inferring on sets of recordings, each made under one of an experiment's conditions or
-under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains a set
-posterior on a prior, over the recordings the experiment's family draws; `infer` draws from one
-given bench recordings. Both name the experiment by its name (`--experiment NAME`): the file
-`NAME.json` in the model's `experiments/` folder, read when the command runs. Both build their
-configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
-mode is a parser of its own, and neither takes an abbreviated flag. The window runs neither yet.
+Training, inferring on and checking sets of recordings, each made under one of an experiment's
+conditions or under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains
+a set posterior on a prior, over the recordings the experiment's family draws; `infer` draws from
+one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment gives, on
+observations simulated there. `train` and `infer` name the experiment by its name
+(`--experiment NAME`), and `sbc` its design (`--design NAME`): the file `NAME.json` in the model's
+`experiments/` folder, read when the command runs. The three build their configuration with chi mode
+off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each mode is a parser of its own,
+and none takes an abbreviated flag. The window runs none of them yet.
 
 The family is made for a model of one's own whose drives enter at its entry points, as the typed 3D
 model's do ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)), which every other command
@@ -761,6 +767,56 @@ such as one holding a single value throughout, is refused `(--recording)`.
 
 **Usage errors**: an `--experiment` with a folder in it, and a `--recording` with no `=`, no file
 or no condition, or with an `@` and no number after it.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets sbc
+
+Calibrates a set posterior at a design (`core.SBI.set_calibration.calibrate_sets`): the recordings an
+experiment gives, each its condition or none and its length, at its frame interval, the experiment's
+own family block not read. Observations are simulated there on the card from truths drawn as the
+training drew its rows, from the prior the posterior was trained from; the posterior draws
+`--n-samples` samples for each, and each parameter's coverage at 0.5, 0.8, 0.9 and 0.95 is read
+against a line four binomial errors under the level, beside the floor of its spread
+([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)). It
+runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the observations are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
+- `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channel and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
+- `--observations N` — the observations simulated at the design (default 1000).
+- `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
+- `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+
+**Writes** a record of the kind `calibration`, its parents the posterior and the prior it was trained
+from, and prints `[prism] calibration <name>__<id>  <path>`. Its results, in the manifest and in
+`results.json`, hold `mode` `sets` and `check` `calibration`, the design's name and the hash of its
+file, the seed and the number of samples; the observations simulated, read and left out (one none
+of whose recordings is finite is left out of every coverage and counted), with the time scales
+drawn again past the simulator's fine-step guard; for each parameter, in the box's order, its
+coverage at each level with the level's line and whether it holds, its rank histogram of 20 bins,
+its mean coverage error and its narrowing; whether the design passes, every parameter holding at
+every level; the floor, the narrowing averaged over the box's parameters but `T`, with `T`'s apart;
+and the share of the finite recordings the in-distribution check flags, by part. The coverage table,
+the floor and the verdict are logged as `[sets]` lines.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+reader refuses `(--design)`; an `--observations` or an `--n-samples` below 1, each naming its flag;
+a device that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a
+model that is not one of one's own `(--model)`; a design the posterior cannot be calibrated at,
+naming the recording at fault by its number in the design, from 1 `(--design)`: of another model or
+of more than one channel, recording its channel or its frame interval otherwise than the posterior's
+training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
+than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
+shorter than the family's recordings, each end widened by 1 %; a prior the posterior was trained
+from that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
+
+**Usage errors**: a `--design` with a folder in it.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

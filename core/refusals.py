@@ -143,7 +143,8 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # an experiment file (core/experiments.py): the thing to correct is the file, for its own problems and for a
     # condition or a channel the model cannot take
     Field("experiment", "the experiment file", None),
-    # the random seed of a seeded calibration, of the command line's smoke run and of a training on sets of recordings
+    # the random seed of a seeded calibration, of the command line's smoke run, of a training on sets of recordings and
+    # of a calibration of a set posterior at a design
     Field("seed", "the random seed", "none: one is drawn and recorded"),
     # a training on sets of recordings (core/SBI/set_training.py): its knobs, the statistic sets it reads and the
     # choice of its learned part. The two frames' and the wall-clock budget's defaults are measured or stated where
@@ -164,6 +165,10 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("recording_length", "the recording's length", None),
     Field("recording_interval", "the recording's frame interval", None),
     Field("frame_interval", "the frame interval of the recordings that give none of their own", None),
+    # a calibration of a set posterior at a design (core/SBI/set_calibration.py): the experiment whose recordings are
+    # the design, and the observations simulated there
+    Field("design", "the design an experiment gives", None),
+    Field("observations", "the number of simulated observations", "1000"),        # set_calibration.OBSERVATIONS
     # the model builder. Window-only settings: core/tool/fields.py maps each to None.
     Field("param_value", "the parameter's value", None),
     Field("param_min", "the parameter's lower bound", None),

@@ -92,9 +92,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "recording", "recording_condition", "recordings", "recording_length",
                                     "recording_interval", "frame_interval"),
     "it is the folder the plan stands in": ("model",),
-    "an experiment is chosen with the model, which a plan does not set yet": ("experiment",),
+    "an experiment is chosen with the model, which a plan does not set yet": ("experiment", "design"),
     "it is a setting of a training on sets of recordings, which no step of the window runs yet": (
         "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned"),
+    "it is a setting of a check on sets of recordings, which no step of the window runs yet": ("observations",),
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder

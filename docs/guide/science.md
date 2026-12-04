@@ -1845,6 +1845,60 @@ reaches it, and the window does not yet.
 resume and its record, and the warning;
 [Test gates and markers](testing.md#test-gates-and-markers) lists what they test.
 
+## Calibration at a design, and the floor
+
+A set posterior is read on whatever recordings a cell gives, so it is checked at fixed designs, each
+the recordings an experiment gives: each its condition or none and its length, at the experiment's
+frame interval (`core.SBI.set_calibration`; the command line's [sets sbc](command-line.md#sets-sbc)).
+A design is checked against the posterior's family as an inference checks the recordings it is
+given, and is one row of that family's designs; the experiment's own family block is not read.
+
+- **The observations.** Their truths are drawn from the prior the posterior was trained from, as the
+  training drew its rows: through its log box, at its clock, a time scale that would take the
+  design's longest recording past the simulator's fine-step guard drawn again and counted, so that
+  the prior checked is the one trained on, cut the same way. Each is simulated at the design on the
+  card, as the training simulated its rows, and read by the posterior's encoder once. An
+  observation none of whose recordings is finite cannot be read: it is left out of every reading
+  below and counted.
+- **Coverage.** For each parameter and each observation read, the truth's rank is the number of the
+  posterior's draws below it. Its coverage at a level is the share of the observations whose rank
+  lies in the central interval of that mass, from the least whole number at or above n(1 − level)/2
+  to the largest at or below n(1 + level)/2 of n draws, both ends included; it is read at 0.5, 0.8,
+  0.9 and 0.95. Ranks are read in the coordinates the flow was trained in, the log box's z-scored by
+  the training prior's draws: each parameter's map from them to the physical parameter is monotone,
+  so a truth's rank there is its rank among the physical draws.
+- **The line.** A parameter holds at a level when its coverage is at or above
+  level − 4 · √(level · (1 − level) / n), n the observations read: four binomial errors under the
+  level, about 0.862 at 0.9 for 1,000. Four errors, because a box of 13 parameters is read at four
+  levels, 52 readings, and a posterior that is calibrated misses a line at four errors, on the normal
+  approximation, about once in 600 designs at most; at two errors it would expect about one miss a
+  design.
+  Coverage above the level is allowed and reported: a posterior wider than it needs to be states its
+  doubt truly, and the narrowing says how wide it is. A design passes when every parameter holds at
+  every level. Beside the coverages stand each parameter's rank histogram, 20 bins, flat for a
+  calibrated posterior, its mean coverage error over the four levels, and the share of the finite
+  recordings the in-distribution warning's parts flag ([The set encoder](#the-set-encoder)).
+- **The floor.** A posterior can be calibrated and have learned nothing, its draws as wide as the
+  prior's, so what it learned is read too: each parameter's narrowing is its draws' standard
+  deviation in the flow's coordinates, the prior's being 1 there, averaged over the observations
+  read. The floor's reading averages the narrowing over the box's parameters but the temperature T,
+  the twelve of the spontaneous box, on which the hybrid representation was measured
+  ([The hybrid representation](#the-hybrid-representation)); T, which the tier-1 box adds
+  ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)), is reported
+  apart. The bar a set posterior's reading is held to is the hybrid representation's from one
+  spontaneous recording of 10 s, 0.69 of the prior's spread over those twelve: a set posterior given
+  two such recordings is to narrow at least as far. The check reports the reading and holds it to no
+  bar itself.
+- **Its own streams.** Each check draws from a seed of its own: 16 hexadecimal digits of the sha256
+  of the check's name and the seed given, modulo 2^63, never the seed itself, from which a training
+  of that seed draws its rows, nor the seed its validation's generator is salted to, so that a check
+  replays no training's rows. The calibration's posterior draws come from a stream of their own too,
+  apart from its truths'. The same seed gives the same observations bit for bit, and the same draws
+  where the batches of draws, sized by the card's memory, are the same.
+
+`tests/test_set_calibration.py` pins each of these, and a calibration of a tiny training's posterior
+on the card.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.

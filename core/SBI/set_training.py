@@ -9,15 +9,16 @@ non-dimensional parameters and the latent box coordinates of the dimensional one
 put through the box's bijection into the simulator's parameters (``to_typed``): the model's own in its order, and the
 dimensional ones at their columns. The coordinates the flow learns are the latent ones z-scored by the mean and the
 standard deviation of 65,536 draws made from the seed when the training begins (``RowDraws.z_score``). Its design is
-drawn from the family (``design_draws.draw_designs``), each recording at a length of the family's grid. A time scale at
-which the row's longest recording would pass the kernel's fine-step guard (or whose frame would hold 2^63 certified steps
-or more) is drawn again from its own marginal until none does, the rest of the row kept, and the count of time scales
-drawn again recorded. A family is refused before anything is spent when, at the share of the box's time scales that
-let its longest recording run inside the guard (``RowDraws.inside_share``), some row of a pass or of the validation
-would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``; otherwise the
-share outside, by which the drawing again cuts the prior a row of that longest recording is drawn from, is said once,
-as the training is prepared. The drives are scaled at each entry point as the recordings call scales them, by the box's
-own dimensional parameters; the prior record's forcing part is never read.
+drawn from the family (``design_draws.draw_designs``), each recording at a length of the family's grid; a check of a
+posterior at a fixed design gives its rows that design instead, and none is drawn (core/SBI/set_calibration.py). A time
+scale at which the row's longest recording would pass the kernel's fine-step guard (or whose frame would hold 2^63
+certified steps or more) is drawn again from its own marginal until none does, the rest of the row kept, and the count
+of time scales drawn again recorded. A family is refused before anything is spent when, at the share of the box's time
+scales that let its longest recording run inside the guard (``RowDraws.inside_share``), some row of a pass or of the
+validation would run through ``REDRAW_ROUNDS`` rounds with none inside with a chance above ``GUARD_SHARE_RISK``;
+otherwise the share outside, by which the drawing again cuts the prior a row of that longest recording is drawn from, is
+said once, as the training is prepared. The drives are scaled at each entry point as the recordings call scales them,
+by the box's own dimensional parameters; the prior record's forcing part is never read.
 
 THE CALLS AND THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its
 designs, then any time scale drawn again) into a queue. A simulation call takes rows from the queue's front while their
@@ -287,12 +288,33 @@ class RowDraws:
         longest = torch.full((int(draws),), self.grid[-1], dtype=torch.int64)
         return float((~self.past_the_guard(rescale[:, self.t_column], longest)).double().mean())
 
-    def chunk(self, generator: torch.Generator, rows: int = CHUNK_ROWS) -> Rows:
+    @classmethod
+    def for_experiment(cls, cfg, prior, experiment, grid, *, log_params, model_names) -> "RowDraws":
+        """The rows a training of ``experiment``'s family draws, the guard read at the clock the set simulation call
+        reads for ``experiment`` on ``cfg``'s box (its frame interval in the cell's time unit and its fine step)."""
+        dt_exp, dt_nd_min, _steady = _clock_of(cfg, experiment)
+        return cls(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min, log_params=log_params,
+                   model_names=model_names)
+
+    def chunk(self, generator: torch.Generator, rows: int = CHUNK_ROWS, designs: "Designs | None" = None) -> Rows:
         """``rows`` rows: their latent parameters drawn from torch's generators, their designs from ``generator``, then
-        each time scale past the guard drawn again from its own marginal until none is, each counted. A refusal under
-        the experiment when ``REDRAW_ROUNDS`` rounds leave one past it."""
+        each time scale past the guard drawn again from its own marginal until none is, each counted. Given
+        ``designs``, one design repeated for every row or one a row, the rows' designs are those and none is drawn,
+        ``generator`` left as it was; nothing else changes. A refusal under the experiment when ``REDRAW_ROUNDS``
+        rounds leave one past it; a ValueError for designs of another count of rows than one or ``rows``."""
         latent = self.latent.sample((rows,))
-        designs = design_draws.draw_designs(self.family, rows, generator, self.grid)
+        if designs is None:
+            designs = design_draws.draw_designs(self.family, rows, generator, self.grid)
+        else:
+            given = int(designs.frames.shape[0])
+            if given not in (1, rows):
+                raise ValueError(f"Designs of {given} rows were given for {rows} rows: one design repeated, or one a "
+                                 f"row.")
+            if given != rows:
+                held = {name: getattr(designs, name)
+                        for name in ("present", "frames", "condition", "kind", "entry", "settings", "sign")}
+                designs = replace(designs, **{name: value.expand(rows, *value.shape[1:]).clone()
+                                              for name, value in held.items()})
         longest = designs.frames.max(dim=1).values
         nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
         past = self.past_the_guard(rescale[:, self.t_column], longest)
