@@ -1389,7 +1389,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # training, inferring on and checking sets of recordings, which only the command line runs yet
         "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
         "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
-        "design", "observations"}
+        "design", "observations", "draws"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
     # (e) the drive labels, as the Inference step builds them

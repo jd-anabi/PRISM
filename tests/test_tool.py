@@ -191,7 +191,7 @@ def _owned_defaults() -> dict:
     """``{(leaf, flag): value}`` for every default the help table pins, read from what owns it."""
     import inspect
     from core.diagnostics import identifiability, probes, sbc
-    from core.SBI import set_training
+    from core.SBI import set_predictive, set_training
 
     def sig(fn, name):
         return str(inspect.signature(fn).parameters[name].default)
@@ -228,6 +228,8 @@ def _owned_defaults() -> dict:
         ("smoke", "--t-obs"): str(config.T_MIN_EXP_S),
         # the set trainer's wall-clock budget, in seconds, as the flag gives it, in minutes
         ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
+        # the predictive check's observations at a design, not the calibration's, which the registry states
+        ("sets ppc", "--observations"): sig(set_predictive.predictive_check_sets, "observations"),
     }
 
 
@@ -694,6 +696,65 @@ def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monke
     assert calibrated.calls == []
 
 
+def _sets_ppc_argv(bounds, *more):
+    return ["sets", "ppc", *_cfg(bounds), "--posterior", "sp", *more]
+
+
+def test_every_sets_ppc_flag_reaches_predictive_check_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets ppc`` is one keyword of the predictive check, given only when the flag is, so that each
+    default stays with the check: without --seed none is handed on, and without --no-references the references are
+    the check's own default. At a design, the design is read by its name from the model's folder of experiments; at a
+    recorded observation, the observation is read back by its reference. --design and --observation are one or the
+    other, and one of them is given; --observations and --no-references beside --observation are a usage error, and
+    nothing is loaded."""
+    from core import experiments
+    from core.SBI import set_inference, set_predictive, set_records
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    observation = SimpleNamespace(id="ob")
+    loads, read, observed = [], [], []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
+    monkeypatch.setattr(set_inference, "load_set_observation",
+                        lambda store, cfg, ref: observed.append(ref) or observation)
+    checked = _Rec(_art(root, "calibration"))
+    monkeypatch.setattr(set_predictive, "predictive_check_sets", checked)
+
+    assert main(_sets_ppc_argv(bounds, "--design", "spontaneous-pair", "--observations", "8", "--no-references",
+                               "--draws", "700", "--seed", "3", "--name", "c1", "--note", "n")) == 0
+    assert loads == ["sp"] and observed == []
+    (cfg, got), kw = checked.calls[0]
+    assert got is posterior and kw["design"] is held
+    assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
+    assert set(kw) == {"design", "observations", "references", "draws", "seed", "device", "name", "note", "store"}
+    assert (kw["observations"], kw["references"], kw["draws"], kw["seed"]) == (8, False, 700, 3)
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "c1", "n")
+
+    checked.calls.clear()
+    assert main(_sets_ppc_argv(bounds, "--design", "spontaneous-pair")) == 0
+    assert set(checked.calls[0][1]) == {"design", "device", "name", "note", "store"}, "nothing not given is handed on"
+
+    checked.calls.clear()
+    read.clear()
+    assert main(_sets_ppc_argv(bounds, "--observation", "ob", "--draws", "600", "--seed", "4")) == 0
+    assert observed == ["ob"] and read == []
+    (_cfg_, got), kw = checked.calls[0]
+    assert got is posterior and kw["observation"] is observation
+    assert set(kw) == {"observation", "draws", "seed", "device", "name", "note", "store"}
+    assert (kw["draws"], kw["seed"]) == (600, 4)
+
+    for bad in (["--observation", "ob", "--observations", "8"], ["--observation", "ob", "--no-references"],
+                ["--design", "spontaneous-pair", "--observation", "ob"], [], ["--design", "../spontaneous-pair"]):
+        checked.calls.clear()
+        loads.clear()
+        capsys.readouterr()
+        assert main(_sets_ppc_argv(bounds, *bad)) == 2, bad
+        err = capsys.readouterr().err
+        assert checked.calls == [] and loads == [], bad
+        assert "--design" in err or "--observation" in err, (bad, err)
+
+
 def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
     """A recording's condition ``spontaneous`` stands for none, so an experiment holding a condition of that name is
     refused under the experiment, naming the condition and asking for it to be renamed, before any recording is
@@ -735,11 +796,12 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
-    """The family's three modes, train, infer and sbc, take none of today's chi, cache or acceptance flags and none of
-    each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets
-    each mode's own note: a set training names its kept training, an inference names the observation a stop between
-    its two records leaves, and how to remove it, and a calibration says that it keeps nothing until it is whole.
-    ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch long ago."""
+    """The family's four modes, train, infer, sbc and ppc, take none of today's chi, cache or acceptance flags and none
+    of each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C
+    gets each mode's own note: a set training names its kept training, an inference names the observation a stop
+    between its two records leaves, and how to remove it, and a calibration and a predictive check say that they keep
+    nothing until they are whole. ``--help`` costs no torch import, checked in a FRESH interpreter because this process
+    imported torch long ago."""
     import subprocess
     import sys
 
@@ -748,10 +810,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer", "sbc"}, sorted(modes)
+    assert set(modes) == {"train", "infer", "sbc", "ppc"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
-    train, infer, sbc = modes["train"], modes["infer"], modes["sbc"]
-    for mode in (train, infer, sbc):
+    train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
+    for mode in (train, infer, sbc, ppc):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--accept-truncated",
                      "--accept-other-observation", "--cell", "--t-obs", "--num-runs", "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
@@ -766,13 +828,20 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
                  "--budget-minutes", "--pass-rows", "--validation-rows", "--batch-frames", "--call-frames",
                  "--max-passes", "--resume-fit"):
         assert flag not in sbc._option_string_actions, flag
+        assert flag not in ppc._option_string_actions, flag
+    for flag in ("--n-samples",):
+        assert flag not in ppc._option_string_actions, flag
+    for flag in ("--observation", "--draws", "--no-references"):
+        for mode in (train, infer, sbc):
+            assert flag not in mode._option_string_actions, flag
     assert train.get_default("interrupt_note") == tool_sets.TRAIN_INTERRUPT_NOTE
     assert infer.get_default("interrupt_note") == tool_sets.INFER_INTERRUPT_NOTE
     assert sbc.get_default("interrupt_note") == tool_sets.SBC_INTERRUPT_NOTE
+    assert ppc.get_default("interrupt_note") == tool_sets.PPC_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer,sbc}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert "{train,infer,sbc,ppc}" in capsys.readouterr().err, "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
 
@@ -796,18 +865,24 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.SBC_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    assert main(_sets_ppc_argv(bounds, "--design", "spontaneous-pair")) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.PPC_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
 
     probe = ("import sys\n"
              "from core.tool import main\n"
              "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
-             "      main(['sets', 'sbc', '--help'])]\n"
+             "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "--budget-minutes" in r.stdout and "--recording" in r.stdout and "{train,infer,sbc}" in r.stdout, r.stdout
+    assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
+            and "{train,infer,sbc,ppc}" in r.stdout), r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
+    assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout
 
 
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"

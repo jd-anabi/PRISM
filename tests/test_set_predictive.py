@@ -1,0 +1,592 @@
+"""The readable predictive check of a set posterior (core/SBI/set_predictive.py): at a design, observations simulated
+there as a calibration simulates its own, or one recorded observation; each judged against the posterior's draws given
+it, each draw simulated at the observation's design, by three statistics a person can read; written as a record of kind
+calibration.
+
+WHAT THESE LOCK DOWN.
+On the processor:
+    * an observation and its draws drawn from one distribution are flagged at most one time in a hundred, the
+      correction counting three tests a recording;
+    * an observation whose spectrum holds a peak its draws lack is flagged;
+    * the observed is judged by the reference its draws are judged by: swapping it with any draw swaps their
+      discrepancies and changes nothing else, bit for bit;
+    * a draw or an observed statistic that is not finite is left out of the reference and the p-value and counted, and
+      a constant recording reads as numbers that are not finite;
+    * the tests are three a recording, 6, 12 and 96 at the three shipped designs, and fewer draws than a hundred times
+      the tests are refused under the draws before anything is simulated, as are the observations, the device, the
+      seed and a check given neither a design nor an observation, or both;
+    * a recording's readable statistics are its own alone and in a batch, read in its own units: its spectrum's level
+      moves by twice the log of a scale it is multiplied by, its histograms do not move, and a recording a simulation
+      holds normalised reads as it reads recorded;
+    * the record at a design holds each observation's p-values by recording and statistic, its smallest corrected,
+      whether it is flagged, the flagged count and the verdict, the draws left out, and the figures of the first
+      observation and the most flagged; at a recorded observation it holds the observation as a parent, and an
+      observation recorded otherwise than the posterior's training is refused under the observation.
+For the typed 3D model on its master box and a set posterior of its development family cut to recordings of 1 to 2 s,
+its networks fresh, with the posterior's draws standing in on the processor.
+On the card: a tiny training's posterior checked at a design of a spontaneous recording and a tone, 2 observations, the
+draws at their least, the references on.
+
+Everything is written to the suites' temp store; the models are registered from their files and taken out again.
+"""
+import json
+import math
+import time
+from dataclasses import replace
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from core import cli, config, registry, rng
+from core.artifacts import ArtifactStore
+from core.experiments import Box, Recording, read_experiment
+from core.refusals import Refusal
+from core.SBI import (design_draws, hybrid, set_calibration, set_inference, set_predictive, set_records,
+                      set_simulation, set_training, statistic_sets)
+from core.SBI.set_encoder import flags_of
+from core.SBI.set_simulation import SetBatch, SetGroup
+from tests._fixtures import _prior_artifact
+
+_NAME = "HAIRBUNDLEGATINGSPRING3D"
+_CPU = torch.device("cpu")
+_GENERIC = (statistic_sets.choose("generic"),)
+_INTERVAL = 0.001
+
+
+# ── the model, its box, the experiment and the posterior ─────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def models():
+    """Every model of one's own registered from its file, the typed 3D model among them; the models this registered are
+    taken out again when the module ends."""
+    before = set(registry.user_model_names())
+    registry.load_user_models()
+    try:
+        assert _NAME in set(registry.user_model_names()), registry.load_errors
+        yield
+    finally:
+        for name in set(registry.user_model_names()) - before:
+            registry.unregister(name)
+
+
+def _config(device: str):
+    """The typed 3D model's master box with its entrained cell put in, on ``device``."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
+    hw = config.DeviceConfig(device=torch.device(device), dtype=torch.float32, batch_size=8)
+    made = cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME),
+                               str(config.bounds_folder(_NAME) / "master.txt"), hw=hw)
+    cli.load_and_validate_gt(made, str(config.cells_folder(_NAME) / "master_entrained.txt"))
+    return made
+
+
+@pytest.fixture(scope="module")
+def cfg(models):
+    return _config("cpu")
+
+
+def _experiment(lo: float = 1.0, hi: float = 2.0, *, noise: "float | None" = None):
+    """The typed 3D model's development experiment, its family's recordings ``lo`` to ``hi`` seconds long and its own
+    recordings ``lo`` long; with ``noise``, x recorded with that measurement noise, in nm."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
+    (channel,) = experiment.channels
+    if noise is not None:
+        channel = replace(channel, noise=noise)
+    return replace(experiment, channels=(channel,),
+                   recordings=tuple(replace(recording, length=lo) for recording in experiment.recordings),
+                   family=replace(experiment.family, length=Box(lo, hi, "log")))
+
+
+def _design(experiment, *recordings):
+    """A design of ``experiment``'s: its recordings ``recordings``, each its condition's name (None for a spontaneous
+    one) and its length in seconds, its conditions those of the experiment's its recordings name."""
+    named = {condition for condition, _length in recordings}
+    kept = tuple(condition for condition in experiment.conditions if condition.name in named)
+    return replace(experiment, name="design", conditions=kept,
+                   recordings=tuple(Recording(condition, length) for condition, length in recordings))
+
+
+def _posterior(cfg, store, experiment, name: str):
+    """A set posterior of ``experiment``'s family, reading the generic set and the learned part, its networks fresh,
+    written with its prior to ``store``; its training block holds the frames of a batch and of a call, and nothing
+    it reads lies outside what it was trained on."""
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name=f"{name}-prior").id)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
+    with rng.seeded(5, _CPU):
+        encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    width = shape["element_width"]
+    spread = hybrid.Spread(mean=torch.zeros(width, dtype=torch.float64),
+                           precision=torch.eye(width, dtype=torch.float64) * 1e-12, distance_threshold=1e30,
+                           scaling=encoder.scaling, excursion_threshold=1e30)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=_GENERIC, learned=True, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=spread,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
+    return posterior, prior
+
+
+@pytest.fixture(scope="module")
+def held(cfg, tmp_path_factory):
+    """A set posterior of the development family cut to recordings of 1 to 2 s, and one of the whole development
+    family, each with its prior, in a store of their own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-predictive"))
+    experiment = _experiment()
+    posterior, prior = _posterior(cfg, store, experiment, "held")
+    whole = read_experiment(config.experiments_folder(_NAME) / "development.json")
+    full, _full_prior = _posterior(cfg, store, whole, "full")
+    return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment, full=full)
+
+
+# ── the p-value ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _exchangeable(generator: torch.Generator, rows: int) -> torch.Tensor:
+    """``rows`` rows drawn alike, each eight numbers of several kinds: normal, correlated, heavy-tailed, skewed, a
+    count, a share and one constant."""
+    normal = torch.randn((rows, 3), generator=generator, dtype=torch.float64)
+    correlated = normal[:, :1] * 0.8 + 0.2 * torch.randn((rows, 1), generator=generator, dtype=torch.float64)
+    heavy = normal[:, 1:2] / torch.sqrt(torch.rand((rows, 1), generator=generator, dtype=torch.float64) + 1e-3)
+    skewed = torch.exp(normal[:, 2:3])
+    count = torch.floor(4 * torch.rand((rows, 1), generator=generator, dtype=torch.float64))
+    share = torch.rand((rows, 1), generator=generator, dtype=torch.float64) ** 2
+    constant = torch.full((rows, 1), 0.25, dtype=torch.float64)
+    return torch.cat([normal[:, :2], correlated, heavy, skewed, count, share, constant], dim=1)
+
+
+def test_a_correct_posterior_is_flagged_at_most_one_percent_of_the_time():
+    """2,000 trials on the processor, each an observation and its draws exchangeable, all drawn from one distribution:
+    6 tests, the three statistics of two recordings, 600 draws each, the least the correction lets reach 1 %. The share
+    of trials flagged lies at most three binomial errors above 1 %."""
+    generator = torch.Generator().manual_seed(11)
+    trials, tests, draws = 2000, 6, 600
+    assert set_predictive.count_tests(2) == tests and set_predictive.DRAWS_A_TEST * tests == draws
+    flagged = 0
+    for _trial in range(trials):
+        p_values = []
+        for _test in range(tests):
+            rows = _exchangeable(generator, draws + 1)
+            judged = set_predictive.judged(rows[0], rows[1:])
+            assert judged.read == draws and judged.left_out == 0
+            p_values.append(judged.p)
+        flagged += bool(set_predictive.flagged(p_values, tests))
+    share = flagged / trials
+    assert share <= 0.01 + 3 * math.sqrt(0.01 * 0.99 / trials), (flagged, share)
+
+
+def _process(generator: torch.Generator, rows: int, frames: int) -> torch.Tensor:
+    """``rows`` recordings of ``frames`` frames of a slow random process: white noise smoothed by a first-order
+    filter, in nm about a level of 3."""
+    noise = torch.randn((rows, frames), generator=generator, dtype=torch.float64)
+    out = torch.empty_like(noise)
+    out[:, 0] = noise[:, 0]
+    for t in range(1, frames):
+        out[:, t] = 0.9 * out[:, t - 1] + noise[:, t]
+    return 3.0 + 0.5 * out
+
+
+def test_an_observation_unlike_its_draws_is_flagged():
+    """Two recordings of a slow random process, observed beside 600 draws of the same process: not flagged. The same
+    observation with a tone of 40 Hz added to its first recording, a spectrum peak its draws lack, is flagged: its
+    spectrum's p-value is the least there is, one over the draws and one, and times its 6 tests it lies under 1 %."""
+    generator = torch.Generator().manual_seed(3)
+    frames, draws, tests = 2000, 600, 6
+    drawn = [set_predictive.readable(_process(generator, draws, frames), _INTERVAL) for _slot in range(2)]
+    observed = [_process(generator, 1, frames) for _slot in range(2)]
+    t = torch.arange(frames, dtype=torch.float64) * _INTERVAL
+    peaked = [observed[0] + 2.0 * torch.sin(2 * math.pi * 40.0 * t), observed[1]]
+
+    def p_values(traces):
+        values = []
+        for trace, theirs in zip(traces, drawn):
+            mine = set_predictive.readable(trace, _INTERVAL)
+            values += [set_predictive.judged(mine[kind][0], theirs[kind]).p for kind in set_predictive.STATISTICS]
+        return values
+
+    quiet = p_values(observed)
+    assert not set_predictive.flagged(quiet, tests), quiet
+    loud = p_values(peaked)
+    assert loud[0] == 1 / (draws + 1), loud
+    assert set_predictive.flagged(loud, tests) and min(loud) * tests < set_predictive.LEVEL
+
+
+def test_the_observed_is_judged_by_the_same_reference_as_its_draws():
+    """The reference is the mean and the spread of each number over the observed and its draws together, a number
+    whose spread is 0 left out, and each recording's discrepancy the mean of its squared standardised differences:
+    swapping the observed with any draw swaps their two discrepancies and changes nothing else, bit for bit, and the
+    p-value counts the draws at or above the observed's."""
+    generator = torch.Generator().manual_seed(7)
+    rows = _exchangeable(generator, 401)
+    observed, drawn = rows[0], rows[1:]
+    d_observed, d_drawn = set_predictive.discrepancy(observed, drawn)
+    assert isinstance(d_observed, float) and tuple(d_drawn.shape) == (400,)
+    kept = rows[:, :7]
+    z = (kept - kept.mean(dim=0)) / kept.std(dim=0, unbiased=False)
+    expected = (z * z).mean(dim=1)
+    assert d_observed == pytest.approx(float(expected[0]), rel=1e-12)
+    assert torch.allclose(d_drawn, expected[1:], rtol=1e-12, atol=0)
+    for j in (0, 17, 399):
+        swapped = drawn.clone()
+        swapped[j] = observed
+        e_observed, e_drawn = set_predictive.discrepancy(drawn[j], swapped)
+        assert e_observed == float(d_drawn[j]) and float(e_drawn[j]) == d_observed, j
+        others = torch.arange(400) != j
+        assert torch.equal(e_drawn[others], d_drawn[others]), j
+    at_or_above = int((d_drawn >= d_observed).sum())
+    assert set_predictive.p_value(d_observed, d_drawn) == (1 + at_or_above) / 401
+    assert set_predictive.p_value(10.0, torch.tensor([10.0, 9.0, 11.0])) == 3 / 4, "a tie counts against the observed"
+    assert set_predictive.flagged([0.5, 0.0016], 6) and not set_predictive.flagged([0.5, 0.0017], 6)
+    assert not set_predictive.flagged([], 6)
+
+
+def test_a_draw_or_a_statistic_that_is_not_finite_is_left_out_and_counted():
+    """A draw whose statistic holds a number that is not finite is left out of the reference and the p-value, which
+    are those of the finite draws alone, and counted; an observed statistic that is not finite is judged by no p-value.
+    A constant recording, or one with a frame that is not finite, reads as numbers that are not finite."""
+    generator = torch.Generator().manual_seed(9)
+    rows = _exchangeable(generator, 301)
+    observed, drawn = rows[0], rows[1:].clone()
+    drawn[4, 2] = math.nan
+    drawn[9, 0] = math.inf
+    judged = set_predictive.judged(observed, drawn)
+    finite = torch.ones(300, dtype=torch.bool)
+    finite[[4, 9]] = False
+    alone = set_predictive.judged(observed, drawn[finite])
+    assert (judged.read, judged.left_out) == (298, 2) and judged.p == alone.p
+    d_observed, d_drawn = set_predictive.discrepancy(observed, drawn[finite])
+    assert judged.p == set_predictive.p_value(d_observed, d_drawn)
+    blind = set_predictive.judged(torch.full((8,), math.nan, dtype=torch.float64), drawn)
+    assert blind.p is None and blind.left_out == 2
+    traces = torch.randn((3, 1500), generator=generator, dtype=torch.float64)
+    traces[1] = 2.5
+    traces[2, 700] = math.nan
+    read = set_predictive.readable(traces, _INTERVAL)
+    for kind in set_predictive.STATISTICS:
+        assert bool(torch.isfinite(read[kind][0]).all()), kind
+        assert not bool(torch.isfinite(read[kind][1:]).any()), kind
+
+
+# ── the tests and the draws ──────────────────────────────────────────────────────────────────────────────────────────
+def test_the_tests_are_three_a_recording(cfg, held, monkeypatch):
+    """Each recording is judged by three statistics, so an observation by three tests a recording: 6, 12 and 96 at the
+    three shipped designs of the typed model, two spontaneous recordings, the bench's four and the largest's thirty-two,
+    whose least draws are 600, 1,200 and 9,600. A check of the largest at 9,599 draws is refused under the draws, and
+    at 9,600 reaches the simulation."""
+    folder = config.experiments_folder(_NAME)
+    shipped = {name: read_experiment(folder / f"{name}.json") for name in ("spontaneous-pair", "bench", "largest")}
+    counts = {name: set_predictive.count_tests(len(design.recordings)) for name, design in shipped.items()}
+    assert counts == {"spontaneous-pair": 6, "bench": 12, "largest": 96}
+    assert {name: set_predictive.DRAWS_A_TEST * count for name, count in counts.items()} == {
+        "spontaneous-pair": 600, "bench": 1200, "largest": 9600}
+    assert set_predictive.STATISTICS == ("spectrum", "amplitude", "increments")
+
+    class Reached(Exception):
+        pass
+
+    def simulate(*_args, **_kwargs):
+        raise Reached
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    largest = shipped["largest"]
+    with pytest.raises(Refusal) as refused:
+        set_predictive.predictive_check_sets(cfg, held.full, design=largest, draws=9599, store=held.store)
+    assert refused.value.field == "draws" and "9600" in str(refused.value).replace(",", ""), str(refused.value)
+    with pytest.raises(Reached):
+        set_predictive.predictive_check_sets(cfg, held.full, design=largest, draws=9600, store=held.store)
+
+
+def test_fewer_draws_than_one_hundred_times_the_tests_are_refused(cfg, held, monkeypatch):
+    """At a design of two recordings, 6 tests: 599 draws are refused under the draws before anything is simulated, so
+    that the least p-value times the tests can always fall under 1 %; and so are a number of observations below 1 (its
+    sentence naming this check's default of 100), a device that is not a card, a seed out of its range, and a check
+    given neither a design nor an observation, or both."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+
+    def simulate(*_args, **_kwargs):
+        raise AssertionError("observations were simulated")
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    before = len(held.store.list("calibration"))
+    for knobs, field in ((dict(design=design, draws=599), "draws"), (dict(design=design, draws=0), "draws"),
+                         (dict(design=design, observations=0), "observations"),
+                         (dict(design=design, device="cpu"), "device"), (dict(design=design, seed=-1), "seed"),
+                         (dict(), "design"), (dict(design=design, observation=object()), "observation")):
+        with pytest.raises(Refusal) as refused:
+            set_predictive.predictive_check_sets(cfg, held.posterior, store=held.store, **knobs)
+        assert refused.value.field == field, (knobs, refused.value.field, str(refused.value))
+        if field == "observations":
+            assert "(default 100)" in str(refused.value), str(refused.value)
+    assert set_predictive.OBSERVATIONS == 100
+    assert len(held.store.list("calibration")) == before, "nothing was written"
+
+
+# ── the readable statistics ──────────────────────────────────────────────────────────────────────────────────────────
+def _mixed(generator: torch.Generator, rows: int, frames: int) -> torch.Tensor:
+    t = torch.arange(frames, dtype=torch.float64) * _INTERVAL
+    tone = torch.sin(2 * math.pi * 31.64 * t + torch.rand((rows, 1), generator=generator, dtype=torch.float64))
+    return _process(generator, rows, frames) + 1.5 * tone
+
+
+@pytest.mark.parametrize("frames", (1500, 10000))
+def test_the_readable_statistics_are_the_same_alone_and_in_a_batch(frames):
+    """A recording's three readable statistics are its own, whatever the recordings read beside it: five recordings
+    read together give each one's statistics read alone, bit for bit, at 10,000 frames too, where torch's own transform
+    on the processor gives a row alone other bits than in a batch. The spectrum holds the full-length periodogram's bins
+    averaged in runs of ten, from the first above 0 to the last below the Nyquist frequency; the amplitude's histogram
+    20 bins, its shares summing to 1; the increments' 16 bins at each of three lags."""
+    generator = torch.Generator().manual_seed(5)
+    traces = _mixed(generator, 5, frames)
+    together = set_predictive.readable(traces, _INTERVAL)
+    assert set(together) == set(set_predictive.STATISTICS)
+    widths = set_predictive.widths(frames)
+    assert widths == {"spectrum": ((frames - 1) // 2) // set_predictive.SPECTRUM_RUN,
+                      "amplitude": set_predictive.AMPLITUDE_BINS,
+                      "increments": len(set_predictive.LAGS) * set_predictive.INCREMENT_BINS}
+    assert (set_predictive.SPECTRUM_RUN, set_predictive.AMPLITUDE_BINS, set_predictive.INCREMENT_BINS,
+            set_predictive.LAGS) == (10, 20, 16, (1, 10, 100))
+    for kind, values in together.items():
+        assert tuple(values.shape) == (5, widths[kind]), kind
+        assert bool(torch.isfinite(values).all()), kind
+    assert torch.allclose(together["amplitude"].double().sum(dim=1), torch.ones(5, dtype=torch.float64), atol=1e-6)
+    for i in range(5):
+        alone = set_predictive.readable(traces[i:i + 1], _INTERVAL)
+        for kind in set_predictive.STATISTICS:
+            assert torch.equal(alone[kind][0], together[kind][i]), (i, kind)
+    assert torch.equal(set_predictive.readable(traces[[3, 1]], _INTERVAL)["spectrum"], together["spectrum"][[3, 1]])
+
+
+def test_the_readable_statistics_read_the_recording_in_its_units():
+    """A recording is read as recorded, in its units: its spectrum is the log of its one-sided power spectral density,
+    in its units squared a hertz, as an independent computation in double precision gives it; multiplied by 4 and
+    moved by 3, its spectrum moves by twice the log of 4 and its two histograms, about its own level and spread, stay
+    as they were. A recording a simulation holds normalised, with its offset and its log scale, reads as it reads
+    recorded, bit for bit."""
+    generator = torch.Generator().manual_seed(8)
+    frames, run = 2000, set_predictive.SPECTRUM_RUN
+    traces = _mixed(generator, 3, frames)
+    read = set_predictive.readable(traces, _INTERVAL)
+    x = traces.numpy()
+    spectrum = np.fft.rfft(x - x.mean(axis=1, keepdims=True), axis=1)
+    density = 2 * _INTERVAL * np.abs(spectrum) ** 2 / frames
+    runs = ((frames - 1) // 2) // run
+    expected = np.log(density[:, 1:1 + runs * run].reshape(3, runs, run).mean(axis=2))
+    assert np.allclose(read["spectrum"].numpy(), expected, rtol=0, atol=1e-4)
+    moved = set_predictive.readable(4.0 * traces + 3.0, _INTERVAL)
+    assert torch.allclose(moved["spectrum"], read["spectrum"] + 2 * math.log(4.0), rtol=0, atol=1e-4)
+    for kind in ("amplitude", "increments"):
+        assert torch.allclose(moved[kind], read[kind], rtol=0, atol=2.0 / frames), kind
+    as_float = traces.to(torch.float32)
+    group = set_simulation.reduce_group(as_float, torch.zeros((3, 0, frames)), torch.full((3, 2, 2), math.nan,
+                                                                                         dtype=torch.float64),
+                                        rows=torch.tensor([0, 1, 2]), slots=torch.zeros(3, dtype=torch.int64),
+                                        frame_interval=1.0, statistics=lambda inputs: torch.zeros((3, 0)))
+    designs = SimpleNamespace(frames=torch.full((3, 1), frames, dtype=torch.int64))
+    batch = SetBatch(groups=(group,), designs=designs, rows=3)
+    (held,) = set_predictive.batch_readable(batch, _INTERVAL, slots=1, device=_CPU, batch_frames=2 * frames)
+    recorded = set_predictive.readable(as_float, _INTERVAL)
+    for kind in set_predictive.STATISTICS:
+        assert torch.equal(held[kind], recorded[kind]), kind
+    assert not torch.equal(set_predictive.readable(group.traces, _INTERVAL)["spectrum"], recorded["spectrum"]), (
+        "the normalised trace is not the recording as recorded")
+
+
+# ── a whole check on the processor ───────────────────────────────────────────────────────────────────────────────────
+class _Draws:
+    """The posterior's draws standing in on the processor: each draw of each recording a recording of a slow random
+    process read by the readable statistics, the second draw's first recording not finite; the draws' own seeds."""
+    made = []
+
+    def __init__(self, cfg, posterior, prior, designs, *, count, seed, device):
+        self.count, self.frames = count, designs.frames[0].tolist()
+        self.generator = torch.Generator().manual_seed(seed)
+        _Draws.made.append(self)
+        self.closed = False
+        self.spent = {"flow": 0.0, "simulation": 0.0, "statistics": 0.0}
+
+    def statistics(self, representation):
+        assert tuple(representation.shape)[0] == 1
+        statistics = []
+        for slot, frames in enumerate(self.frames):
+            traces = _process(self.generator, self.count, frames)
+            if slot == 0:
+                traces[1, 10] = math.nan
+            statistics.append(set_predictive.readable(traces, _INTERVAL))
+        return set_predictive.Drawn(statistics=statistics, draws=self.count, redrawn=0, past=0)
+
+    def close(self):
+        self.closed = True
+
+
+def _simulated(cfg, held, design):
+    """Three observations at ``design`` (two spontaneous recordings of 1.5 s), their truths the trainer's rows at seed 5
+    and their recordings a slow random process, normalised as a simulation holds them, finite but for the second
+    row's."""
+    posterior = held.posterior
+    designs = set_calibration.design_of(cfg, posterior, design)
+    draws = set_calibration.row_draws(cfg, posterior, held.prior)
+    rows = set_calibration.drawn_truths(draws, designs, set_calibration.check_generator("predictive", 5), count=3,
+                                        name="predictive", seed=5, device=_CPU)
+    generator = torch.Generator().manual_seed(6)
+    raw = _process(generator, 6, 1500)
+    raw[2:4] = math.nan
+    traces, offset, log_scale = set_simulation.normalised(raw)
+    row = torch.tensor([0, 0, 1, 1, 2, 2])
+    finite = row != 1
+    width = sum(len(one.columns) for one in posterior.sets)
+    statistics = torch.randn((6, width), generator=generator)
+    statistics[~finite] = math.nan
+    group = SetGroup(frames=1500, row=row, slot=torch.tensor([0, 1, 0, 1, 0, 1]), traces=traces,
+                     drive=torch.zeros((6, 1, 1500)), statistics=statistics, offset=offset, log_scale=log_scale,
+                     finite=finite)
+    batch = SetBatch(groups=(group,), designs=rows.designs, rows=3)
+    return set_calibration.Simulated(rows=rows, physical=set_calibration.physical_of(cfg, rows), batch=batch,
+                                     tags=design_draws.tag_features(rows.designs, posterior.family),
+                                     readable=set_calibration.readable_rows(batch), redrawn=0)
+
+
+def test_the_record_at_a_design_holds_each_observations_p_values_and_the_verdict(cfg, held, monkeypatch):
+    """Three observations at a design of two spontaneous recordings, the second none of whose recordings is finite: it
+    is left out and counted. The record, of kind calibration, its parents the posterior and its prior, holds its
+    results alone: the predictive check on sets of recordings it is, the design by its name and its file's digest,
+    the seed, the draws and the tests; for each observation read, its p-values by recording and statistic, the draws
+    each left out, its smallest p-value and that times its tests, and whether it is flagged; the flagged count and
+    whether the design passes, at most 4 in 100 flagged; and the figures of the first observation and the most
+    flagged, one a statistic, PNG files of the record."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = _simulated(cfg, held, design)
+    asked = []
+
+    def simulate(c, posterior, prior, designs, *, count, name, seed, device):
+        asked.append((prior.id, count, name, seed, str(device)))
+        return simulated
+
+    _Draws.made.clear()
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    loaded = set_predictive.predictive_check_sets(cfg, held.posterior, design=design, observations=3,
+                                                  references=False, seed=5, store=held.store, name="ppc")
+    assert asked == [(held.prior.id, 3, "predictive", 5, "cuda")]
+    (made,) = _Draws.made
+    assert made.count == 600 and made.closed
+    manifest = loaded.manifest
+    assert manifest.kind == "calibration" and manifest.name == "ppc"
+    assert manifest.parents == {"posterior": held.posterior.id, "prior": held.prior.id}
+    assert set(manifest.body) == {"results"}
+    assert (manifest.config["observations"], manifest.config["draws"], manifest.config["seed"]) == (3, 600, 5)
+    results = loaded.results
+    assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
+    digest = set_calibration.design_digest(design)
+    assert (results["mode"], results["check"], results["design"], results["observation"], results["seed"]) == (
+        "sets", "predictive", {"name": "design", "sha256": digest}, None, 5)
+    assert (results["draws"], results["tests"], results["level"]) == (600, 6, 0.01)
+    assert results["statistics"]["names"] == list(set_predictive.STATISTICS)
+    assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}
+    entries = results["per_observation"]
+    assert [entry["observation"] for entry in entries] == [1, 3]
+    for entry in entries:
+        assert len(entry["p_values"]) == 2 and all(len(one) == 3 for one in entry["p_values"])
+        values = [p for one in entry["p_values"] for p in one]
+        assert all(1 / 601 <= p <= 1 for p in values), values
+        assert entry["left_out"] == [[1, 1, 1], [0, 0, 0]], "the draw not finite is left out of its recording's tests"
+        assert entry["smallest"] == min(values) and entry["corrected"] == pytest.approx(min(values) * 6)
+        assert entry["flagged"] == (entry["corrected"] < 0.01)
+        assert (entry["draws"], entry["redrawn"], entry["past_the_guard"]) == (600, 0, 0)
+    flagged = sum(entry["flagged"] for entry in entries)
+    assert results["flagged"] == flagged and results["passes"] == (flagged <= 0.04 * 2)
+    assert results["references"] is None
+    first, most = results["figures"]["first"], results["figures"]["most_flagged"]
+    assert first == 1 and most == min(entries, key=lambda entry: entry["corrected"])["observation"]
+    figures = manifest.figures
+    assert len(figures) == (3 if first == most else 6), figures
+    assert all((loaded.path / figure).is_file() and figure.endswith(".png") for figure in figures)
+    json.dumps(results, allow_nan=False)
+
+
+def test_a_check_at_a_recorded_observation_holds_it_as_a_parent(cfg, held, monkeypatch, tmp_path):
+    """A recorded observation of two recordings, one spontaneous and one a tone, written by an inference: its check
+    judges it alone, by 6 tests of 600 draws simulated at its own design, and records it as a parent; there is no
+    verdict of a design. An observation recorded otherwise than the posterior's training, here on another channel's
+    scale, is refused under the observation before anything is drawn."""
+    t = np.arange(1500) * _INTERVAL
+    noise = np.random.default_rng(4)
+    paths = []
+    for name, tone in (("a", False), ("b", True)):
+        trace = 3.0 + noise.normal(0.0, 0.5, 1500) + (2.0 * np.sin(2 * np.pi * 31.64 * t) if tone else 0.0)
+        paths.append(tmp_path / f"{name}.npy")
+        np.save(paths[-1], trace)
+    given = [set_inference.GivenRecording(str(paths[0]), None, _INTERVAL),
+             set_inference.GivenRecording(str(paths[1]), "tone", _INTERVAL)]
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=held.store)
+    observation = set_inference.load_set_observation(held.store, cfg, inference.manifest.parents["observation"])
+    _Draws.made.clear()
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    loaded = set_predictive.predictive_check_sets(cfg, held.posterior, observation=observation, seed=2,
+                                                  store=held.store)
+    (made,) = _Draws.made
+    assert made.count == 600 and made.frames == [1500, 1500]
+    assert loaded.manifest.parents == {"posterior": held.posterior.id, "prior": held.prior.id,
+                                       "observation": observation.id}
+    results = loaded.results
+    assert results["design"] is None and results["observation"] == observation.id and results["passes"] is None
+    assert results["observations"] == {"recorded": 1, "read": 1, "left_out": 0}
+    (entry,) = results["per_observation"]
+    assert len(entry["p_values"]) == 2 and entry["observation"] == 1
+    assert results["flagged"] == int(entry["flagged"])
+    other = replace(observation, channel=replace(observation.channel, scale=None))
+    with pytest.raises(Refusal) as refused:
+        set_predictive.predictive_check_sets(cfg, held.posterior, observation=other, seed=2, store=held.store)
+    assert refused.value.field == "observation", (refused.value.field, str(refused.value))
+
+
+def test_the_checks_draw_from_seeds_of_their_own():
+    """The predictive check's observations, its posterior draws and its references each draw from a check's seed of
+    their own, none of them the calibration's or another's."""
+    names = ("calibration", set_calibration.DRAWS, set_predictive.CHECK, set_predictive.DRAWS,
+             set_predictive.REFERENCES)
+    assert (set_predictive.CHECK, set_predictive.DRAWS, set_predictive.REFERENCES) == (
+        "predictive", "predictive draws", "predictive references")
+    for seed in (0, 1, 2 ** 31 - 1):
+        seeds = {set_calibration.check_seed(name, seed) for name in names}
+        assert len(seeds) == len(names) and len({value % 2 ** 32 for value in seeds}) == len(names), seed
+
+
+# ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_a_tiny_predictive_check_runs_on_the_card(cfg, store):
+    """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
+    two passes), its posterior read back on the card and checked at a design of a spontaneous recording of 1.5 s and a
+    tone of 2 s: 2 observations, 600 draws each, the least for 6 tests, and the references on: white noise and a pure
+    tone at the observations' recordings' level and spread, and each parameter in turn past its box. Every p-value lies
+    from one over the draws and one to 1, each reference's flagged share from 0 to 1, and the figures are written."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    trained = set_training.train_sets(cfg, prior, experiment, seed=11, pass_rows=64, validation_rows=32, max_passes=2,
+                                      batch_frames=2 ** 17, call_frames=2 ** 19, store=store)
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(store, card, trained.id)
+    design = _design(experiment, (None, 1.5), ("tone", 2.0))
+    began = time.monotonic()
+    check = set_predictive.predictive_check_sets(card, posterior, design=design, observations=2, seed=3, store=store)
+    seconds = time.monotonic() - began
+    results = check.results
+    assert check.manifest.parents == {"posterior": posterior.id, "prior": prior.id}
+    assert (results["draws"], results["tests"], results["seed"]) == (600, 6, 3)
+    read = results["observations"]["read"]
+    assert read + results["observations"]["left_out"] == 2 and read >= 1
+    for entry in results["per_observation"]:
+        for p in (p for one in entry["p_values"] for p in one if p is not None):
+            assert 1 / 601 <= p <= 1, entry
+    references = results["references"]
+    assert set(references) == {"white_noise", "pure_tone", "outside_the_box"}
+    assert references["pure_tone"]["frequency"] == 31.64
+    assert references["outside_the_box"]["observations"] == len(cfg.params_dict) + len(cfg.rescale_params)
+    for reference in references.values():
+        assert reference["share"] is None or 0.0 <= reference["share"] <= 1.0, reference
+    assert check.manifest.figures and all((check.path / figure).is_file() for figure in check.manifest.figures)
+    assert seconds < 600, seconds

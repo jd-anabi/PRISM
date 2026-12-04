@@ -32,7 +32,10 @@ recordings of 1 to 2 s, its networks fresh:
     * a recording that reduces to numbers that are not all finite is refused once reduced, and nothing is written;
     * the copy of the results to read is written by the atomic writer, and a stop between the observation's record and
       the inference's leaves the observation;
-    * today's observation loader refuses an observation of sets by its mode.
+    * today's observation loader refuses an observation of sets by its mode; an observation of sets reads back with
+      its recordings, each with its condition, its frame interval, its frames, its length and its file, and one whose
+      file of recordings no longer gives its digest, of another model or of another mode is refused under the
+      observation.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
 inside the box.
 
@@ -53,7 +56,7 @@ import torch
 
 from core import cli, config, registry, rng
 from core.artifacts import ArtifactStore
-from core.experiments import Box, ComponentSpec, Condition, read_experiment
+from core.experiments import SETTINGS, Box, ComponentSpec, Condition, read_experiment
 from core.Helpers import file_manager, units
 from core.refusals import Refusal
 from core.SBI import design_draws, hybrid, set_inference, set_records, set_simulation, set_training, statistic_sets
@@ -306,6 +309,62 @@ def test_todays_observation_loader_refuses_an_observation_of_sets(cfg, held, sto
         store.load_observation(cfg, inference.manifest.parents["observation"])
     assert refused.value.field == "observation"
     assert "SETS-mode" in str(refused.value), str(refused.value)
+
+
+def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp_path):
+    """An observation of sets reads back with its experiment's name and frame interval, its channel, and each recording
+    in its order with its frames, its condition rebuilt from its record, its frame interval, its length and its file.
+    A frame of its file of recordings changed is refused under the observation by the digest; so are an observation of
+    another model and one of another mode, and a reference to no observation."""
+    slow = 0.001005
+    a = _recording(tmp_path, "a", 1500, seed=6)
+    b = _recording(tmp_path, "b", 1800, tone=True, interval=slow, seed=7)
+    given = [GivenRecording(str(a), None, _INTERVAL), GivenRecording(str(b), "tone", slow)]
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=store)
+    ref = inference.manifest.parents["observation"]
+    observation = set_inference.load_set_observation(store, cfg, ref)
+    assert isinstance(observation, set_inference.LoadedSetObservation)
+    assert (observation.kind, observation.id, observation.path) == ("observation", ref, store.path("observation", ref))
+    assert (observation.experiment, observation.frame_interval) == (held.experiment.name, _INTERVAL)
+    assert observation.channel == held.experiment.channels[0]
+    traces = [torch.from_numpy(np.load(path)) for path in (a, b)]
+    assert observation.digest == set_inference.recordings_digest(traces)
+    (tone,) = (condition for condition in held.experiment.conditions if condition.name == "tone")
+    assert len(observation.recordings) == 2
+    for one, path, trace, interval, condition in zip(observation.recordings, (a, b), traces, (_INTERVAL, slow),
+                                                     (None, tone)):
+        assert one.trace.dtype == torch.float64 and torch.equal(one.trace, trace)
+        assert one.condition == condition
+        assert (one.frame_interval, one.frames, one.path) == (interval, trace.numel(), str(path.resolve()))
+        assert one.length == pytest.approx(trace.numel() * interval)
+        assert one.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    for component in observation.recordings[1].condition.components:
+        assert tuple(component.settings) == SETTINGS[component.kind], "the settings in the order the kind lists them"
+
+    with pytest.raises(Refusal) as refused:
+        set_inference.load_set_observation(store, SimpleNamespace(model="ANOTHER"), ref)
+    assert refused.value.field == "observation" and "ANOTHER" in str(refused.value), str(refused.value)
+    with pytest.raises(Refusal) as refused:
+        set_inference.load_set_observation(store, cfg, "no such observation")
+    assert refused.value.field == "observation", str(refused.value)
+
+    # one of another mode, otherwise the same
+    kept = store.get("observation", ref)
+    with store.create("observation", cfg) as w:
+        file_manager.atomic_torch_save({"recordings": traces}, w.payload(set_inference.RECORDINGS_FILE))
+        w.body = {**kept.body, "mode": "spont"}
+    with pytest.raises(Refusal) as refused:
+        set_inference.load_set_observation(store, cfg, w.id)
+    assert refused.value.field == "observation" and "SPONT-mode" in str(refused.value), str(refused.value)
+
+    # a frame changed in the file of recordings, the file written whole again
+    file = store.path("observation", ref) / set_inference.RECORDINGS_FILE
+    payload = torch.load(file, weights_only=True)
+    payload["recordings"][1][100] += 1e-9
+    torch.save(payload, file)
+    with pytest.raises(Refusal) as refused:
+        set_inference.load_set_observation(store, cfg, ref)
+    assert refused.value.field == "observation" and "digest" in str(refused.value), str(refused.value)
 
 
 # ── in distribution ──────────────────────────────────────────────────────────────────────────────────────────────────

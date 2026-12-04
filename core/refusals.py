@@ -169,6 +169,9 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # the design, and the observations simulated there
     Field("design", "the design an experiment gives", None),
     Field("observations", "the number of simulated observations", "1000"),        # set_calibration.OBSERVATIONS
+    # the readable predictive check of a set posterior (core/SBI/set_predictive.py): the posterior draws an observation
+    # takes, whose default is a rule of its tests and not a constant
+    Field("draws", "the number of posterior draws an observation", "a hundred times its tests, three a recording"),
     # the model builder. Window-only settings: core/tool/fields.py maps each to None.
     Field("param_value", "the parameter's value", None),
     Field("param_min", "the parameter's lower bound", None),

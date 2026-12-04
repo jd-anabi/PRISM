@@ -4,13 +4,16 @@ conditions.
 ``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py);
 ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
 (core/SBI/set_inference.py); ``sbc`` calibrates one at a design, the recordings an experiment gives, on observations
-simulated there (core/SBI/set_calibration.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
+simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws against an observation by statistics a person
+can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
+``--observation`` one or the other, and ``--observations`` and ``--no-references`` a usage error beside
+``--observation``. Each mode is a parser of its own, as ``artifacts`` builds its modes
 (core/tool/browse.py), so a flag that means nothing to a mode is an argparse error rather than a setting silently
 ignored; every parser of the family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
-when the handler runs. A name with a folder in it is a usage error. ``sbc``'s ``--design`` names one the same way; a
-design file the reader refuses is refused under the design, since there it is the design that is at fault.
+when the handler runs. A name with a folder in it is a usage error. ``sbc``'s and ``ppc``'s ``--design`` name one the
+same way; a design file the reader refuses is refused under the design, since there it is the design that is at fault.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -25,7 +28,8 @@ after the ``@`` that follows it, so a file's name may hold either. ``--frame-int
 the frame interval of each recording that gives none after ``@``, checked by the inference under a key of its own; a
 recording given none by either the inference refuses. Since ``spontaneous`` stands for no condition, an experiment
 holding a condition of that name is refused under the experiment, once it is read and before any recording is.
-``sbc``'s ``--seed``, when not given, is not handed on: the calibration draws one and records it.
+``sbc``'s and ``ppc``'s ``--seed``, when not given, is not handed on: the check draws one and records it.
+``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -62,10 +66,14 @@ INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its observa
 #: What Ctrl-C leaves behind in a calibration: nothing, since its record is written only once it is whole.
 SBC_INTERRUPT_NOTE = ("a calibration of a set posterior writes its record only once it is whole, so nothing was kept; "
                       "the same command starts it again.")
+#: What Ctrl-C leaves behind in a predictive check: nothing, since its record is written only once it is whole.
+PPC_INTERRUPT_NOTE = ("a predictive check of a set posterior writes its record only once it is whole, so nothing was "
+                      "kept; the same command starts it again.")
 
 _TRAIN = "sets train"
 _INFER = "sets infer"
 _SBC = "sets sbc"
+_PPC = "sets ppc"
 _TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
 
 
@@ -232,6 +240,29 @@ def _sbc(args, store) -> int:
     return 0
 
 
+def _ppc(args, store) -> int:
+    at_design = args.design is not None
+    if not at_design and (args.observations is not None or args.no_references):
+        raise UsageError("--observations and --no-references are settings of a check at a design: give them with "
+                         "--design, not with --observation.")
+    name = _experiment_name(args.design, "--design", "spontaneous-pair") if at_design else None
+    from core.SBI import set_inference, set_predictive, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior)
+    given = knobs(args, "draws", "seed")
+    if at_design:
+        given["design"] = _design(cfg, name)
+        given.update(knobs(args, "observations"))
+        if args.no_references:
+            given["references"] = False
+    else:
+        given["observation"] = set_inference.load_set_observation(store, cfg, args.observation)
+    check = set_predictive.predictive_check_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name,
+                                                 note=args.note, store=store, **given)
+    report(check)
+    return 0
+
+
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 _EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
                     "experiments, without .json")
@@ -311,6 +342,32 @@ def _register_sbc(modes) -> None:
     sbc.set_defaults(handler=_sbc, chi_mode=False, chi_n_freqs=None, interrupt_note=SBC_INTERRUPT_NOTE)
 
 
+def _register_ppc(modes) -> None:
+    text = ("check a set posterior's draws against an observation by statistics a person can read, at a design or on "
+            "one recorded observation")
+    ppc = modes.add_parser("ppc", help=text, description=text, allow_abbrev=False)
+    add_config_flags(ppc, chi=False)
+    add_name_flags(ppc)
+    ppc.add_argument("--posterior", required=True, metavar="REF",
+                     help="the set posterior to check: its name, or its id")
+    read = ppc.add_mutually_exclusive_group(required=True)
+    read.add_argument("--design", default=None, metavar="NAME",
+                      help="the experiment whose recordings are the design, by its name: its file in the model's "
+                           "folder of experiments, without .json; observations are simulated there")
+    read.add_argument("--observation", default=None, metavar="REF",
+                      help="one observation an inference from sets of recordings wrote: its name, or its id")
+    _value_flag(ppc, _PPC, "--observations", type=int, default=None, metavar="N",
+                help="with --design, the observations simulated there, their truths drawn from the posterior's prior")
+    ppc.add_argument("--no-references", action="store_true",
+                     help="with --design, judge no reference: no white noise, no pure tone and no parameters outside "
+                          "the box")
+    _value_flag(ppc, _PPC, "--draws", type=int, default=None, metavar="N",
+                help="the posterior's draws given each observation, each simulated at its design")
+    _value_flag(ppc, _PPC, "--seed", type=int, default=None, metavar="N",
+                help="the seed the observations, their draws and the references are drawn from")
+    ppc.set_defaults(handler=_ppc, chi_mode=False, chi_n_freqs=None, interrupt_note=PPC_INTERRUPT_NOTE)
+
+
 def register(sub) -> dict:
     """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
     text = "train, infer on and check sets of recordings made under an experiment's conditions"
@@ -319,6 +376,7 @@ def register(sub) -> dict:
     _register_train(modes)
     _register_infer(modes)
     _register_sbc(modes)
+    _register_ppc(modes)
     # the metavar names the modes in a bare `sets` usage error, never the internal dest
     modes.metavar = "{" + ",".join(modes.choices) + "}"
     return {"sets": p}

@@ -1540,21 +1540,22 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     helpers, the fused simulator they run, the design draws, which give a drawn design's components as a drive's and
     simulate nothing, the set trainer, which runs the set simulation call, its records, which read the simulator's
     version, the inference from sets of recordings, which reads a bench recording's drive at its frames as the
-    recordings call does, and the calibration of a set posterior at a design, which runs the set simulation call; and,
-    of the front ends, through the command line's family of sets of recordings alone, which runs the set trainer, the
-    inference and the calibration. Under core/, the files that import core.drives, directly or through other files
-    that do, are core/SBI/recordings.py, the trainer's call core/SBI/training_rows.py, the set simulation call
-    core/SBI/set_simulation.py, the design draws core/SBI/design_draws.py, the set trainer core/SBI/set_training.py,
-    its records core/SBI/set_records.py, the inference core/SBI/set_inference.py, the calibration
-    core/SBI/set_calibration.py, the fused simulator's two modules,
+    recordings call does, the calibration of a set posterior at a design, which runs the set simulation call, and the
+    readable predictive check, which runs it too; and, of the front ends, through the command line's family of sets of
+    recordings alone, which runs the set trainer, the inference, the calibration and the predictive check. Under core/,
+    the files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the
+    trainer's call core/SBI/training_rows.py, the set simulation call core/SBI/set_simulation.py, the design draws
+    core/SBI/design_draws.py, the set trainer core/SBI/set_training.py, its records core/SBI/set_records.py, the
+    inference core/SBI/set_inference.py, the calibration core/SBI/set_calibration.py, the predictive check
+    core/SBI/set_predictive.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with,
     through it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
     which takes the tool's entry from the package; no file of the window is among them. A module taken from a package
     names that module alone, so the tool's other modules, which take their siblings from the package, are not counted
     through it, and one that imported the drives' path itself would be. The two
     calls, the set trainer, which reads a family's settling as they do, and the inference are the files that import
-    core.SBI.recordings, and the set trainer and the calibration, which draw their keys as the trainer's call does,
-    are the two files that import the trainer's call, however the import is written."""
+    core.SBI.recordings, and the set trainer, the calibration and the predictive check, which draw their keys as the
+    trainer's call does, are the three files that import the trainer's call, however the import is written."""
     files = sorted((REPO / "core").rglob("*.py"))
     assert len(files) >= 100, len(files)
     imported = {path.relative_to(REPO).as_posix(): _imported(path) for path in files}
@@ -1569,12 +1570,13 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
     want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_calibration.py",
-            "core/SBI/set_inference.py", "core/SBI/set_records.py", "core/SBI/set_simulation.py",
-            "core/SBI/set_training.py", "core/SBI/training_rows.py", "core/Solvers/cpu_kernel.py",
-            "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py", "core/tool/sets.py"]
+            "core/SBI/set_inference.py", "core/SBI/set_predictive.py", "core/SBI/set_records.py",
+            "core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py",
+            "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py",
+            "core/tool/sets.py"]
     calls = ["core/SBI/set_inference.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
              "core/SBI/training_rows.py"]
-    keys = ["core/SBI/set_calibration.py", "core/SBI/set_training.py"]
+    keys = ["core/SBI/set_calibration.py", "core/SBI/set_predictive.py", "core/SBI/set_training.py"]
     assert (reach_the_drives, reach_the_path, reach_the_call) == (want, calls, keys), (
         reach_the_drives, reach_the_path, reach_the_call)
 
@@ -1586,7 +1588,8 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
                          "core/SBI/design_draws.py", "core/SBI/set_simulation.py", "core/SBI/set_encoder.py",
                          "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py",
-                         "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/tool/sets.py")
+                         "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
+                         "core/tool/sets.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

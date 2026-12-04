@@ -61,9 +61,16 @@ their thresholds, each number past the range the training read with its set, its
 lies outside) and whether the recordings were read against an element spread (``in_distribution_checked``);
 ``results.json`` is a copy of them to read.
 
+THE OBSERVATION READ BACK (``load_set_observation``). An observation of sets is read back with its recordings, each
+with its condition rebuilt from its record, its frame interval, its frames, its length and its file as the inference
+read it; refused, under the observation, for one that is not there, of another mode or another model, whose record lacks
+a part it reads, whose file of recordings cannot be read or does not hold the recordings its record describes, or whose
+recordings do not give its digest again (``recordings_digest``). Its channel is compared with a posterior's where one
+reads it, as an inference compares an experiment's (core/SBI/set_predictive.py).
+
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
-(core/tool/sets.py) reaches this module, and ``sets sbc`` through the calibration's checks of a design and its
-reading of the observations it simulates; the window does not yet.
+(core/tool/sets.py) reaches this module, ``sets sbc`` through the calibration's checks of a design and its reading of
+the observations it simulates, and ``sets ppc`` through those and the observation read back; the window does not yet.
 """
 from __future__ import annotations
 
@@ -81,7 +88,7 @@ import torch
 
 from core import drives, experiments, registry
 from core.artifacts import provenance
-from core.artifacts.store import check_if_name_taken, resolve_store
+from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolve_store
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
@@ -705,3 +712,96 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
         w.config.update({"n_samples": n})
         w.body = {"results": results}
     return store.load_inference(w.id)
+
+
+# ── the observation read back ────────────────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True, eq=False)
+class SetRecording:
+    """One recording of an observation of sets read back: ``trace``, its frames, (frames,) float64 on the processor;
+    ``condition``, the condition it was recorded under (an ``experiments.Condition``), None for a spontaneous recording;
+    ``frame_interval``, the seconds between its frames; ``frames`` and ``length``, its frames and its length in
+    seconds; and ``path`` and ``sha256``, its file as the inference read it and the file's hash."""
+    trace: torch.Tensor
+    condition: "experiments.Condition | None"
+    frame_interval: float
+    frames: int
+    length: float
+    path: str
+    sha256: str
+
+
+@dataclass
+class LoadedSetObservation(Loaded):
+    """An observation of sets read back (``load_set_observation``): ``experiment``, the name of the experiment its
+    recordings were recorded under; ``frame_interval``, that experiment's, in seconds; ``channel``, the channel recorded
+    (an ``experiments.Channel``); ``recordings``, each a ``SetRecording``, in their order; and ``digest``, the digest
+    over them (``recordings_digest``)."""
+    experiment: str = ""
+    frame_interval: float = 0.0
+    channel: object = None
+    recordings: tuple = ()
+    digest: str = ""
+
+
+def _condition_of(record) -> "experiments.Condition | None":
+    """The condition a recording's record holds (``_condition_record``'s), its settings in the order its kind lists
+    them; None for a spontaneous recording."""
+    if record is None:
+        return None
+    components = []
+    for one in record["components"]:
+        settings = {key: float(one["settings"][key]) for key in experiments.SETTINGS[one["kind"]]}
+        components.append(experiments.ComponentSpec(kind=one["kind"], entry_point=one["entry_point"], settings=settings,
+                                                    sign=int(one["sign"])))
+    return experiments.Condition(name=record["name"], components=tuple(components))
+
+
+def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
+    """The observation of sets ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the
+    module's account): refused under the observation for one that is not there, of another mode or another model, whose
+    record lacks a part it reads, whose file of recordings cannot be read or does not hold the recordings its record
+    describes, or whose recordings do not give its digest again."""
+    try:
+        m = store.get("observation", ref)
+        sub = store.path("observation", ref)
+    except StoreError as error:
+        raise StoreError(str(error), field="observation") from None
+    label = m.name or m.id
+
+    def refuse(said: str):
+        raise Refusal(f"Observation '{label}' {said}", field="observation")
+
+    body = m.body
+    if body.get("mode") != "sets":
+        refuse(f"is a {str(body.get('mode')).upper()}-mode observation, not one of sets of recordings: it is read by "
+               f"today's observation loader.")
+    if m.config.get("model") != cfg.model:
+        refuse(f"was recorded for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
+    try:
+        held, described = body["conditioning"], body["source"]["recordings"]
+        channel = held["channel"]
+        channel = experiments.Channel(name=channel["name"], expr=channel["expr"], scale=channel["scale"],
+                                      offset=channel["offset"], noise=float(channel["noise"]))
+        experiment, frame_interval, digest = held["experiment"], float(held["frame_interval"]), body["x_obs_digest"]
+        records = [(one["path"], one["sha256"], _condition_of(one["condition"]), float(one["frame_interval"]),
+                    int(one["frames"]), float(one["length"])) for one in described]
+    except KeyError as missing:
+        raise Refusal(f"Observation '{label}' has a record that lacks {missing.args[0]!r}, which every observation of "
+                      f"sets holds: it was changed since it was written.", field="observation") from None
+    try:
+        traces = torch.load(str(sub / RECORDINGS_FILE), map_location="cpu", weights_only=True)["recordings"]
+    except (OSError, RuntimeError, KeyError, TypeError, EOFError, ValueError) as error:
+        raise Refusal(f"Observation '{label}' has a file of recordings, {RECORDINGS_FILE}, that cannot be read: "
+                      f"{str(error).rstrip('.')}.", field="observation") from None
+    frames = [int(trace.numel()) for trace in traces]
+    if frames != [record[4] for record in records]:
+        refuse(f"has a file of recordings, {RECORDINGS_FILE}, holding recordings of {frames} frames, and its record "
+               f"describes recordings of {[record[4] for record in records]}: it was changed since it was written.")
+    if recordings_digest(traces) != digest:
+        refuse(f"has recordings that do not give its digest {digest} again: its file of recordings, {RECORDINGS_FILE}, "
+               f"was changed since it was written.")
+    recordings = tuple(SetRecording(trace=trace.detach().to("cpu", torch.float64).reshape(-1), condition=condition,
+                                    frame_interval=interval, frames=count, length=length, path=path, sha256=sha256)
+                       for trace, (path, sha256, condition, interval, count, length) in zip(traces, records))
+    return LoadedSetObservation("observation", m.id, m.name, m, sub, experiment=experiment,
+                                frame_interval=frame_interval, channel=channel, recordings=recordings, digest=digest)

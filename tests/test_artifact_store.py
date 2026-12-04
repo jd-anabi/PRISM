@@ -4918,6 +4918,53 @@ def _leg_calibrate_sets(case, monkeypatch, tmp_path):
                                                        seed=1, store=_EntryStore(case))
 
 
+def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
+    """The readable predictive check of a set posterior's leg. It hands its working config to its check of the design
+    before anything else, so the seam is there, as the calibration's is; for "success" the card's presence, the prior's
+    loading, the simulated observations, their reading, their readable statistics and the draws stand in too, and the
+    record is written to the store's stand-in. Its own pre-spend refusal is a number of observations below 1."""
+    from core import experiments
+    from core.SBI import set_calibration, set_predictive
+
+    cfg = _nad_cfg()
+
+    def _design(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(frames=torch.tensor([[64]]))
+
+    def _statistics(rows):
+        return [{kind: torch.zeros((rows, width)) for kind, width in set_predictive.widths(64).items()}]
+
+    class _Draws:
+        def __init__(self, c, posterior, prior, designs, *, count, seed, device):
+            self.count, self.spent = count, {"flow": 0.0, "simulation": 0.0, "statistics": 0.0}
+
+        def statistics(self, representation):
+            return set_predictive.Drawn(statistics=_statistics(self.count), draws=self.count, redrawn=0, past=0)
+
+        def close(self):
+            pass
+
+    simulated = SimpleNamespace(readable=torch.ones(2, dtype=torch.bool), redrawn=0, batch=None)
+    monkeypatch.setattr(set_calibration, "design_of", _design)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
+    monkeypatch.setattr(set_predictive.hybrid, "device_of", lambda encoder: torch.device("cpu"))
+    monkeypatch.setattr(set_calibration, "simulated_observations", lambda *a, **k: simulated)
+    monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((2, 8)), []))
+    monkeypatch.setattr(set_predictive, "batch_readable", lambda batch, interval, *, slots, device: _statistics(2))
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    posterior = SimpleNamespace(id="posterior", name="", encoder=None,
+                                manifest=SimpleNamespace(parents={"prior": "prior"},
+                                                         body={"training": {"batch_frames": 1, "call_frames": 1}}))
+    observations = 0 if case == "refusal" else 2
+    design = experiments.default_experiment(cfg.model, "x")
+    return cfg, lambda: set_predictive.predictive_check_sets(cfg, posterior, design=design, observations=observations,
+                                                             references=False, seed=1, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -4941,6 +4988,7 @@ _UNTOUCHED_LEGS = {
     "train_sets": _leg_train_sets,
     "infer_sets": _leg_infer_sets,
     "calibrate_sets": _leg_calibrate_sets,
+    "predictive_check_sets": _leg_predictive_check_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -4972,6 +5020,7 @@ _REFUSAL_FIELDS = {
     "train_sets": "device",                          # a device that is not a card, refused before anything
     "infer_sets": "n_samples",
     "calibrate_sets": "observations",
+    "predictive_check_sets": "observations",
 }
 
 
@@ -4980,8 +5029,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     decorator on exactly the functions named below: the ten stages and compositions of
     core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
     card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, the inference from sets of
-    recordings, core/SBI/set_inference.py, and the calibration of a set posterior at a design,
-    core/SBI/set_calibration.py. Read off the source
+    recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
+    core/SBI/set_calibration.py, and the readable predictive check of a set posterior,
+    core/SBI/set_predictive.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5014,6 +5064,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_inference.py", "infer_sets")}
     # The calibration of a set posterior simulates observations at a design and judges the posterior's coverage there.
     want |= {("core/SBI/set_calibration.py", "calibrate_sets")}
+    # The readable predictive check judges a set posterior's draws against observations by statistics a person reads.
+    want |= {("core/SBI/set_predictive.py", "predictive_check_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

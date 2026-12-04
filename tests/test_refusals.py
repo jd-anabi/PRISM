@@ -64,10 +64,11 @@ TOOL_ONLY_KEYS = ("repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "re
                   "captured_max", "drive_peak_window", "clarity_min")
 # The keys of training, inferring on and checking sets of recordings, each named by a flag of the command line's sets
 # family: the set trainer's knobs, the checks of the recordings an inference is given, the frame interval given for
-# those that give none of their own, and a calibration's design and its number of simulated observations.
+# those that give none of their own, a calibration's design and its number of simulated observations, and the posterior
+# draws a predictive check takes for each observation.
 SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
              "recording", "recording_condition", "recordings", "recording_length", "recording_interval",
-             "frame_interval", "design", "observations")
+             "frame_interval", "design", "observations", "draws")
 
 
 def _shape(exc, key):
@@ -118,7 +119,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 114, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 115, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -601,11 +602,17 @@ def test_every_registry_default_is_the_trees_own_default():
         assert FIELDS[key].default == expected, (key, expected, FIELDS[key].default)
     assert str(_default(set_calibration.calibrate_sets, "n_samples")) == FIELDS["n_samples"].default
     assert _default(set_calibration.calibrate_sets, "seed") is None
+    # a predictive check of a set posterior takes, by default, a hundred draws a test, three tests a recording: a rule,
+    # not a constant, which its signature leaves to None
+    from core.SBI import set_predictive
+    assert _default(set_predictive.predictive_check_sets, "draws") is None
+    assert (set_predictive.DRAWS_A_TEST, set_predictive.count_tests(1)) == (100, 3)
 
     looked_at = (set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer)
                  | set(owned_by_the_calibration) | {"device"})
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
-    no_constant = {"t_obs": "none: it must be given", "seed": "none: one is drawn and recorded"}
+    no_constant = {"t_obs": "none: it must be given", "seed": "none: one is drawn and recorded",
+                   "draws": "a hundred times its tests, three a recording"}
     assert rest == {k: no_constant.get(k) for k in rest}, rest
 
 
@@ -1263,7 +1270,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
         "recording_condition": "--recording", "recordings": "--recording", "recording_length": "--recording",
         "recording_interval": "--recording", "frame_interval": "--frame-interval", "design": "--design",
-        "observations": "--observations",
+        "observations": "--observations", "draws": "--draws",
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

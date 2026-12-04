@@ -26,7 +26,7 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
   tool's carries the key), so a refusal that names one is the window's and never the tool's.
 - **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
-  or with `--design` for the design `sets sbc` calibrates at: the file of that name, with `.json`, in
+  or with `--design` for the design `sets sbc` calibrates at and `sets ppc` checks at: the file of that name, with `.json`, in
   the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So
   `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
   maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
@@ -300,6 +300,8 @@ Two more are set rather than read as settings:
     the inference again;
   - `sets sbc`: the calibration writes its record only once it is whole, so nothing was kept, and
     the same command starts it again;
+  - `sets ppc`: the predictive check writes its record only once it is whole, so nothing was kept,
+    and the same command starts it again;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -635,11 +637,12 @@ Training, inferring on and checking sets of recordings, each made under one of a
 conditions or under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains
 a set posterior on a prior, over the recordings the experiment's family draws; `infer` draws from
 one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment gives, on
-observations simulated there. `train` and `infer` name the experiment by its name
-(`--experiment NAME`), and `sbc` its design (`--design NAME`): the file `NAME.json` in the model's
-`experiments/` folder, read when the command runs. The three build their configuration with chi mode
-off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each mode is a parser of its own,
-and none takes an abbreviated flag. The window runs none of them yet.
+observations simulated there; `ppc` checks one's draws against observations by statistics a person
+can read, at a design or on one observation `infer` wrote. `train` and `infer` name the experiment by
+its name (`--experiment NAME`), and `sbc` and `ppc` their design (`--design NAME`): the file
+`NAME.json` in the model's `experiments/` folder, read when the command runs. The four build their
+configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
+mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
 The family is made for a model of one's own whose drives enter at its entry points, as the typed 3D
 model's do ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)), which every other command
@@ -737,7 +740,7 @@ condition's drive at its own frame times, as a training reduces the recordings i
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
 file and its hash, its condition with its components and their settings, its channel, its frame
 interval, its frames and its length, and the recordings themselves. Today's observation loader
-refuses it by its mode, so `tsnpe --observation` does not take it. The inference holds the samples
+refuses it by its mode, so `tsnpe --observation` does not take it; `sets ppc --observation` does. The inference holds the samples
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
@@ -817,6 +820,70 @@ shorter than the family's recordings, each end widened by 1 %; a prior the poste
 from that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
 
 **Usage errors**: a `--design` with a folder in it.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets ppc
+
+Checks a set posterior's draws against observations by statistics a person can read
+(`core.SBI.set_predictive.predictive_check_sets`): each recording's log power spectrum, the
+histogram of its frames and the histograms of its increments at lags of 1, 10 and 100 frames. For
+each observation the posterior draws `--draws` parameter sets given it, each simulated on the card at
+the observation's own design and read by the same statistics, and each statistic of each recording is
+one test, judged by a p-value against the draws; an observation is flagged when its smallest p-value
+times its tests lies under 0.01 ([The readable predictive check](science.md#the-readable-predictive-check)).
+At a design (`--design`), observations are simulated there as `sets sbc` simulates its own, and the
+design passes when at most 4 % of those read are flagged; with them, three references are judged
+the same way and reported, not judged: white noise and a pure tone at each recording's mean and
+spread, and each parameter in turn a quarter of its box's width past its high end. On a recorded
+observation (`--observation`), the one observation is judged alone, and there is no verdict of a
+design. It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the draws are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
+- `--design NAME` — the experiment whose recordings are the design, by its name, as `sets sbc` reads one; this or `--observation`, one of the two.
+- `--observation REF` — one observation `sets infer` wrote, by name or id (`artifacts list observation` shows them, their mode `sets`); its recordings must be ones the posterior could read, recorded on the channel and at the frame interval it was trained on; this or `--design`, one of the two.
+- `--observations N` — with `--design` only: the observations simulated at the design (default 100).
+- `--no-references` — with `--design` only: judge no reference.
+- `--draws N` — the posterior's draws given each observation, each simulated at its design; at least a hundred a test, so that a corrected p-value under 0.01 can be reached: 600 for two recordings, 1,200 for four (default a hundred times the tests, three a recording).
+- `--seed N` — the seed the observations, their draws and the references are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+
+**Writes** a record of the kind `calibration`, its parents the posterior, the prior it was trained
+from and, on a recorded observation, the observation, and prints
+`[prism] calibration <name>__<id>  <path>`. Its results, in the manifest and in `results.json`,
+hold `mode` `sets` and `check` `predictive`, the design's name and the hash of its file or the
+observation's id, the seed, the draws and the tests, and the statistics' settings; the observations
+simulated, read and left out (one none of whose recordings is finite is left out and counted); for
+each observation read, its p-values by recording and statistic, the draws each test left out (a draw
+any of whose numbers is not finite is left out of its test and counted), its draws simulated, drawn
+again and left out past the simulator's fine-step guard, its smallest p-value, that times its tests
+and whether it is flagged; the flagged count and whether the design passes; each reference's
+observations, those read, those flagged and their share; and which observations the figures show.
+The figures, PNG files of the record, show the draws' 5 to 95 % band and their median against the
+observed, one a statistic, a panel a recording, for the first observation read and the most flagged.
+Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the
+references are logged as `[sets]` lines.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+reader refuses `(--design)`; an observation that is not there, is not one of sets, is of another
+model, or whose file of recordings was changed since it was written, by its digest
+`(--observation)`; an `--observations` below 1 `(--observations)`; a device that is not the card
+`(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's own
+`(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; an
+observation the posterior cannot read, recorded on another channel or at another frame interval, of
+recordings the posterior's family could not draw, or of a length it does not read `(--observation)`;
+fewer `--draws` than a hundred a test `(--draws)`; a prior the posterior was trained from that cannot
+be read `(--posterior)`; and no card available to the process `(--device)`. On a recorded
+observation, once it is reduced and before anything is drawn, a recording that reduces to numbers
+that are not all finite `(--observation)`.
+
+**Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
+and `--observations` or `--no-references` beside `--observation`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

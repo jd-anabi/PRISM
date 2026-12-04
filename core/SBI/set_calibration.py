@@ -149,7 +149,7 @@ def design_of(cfg, posterior, experiment) -> Designs:
     return design_draws.designs_of(replace(experiment, family=posterior.family), slots)
 
 
-def _design_digest(experiment) -> str:
+def design_digest(experiment) -> str:
     """The sha256 of the design's file's text as the software writes it; a design that cannot be written as its file
     refused under the design."""
     try:
@@ -506,7 +506,7 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
     designs = design_of(cfg, posterior, design)
-    digest = _design_digest(design)
+    digest = design_digest(design)
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
     try:

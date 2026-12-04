@@ -1899,6 +1899,65 @@ given, and is one row of that family's designs; the experiment's own family bloc
 `tests/test_set_calibration.py` pins each of these, and a calibration of a tiny training's posterior
 on the card.
 
+## The readable predictive check
+
+Calibration asks whether the posterior's spread is honest; it cannot say whether the recordings its
+draws simulate look like the observation they were drawn for. The predictive check asks that, by
+statistics a person can read off a recording (`core.SBI.set_predictive`; the command line's
+[sets ppc](command-line.md#sets-ppc)), at a design, on observations simulated there as the
+calibration simulates its own, or on one recorded observation an inference wrote.
+
+- **The readable statistics.** Each recording is read as recorded, in its channel's units, its frames
+  less their mean over their standard deviation, the level put back where a level is read. Three
+  statistics, each a vector. The spectrum is the log of the one-sided power spectral density, from
+  the periodogram of the whole recording (2 dt |X_j|² / n at the bins above 0 and below the Nyquist
+  frequency), averaged over runs of 10 adjacent bins, a short last run left out: 499 numbers for a
+  recording of 10,000 frames of 1 ms, each run a hertz wide from 0.1 Hz. The amplitude is the share
+  of the frames in 20 equal bins over 4 standard deviations each side of the mean, the two end bins
+  open beyond. The increments are, for lags of 1, 10 and 100 frames, the shares of the increments
+  over the lag, standardised by their own mean and spread, in 16 equal bins over 4 standard
+  deviations each side, the ends open; a lag a recording is too short for reads as numbers that are
+  not finite. A recording that is constant, or holds a frame that is not finite, reads as numbers
+  that are not finite throughout. A recording's statistics are its own, bit for bit, whatever
+  recordings are read beside it: every sum over a row is taken in an order its length alone fixes,
+  and the logs in double precision.
+- **The draws.** For each observation, the flow is drawn from given its representation, each draw
+  put back into the simulator's parameters as an inference puts its draws back, and each simulated at
+  the observation's own design on the card, as the training simulates its rows, and read by the same
+  statistics. A draw whose time scale would take the design's longest recording past the
+  simulator's fine-step guard is drawn again whole, up to the training's rounds, and the rest left
+  out; both are counted.
+- **The p-value.** One statistic of one recording is one test. Its reference is the mean and the
+  population spread of each of its numbers over the observed and its N draws together, each sum
+  taken over the values in order of size, so that the reference is the same, bit for bit, whichever
+  of the N + 1 is the observed; a number whose spread is 0 is left out. Each one's discrepancy is the
+  mean of its squared standardised differences, and the p-value is (1 + the draws at or above the
+  observed) / (1 + N), a tie counted against the observed. An observation drawn as its draws are is
+  one of N + 1 exchangeable recordings judged alike, so its p-value is at or above uniform: it falls
+  under any level at most that share of the time. A draw any of whose numbers is not finite is left
+  out of the test, its reference and its p-value, and counted; an observed statistic that is not
+  finite is judged by no p-value.
+- **The correction.** An observation is judged by three tests a recording, 6 for a pair of
+  recordings, 12 for a bench of four and 96 for 32, and flagged when its smallest p-value times its
+  tests lies under 0.01: Bonferroni's correction, so that an observation drawn as its draws are is
+  flagged at most once in a hundred, whatever its tests. The smallest p-value is one over the draws
+  and one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a
+  corrected 1 % to be reachable at all; fewer are refused. A design passes when at most 4 of 100
+  observations read are flagged.
+- **The references.** At a design, three references are judged as observations are and reported,
+  not judged: white noise, Gaussian at each recording's mean and spread, and a pure tone at the
+  design's first tone frequency (31.64 Hz at a design with none), at each recording's mean and
+  spread, each for the first five observations read; and each parameter in turn a quarter of its
+  box's width past its high end (in the log on a log box), the others at the box's middle, simulated
+  at the design. Each says how often the check flags what the posterior should not explain, so that
+  a design's own flagged share is read beside them.
+- **Its own streams.** The observations, their draws and the references each draw from a seed of
+  their own, as the calibration's checks do ([Calibration at a design, and the
+  floor](#calibration-at-a-design-and-the-floor)).
+
+`tests/test_set_predictive.py` pins each of these, among them a correct posterior flagged at most 1 %
+of the time over 2,000 trials, and a predictive check of a tiny training's posterior on the card.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.
