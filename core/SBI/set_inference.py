@@ -105,7 +105,8 @@ from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolv
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
-from core.SBI import design_draws, hybrid, recordings, reparam, set_records, set_simulation, statistic_sets
+from core.SBI import (design_draws, hybrid, recordings, reparam, set_fit_state, set_records, set_simulation,
+                      statistic_sets)
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES
 from core.SBI.set_simulation import SetBatch, SetGroup
 from core.SBI.set_training import FEWEST_READ_FRAMES
@@ -967,3 +968,7 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
                        for trace, (path, sha256, condition, interval, count, length) in zip(traces, records))
     return LoadedSetObservation("observation", m.id, m.name, m, sub, experiment=experiment,
                                 frame_interval=frame_interval, channel=channel, recordings=recordings, digest=digest)
+
+
+# A narrowing round's training rebuilds its design's conditions here: a kept set training holds this code as loaded.
+set_fit_state.remember_loaded(__name__)

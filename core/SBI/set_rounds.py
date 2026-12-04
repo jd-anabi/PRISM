@@ -386,3 +386,7 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         validation_rows=validation_rows, batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes,
         device=device, name=name, note=note, store=store, resume_fit=resume_fit, if_name_taken=if_name_taken,
         narrowing=narrowing)
+
+
+# A narrowing round's training draws its rows at the design built here: a kept set training holds this code as loaded.
+set_fit_state.remember_loaded(__name__)

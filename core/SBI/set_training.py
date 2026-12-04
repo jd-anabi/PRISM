@@ -1639,4 +1639,4 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
     return store.load_diagnostic(w.id)
 
 
-fit_state.remember_loaded_code(set_fit_state.SET_FIT_CODE)
+set_fit_state.remember_loaded(__name__)

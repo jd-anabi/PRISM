@@ -14,7 +14,9 @@ back, and its region's digest among its settings; its parents are the prior, the
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
-module whose source is digested, as this process loaded it (``present_code``). An edit inside any of it, a comment
+module whose source is digested, as this process loaded it (``present_code``): the trainer's import keeps every name
+but those held in modules that import the trainer, which each of those keeps at the end of its own import
+(``LOADED_BESIDE``, ``remember_loaded``). An edit inside any of it, a comment
 even, leaves every set training kept before it one that cannot be resumed. A name's digest covers its own source
 alone, so the list names, beside every function and class of the trainer: the set path's own modules and the
 simulator the set call runs, each whole, their helpers and their constants with them (the set encoder, the design
@@ -23,7 +25,8 @@ that prints its kernel and the record clock); and each shared function and class
 call, the features it reads and its networks run, with the helpers each calls in its own module, down to a library:
 the kernel's compiler, the generators' seeding, the prior's product and log-uniform draws, the box's bijections and the
 parameters put in log space, a pass's keys and the validation's generator, the starts, the settling, the channel's and
-the drives' scales and their units, today's features, and the builders of the networks. It leaves out the shared
+the drives' scales and their units, today's features, the builders of the networks, and a narrowing round's one design,
+built from its region's record with each recording's condition rebuilt from its own. It leaves out the shared
 modules' constants (a constant has no source of its own, and naming such a module whole would tie every set training to
 today's code beside it; the one the design draws read, each kind of component's settings in their order, the identity's
 family holds by value), and what
@@ -60,7 +63,8 @@ IDENTITY_PARTS = ("design", "prior", "family", "sets", "simulator", "clock", "se
 #: The functions, classes and modules whose source makes up a kept set training's code (the module's account): every
 #: function and class of the trainer's own, in its order; the set path's own modules and the simulator the set call
 #: runs, each whole; then the shared functions and classes the trainer's draws, its simulation call, the features it
-#: reads and its networks run. The first name is the trainer's, whose import brings every module named whole with it.
+#: reads and its networks run, and those that build a narrowing round's design. The first name is the trainer's, whose
+#: import brings every module named whole with it.
 SET_FIT_CODE: tuple[str, ...] = (
     # the trainer
     "core.SBI.set_training.SetRecipe",
@@ -164,7 +168,28 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.hybrid.convolutions",
     "core.SBI.hybrid_training.build_flow",
     "core.SBI.set_records.build_networks",
+    # a narrowing round's one design, built from its region's record, each recording's condition rebuilt from its own
+    "core.SBI.set_rounds.designs_at",
+    "core.SBI.set_inference.condition_of",
 )
+
+
+#: The names of ``SET_FIT_CODE`` held in modules that import the trainer. The trainer's import cannot keep them as they
+#: were loaded, since their modules are not loaded whole when it ends: each of those modules keeps its own at the end of
+#: its import (``remember_loaded``), and one never imported is read at its first use.
+LOADED_BESIDE: tuple[str, ...] = ("core.SBI.set_rounds.designs_at", "core.SBI.set_inference.condition_of")
+
+
+def remember_loaded(module: str) -> None:
+    """Keep the names of ``SET_FIT_CODE`` that the module ``module`` (a dotted path) keeps as this process loaded them
+    (``fit_state.remember_loaded_code``): the trainer's, every name but those of ``LOADED_BESIDE``; any other module's,
+    its own names among those. Called as the last statement of the trainer's module and of each module
+    ``LOADED_BESIDE`` names."""
+    if module == "core.SBI.set_training":
+        names = tuple(name for name in SET_FIT_CODE if name not in LOADED_BESIDE)
+    else:
+        names = tuple(name for name in LOADED_BESIDE if name.rpartition(".")[0] == module)
+    fit_state.remember_loaded_code(names)
 
 
 def present_code() -> dict[str, str]:

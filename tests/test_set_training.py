@@ -78,11 +78,15 @@ import inspect
 import json
 import logging
 import math
+import os
+import subprocess
+import sys
 import time
 import types
 import weakref
 from collections import Counter, OrderedDict, defaultdict
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -1752,7 +1756,7 @@ def test_every_row_lies_inside_the_region_redrawn_rows_included(cfg, store, monk
 
 # The code a kept set training is held to beside the trainer's own: the set path's own modules and the simulator the set
 # call runs, each whole, then the shared functions and classes its draws, its simulation call, the features it reads and
-# its networks run.
+# its networks run, and those that build a narrowing round's design.
 _HELD_WHOLE = (
     "core.SBI.set_encoder", "core.SBI.design_draws", "core.SBI.set_simulation", "core.SBI.generic_set",
     "core.SBI.statistic_sets", "core.SBI.statistics_graphs", "core.Solvers.fused", "core.Models.cuda_model",
@@ -1779,6 +1783,7 @@ _HELD_SHARED = (
     "core.SBI.statistics._resolve_dt", "core.SBI.statistics.SummaryStatistics",
     "core.SBI.statistics.derive_valid_flags",
     "core.SBI.hybrid.convolutions", "core.SBI.hybrid_training.build_flow", "core.SBI.set_records.build_networks",
+    "core.SBI.set_rounds.designs_at", "core.SBI.set_inference.condition_of",
 )
 
 
@@ -1804,3 +1809,31 @@ def test_the_code_a_kept_set_training_is_held_to_names_the_trainer_and_the_code_
     assert [name for name in code if name.rpartition(".")[0] in _HELD_WHOLE] == []
     assert set(set_fit_state.present_code()) == set(code)
     assert "unreadable" not in set(set_fit_state.present_code().values())
+
+
+_KEPT_AT_IMPORT = """\
+import importlib, json, sys
+importlib.import_module(sys.argv[1])
+from core.SBI import fit_state, set_fit_state
+loaded = [name for name in set_fit_state.SET_FIT_CODE
+          if name in sys.modules or name.rpartition(".")[0] in sys.modules]
+print(json.dumps({"loaded": loaded, "kept": sorted(fit_state._LOADED)}))
+"""
+
+
+@pytest.mark.parametrize("first", ["core.SBI.set_training", "core.SBI.set_inference", "core.SBI.set_rounds"])
+def test_the_code_a_kept_set_training_is_held_to_is_kept_as_loaded_whichever_module_comes_first(first, tmp_path):
+    """In a fresh interpreter, whichever of the trainer, the inference from sets and the narrowing round is imported
+    first, the import succeeds, and every name of the code list whose module is now loaded is kept as it was loaded, at
+    an import, not read later at its first use: the modules that import the trainer keep their own names at the end of
+    their import, the trainer's import the rest; once the round's module is loaded, every name is kept."""
+    script = tmp_path / "kept_at_import.py"
+    script.write_text(_KEPT_AT_IMPORT, encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, str(script), first], cwd=str(root), capture_output=True, text=True,
+                          timeout=300, env={**os.environ, "PYTHONPATH": str(root)})
+    assert done.returncode == 0, done.stderr[-4000:]
+    got = json.loads(done.stdout.strip().splitlines()[-1])
+    assert set(got["loaded"]) <= set(got["kept"]), sorted(set(got["loaded"]) - set(got["kept"]))
+    if first == "core.SBI.set_rounds":
+        assert set(set_fit_state.SET_FIT_CODE) <= set(got["kept"])

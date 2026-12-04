@@ -326,7 +326,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (76 tests, 11 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (79 tests, 11 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -365,8 +365,9 @@ and the session guards).
   set or order of inferred parameters, box, simulator, clock or set version, and a record that lacks
   one of its parts, naming it; a choice of sets that cannot be read said in one sentence; the time
   scales drawn again past the guard, rows given their designs drawing none and changing nothing else,
-  the z-scoring, and the code a kept set training is held to, the trainer's and the code it runs;
-  and a narrowing round's rows: the prior restricted to its region the base prior's log density
+  the z-scoring, and the code a kept set training is held to, the trainer's and the code it runs,
+  each name kept as it was loaded whichever of the trainer, the inference and the round's module a
+  fresh interpreter imports first; and a narrowing round's rows: the prior restricted to its region the base prior's log density
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.

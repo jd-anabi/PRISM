@@ -2390,6 +2390,8 @@ argument, and the store's records are the only files it writes.
   set, the statistic sets and their graphs, the fused simulator, the module that prints its kernel
   and the record clock, each whole, their helpers and constants with them; and the shared functions
   and classes the trainer's draws, its simulation call, the features it reads and its networks run,
+  and those that build a narrowing round's one design from its region's record (the round's
+  designs, each recording's condition rebuilt from its own),
   each with the helpers it calls in its own module (the module's docstring says what is left out,
   and why); the one constant the design draws read, each kind of component's settings in their
   order (`experiments.SETTINGS`), is held by value in the family's part. Once the networks are
