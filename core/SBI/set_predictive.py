@@ -34,15 +34,18 @@ with its draws, drawn as they are and apart from them, is one of N + 1 exchangea
 or above uniform, exactly. A correct posterior's own observation is not exchangeable with its draws, which are drawn
 given it: its p-value is a posterior predictive p-value (Meng, 1994), conservative in typical cases, lying nearer the
 middle or 1 the more the statistics inform the parameters, and at worst under a level about twice as often as the
-level. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted; an
-observed statistic that is not finite is judged by no p-value.
+level. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted (and made
+up, as THE DRAWS says); an observed statistic that is not finite is judged by no p-value.
 
 THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording, and flagged when its
 smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation exchangeable with its
 draws is flagged at most one time in a hundred; a correct posterior's own observation at worst about twice that, and
 in typical cases less, its flagged share falling toward 0 as the statistics inform the parameters). The smallest
 p-value is one over the draws and one, so the draws are at least ``DRAWS_A_TEST`` times the tests, a corrected 1 %
-reachable; fewer are refused. A design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of
+reachable; fewer are refused. A test that reads fewer draws than that, its lost draws not all made up, may not reach it
+(at 600 draws and 6 tests, one draw lost leaves one over 600 times 6, which is 1 % and not under it): whether each test
+can still flag (``reachable``, read by the flagged rule itself) is recorded, and each that cannot is warned of, naming
+the observation, the recording and the statistic. A design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of
 100, which a correct posterior passes in typical cases at least as easily as a share of 1 % an observation would; how
 often the check flags a moderately wrong posterior is what the references measure.
 
@@ -50,7 +53,14 @@ THE DRAWS (``Draws``). For each observation, its representation read by the post
 given it, each draw put back from the z-scored coordinates the training drew in and through the box's bijection into the
 simulator's parameters, as an inference puts its draws back; a draw whose time scale takes the design's longest
 recording past the fine-step guard is drawn again whole from the flow, up to ``set_training.REDRAW_ROUNDS`` rounds,
-the redraws counted, and the rest left out and counted. The draws are simulated at the observation's own design, by
+the redraws counted, and the rest left out and counted. A draw a test loses, left out past the guard or its statistic
+not finite, is made up (``topped_up``): after the observation's main draws, in rounds, each of as many draws as the test
+lacking most lacks, drawn, simulated and read as the main draws are, from the same generators, at the same design,
+until every test whose observed statistic is finite reads the check's full count of finite draws (its ``draws``) or
+``TOP_UP_ROUNDS`` rounds were drawn; each test then reads its first full count of finite draws in the order drawn. A check that loses no draw asks for
+its main draws alone and judges exactly what it judged before the rounds were made, bit for bit; one that loses draws
+draws its next observation's from where its rounds left the generators. The references' observations are topped up
+alike. The draws are simulated at the observation's own design, by
 the set simulation call built for the posterior's experiment reading no statistic set, in calls cut as the posterior's
 training cut its own (``set_training.split_calls``), each call under a pair of keys from the draws' own generator
 (``set_calibration.check_generator`` of ``DRAWS``), the starts from a numpy generator seeded from it, the card's
@@ -86,10 +96,12 @@ THE RECORD. Kind ``calibration``, its parents the posterior, the prior it was tr
 observation, the observation; its body holds its results alone, as every calibration's does: ``mode`` ``"sets"`` and
 ``check`` ``"predictive"``, the design's name and the sha256 of its file's text as the software writes it, or the
 observation's id; the seed, the draws and the tests; the statistics' settings; the observations simulated, read and
-left out; for each observation read, its p-values by recording and statistic, the draws each test left out, the draws
-simulated, drawn again and left out past the guard, its smallest p-value, that times its tests and whether it is
-flagged; the flagged count and whether the design passes; each reference's observations, those read, flagged and
-their share; and which observations the figures show. The figures, PNG files of the record, show the draws' 5 to 95 %
+left out; for each observation read, its p-values by recording and statistic, the draws each test read and left out
+and whether it can still flag (None for a test not judged), the draws simulated, drawn again and left out past the
+guard, the draws drawn again in place of those lost (``drawn_again``), its smallest p-value, that times its tests and
+whether it is flagged; the flagged count, the count of observations holding a test that cannot flag
+(``unreachable``), and whether the design passes; each reference's observations, those read, flagged and holding a
+test that cannot flag, and their share; and which observations the figures show. The figures, PNG files of the record, show the draws' 5 to 95 %
 band and their median against the observed, a figure a statistic and a panel a recording, for the first observation
 read and the most flagged, the one of smallest corrected p-value. A narrowed posterior's results hold, under
 ``accepted``, the consents it was read under, and the consent to read another observation after them when it was used.
@@ -135,6 +147,8 @@ LAGS = (1, 10, 100)
 LEVEL = 0.01
 #: The draws an observation takes, at least, for each of its tests.
 DRAWS_A_TEST = 100
+#: The rounds of draws an observation takes, at most, after its main draws, in place of the draws its tests lost.
+TOP_UP_ROUNDS = 5
 #: The observations simulated at a design when no number is given, and the share of those read a design passes with
 #: flagged.
 OBSERVATIONS = 100
@@ -316,11 +330,13 @@ class Judged:
 
 
 @torch.no_grad()
-def judged(observed: torch.Tensor, drawn: torch.Tensor) -> Judged:
+def judged(observed: torch.Tensor, drawn: torch.Tensor, most: "int | None" = None) -> Judged:
     """One test of ``observed`` (k,) against ``drawn`` (N, k), a draw not finite left out and counted (the module's
-    account)."""
+    account); given ``most``, the first ``most`` finite draws alone are read, in their order."""
     finite = torch.isfinite(drawn).all(dim=1)
     kept = drawn[finite]
+    if most is not None:
+        kept = kept[:int(most)]
     read, left_out = int(kept.shape[0]), int((~finite).sum())
     if read == 0 or not bool(torch.isfinite(observed).all()):
         return Judged(p=None, read=read, left_out=left_out)
@@ -334,15 +350,25 @@ def flagged(p_values, tests: int) -> bool:
     return bool(values) and min(values) * int(tests) < LEVEL
 
 
+def reachable(read: int, tests: int) -> bool:
+    """Whether a test that read ``read`` draws can still flag its observation, judged by ``tests`` tests: whether its
+    least p-value, one over the draws read and one, would be flagged by ``flagged``'s rule."""
+    return flagged([1 / (1 + int(read))], tests)
+
+
 # ── the draws ────────────────────────────────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True, eq=False)
 class Drawn:
     """An observation's draws read: ``statistics``, for each slot, ``{kind: (draws, width)}`` on the card; ``draws``,
-    those simulated; ``redrawn``, the draws drawn again past the guard; and ``past``, those left out past it."""
+    those simulated; ``redrawn``, the draws drawn again past the guard; ``past``, those left out past it; ``again``,
+    the draws asked for again, after the main draws, in place of those its tests lost; and ``rounds``, the rounds that
+    took."""
     statistics: list
     draws: int
     redrawn: int
     past: int
+    again: int = 0
+    rounds: int = 0
 
 
 class Draws:
@@ -381,9 +407,9 @@ class Draws:
         longest = torch.full((int(physical.shape[0]),), self.longest, dtype=torch.int64)
         return self.rows.past_the_guard(rescale[:, self.rows.t_column], longest)
 
-    def _drawn(self, representation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, int, int]:
+    def _drawn(self, representation: torch.Tensor, count: int) -> tuple[torch.Tensor, torch.Tensor, int, int]:
         estimator = self.posterior.estimator
-        drawn = estimator.sample((self.count,), representation)[:, 0, :]
+        drawn = estimator.sample((count,), representation)[:, 0, :]
         physical = self._physical(drawn)
         past = self._past(physical)
         redrawn = rounds = 0
@@ -404,10 +430,11 @@ class Draws:
         return time.monotonic()
 
     @torch.no_grad()
-    def statistics(self, representation: torch.Tensor) -> Drawn:
-        """The draws given ``representation`` (1, width), simulated and read: a ``Drawn``."""
+    def statistics(self, representation: torch.Tensor, count: "int | None" = None) -> Drawn:
+        """``count`` draws given ``representation`` (1, width), the drawer's ``count`` when None, simulated and read:
+        a ``Drawn``."""
         began = self._sync()
-        drawn, physical, redrawn, past = self._drawn(representation)
+        drawn, physical, redrawn, past = self._drawn(representation, self.count if count is None else int(count))
         kept = int(physical.shape[0])
         out = _empty(kept, self.frames, self.card)
         self.spent["flow"] += self._sync() - began
@@ -490,18 +517,70 @@ def _shown(observed: list, drawn: Drawn) -> dict:
             "band": [{kind: _band(theirs[kind]) for kind in STATISTICS} for theirs in drawn.statistics]}
 
 
-def _judge(number: int, observed: list, drawn: Drawn, tests: int) -> dict:
-    """The entry of observation ``number``: each of its tests judged, and its verdict."""
-    p_values, left_out = [], []
+def _short(observed: list, drawn: Drawn, count: int) -> int:
+    """The most draws any test of the observation ``observed`` lacks of ``count``: its draws all of whose numbers are
+    finite fewer than that, for a test whose observed statistic is finite (one that is not is judged by none)."""
+    most = 0
     for mine, theirs in zip(observed, drawn.statistics):
-        verdicts = [judged(mine[kind], theirs[kind]) for kind in STATISTICS]
+        for kind in STATISTICS:
+            if bool(torch.isfinite(mine[kind]).all()):
+                most = max(most, int(count) - int(torch.isfinite(theirs[kind]).all(dim=1).sum()))
+    return most
+
+
+def _joined(drawn: Drawn, more: Drawn, asked: int) -> Drawn:
+    """``drawn`` with the draws ``more``, ``asked`` for again, after them."""
+    statistics = [{kind: torch.cat([mine[kind], theirs[kind]]) for kind in STATISTICS}
+                  for mine, theirs in zip(drawn.statistics, more.statistics)]
+    return Drawn(statistics=statistics, draws=drawn.draws + more.draws, redrawn=drawn.redrawn + more.redrawn,
+                 past=drawn.past + more.past, again=drawn.again + int(asked), rounds=drawn.rounds + 1)
+
+
+def topped_up(drawer, observed: list, representation: torch.Tensor) -> Drawn:
+    """The observation ``observed``'s draws given ``representation``, from ``drawer`` (a ``Draws``), topped up (the
+    module's account): its main draws, ``drawer.count`` of them, and then, while a test whose observed statistic is
+    finite reads fewer finite draws than that and fewer than ``TOP_UP_ROUNDS`` rounds were drawn, a round of as many
+    draws as the test lacking most lacks, each round after the last. A check that loses no draw asks for the main draws
+    alone."""
+    count = int(drawer.count)
+    drawn = drawer.statistics(representation)
+    while drawn.rounds < TOP_UP_ROUNDS:
+        need = _short(observed, drawn, count)
+        if need <= 0:
+            break
+        drawn = _joined(drawn, drawer.statistics(representation, need), need)
+    return drawn
+
+
+def _judge(number: int, observed: list, drawn: Drawn, tests: int, count: int, label: str = "observation") -> dict:
+    """The entry of observation ``number``: each of its tests judged on its first ``count`` finite draws, whether each
+    can still flag, and its verdict; a warning for each test that cannot, naming the observation as ``label`` says it
+    and the recording."""
+    p_values, left_out, read, can = [], [], [], []
+    for slot, (mine, theirs) in enumerate(zip(observed, drawn.statistics), start=1):
+        verdicts = [judged(mine[kind], theirs[kind], most=count) for kind in STATISTICS]
         p_values.append([verdict.p for verdict in verdicts])
         left_out.append([verdict.left_out for verdict in verdicts])
+        read.append([verdict.read for verdict in verdicts])
+        judgeable = [bool(torch.isfinite(mine[kind]).all()) for kind in STATISTICS]
+        can.append([reachable(verdict.read, tests) if seen else None for verdict, seen in zip(verdicts, judgeable)])
+        for kind, verdict, flag in zip(STATISTICS, verdicts, can[-1]):
+            if flag is False:
+                log.warning(f"[sets] {label} {number}, recording {slot}: its {kind} test read {verdict.read:,} of its "
+                            f"{count:,} draws, {drawn.rounds} rounds of drawing again after its main draws, and "
+                            f"cannot flag it: one over the draws read and one, times its {tests} tests, is not under "
+                            f"{LEVEL:g}.")
     values = [p for one in p_values for p in one if p is not None]
     smallest = min(values) if values else None
-    return {"observation": int(number), "p_values": p_values, "left_out": left_out, "draws": int(drawn.draws),
-            "redrawn": int(drawn.redrawn), "past_the_guard": int(drawn.past), "smallest": smallest,
+    return {"observation": int(number), "p_values": p_values, "left_out": left_out, "read": read, "reachable": can,
+            "draws": int(drawn.draws), "redrawn": int(drawn.redrawn), "past_the_guard": int(drawn.past),
+            "drawn_again": int(drawn.again), "smallest": smallest,
             "corrected": None if smallest is None else smallest * int(tests), "flagged": flagged(values, tests)}
+
+
+def _unreachable(entry: dict) -> bool:
+    """Whether an observation holds a test that cannot flag it."""
+    return any(flag is False for one in entry["reachable"] for flag in one)
 
 
 class _Judging:
@@ -513,9 +592,14 @@ class _Judging:
         self.entries, self.shown = [], {}
         self.most = None
 
+    def judged(self, number: int, observed: list, representation: torch.Tensor,
+               label: str = "observation") -> tuple[dict, Drawn]:
+        """Observation ``number``'s entry and its draws, topped up (``topped_up``), its figures not kept."""
+        drawn = topped_up(self.drawer, observed, representation)
+        return _judge(number, observed, drawn, self.tests, int(self.drawer.count), label), drawn
+
     def one(self, number: int, observed: list, representation: torch.Tensor) -> dict:
-        drawn = self.drawer.statistics(representation)
-        entry = _judge(number, observed, drawn, self.tests)
+        entry, drawn = self.judged(number, observed, representation)
         if not self.entries:
             self.shown[number] = _shown(observed, drawn)
             self.most = entry
@@ -534,8 +618,10 @@ def _said(entry: dict, total: int, label: str = "observation") -> str:
     corrected = entry["corrected"]
     reading = ("no test judged" if corrected is None
                else f"smallest p-value {entry['smallest']:.4g}, times its tests {corrected:.4g}")
+    again = entry["drawn_again"]
     return (f"[sets] {label} {entry['observation']} of {total}: {reading}, "
-            + ("flagged" if entry["flagged"] else "not flagged") + f"; {entry['draws']:,} draws.")
+            + ("flagged" if entry["flagged"] else "not flagged") + f"; {entry['draws']:,} draws"
+            + (f", {again:,} of them drawn again in place of those lost." if again else "."))
 
 
 # ── the references ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -630,9 +716,12 @@ def _references(cfg, posterior, prior, design, designs, simulated, judging: _Jud
             read += 1
             observed = [{kind: values[0] for kind, values in readable(trace[None].to(device), interval).items()}
                         for trace in traces]
-            entries.append(_judge(number, observed, judging.drawer.statistics(representation), tests))
+            entry, _drawn = judging.judged(number, observed, representation,
+                                           label=f"the reference {name.replace('_', ' ')}'s observation")
+            entries.append(entry)
         hit = sum(entry["flagged"] for entry in entries)
         results[name] = {"observations": len(observations), "read": read, "flagged": hit,
+                         "unreachable": sum(_unreachable(entry) for entry in entries),
                          "share": hit / read if read else None}
     results["pure_tone"]["frequency"] = frequency
     # the parameters outside the box, simulated at the design
@@ -642,7 +731,7 @@ def _references(cfg, posterior, prior, design, designs, simulated, judging: _Jud
     longest = torch.full((int(physical.shape[0]),), max(frames), dtype=torch.int64)
     inside = ~draws.past_the_guard(rescale[:, draws.t_column], longest)
     count = int(inside.sum())
-    hit = read = 0
+    hit = read = unreachable = 0
     if count:
         held = torch.zeros((1, 0))
         rows = replace(Rows.joined([Rows(theta=held, nd=held, rescale=held, designs=designs)] * count),
@@ -668,10 +757,13 @@ def _references(cfg, posterior, prior, design, designs, simulated, judging: _Jud
         for row in torch.nonzero(outside.readable).flatten().tolist():
             read += 1
             observed = [{kind: one[kind][row] for kind in STATISTICS} for one in statistics]
-            entry = _judge(row + 1, observed, judging.drawer.statistics(representation[row:row + 1]), tests)
+            entry, _drawn = judging.judged(row + 1, observed, representation[row:row + 1],
+                                           label="the reference outside the box's observation")
             hit += int(entry["flagged"])
+            unreachable += int(_unreachable(entry))
     results["outside_the_box"] = {"observations": int(physical.shape[0]), "past_the_guard": int(physical.shape[0])
-                                  - count, "read": read, "flagged": hit, "share": hit / read if read else None}
+                                  - count, "read": read, "flagged": hit, "unreachable": unreachable,
+                                  "share": hit / read if read else None}
     return results
 
 
@@ -822,7 +914,11 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
              f"simulating and {spent['statistics']:.1f} s reading their statistics.")
     entries = judging.entries
     hit = sum(int(entry["flagged"]) for entry in entries)
+    unreachable = sum(int(_unreachable(entry)) for entry in entries)
     read = len(entries)
+    if unreachable:
+        log.warning(f"[sets] {unreachable:,} of the {read:,} observations read hold a test that cannot flag them, its "
+                    f"draws short after {TOP_UP_ROUNDS} rounds of drawing again.")
     passes = (bool(read) and hit <= PASS_SHARE * read) if at_design else None
     first = entries[0]["observation"] if entries else None
     most = judging.most["observation"] if judging.most is not None else None
@@ -835,7 +931,8 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                "observations": ({"simulated": count, "read": read, "left_out": count - read,
                                  "time_scales_redrawn": int(simulated.redrawn)} if at_design
                                 else {"recorded": 1, "read": read, "left_out": 1 - read}),
-               "per_observation": entries, "flagged": hit, "passes": passes, "references": reference,
+               "per_observation": entries, "flagged": hit, "unreachable": unreachable, "passes": passes,
+               "references": reference,
                "figures": {"first": first, "most_flagged": most}}
     if accepted is not None:
         results["accepted"] = accepted

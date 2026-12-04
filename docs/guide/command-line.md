@@ -895,11 +895,19 @@ from and, on a recorded observation, the observation, and prints
 hold `mode` `sets` and `check` `predictive`, the design's name and the hash of its file or the
 observation's id, the seed, the draws and the tests, and the statistics' settings; the observations
 simulated, read and left out (one none of whose recordings is finite is left out and counted); for
-each observation read, its p-values by recording and statistic, the draws each test left out (a draw
-any of whose numbers is not finite is left out of its test and counted), its draws simulated, drawn
-again and left out past the simulator's fine-step guard, its smallest p-value, that times its tests
-and whether it is flagged; the flagged count and whether the design passes; each reference's
-observations, those read, those flagged and their share; and which observations the figures show.
+each observation read, its p-values by recording and statistic, the draws each test read and left
+out (a draw any of whose numbers is not finite is left out of its test and counted) and whether it
+can still flag (`reachable`; None for a test not judged), its draws simulated, drawn again and left
+out past the simulator's fine-step guard, the draws drawn again in place of those its tests lost
+(`drawn_again`), its smallest p-value, that times its tests and whether it is flagged; the flagged
+count, the count of observations holding a test that cannot flag (`unreachable`), and whether the
+design passes; each reference's observations, those read, those flagged, those holding a test that
+cannot flag, and their share; and which observations the figures show. A draw a test loses is made
+up: after the observation's `--draws` draws, in up to five rounds, as many draws as the test lacking
+most lacks are drawn and simulated again, until every test reads its full count; a check that loses
+no draw draws nothing more. A test still short after the rounds is warned of, by observation,
+recording and statistic, since one over its draws read and one, times the tests, may no longer fall
+under 0.01.
 The figures, PNG files of the record, show the draws' 5 to 95 % band and their median against the
 observed, one a statistic, a panel a recording, for the first observation read and the most flagged.
 Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the

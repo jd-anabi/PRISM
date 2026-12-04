@@ -14,6 +14,10 @@ On the processor:
       discrepancies and changes nothing else, bit for bit;
     * a draw or an observed statistic that is not finite is left out of the reference and the p-value and counted, and
       a constant recording reads as numbers that are not finite;
+    * a draw a test loses is drawn again after the main draws, so that a test of 600 draws that lost one can flag its
+      observation again; a check that loses none asks for its main draws alone and judges as it always did; a test
+      still short after the rounds of drawing again is recorded, test by test, as one that cannot flag, warned of,
+      and counted beside the flagged;
     * the tests are three a recording, 6, 12 and 96 at the three shipped designs, and fewer draws than a hundred times
       the tests are refused under the draws before anything is simulated, as are the observations, the device, the
       seed and a check given neither a design nor an observation, or both;
@@ -428,28 +432,123 @@ def test_the_readable_statistics_read_the_recording_in_its_units():
 # ── a whole check on the processor ───────────────────────────────────────────────────────────────────────────────────
 class _Draws:
     """The posterior's draws standing in on the processor: each draw of each recording a recording of a slow random
-    process read by the readable statistics, the second draw's first recording not finite; the draws' own seeds."""
+    process read by the readable statistics; the draws' own seeds. ``lose`` says which calls lose a draw of the first
+    recording, not finite: ``"first"``, an observation's main draws alone (the second draw); ``"always"``, every call,
+    the draws drawn again among them; ``"never"``. ``asked`` holds the draws each call was asked for."""
     made = []
+    lose = "first"
 
     def __init__(self, cfg, posterior, prior, designs, *, count, seed, device):
         self.count, self.frames = count, designs.frames[0].tolist()
         self.generator = torch.Generator().manual_seed(seed)
+        self.lose = _Draws.lose
         _Draws.made.append(self)
         self.closed = False
+        self.asked = []
         self.spent = {"flow": 0.0, "simulation": 0.0, "statistics": 0.0}
 
-    def statistics(self, representation):
+    def statistics(self, representation, count=None):
         assert tuple(representation.shape)[0] == 1
+        count = self.count if count is None else int(count)
+        self.asked.append(count)
+        lost = self.lose == "always" or (self.lose == "first" and count == self.count)
         statistics = []
         for slot, frames in enumerate(self.frames):
-            traces = _process(self.generator, self.count, frames)
-            if slot == 0:
-                traces[1, 10] = math.nan
+            traces = _process(self.generator, count, frames)
+            if slot == 0 and lost:
+                traces[min(1, count - 1), 10] = math.nan
             statistics.append(set_predictive.readable(traces, _INTERVAL))
-        return set_predictive.Drawn(statistics=statistics, draws=self.count, redrawn=0, past=0)
+        return set_predictive.Drawn(statistics=statistics, draws=count, redrawn=0, past=0)
 
     def close(self):
         self.closed = True
+
+
+def _peaked(frames: int = 2000) -> list:
+    """An observation of two recordings of a slow random process, a tone of 40 Hz added to the first, read by the
+    readable statistics: a spectrum peak no draw of the stand-in holds."""
+    generator = torch.Generator().manual_seed(3)
+    traces = [_process(generator, 1, frames) for _slot in range(2)]
+    t = torch.arange(frames, dtype=torch.float64) * _INTERVAL
+    traces[0] = traces[0] + 2.0 * torch.sin(2 * math.pi * 40.0 * t)
+    return [{kind: values[0] for kind, values in set_predictive.readable(trace, _INTERVAL).items()}
+            for trace in traces]
+
+
+def _drawer(lose: str, monkeypatch, frames: int = 2000) -> _Draws:
+    monkeypatch.setattr(_Draws, "lose", lose)
+    designs = SimpleNamespace(frames=torch.tensor([[frames, frames]]))
+    return _Draws(None, None, None, designs, count=600, seed=4, device=_CPU)
+
+
+def test_a_lost_draw_is_drawn_again_so_its_test_can_flag(monkeypatch):
+    """An observation of two recordings judged by 6 tests of 600 draws, its first recording holding a peak its draws
+    lack. Its second draw of the first recording is lost, not finite: on 599 draws its least p-value, one over 600,
+    times 6 tests is 1 %, not under it, and it could never be flagged. The lost draw is drawn again, after the main
+    draws, by the same drawer: the first recording's three tests read 600 draws, the spectrum's p-value is one over 601,
+    and the observation is flagged. The record holds the draws each test read and left out, whether each can still
+    flag, and the draws drawn again."""
+    drawer = _drawer("first", monkeypatch)
+    entry = set_predictive._Judging(drawer, 6).one(1, _peaked(), torch.zeros((1, 3)))
+    assert drawer.asked == [600, 1], "the main draws, then the one lost drawn again"
+    assert entry["read"] == [[600, 600, 600], [600, 600, 600]]
+    assert entry["left_out"] == [[1, 1, 1], [0, 0, 0]]
+    assert entry["reachable"] == [[True, True, True], [True, True, True]]
+    assert entry["p_values"][0][0] == 1 / 601 and entry["flagged"]
+    assert (entry["draws"], entry["drawn_again"]) == (601, 1)
+
+
+def test_a_check_that_loses_no_draw_judges_as_it_did(monkeypatch):
+    """With no draw lost, the drawer is asked once for its draws and nothing is drawn again: each test reads all 600
+    and is judged as it always was, by every draw (``judged`` given no count), bit for bit."""
+    drawer = _drawer("never", monkeypatch)
+    kept = []
+    statistics = drawer.statistics
+
+    def held(representation, count=None):
+        drawn = statistics(representation, count)
+        kept.append(drawn)
+        return drawn
+
+    drawer.statistics = held
+    observed = _peaked()
+    entry = set_predictive._Judging(drawer, 6).one(1, observed, torch.zeros((1, 3)))
+    assert drawer.asked == [600]
+    (drawn,) = kept
+    for slot, (mine, theirs) in enumerate(zip(observed, drawn.statistics)):
+        for k, kind in enumerate(set_predictive.STATISTICS):
+            alone = set_predictive.judged(mine[kind], theirs[kind])
+            assert entry["p_values"][slot][k] == alone.p and entry["left_out"][slot][k] == alone.left_out == 0
+            assert entry["read"][slot][k] == alone.read == 600
+    assert (entry["draws"], entry["drawn_again"], entry["flagged"]) == (600, 0, True)
+
+
+def test_a_test_still_short_after_the_rounds_is_recorded_and_warned(cfg, held, monkeypatch, caplog):
+    """A draw of the first recording lost in every call, the draws drawn again among them: after ``TOP_UP_ROUNDS``
+    rounds of drawing again its three tests still read 599 draws and cannot flag. Each observation's record says so,
+    test by test, with the draws drawn again; a warning names the observation, the recording and the test; and the
+    results count the observations holding a test that cannot flag beside those flagged."""
+    assert set_predictive.TOP_UP_ROUNDS == 5
+    drawer = _drawer("always", monkeypatch)
+    with caplog.at_level("WARNING", logger="core.SBI.set_predictive"):
+        entry = set_predictive._Judging(drawer, 6).one(1, _peaked(), torch.zeros((1, 3)))
+    assert drawer.asked == [600] + [1] * set_predictive.TOP_UP_ROUNDS
+    assert entry["read"] == [[599, 599, 599], [600, 600, 600]]
+    assert entry["reachable"] == [[False, False, False], [True, True, True]]
+    assert entry["drawn_again"] == set_predictive.TOP_UP_ROUNDS and not entry["flagged"]
+    warned = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warned) == 3 and all("observation 1" in said and "recording 1" in said for said in warned), warned
+    assert [kind for kind in set_predictive.STATISTICS if any(kind in said for said in warned)] == list(
+        set_predictive.STATISTICS)
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = _simulated(cfg, held, design)
+    monkeypatch.setattr(set_calibration, "simulated_observations", lambda *args, **kwargs: simulated)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    loaded = set_predictive.predictive_check_sets(cfg, held.posterior, design=design, observations=3,
+                                                  references=False, seed=5, store=held.store)
+    results = loaded.results
+    assert (results["observations"]["read"], results["unreachable"], results["flagged"]) == (2, 2, 0)
 
 
 def _simulated(cfg, held, design):
@@ -504,6 +603,7 @@ def test_the_record_at_a_design_holds_each_observations_p_values_and_the_verdict
     assert asked == [(held.prior.id, 3, "predictive", 5, "cuda")]
     (made,) = _Draws.made
     assert made.count == 600 and made.closed
+    assert made.asked == [600, 1, 600, 1], "each observation's main draws, then the one it lost drawn again"
     manifest = loaded.manifest
     assert manifest.kind == "calibration" and manifest.name == "ppc"
     assert manifest.parents == {"posterior": held.posterior.id, "prior": held.prior.id}
@@ -524,11 +624,14 @@ def test_the_record_at_a_design_holds_each_observations_p_values_and_the_verdict
         values = [p for one in entry["p_values"] for p in one]
         assert all(1 / 601 <= p <= 1 for p in values), values
         assert entry["left_out"] == [[1, 1, 1], [0, 0, 0]], "the draw not finite is left out of its recording's tests"
+        assert entry["read"] == [[600] * 3] * 2, "and drawn again, so that each test reads its full count"
+        assert entry["reachable"] == [[True] * 3] * 2
         assert entry["smallest"] == min(values) and entry["corrected"] == pytest.approx(min(values) * 6)
         assert entry["flagged"] == (entry["corrected"] < 0.01)
-        assert (entry["draws"], entry["redrawn"], entry["past_the_guard"]) == (600, 0, 0)
+        assert (entry["draws"], entry["redrawn"], entry["past_the_guard"], entry["drawn_again"]) == (601, 0, 0, 1)
     flagged = sum(entry["flagged"] for entry in entries)
     assert results["flagged"] == flagged and results["passes"] == (flagged <= 0.04 * 2)
+    assert results["unreachable"] == 0
     assert results["references"] is None
     first, most = results["figures"]["first"], results["figures"]["most_flagged"]
     assert first == 1 and most == min(entries, key=lambda entry: entry["corrected"])["observation"]
@@ -619,5 +722,9 @@ def test_a_tiny_predictive_check_runs_on_the_card(cfg, store):
     assert references["outside_the_box"]["observations"] == len(cfg.params_dict) + len(cfg.rescale_params)
     for reference in references.values():
         assert reference["share"] is None or 0.0 <= reference["share"] <= 1.0, reference
+        assert 0 <= reference["unreachable"] <= reference["read"], reference
+    assert 0 <= results["unreachable"] <= read
+    for entry in results["per_observation"]:
+        assert entry["draws"] >= 600 - entry["past_the_guard"] and entry["drawn_again"] >= 0, entry
     assert check.manifest.figures and all((check.path / figure).is_file() for figure in check.manifest.figures)
     assert seconds < 600, seconds

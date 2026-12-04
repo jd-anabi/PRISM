@@ -1926,7 +1926,12 @@ calibration simulates its own, or on one recorded observation an inference wrote
   the observation's own design on the card, as the training simulates its rows, and read by the same
   statistics. A draw whose time scale would take the design's longest recording past the
   simulator's fine-step guard is drawn again whole, up to the training's rounds, and the rest left
-  out; both are counted.
+  out; both are counted. A draw a test loses, left out past the guard or its statistic not finite,
+  is made up: after the observation's main draws, in up to five rounds, each of as many draws as the
+  test lacking most lacks, drawn and simulated as the main draws are, from the same streams, at the
+  same design, until every test reads its full count; each test then reads its first full count of
+  finite draws. A check that loses no draw draws nothing more and judges exactly what it would
+  have judged without the rounds. The references are made up alike.
 - **The p-value.** One statistic of one recording is one test. Its reference is the mean and the
   population spread of each of its numbers over the observed and its N draws together, each sum
   taken over the values in order of size, so that the reference is the same, bit for bit, whichever
@@ -1948,7 +1953,10 @@ calibration simulates its own, or on one recorded observation an inference wrote
   observation at worst about twice in a hundred and in typical cases less, its flagged share falling
   toward 0 as the statistics inform the parameters. The smallest p-value is one over the draws and
   one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a corrected
-  1 % to be reachable at all; fewer are refused. A design passes when at most 4 of 100 observations
+  1 % to be reachable at all; fewer are refused. A test that reads fewer, its lost draws not all made
+  up, may not reach it (at 600 draws and 6 tests, one lost leaves 6/600, which is 1 % and not under
+  it): the record says, test by test, whether each can still flag its observation, counts the
+  observations holding one that cannot, and warns of each. A design passes when at most 4 of 100 observations
   read are flagged, which a correct posterior passes in typical cases at least as easily as a share
   of 1 % an observation would; how often the check flags a moderately wrong posterior is what the
   references below measure.
