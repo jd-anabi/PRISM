@@ -1144,3 +1144,30 @@ writes nothing and runs nothing on the card; of the front ends, only the command
 `tests/test_design_draws.py` tests each law at a fixed seed: the counts against their exact law,
 the kinds against their weights, the settings, in the log on a log box, and the lengths on their
 grid.
+
+### What an inference warns of
+
+An inference from bench recordings ([sets infer](command-line.md#sets-infer)) reads each recording
+against the recordings the set posterior was trained on, and warns of one that lies outside them,
+on stderr, by its number among those given and its file, naming what flags it. The warning is never
+a stop: the inference runs and writes its records all the same, and its samples given that recording
+are an extrapolation. Three things flag a recording
+([The set encoder](science.md#the-set-encoder) gives the reasons and the shares measured):
+
+- **Its element lies far from the training's**: its squared distance, with its threshold, the
+  99.9th percentile of the validation set's.
+- **Its numbers lie past the scaling's range**: how far, in widths of that range, with its threshold.
+- **A number lies past the full range the training read, by any amount**: each such number by its
+  name and its statistic set (the offset and the log scale by theirs), the recording's value and the
+  least and largest the training read, to nine digits, the first five named in the warning and every
+  one in the record. A number whose flag is down for the recording, such as a spontaneous
+  recording's gain at a tone, is not read; one whose flag is up and that the training never read
+  with its flag up is flagged, the warning saying the training never read it.
+
+Each recording's reading is kept in the inference's `results.recordings`: its distance and its
+excursion with their thresholds, `past_range`, the list of its numbers past the range (each with
+`name`, `set`, `value`, `lo` and `hi`), and `outside`, whether any of the three flags it.
+`results.in_distribution_checked` says whether the first two were read: a posterior whose training
+could fit no element spread reads the range alone, says so once in a warning, and keeps `None` for
+the distance and the excursion. A set posterior written before it kept the range its training read
+is refused, naming its record's older format: retrain it.

@@ -735,10 +735,13 @@ refuses it by its mode, so `tsnpe --observation` does not take it. The inference
 and `results`: each parameter's summary, logged as `[sets] posterior summary (5 % / median / 95 %):`
 and kept as `results.posterior_summary`, and each recording's reading against the recordings the
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
-warned about on stderr, by its number and its file, and the inference still runs.
+warned about on stderr, by its number and its file, naming what flags it, each number past the
+full range the training read among them, and the inference still runs
+([What an inference warns of](recordings.md#what-an-inference-warns-of)).
 
 **Refuses**, before any recording is reduced: a posterior that is not there, is not a set
-posterior, or does not match `--bounds` `(--posterior)`; an experiment file that is not there or
+posterior, does not match `--bounds`, or was written in an older record format, without the range
+its training read `(--posterior)`; an experiment file that is not there or
 that the experiment's reader refuses, and an experiment of another model, of more than one channel,
 or that records its channel or its frame interval otherwise than the posterior's training did, and
 an experiment holding a condition named `spontaneous`, which stands for none `(--experiment)`; an

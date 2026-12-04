@@ -10,14 +10,17 @@ learned part is read; the encoder's shape and the flow's; the simulator's versio
 ``transform`` holds the box: the inferred parameters, those in a log box, each one's ends, no rotation, and the mean and
 spread the parameters' coordinates were z-scored by. It is amortized, with no truncation; ``training`` says how the
 training went. Its parent is the prior, and its ``conditioning`` names, under ``prior``, the prior's id and the model the
-prior was made for. Beside the manifest, two files: ``set_posterior.pt``, the encoder's and the flow's states, the
-z-scoring and the element spread, and ``experiment.json``, the experiment's file.
+prior was made for. Beside the manifest, two files: ``set_posterior.pt``, of format ``FORMAT``, the encoder's and the
+flow's states (the encoder's holding its scaling and the range of what its training read), the z-scoring and the element
+spread, and ``experiment.json``, the experiment's file.
 
 THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: another
 mode, another model, another set of inferred parameters or another order of them, another box, another simulator
 version, record clock or step divisor, and a statistic set this version does not know or computes under another version;
-a record that lacks a part the reading reads is refused under the posterior too, naming the part. Then each file is checked against the digest the manifest holds, the experiment is read back from its file, the encoder
-and the flow are built in their recorded shapes, on the configuration's device, and their states loaded.
+a record that lacks a part the reading reads is refused under the posterior too, naming the part. Then each file is
+checked against the digest the manifest holds and the experiment is read back from its file; a file of states of
+another format than ``FORMAT`` is refused under the posterior, naming its format, before any network is built; and the
+encoder and the flow are built in their recorded shapes, on the configuration's device, and their states loaded.
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
 simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
@@ -61,8 +64,9 @@ from core.Solvers import fused
 #: The record's file of states, and its file of the experiment.
 PAYLOAD = "set_posterior.pt"
 EXPERIMENT_FILE = "experiment.json"
-#: The format of the file of states.
-FORMAT = 1
+#: The format of the file of states: 2 since the encoder's state holds the range of what its training read
+#: (``SetEncoder.widen``), which 1 lacked.
+FORMAT = 2
 #: The step divisor the rows were simulated at: the clock's own step.
 STEP_DIVISOR = 1
 
@@ -269,6 +273,11 @@ def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
     experiment = replace(experiments.read_experiment(sub / EXPERIMENT_FILE), name=held["experiment"]["name"])
     device = cfg.hw.device
     payload = torch.load(sub / PAYLOAD, map_location="cpu", weights_only=False)
+    held_format = payload.get("format") if isinstance(payload, dict) else None
+    if held_format != FORMAT:
+        said = "no format" if held_format is None else f"format {held_format}"
+        refuse(f"has a file of states of {said}, and this version reads format {FORMAT}, whose encoder holds the range "
+               f"of what its training read, which an inference holds each recording to: retrain it.")
     with torch.random.fork_rng(devices=[]):
         encoder, estimator = build_networks(held["encoder"], flags_of(tuple(chosen)), device)
     encoder.load_state_dict(payload["encoder"])

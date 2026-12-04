@@ -36,11 +36,16 @@ recording at a frame interval within the tolerance of it is placed within the to
 
 THE READING (``read``, ``draws``). The encoder reads the batch into one representation. A recording that reduces to
 numbers that are not all finite (one holding a single value throughout does) is refused under the recording, since the
-encoder would read the set without it. Each recording's element is checked against the element spread the training
-fitted (``hybrid.distances``, ``hybrid.excursions``): one past either threshold is warned about, by its number and its
-file, and the inference still runs; a posterior whose training fitted no spread checks none, and says so. The flow is
-drawn from given the representation, its draws put back from the z-scored coordinates the training drew in and through
-the box's bijection, built with the posterior's own log box, into the physical parameters.
+encoder would read the set without it. Each recording is then read against what the posterior was trained on
+(``in_distribution``), in three parts: its element's squared distance from the validation set's elements and its
+numbers' excursion past the scaling's range, each against the 99.9th percentile of the validation set's, which the
+element spread the training fitted holds (``hybrid.distances``, ``hybrid.excursions``); and each of its numbers, its
+offset and its log scale against the full range the training read (``SetEncoder.widen``), raw, a number whose flag is
+0 not read, past it by any amount. A recording that any part flags is warned about, by its number and its file, naming
+each part, and the numbers past the range with their values and the range; the inference still runs. A posterior whose
+training fitted no element spread checks the range alone, and says so. Nothing read moves the range. The flow is drawn
+from given the representation, its draws put back from the z-scored coordinates the training drew in and through the
+box's bijection, built with the posterior's own log box, into the physical parameters.
 
 THE RECORDS. The observation (kind ``observation``, unnamed), its body's ``mode`` ``"sets"``, so that today's
 observation loader refuses it by its mode; its ``conditioning`` the experiment's name, its frame interval, its channel
@@ -49,8 +54,10 @@ and the representation's width; ``x_obs_digest`` (``recordings_digest``) over th
 for a spontaneous recording; else its name, and its components with their settings), its channel, its frame interval,
 its frames and its length; the recordings themselves, float64, in ``recordings.pt``. The inference (kind ``inference``),
 its parents the posterior and the observation: the samples, in ``samples.pt``, and ``results``, each parameter's 5 %, 50
-% and 95 % quantiles, the number of samples, each recording's in-distribution reading and whether the recordings were
-checked at all; ``results.json`` is a copy of them to read.
+% and 95 % quantiles, the number of samples, each recording's in-distribution reading (its distance and excursion with
+their thresholds, each number past the range the training read with its set, its value and the range, and whether it
+lies outside) and whether the recordings were read against an element spread (``in_distribution_checked``);
+``results.json`` is a copy of them to read.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
 (core/tool/sets.py) reaches this module, and the window does not yet.
@@ -384,29 +391,146 @@ def observed_batch(cfg, posterior, experiment, observed: Sequence[Observed]) -> 
 
 
 # ── the reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
+#: The most numbers past the range the training read that a warning names; the reading holds every one.
+_NAMED_PAST = 5
+
+
 def _finite_or_none(value) -> "float | None":
     value = float(value)
     return value if math.isfinite(value) else None
 
 
-def _reading(number: int, one: Observed, distance, distance_threshold, excursion, excursion_threshold,
-             outside) -> dict:
+@dataclass(frozen=True)
+class PastRange:
+    """A recording's number past the range its posterior's training read (``SetEncoder.widen``): ``name``, the
+    number's, ``offset`` or ``log_scale``; ``set``, the name of the statistic set it is of, None for the offset and the
+    log scale; ``value``, the recording's; and ``lo`` and ``hi``, the least and the largest the training read, both None
+    where it read none."""
+    name: str
+    set: "str | None"
+    value: float
+    lo: "float | None"
+    hi: "float | None"
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A recording's in-distribution reading (``in_distribution``): its ``row`` and ``slot`` in its batch; whether it
+    is ``finite``; its element's squared ``distance`` and its numbers' ``excursion`` past the scaling's range, with the
+    element spread's thresholds, None for a posterior that holds no element spread; ``past_range``, each of its numbers
+    past the range the training read, by any amount, in the order the encoder reads them; and whether it lies
+    ``outside``: past either threshold or past the range. A recording that is not finite is read as nothing: None, no
+    number past the range, and not outside."""
+    row: int
+    slot: int
+    finite: bool
+    distance: "float | None"
+    distance_threshold: "float | None"
+    excursion: "float | None"
+    excursion_threshold: "float | None"
+    past_range: tuple
+    outside: bool
+
+
+@torch.no_grad()
+def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Reading]":
+    """Each recording of ``batch`` (a ``SetBatch``, its designs' tags ``tags``) read against what the posterior
+    ``posterior`` was trained on, in the batch's order, its groups' recordings in theirs: a ``Reading`` of three parts,
+    its element's squared distance and its numbers' excursion past the scaling's range, each against the element
+    spread's threshold (``hybrid.distances``, ``hybrid.excursions``; neither for a posterior that holds no element
+    spread), and each of its numbers, its offset and its log scale past the range the training read, by any amount,
+    raw, as the scaling's clip reads them (``SetEncoder.range_read``: a number whose flag is 0 is not read). Reads the
+    posterior and moves nothing it holds."""
+    encoder, spread = posterior.encoder, posterior.spread
+    names = [(name, chosen.set.name) for chosen in posterior.sets for name in chosen.names]
+    names += [("offset", None), ("log_scale", None)]
+    groups = tuple(batch.groups)
+    count = sum(int(group.finite.shape[0]) for group in groups)
+    if spread is not None and count:
+        rows = set_records.element_rows(encoder, batch, tags)
+        reader = set_records.ElementReader(spread.scaling, encoder.element_width)
+        distance = hybrid.distances(reader, rows, spread).tolist()
+        excursion = hybrid.excursions(rows, spread.scaling).tolist()
+        thresholds = (float(spread.distance_threshold), float(spread.excursion_threshold))
+    else:
+        distance = excursion = [None] * count
+        thresholds = (None, None)
+    lo, hi = encoder.seen_lo, encoder.seen_hi
+    ends = list(zip(lo.tolist(), hi.tolist()))
+    readings, at = [], 0
+    for group in groups:
+        inputs, read = encoder.range_read(group)
+        past = (read & ((inputs < lo) | (inputs > hi))).to("cpu")
+        inputs = inputs.to("cpu")
+        for i, (row, slot, finite) in enumerate(zip(group.row.tolist(), group.slot.tolist(), group.finite.tolist())):
+            if not finite:
+                readings.append(Reading(row=row, slot=slot, finite=False, distance=None, distance_threshold=None,
+                                        excursion=None, excursion_threshold=None, past_range=(), outside=False))
+                at += 1
+                continue
+            past_range = tuple(PastRange(name=names[column][0], set=names[column][1],
+                                         value=float(inputs[i, column]), lo=_finite_or_none(ends[column][0]),
+                                         hi=_finite_or_none(ends[column][1]))
+                               for column in torch.nonzero(past[i]).flatten().tolist())
+            d, e = distance[at], excursion[at]
+            beyond = spread is not None and (d > thresholds[0] or e > thresholds[1])
+            readings.append(Reading(row=row, slot=slot, finite=True, distance=d, distance_threshold=thresholds[0],
+                                    excursion=e, excursion_threshold=thresholds[1], past_range=past_range,
+                                    outside=bool(beyond or past_range)))
+            at += 1
+    return readings
+
+
+def _past_said(past: PastRange) -> str:
+    what = f"the {past.name.replace('_', ' ')}" if past.set is None else f"{past.name} ({past.set})"
+    if past.lo is None or past.hi is None:
+        return f"{what} is {past.value:.9g}, which the training never read"
+    return f"{what} is {past.value:.9g}, where the training read {past.lo:.9g} to {past.hi:.9g}"
+
+
+def _outside_said(one: Observed, label: str, reading: Reading) -> str:
+    """The warning of a recording that lies outside, naming each part that flags it."""
+    clauses = []
+    if reading.distance_threshold is not None and (reading.distance > reading.distance_threshold
+                                                   or reading.excursion > reading.excursion_threshold):
+        clauses.append(f"its element lies at a squared distance of {reading.distance:.4g} from theirs (the threshold, "
+                       f"their 99.9th percentile, is {reading.distance_threshold:.4g}), and its numbers lie up to "
+                       f"{reading.excursion:.4g} times their range's width beyond it (the threshold is "
+                       f"{reading.excursion_threshold:.4g})")
+    if reading.past_range:
+        n, shown = len(reading.past_range), reading.past_range[:_NAMED_PAST]
+        more = n - len(shown)
+        clauses.append(f"{n} of its numbers {'lies' if n == 1 else 'lie'} past the full range the training read, by "
+                       f"any amount: {'; '.join(_past_said(past) for past in shown)}"
+                       + (f"; and {more} more, each named in the inference's results" if more else ""))
+    return (f"[sets] {one.label} lies outside the recordings the posterior '{label}' was trained on: "
+            + "; and ".join(clauses) + ". The inference runs all the same; its samples given this recording are an "
+            "extrapolation.")
+
+
+def _reading(number: int, one: Observed, reading: Reading) -> dict:
+    def finite_or_none(value):
+        return None if value is None else _finite_or_none(value)
     return {"recording": number, "path": str(one.given.path),
             "condition": None if one.condition is None else one.condition.name,
-            "distance": None if distance is None else _finite_or_none(distance),
-            "distance_threshold": None if distance_threshold is None else _finite_or_none(distance_threshold),
-            "excursion": None if excursion is None else _finite_or_none(excursion),
-            "excursion_threshold": None if excursion_threshold is None else _finite_or_none(excursion_threshold),
-            "outside": outside}
+            "distance": finite_or_none(reading.distance),
+            "distance_threshold": finite_or_none(reading.distance_threshold),
+            "excursion": finite_or_none(reading.excursion),
+            "excursion_threshold": finite_or_none(reading.excursion_threshold),
+            "past_range": [{"name": past.name, "set": past.set, "value": past.value, "lo": past.lo, "hi": past.hi}
+                           for past in reading.past_range],
+            "outside": reading.outside}
 
 
 @torch.no_grad()
 def read(posterior, batch: SetBatch, tags: torch.Tensor, observed: Sequence[Observed]) -> tuple[torch.Tensor, list]:
     """The representation of ``batch`` (``observed_batch``'s, its tags ``tags``) by the posterior's encoder, (1,
-    width) on its device, and each recording's in-distribution reading, in the order given: its number and file as
-    given, its condition's name, its element's squared distance and its numbers' excursion with the element spread's
-    thresholds, and whether it lies outside (None throughout for a posterior that holds no spread). Refused, under the
-    recording, for a recording that reduces to numbers that are not all finite; a recording outside is warned about."""
+    width) on its device, and each recording's in-distribution reading (``in_distribution``), in the order given: its
+    number and file as given, its condition's name, its element's squared distance and its numbers' excursion with the
+    element spread's thresholds (None for a posterior that holds no spread), each of its numbers past the range the
+    training read, and whether it lies outside. Refused, under the recording, for a recording that reduces to numbers
+    that are not all finite; a recording outside is warned about, naming each part that flags it, and a posterior that
+    holds no element spread is warned about once."""
     finite = [True] * len(observed)
     for group in batch.groups:
         for slot, ok in zip(group.slot.tolist(), group.finite.tolist()):
@@ -419,28 +543,18 @@ def read(posterior, batch: SetBatch, tags: torch.Tensor, observed: Sequence[Obse
     representation, _held = encoder(batch, tags)
     if spread is None:
         log.warning(f"[sets] the posterior '{label}' holds no element spread, since its training could not fit one: "
-                    f"no recording is checked against the recordings it was trained on.")
-        return representation, [_reading(number, one, None, None, None, None, None)
-                                for number, one in enumerate(observed, start=1)]
-    rows = set_records.element_rows(encoder, batch, tags)
-    slots = torch.cat([group.slot.to("cpu") for group in batch.groups])
-    distance = torch.empty(len(observed), dtype=torch.float64)
-    excursion = torch.empty(len(observed), dtype=torch.float64)
-    distance[slots] = hybrid.distances(set_records.ElementReader(spread.scaling, encoder.element_width), rows, spread)
-    excursion[slots] = hybrid.excursions(rows, spread.scaling)
+                    f"no recording's element is checked against the recordings it was trained on, and its numbers are "
+                    f"held to the range its training read alone.")
+    by_slot = {reading.slot: reading for reading in in_distribution(posterior, batch, tags)}
     readings = []
     for number, one in enumerate(observed, start=1):
-        d, e = float(distance[number - 1]), float(excursion[number - 1])
-        outside = d > spread.distance_threshold or e > spread.excursion_threshold
-        if outside:
-            log.warning(f"[sets] {one.label} lies outside the recordings the posterior '{label}' was trained on: its "
-                        f"element lies at a squared distance of {d:.4g} from theirs (the threshold, their 99.9th "
-                        f"percentile, is {spread.distance_threshold:.4g}), and its numbers lie up to {e:.4g} times "
-                        f"their range's width beyond it (the threshold is {spread.excursion_threshold:.4g}). The "
-                        f"inference runs all the same; its samples given this recording are an extrapolation.")
-        readings.append(_reading(number, one, d, spread.distance_threshold, e, spread.excursion_threshold, outside))
+        reading = by_slot[number - 1]
+        if reading.outside:
+            log.warning(_outside_said(one, label, reading))
+        readings.append(_reading(number, one, reading))
     if not any(reading["outside"] for reading in readings):
-        log.info(f"[sets] every recording lies inside the recordings the posterior '{label}' was trained on.")
+        log.info(f"[sets] every recording lies inside the recordings the posterior '{label}' was trained on"
+                 + ("." if spread is not None else ", as far as the range its training read tells."))
     return representation, readings
 
 

@@ -51,6 +51,16 @@ its scaling clips it at 0 and 1, less 0, over 1, and the element takes it unscal
 encoder holds the scaling as buffers alone, never trained, and reports the one it holds (``SetEncoder.scaling``), so
 that a state loaded into it brings its own.
 
+THE RANGE THE TRAINING READ (``SetEncoder.widen``). Beside the scaling the encoder holds, as the buffers ``seen_lo`` and
+``seen_hi``, each input's least and largest value over every recording its training read: each number, the offset and
+the log scale, raw, as the scaling's clip reads them, over each training batch's finite recordings, a number whose flag
+is 0 left out (what its set holds there is no measurement) and a flag read always (``SetEncoder.range_read``). They
+start empty, at +inf and -inf; the trainer widens them by each training batch and by nothing else, and nothing the
+encoder reads moves them. They are the encoder's state, kept with a kept training and with the posterior, so that a
+resume puts them back. A recording's numbers are its own whatever it is read beside, so the padding of a run of lengths
+read in one launch never reaches them. An inference holds each recording's numbers to them
+(core/SBI/set_inference.py).
+
 THE FLAGS (``flags_of``): each chosen number's flag, by its place among the chosen numbers: the place of the flag that
 marks it, from its set's account (core/SBI/statistic_sets.py); a flag's own place for a flag; and -1 for a number no
 flag marks. A number reads one flag: a number two flags mark is refused.
@@ -63,15 +73,18 @@ number of frames counted as that number, as the grid of lengths counts it), and 
 
 THE READING (``read_buckets``). A batch's lengths are read in runs, ascending, a run taking the next length while it is
 at most 1 + ``READ_WASTE`` times the run's shortest, and each run in one launch of each layer over its recordings,
-padded with zeros to its longest: each layer's positions past a recording's own output length are set to 0 before the
-next layer, so that each position a recording keeps reads what it reads alone; the time pools are taken over its own
-positions alone; and the spectrogram's reflected ends are made at its own length before the transform, so that its
-windows are its own. A run of one group is read as that group alone. The numbers, the tags and the element network read
-the whole batch at once. The runs are the batch's lengths' alone, no measurement and no device read, so that a batch
-reads the same whenever and wherever it is read; a recording reads as it does alone within the rounding of a launch of
-another shape. The step is bound by its launches, not by the card's arithmetic, so that fewer launches train on more
-rows an hour; what the padding costs in memory is counted by the set trainer's room (core/SBI/set_training.py) at the
-most a recording is padded (``read_padding``).
+padded with zeros to its longest: each layer's positions past a recording's own output length, read from each
+convolution's own kernel, stride, padding and dilation, are set to 0 before the next layer, so that each position a
+recording keeps reads what it reads alone; the time pools are taken over its own positions alone; and the spectrogram's
+reflected ends are made at its own length before the transform, so that its windows are its own. A run of one group is
+read as that group alone. This rests on what each branch is, which the encoder checks once, when it is built: each a
+row of one-dimensional convolutions padded with zeros, each followed by a GELU, and each of the spectrogram's keeping
+its input's length, so that one mask of a recording's own windows serves every one of them. The numbers, the tags and
+the element network read the whole batch at once. The runs are the batch's lengths' alone, no measurement and no device
+read, so that a batch reads the same whenever and wherever it is read; a recording reads as it does alone within the
+rounding of a launch of another shape. The step is bound by its launches, not by the card's arithmetic, so that fewer
+launches train on more rows an hour; what the padding costs in memory is counted by the set trainer's room
+(core/SBI/set_training.py) at the most a recording is padded, in whole frames (``most_padded``).
 
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
 file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, and the window
@@ -81,6 +94,8 @@ from __future__ import annotations
 
 import math
 import numbers
+from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -108,8 +123,10 @@ FEWEST_LEARNED_FRAMES = _N_FFT // 2 + 1
 #: shortest. Measured on the development family (16 lengths of 1 to 10 s, a batch of 2^23 frames) under a limit of
 #: 6 GiB: at 0.4, six runs, a recording padded at most 1.36 times; a step's launches about 6,300 against 8,600 read a
 #: length a launch, 21 batches a call against 28, a pass of 32,768 rows in about 68 s against 78 s, about 1.73 million
-#: rows an hour against 1.51. Runs of two lengths trained on fewer, at more launches, and runs of four on fewer, the
-#: padding the room must hold beside a step taking back what their fewer launches gave.
+#: rows an hour against 1.51. With the room counting the padding as the trainer counts it, 0.6 trained on about as
+#: many as 0.4 (1.67 million against 1.69, one run each). Runs of two lengths (0.17) were measured only with the
+#: padding counted as the batch's share of the room times the padding factor, where they trained on 1.68 million
+#: against 0.4's 1.64.
 READ_WASTE = 0.4
 
 
@@ -240,21 +257,46 @@ def read_buckets(lengths, waste: float | None = None) -> tuple[tuple[int, ...], 
     return tuple(runs)
 
 
+def most_padded(lengths, waste: float | None = None) -> tuple[int, int]:
+    """The recording of ``lengths`` padded the most, read beside any of the others (``read_buckets``, at ``waste``): its
+    own length and the length it is padded to, the longest of the run that begins at its own, whole frames both, so
+    that a share of the room is scaled by their ratio in whole numbers; the shorter of two that are padded as much.
+    ``(1, 1)`` for no lengths; a length and itself where no two lengths share a run."""
+    ordered = sorted({int(length) for length in lengths})
+    pairs = [(own, read_buckets(ordered[at:], waste)[0][-1]) for at, own in enumerate(ordered)]
+    return max(pairs, key=lambda pair: Fraction(pair[1], pair[0]), default=(1, 1))
+
+
 def read_padding(lengths, waste: float | None = None) -> float:
     """The most a recording of one of ``lengths`` is padded, read beside any of the others (``read_buckets``, at
-    ``waste``): the longest length of the run that begins at its own over its own, at its most among them; 1 where no
-    two lengths share a run, and for none."""
-    ordered = sorted({int(length) for length in lengths})
-    return max((read_buckets(ordered[at:], waste)[0][-1] / ordered[at] for at in range(len(ordered))), default=1.0)
+    ``waste``): the length it is padded to over its own (``most_padded``); 1 where no two lengths share a run, and for
+    none."""
+    own, padded_to = most_padded(lengths, waste)
+    return padded_to / own
 
 
-def _lengths_of(frames: int) -> list[int]:
-    """A recording of ``frames`` frames: its frames, its length after each layer of the trace branch, and its
-    spectrogram's windows."""
-    lengths = [int(frames)]
-    for _ in _TRACE_WIDTHS:
-        lengths.append((lengths[-1] + 2 * (_TRACE_KERNEL // 2) - _TRACE_KERNEL) // _TRACE_STRIDE + 1)
-    return lengths + [1 + int(frames) // _HOP]
+def _check_branch(branch: nn.Sequential, name: str, *, keeps_length: bool) -> None:
+    """A ValueError unless ``branch`` is what the padded reading reads (the module's account): one-dimensional
+    convolutions padded with zeros, each followed by a GELU, and, where ``keeps_length``, each keeping its input's
+    length, so that one mask of a recording's own windows serves every layer. ``name`` names the branch."""
+    layers = list(branch)
+    kinds = [type(layer).__name__ for layer in layers]
+    if (len(layers) % 2 or not all(isinstance(layer, nn.Conv1d) for layer in layers[0::2])
+            or not all(isinstance(layer, nn.GELU) for layer in layers[1::2])):
+        raise ValueError(f"The {name} branch is read padded only as one-dimensional convolutions, each followed by a "
+                         f"GELU, whose positions past a recording's own length are set to 0 between them; it holds "
+                         f"{', '.join(kinds)}.")
+    for at, convolution in enumerate(layers[0::2]):
+        if convolution.padding_mode != "zeros" or isinstance(convolution.padding, str):
+            raise ValueError(f"The {name} branch's convolution {at} is padded {convolution.padding_mode!r} by "
+                             f"{convolution.padding!r}: a recording read padded reads as it does alone only through "
+                             f"convolutions padded with zeros by a number of places.")
+        (kernel,), (stride,), (padding,), (dilation,) = (convolution.kernel_size, convolution.stride,
+                                                         convolution.padding, convolution.dilation)
+        if keeps_length and (stride != 1 or 2 * padding != dilation * (kernel - 1)):
+            raise ValueError(f"The {name} branch's convolution {at}, of kernel {kernel}, stride {stride}, padding "
+                             f"{padding} and dilation {dilation}, does not keep its input's length: the branch is read "
+                             f"over the spectrogram's windows, one mask of a recording's own windows for every layer.")
 
 
 class SetEncoder(nn.Module):
@@ -262,14 +304,16 @@ class SetEncoder(nn.Module):
     (``flags``, as ``flags_of`` gives them), a drive at ``n_entries`` entry points and components tagged by ``n_tag``
     numbers, lengths inside ``length_box`` (its two ends, in the unit of ``frame_interval``, the frame interval), and a
     posterior of ``n_params`` inferred parameters. ``scaling`` (``fit_set_scaling``'s, of ``n_numbers + 2`` columns)
-    is held as the buffers ``lo``, ``hi``, ``mean`` and ``std`` alone, and read back from them as ``scaling``;
-    ``learned`` keeps the learned part's two branches; ``element_width`` is the element's width and ``width`` the
-    representation's, by default 8 times ceil(2 times ``n_params`` / 8).
+    is held as the buffers ``lo``, ``hi``, ``mean`` and ``std`` alone, and read back from them as ``scaling``; the
+    range the training read as ``seen_lo`` and ``seen_hi``, empty until ``widen`` widens it; ``learned`` keeps the
+    learned part's two branches; ``element_width`` is the element's width and ``width`` the representation's, by
+    default 8 times ceil(2 times ``n_params`` / 8).
 
     A ValueError for a choice with nothing to read (no learned part and no numbers), a scaling of another width, flags
     that do not fit (``flags_of``), a box of lengths that is not two finite numbers above 0, the low one first, a frame
     interval that is not a finite number above 0, a representation narrower than twice the inferred parameters, and,
-    with the learned part, a box whose shortest recording holds fewer than ``FEWEST_LEARNED_FRAMES``."""
+    with the learned part, a box whose shortest recording holds fewer than ``FEWEST_LEARNED_FRAMES`` and a branch the
+    padded reading cannot read (``_check_branch``)."""
 
     def __init__(self, *, n_numbers: int, scaling: Scaling, flags: tuple[int, ...], n_entries: int, n_tag: int,
                  n_params: int, length_box: tuple[float, float], frame_interval: float, learned: bool = True,
@@ -313,11 +357,16 @@ class SetEncoder(nn.Module):
         self.register_buffer("flag_index", torch.where(place >= 0, place, own), persistent=False)
         self.register_buffer("flagged", place >= 0, persistent=False)
         self.register_buffer("is_flag", place == own, persistent=False)
+        # The range the training read, empty until the trainer widens it (the module's account).
+        self.register_buffer("seen_lo", torch.full((columns,), math.inf, dtype=torch.float32))
+        self.register_buffer("seen_hi", torch.full((columns,), -math.inf, dtype=torch.float32))
         joined = columns + _TAG_WIDTH + 1
         if learned:
             self.trace_branch = convolutions(1 + self.n_entries, _TRACE_WIDTHS, _TRACE_KERNEL, _TRACE_STRIDE)
             self.register_buffer("window", torch.hann_window(_N_FFT), persistent=False)
             self.spectrogram_branch = convolutions(_N_FFT // 2 + 1, _SPECTROGRAM_WIDTHS, _SPECTROGRAM_KERNEL, 1)
+            _check_branch(self.trace_branch, "trace", keeps_length=False)
+            _check_branch(self.spectrogram_branch, "spectrogram", keeps_length=True)
             joined += 2 * _TRACE_WIDTHS[-1] + 2 * _SPECTROGRAM_WIDTHS[-1]
         self.tag_network = nn.Sequential(nn.Linear(self.n_tag, _TAG_WIDTH), nn.GELU(),
                                          nn.Linear(_TAG_WIDTH, _TAG_WIDTH))
@@ -332,6 +381,30 @@ class SetEncoder(nn.Module):
         built with, or the one a state loaded into it brought."""
         return Scaling(**{name: getattr(self, name).detach().to("cpu", torch.float32, copy=True)
                           for name in ("lo", "hi", "mean", "std")})
+
+    # ── the range the training read ───────────────────────────────────────────────────────────────────────────────────
+    def range_read(self, group) -> tuple[torch.Tensor, torch.Tensor]:
+        """What the range the training read reads of ``group``'s recordings (the module's account): their inputs, each
+        number, the offset and the log scale, raw, ``(n, numbers + 2)`` float32 on the encoder's device, and whether
+        each is read, ``(n, numbers + 2)`` bool: an input of a finite recording, but for a number whose flag is 0."""
+        inputs = _inputs(group).to(device=self.lo.device, dtype=torch.float32)
+        finite = group.finite.to(self.lo.device)
+        unmeasured = self.flagged & ~self.is_flag & (inputs.index_select(1, self.flag_index) == 0)
+        return inputs, finite[:, None] & ~unmeasured
+
+    @torch.no_grad()
+    def widen(self, batch) -> None:
+        """The range the training read, widened by ``batch``'s recordings (a ``SetBatch``): each input's least and
+        largest over what ``range_read`` reads of them joined to what the range held. The trainer calls it with each
+        training batch, and nothing else does."""
+        groups = [group for group in batch.groups if int(group.finite.shape[0])]
+        if not groups:
+            return
+        joined = SimpleNamespace(**{part: _joined([getattr(group, part) for group in groups])
+                                    for part in ("statistics", "offset", "log_scale", "finite")})
+        inputs, read = self.range_read(joined)
+        self.seen_lo.copy_(torch.minimum(self.seen_lo, torch.where(read, inputs, math.inf).amin(dim=0)))
+        self.seen_hi.copy_(torch.maximum(self.seen_hi, torch.where(read, inputs, -math.inf).amax(dim=0)))
 
     def forward(self, batch, tags: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """The representation of each row of ``batch`` (a ``SetBatch``), its tags ``tags`` (``tag_features``' of the
@@ -458,7 +531,7 @@ class SetEncoder(nn.Module):
         device = self.window.device
         longest = max(group.frames for group in groups)
         # Each recording's frames, its length after each layer of the trace branch, and its spectrogram's windows.
-        own = torch.tensor([_lengths_of(group.frames) for group in groups], dtype=torch.int64)
+        own = torch.tensor([self._lengths_of(group.frames) for group in groups], dtype=torch.int64)
         own = own.repeat_interleave(torch.tensor(counts), dim=0).to(device)
         tracks = torch.zeros((sum(counts), 1 + self.n_entries, longest), dtype=torch.float32, device=device)
         first = 0
@@ -491,6 +564,16 @@ class SetEncoder(nn.Module):
                           torch.where(kept[:, None, :], coded, -math.inf).amax(dim=-1),
                           heard.sum(dim=-1) / counted[:, 1:],
                           torch.where(heard_kept, heard, -math.inf).amax(dim=-1)], dim=1)
+
+    def _lengths_of(self, frames: int) -> list[int]:
+        """A recording of ``frames`` frames: its frames, its length after each convolution of the trace branch, read
+        from the convolution's own kernel, stride, padding and dilation, and its spectrogram's windows."""
+        lengths = [int(frames)]
+        for convolution in list(self.trace_branch)[0::2]:
+            (kernel,), (stride,), (padding,), (dilation,) = (convolution.kernel_size, convolution.stride,
+                                                             convolution.padding, convolution.dilation)
+            lengths.append((lengths[-1] + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1)
+        return lengths + [1 + int(frames) // _HOP]
 
     def _log_length(self, frames: int) -> float:
         """The log of a recording's length placed in the box of lengths: -0.5 at its shortest, 0.5 at its longest, and

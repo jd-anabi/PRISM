@@ -200,10 +200,13 @@ when it holds nothing but a docstring.
   order; a batch's lengths read in runs (`read_buckets`: a run takes each next length up to 1.4
   times its shortest, `READ_WASTE`), each run in one launch of each layer over its recordings padded
   to its longest, each layer set to 0 past each recording's own length, the time pools over its own
-  positions and its spectrogram reflected at its own end, so that it reads as it does alone, and
-  the most a recording is padded (`read_padding`), which the set trainer's room counts; its scaling
-  (`fit_set_scaling`), the hybrid network's with a flagged number fitted where its flag is 1, and
-  each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
+  positions and its spectrogram reflected at its own end, so that it reads as it does alone, each
+  layer's lengths read from its convolution and each branch checked once, when the encoder is
+  built, to be what that reading reads; the most a recording is padded, in whole frames
+  (`most_padded`), which the set trainer's room counts; its scaling (`fit_set_scaling`), the hybrid
+  network's with a flagged number fitted where its flag is 1; the range its training read
+  (`seen_lo`, `seen_hi`, widened by `widen` from each training batch, read by `range_read`), part
+  of its state; and each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
   only the command line's [sets](command-line.md#sets) family reaches it
   ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
@@ -228,7 +231,9 @@ when it holds nothing but a docstring.
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
   (`observed_batch`), read by a set posterior with each recording's in-distribution reading
-  (`read`) and drawn from (`draws`); the observation, of the mode `"sets"`, and the inference
+  (`read`; its three parts, the element's distance, the excursion and the numbers past the range
+  the training read, `in_distribution`, `Reading`, `PastRange`) and drawn from (`draws`); the
+  observation, of the mode `"sets"`, and the inference
   written as records. Of the front ends, only the command line's
   [sets infer](command-line.md#sets-infer) reaches it.
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
@@ -2328,9 +2333,9 @@ argument, and the store's records are the only files it writes.
   reduction). A training batch's step is the encoder's and the flow's forward and backward,
   measured on synthetic recordings of the family's shortest length, where a recording's own part
   (its element, its tags, its row of the flow) weighs most on each frame, read beside one padded as
-  far as the encoder pads any of the family's lengths (`set_encoder.read_padding`), in one run with
-  it, so that a batch of any lengths, and its runs' padding, is counted at most: once to let go what
-  a first call takes for good, then at two sizes,
+  far as the encoder pads any of the family's lengths, in whole frames
+  (`set_encoder.most_padded`), in one run with it, so that a batch of any lengths, and its runs'
+  padding, is counted at most: once to let go what a first call takes for good, then at two sizes,
   as the trainer's call measures its reduction's working memory; their fixed part and share a
   frame, times 1.25, and the batch's copy of its recordings out of its call. A call's results are
   each frame's trace and drive and each recording's numbers and place, counted at the same length.
@@ -2366,11 +2371,13 @@ argument, and the store's records are the only files it writes.
   a norm of 5, the rate halved after 5 passes without an improvement of more than 1e-4 in the
   validation loss since the last improvement or halving, a stop after 20 passes without one, after
   `max_passes` passes, or at the wall-clock cap (3,300 s), counted over every process that trained
-  the fit, each from its start, and read after each pass; the best state is put back at the end. A
+  the fit, each from its start, and read after each pass; the best state is put back at the end,
+  with the range the training read as every pass widened it. Each training batch widens that range
+  (`SetEncoder.widen`) before its step, and nothing else moves it. A
   recording that is not finite is out of its row's pool and counted; a row with no finite recording
   is left out of the loss and counted, every pass's and the validation's. The training runs with
   cuDNN's deterministic algorithms, put back after it, so that a training resumed from a pass
-  repeats the one that never stopped, bit for bit.
+  repeats the one that never stopped, bit for bit, its range with it.
 - **The kept fit.** After every pass the fit is saved, each pass's line said first
   ([The artifact store](#the-artifact-store), "A kept training"): the encoder, the flow, the
   optimiser, the best state, the histories and the counters, and the state of every generator the
@@ -2388,7 +2395,8 @@ argument, and the store's records are the only files it writes.
   order (`experiments.SETTINGS`), is held by value in the family's part. Once the networks are
   built, networks of another shape mark the kept training as one that cannot be resumed; once the
   set simulation call is built, so do a kernel whose source differs from the kept one's, another
-  count of kernels, or kernels compiled by another NVRTC, each refused naming what changed, while
+  count of kernels, or kernels compiled by another NVRTC, each refused naming what changed (and a
+  record that holds no list of its kernels, refused as kept without that record), while
   another driver of the card is warned about and the training goes on. A stop or a failure once a
   pass is kept leaves the kept training, which
   the exception carries as `kept_fit`. Two of the session's lines are the set trainer's own, since
@@ -2406,8 +2414,10 @@ argument, and the store's records are the only files it writes.
   seed, the passes, the best loss and the stop, the minutes and each pass's seconds, the frames a
   training batch and a simulation call hold, each pass's batches and the batches each of its calls
   was cut into, the recordings and rows left out, the time scales drawn again, and the kept fit's
-  id). Beside the manifest, `set_posterior.pt` (the networks' states, the
-  z-scoring and the spread) and `experiment.json` (the experiment's file).
+  id). Beside the manifest, `set_posterior.pt` (of format 2, `set_records.FORMAT`: the networks'
+  states, the encoder's holding the range its training read, the z-scoring and the spread; a file
+  of another format is refused under the posterior, naming its format) and `experiment.json` (the
+  experiment's file).
 - **Its cost.** Measured on 3 December 2026 on the card (an RTX 5070 Ti, quiet), the memory limit at
   6 GiB, on the typed 3D model's development family (recordings of 1 to 10 s at 1 ms, about 17 a row,
   69,500 frames a row on average), the generic set and the learned part read, a stand-in prior; the

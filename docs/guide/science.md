@@ -1804,9 +1804,46 @@ reaches it, and the window does not yet.
   give, so the learned part reads recordings of 513 frames or more: an encoder with it refuses a box
   of lengths whose shortest recording, as the grid of lengths counts it, is shorter, and a batch
   that holds one.
+- **The in-distribution warning.** A posterior read on a recording unlike any it was trained on
+  answers anyway, so an inference reads each recording against what the posterior was trained on,
+  in three parts, and warns of one that any part flags, naming the parts, and runs all the same
+  ([What an inference warns of](recordings.md#what-an-inference-warns-of) says what the warning
+  names). The first two are the hybrid representation's check
+  ([The hybrid representation](#the-hybrid-representation)), on each recording's element: its
+  squared Mahalanobis distance from the validation set's elements, and how far its numbers, its
+  offset and its log scale lie past the scaling's range, each against the 99.9th percentile of the
+  validation set's, fitted when the training ends. The third is the full range the training read:
+  each number's, the offset's and the log scale's least and largest value over every recording of
+  every training batch, raw, as the scaling's clip reads them, a number left out where its flag is
+  0, since what its set holds there is no measurement. A recording with any number past that range,
+  by any amount, is flagged. The two percentile parts stand on heavy-tailed scores and let a pure
+  tone through (above); the full range flags what no training recording ever showed, and on the
+  recordings like the training's it flags fewer than either of them (below). The range is widened by
+  each training batch and by nothing else: the scaling's pass, the validation, the element spread's
+  fit and every inference leave it as it is. It is part of the encoder's state, kept with a kept
+  training, so that a resumed training's range is the one that never stopped, and with the
+  posterior; the best state is put back at the end with the range of every pass, since every
+  recording the training read is one the posterior was trained on. A set posterior written before
+  the range was kept is refused by its record's format, and is retrained. A posterior whose training
+  could fit no element spread reads the range alone, and says so.
+- **The third part, measured** on 3 December 2026 on the hybrid representation's saved rows (the
+  generic set's 47 numbers of a spontaneous recording, the offset and the log scale; the range over
+  the 87,914 training rows): it flags 4 of the 5,108 held-out rows (0.078 %), 6 of the 9,199
+  validation rows (0.065 %), 2 of the held-out rows simulated at half the clock's step (0.039 %) and
+  1 of 5,108 recordings of white noise (0.020 %), beside the 9 held-out rows (0.18 %) past the
+  excursion's threshold and the 7 or 8 past the distance's. It flags every pure tone, at the earlier
+  tone's frequency and at 31.64 Hz, and every one under white noise of a tenth of the tone's
+  amplitude, which neither other part flags: by bands, autocorrelations and the numbers that read
+  the peak's envelope, its phase and its crossings. From noise of 0.3 of the tone's amplitude up, no
+  part flags the tone. On the recordings off the box it adds a little to the other two: 0.078 % of
+  those at twice f_max's upper edge, 0.098 % at twice the longest time scale, 0.235 % at ten times
+  x_scale's upper edge and 0.392 % at twice k's, the last mostly by the log scale. Leaving the flag
+  rule out changes one validation row and no held-out one.
 
-`tests/test_set_encoder.py` pins each of these;
-[Test gates and markers](testing.md#test-gates-and-markers) lists what it tests.
+`tests/test_set_encoder.py` pins each of these, the range's widening among them, and
+`tests/test_set_training.py` and `tests/test_set_inference.py` the range through a training, its
+resume and its record, and the warning;
+[Test gates and markers](testing.md#test-gates-and-markers) lists what they test.
 
 ## Open questions
 

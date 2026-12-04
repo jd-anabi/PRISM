@@ -123,9 +123,9 @@ and the session guards).
     inference's from sets of recordings: 8 in `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 20 in `tests/test_set_simulation.py`,
-    4 in `tests/test_set_encoder.py`, 9 in `tests/test_set_training.py` and 1 in
+    10 in `tests/test_set_encoder.py`, 10 in `tests/test_set_training.py` and 1 in
     `tests/test_set_inference.py`
-    ([The representation's card tests](#the-representations-card-tests)); 180 in all, in sixteen
+    ([The representation's card tests](#the-representations-card-tests)); 187 in all, in sixteen
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -295,8 +295,8 @@ and the session guards).
   as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; and two channels, a processor
-  and an entry point the model does not declare refused. `tests/test_set_encoder.py` (25 tests, 4 of
-  them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
+  and an entry point the model does not declare refused. `tests/test_set_encoder.py` (43 tests, 10
+  of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
   batches laid out as the set simulation call lays one out, of the development family's designs at
   600 and 1,000 frames: its branches and its clipping the hybrid representation's, each branch
   reading a recording as the hybrid's does given its weights, bit for bit; the order of a row's
@@ -306,23 +306,35 @@ and the session guards).
   element's parts, the tag and the length among them; a group's tracks made once; the
   representation's width; a number whose flag is 0 exactly 0 after scaling, the scaling of a flagged
   number, each number's flag from its set, and a number two flags mark refused; the drive reaching
-  the representation; a box of lengths or a group too short for the spectrogram, tags of another
-  shape than the batch's, a group whose length is not its traces' or its drive's, a batch without
-  its designs, and what else the encoder cannot read, refused; and, on the card, a batch read as on
-  the processor and steps of
-  training. `tests/test_set_training.py` (63 tests, 9 of them on the card): the set trainer, its kept
+  the representation; the range the training read empty at first, widened by each batch's finite
+  recordings, raw, a number whose flag is 0 left out, left as it is by every reading, and carried by
+  the encoder's state; the lengths of a run read in one launch read from each convolution's own
+  geometry, and a branch that reading cannot read (a layer other than a GELU, a convolution not
+  padded with zeros, a spectrogram convolution that does not keep its length) refused when the
+  encoder is built; the most a recording is padded, in whole frames; a box of lengths or a group too
+  short for the spectrogram, tags of another shape than the batch's, a group whose length is not its
+  traces' or its drive's, a batch without its designs, and what else the encoder cannot read,
+  refused; and, on the card, a batch read as on the processor and steps of
+  training. `tests/test_set_training.py` (72 tests, 10 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
   call of the frames measured fitting beside such a batch in that room, a tiny training in calls of
   several batches writing its posterior and removing its kept fit, the validation set the same bits
   every pass, a training stopped after a pass resumed to the same bits and the same histories with
-  both its frames read from the kept fit, a row with no finite recording left out and counted, and
+  both its frames read from the kept fit, and to the same range of what it read, bit for bit, a row
+  with no finite recording left out and counted, and
   a resume held to the kernels it was kept with once the set simulation call is built (a kernel of
   another source and NVRTC of another version refused, another driver warned about); on the
   processor, a resume refused for a changed code, family or prior, for the kinds of component holding
   their settings in another order, and for a kernel, a set of layouts or NVRTC other than the kept
-  training's, naming what changed, and another driver warned about with the resume going on; each
+  training's, naming what changed, a kept training whose record holds no list of its kernels
+  refused as kept without that record, and another driver warned about with the resume going on;
+  the recording the step is measured beside padded in whole frames; the range the training read
+  widened by each training batch and by nothing else (the scaling's pass, the validation, the
+  representation, the elements, a check of a batch's recordings), the best state put back with the
+  range of every pass; the element spread's thresholds fitted on the validation set; and a set
+  posterior of another format refused by its format; each
   of the trainer's settings (the rows of a pass and of the validation, the frames of a batch and of a
   call, the passes, the wall-clock budget, a number or a set unknown, nothing left to read) refused
   under its own key before anything runs; a family too short for its readers refused, a family
@@ -341,7 +353,7 @@ and the session guards).
   one of its parts, naming it; a choice of sets that cannot be read said in one sentence; the time
   scales drawn again past the guard, the z-scoring, and the code a kept set training is held to, the
   trainer's and the code it runs.
-  `tests/test_set_inference.py` (39 tests, 1 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (43 tests, 1 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -349,9 +361,12 @@ and the session guards).
   frame interval, a recording's numbers the ones it reduces to alone; a length between the grid's
   read; the observation's record holding each recording's file, hash, condition, channel, frame
   interval and length, and the inference's its samples and each recording's in-distribution
-  reading; a recording past the training's range warned about and the inference run, one far from
-  the training's elements warned about by its distance, and a posterior with no element spread
-  checking none and saying so; each check of a recording (a missing file, a file of two columns, of
+  reading; a recording past the scaling's range warned about by its excursion and the inference
+  run, one far from the training's elements warned about by its distance, a number past the range
+  the training read by any amount named with its value and the range (a number whose flag is down
+  never read), a recording flagged by each part alone warned about with both records written and
+  the range left as it was, and a posterior with no element spread checking the range alone and
+  saying so; each check of a recording (a missing file, a file of two columns, of
   numbers not finite or of text, a condition unknown or one whose settings lie outside the family,
   more recordings than a set holds, too few frames, too few for the learned part, a length past the
   family's longest, no frame interval or one off the experiment's) refusing before anything is
@@ -922,7 +937,7 @@ they run on the card, run them alone, from the repository root:
   batch of eight rows within 1e-4 of the processor (about 1e-6 apart as measured), float32
   throughout, every weight's gradient finite and not 0 throughout at the first step, forty steps of
   Adam bringing a loss below half its first value, and the scaling's buffers unmoved.
-- `tests/test_set_training.py`, 9: the set trainer for the typed 3D model on its master box, its
+- `tests/test_set_training.py`, 10: the set trainer for the typed 3D model on its master box, its
   development family cut to recordings of 1 to 2 s: the frames a training batch holds, measured
   where the memory limit leaves 256 MiB beside what the set call holds beside its parts, a power of
   two whose forward and backward over the family's shortest recordings, with the batch's copy of
@@ -936,7 +951,8 @@ they run on the card, run them alone, from the repository root:
   twice, the same bits; a training stopped after its first pass resumed, both its frames read from
   the kept fit while the card's memory reads twice as much, to the same bits as the training that
   never stopped, at two calls a pass or more, each of more than one batch, and to the same losses,
-  rows and recordings left out and time scales drawn again, pass by pass; a row none of whose
+  rows and recordings left out and time scales drawn again, pass by pass, and to the same range of
+  what it read, bit for bit (two tests); a row none of whose
   recordings is finite left out of the loss and counted, and each recording that is not finite
   counted; and, once the set simulation call is built, the kernels it records (each layout's source
   the call built, the first the mixed-clock kernel, NVRTC's version and the driver's), a kept

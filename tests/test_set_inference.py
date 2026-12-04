@@ -17,9 +17,12 @@ recordings of 1 to 2 s, its networks fresh:
       settings, its channel, its frame interval and its length, the recordings themselves and a digest over them in
       their order; the inference's record holds the samples and each recording's in-distribution reading, and the
       command line's list and show read both;
-    * a recording past the range the training saw is warned about by its number and its file, and the inference still
-      runs; one whose element lies past the distance threshold alone is warned about by its distance; a posterior
-      that holds no element spread checks no recording, says so once, and records that none was checked;
+    * a recording flagged by any of the three parts, its element's distance, its numbers' excursion past the scaling's
+      range, or a number past the range the training read by any amount, is warned about by its number and its file,
+      the number past the range named with its value and the range, and the inference still runs and writes its
+      records, the posterior's range as it was; a number whose flag is down is never read against the range; one whose
+      element lies past the distance threshold alone is warned about by its distance; a posterior that holds no
+      element spread checks the range alone, says so once, and records that the spread was not read;
     * each check of a recording refuses before anything is reduced, naming the recording and the setting at fault, and
       nothing is written; an experiment that records otherwise than the posterior's is refused the same way; so are the
       counts a set is held to at their fewest, a condition from a family that draws spontaneous recordings alone, and
@@ -110,7 +113,8 @@ def _experiment(lo: float = 1.0, hi: float = 2.0, *, noise: "float | None" = Non
 @pytest.fixture(scope="module")
 def held(cfg, tmp_path_factory):
     """A set posterior of the development family cut to recordings of 1 to 2 s, reading the generic set and the
-    learned part, its networks fresh, written with its prior in a store of its own; its element spread flags nothing."""
+    learned part, its networks fresh, written with its prior in a store of its own; its element spread flags nothing,
+    and nor does the range its training read, from -1e30 to 1e30."""
     store = ArtifactStore(tmp_path_factory.mktemp("set-inference"))
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
     experiment = _experiment()
@@ -119,6 +123,8 @@ def held(cfg, tmp_path_factory):
     shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
     with rng.seeded(5, _CPU):
         encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
     width = shape["element_width"]
     spread = hybrid.Spread(mean=torch.zeros(width, dtype=torch.float64),
                            precision=torch.eye(width, dtype=torch.float64) * 1e-12, distance_threshold=1e30,
@@ -303,7 +309,93 @@ def test_todays_observation_loader_refuses_an_observation_of_sets(cfg, held, sto
 
 
 # ── in distribution ──────────────────────────────────────────────────────────────────────────────────────────────────
-def test_a_recording_past_the_training_range_is_warned_not_stopped(cfg, held, store, tmp_path, caplog):
+def _inputs_of(batch) -> torch.Tensor:
+    """The first recording of ``batch``'s one group: its numbers, then its offset and its log scale, as reduced."""
+    (group,) = batch.groups
+    return torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)[0]
+
+
+_NAMES = list(_GENERIC[0].names) + ["offset", "log_scale"]
+
+
+def test_a_number_past_the_range_by_any_amount_is_named(cfg, held, store, tmp_path, caplog):
+    """The range the posterior's training read set to a recording's own inputs: the recording lies inside it, its ends
+    included. One number's upper end then set 1e-6 under the recording's value: the recording is flagged by that number
+    alone, its name, its set, its value and the range in its reading and in the warning. A number whose flag is down
+    for the recording, a spontaneous recording's gain at its tone, is never read: its range, set to leave out the
+    recording's 0, flags nothing."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    path = _ok(tmp_path, "a")
+    given = [GivenRecording(path, None, _INTERVAL)]
+    batch, tags = _reduced(cfg, posterior, held.experiment, given)
+    read = _inputs_of(batch)
+    gain = _NAMES.index("tone1_gain_1f")
+    assert float(read[_NAMES.index("tone1_present_1f")]) == 0.0 and float(read[gain]) == 0.0
+    encoder = posterior.encoder
+    encoder.seen_lo.copy_(read)
+    encoder.seen_hi.copy_(read)
+    encoder.seen_lo[gain] = encoder.seen_hi[gain] = 5.0
+    (inside,) = set_inference.in_distribution(posterior, batch, tags)
+    assert (inside.finite, inside.past_range, inside.outside) == (True, (), False), inside
+    flags = flags_of(_GENERIC)
+    place = next(place for place, flag in enumerate(flags) if flag < 0 and 0.01 < abs(float(read[place])) < 100.0)
+    value = float(read[place])
+    encoder.seen_hi[place] = value - 1e-6
+    hi = float(encoder.seen_hi[place])
+    assert value - 2e-6 < hi < value, (value, hi)
+    (past,) = set_inference.in_distribution(posterior, batch, tags)
+    assert past.outside is True
+    assert past.past_range == (set_inference.PastRange(name=_NAMES[place], set="generic", value=value, lo=value,
+                                                       hi=hi),)
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, given, n_samples=8, store=store)
+    (reading,) = inference.results["recordings"]
+    assert reading["outside"] is True
+    assert reading["past_range"] == [{"name": _NAMES[place], "set": "generic", "value": value, "lo": value, "hi": hi}]
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "Recording 1" in warned[0] and path in warned[0], warned
+    assert _NAMES[place] in warned[0] and f"{value:.9g}" in warned[0] and f"{hi:.9g}" in warned[0], warned
+    assert "tone1_gain_1f" not in warned[0], warned
+
+
+@pytest.mark.parametrize("part", ["distance", "excursion", "range"])
+def test_the_warning_is_never_a_stop(cfg, held, store, tmp_path, caplog, part):
+    """A recording flagged by each part alone, its element's squared distance, its numbers' excursion past the
+    scaling's range or a number past the range the training read: it is warned about by its number and its file, the
+    inference runs and writes both its records, and the reading says the recording lies outside by that part alone. The
+    inference leaves the posterior's range as it was, bit for bit."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    path = _ok(tmp_path, "a")
+    given = [GivenRecording(path, None, _INTERVAL)]
+    read = _inputs_of(_reduced(cfg, posterior, held.experiment, given)[0])
+    encoder = posterior.encoder
+    if part == "distance":
+        posterior.spread = replace(posterior.spread, distance_threshold=0.0)
+    elif part == "excursion":
+        with torch.no_grad():
+            encoder.lo.copy_(read - 1.0)
+            encoder.hi.copy_(read - 0.5)
+            encoder.mean.copy_(read)
+            encoder.std.fill_(1.0)
+        posterior.spread = replace(posterior.spread, scaling=encoder.scaling, excursion_threshold=0.25)
+    else:
+        encoder.seen_hi[_NAMES.index("offset")] = float(read[_NAMES.index("offset")]) - 1.0
+    seen = (encoder.seen_lo.clone(), encoder.seen_hi.clone())
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, given, n_samples=8, store=store)
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and "Recording 1" in warned[0] and path in warned[0], warned
+    assert [row.complete for row in store.list("observation")] == [True]
+    assert [row.complete for row in store.list("inference")] == [True]
+    (reading,) = inference.results["recordings"]
+    flagged = {"distance": reading["distance"] > reading["distance_threshold"],
+               "excursion": reading["excursion"] > reading["excursion_threshold"],
+               "range": bool(reading["past_range"])}
+    assert reading["outside"] is True and flagged == {name: name == part for name in flagged}, reading
+    assert torch.equal(encoder.seen_lo, seen[0]) and torch.equal(encoder.seen_hi, seen[1])
+
+
+def test_a_recording_past_the_scalings_range_is_warned_by_its_excursion(cfg, held, store, tmp_path, caplog):
     """The posterior's scaling cut to a unit about the first recording's numbers, offset and log scale, and its spread
     to an excursion of a quarter of that range: a second recording, the first a thousand times over, lies past it, and
     a warning names it by its number and its file; the first is not warned about, and the inference is written."""
@@ -509,9 +601,10 @@ def test_a_recording_that_reduces_to_numbers_not_all_finite_is_refused_before_an
     assert store.list("observation") == [] and store.list("inference") == []
 
 
-def test_a_posterior_with_no_element_spread_checks_no_recording_and_says_so(cfg, held, store, tmp_path, caplog):
-    """A posterior whose training fitted no element spread draws all the same: one warning says that no recording is
-    checked, each recording's reading is empty, and the record says the recordings were not checked."""
+def test_a_posterior_with_no_element_spread_checks_the_range_alone_and_says_so(cfg, held, store, tmp_path, caplog):
+    """A posterior whose training fitted no element spread draws all the same: one warning says that no recording's
+    element is checked, its numbers held to the range the training read alone; each recording's reading holds no
+    distance and no excursion, and the record says the element spread was not read."""
     posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
     posterior.spread = None
     caplog.set_level(logging.INFO, logger="core")
@@ -520,10 +613,12 @@ def test_a_posterior_with_no_element_spread_checks_no_recording_and_says_so(cfg,
                                          store=store)
     warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
     assert len(warned) == 1 and "holds no element spread" in warned[0], warned
+    assert "range" in warned[0], warned
     assert inference.results["in_distribution_checked"] is False
     (reading,) = inference.results["recordings"]
-    assert [reading[key] for key in ("distance", "distance_threshold", "excursion", "excursion_threshold",
-                                     "outside")] == [None] * 5
+    parts = ("distance", "distance_threshold", "excursion", "excursion_threshold")
+    assert [reading[key] for key in parts] == [None] * 4
+    assert (reading["past_range"], reading["outside"]) == ([], False), reading
     assert tuple(torch.load(inference.samples_path, weights_only=False).shape)[0] == 8
 
 

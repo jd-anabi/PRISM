@@ -20,12 +20,15 @@ the processor unless marked:
     * A number whose flag is 0 enters as exactly 0 after scaling, and a flag passes unscaled; the scaling fits a flagged
       number over the recordings where its flag is 1, holds a flag as it is and reads finite recordings alone; each
       number takes the flag its set names, and a number two flags mark is refused.
+    * The range the training read starts empty and widens by each finite recording's numbers, offset and log scale,
+      raw, a number whose flag is 0 left out; nothing the encoder reads moves it, and it is the encoder's state.
     * The drive's tracks reach the representation, and a group's tracks are made once, never copied again.
     * A batch's lengths are read in runs made from its lengths alone, each run one launch of each layer over its
       recordings padded to its longest: a batch of 513 to 10,000 frames reads as each length read on its own does (a
       reference frozen here), its gradients too, on the processor and on the card; a recording reads alike alone and
-      padded beside longer ones, its spectrogram reflected at its own end; a run read again gives the same bits; and a
-      recording that is not finite reaches none of its run's others.
+      padded beside longer ones, its spectrogram reflected at its own end; a run read again gives the same bits; a
+      recording that is not finite reaches none of its run's others; the lengths a run keeps are read from each
+      convolution's own geometry, and a branch the padded reading cannot read is refused when the encoder is built.
     * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
       among it tags of another shape than the batch's and a group whose length is not its frames'.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
@@ -658,6 +661,71 @@ def test_a_number_two_flags_mark_is_refused():
             flags_of(chosen)
 
 
+# ── the range the training read ───────────────────────────────────────────────────────────────────────────────────────
+def _range_of(*batches: SetBatch) -> tuple[torch.Tensor, torch.Tensor]:
+    """Each input's least and largest over ``batches``' finite recordings, raw: its numbers, offset and log scale, a
+    number whose flag is 0 left out and a flag read always; +inf and -inf where none is read."""
+    place, own = torch.tensor(_FLAGS + (-1, -1)), torch.arange(_N + 2)
+    marked, at = (place >= 0) & (place != own), torch.where(place >= 0, place, own)
+    inputs = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+                        for batch in batches for group in batch.groups]).cpu()
+    finite = torch.cat([group.finite for batch in batches for group in batch.groups]).cpu()
+    read = finite[:, None] & ~(marked & (inputs[:, at] == 0))
+    return torch.where(read, inputs, math.inf).amin(dim=0), torch.where(read, inputs, -math.inf).amax(dim=0)
+
+
+def _loud_and_not_finite(one: SimpleNamespace) -> SimpleNamespace:
+    """``one`` as a recording that is not finite, every number, its offset and its log scale 1e9."""
+    return SimpleNamespace(**{**vars(one), "numbers": torch.full_like(one.numbers, 1e9), "offset": 1e9,
+                              "log_scale": 1e9, "finite": False})
+
+
+def test_the_range_the_training_read_starts_empty_and_widens_by_each_recordings_inputs(family):
+    """The range the training read (``seen_lo``, ``seen_hi``) starts empty, +inf and -inf, and ``widen`` takes each
+    input's least and largest over a batch's finite recordings, raw, as the scaling's clip reads them: each number, the
+    offset and the log scale, a number whose flag is 0 left out and a flag read always, a recording that is not finite
+    left out; a second batch widens it to both. The representation and the elements, in training and in evaluation,
+    leave it as it is, bit for bit; and it is the encoder's state, which another encoder loads."""
+    designs, more = _drawn(family, 6, seed=41), _drawn(family, 5, seed=43)
+    recorded, other = _recorded(designs, seed=42), _recorded(more, seed=44)
+    first = sorted(recorded)[0]
+    recorded[first] = _loud_and_not_finite(recorded[first])
+    batch, second = _batch(designs, recorded), _batch(more, other)
+    encoder = _encoder()
+    columns = _N + 2
+    empty = (torch.full((columns,), math.inf), torch.full((columns,), -math.inf))
+
+    def held():
+        return encoder.seen_lo.clone(), encoder.seen_hi.clone()
+
+    def read_through(read, tags):
+        for training in (True, False):
+            encoder.train(training)
+            encoder(read, tags)
+            encoder.elements(read, tags)
+
+    assert all(torch.equal(got, want) for got, want in zip(held(), empty))
+    read_through(batch, tag_features(designs, family))
+    assert all(torch.equal(got, want) for got, want in zip(held(), empty))
+    encoder.widen(batch)
+    lo, hi = _range_of(batch)
+    assert torch.equal(encoder.seen_lo, lo) and torch.equal(encoder.seen_hi, hi)
+    # The recording that is not finite is left out, and so is each number whose flag is 0: read, they would move it.
+    assert float(encoder.seen_hi.max()) < 1e9
+    everything = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+                            [group.finite] for group in batch.groups])
+    assert bool((everything.amin(dim=0) < lo).any()), "no number whose flag is 0 lies below the range"
+    encoder.widen(second)
+    both = _range_of(batch, second)
+    assert torch.equal(encoder.seen_lo, both[0]) and torch.equal(encoder.seen_hi, both[1])
+    assert not (torch.equal(both[0], lo) and torch.equal(both[1], hi))
+    read_through(second, tag_features(more, family))
+    assert all(torch.equal(got, want) for got, want in zip(held(), both))
+    loaded = _encoder(seed=3)
+    loaded.load_state_dict(encoder.state_dict())
+    assert torch.equal(loaded.seen_lo, both[0]) and torch.equal(loaded.seen_hi, both[1])
+
+
 # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_drive_tracks_reach_the_representation(family):
     """The drive's tracks reach the representation: its gradient with respect to each driven recording's drive is not 0
@@ -828,7 +896,8 @@ def test_a_batchs_lengths_are_read_in_runs_made_from_the_lengths_alone():
     """A batch's lengths are read in runs, ascending: each run takes the next length while it is at most 1 plus the
     waste times the run's shortest, by default the encoder's (``READ_WASTE``), and a length met twice is read once. The
     most a recording of some lengths is padded, read beside any of the others, is the longest a run that begins at its
-    length reaches over its length, at its most among them; 1 where no two lengths share a run."""
+    length reaches over its length, at its most among them; 1 where no two lengths share a run; and, in whole frames,
+    that length and the length it is padded to."""
     assert set_encoder.read_buckets(_MIXED) == set_encoder.read_buckets(_MIXED, set_encoder.READ_WASTE)
     assert set_encoder.read_buckets([1_000, 1_400, 1_401, 600, 1_000], 0.4) == ((600,), (1_000, 1_400), (1_401,))
     assert set_encoder.read_buckets([10_000, 513], 20.0) == ((513, 10_000),)
@@ -837,6 +906,11 @@ def test_a_batchs_lengths_are_read_in_runs_made_from_the_lengths_alone():
     assert set_encoder.read_padding([1_000, 1_300, 1_500, 1_800], 0.4) == pytest.approx(1_800 / 1_300)
     assert set_encoder.read_padding([1_000, 2_000], 0.4) == 1.0
     assert set_encoder.read_padding([]) == 1.0
+    # The same in whole frames: the length padded most and the length it is padded to.
+    assert set_encoder.most_padded([1_000, 1_300, 1_500, 1_800], 0.4) == (1_300, 1_800)
+    assert set_encoder.most_padded([1_000, 1_100, 1_500], 0.4) == (1_100, 1_500)
+    assert set_encoder.most_padded([1_000, 2_000], 0.4) == (1_000, 1_000)
+    assert set_encoder.most_padded([]) == (1, 1)
 
 
 @pytest.mark.parametrize("learned, waste", [(True, None), (True, 20.0), (False, None)])
@@ -975,6 +1049,57 @@ def test_a_non_finite_recording_reaches_no_other_element_in_its_bucket(family, d
         assert bool(torch.isfinite(one).all()), frames
         torch.testing.assert_close(one, other, rtol=1e-5, atol=1e-5)
     _gradients_close(gradients, gradients_want)
+
+
+def _rebuilt(convolutions, change):
+    """A builder of the branches as ``convolutions`` builds them, ``change`` made to each branch it builds."""
+    def built(channels, widths, kernel, stride):
+        return change(convolutions(channels, widths, kernel, stride), kernel)
+    return built
+
+
+def _activated_by_relu(branch, _kernel):
+    return torch.nn.Sequential(*[torch.nn.ReLU() if isinstance(layer, torch.nn.GELU) else layer for layer in branch])
+
+
+def _padded_by_reflection(branch, _kernel):
+    for layer in branch:
+        if isinstance(layer, torch.nn.Conv1d):
+            layer.padding_mode = "reflect"
+    return branch
+
+
+def _spectrogram_strided(branch, kernel):
+    for layer in branch:
+        if isinstance(layer, torch.nn.Conv1d) and kernel == 3:
+            layer.stride = (2,)
+    return branch
+
+
+@pytest.mark.parametrize("change, said", [
+    (_activated_by_relu, "ReLU"),
+    (_padded_by_reflection, "'reflect'"),
+    (_spectrogram_strided, "stride 2"),
+], ids=["not-a-gelu", "not-zero-padding", "spectrogram-strided"])
+def test_the_padded_reading_reads_each_convolutions_own_geometry(monkeypatch, change, said):
+    """The lengths a run read in one launch keeps after each layer of the trace branch are read from each
+    convolution's own kernel, stride, padding and dilation: they are the lengths the layers give a recording read
+    alone. A branch the padded reading cannot read is refused when the encoder is built, naming what disagrees: a
+    convolution followed by something other than a GELU, a convolution padded otherwise than with zeros, and a
+    spectrogram convolution that does not keep its input's length."""
+    encoder = _encoder()
+    for frames in (513, 1_000, 1_359, 10_000):
+        x, lengths = torch.zeros((1, 1 + _ENTRIES, frames)), [frames]
+        with torch.no_grad():
+            for layer in encoder.trace_branch:
+                x = layer(x)
+                if isinstance(layer, torch.nn.Conv1d):
+                    lengths.append(int(x.shape[-1]))
+        assert encoder._lengths_of(frames) == lengths + [1 + frames // 256], frames
+    monkeypatch.setattr(set_encoder, "convolutions", _rebuilt(set_encoder.convolutions, change))
+    with pytest.raises(ValueError, match=re.escape(said)):
+        _encoder()
+    assert _encoder(learned=False).learned is False
 
 
 # ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────

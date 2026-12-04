@@ -19,7 +19,8 @@ On the card, for the typed 3D model on its master box and its development family
     * a training in batches of 2^16 frames and calls of 2^19, each pass four calls of more than one batch each,
       stopped after its first pass, resumes, both its frames read from the kept fit while the card's memory reads
       otherwise, to the same bits as the training that never stopped, and to the same losses, the same rows and
-      recordings left out and the same time scales drawn again, pass by pass;
+      recordings left out and the same time scales drawn again, pass by pass; the range the training read is kept
+      with the fit and put back, bit for bit, and widened by the second pass;
     * a row none of whose recordings is finite is left out of the loss and counted, and so is each recording that is
       not finite, across calls of several batches;
     * the kernels a training records are a digest of each layout's source its set simulation call built, NVRTC's
@@ -30,7 +31,7 @@ On the processor:
     * a resume refuses a kept training whose code, family (each kind of component's settings in their order among
       it) or prior differs, before anything is built or simulated;
     * a resume's kernels are held to the kept ones: another source, another count of them or another NVRTC refused,
-      naming what changed, and another driver warned about;
+      naming what changed, a kept training with no record of them refused saying so, and another driver warned about;
     * a family too short for the readers chosen is refused before anything runs;
     * a family whose longest recording next to none of the box's time scales lets run inside the fine-step guard is
       refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
@@ -38,8 +39,8 @@ On the processor:
     * where the memory limit leaves less room than a training batch of the family's longest row needs, the frames'
       measurement refuses under the device, the room and the need said, and where it leaves that much it plans, the
       step measured on the shortest recordings read beside one padded as far as the encoder pads any of the family's
-      lengths, or alone without the learned part; a family's longest row is the most recordings a design of it holds,
-      each of its longest length;
+      lengths, in whole frames, or alone without the learned part; a family's longest row is the most recordings a
+      design of it holds, each of its longest length;
     * a pass's calls hold their frames, the rows of a batch at least, each cut in its order into batches that hold
       theirs, a row at least, the rows in the order drawn and the pass its rows; a call's frames under a batch's make
       each call the rows of one batch;
@@ -47,12 +48,15 @@ On the processor:
       recordings of the call, in the call's order;
     * the card's cached memory is let go before each call is simulated, the scaling's, a pass's, the validation's and
       the element spread's, and every call before it, its batches with it, is let go by then;
+    * the range the training read is widened by every training batch, raw, and by nothing else: not the scaling's
+      pass, the validation, the encoder's reading, a check of a batch's recordings, nor the best state put back;
+    * the element spread and both its thresholds are fitted on the validation set's recordings alone;
     * today's lists of kept trainings skip a set fit, which the set trainer's own list holds;
     * a kept set training's lines name no simulation set: a stop before its first pass and a resume say their own;
     * today's posterior loader refuses a set posterior by its mode, and the set loader refuses another mode, model, set
-      of inferred parameters or order of them, box, simulator, record clock or set version, and a record that lacks a
-      part it reads, naming the part; a choice of sets that cannot be read is refused, its reason ending the sentence
-      once;
+      of inferred parameters or order of them, box, simulator, record clock or set version, a file of states of
+      another format, and a record that lacks a part it reads, naming the part; a choice of sets that cannot be read is
+      refused, its reason ending the sentence once;
     * the posterior's record holds the family, the sets with their versions, the simulator and the clock;
     * time scales that would take a row's longest recording past the fine-step guard are drawn again, and counted;
     * the parameters are z-scored by the mean and spread of 65,536 seeded draws;
@@ -81,12 +85,13 @@ import pytest
 import torch
 
 from core import cli, config, experiments, registry, rng
-from core.artifacts import ArtifactStore, use_store
+from core.artifacts import ArtifactStore, provenance, use_store
 from core.artifacts.store import StoreError
 from core.experiments import Box, read_experiment
 from core.refusals import Refusal
 from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_encoder,
-                      set_fit_state, set_records, set_simulation, set_training, statistic_sets, training_rows)
+                      set_fit_state, set_inference, set_records, set_simulation, set_training, statistic_sets,
+                      training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from core.Solvers import fused, nvrtc
@@ -231,6 +236,13 @@ def _networks(experiment, n_params: int, card):
     return set_records.build_networks(shape, flags_of(_GENERIC), card)
 
 
+def _padded(grid) -> int:
+    """The frames the shortest of ``grid``'s lengths is padded to, as far as the encoder pads any of them, in whole
+    frames."""
+    own, padded_to = set_encoder.most_padded(grid)
+    return int(grid[0]) * padded_to // own
+
+
 @pytest.mark.gpu
 def test_a_batch_of_the_frames_measured_fits_the_room_it_was_measured_in(cfg, monkeypatch):
     """The frames a training batch holds, measured where the memory limit leaves 256 MiB beside what the set call holds
@@ -246,7 +258,7 @@ def test_a_batch_of_the_frames_measured_fits_the_room_it_was_measured_in(cfg, mo
         encoder, estimator = _networks(experiment, n, card)
         frames, _call = set_training.measured_frames(encoder, estimator, experiment.family, grid, n_params=n,
                                                      card=card)
-        padded = math.floor(grid[0] * set_encoder.read_padding(grid))
+        padded = _padded(grid)
         assert set_encoder.read_buckets([grid[0], padded]) == ((grid[0], padded),) and padded > grid[0], padded
         count = (frames - padded) // grid[0]
         assert frames & (frames - 1) == 0 and count >= 1, frames
@@ -284,7 +296,7 @@ def test_a_call_of_the_frames_measured_fits_beside_a_training_batch_in_the_room_
                    torch.empty(count, device=card), torch.empty(count, dtype=torch.bool, device=card),
                    torch.empty(count, dtype=torch.int64, device=card),
                    torch.empty(count, dtype=torch.int64, device=card)]
-        padded = math.floor(shortest * set_encoder.read_padding(grid))
+        padded = _padded(grid)
         assert padded > shortest, padded
         set_training._peak(encoder, estimator, experiment.family, shortest, (batch - padded) // shortest, n, card,
                            beside=padded)
@@ -346,45 +358,60 @@ def test_the_validation_set_is_the_same_bits_every_pass(tiny):
     assert held[passes + 1] >= 2, held
 
 
+# Its frames: a training batch of 2^16 frames, two rows or so, and a call of 2^19, with which the rows this seed draws
+# make four calls a pass, of five batches or more each.
+_RESUMED = dict(batch_frames=2 ** 16, call_frames=2 ** 19)
+
+
+@pytest.fixture(scope="module")
+def stopped(cfg, tmp_path_factory):
+    """A training stopped after its first pass, in batches of 2^16 frames and calls of 2^19, in a store of its own, the
+    card's memory reading 8 MiB beside what the set call holds beside its parts: its kept training as listed then, and
+    the encoder's state the fit kept after that pass; the same training never stopped; and the stopped one resumed, the
+    card's memory then reading twice as much."""
+    with use_store(ArtifactStore(tmp_path_factory.mktemp("set-resume"))) as store:
+        with pytest.MonkeyPatch.context() as patch:
+            prior, experiment = _prior(store, cfg), _experiment()
+            beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
+            reading = (beside + 2 ** 23) // 4
+            patch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
+            save_pass = set_fit_state.SetFitSession.save_pass
+            first = {}
+
+            def stop_after_the_first(self, take):
+                save_pass(self, take)
+                if self.passes == 1:
+                    first.update(take()[0]["encoder"])
+                    raise KeyboardInterrupt
+
+            with pytest.MonkeyPatch.context() as stopping:
+                stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_first)
+                with pytest.raises(KeyboardInterrupt) as stop:
+                    set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", **_RESUMED, **_TINY)
+            note = stop.value.kept_fit
+            (kept,) = set_fit_state.kept_set_fits(store)
+            whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **_RESUMED, **_TINY)
+            # The card's memory now reads otherwise, twice as much, where a measurement would give other frames (a
+            # batch of 2^15, and a call of other batches): the resume, given neither, reads both from the kept fit.
+            patch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
+            resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
+                                              **_TINY)
+        yield SimpleNamespace(store=store, note=note, kept=kept, first=first, whole=whole, resumed=resumed)
+
+
 @pytest.mark.gpu
-def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, monkeypatch):
-    prior, experiment = _prior(store, cfg), _experiment()
-    # Its frames: a training batch of 2^16 frames, two rows or so, and a call of 2^19, with which the rows this seed
-    # draws make four calls a pass, of five batches or more each.
-    frames = dict(batch_frames=2 ** 16, call_frames=2 ** 19)
-    recorded = (frames["batch_frames"], frames["call_frames"])
-    # The card's memory, as the budget reads it: 8 MiB beside what the set call holds beside its parts.
-    beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
-    reading = (beside + 2 ** 23) // 4
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
-    save_pass = set_fit_state.SetFitSession.save_pass
-
-    def stop_after_the_first(self, take):
-        save_pass(self, take)
-        if self.passes == 1:
-            raise KeyboardInterrupt
-
-    with monkeypatch.context() as stopping:
-        stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_first)
-        with pytest.raises(KeyboardInterrupt) as stopped:
-            set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", **frames, **_TINY)
-    note = stopped.value.kept_fit
+def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(stopped):
+    note, kept, whole, resumed = stopped.note, stopped.kept, stopped.whole, stopped.resumed
+    recorded = (_RESUMED["batch_frames"], _RESUMED["call_frames"])
     assert (note.passes, note.resumed) == (1, False)
-    (kept,) = set_fit_state.kept_set_fits(store)
     assert (kept.id, kept.can_resume, kept.passes) == (note.id, True, 1)
     held = kept.identity["settings"]
     assert (held["batch_frames"], held["call_frames"]) == recorded
     kernels = kept.identity["kernel"]
     assert set(kernels) == {"sources", "nvrtc", "driver"} and len(kernels["sources"]) >= 2, kernels
-    whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **frames, **_TINY)
     calls = whole.manifest.body["training"]["calls"]
     # Each pass two calls or more, each of more than one batch.
     assert all(len(cut) >= 2 and min(cut) >= 2 for cut in calls), calls
-    # The card's memory now reads otherwise, twice as much, where a measurement would give other frames (a batch of
-    # 2^15, and a call of other batches): the resume, given neither, reads both from the kept fit.
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
-    resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
-                                      **_TINY)
     training, never_stopped = resumed.manifest.body["training"], whole.manifest.body["training"]
     assert (training["batch_frames"], training["call_frames"]) == recorded
     assert (training["resumed_fit"], training["passes"]) == (True, 2)
@@ -397,7 +424,21 @@ def test_a_training_stopped_after_a_pass_resumes_to_the_same_bits(cfg, store, mo
     # never stopped made, its losses, the rows and recordings it left out and the time scales it drew again.
     for part in ("losses", "dropped", "time_scales_redrawn"):
         assert training[part] == never_stopped[part], (part, training[part], never_stopped[part])
-    assert set_fit_state.kept_set_fits(store) == []
+    assert set_fit_state.kept_set_fits(stopped.store) == []
+
+
+@pytest.mark.gpu
+def test_a_resumed_training_keeps_the_range_bit_for_bit(stopped):
+    """The range the training read is kept with its fit after the first pass and put back by the resume: the resumed
+    posterior's equals the one never stopped, bit for bit; it holds the first pass's, and the second pass widened
+    it."""
+    resumed, whole = stopped.resumed.encoder, stopped.whole.encoder
+    lo, hi = resumed.seen_lo.cpu(), resumed.seen_hi.cpu()
+    assert torch.equal(lo, whole.seen_lo.cpu()) and torch.equal(hi, whole.seen_hi.cpu())
+    first_lo, first_hi = stopped.first["seen_lo"], stopped.first["seen_hi"]
+    assert bool(torch.isfinite(first_lo).any()) and bool(torch.isfinite(first_hi).any())
+    assert bool((lo <= first_lo).all()) and bool((hi >= first_hi).all())
+    assert not (torch.equal(lo, first_lo) and torch.equal(hi, first_hi))
 
 
 @pytest.mark.gpu
@@ -557,6 +598,18 @@ def test_a_resume_whose_kernels_or_compiler_differ_is_refused_naming_what_change
     with pytest.raises(fit_state.FitMismatch) as mismatch:
         set_training._hold_to_the_kept_kernels(_KERNEL, {**_KERNEL, **change})
     assert said in str(mismatch.value), str(mismatch.value)
+
+
+@pytest.mark.parametrize("kept", [None, {}, {"nvrtc": "13.0", "driver": "610.88"}, {**_KERNEL, "sources": None}],
+                         ids=["no-record", "an-empty-record", "no-sources", "sources-not-a-list"])
+def test_a_kept_training_without_its_kernels_record_is_refused_saying_so(kept):
+    """A kept training whose record holds no list of the kernels it was trained with cannot be held to them: it is
+    refused as one kept without that record, not as one trained with no kernel."""
+    with pytest.raises(fit_state.FitMismatch) as mismatch:
+        set_training._hold_to_the_kept_kernels(kept, dict(_KERNEL))
+    said = str(mismatch.value)
+    assert "kept without a record of the simulation kernels it was trained with" in said, said
+    assert "0 simulation kernels" not in said, said
 
 
 def test_a_resume_under_another_driver_is_warned_and_goes_on(caplog):
@@ -731,7 +784,7 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
 
     monkeypatch.setattr(set_training, "_peak", peak)
     encoder = SimpleNamespace(n_numbers=3, learned=True)
-    padded = math.floor(grid[0] * set_encoder.read_padding(grid))
+    padded = _padded(grid)
     assert padded > grid[0], padded
     longest = 32 * grid[-1]
     results = 4 * (1 + entries) + (4 * encoder.n_numbers + 25) / grid[0]
@@ -760,6 +813,26 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
     assert set_training.longest_row(family, grid) == longest
     few = replace(family, spontaneous=(0, 2), conditions=(0, 3), repeats=(1, 2), recordings=(1, 40))
     assert set_training.longest_row(few, grid) == 8 * grid[-1]
+
+
+def test_the_recording_the_step_is_measured_beside_is_padded_in_whole_frames(monkeypatch):
+    """The recording the step is measured beside is padded as far as the encoder pads any recording of the family's
+    lengths, counted in whole frames: at lengths of 515 and 592 frames, read in one run, the shortest is padded to 592,
+    where the padding's ratio times its length in floating point falls a frame short, at 591."""
+    grid = (515, 592)
+    assert set_encoder.read_buckets(grid) == (grid,)
+    assert math.floor(grid[0] * set_encoder.read_padding(grid)) == 591
+    handed = []
+
+    def peak(_encoder, _estimator, _family, frames, count, _n_params, _card, beside=None):
+        handed.append((frames, beside))
+        return 2 ** 20 + 2_000 * frames * count
+
+    monkeypatch.setattr(set_training, "_peak", peak)
+    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 32)
+    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=True), None, _experiment().family, grid,
+                                 n_params=8, card=_CPU)
+    assert handed and set(handed) == {(515, 592)}, handed
 
 
 def _counting_draws(family, grid, generator):
@@ -924,7 +997,8 @@ def test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simu
             return batch
 
     class Encoder(torch.nn.Module):
-        """A stand-in for the set encoder: every row read, its representation one weight; and the scaling's buffers."""
+        """A stand-in for the set encoder: every row read, its representation one weight, and no range widened; and the
+        scaling's buffers."""
 
         def __init__(self):
             super().__init__()
@@ -934,6 +1008,9 @@ def test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simu
 
         def forward(self, batch, tags):
             return self.weight.expand(batch.rows, 1) * 1.0, torch.ones(batch.rows, dtype=torch.bool)
+
+        def widen(self, batch):
+            pass
 
     class Estimator(torch.nn.Module):
         def loss(self, theta, representation):
@@ -974,6 +1051,165 @@ def test_each_call_is_let_go_and_the_cards_cache_with_it_before_the_next_is_simu
     assert min(len(parts) for parts in training.validation.batches) >= 2, training.validation.batches
     # Each call simulated right after the cache is let go, with nothing of any call before it still held.
     assert events == [("emptied", 0), "simulated"] * calls, events
+
+
+_FLAGS = flags_of(_GENERIC)
+
+
+def _numbered_call(nd, designs, generator: torch.Generator, scale: float, stamp: "float | None" = None) -> SetBatch:
+    """``_stand_in_call``'s batch with the generic set's numbers made up from ``generator``: each recording's numbers,
+    offset and log scale about ``scale`` times 2, give or take ``scale``, each flag 0 or 1 and a number a flag marks
+    -1,000 where its flag is 0; each group's last recording not finite, everything it holds 1e9; and with ``stamp``,
+    every recording's offset ``stamp``."""
+    batch = _stand_in_call(nd, designs, len(_FLAGS))
+    n_numbers, groups = len(_FLAGS), []
+    for group in batch.groups:
+        n = int(group.finite.numel())
+        values = scale * (2.0 + torch.randn((n, n_numbers + 2), generator=generator))
+        for place, flag in enumerate(_FLAGS):
+            if flag == place:
+                values[:, place] = (torch.rand(n, generator=generator) < 0.5).float()
+        for place, flag in enumerate(_FLAGS):
+            if flag >= 0 and flag != place:
+                values[:, place] = torch.where(values[:, flag] == 0, -1_000.0, values[:, place])
+        finite = torch.ones(n, dtype=torch.bool)
+        finite[-1], values[-1] = False, 1e9
+        if stamp is not None:
+            values[:, n_numbers] = stamp
+        groups.append(replace(group, statistics=values[:, :n_numbers].contiguous(), offset=values[:, n_numbers],
+                              log_scale=values[:, n_numbers + 1], finite=finite))
+    return replace(batch, groups=tuple(groups))
+
+
+def _range_read(batches) -> tuple[torch.Tensor, torch.Tensor]:
+    """Each input's least and largest over ``batches``' finite recordings, raw: the generic set's numbers, the offset
+    and the log scale, a number whose flag is 0 left out and a flag read always; +inf and -inf where none is read."""
+    place = torch.tensor(_FLAGS + (-1, -1))
+    own = torch.arange(place.numel())
+    marked, at = (place >= 0) & (place != own), torch.where(place >= 0, place, own)
+    inputs = torch.cat([torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+                        for batch in batches for group in batch.groups])
+    finite = torch.cat([group.finite for batch in batches for group in batch.groups])
+    read = finite[:, None] & ~(marked & (inputs[:, at] == 0))
+    return torch.where(read, inputs, math.inf).amin(dim=0), torch.where(read, inputs, -math.inf).amax(dim=0)
+
+
+def _numbers_training(cfg, store, simulator):
+    """A processor training (``_processor_training``: a pass of 96 rows and a validation of 32) of an encoder of the
+    generic set without the learned part and its flow, on ``simulator``, its z-scoring, its networks, its optimiser and
+    its validation set made."""
+    training = _processor_training(cfg, store, pass_rows=96, validation_rows=32, batch_frames=60_000,
+                                   call_frames=300_000)
+    training.draws.z_score()
+    shape = set_training.encoder_shape(training.experiment, _GENERIC, learned=False,
+                                       n_params=len(training.draws.theta_mean))
+    training.encoder, training.estimator = set_records.build_networks(shape, _FLAGS, _CPU)
+    training.params = list(training.encoder.parameters()) + list(training.estimator.parameters())
+    training.optimizer = torch.optim.Adam(training.params, lr=1e-3)
+    training.simulator = simulator
+    training.validation = set_training.Validation.drawn(training.draws, training_rows.fixed_generator(_SEED), 32,
+                                                        300_000, 60_000)
+    return training
+
+
+def test_the_range_widens_with_every_training_batch_and_nothing_else(cfg, store):
+    """On the processor, an encoder of the generic set without the learned part, trained on a stand-in for the set
+    call whose numbers are a hundred times larger in every call but a pass's (``_numbered_call``): the scaling's pass
+    leaves the range the training read empty; each pass widens it to its training batches' finite recordings' inputs,
+    raw, a number whose flag is 0 and a recording that is not finite left out, the second pass beyond the first's; the
+    validation, the representation and the elements in training and in evaluation, and a check of a batch's
+    recordings, leave it bit for bit; and the best state put back at the end, the first pass's, keeps the range of
+    every pass, which the element spread's fit leaves as it is."""
+    class Simulator:
+        scale, made = 100.0, 0
+
+        def simulate(self, nd, rescale, designs, *, key, noise_key, rng):
+            self.made += 1
+            return _numbered_call(nd, designs, torch.Generator().manual_seed(self.made), self.scale)
+
+    simulator, trained = Simulator(), []
+    with rng.seeded(_SEED, _CPU):
+        training = _numbers_training(cfg, store, simulator)
+        encoder, cut = training.encoder, training.cut
+
+        def cut_and_kept(rows, call):
+            for part, batch in cut(rows, call):
+                trained.append(batch)
+                yield part, batch
+
+        def held():
+            return encoder.seen_lo.clone(), encoder.seen_hi.clone()
+
+        def same(one, other):
+            return torch.equal(one[0], other[0]) and torch.equal(one[1], other[1])
+
+        training.cut = cut_and_kept
+        columns = len(_FLAGS) + 2
+        training.fit_scaling()
+        assert same(held(), (torch.full((columns,), math.inf), torch.full((columns,), -math.inf)))
+        simulator.scale = 1.0
+        training.one_pass()
+        first = held()
+        assert same(first, _range_read(trained)) and len(trained) >= 2
+        assert -1_000.0 < float(first[0].min()) and float(first[1].max()) < 1_000.0, first
+        best = {"encoder": set_training._state_of(encoder), "estimator": set_training._state_of(training.estimator)}
+        simulator.scale = 100.0
+        training.validation_loss()
+        assert same(held(), first)
+        for rows, batch in training.validated():
+            tags = design_draws.tag_features(rows.designs, training.family)
+            for mode in (True, False):
+                encoder.train(mode)
+                encoder(batch, tags)
+                encoder.elements(batch, tags)
+            set_inference.in_distribution(SimpleNamespace(encoder=encoder, spread=None, sets=_GENERIC), batch, tags)
+        assert same(held(), first)
+        count = len(trained)
+        simulator.scale = 1.0
+        training.one_pass()
+        both = held()
+        assert len(trained) > count and same(both, _range_read(trained)) and not same(both, first)
+        simulator.scale = 100.0
+        training.best_state = best
+        training.finish()
+        assert same(held(), both)
+
+
+def test_the_thresholds_are_fitted_on_the_validation_set(cfg, store, monkeypatch):
+    """At the end the element spread and both its thresholds are fitted on the validation set's recordings alone, read
+    once by the state put back: the rows handed to the fit, as the rows it fits on and the rows its thresholds are the
+    scores of, are every recording of the validation's calls simulated for it, and no training pass's."""
+    class Simulator:
+        def __init__(self):
+            self.made, self.stamps = 0, []
+
+        def simulate(self, nd, rescale, designs, *, key, noise_key, rng):
+            self.made += 1
+            self.stamps.append((key, float(self.made)))
+            return _numbered_call(nd, designs, torch.Generator().manual_seed(self.made), 1.0, stamp=float(self.made))
+
+    handed = []
+
+    def fitted(reader, rows, validation):
+        handed.append((rows, validation))
+        return "the spread"
+
+    monkeypatch.setattr(hybrid, "fit_spread", fitted)
+    simulator = Simulator()
+    with rng.seeded(_SEED, _CPU):
+        training = _numbers_training(cfg, store, simulator)
+        training.fit_scaling()
+        training.one_pass()
+        training.validation_loss()
+        before = len(simulator.stamps)
+        assert training.finish() == "the spread"
+    ((rows, validation),) = handed
+    assert rows is validation
+    calls = simulator.stamps[before:]
+    keys = [key for key, _noise in training.validation.keys]
+    assert [key for key, _stamp in calls] == keys
+    assert set(rows.offset.tolist()) == {stamp for _key, stamp in calls}
+    assert rows.offset.numel() == int(training.validation.rows.designs.present.sum())
 
 
 def test_todays_lists_of_kept_trainings_skip_a_set_fit(cfg, store):
@@ -1075,6 +1311,40 @@ def test_the_posterior_record_holds_the_family_sets_simulator_and_clock(cfg, sto
     assert torch.equal(again.theta_mean, loaded.theta_mean) and torch.equal(again.theta_std, loaded.theta_std)
     assert torch.equal(again.spread.precision, loaded.spread.precision)
     assert again.spread.distance_threshold == 12.5 and again.spread.excursion_threshold == 0.25
+
+
+def test_a_format_1_set_posterior_is_refused_by_its_format(cfg, store, monkeypatch):
+    """This version writes a set posterior's file of states at format 2, the encoder's state holding the range its
+    training read; a record of format 1, written before it held one, is refused under the posterior, both formats
+    named, before its networks are built; and so is a file of states that holds no format."""
+    loaded = _written_posterior(store, cfg, _prior(store, cfg))
+    path = loaded.path / set_records.PAYLOAD
+    payload = torch.load(path, map_location="cpu", weights_only=False)
+    assert payload["format"] == set_records.FORMAT == 2
+    assert {"seen_lo", "seen_hi"} <= set(payload["encoder"])
+
+    def built(*_args, **_kwargs):
+        raise AssertionError("the networks were built")
+
+    for older in (1, None):
+        if older is None:
+            payload.pop("format")
+        else:
+            payload["format"] = older
+        for name in ("seen_lo", "seen_hi"):
+            payload["encoder"].pop(name, None)
+        torch.save(payload, path)
+        manifest_path = loaded.path / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["payloads"][set_records.PAYLOAD] = provenance.sha256_file(path)
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with monkeypatch.context() as building:
+            building.setattr(set_records, "build_networks", built)
+            with pytest.raises(Refusal) as refused:
+                set_records.load_set_posterior(store, cfg, loaded.id)
+        said = str(refused.value)
+        assert refused.value.field == "posterior", said
+        assert ("format 1" if older == 1 else "no format") in said and "format 2" in said, said
 
 
 # ── a prior made for another model ───────────────────────────────────────────────────────────────────────────────────

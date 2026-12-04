@@ -37,17 +37,17 @@ the memory limit (``pipeline.sim_memory_budget_elements``) leaves beside what th
 statistics' graphs and a sub-batch's reduction (``set_simulation.beside_bytes``). A training batch's step is the
 encoder's and the flow's forward and backward, measured on synthetic recordings of the family's shortest length, where a
 recording's own part weighs most on each frame, read beside one padded as far as the encoder pads any recording of the
-family's lengths (``set_encoder.read_padding``), so that the padding of a run of lengths read in one launch is counted at
-its most, at two sizes after a first call, which give a fixed part and a share a frame, as the reduction's working
-memory is measured, times 1.25; and the batch's copy of its recordings out of its call. A call's results are each
-frame's trace and drive and each recording's numbers and place, counted at the same length. The batch is the largest
-power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at which a row costs least, measured),
-and the call as many whole batches as the rest of the room holds of a call's results, one at least: a call's results
-are held beside each step of its batches, while its launches, which the set call cuts into parts against the memory
-limit less the results it holds, run with no step held. A row longer than a batch is a batch of its own, so the rest is
-counted beside a batch of the family's longest row (``longest_row``) when that is the longer; and a room that cannot
-hold a batch of that row, its step, its copy and its call's results, is refused under the device. Both are recorded in
-the fit's settings and the posterior, and a resume reuses them, whatever the card's memory reads then.
+family's lengths, in whole frames (``set_encoder.most_padded``), so that the padding of a run of lengths read in one
+launch is counted at its most, at two sizes after a first call, which give a fixed part and a share a frame, as the
+reduction's working memory is measured, times 1.25; and the batch's copy of its recordings out of its call. A call's
+results are each frame's trace and drive and each recording's numbers and place, counted at the same length. The batch
+is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at which a row costs
+least, measured), and the call as many whole batches as the rest of the room holds of a call's results, one at least: a
+call's results are held beside each step of its batches, while its launches, which the set call cuts into parts against
+the memory limit less the results it holds, run with no step held. A row longer than a batch is a batch of its own, so
+the rest is counted beside a batch of the family's longest row (``longest_row``) when that is the longer; and a room
+that cannot hold a batch of that row, its step, its copy and its call's results, is refused under the device. Both are
+recorded in the fit's settings and the posterior, and a resume reuses them, whatever the card's memory reads then.
 
 THE VALIDATION. ``validation_rows`` rows drawn once, their designs, keys and the seed of their starts from a generator
 of their own (``training_rows.fixed_generator``), cut into calls, and each call into batches, as a pass's are, and
@@ -66,9 +66,12 @@ validation's. The recipe is the hybrid representation's (``SetRecipe``): a learn
 norm of 5, the rate halved after 5 passes without an improvement of more than 1e-4 in the validation loss since the last
 improvement or halving (a halving counted once a pass has run at it), a stop after 20 passes without one, after
 ``max_passes`` passes, or at the wall-clock cap, counted over every process that trained the fit from each one's start,
-its preparation included, and read after each pass. The best state is put back at the end. The training runs with
-cuDNN's deterministic algorithms, so that a training resumed from a pass repeats the one that never stopped, bit for
-bit; the settings are put back after it.
+its preparation included, and read after each pass. Each training batch widens the encoder's range of what the training
+read (``SetEncoder.widen``) before its step, the scaling's pass, the validation and the element spread's reading
+leaving it as it is. The best state is put back at the end, with the range of every pass, not the best pass's alone:
+every recording the training read is one the posterior was trained on. The training runs with cuDNN's deterministic
+algorithms, so that a training resumed from a pass repeats the one that never stopped, bit for bit, its range with it;
+the settings are put back after it.
 
 THE KEPT FIT. After every pass the fit is saved (``set_fit_state.SetFitSession``): the encoder, the flow, the optimiser,
 the best state, the histories and the counters, and the state of every generator the next pass draws from: the training
@@ -113,7 +116,7 @@ from core.runs import public_entry
 from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline, recordings, reparam, set_fit_state,
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
-from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, read_padding
+from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, most_padded
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator, beside_bytes
 from core.Solvers import fused, nvrtc
 
@@ -139,9 +142,11 @@ MARGIN = 1.25
 #: A step costs about the same whatever its size (0.16 to 0.21 s from 60 to 240 rows of the development family), and a
 #: call's launches about the same whatever its rows (0.5 to 1 s), so a row costs least where the two, each paid once
 #: for the rows it serves, are paid least often together in the room they share: at a step of about seven tenths of it.
-#: Measured under a limit of 6 GiB, the batch of 2^23 frames this gives, 28 to a call, trained on 1.38 million rows an
-#: hour, against 0.94 million at 2^22 (82 to a call) and 0.56 million at 2^24 (one to a call), the encoder reading a
-#: length a launch; reading several a launch (``set_encoder.READ_WASTE``) the batch is the same, 21 to a call.
+#: Measured under a limit of 6 GiB on the development family, the encoder reading several lengths a launch
+#: (``set_encoder.READ_WASTE``): the batch of 2^23 frames this gives, 21 to a call, trains on about 1.73 million rows an
+#: hour, 1.59 million with the validation. The other batches were measured when the encoder read one length a launch,
+#: with the validation: 0.94 million rows an hour at 2^22 (82 to a call) and 0.56 million at 2^24 (one to a call),
+#: against 1.38 million at 2^23 (28 to a call).
 BATCH_SHARE = 0.7
 #: The most rounds a chunk's time scales are drawn again before the family is refused.
 REDRAW_ROUNDS = 1000
@@ -472,19 +477,22 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
     since a row longer than a batch is a batch of its own. The forward and backward are measured (``_peak``) on
     synthetic recordings of the family's shortest length, where a recording's own part of them (its element, its tags,
     its row of the flow) weighs most on each frame, read, with the learned part, beside one recording padded as far as
-    the encoder pads any recording of ``grid`` (``set_encoder.read_padding``), in one run with it, so that they are
-    padded as far as a run pads, and a batch of any lengths is counted at most: once to let go what a first call takes
-    for good, then at two sizes, the share of a frame of their own the second's peak less the first's over the frames
-    between them, and the fixed part what the first took beyond its share. A call's results, and a batch's copy of its
-    own, are each frame's trace and drive and each recording's numbers and place, counted at the same length. Torch's
-    generators are left as they were.
+    the encoder pads any recording of ``grid`` (``set_encoder.most_padded``, the shortest length times the most padded
+    recording's padded length over its own, in whole frames), in one run with it, so that they are padded as far as a
+    run pads, and a batch of any lengths is counted at most: once to let go what a first call takes for good, then at
+    two sizes, the share of a frame of their own the second's peak less the first's over the frames between them, and
+    the fixed part what the first took beyond its share. A call's results, and a batch's copy of its own, are each
+    frame's trace and drive and each recording's numbers and place, counted at the same length. Torch's generators are
+    left as they were.
 
     Refused under the device, before any row is drawn to train on: a room that cannot hold a training batch of the
     family's longest row, its step, its copy of its recordings and its call's results, the message saying the room and
     what the row needs."""
     card = torch.device(card)
     shortest = int(grid[0])
-    padded = math.floor(shortest * read_padding(grid)) if encoder.learned else shortest
+    # In whole frames: the ratio as a float can fall a hair short of a whole number and floor to the one below it.
+    own, padded_to = most_padded(grid)
+    padded = shortest * padded_to // own if encoder.learned else shortest
     beside = padded if padded > shortest else None
     few = max(1, min(_PROBE_MOST, _PROBE_FRAMES // shortest))
     sizes = (few, _PROBE_TIMES * few)
@@ -723,13 +731,16 @@ def _layout(components: int) -> str:
 
 def _hold_to_the_kept_kernels(kept: "dict | None", now: dict) -> None:
     """Hold a resumed training's kernels (``kernel_identity``) to the ones it was kept with, ``kept``, as its networks'
-    shape is held: another count of kernels, a kernel of another source, or kernels compiled by another NVRTC make it a
-    training that cannot be resumed (``fit_state.FitMismatch``, naming what changed); another driver is warned about,
-    and the training goes on, its kernels' PTX compiled for the card by this one."""
+    shape is held: a record that holds no list of them, another count of kernels, a kernel of another source, or
+    kernels compiled by another NVRTC make it a training that cannot be resumed (``fit_state.FitMismatch``, naming what
+    changed or that the record is missing); another driver is warned about, and the training goes on, its kernels' PTX
+    compiled for the card by this one."""
     kept = kept if isinstance(kept, dict) else {}
     held, sources = kept.get("sources"), now["sources"]
-    if not isinstance(held, list) or len(held) != len(sources):
-        count = len(held) if isinstance(held, list) else 0
+    if not isinstance(held, list):
+        raise fit_state.FitMismatch("it was kept without a record of the simulation kernels it was trained with")
+    if len(held) != len(sources):
+        count = len(held)
         raise fit_state.FitMismatch(f"it was trained with {count} simulation kernel{'' if count == 1 else 's'} when "
                                     f"it was kept, and {len(sources)} now")
     changed = next((k for k, (old, new) in enumerate(zip(held, sources)) if old != new), None)
@@ -935,6 +946,7 @@ class _Training:
             batches = 0
             for part, batch in self.cut(rows, call):
                 tags = design_draws.tag_features(part.designs, self.family)
+                self.encoder.widen(batch)
                 representation, some = self.encoder(batch, tags)
                 read = int(some.sum())
                 lost_rows += part.count - read
@@ -1036,13 +1048,18 @@ class _Training:
 
     # ── the end ──
     def finish(self):
-        """The best state put back, and the element spread fitted on the validation set's element vectors (None, with
-        a warning record, when it cannot be)."""
+        """The best state put back, the range the training read kept as every pass widened it, and the element spread
+        fitted on the validation set's element vectors (None, with a warning record, when it cannot be)."""
         if self.best_state is None:
             log.warning("[sets] no validation loss of the training was finite, so its last state is kept.")
         else:
+            seen = self.encoder.seen_lo.clone(), self.encoder.seen_hi.clone()
             self.encoder.load_state_dict(self.best_state["encoder"])
             self.estimator.load_state_dict(self.best_state["estimator"])
+            # Every recording the training read is one the posterior was trained on, the passes after the best one's
+            # among them.
+            self.encoder.seen_lo.copy_(seen[0])
+            self.encoder.seen_hi.copy_(seen[1])
         self.encoder.eval()
         self.estimator.eval()
         parts = []
