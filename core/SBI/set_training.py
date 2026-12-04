@@ -36,17 +36,18 @@ THE FRAMES. ``batch_frames`` and ``call_frames``, when not given, are measured o
 the memory limit (``pipeline.sim_memory_budget_elements``) leaves beside what the set call holds beside its parts, the
 statistics' graphs and a sub-batch's reduction (``set_simulation.beside_bytes``). A training batch's step is the
 encoder's and the flow's forward and backward, measured on synthetic recordings of the family's shortest length, where a
-recording's own part weighs most on each frame, at two sizes after a first call, which give a fixed part and a share a
-frame, as the reduction's working memory is measured, times 1.25; and the batch's copy of its recordings out of its
-call. A call's results are each frame's trace and drive and each recording's numbers and place, counted at the same
-length. The batch is the largest power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at
-which a row costs least, measured), and the call as many whole batches as the rest of the room holds of a call's
-results, one at least: a call's results are held beside each step of its batches, while its launches, which the set
-call cuts into parts against the memory limit less the results it holds, run with no step held. A row longer than a
-batch is a batch of its own, so the rest is counted beside a batch of the family's longest row (``longest_row``) when
-that is the longer; and a room that cannot hold a batch of that row, its step, its copy and its call's results, is
-refused under the device. Both are recorded in the fit's settings and the posterior, and a resume reuses them, whatever
-the card's memory reads then.
+recording's own part weighs most on each frame, read beside one padded as far as the encoder pads any recording of the
+family's lengths (``set_encoder.read_padding``), so that the padding of a run of lengths read in one launch is counted at
+its most, at two sizes after a first call, which give a fixed part and a share a frame, as the reduction's working
+memory is measured, times 1.25; and the batch's copy of its recordings out of its call. A call's results are each
+frame's trace and drive and each recording's numbers and place, counted at the same length. The batch is the largest
+power of two of frames whose step fits ``BATCH_SHARE`` of the room (the share at which a row costs least, measured),
+and the call as many whole batches as the rest of the room holds of a call's results, one at least: a call's results
+are held beside each step of its batches, while its launches, which the set call cuts into parts against the memory
+limit less the results it holds, run with no step held. A row longer than a batch is a batch of its own, so the rest is
+counted beside a batch of the family's longest row (``longest_row``) when that is the longer; and a room that cannot
+hold a batch of that row, its step, its copy and its call's results, is refused under the device. Both are recorded in
+the fit's settings and the posterior, and a resume reuses them, whatever the card's memory reads then.
 
 THE VALIDATION. ``validation_rows`` rows drawn once, their designs, keys and the seed of their starts from a generator
 of their own (``training_rows.fixed_generator``), cut into calls, and each call into batches, as a pass's are, and
@@ -112,7 +113,7 @@ from core.runs import public_entry
 from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline, recordings, reparam, set_fit_state,
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
-from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of
+from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, read_padding
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator, beside_bytes
 from core.Solvers import fused, nvrtc
 
@@ -139,7 +140,8 @@ MARGIN = 1.25
 #: call's launches about the same whatever its rows (0.5 to 1 s), so a row costs least where the two, each paid once
 #: for the rows it serves, are paid least often together in the room they share: at a step of about seven tenths of it.
 #: Measured under a limit of 6 GiB, the batch of 2^23 frames this gives, 28 to a call, trained on 1.38 million rows an
-#: hour, against 0.94 million at 2^22 (82 to a call) and 0.56 million at 2^24 (one to a call).
+#: hour, against 0.94 million at 2^22 (82 to a call) and 0.56 million at 2^24 (one to a call), the encoder reading a
+#: length a launch; reading several a launch (``set_encoder.READ_WASTE``) the batch is the same, 21 to a call.
 BATCH_SHARE = 0.7
 #: The most rounds a chunk's time scales are drawn again before the family is refused.
 REDRAW_ROUNDS = 1000
@@ -406,24 +408,34 @@ def encoder_shape(experiment, chosen, *, learned: bool, n_params: int, element_w
             "element_width": int(element_width), "width": 8 * math.ceil(least / 8)}
 
 
-def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, card: torch.device) -> int:
+def _peak(encoder, estimator, family, frames: int, count: int, n_params: int, card: torch.device,
+          beside: int | None = None) -> int:
     """The bytes the encoder's and the flow's forward and backward allocate on the card at their peak, by torch's own
-    count, for ``count`` synthetic recordings of ``frames`` frames, a row each: tones in white noise from a generator of
-    the measurement's own, no drive, numbers of 0. The gradients are let go after."""
+    count, for ``count`` synthetic recordings of ``frames`` frames, a row each, and, when ``beside`` is given, one more
+    of ``beside`` frames in a row of its own, which the encoder reads in one run with them when their lengths share one
+    (``set_encoder.read_buckets``), padding them to its length: tones in white noise from a generator of the
+    measurement's own, no drive, numbers of 0. The gradients are let go after."""
     noise = torch.Generator(device=card).manual_seed(0)
-    cycles = torch.linspace(0.002, 0.2, count, device=card)[:, None]
-    traces = torch.sin((2 * math.pi) * cycles * torch.arange(frames, dtype=torch.float32, device=card))
-    traces = traces + 0.5 * torch.randn((count, frames), generator=noise, device=card)
-    designs = design_draws.draw_designs(family, count, torch.Generator().manual_seed(0), (frames,))
-    zeros = torch.zeros(count, device=card)
-    group = SetGroup(frames=frames, row=torch.arange(count, device=card),
-                     slot=torch.zeros(count, dtype=torch.int64, device=card), traces=traces,
-                     drive=torch.zeros((count, encoder.n_entries, frames), device=card),
-                     statistics=torch.zeros((count, encoder.n_numbers), device=card), offset=zeros, log_scale=zeros,
-                     finite=torch.ones(count, dtype=torch.bool, device=card))
-    batch = SetBatch(groups=(group,), designs=designs, rows=count)
+
+    def group(length: int, first: int, n: int) -> SetGroup:
+        cycles = torch.linspace(0.002, 0.2, n, device=card)[:, None]
+        traces = torch.sin((2 * math.pi) * cycles * torch.arange(length, dtype=torch.float32, device=card))
+        traces = traces + 0.5 * torch.randn((n, length), generator=noise, device=card)
+        zeros = torch.zeros(n, device=card)
+        return SetGroup(frames=length, row=torch.arange(first, first + n, device=card),
+                        slot=torch.zeros(n, dtype=torch.int64, device=card), traces=traces,
+                        drive=torch.zeros((n, encoder.n_entries, length), device=card),
+                        statistics=torch.zeros((n, encoder.n_numbers), device=card), offset=zeros, log_scale=zeros,
+                        finite=torch.ones(n, dtype=torch.bool, device=card))
+
+    groups = (group(frames, 0, count),)
+    if beside is not None:
+        groups = (group(beside, count, 1),) + groups
+    rows = count + len(groups) - 1
+    designs = design_draws.draw_designs(family, rows, torch.Generator().manual_seed(0), (frames,))
+    batch = SetBatch(groups=groups, designs=designs, rows=rows)
     tags = design_draws.tag_features(designs, family)
-    theta = torch.zeros((count, n_params), device=card)
+    theta = torch.zeros((rows, n_params), device=card)
     torch.cuda.synchronize(card)
     torch.cuda.reset_peak_memory_stats(card)
     before = torch.cuda.memory_allocated(card)
@@ -459,22 +471,26 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
     the rest counted beside a batch of the family's longest row (``longest_row``) when that is longer than the batch,
     since a row longer than a batch is a batch of its own. The forward and backward are measured (``_peak``) on
     synthetic recordings of the family's shortest length, where a recording's own part of them (its element, its tags,
-    its row of the flow) weighs most on each frame, so that a batch of any lengths is counted at most: once to let go
-    what a first call takes for good, then at two sizes, the share of a frame the second's peak less the first's over
-    the frames between them, and the fixed part what the first took beyond its share. A call's results, and a batch's
-    copy of its own, are each frame's trace and drive and each recording's numbers and place, counted at the same
-    length. Torch's generators are left as they were.
+    its row of the flow) weighs most on each frame, read, with the learned part, beside one recording padded as far as
+    the encoder pads any recording of ``grid`` (``set_encoder.read_padding``), in one run with it, so that they are
+    padded as far as a run pads, and a batch of any lengths is counted at most: once to let go what a first call takes
+    for good, then at two sizes, the share of a frame of their own the second's peak less the first's over the frames
+    between them, and the fixed part what the first took beyond its share. A call's results, and a batch's copy of its
+    own, are each frame's trace and drive and each recording's numbers and place, counted at the same length. Torch's
+    generators are left as they were.
 
     Refused under the device, before any row is drawn to train on: a room that cannot hold a training batch of the
     family's longest row, its step, its copy of its recordings and its call's results, the message saying the room and
     what the row needs."""
     card = torch.device(card)
     shortest = int(grid[0])
+    padded = math.floor(shortest * read_padding(grid)) if encoder.learned else shortest
+    beside = padded if padded > shortest else None
     few = max(1, min(_PROBE_MOST, _PROBE_FRAMES // shortest))
     sizes = (few, _PROBE_TIMES * few)
     with torch.random.fork_rng(devices=[card] if card.type == "cuda" else []):
-        _peak(encoder, estimator, family, shortest, few, n_params, card)
-        peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card) for count in sizes]
+        _peak(encoder, estimator, family, shortest, few, n_params, card, beside=beside)
+        peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card, beside=beside) for count in sizes]
     share = max(0.0, (peaks[1] - peaks[0]) / ((sizes[1] - sizes[0]) * shortest))
     fixed = max(0.0, peaks[0] - share * sizes[0] * shortest)
     room = 4 * pipeline.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
@@ -500,7 +516,9 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
              + (", as given," if given else "") + f" and a simulation call {call_frames:,}, "
              + ("1 batch" if batches == 1 else f"{batches:,} batches") + ": the "
              f"encoder and the flow take {fixed / 2 ** 20:.0f} MiB and {share:.0f} bytes a frame of recordings of "
-             f"{shortest:,} frames, times {MARGIN:g}, and a call's results, and a batch's copy of its own, "
+             f"{shortest:,} frames"
+             + (f" read padded to {beside:,}, as far as the encoder pads a recording" if beside else "")
+             + f", times {MARGIN:g}, and a call's results, and a batch's copy of its own, "
              f"{results:.0f} bytes a frame, in the {room / 2 ** 30:.2f} GiB the memory limit leaves beside what the "
              f"simulation call holds beside its launches"
              + ("." if given else f", the batch's step at most {BATCH_SHARE:g} of it."))

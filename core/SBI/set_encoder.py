@@ -61,6 +61,18 @@ from the recording itself, which a recording of 512 frames or fewer cannot give:
 recording is shorter (the fewest whole frames the box holds, an end within ``experiments.FRAME_TOLERANCE`` of a whole
 number of frames counted as that number, as the grid of lengths counts it), and refuses a group of recordings that is.
 
+THE READING (``read_buckets``). A batch's lengths are read in runs, ascending, a run taking the next length while it is
+at most 1 + ``READ_WASTE`` times the run's shortest, and each run in one launch of each layer over its recordings,
+padded with zeros to its longest: each layer's positions past a recording's own output length are set to 0 before the
+next layer, so that each position a recording keeps reads what it reads alone; the time pools are taken over its own
+positions alone; and the spectrogram's reflected ends are made at its own length before the transform, so that its
+windows are its own. A run of one group is read as that group alone. The numbers, the tags and the element network read
+the whole batch at once. The runs are the batch's lengths' alone, no measurement and no device read, so that a batch
+reads the same whenever and wherever it is read; a recording reads as it does alone within the rounding of a launch of
+another shape. The step is bound by its launches, not by the card's arithmetic, so that fewer launches train on more
+rows an hour; what the padding costs in memory is counted by the set trainer's room (core/SBI/set_training.py) at the
+most a recording is padded (``read_padding``).
+
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
 file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, and the window
 does not yet.
@@ -92,6 +104,13 @@ _CLIPPED_AT = (0.1, 99.9)
 #: The fewest frames a recording the learned part reads may hold: the spectrogram's padding, half a window reflected
 #: from the recording at each end, needs one frame more than it pads.
 FEWEST_LEARNED_FRAMES = _N_FFT // 2 + 1
+#: How far a run of lengths read in one launch reaches: a run takes each next length up to 1 + ``READ_WASTE`` times its
+#: shortest. Measured on the development family (16 lengths of 1 to 10 s, a batch of 2^23 frames) under a limit of
+#: 6 GiB: at 0.4, six runs, a recording padded at most 1.36 times; a step's launches about 6,300 against 8,600 read a
+#: length a launch, 21 batches a call against 28, a pass of 32,768 rows in about 68 s against 78 s, about 1.73 million
+#: rows an hour against 1.51. Runs of two lengths trained on fewer, at more launches, and runs of four on fewer, the
+#: padding the room must hold beside a step taking back what their fewer launches gave.
+READ_WASTE = 0.4
 
 
 # ── the flags ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -197,6 +216,45 @@ def _shortest_frames(lo: float, frame_interval: float) -> int:
     ``FRAME_TOLERANCE`` of a whole number of frames counted as that number, as the grid of lengths counts a box's low
     end."""
     return math.ceil(lo / frame_interval * (1 - FRAME_TOLERANCE))
+
+
+def _joined(tensors: list[torch.Tensor]) -> torch.Tensor:
+    """``tensors`` joined along their first dimension; one tensor as it is."""
+    return tensors[0] if len(tensors) == 1 else torch.cat(tensors)
+
+
+# ── the runs ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def read_buckets(lengths, waste: float | None = None) -> tuple[tuple[int, ...], ...]:
+    """The runs ``lengths`` are read in (the module's account), ascending: each length once, a run taking the next
+    while it is at most 1 + ``waste`` times the run's shortest, ``READ_WASTE`` when ``waste`` is None. A function of
+    the lengths alone."""
+    waste = READ_WASTE if waste is None else float(waste)
+    runs, run = [], []
+    for length in sorted({int(length) for length in lengths}):
+        if run and length > (1 + waste) * run[0]:
+            runs.append(tuple(run))
+            run = []
+        run.append(length)
+    if run:
+        runs.append(tuple(run))
+    return tuple(runs)
+
+
+def read_padding(lengths, waste: float | None = None) -> float:
+    """The most a recording of one of ``lengths`` is padded, read beside any of the others (``read_buckets``, at
+    ``waste``): the longest length of the run that begins at its own over its own, at its most among them; 1 where no
+    two lengths share a run, and for none."""
+    ordered = sorted({int(length) for length in lengths})
+    return max((read_buckets(ordered[at:], waste)[0][-1] / ordered[at] for at in range(len(ordered))), default=1.0)
+
+
+def _lengths_of(frames: int) -> list[int]:
+    """A recording of ``frames`` frames: its frames, its length after each layer of the trace branch, and its
+    spectrogram's windows."""
+    lengths = [int(frames)]
+    for _ in _TRACE_WIDTHS:
+        lengths.append((lengths[-1] + 2 * (_TRACE_KERNEL // 2) - _TRACE_KERNEL) // _TRACE_STRIDE + 1)
+    return lengths + [1 + int(frames) // _HOP]
 
 
 class SetEncoder(nn.Module):
@@ -343,31 +401,96 @@ class SetEncoder(nn.Module):
                                  f"spectrogram's windows of {_N_FFT:,} frames are padded at each end by half a window "
                                  f"reflected from the recording); a group of {group.frames:,} frames was handed in.")
         tags = tags.to(device=self.lo.device, dtype=torch.float32)
-        return [(group, self._elements_of(group, tags), group.finite) for group in batch.groups]
+        groups = tuple(batch.groups)
+        if not groups:
+            return []
+        counts = [int(group.finite.shape[0]) for group in groups]
+        elements = self._elements_of(groups, counts, tags).split(counts)
+        return [(group, element, group.finite) for group, element in zip(groups, elements)]
 
-    def _elements_of(self, group, tags: torch.Tensor) -> torch.Tensor:
-        """The elements of ``group``'s recordings, (n, element width): each part read off a recording that is not
-        finite as 0, so that what it holds reaches no other recording's element, nor any gradient."""
-        out = ~group.finite
-        n = int(out.shape[0])
-        parts = []
-        if self.learned:
-            # Filled in place, the join being a tensor of its own (its backward keeps nothing of it): one copy of the
-            # group's frames, not two.
-            tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
-            coded = self.trace_branch(tracks)
-            spectrum = torch.stft(tracks[:, 0], _N_FFT, _HOP, window=self.window, return_complex=True)
-            heard = self.spectrogram_branch(torch.log1p(spectrum.abs()))
-            parts += [coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)]
-        inputs = _inputs(group).masked_fill_(out[:, None], 0.0)
+    def _elements_of(self, groups, counts: list[int], tags: torch.Tensor) -> torch.Tensor:
+        """The elements of ``groups``' recordings, ``counts`` of them a group, in their order, (recordings, element
+        width): each part read off a recording that is not finite as 0, so that what it holds reaches no other
+        recording's element, nor any gradient; the learned part a run of lengths a launch (the module's account), the
+        rest every group at once."""
+        out = ~_joined([group.finite for group in groups])
+        parts = [self._codes_of(groups, counts)] if self.learned else []
+        inputs = _joined([_inputs(group) for group in groups]).masked_fill_(out[:, None], 0.0)
         scaled = (torch.minimum(torch.maximum(inputs, self.lo), self.hi) - self.mean) / self.std
         scaled = torch.where(self.is_flag, inputs, scaled)
         parts.append(scaled.masked_fill(self.flagged & (inputs.index_select(1, self.flag_index) == 0), 0.0))
-        components = tags[group.row, group.slot]
+        components = tags[_joined([group.row for group in groups]), _joined([group.slot for group in groups])]
         coded_tags = self.tag_network(components).masked_fill(~(components != 0).any(dim=-1, keepdim=True), 0.0)
         parts.append(_in_order(coded_tags, dim=1))
-        parts.append(torch.full((n, 1), self._log_length(group.frames), dtype=torch.float32, device=out.device))
+        log_lengths = torch.tensor([self._log_length(group.frames) for group in groups], dtype=torch.float32)
+        parts.append(log_lengths.repeat_interleave(torch.tensor(counts)).to(out.device)[:, None])
         return self.element_network(torch.cat(parts, dim=1))
+
+    def _codes_of(self, groups, counts: list[int]) -> torch.Tensor:
+        """The learned part's codes of ``groups``' recordings, ``counts`` of them a group, in their order: each one's
+        trace branch and spectrogram branch pooled by their mean and their maximum over time, each run of the groups'
+        lengths (``read_buckets``) read at once, a run of one group as that group alone."""
+        codes = [None] * len(groups)
+        for run in read_buckets([group.frames for group in groups]):
+            members = [at for at, group in enumerate(groups) if group.frames in run]
+            read = (self._codes_alone(groups[members[0]]) if len(members) == 1
+                    else self._codes_padded([groups[at] for at in members], [counts[at] for at in members]))
+            for at, part in zip(members, read.split([counts[at] for at in members])):
+                codes[at] = part
+        return _joined(codes)
+
+    def _codes_alone(self, group) -> torch.Tensor:
+        """The learned part's codes of one group's recordings, read at the group's own length."""
+        out = ~group.finite
+        # Filled in place, the join being a tensor of its own (its backward keeps nothing of it): one copy of the
+        # group's frames, not two.
+        tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
+        coded = self.trace_branch(tracks)
+        spectrum = torch.stft(tracks[:, 0], _N_FFT, _HOP, window=self.window, return_complex=True)
+        heard = self.spectrogram_branch(torch.log1p(spectrum.abs()))
+        return torch.cat([coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)], dim=1)
+
+    def _codes_padded(self, groups, counts: list[int]) -> torch.Tensor:
+        """The learned part's codes of several groups' recordings, ``counts`` of them a group, in their order, read in
+        one launch of each layer over the recordings padded with zeros to the longest group: each layer's positions
+        past a recording's own output length set to 0 before the next layer, the time pools over its own positions
+        alone, and its spectrogram's ends reflected at its own length, so that each recording reads as it does alone."""
+        device = self.window.device
+        longest = max(group.frames for group in groups)
+        # Each recording's frames, its length after each layer of the trace branch, and its spectrogram's windows.
+        own = torch.tensor([_lengths_of(group.frames) for group in groups], dtype=torch.int64)
+        own = own.repeat_interleave(torch.tensor(counts), dim=0).to(device)
+        tracks = torch.zeros((sum(counts), 1 + self.n_entries, longest), dtype=torch.float32, device=device)
+        first = 0
+        for group, count in zip(groups, counts):
+            tracks[first:first + count, 0, :group.frames] = group.traces
+            tracks[first:first + count, 1:, :group.frames] = group.drive
+            first += count
+        tracks.masked_fill_(~torch.cat([group.finite for group in groups])[:, None, None], 0.0)
+        positions = torch.arange(max(longest, _N_FFT), device=device)
+        layers = list(self.trace_branch)
+        coded = tracks
+        for layer, (convolution, gelu) in enumerate(zip(layers[0::2], layers[1::2]), start=1):
+            coded = gelu(convolution(coded))
+            kept = positions[:coded.shape[-1]] < own[:, layer, None]
+            coded = torch.where(kept[:, None, :], coded, 0.0)
+        # Each end padded by half a window reflected from the recording itself, the right one at its own length, the
+        # windows then taken as they lie.
+        half = _N_FFT // 2
+        trace, ends = tracks[:, 0], own[:, :1]
+        padded = torch.cat([trace[:, 1:half + 1].flip(-1), trace, trace.new_zeros((trace.shape[0], half))], dim=1)
+        padded = padded.scatter(1, ends + positions[half:_N_FFT], trace.gather(1, ends - positions[2:half + 2]))
+        spectrum = torch.stft(padded, _N_FFT, _HOP, window=self.window, center=False, return_complex=True)
+        heard_kept = (positions[:spectrum.shape[-1]] < own[:, -1:])[:, None, :]
+        heard = torch.where(heard_kept, torch.log1p(spectrum.abs()), 0.0)
+        layers = list(self.spectrogram_branch)
+        for convolution, gelu in zip(layers[0::2], layers[1::2]):
+            heard = torch.where(heard_kept, gelu(convolution(heard)), 0.0)
+        counted = own[:, -2:].to(torch.float32)
+        return torch.cat([coded.sum(dim=-1) / counted[:, :1],
+                          torch.where(kept[:, None, :], coded, -math.inf).amax(dim=-1),
+                          heard.sum(dim=-1) / counted[:, 1:],
+                          torch.where(heard_kept, heard, -math.inf).amax(dim=-1)], dim=1)
 
     def _log_length(self, frames: int) -> float:
         """The log of a recording's length placed in the box of lengths: -0.5 at its shortest, 0.5 at its longest, and

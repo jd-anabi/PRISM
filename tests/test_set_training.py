@@ -5,8 +5,9 @@ experiment's family and simulated on the card, its fit saved after every pass an
 WHAT THESE LOCK DOWN.
 On the card, for the typed 3D model on its master box and its development family cut to recordings of 1 to 2 s:
     * the frames a training batch holds, measured where the memory limit leaves 256 MiB beside what the set call holds
-      beside its parts, are a power of two, and a batch of that many frames of the shortest recordings, its copy of
-      its recordings with it, fits the batch's share of that room;
+      beside its parts, are a power of two, and a batch of that many frames of the shortest recordings, each read
+      padded as far as the encoder pads any of the family's lengths, its copy of its recordings with it, fits the
+      batch's share of that room;
     * the frames a simulation call holds, measured with the batch's, are whole batches, one at least, and the call's
       results for that many frames of the shortest recordings, beside such a batch's forward and backward, fit that
       room;
@@ -35,8 +36,10 @@ On the processor:
       refused before anything runs, the share that do said, and one whose longest recording a fifth of them do is not;
       the share the drawing again cuts from the prior is said once, as the training is prepared;
     * where the memory limit leaves less room than a training batch of the family's longest row needs, the frames'
-      measurement refuses under the device, the room and the need said, and where it leaves that much it plans; a
-      family's longest row is the most recordings a design of it holds, each of its longest length;
+      measurement refuses under the device, the room and the need said, and where it leaves that much it plans, the
+      step measured on the shortest recordings read beside one padded as far as the encoder pads any of the family's
+      lengths, or alone without the learned part; a family's longest row is the most recordings a design of it holds,
+      each of its longest length;
     * a pass's calls hold their frames, the rows of a batch at least, each cut in its order into batches that hold
       theirs, a row at least, the rows in the order drawn and the pass its rows; a call's frames under a batch's make
       each call the rows of one batch;
@@ -82,8 +85,8 @@ from core.artifacts import ArtifactStore, use_store
 from core.artifacts.store import StoreError
 from core.experiments import Box, read_experiment
 from core.refusals import Refusal
-from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_fit_state,
-                      set_records, set_simulation, set_training, statistic_sets, training_rows)
+from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_encoder,
+                      set_fit_state, set_records, set_simulation, set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from core.Solvers import fused, nvrtc
@@ -232,8 +235,9 @@ def _networks(experiment, n_params: int, card):
 def test_a_batch_of_the_frames_measured_fits_the_room_it_was_measured_in(cfg, monkeypatch):
     """The frames a training batch holds, measured where the memory limit leaves 256 MiB beside what the set call holds
     beside its parts, are a power of two, and the encoder's and the flow's forward and backward over a batch of that
-    many frames of the family's shortest recordings, where a frame weighs the most, with the batch's copy of its
-    recordings, stay inside the batch's share of that room."""
+    many frames of the family's shortest recordings, where a frame weighs the most, each read padded as far as the
+    encoder pads any recording of the family's lengths (beside one of that length, in one run), with the batch's copy
+    of its recordings, stay inside the batch's share of that room."""
     room, experiment, card = 2 ** 28, _experiment(), torch.device("cuda")
     _room_beside_the_call(monkeypatch, experiment, room)
     n = len(cfg.params_dict) + len(cfg.rescale_params)
@@ -242,10 +246,13 @@ def test_a_batch_of_the_frames_measured_fits_the_room_it_was_measured_in(cfg, mo
         encoder, estimator = _networks(experiment, n, card)
         frames, _call = set_training.measured_frames(encoder, estimator, experiment.family, grid, n_params=n,
                                                      card=card)
-        count = frames // grid[0]
+        padded = math.floor(grid[0] * set_encoder.read_padding(grid))
+        assert set_encoder.read_buckets([grid[0], padded]) == ((grid[0], padded),) and padded > grid[0], padded
+        count = (frames - padded) // grid[0]
         assert frames & (frames - 1) == 0 and count >= 1, frames
-        peak = set_training._peak(encoder, estimator, experiment.family, grid[0], count, n, card)
-    results = count * (grid[0] * 4 * (1 + len(experiment.family.entry_points)) + 4 * encoder.n_numbers + 25)
+        peak = set_training._peak(encoder, estimator, experiment.family, grid[0], count, n, card, beside=padded)
+    entries = len(experiment.family.entry_points)
+    results = ((count * grid[0] + padded) * 4 * (1 + entries) + (count + 1) * (4 * encoder.n_numbers + 25))
     assert peak + results <= set_training.BATCH_SHARE * room, (frames, peak, results)
 
 
@@ -255,7 +262,8 @@ def test_a_call_of_the_frames_measured_fits_beside_a_training_batch_in_the_room_
     beside what the set call holds beside its parts, are whole batches, one at least; and the call's results, allocated
     on the card as the set call allocates them, for that many frames of the family's shortest recordings, where a
     frame's results weigh the most, and beside them the encoder's and the flow's forward and backward over a batch of
-    the batch's frames of them, with its copy of its recordings, stay inside that room."""
+    the batch's frames of them, each read padded as far as the encoder pads any recording of the family's lengths, with
+    its copy of its recordings, stay inside that room."""
     room, experiment, card = 2 ** 28, _experiment(), torch.device("cuda")
     _room_beside_the_call(monkeypatch, experiment, room)
     n = len(cfg.params_dict) + len(cfg.rescale_params)
@@ -276,7 +284,10 @@ def test_a_call_of_the_frames_measured_fits_beside_a_training_batch_in_the_room_
                    torch.empty(count, device=card), torch.empty(count, dtype=torch.bool, device=card),
                    torch.empty(count, dtype=torch.int64, device=card),
                    torch.empty(count, dtype=torch.int64, device=card)]
-        set_training._peak(encoder, estimator, experiment.family, shortest, batch // shortest, n, card)
+        padded = math.floor(shortest * set_encoder.read_padding(grid))
+        assert padded > shortest, padded
+        set_training._peak(encoder, estimator, experiment.family, shortest, (batch - padded) // shortest, n, card,
+                           beside=padded)
         held = torch.cuda.max_memory_allocated(card) - base
         del results
     assert held <= room, (batch, call, held)
@@ -703,19 +714,25 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
     part of 3 MiB and 2,000 bytes a frame: where the memory limit leaves 1 KiB less than a training batch of the
     family's longest row needs, its step, times 1.25, its copy of its recordings and its call's results, the
     measurement is refused under the device, the room and the need said; where it leaves 1 MiB more, it plans, a call
-    holding the room's results beside a batch of that row. The development family cut to 1 to 2 s draws rows of 32
-    recordings at most, so that its longest row is 32 recordings of 2 s; a family whose ranges give 8 recordings at
-    most, whatever its range of recordings in all says, rows of 8."""
+    holding the room's results beside a batch of that row. The step is measured on the family's shortest recordings
+    read beside one padded as far as the encoder pads any recording of the family's lengths, and on them alone without
+    the learned part. The development family cut to 1 to 2 s draws rows of 32 recordings at most, so that its longest
+    row is 32 recordings of 2 s; a family whose ranges give 8 recordings at most, whatever its range of recordings in
+    all says, rows of 8."""
     experiment = _experiment()
     family, entries = experiment.family, len(experiment.family.entry_points)
     grid = design_draws.length_grid(family.length, experiment.frame_interval)
     fixed, share = 3 * 2 ** 20, 2_000
+    handed = []
 
-    def peak(_encoder, _estimator, _family, frames, count, _n_params, _card):
+    def peak(_encoder, _estimator, _family, frames, count, _n_params, _card, beside=None):
+        handed.append((frames, beside))
         return fixed + share * frames * count
 
     monkeypatch.setattr(set_training, "_peak", peak)
-    encoder = SimpleNamespace(n_numbers=3)
+    encoder = SimpleNamespace(n_numbers=3, learned=True)
+    padded = math.floor(grid[0] * set_encoder.read_padding(grid))
+    assert padded > grid[0], padded
     longest = 32 * grid[-1]
     results = 4 * (1 + entries) + (4 * encoder.n_numbers + 25) / grid[0]
     each = set_training.MARGIN * share + results
@@ -736,6 +753,10 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
             batch, call = set_training.measured_frames(encoder, None, family, grid, n_params=8, card=_CPU)
             assert batch < longest <= call and call % batch == 0, (batch, call)
             assert set_training.MARGIN * fixed + each * longest + results * call <= held, (batch, call)
+    assert handed and set(handed) == {(grid[0], padded)}, handed
+    handed.clear()
+    set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=False), None, family, grid, n_params=8, card=_CPU)
+    assert handed and set(handed) == {(grid[0], None)}, handed
     assert set_training.longest_row(family, grid) == longest
     few = replace(family, spontaneous=(0, 2), conditions=(0, 3), repeats=(1, 2), recordings=(1, 40))
     assert set_training.longest_row(few, grid) == 8 * grid[-1]

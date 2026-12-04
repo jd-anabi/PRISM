@@ -197,8 +197,13 @@ when it holds nothing but a docstring.
   trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
   condition's tag and the log of its length, and a row's elements pooled by their mean, their
   maximum and their count, each element written at its own row and slot and the slots summed in
-  order; its scaling (`fit_set_scaling`), the hybrid network's with a flagged number fitted where
-  its flag is 1, and each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
+  order; a batch's lengths read in runs (`read_buckets`: a run takes each next length up to 1.4
+  times its shortest, `READ_WASTE`), each run in one launch of each layer over its recordings padded
+  to its longest, each layer set to 0 past each recording's own length, the time pools over its own
+  positions and its spectrogram reflected at its own end, so that it reads as it does alone, and
+  the most a recording is padded (`read_padding`), which the set trainer's room counts; its scaling
+  (`fit_set_scaling`), the hybrid network's with a flagged number fitted where its flag is 1, and
+  each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
   only the command line's [sets](command-line.md#sets) family reaches it
   ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
@@ -2322,8 +2327,10 @@ argument, and the store's records are the only files it writes.
   holds beside its parts (`set_simulation.beside_bytes`: the statistics' graphs and a sub-batch's
   reduction). A training batch's step is the encoder's and the flow's forward and backward,
   measured on synthetic recordings of the family's shortest length, where a recording's own part
-  (its element, its tags, its row of the flow) weighs most on each frame, so that a batch of any
-  lengths is counted at most: once to let go what a first call takes for good, then at two sizes,
+  (its element, its tags, its row of the flow) weighs most on each frame, read beside one padded as
+  far as the encoder pads any of the family's lengths (`set_encoder.read_padding`), in one run with
+  it, so that a batch of any lengths, and its runs' padding, is counted at most: once to let go what
+  a first call takes for good, then at two sizes,
   as the trainer's call measures its reduction's working memory; their fixed part and share a
   frame, times 1.25, and the batch's copy of its recordings out of its call. A call's results are
   each frame's trace and drive and each recording's numbers and place, counted at the same length.
@@ -2336,7 +2343,8 @@ argument, and the store's records are the only files it writes.
   length) when that is the longer; a room that cannot hold such a batch, its step, its copy and its
   call's results, is refused under the device, the room and what the row needs said.
   `BATCH_SHARE` is 0.7: a step costs about the same whatever its size (0.16 to 0.21 s from 60 to
-  240 rows of the development family), and a call's launches about the same whatever its rows (0.5
+  240 rows of the development family, measured when the encoder read a length a launch), and a
+  call's launches about the same whatever its rows (0.5
   to 1 s), so a row costs least where the two, each paid once for the rows it serves, are paid
   least often together in the room they share, at a step of about seven tenths of it ("Its cost"
   below gives the splits measured). Both are recorded in the kept fit's settings and in the
@@ -2428,6 +2436,14 @@ argument, and the store's records are the only files it writes.
     a row cost 0.83 ms to simulate and 2.7 ms to read and train on, about 940,000 rows an hour; at
     2^24 (one batch a call, as before) 4.6 ms and 0.9 ms, about 560,000 rows an hour, or 590,000
     with the measurement's own readings of the card at each of its 137 calls a pass taken off.
+  - Where a step's time goes, measured on 3 December 2026 alike: the card was busy about 32 ms of a
+    step's 0.16 s; the rest was the processor issuing its 8,600 launches: the encoder's, reading a
+    length at a time (16 a batch), about 1,500 forward, the flow's about 1,600, and the backward
+    through both about 5,400. Reading several lengths a launch (`set_encoder.READ_WASTE` 0.4: six
+    runs, a recording padded at most 1.36 times, about 6,300 launches a step), the room counting the
+    padding, the batch stayed 2^23 frames and a call held 21 batches against 28; a pass of 32,768
+    rows took 67 to 69 s against 77 to 79 s, about 1.73 million rows an hour against 1.51 (1.59 and
+    1.39 with the validation), three runs of each.
 
 ## Memory planning and out-of-memory recovery
 

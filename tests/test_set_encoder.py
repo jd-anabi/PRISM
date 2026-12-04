@@ -21,14 +21,21 @@ the processor unless marked:
       number over the recordings where its flag is 1, holds a flag as it is and reads finite recordings alone; each
       number takes the flag its set names, and a number two flags mark is refused.
     * The drive's tracks reach the representation, and a group's tracks are made once, never copied again.
+    * A batch's lengths are read in runs made from its lengths alone, each run one launch of each layer over its
+      recordings padded to its longest: a batch of 513 to 10,000 frames reads as each length read on its own does (a
+      reference frozen here), its gradients too, on the processor and on the card; a recording reads alike alone and
+      padded beside longer ones, its spectrogram reflected at its own end; a run read again gives the same bits; and a
+      recording that is not finite reaches none of its run's others.
     * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
       among it tags of another shape than the batch's and a group whose length is not its frames'.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
 
 Nothing here writes a file or simulates.
 """
+import contextlib
 import math
 import re
+import warnings
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -691,6 +698,283 @@ def test_the_same_batch_gives_the_same_bits(family, device, rows, reads):
         assert torch.equal(_bits(again), _bits(first)) and torch.equal(readable_again, readable), read
         assert all(torch.equal(_bits(one), _bits(other))
                    for one, other in zip(encoder.elements(again_batch, tags), elements)), read
+
+
+# ── several lengths read a launch ─────────────────────────────────────────────────────────────────────────────────────
+# Lengths, in frames of 1 ms, from the learned part's shortest to the development family's longest, and the box they
+# fill, in s.
+_MIXED = (513, 1_000, 1_167, 2_154, 4_642, 10_000)
+_MIXED_BOX = (0.513, 10.0)
+
+
+def _summed_in_order(x: torch.Tensor, dim: int) -> torch.Tensor:
+    """``x`` summed over ``dim`` one place at a time, in order."""
+    places = x.unbind(dim)
+    total = places[0]
+    for place in places[1:]:
+        total = total + place
+    return total
+
+
+def _per_length_reference(encoder: SetEncoder, batch: SetBatch, tags: torch.Tensor):
+    """The reading of ``batch`` with each length read in launches of its own, one group at a time, as the encoder read
+    a batch when its sets were first trained, frozen here as the reference the encoder's reading is held to: the
+    representation, whether each row is readable, and each group's elements, NaN for a recording that is not finite.
+    It reads the encoder's weights and buffers alone."""
+    device = encoder.lo.device
+    tags = tags.to(device=device, dtype=torch.float32)
+    read = []
+    for group in batch.groups:
+        out = ~group.finite
+        parts = []
+        if encoder.learned:
+            tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
+            coded = encoder.trace_branch(tracks)
+            spectrum = torch.stft(tracks[:, 0], 1_024, 256, window=encoder.window, return_complex=True)
+            heard = encoder.spectrogram_branch(torch.log1p(spectrum.abs()))
+            parts += [coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)]
+        inputs = torch.cat([group.statistics, group.offset[:, None], group.log_scale[:, None]], dim=1)
+        inputs = inputs.masked_fill_(out[:, None], 0.0)
+        scaled = (torch.minimum(torch.maximum(inputs, encoder.lo), encoder.hi) - encoder.mean) / encoder.std
+        scaled = torch.where(encoder.is_flag, inputs, scaled)
+        parts.append(scaled.masked_fill(encoder.flagged & (inputs.index_select(1, encoder.flag_index) == 0), 0.0))
+        components = tags[group.row, group.slot]
+        coded_tags = encoder.tag_network(components).masked_fill(~(components != 0).any(dim=-1, keepdim=True), 0.0)
+        parts.append(_summed_in_order(coded_tags, dim=1))
+        lo, hi = encoder.length_box
+        placed_length = 0.0 if hi == lo else ((math.log(group.frames * encoder.frame_interval) - math.log(lo))
+                                              / (math.log(hi) - math.log(lo)) - 0.5)
+        parts.append(torch.full((int(out.shape[0]), 1), placed_length, dtype=torch.float32, device=device))
+        read.append((group, encoder.element_network(torch.cat(parts, dim=1)), group.finite))
+    rows, slots = int(tags.shape[0]), int(tags.shape[1])
+    at = (torch.cat([group.row for group, _, _ in read]), torch.cat([group.slot for group, _, _ in read]))
+    finite = torch.cat([finite for _, _, finite in read])
+    element = torch.cat([element for _, element, _ in read])
+    placed = torch.zeros((rows, slots, encoder.element_width), device=device).index_put(
+        at, element.masked_fill(~finite[:, None], 0.0))
+    held = torch.zeros((rows, slots), dtype=torch.bool, device=device).index_put(at, finite)
+    count = held.sum(dim=1)
+    some = count > 0
+    counted = count.clamp(min=1).to(torch.float32)
+    mean = _summed_in_order(placed, dim=1) / counted[:, None]
+    largest = placed.masked_fill(~held[:, :, None], -math.inf).amax(dim=1).masked_fill(~some[:, None], 0.0)
+    representation = encoder.final_network(torch.cat([mean, largest, torch.log(counted)[:, None]], dim=1))
+    return representation, some, [element.masked_fill(~finite[:, None], math.nan) for _, element, finite in read]
+
+
+def _mixed(family, rows: int, seed: int) -> tuple[Designs, dict]:
+    """``rows`` designs drawn from ``family`` at the lengths ``_MIXED``, every one of them among the recordings, and
+    the recordings, the first of 1,167 frames not finite."""
+    designs = draw_designs(family, rows, torch.Generator().manual_seed(seed), _MIXED)
+    recorded = _recorded(designs, seed=seed + 1)
+    assert sorted({one.frames for one in recorded.values()}) == list(_MIXED)
+    place = min(place for place, one in recorded.items() if one.frames == 1_167)
+    recorded[place] = _not_finite(recorded[place])
+    return designs, recorded
+
+
+def _gradients(encoder: SetEncoder, representation: torch.Tensor) -> dict:
+    """Each weight's gradient of one loss of ``representation``: its sum weighted by fixed draws."""
+    weights = torch.randn(representation.shape, generator=torch.Generator().manual_seed(40))
+    encoder.zero_grad()
+    (representation * weights.to(representation.device)).sum().backward()
+    return {name: parameter.grad.detach().clone() for name, parameter in encoder.named_parameters()}
+
+
+def _gradients_close(got: dict, want: dict) -> None:
+    """Every weight's gradient in ``got`` within 1e-4 of its norm in ``want``, and finite."""
+    assert list(got) == list(want)
+    for name, gradient in want.items():
+        assert bool(torch.isfinite(got[name]).all()), name
+        assert float((got[name] - gradient).norm()) <= 1e-4 * float(gradient.norm()), name
+
+
+@contextlib.contextmanager
+def _tf32_off(device: str):
+    """On the card, TF32 off for the convolutions and the matrix products while held, and as it was after: the card's
+    readings compared are float32 arithmetic, as the processor's are. Nothing on the processor."""
+    if device != "cuda":
+        yield
+        return
+    with warnings.catch_warnings():
+        # torch names newer switches for these; the old ones still set what they set.
+        warnings.filterwarnings("ignore", message="Please use the new API settings to control TF32")
+        was = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        yield
+    finally:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Please use the new API settings to control TF32")
+            torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = was
+
+
+@contextlib.contextmanager
+def _deterministic(device: str):
+    """On the card, cuDNN's deterministic algorithms while held, as the trainer reads, and the settings as they were
+    after. Nothing on the processor."""
+    if device != "cuda":
+        yield
+        return
+    was = torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark
+    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
+    try:
+        yield
+    finally:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = was
+
+
+def test_a_batchs_lengths_are_read_in_runs_made_from_the_lengths_alone():
+    """A batch's lengths are read in runs, ascending: each run takes the next length while it is at most 1 plus the
+    waste times the run's shortest, by default the encoder's (``READ_WASTE``), and a length met twice is read once. The
+    most a recording of some lengths is padded, read beside any of the others, is the longest a run that begins at its
+    length reaches over its length, at its most among them; 1 where no two lengths share a run."""
+    assert set_encoder.read_buckets(_MIXED) == set_encoder.read_buckets(_MIXED, set_encoder.READ_WASTE)
+    assert set_encoder.read_buckets([1_000, 1_400, 1_401, 600, 1_000], 0.4) == ((600,), (1_000, 1_400), (1_401,))
+    assert set_encoder.read_buckets([10_000, 513], 20.0) == ((513, 10_000),)
+    assert set_encoder.read_buckets([513, 1_000], 0.0) == ((513,), (1_000,))
+    assert set_encoder.read_buckets([]) == ()
+    assert set_encoder.read_padding([1_000, 1_300, 1_500, 1_800], 0.4) == pytest.approx(1_800 / 1_300)
+    assert set_encoder.read_padding([1_000, 2_000], 0.4) == 1.0
+    assert set_encoder.read_padding([]) == 1.0
+
+
+@pytest.mark.parametrize("learned, waste", [(True, None), (True, 20.0), (False, None)])
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_a_batch_read_in_buckets_equals_the_per_length_reading(family, monkeypatch, device, learned, waste):
+    """A batch of recordings of 513, 1,000, 1,167, 2,154, 4,642 and 10,000 frames, one of 1,167 frames not finite, read
+    with its lengths in runs, each run one launch of each layer over its recordings padded to its longest, gives what
+    the per-length reading gives (``_per_length_reference``): with the learned part at the waste the encoder reads with
+    and at one that reads every length in one run, the shortest padded nearly twentyfold, and without the learned part;
+    the representation, the readable rows and the elements within 1e-5, on the processor and on the card (TF32 off),
+    and every weight's gradient of one loss within 1e-4 of its norm."""
+    if waste is not None:
+        monkeypatch.setattr(set_encoder, "READ_WASTE", waste)
+    runs = set_encoder.read_buckets(_MIXED)
+    assert any(len(run) > 1 for run in runs) and (len(runs) == 1) == (waste is not None), runs
+    designs, recorded = _mixed(family, 3, seed=41)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded, device=device)
+    encoder = _encoder(device=torch.device(device), length_box=_MIXED_BOX, learned=learned)
+    with _tf32_off(device):
+        want, readable_want, elements_want = _per_length_reference(encoder, batch, tags)
+        gradients_want = _gradients(encoder, want)
+        got, readable = encoder(batch, tags)
+        gradients = _gradients(encoder, got)
+        elements = encoder.elements(batch, tags)
+    assert torch.equal(readable, readable_want) and bool(readable.all())
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+    assert sum(int(one.isnan().all(dim=1).sum()) for one in elements) == 1
+    for one, other in zip(elements, elements_want, strict=True):
+        torch.testing.assert_close(one, other, rtol=1e-5, atol=1e-5, equal_nan=True)
+    _gradients_close(gradients, gradients_want)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_a_recording_reads_alike_alone_and_beside_longer_ones(development, family, monkeypatch, device):
+    """A recording of 1,000 frames reads alike in a batch of its own length and in one run with two recordings of 10,000
+    frames, padded to their length: its element within 1e-5, on the processor and on the card (TF32 off), so that the
+    padding reaches no position it keeps. The run is one launch: the trace branch's first layer is handed the three
+    recordings at 10,000 frames, once."""
+    monkeypatch.setattr(set_encoder, "READ_WASTE", 9.0)
+    assert set_encoder.read_buckets([1_000, 10_000]) == ((1_000, 10_000),)
+    one = designs_of(development, [(None, 1_000)])
+    designs = _stacked(one, designs_of(development, [(None, 10_000), ("tone", 10_000)]))
+    recorded = _recorded(designs, seed=42)
+    encoder = _encoder(device=torch.device(device), length_box=(1.0, 10.0))
+    with _tf32_off(device):
+        (alone,) = encoder.elements(_batch(one, {(0, 0): recorded[0, 0]}, device=device), tag_features(one, family))
+        seen, hook = _inputs_to(encoder.trace_branch[0])
+        longer, beside = encoder.elements(_batch(designs, recorded, device=device), tag_features(designs, family))
+        hook.remove()
+    assert [tuple(x.shape) for x in seen] == [(3, 1 + _ENTRIES, 10_000)]
+    assert (longer.shape[0], beside.shape[0]) == (2, 1)
+    torch.testing.assert_close(beside, alone, rtol=1e-5, atol=1e-5)
+
+
+def test_the_spectrogram_is_reflected_at_each_recordings_own_end(development, family):
+    """Two recordings of 1,000 frames, the second's last 600 frames another's than the first's, read in one run with a
+    recording of 1,359 frames, padded to its length: the spectrogram the spectrogram branch is handed holds, at each
+    window each recording keeps, what the per-length short-time Fourier transform gives (each end padded by half a
+    window reflected from the recording itself, at its own end; the log of one plus each magnitude), within 1e-5, and
+    0 at each window past its own. The run's recordings are in the batch's order."""
+    assert set_encoder.read_buckets([1_000, 1_359]) == ((1_000, 1_359),)
+    designs = _stacked(designs_of(development, [(None, 1_359)]), designs_of(development, [(None, 1_000)] * 2))
+    recorded = _recorded(designs, seed=43)
+    trace = recorded[1, 0].trace.clone()
+    trace[400:] = torch.randn(600, generator=torch.Generator().manual_seed(44))
+    recorded[1, 1] = SimpleNamespace(**{**vars(recorded[1, 1]), "trace": trace})
+    encoder = _encoder(length_box=(1.0, 1.359))
+    seen, hook = _inputs_to(encoder.spectrogram_branch[0])
+    encoder(_batch(designs, recorded), tag_features(designs, family))
+    hook.remove()
+    (heard,) = seen
+    assert tuple(heard.shape) == (3, 513, 1 + 1_359 // 256)
+    for row, place in enumerate(((0, 0), (1, 0), (1, 1))):
+        own = torch.stft(recorded[place].trace, 1_024, 256, window=torch.hann_window(1_024), return_complex=True)
+        windows = own.shape[-1]
+        torch.testing.assert_close(heard[row, :, :windows], torch.log1p(own.abs()), rtol=1e-5, atol=1e-5)
+        assert not bool(heard[row, :, windows:].any()), place
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_a_bucketed_read_repeats_bit_for_bit(family, device):
+    """A batch whose lengths are read in runs, padded, one recording not finite, gives the same bits read again, from
+    the batch and from a copy of it: its representation, its readable rows, its elements and every weight's gradient
+    of one loss; on the card under cuDNN's deterministic algorithms, as the trainer reads, so that a training resumed
+    reads as the one that never stopped."""
+    assert any(len(run) > 1 for run in set_encoder.read_buckets(_MIXED))
+    designs, recorded = _mixed(family, 3, seed=41)
+    tags = tag_features(designs, family)
+    encoder = _encoder(device=torch.device(device), length_box=_MIXED_BOX)
+    batch = _batch(designs, recorded, device=device)
+    reads = []
+    with _deterministic(device):
+        for again in range(3):
+            read = batch if again % 2 else _batch(designs, recorded, device=device)
+            representation, readable = encoder(read, tags)
+            reads.append((representation.detach(), readable, encoder.elements(read, tags),
+                          _gradients(encoder, representation)))
+    (representation, readable, elements, gradients), others = reads[0], reads[1:]
+    for again, (other, other_readable, other_elements, other_gradients) in enumerate(others):
+        assert torch.equal(_bits(other), _bits(representation)) and torch.equal(other_readable, readable), again
+        assert all(torch.equal(_bits(one), _bits(two)) for one, two in zip(other_elements, elements, strict=True))
+        assert all(torch.equal(_bits(other_gradients[name]), _bits(gradients[name])) for name in gradients), again
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_a_non_finite_recording_reaches_no_other_element_in_its_bucket(family, device):
+    """A recording that is not finite (numbers NaN and infinite, its offset infinite, frames NaN) read in one run with
+    recordings of its own length and of others reaches none of them: every other element of the batch is finite and
+    what it is in the batch without that recording, within 1e-5, and so is every row's representation; and every
+    weight's gradient of one loss is finite and what it is without it, within 1e-4 of its norm; on the processor and
+    on the card (TF32 off)."""
+    lengths = (1_000, 1_167, 1_359)
+    assert set_encoder.read_buckets(lengths) == (lengths,)
+    designs = draw_designs(family, 3, torch.Generator().manual_seed(45), lengths)
+    recorded = _recorded(designs, seed=46)
+    places = sorted(place for place, one in recorded.items() if one.frames == 1_167)
+    assert len(places) >= 2 and {one.frames for one in recorded.values()} == set(lengths)
+    spoiled = {**recorded, places[0]: _not_finite(recorded[places[0]])}
+    without = {place: one for place, one in recorded.items() if place != places[0]}
+    tags = tag_features(designs, family)
+    encoder = _encoder(device=torch.device(device), length_box=(1.0, 1.359))
+    with _tf32_off(device):
+        got, readable = encoder(_batch(designs, spoiled, device=device), tags)
+        gradients = _gradients(encoder, got)
+        elements = encoder.elements(_batch(designs, spoiled, device=device), tags)
+        want, readable_want = encoder(_batch(designs, without, device=device), tags)
+        gradients_want = _gradients(encoder, want)
+        elements_want = encoder.elements(_batch(designs, without, device=device), tags)
+    assert torch.equal(readable, readable_want) and bool(readable.all())
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+    for frames, one, other in zip(sorted(lengths, reverse=True), elements, elements_want, strict=True):
+        if frames == 1_167:
+            assert bool(one[0].isnan().all())
+            one = one[1:]
+        assert bool(torch.isfinite(one).all()), frames
+        torch.testing.assert_close(one, other, rtol=1e-5, atol=1e-5)
+    _gradients_close(gradients, gradients_want)
 
 
 # ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────
