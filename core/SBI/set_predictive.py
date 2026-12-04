@@ -18,10 +18,12 @@ log scale put back where a level is read. Three statistics, each a vector:
   lag the recording is too short for reads as numbers that are not finite.
 
 A recording that is constant, or holds a frame that is not finite, reads as numbers that are not finite throughout. The
-bins, the runs and the lags are the same for an observation and its draws, and a recording's statistics are its own,
-whatever recordings are read beside it, bit for bit: every sum over a row is taken in an order its length alone fixes,
-the logs in double precision, and the transform is the processor's by numpy, whose transform of a row is its own, and
-the card's by cuFFT. A batch of a simulation's recordings, normalised as the set simulation call holds them, reads as
+bins, the runs and the lags are the same for an observation and its draws. Every sum over a row is taken in an order
+its length alone fixes, and the logs in double precision, so on the processor, whose transform is numpy's and takes
+each row on its own, a recording's statistics are its own whatever recordings are read beside it, bit for bit, as the
+tests hold them. On the card the transform is cuFFT's, which promises no such sameness across the counts of rows it
+transforms together: there a recording's statistics are its own to rounding, and no test holds them to the bit. A
+batch of a simulation's recordings, normalised as the set simulation call holds them, reads as
 the same recordings read as recorded (``batch_readable``), in batches of at most ``READ_FRAMES`` frames.
 
 THE P-VALUE (``discrepancy``, ``p_value``, ``judged``). One statistic of one recording is one test. Its reference is
@@ -34,20 +36,24 @@ with its draws, drawn as they are and apart from them, is one of N + 1 exchangea
 or above uniform, exactly. A correct posterior's own observation is not exchangeable with its draws, which are drawn
 given it: its p-value is a posterior predictive p-value (Meng, 1994), conservative in typical cases, lying nearer the
 middle or 1 the more the statistics inform the parameters, and at worst under a level about twice as often as the
-level. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted (and made
+level. That bound is Meng's for a discrepancy fixed before the draws; here each discrepancy's reference is pooled over
+the observation's own draws, so the bound is read as an approximation, not a guarantee. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted (and made
 up, as THE DRAWS says); an observed statistic that is not finite is judged by no p-value.
 
 THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording, and flagged when its
 smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation exchangeable with its
-draws is flagged at most one time in a hundred; a correct posterior's own observation at worst about twice that, and
-in typical cases less, its flagged share falling toward 0 as the statistics inform the parameters). The smallest
-p-value is one over the draws and one, so the draws are at least ``DRAWS_A_TEST`` times the tests, a corrected 1 %
-reachable; fewer are refused. A test that reads fewer draws than that, its lost draws not all made up, may not reach it
-(at 600 draws and 6 tests, one draw lost leaves one over 600 times 6, which is 1 % and not under it): whether each test
-can still flag (``reachable``, read by the flagged rule itself) is recorded, and each that cannot is warned of, naming
-the observation, the recording and the statistic. A design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of
-100, which a correct posterior passes in typical cases at least as easily as a share of 1 % an observation would; how
-often the check flags a moderately wrong posterior is what the references measure.
+draws is flagged at most one time in a hundred; a correct posterior's own observation at worst about twice that, on
+the approximation THE P-VALUE names, and in typical cases less, its flagged share falling toward 0 as the statistics
+inform the parameters). The smallest p-value is one over the draws and one, so the draws are at least
+``DRAWS_A_TEST`` times the tests, a corrected 1 % reachable; fewer are refused. A test that reads fewer draws than
+that, its lost draws not all made up, may not reach it (at 600 draws and 6 tests, one draw lost leaves one over 600
+times 6, which is 1 % and not under it): whether each test can still flag (``reachable``, read by the flagged rule
+itself) is recorded, and each that cannot is warned of, naming the observation, the recording and the statistic. A
+design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of 100, which a correct posterior
+passes in typical cases at least as easily as a share of 1 % an observation would. Of 100 observations read, a
+posterior flagging 1 % of them fails a design 0.34 % of the time (five flagged or more, by the binomial count), and
+at the worst case of 2 %, 5.1 %; how often the check flags a moderately wrong posterior is what the references
+measure.
 
 THE DRAWS (``Draws``). For each observation, its representation read by the posterior's encoder, the flow is drawn from
 given it, each draw put back from the z-scored coordinates the training drew in and through the box's bijection into the

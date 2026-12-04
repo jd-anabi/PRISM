@@ -1873,9 +1873,11 @@ given, and is one row of that family's designs; the experiment's own family bloc
 - **The line.** A parameter holds at a level when its coverage is at or above
   level − 4 · √(level · (1 − level) / n), n the observations read: four binomial errors under the
   level, about 0.862 at 0.9 for 1,000. Four errors, because a box of 13 parameters is read at four
-  levels, 52 readings, and a posterior that is calibrated misses a line at four errors, on the normal
-  approximation, about once in 600 designs at most; at two errors it would expect about one miss a
-  design. With few draws a calibrated posterior's coverage is itself under the level: its truth's
+  levels, 52 readings, and a posterior that is calibrated misses a line at four errors, by the exact
+  binomial counts at 1,000 observations summed over the readings, about once in 300 designs, a little
+  less since the levels' readings move together (the counts' lower tails are heavier at 0.9 and 0.95
+  than the normal approximation's, which says about once in 600); at two errors it would expect
+  about one miss a design. With few draws a calibrated posterior's coverage is itself under the level: its truth's
   rank is uniform over 0 to n, so it covers (hi − lo + 1)/(n + 1) of the time, 47/51 at 0.95 for 50
   draws, which the line of 1,000 observations, 0.922, would fail more often than not. The line is
   therefore taken under the lesser of the level and that expected coverage; at 1,000 draws, the
@@ -1926,9 +1928,12 @@ calibration simulates its own, or on one recorded observation an inference wrote
   over the lag, standardised by their own mean and spread, in 16 equal bins over 4 standard
   deviations each side, the ends open; a lag a recording is too short for reads as numbers that are
   not finite. A recording that is constant, or holds a frame that is not finite, reads as numbers
-  that are not finite throughout. A recording's statistics are its own, bit for bit, whatever
-  recordings are read beside it: every sum over a row is taken in an order its length alone fixes,
-  and the logs in double precision.
+  that are not finite throughout. On the processor a recording's statistics are its own, bit for
+  bit, whatever recordings are read beside it: every sum over a row is taken in an order its length
+  alone fixes, the logs in double precision, and numpy transforms each row on its own. On the card
+  the transform is cuFFT's, which promises no such sameness across the counts of rows it transforms
+  together, so there a recording's statistics are its own to rounding; the tests hold the
+  processor's to the bit.
 - **The draws.** For each observation, the flow is drawn from given its representation, each draw
   put back into the simulator's parameters as an inference puts its draws back, and each simulated at
   the observation's own design on the card, as the training simulates its rows, and read by the same
@@ -1952,23 +1957,27 @@ calibration simulates its own, or on one recorded observation an inference wrote
   time, exactly. A correct posterior's own observation is not exchangeable with its draws, since
   they are drawn given it: its p-value is a posterior predictive p-value (Meng, 1994). That is
   conservative in typical cases, lying nearer the middle or 1 the more the statistics inform the
-  parameters, and at worst falls under a level about twice as often as the level. A draw any of
+  parameters, and at worst falls under a level about twice as often as the level. Meng proved that
+  bound for a discrepancy fixed before the draws; here each discrepancy's reference is pooled over the
+  observation's own draws, so the bound is an approximation, not a guarantee. A draw any of
   whose numbers is not finite is left out of the test, its reference and its p-value, and counted;
   an observed statistic that is not finite is judged by no p-value.
 - **The correction.** An observation is judged by three tests a recording, 6 for a pair of
   recordings, 12 for a bench of four and 96 for 32, and flagged when its smallest p-value times its
   tests lies under 0.01: Bonferroni's correction, so that an observation exchangeable with its
   draws is flagged at most once in a hundred, whatever its tests, and a correct posterior's own
-  observation at worst about twice in a hundred and in typical cases less, its flagged share falling
-  toward 0 as the statistics inform the parameters. The smallest p-value is one over the draws and
-  one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a corrected
+  observation at worst about twice in a hundred, on that approximation, and in typical cases less,
+  its flagged share falling toward 0 as the statistics inform the parameters. The smallest p-value
+  is one over the draws and one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a corrected
   1 % to be reachable at all; fewer are refused. A test that reads fewer, its lost draws not all made
   up, may not reach it (at 600 draws and 6 tests, one lost leaves 6/600, which is 1 % and not under
   it): the record says, test by test, whether each can still flag its observation, counts the
-  observations holding one that cannot, and warns of each. A design passes when at most 4 of 100 observations
-  read are flagged, which a correct posterior passes in typical cases at least as easily as a share
-  of 1 % an observation would; how often the check flags a moderately wrong posterior is what the
-  references below measure.
+  observations holding one that cannot, and warns of each. A design passes when at most 4 of 100
+  observations read are flagged, which a correct posterior passes in typical cases at least as
+  easily as a share of 1 % an observation would: of 100 read, a posterior flagging 1 % of its
+  observations fails a design 0.34 % of the time (five flagged or more, by the binomial count), and
+  at the worst case of 2 %, 5.1 %. How often the check flags a moderately wrong posterior is what
+  the references below measure.
 - **The references.** At a design, three references are judged as observations are and reported,
   not judged: white noise, Gaussian at each recording's mean and spread, and a pure tone at the
   design's first tone frequency (31.64 Hz at a design with none), at each recording's mean and
@@ -1982,7 +1991,8 @@ calibration simulates its own, or on one recorded observation an inference wrote
 
 `tests/test_set_predictive.py` pins each of these, among them an observation exchangeable with its
 draws flagged at most 1 % of the time over 2,000 trials, an exact posterior's own observation (a
-normal prior and normal noise) flagged no more often over 300 trials at each of two prior spreads,
+normal prior and normal noise) flagged no more often, within three binomial errors, over 300 trials
+at each of two prior spreads,
 and a predictive check of a tiny training's posterior on the card.
 
 ## The step check of a set posterior
