@@ -7,7 +7,8 @@ mixture laid out as the prior stage lays one out) installed in the test's own st
       loaded, a training of three passes, a calibration at a design, a step check, the use of each part of the input,
       an inference of recordings simulated at a design and written as the files an inference reads, a predictive check
       of that observation, a narrowing round of two passes around it, and an inference from the narrowed posterior;
-    * the recordings each inference wrote and read back give the digest its observation records;
+    * the recordings each inference wrote lie inside the card test's store, and read back give the digest its
+      observation records;
     * the store holds one record of each kind for each [prism] line the card test printed, and nothing else: no kept
       training and no simulation set; the inference from the narrowed posterior records the consent it was read under.
 
@@ -58,8 +59,8 @@ def _twins_prior(root: Path) -> str:
 def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
     """``sets smoke`` on the card, the twin's tiny prior named by --prior, in a store of the test's own: every stage
     framed and finished, the whole route said to have completed; each [prism] line names a record the store holds,
-    and the store holds no record no line names but the prior installed; the recordings each inference read give its
-    observation's digest; the narrowed posterior's inference records its consent."""
+    and the store holds no record no line names but the prior installed; the recordings each inference read lie inside
+    that store and give its observation's digest; the narrowed posterior's inference records its consent."""
     root = tmp_path / "store"
     prior = _twins_prior(root)
     capsys.readouterr()
@@ -89,6 +90,8 @@ def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
 
     for observation in named["observation"]:
         body = store.get("observation", observation).body
+        for one in body["source"]["recordings"]:
+            assert Path(one["path"]).resolve().is_relative_to(root.resolve()), (observation, one["path"])
         traces = [torch.from_numpy(np.load(one["path"])) for one in body["source"]["recordings"]]
         assert [one["condition"] is None for one in body["source"]["recordings"]] == [True, True, False, False]
         assert set_inference.recordings_digest(traces) == body["x_obs_digest"], observation

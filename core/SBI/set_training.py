@@ -103,10 +103,12 @@ the posterior's record written, and the kept fit removed.
 THE TIMING OF A SHORT FIT (``time_sets``). The training a set of arguments describes is prepared as it would be, and
 one pass and its validation are run, each part timed once the card has finished what it was given: the preparation, the
 scaling's simulation within it, the pass and the validation. Nothing is kept and no posterior is written. The
-training's length is estimated as the training reads its cap: the passes it would run are the fewest whose time, the
-preparation's and the scaling's and then each pass's with its validation, is past the wall-clock cap, one at least, and
-no more than the most passes; the save after each pass is left out, and a training whose patience runs out stops
-sooner. The record is a diagnostic of the variant ``timing``: what each part took, the frames a batch and a call held,
+training's length is estimated as the training reads its cap (``timing_estimate``): the passes it would run are the
+fewest whose time, the preparation's and the scaling's and then each pass's with its validation, is past the
+wall-clock cap, one at least, and no more than the most passes; the save after each pass, the validation set simulated
+once more at the end for the element spread and the posterior's write are left out, and a training whose patience
+runs out stops sooner. The pass timed is a first pass, which pays once what later passes do not, so the estimate runs
+long by that much. The record is a diagnostic of the variant ``timing``: what each part took, the frames a batch and a call held,
 what the pass and the validation read, left out and drew again, their losses (a loss that is not finite recorded as
 none, and said), and the estimate, with the rows an hour a pass with its validation trains on.
 
@@ -1551,6 +1553,33 @@ class _TimedTraining(_Training):
                 "losses": {"training": history["training_loss"][-1], "validation": validation}}
 
 
+def timing_estimate(seconds: dict, losses: dict, *, wall_s: float, max_passes: int,
+                    pass_rows: int) -> tuple[dict, dict]:
+    """The length of the training a timing timed (``time_sets``), estimated from its ``seconds`` (``_TimedTraining``'s)
+    up to its cap, and its ``losses`` as its record holds them. The training reads its clock after each pass, its
+    preparation and the scaling's simulation counted, and stops once it is past ``wall_s``: the cap allows the passes
+    up to the first that ends past it, and one at least. The training runs those or ``max_passes``, the fewer, and on a
+    tie stops at the cap, which it reads first. ``minutes`` is the preparation, the scaling's simulation and each pass
+    with its validation; ``rows_an_hour`` is ``pass_rows`` over a pass with its validation. A loss that is not finite,
+    as when no row the pass read held a finite recording, is recorded as None, with a warning record."""
+    base, per = seconds["preparation"] + seconds["scaling"], seconds["pass"] + seconds["validation"]
+    allowed = 1 if base + per > wall_s else math.floor((wall_s - base) / per) + 1
+    passes = min(max_passes, allowed)
+    stop = "wall_clock" if allowed <= max_passes else "max_passes"
+    recorded = {}
+    for which, loss in losses.items():
+        if math.isfinite(loss):
+            recorded[which] = float(loss)
+        else:
+            recorded[which] = None
+            log.warning(f"[sets] the timed pass's {which} loss is not finite, since no row it read held a finite "
+                        f"recording: it is recorded as none.")
+    estimate = {"wall_s": wall_s, "max_passes": max_passes, "passes_the_cap_allows": int(allowed),
+                "passes": int(passes), "stop": stop, "minutes": (base + passes * per) / 60,
+                "rows_an_hour": pass_rows * 3600 / per}
+    return estimate, recorded
+
+
 @public_entry
 def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
               wall_s: "float | None" = None, pass_rows: "int | None" = None, validation_rows: "int | None" = None,
@@ -1558,15 +1587,22 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
               device: str = "cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
     """The timing of a short set training (the module's account): the training ``train_sets`` would run on the same
     arguments prepared, the scaling's simulation within it, one pass and that pass's validation, each timed on the card
-    ``device``, and the training's length estimated from them up to its cap: the passes the wall-clock cap ``wall_s``
-    lets run, each read after a pass as the training reads it, and no more than ``max_passes``. No kept training and no
-    posterior are written: the timing's record, of kind diagnostic, is written to ``store`` (the process's store when
-    None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another diagnostic takes
-    meanwhile), and read back. The estimate leaves out the save after each pass, and a training whose patience runs out
-    stops sooner.
+    ``device``, and the training's length estimated from them up to its cap (``timing_estimate``): the passes the
+    wall-clock cap ``wall_s`` lets run, each read after a pass as the training reads it, and no more than
+    ``max_passes``. No kept training and no posterior are written: the timing's record, of kind diagnostic, is written
+    to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done
+    with a name another diagnostic takes meanwhile), and read back.
 
-    Refused before anything is spent as ``train_sets`` refuses, a name taken among the diagnostics; and when the
-    frames are measured as it refuses then."""
+    The timed pass is the training's first, so its time holds what a first pass pays once (the card's first launches
+    of each kind of work, and the memory it first takes), and an estimate built on it runs long by that much. Its
+    minutes hold the preparation, the scaling's simulation and each pass with its validation; they leave out the save
+    after each pass, the validation set simulated once more at the end for the element spread, and the posterior's
+    write. A training whose patience runs out stops sooner.
+
+    Refused before anything is spent, each under its own key, for what ``train_sets`` refuses before its spend but a
+    kept training, which the timing takes none of, and for a name another diagnostic takes; and, as ``train_sets``
+    refuses it, when the frames are measured: a room the memory limit leaves that cannot hold a training batch of the
+    family's longest row, under the device."""
     store = resolve_store(store)
     card = torch.device(device)
     if card.type != "cuda":
@@ -1607,23 +1643,9 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
         if training is not None:
             training.release()
     seconds = measured["seconds"]
-    base, per = seconds["preparation"] + seconds["scaling"], seconds["pass"] + seconds["validation"]
-    # The training reads its clock after each pass and stops once it is past the cap: the passes it runs are the fewest
-    # whose time is past the cap, and at least one.
-    allowed = 1 if base + per > knobs["wall_s"] else math.floor((knobs["wall_s"] - base) / per) + 1
-    passes = min(knobs["max_passes"], allowed)
-    stop = "wall_clock" if allowed <= knobs["max_passes"] else "max_passes"
-    losses = {}
-    for which, loss in measured["losses"].items():
-        if math.isfinite(loss):
-            losses[which] = float(loss)
-        else:
-            losses[which] = None
-            log.warning(f"[sets] the timed pass's {which} loss is not finite, since no row it read held a finite "
-                        f"recording: it is recorded as none.")
-    estimate = {"wall_s": knobs["wall_s"], "max_passes": knobs["max_passes"], "passes_the_cap_allows": int(allowed),
-                "passes": int(passes), "stop": stop, "minutes": (base + passes * per) / 60,
-                "rows_an_hour": knobs["pass_rows"] * 3600 / per}
+    estimate, losses = timing_estimate(seconds, measured["losses"], wall_s=knobs["wall_s"],
+                                       max_passes=knobs["max_passes"], pass_rows=knobs["pass_rows"])
+    allowed, passes, stop = estimate["passes_the_cap_allows"], estimate["passes"], estimate["stop"]
     log.info(f"[sets] the preparation took {seconds['preparation']:.1f} s and the scaling's simulation "
              f"{seconds['scaling']:.1f} s; one pass {seconds['pass']:.1f} s and its validation "
              f"{seconds['validation']:.1f} s, {estimate['rows_an_hour']:,.0f} rows an hour; batches of "
@@ -1631,7 +1653,8 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
     log.info(f"[sets] the training would run {passes:,} passes, about {estimate['minutes']:.1f} minutes, and stop at "
              + ("its wall-clock cap" if stop == "wall_clock" else "its most passes")
              + f" ({allowed:,} passes the cap of {knobs['wall_s']:g} s allows, {knobs['max_passes']:,} the most); "
-               f"sooner if its patience runs out, and later by the save after each pass.")
+               f"sooner if its patience runs out, and later by the save after each pass, the validation set simulated "
+               f"once more for the element spread and the posterior's write.")
     results = {"mode": "sets", "what": "set timing",
                "experiment": {"name": experiment.name,
                               "sha256": hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8"))

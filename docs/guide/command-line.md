@@ -298,6 +298,10 @@ Two more are set rather than read as settings:
   - `sets train`: the posterior is written only when the training finishes; if a `[fit]` line said
     the training is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
     its last saved pass, and otherwise nothing was kept and the same command starts it again;
+  - `sets round`: a narrowing round writes its posterior only when it finishes; if a `[fit]` line
+    said the round is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
+    its last saved pass, in the region its rows were drawn in, and otherwise nothing was kept and the
+    same command starts it again, drawing the same region;
   - `sets infer`: the observation's record is written and then the inference's, each only once it
     is whole, so a stop between the two leaves the observation alone: `artifacts list observation`
     shows it, newest first, and `artifacts rm observation <id>` removes it; the same command starts
@@ -1187,9 +1191,14 @@ pass and the validation read and left out, their losses (none when not finite, w
 the `estimate`: the cap and the most passes, the passes the cap allows, the passes the training would
 run, which of the two stops it (`wall_clock` or `max_passes`), its minutes and the rows a training
 reads an hour. The training reads its clock after each pass and stops once it is past the cap, so the
-passes the cap allows are the fewest whose time is past it, and at least one. The estimate leaves out
-the save after each pass, and a training whose patience runs out stops sooner. Its `[sets]` lines
-give the times and the estimate.
+passes the cap allows are the fewest whose time is past it, and at least one; on a tie with the most
+passes it stops at the cap, which it reads first. The minutes hold the preparation, the scaling's
+simulation and each pass with its validation; they leave out the save after each pass, the
+validation set simulated once more at the end for the element spread, and the posterior's write,
+and a training whose patience runs out stops sooner. The pass timed is the training's first, so its
+time holds what a first pass pays once and later passes do not (work the card runs for the first
+time, memory it first takes), and the estimate runs long by that much. Its `[sets]` lines give the
+times and the estimate.
 
 **Refuses** what [sets train](#sets-train) refuses, each under its flag, but a kept training, and a
 taken name among the diagnostics.

@@ -103,6 +103,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.train_sets",
     "core.SBI.set_training.trained_posterior",
     "core.SBI.set_training._TimedTraining",
+    "core.SBI.set_training.timing_estimate",
     "core.SBI.set_training.time_sets",
     # the set path's own modules, whole: the set encoder, the design draws, the set simulation call, the generic set,
     # the statistic sets and their graphs

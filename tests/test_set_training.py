@@ -408,6 +408,47 @@ def test_time_sets_keeps_nothing_and_estimates_up_to_the_cap(cfg, store):
     assert len(store.list("diagnostic")) == 2
 
 
+@pytest.mark.parametrize("wall_s, max_passes, allowed, passes, stop", [
+    (55.0, 1000, 5, 5, "wall_clock"),     # the fifth pass ends at 60 s, the first past the cap
+    (50.0, 1000, 5, 5, "wall_clock"),     # the fourth ends at 50 s, on the cap and not past it: one more runs
+    (15.0, 1000, 1, 1, "wall_clock"),     # the first pass ends past the cap
+    (5.0, 1000, 1, 1, "wall_clock"),      # the preparation alone is past it: one pass all the same
+    (55.0, 3, 5, 3, "max_passes"),        # the most passes come first
+    (55.0, 5, 5, 5, "wall_clock"),        # a tie: the training reads its clock before its count of passes
+], ids=["past-the-cap", "on-the-cap", "first-pass-past", "preparation-past", "most-passes", "tie"])
+def test_a_timings_estimate_runs_to_the_first_pass_past_the_cap(wall_s, max_passes, allowed, passes, stop):
+    """A timing's estimate, from a preparation of 6 s, a scaling's simulation of 4 s, a pass of 8 s and its validation
+    of 2 s: the training reads its clock after each pass, its preparation counted, and stops once it is past the cap,
+    so the cap allows the passes up to the first that ends past it, one at least; the training runs those or the most
+    passes, the fewer, and on a tie stops at the cap. Its minutes are the preparation, the scaling's simulation and each
+    pass with its validation; its rows an hour a pass's rows over a pass with its validation."""
+    seconds = {"preparation": 6.0, "scaling": 4.0, "pass": 8.0, "validation": 2.0}
+    estimate, losses = set_training.timing_estimate(seconds, {"training": 1.5, "validation": -0.25}, wall_s=wall_s,
+                                                     max_passes=max_passes, pass_rows=64)
+    assert estimate == {"wall_s": wall_s, "max_passes": max_passes, "passes_the_cap_allows": allowed,
+                        "passes": passes, "stop": stop, "minutes": (10.0 + 10.0 * passes) / 60,
+                        "rows_an_hour": 64 * 3600 / 10.0}
+    assert losses == {"training": 1.5, "validation": -0.25}
+    json.dumps(estimate, allow_nan=False)
+
+
+def test_a_timings_loss_that_is_not_finite_is_recorded_as_none_and_warned_about(caplog):
+    """A timed pass's loss that is not finite, as when no row it read held a finite recording, is recorded as None and
+    warned about, the other as it came; the estimate is the same."""
+    seconds = {"preparation": 6.0, "scaling": 4.0, "pass": 8.0, "validation": 2.0}
+    finite, _losses = set_training.timing_estimate(seconds, {"training": 1.5, "validation": 1.0}, wall_s=55.0,
+                                                   max_passes=1000, pass_rows=64)
+    for lost in (math.nan, math.inf, -math.inf):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="core.SBI.set_training"):
+            estimate, losses = set_training.timing_estimate(seconds, {"training": 1.5, "validation": lost},
+                                                            wall_s=55.0, max_passes=1000, pass_rows=64)
+        assert losses == {"training": 1.5, "validation": None} and estimate == finite
+        said = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+        assert len(said) == 1 and "validation loss is not finite" in said[0], said
+        json.dumps(losses, allow_nan=False)
+
+
 # Its frames: a training batch of 2^16 frames, two rows or so, and a call of 2^19, with which the rows this seed draws
 # make four calls a pass, of five batches or more each.
 _RESUMED = dict(batch_frames=2 ** 16, call_frames=2 ** 19)

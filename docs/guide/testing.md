@@ -326,7 +326,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (79 tests, 11 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (86 tests, 11 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -346,8 +346,10 @@ and the session guards).
   the recording the step is measured beside padded in whole frames; the range the training read
   widened by each training batch and by nothing else (the scaling's pass, the validation, the
   representation, the elements, a check of a batch's recordings), the best state put back with the
-  range of every pass; the element spread's thresholds fitted on the validation set; and a set
-  posterior of another format refused by its format; each
+  range of every pass; the element spread's thresholds fitted on the validation set; a timing's
+  estimate running to the first pass that ends past its cap, one at least, the most passes when they
+  come first and the cap on a tie, and a timed loss that is not finite recorded as none and warned
+  about; and a set posterior of another format refused by its format; each
   of the trainer's settings (the rows of a pass and of the validation, the frames of a batch and of a
   call, the passes, the wall-clock budget, a number or a set unknown, nothing left to read) refused
   under its own key before anything runs; a family too short for its readers refused, a family
