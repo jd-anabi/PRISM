@@ -987,7 +987,10 @@ in the manifest and in `results.json`, hold `mode` `sets` and `what` `set step`,
 and the hash of its file, the seed and the step divisor, 2; the observations simulated, read at both
 steps and left out (one none of whose recordings is finite at one step or both is left out and
 counted), with the time scales drawn again past the guard at half the step (`time_scales_redrawn`,
-or the rows, `rows_redrawn`, for a narrowed posterior); the recordings not finite at each step;
+or the rows, `rows_redrawn`, for a narrowed posterior) and, beside them, how many of those the
+guard at the step would have drawn again too (`time_scales_redrawn_at_the_step`, or
+`rows_redrawn_at_the_step`), the rest drawn again for half the step alone; the recordings not
+finite at each step;
 the classifier's pairs and those left out, the representations scored and told right, its accuracy,
 the line past chance and whether it is past it, and each way's pairs fitted and held out, its epochs,
 its best epoch and held-out loss and how it stopped (None when fewer than 4 pairs are finite, and no

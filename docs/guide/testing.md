@@ -301,7 +301,7 @@ and the session guards).
   handed, and the reference amplitude where the family draws none; a time scale too short for its
   stride and results that do not fit, each before anything is drawn; two channels, a processor
   and an entry point the model does not declare refused; and the step divisor: a divisor of 1
-  today's call bit for bit, a divisor of 2 doubling each stride and the settling's steps and halving
+  today's call bit for bit, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving
   each step, the kernel's printed source the same at both, and a divisor that is not a whole number
   from 1 refused. `tests/test_set_encoder.py` (50 tests, 10
   of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
@@ -406,14 +406,17 @@ and the session guards).
   recorded, and never recordings of another design, whatever is given, naming the recording, before
   anything is written. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
-  `tests/test_set_calibration.py` (19 tests, 1 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (20 tests, 1 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
   networks fresh: on the processor, a check's seeds sharing no stream with a training's, its
   validation's or another check's; its truths the trainer's rows at the check's seed, a time scale
   past the guard drawn again and counted, at the design given, the check's generator read for no
-  design; a truth covered at a level inside the central interval of that mass, both ends included,
+  design; the guard at half the step reading twice the fine steps, every row past it at the step
+  past it there and more besides, a divisor that is not a whole number from 1 refused, and the truths
+  drawn at half the step none past it, the ones drawn again counted with, beside them, the fewer the
+  guard at the step would have drawn again too; a truth covered at a level inside the central interval of that mass, both ends included,
   and a level's line four binomial errors under it, or under a calibrated posterior's expected
   coverage where few draws put that under the level; a flow draw that is not finite left out of its
   observation's ranks and spread and counted, an observation with none left unranked, and with every
@@ -467,7 +470,8 @@ and the session guards).
   out and counted, and its record; the input use's arithmetic on rows and networks standing in, each
   part's mean over the stand-in rows, the rows read, the loss as read and each part's rise over the
   rows both of whose losses are finite; what each check drew again named for what was drawn, time
-  scales for an amortized posterior and whole rows for a narrowed one; and each check's settings, the
+  scales for an amortized posterior and whole rows for a narrowed one, the step check's beside the
+  count of them the guard at the step would have drawn again too; and each check's settings, the
   device, the seed and a design outside the family each refused under its own key before anything is
   drawn; and a set posterior
   choosing the generic set twice written and read back, its two choices two parts named apart, each
@@ -1068,7 +1072,7 @@ which they run on the card, run them alone, from the repository root:
   read at its frequency; the keys; a recording that blows up; one launch; an observed recording
   reduced as a simulated one, bit for bit; a time scale too short for its stride, and results
   that do not fit, each before anything is drawn; and the step divisor (three tests): a divisor of 1
-  the call's own bits, a divisor of 2 doubling each stride and the settling's steps and halving each
+  the call's own bits, on a clock computed apart from the call, a divisor of 2 doubling each stride and the settling's steps and halving each
   step, its recordings at the same lengths and places, and the kernel's printed source the same at
   both.
 - `tests/test_set_encoder.py`, 10: on the card, another order of a row's recordings within 1e-6

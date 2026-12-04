@@ -246,7 +246,8 @@ def test_a_step_check_leaves_out_and_counts_what_it_cannot_read(cfg, held, monke
                             "classifier", "log_density"}
     assert (results["mode"], results["what"], results["seed"], results["step_divisor"]) == ("sets", "set step", 5, 2)
     assert results["design"] == {"name": "design", "sha256": digest}
-    assert results["observations"] == {"simulated": 8, "read": 6, "left_out": 2, "time_scales_redrawn": 0}
+    assert results["observations"] == {"simulated": 8, "read": 6, "left_out": 2, "time_scales_redrawn": 0,
+                                       "time_scales_redrawn_at_the_step": 0}
     assert results["recordings_not_finite"] == {"step": 2, "half": 2}
     told = results["classifier"]
     assert (told["pairs"], told["scored"], told["left_out"]) == (6, 12, 0)
@@ -268,14 +269,16 @@ def _narrowed_alike(posterior):
 def test_a_step_check_names_what_its_truths_drew_again(cfg, held, monkeypatch, narrowed):
     """The step check counts what its truths drew again past the guard at half the step under the name of what was
     drawn: a time scale alone for an amortized posterior (``time_scales_redrawn``), a whole row inside the region for a
-    narrowed one (``rows_redrawn``), whose record holds the consent it was read under."""
+    narrowed one (``rows_redrawn``), whose record holds the consent it was read under; and beside it, under that name
+    at the step, how many of them the guard at the step would have drawn again too."""
     posterior = _narrowed_alike(held.posterior) if narrowed else held.posterior
     design = _design(held.experiment, (None, 1.5), (None, 1.5))
     real_drawn = set_calibration.drawn_observations
 
     def drawn_observations(c, p, prior, designs, **kwargs):
-        # The truths drawn for the posterior that stands in, as the step check draws them; the count set apart.
-        return replace(real_drawn(c, held.posterior, prior, designs, **{**kwargs, "device": _CPU}), redrawn=5)
+        # The truths drawn for the posterior that stands in, as the step check draws them; the counts set apart.
+        return replace(real_drawn(c, held.posterior, prior, designs, **{**kwargs, "device": _CPU}), redrawn=5,
+                       past_at_the_step=3)
 
     monkeypatch.setattr(set_calibration, "drawn_observations", drawn_observations)
     monkeypatch.setattr(set_calibration, "simulated_at",
@@ -283,8 +286,9 @@ def test_a_step_check_names_what_its_truths_drew_again(cfg, held, monkeypatch, n
     monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
     results = set_checks.step_check_sets(cfg, posterior, design, observations=4, seed=5, store=held.store).results
     key = "rows_redrawn" if narrowed else "time_scales_redrawn"
-    assert results["observations"][key] == 5 and set(results["observations"]) == {"simulated", "read", "left_out",
-                                                                                   key}, results["observations"]
+    assert results["observations"][key] == 5 and results["observations"][f"{key}_at_the_step"] == 3
+    assert set(results["observations"]) == {"simulated", "read", "left_out", key, f"{key}_at_the_step"}, \
+        results["observations"]
     assert results.get("accepted") == (["truncated"] if narrowed else None)
 
 

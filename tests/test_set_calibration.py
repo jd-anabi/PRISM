@@ -197,6 +197,54 @@ def test_a_checks_truths_are_drawn_as_training_rows_are(cfg, held):
     assert torch.allclose(latent[:, others].float(), first[:, others].float(), rtol=1e-5, atol=1e-5)
 
 
+def test_the_guard_at_half_the_step_reads_twice_the_steps_and_counts_what_the_step_would_draw_again(cfg, held,
+                                                                                                    monkeypatch):
+    """The step check's draws read the fine-step guard at a step divisor: a whole number from 1, another refused; at
+    half the step a row is past the guard exactly when the trainer's own guard finds a recording of twice its frames
+    less one, more one, past it, so every row past it at the step is past it at half the step, and more are. With a
+    fine step a thousand times shorter, truths of two recordings of 2 s drawn at half the step are none of them past
+    the guard there, some were drawn again, and of those the draws count the ones the guard at the step would have
+    drawn again too, fewer; drawn at the step, that count is the count drawn again."""
+    posterior = held.posterior
+    for wrong in (0, -1, True, 1.5, "2"):
+        with pytest.raises(ValueError, match="whole number"):
+            set_calibration.row_draws(cfg, posterior, held.prior, step_divisor=wrong)
+    step = set_calibration.row_draws(cfg, posterior, held.prior)
+    half = set_calibration.row_draws(cfg, posterior, held.prior, step_divisor=2)
+    assert type(step) is set_training.RowDraws and isinstance(half, set_training.RowDraws)
+    assert half.step_divisor == 2 and (half.dt_exp, half.dt_nd_min) == (step.dt_exp, step.dt_nd_min)
+    step.dt_nd_min = half.dt_nd_min = 2.5e-5
+    with rng.seeded(11, _CPU):
+        latent = step.latent.sample((4096,))
+    _nd, rescale = set_training.to_typed(step.T(latent), step.names, step.model_names)
+    t_scales = rescale[:, step.t_column]
+    for frames in (1, 2, 1000, 2000):
+        longest = torch.full((4096,), frames, dtype=torch.int64)
+        at_half = half.past_the_guard(t_scales, longest)
+        twice = torch.full_like(longest, 2 * (frames - 1) + 1)
+        assert torch.equal(at_half, step.past_the_guard(t_scales, twice)), frames
+        at_step = step.past_the_guard(t_scales, longest)
+        assert not bool((at_step & ~at_half).any()), f"a row past the guard at the step is past it at half ({frames})"
+        if frames == 2000:
+            assert int(at_half.sum()) > int(at_step.sum()) > 0
+    real = set_calibration.row_draws
+
+    def finer(*args, **kwargs):
+        draws = real(*args, **kwargs)
+        draws.dt_nd_min = 2.5e-5
+        return draws
+
+    monkeypatch.setattr(set_calibration, "row_draws", finer)
+    designs = set_calibration.design_of(cfg, posterior, _design(held.experiment, (None, 2.0), (None, 2.0)))
+    drawn = {divisor: set_calibration.drawn_observations(cfg, posterior, held.prior, designs, count=256, name="step",
+                                                         seed=3, device=_CPU, step_divisor=divisor)
+             for divisor in (2, 1)}
+    longest = drawn[2].rows.designs.frames.max(dim=1).values
+    assert not bool(half.past_the_guard(drawn[2].rows.rescale[:, half.t_column], longest).any())
+    assert 0 < drawn[2].past_at_the_step < drawn[2].redrawn
+    assert drawn[1].past_at_the_step == drawn[1].redrawn > 0
+
+
 # ── coverage, the line, the floor ────────────────────────────────────────────────────────────────────────────────────
 class _Drawn:
     """A flow stand-in: every observation's draws are ``values`` (draws, parameters), as (draws, rows, parameters)."""

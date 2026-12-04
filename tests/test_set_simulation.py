@@ -24,10 +24,11 @@ designs drawn at lengths of 240 and 480 frames:
     * The same keys give the same batch, other keys another, and torch's own generator is left as it was.
     * A recording that blows up is marked not finite, and its neighbours are as they would be.
     * A batch is one launch when it fits.
-    * At a step divisor of 1 a batch is today's, bit for bit, its clock the same; at 2 each recording's stride is
-      twice its own and its step half, the settling's steps twice as many and its step half, and the kernel launched is
-      the same, its printed source unchanged; a divisor that is not a whole number from 1 is refused before anything
-      of the call is read.
+    * At a step divisor of 1 a batch is today's, bit for bit, its clock the same, and that clock is the one computed
+      apart from the call, from the configuration's frame interval, fine step and settling; at 2 each recording's
+      stride is twice its own and its step half, the settling's steps twice as many and its step half, and the kernel
+      launched is the same, its printed source unchanged; a divisor that is not a whole number from 1 is refused before
+      anything of the call is read.
     * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses a drive
       and tones that are not its inputs, and ``normalised`` writes nothing it is handed.
     * Every drive layout the experiment's own designs take is test-launched when the call is prepared.
@@ -767,7 +768,10 @@ def _clocks(monkeypatch) -> list:
 def test_a_divisor_of_one_is_todays_set_call_bit_for_bit(cfg, simulator, monkeypatch):
     """A batch at a step divisor of 1 is today's batch, bit for bit, for a design of two lengths and two conditions
     beside a spontaneous recording at two time scales; its launch reads the same clock, every tensor of it the same
-    bits and its settling the same."""
+    bits and its settling the same. That clock is the one computed here apart from the call: each row's stride the
+    ceiling of its frame's certified steps less a millionth of them (the frame interval over its time scale, read in
+    single precision, over the fine step), the recordings the longest first, then the longer stride, then by row and slot,
+    each one's step its frame's model time over its stride, and the settling the configuration's."""
     designs = _repeated(designs_of(_two_conditions(), _SLOTS), len(_TWO_T_SCALES))
     nd, rescale = _rows(cfg, _TWO_T_SCALES)
     launches = _clocks(monkeypatch)
@@ -780,6 +784,22 @@ def test_a_divisor_of_one_is_todays_set_call_bit_for_bit(cfg, simulator, monkeyp
         assert torch.equal(_bits(getattr(second.clk, name)), _bits(getattr(first.clk, name))), name
     for name in ("n_transient", "transient_step", "dt_exp"):
         assert getattr(second.clk, name) == getattr(first.clk, name), name
+    t_scales = [float(value) for value in rescale[:, cfg.rescale_idx["t_scale"]].double()]
+    strides = [math.ceil((1 - 1e-6) * (cfg.dt_exp / t_scale / cfg.dt_nd_min)) for t_scale in t_scales]
+    assert strides == [11, 4]
+    lengths = [length for _condition, length in _SLOTS]
+    order = sorted(((row, slot) for row in range(len(t_scales)) for slot in range(len(_SLOTS))),
+                   key=lambda pair: (-lengths[pair[1]], -strides[pair[0]]))
+    assert order == [(0, 0), (0, 2), (0, 3), (1, 0), (1, 2), (1, 3), (0, 1), (1, 1)]
+    assert first.clk.strides.tolist() == [strides[row] for row, _slot in order]
+    assert first.clk.frames.tolist() == [lengths[slot] for _row, slot in order]
+    expected_t = torch.tensor([t_scales[row] for row, _slot in order], dtype=torch.float64)
+    expected_step = torch.tensor([cfg.dt_exp / t_scales[row] / strides[row] for row, _slot in order],
+                                 dtype=torch.float64)
+    assert torch.equal(_bits(first.clk.t_scale), _bits(expected_t))
+    assert torch.equal(_bits(first.clk.step), _bits(expected_step))
+    assert (first.clk.n_transient, first.clk.transient_step, first.clk.dt_exp) == \
+        (cfg.steady_idx, cfg.dt_nd_min, cfg.dt_exp)
 
 
 @pytest.mark.gpu

@@ -5033,7 +5033,8 @@ def _leg_step_check_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_calibration, "design_of", _design)
     monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(set_checks.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
-    monkeypatch.setattr(set_calibration, "drawn_observations", lambda *a, **k: SimpleNamespace(redrawn=0))
+    monkeypatch.setattr(set_calibration, "drawn_observations",
+                        lambda *a, **k: SimpleNamespace(redrawn=0, past_at_the_step=0))
     monkeypatch.setattr(set_calibration, "simulated_at", lambda *a, **k: simulated)
     monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((4, 8)), []))
     posterior = SimpleNamespace(id="posterior", name="",

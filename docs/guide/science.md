@@ -1998,8 +1998,12 @@ check of its own that asks the same (`core.SBI.set_checks.step_check_sets`; the 
   at half the step and then at the step. At half the step every stride is doubled and every step
   halved, and the settling's steps with them, so the frames fall at the same times and the settling
   lasts as long. A recording at half the step takes twice the fine steps, so each time scale is drawn
-  inside the simulator's fine-step guard at half the step, and every truth drawn runs at both. The
-  two traces of one truth are not one trace read twice: the noise is drawn at each fine step, so
+  inside the simulator's fine-step guard at half the step, and every truth drawn runs at both. That
+  narrows the truths a little against the ones the posterior was trained on, which were drawn inside
+  the guard at the step: the record counts the time scales drawn again at half the step and, beside
+  them, how many of those the guard at the step would have drawn again too, so that the rest, drawn
+  again for half the step alone, can be read. The two traces of one truth are not one trace read
+  twice: the noise is drawn at each fine step, so
   halving the step draws another path. What the check can see is whether the posterior's reading of
   a truth changes in distribution.
 - **The classifier.** Each observation read at both steps gives a pair of representations, the

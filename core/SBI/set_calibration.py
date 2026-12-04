@@ -215,12 +215,16 @@ class _GuardAtDivisor(RowDraws):
     """The set trainer's draws, the fine-step guard read at a step divisor (``step_divisor``): at it a recording's fine
     steps after its first frame are its stride times the divisor times its frames less one, so a row is past the guard
     exactly when its longest recording, of that many frames less one times the divisor, more one, is past it at the
-    step."""
+    step. Every row past the guard at the step is past it at the divisor too; ``past_at_the_step`` counts, of the rows
+    found past it at the divisor and so drawn again, those the guard at the step would have drawn again as well."""
     step_divisor = 1
+    past_at_the_step = 0
 
     def past_the_guard(self, t_scales: torch.Tensor, longest: torch.Tensor) -> torch.Tensor:
         gaps = longest.to("cpu", torch.int64) - 1
-        return super().past_the_guard(t_scales, gaps * self.step_divisor + 1)
+        past = super().past_the_guard(t_scales, gaps * self.step_divisor + 1)
+        self.past_at_the_step += int((super().past_the_guard(t_scales, longest) & past).sum())
+        return past
 
 
 def row_draws(cfg, posterior, prior, *, step_divisor: int = 1) -> RowDraws:
@@ -337,12 +341,15 @@ def _kept(room: dict, call: SetBatch, start: int) -> None:
 class Drawn:
     """Observations drawn at a design and not yet simulated (``drawn_observations``): ``rows``, their truths and their
     designs; ``calls``, the rows cut into calls; ``keys``, each call's pair of keys; ``word``, the seed of the starts'
-    generator; and ``redrawn``, the time scales drawn again."""
+    generator; ``redrawn``, the time scales drawn again (for a narrowed posterior, the rows) past the guard at the
+    step divisor they were drawn at; and ``past_at_the_step``, of those, the ones the guard at the step would have
+    drawn again too (all of them at a divisor of 1)."""
     rows: Rows
     calls: tuple
     keys: tuple
     word: int
     redrawn: int
+    past_at_the_step: int
 
 
 @torch.no_grad()
@@ -351,8 +358,9 @@ def drawn_observations(cfg, posterior, prior, designs: Designs, *, count: int, n
     """``count`` observations of the check ``name`` at the seed ``seed`` for the set posterior ``posterior``, trained
     from ``prior`` (a ``LoadedPrior``), drawn at ``designs`` (``design_of``'s), torch's generators seeded on the card
     ``device`` (the module's account): their truths, the guard read at the step divided by ``step_divisor``
-    (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator. A narrowed
-    posterior's region its truths cannot be drawn inside is refused under the posterior (``drawn_inside``)."""
+    (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator, with what
+    was drawn again past the guard there and how much of it the guard at the step would have drawn again too. A
+    narrowed posterior's region its truths cannot be drawn inside is refused under the posterior (``drawn_inside``)."""
     card = torch.device(device)
     draws = row_draws(cfg, posterior, prior, step_divisor=step_divisor)
     generator = check_generator(name, seed)
@@ -362,7 +370,8 @@ def drawn_observations(cfg, posterior, prior, designs: Designs, *, count: int, n
     calls = set_training.split_calls(rows, int(training["call_frames"]), int(training["batch_frames"]))
     keys = [training_rows.pass_keys(generator) for _call in calls]
     word = int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64))
-    return Drawn(rows=rows, calls=tuple(calls), keys=tuple(keys), word=word, redrawn=draws.redrawn)
+    return Drawn(rows=rows, calls=tuple(calls), keys=tuple(keys), word=word, redrawn=draws.redrawn,
+                 past_at_the_step=draws.redrawn if step_divisor == 1 else draws.past_at_the_step)
 
 
 @torch.no_grad()

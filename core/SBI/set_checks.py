@@ -5,7 +5,9 @@ each part of the input, how far the posterior's loss rises when each part its en
 THE STEP CHECK (``step_check_sets``). Observations are drawn at a design as the calibration draws its own
 (``set_calibration.drawn_observations``, the check's name ``"step"``): the same truths, the same design, the same keys
 and the same starts for both steps, each time scale drawn inside the simulator's fine-step guard at half the step, so
-that every truth runs at both. They are simulated at half the step (a step divisor of ``HALF``) and then at the step
+that every truth runs at both; the record counts the time scales drawn again past the guard at half the step
+(``time_scales_redrawn``) and, beside them, how many of those the guard at the step would have drawn again too
+(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the step (a step divisor of ``HALF``) and then at the step
 (``set_calibration.simulated_at``), each read by the posterior's encoder (``set_calibration.read_observations``) and
 let go before the next. An observation none of whose recordings is finite at one step or both is left out of both
 readings, and counted. Two readings follow, over the observations read:
@@ -56,8 +58,9 @@ A NARROWED POSTERIOR (core/SBI/set_rounds.py). Both checks draw as the calibrati
 truths and rows are drawn inside its region at its round's design (``set_calibration.row_draws``): the step check's at
 both steps, at the design its round was trained at alone, another refused under the design; the input use's held-out and
 stand-in rows at its round's design, none drawn. Their results hold, under ``accepted``, the consents it was read under,
-and count the rows drawn again whole past the guard as ``rows_redrawn`` where an amortized posterior's count its time
-scales drawn again as ``time_scales_redrawn`` (``set_calibration.redrawn_key``). A region its truths or rows cannot be
+and count the rows drawn again whole past the guard as ``rows_redrawn`` (the step check's beside them as
+``rows_redrawn_at_the_step``) where an amortized posterior's count its time scales drawn again as
+``time_scales_redrawn`` (``set_calibration.redrawn_key``). A region its truths or rows cannot be
 drawn inside is refused under the posterior (``set_calibration.drawn_inside``).
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets step`` and
@@ -360,10 +363,12 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
                  f"{difference['mean']:+.4f} (standard error {error}) over {difference['observations']:,} "
                  f"observations" + ("; beyond three standard errors." if difference["beyond"] else "."))
     settings = {"design": design.name, "observations": count, "seed": seed}
+    redrawn = set_calibration.redrawn_key(posterior)
     results = _plain({"mode": "sets", "what": "set step", "design": {"name": design.name, "sha256": digest},
                       "seed": seed, "step_divisor": HALF,
                       "observations": {"simulated": count, "read": n_read, "left_out": count - n_read,
-                                       set_calibration.redrawn_key(posterior): int(drawn.redrawn)},
+                                       redrawn: int(drawn.redrawn),
+                                       f"{redrawn}_at_the_step": int(drawn.past_at_the_step)},
                       "recordings_not_finite": {"step": step_lost, "half": half_lost},
                       "classifier": told, "log_density": difference})
     if set_inference.narrowed_region(posterior) is not None:
