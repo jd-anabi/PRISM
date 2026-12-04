@@ -250,8 +250,9 @@ rules:
   `build_inference`, `build_run_host`), the tiny real prior+posterior, and `CODE_ROOTS` plus
   `CODE_FILES`, the directories and top-level files the source scans walk.
 - `core/tool/` — the command-line tool: `python -m core --help` lists every subcommand (the stages
-  `prior train validate infer tsnpe`, the diagnostics `sbc identifiability ablation probes`
-  (band/mask/drive), plus `smoke` and `artifacts` (list/show/note/rm/sweep/summary)). `scripts/` is
+  `prior train validate infer tsnpe`; the sets of recordings `sets` (train/infer), the diagnostics
+  `sbc identifiability ablation probes` (band/mask/drive), plus `smoke` and `artifacts`
+  (list/show/note/rm/sweep/summary)). `scripts/` is
   gone: git history and the gitignored `archive/scripts/` keep its scripts. The Records screen is the
   store's front end in the window, over the same `core/artifacts/` engine the tool's `artifacts`
   family reads.
