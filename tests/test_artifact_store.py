@@ -5041,6 +5041,35 @@ def _leg_input_use_sets(case, monkeypatch, tmp_path):
     return cfg, lambda: set_checks.input_use_sets(cfg, posterior, rows=rows, seed=1, store=_EntryStore(case))
 
 
+def _leg_round_sets(case, monkeypatch, tmp_path):
+    """The narrowing round's leg. It hands its working config to the drawing of its region before anything is spent,
+    so the seam is there: the drawing, standing in, writes on the config it is handed and, for "boom", raises after
+    that write; for "success" the region's designs and the set trainer's training of the posterior stand in too, and
+    the stage returns the record. Its own pre-spend refusal is a level that is not between 0 and 1."""
+    from core.SBI import set_rounds, set_training
+
+    cfg = _nad_cfg()
+
+    def _region(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(drawn=1, left_out=0)
+
+    monkeypatch.setattr(set_rounds, "region_of", _region)
+    monkeypatch.setattr(set_rounds, "designs_at", lambda *a, **k: None)
+    monkeypatch.setattr(set_training, "trained_posterior", lambda *a, **k: SimpleNamespace(name="", id="posterior"))
+    parent = SimpleNamespace(id="parent", name="", region=None, accepted=[], sets=(), experiment=None,
+                             encoder=SimpleNamespace(learned=False),
+                             manifest=SimpleNamespace(config={"model": cfg.model}, parents={"prior": "prior"}))
+    observation = SimpleNamespace(id="observation", name="", digest="0" * 16, recordings=(),
+                                  manifest=SimpleNamespace(config={"model": cfg.model},
+                                                           body={"source": {"kind": "experimental"}}))
+    level = 1.5 if case == "refusal" else 0.999
+    return cfg, lambda: set_rounds.round_sets(cfg, parent, _prior_stub(), observation, hpd_level=level, seed=1,
+                                              store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -5067,6 +5096,7 @@ _UNTOUCHED_LEGS = {
     "predictive_check_sets": _leg_predictive_check_sets,
     "step_check_sets": _leg_step_check_sets,
     "input_use_sets": _leg_input_use_sets,
+    "round_sets": _leg_round_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -5101,6 +5131,7 @@ _REFUSAL_FIELDS = {
     "predictive_check_sets": "observations",
     "step_check_sets": "observations",
     "input_use_sets": "rows",
+    "round_sets": "hpd_level",                       # a level that is not between 0 and 1
 }
 
 
@@ -5111,8 +5142,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, the inference from sets of
     recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
-    core/SBI/set_predictive.py, and the step check and the use of each part of the input of a set posterior,
-    core/SBI/set_checks.py. Read off the source
+    core/SBI/set_predictive.py, the step check and the use of each part of the input of a set posterior,
+    core/SBI/set_checks.py, and the narrowing round of a set posterior, core/SBI/set_rounds.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5150,6 +5181,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     # The step check compares a set posterior's readings at the step and at half of it, and the input use how far its
     # loss rises when each part of its input is replaced by its mean.
     want |= {("core/SBI/set_checks.py", n) for n in ("step_check_sets", "input_use_sets")}
+    # The narrowing round trains a set posterior on rows drawn inside a region of its parent at one observation.
+    want |= {("core/SBI/set_rounds.py", "round_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

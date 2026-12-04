@@ -66,7 +66,19 @@ with its condition rebuilt from its record, its frame interval, its frames, its 
 read it; refused, under the observation, for one that is not there, of another mode or another model, whose record lacks
 a part it reads, whose file of recordings cannot be read or does not hold the recordings its record describes, or whose
 recordings do not give its digest again (``recordings_digest``). Its channel is compared with a posterior's where one
-reads it, as an inference compares an experiment's (core/SBI/set_predictive.py).
+reads it, as an inference compares an experiment's (``recorded``, which checks it as an inference checks its
+recordings). An observation simulated from a known truth (``write_set_observation`` given it) holds that truth in its
+source, of kind ``"simulated"``, its non-dimensional parameters under ``params`` and its dimensional ones under
+``rescale``; a bench observation's source is of kind ``"experimental"``.
+
+A NARROWED POSTERIOR'S READING (``narrowed_reading``). A posterior a narrowing round trained (core/SBI/set_rounds.py)
+was trained inside a region drawn around one observation, at that observation's design. Recordings of another design
+(another count of recordings, or a recording under another condition, its components set otherwise among them, or of
+other frames, in their order) are refused whatever is accepted, naming the first recording that differs or the count
+(``refuse_another_design``); recordings of the same design whose digest is not the region's observation's are refused
+under the consent to read another observation, naming both digests, and with that consent read, warned about, and the
+consent recorded. The inference's results then hold, under ``accepted``, the consents the posterior was read under and
+that one after them; an amortized posterior's results hold no ``accepted``.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
 (core/tool/sets.py) reaches this module, ``sets sbc`` through the calibration's checks of a design and its reading of
@@ -619,13 +631,166 @@ def recordings_digest(traces: Sequence[torch.Tensor]) -> str:
     return digest.hexdigest()[:16]
 
 
-def _condition_record(condition) -> "dict | None":
+def condition_record(condition) -> "dict | None":
+    """The record of a recording's ``condition`` (an ``experiments.Condition``), as an observation's record and a
+    narrowed posterior's region hold it: its name and its components, each with its kind, its entry point, its settings
+    and its sign; None for a spontaneous recording."""
     if condition is None:
         return None
     return {"name": condition.name,
             "components": [{"kind": component.kind, "entry_point": component.entry_point,
                             "settings": {key: float(value) for key, value in component.settings.items()},
                             "sign": int(component.sign)} for component in condition.components]}
+
+
+def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], *, width: int,
+                          truth: "torch.Tensor | None" = None) -> str:
+    """Write the observation of the recordings ``observed`` (``checked``'s, or recordings simulated as they would be),
+    made under ``experiment``, read into a representation of ``width``, to ``store`` (the module's account), unnamed;
+    with ``truth``, the parameters they were simulated from in the box's order, its source is ``"simulated"`` and holds
+    them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. Returns
+    its id."""
+    traces = [one.trace for one in observed]
+    digest = recordings_digest(traces)
+    (channel,) = experiment.channels
+    source = {"kind": "experimental" if truth is None else "simulated", "experiment": experiment.name,
+              "recordings": [{"path": one.file["path"], "sha256": one.file["sha256"],
+                              "condition": condition_record(one.condition), "channel": channel.name,
+                              "frame_interval": float(one.given.frame_interval), "frames": one.frames,
+                              "length": one.length} for one in observed]}
+    if truth is not None:
+        values = [float(value) for value in truth.detach().to("cpu", torch.float64).reshape(-1).tolist()]
+        names = list(cfg.params_dict)
+        source["params"] = dict(zip(names, values[:len(names)]))
+        source["rescale"] = dict(zip(list(cfg.rescale_params), values[len(names):]))
+    with store.create("observation", cfg) as w:
+        file_manager.atomic_torch_save({"recordings": traces}, w.payload(RECORDINGS_FILE))
+        w.fingerprints["x_obs"] = digest
+        w.body = {
+            "mode": "sets",
+            "conditioning": {"experiment": experiment.name, "frame_interval": experiment.frame_interval,
+                             "channel": {"name": channel.name, "expr": channel.expr, "scale": channel.scale,
+                                         "offset": channel.offset, "noise": channel.noise},
+                             "width": int(width)},
+            "x_obs_digest": digest,
+            "T_obs_cell": None,
+            "n_obs": len(observed),
+            "forcing_vals": None,
+            "chi_obs_freqs": None,
+            "source": source,
+        }
+    return w.id
+
+
+# ── a narrowed posterior's reading ───────────────────────────────────────────────────────────────────────────────────
+def narrowed_region(posterior):
+    """The region a narrowed set posterior's round drew its rows inside (``set_rounds.SetRegion``), None for an
+    amortized posterior."""
+    return getattr(posterior, "region", None)
+
+
+def slots_of(observed: Sequence) -> list[dict]:
+    """The design of the recordings ``observed`` (each with its ``condition`` and its ``frames``), in their order, as a
+    narrowed posterior's region holds its round's: each recording's condition record (``condition_record``) and its
+    frames."""
+    return [{"condition": condition_record(one.condition), "frames": int(one.frames)} for one in observed]
+
+
+def _slot_said(slot: dict, other: "dict | None" = None) -> str:
+    held = slot["condition"]
+    if held is None:
+        what = "spontaneous"
+    else:
+        what = f"under the condition {held['name']!r}"
+        if other is not None and other["condition"] is not None and other["condition"]["name"] == held["name"] \
+                and other["condition"] != held:
+            what += " as its components are set there"
+    return f"{what}, of {int(slot['frames']):,} frames"
+
+
+def refuse_another_design(posterior, slots: Sequence[dict], labels: Sequence[str], *, field: str) -> None:
+    """Refuse, under ``field``, recordings of another design (``slots``, ``slots_of``'s, each named by ``labels``) than
+    the one the narrowed posterior ``posterior``'s round was trained at: another count of recordings, or a recording,
+    the first that differs, under another condition (its components set otherwise among them) or of other frames, in
+    their order. Nothing for an amortized posterior."""
+    region = narrowed_region(posterior)
+    if region is None:
+        return
+    held, slots, label = list(region.design), list(slots), _posterior_label(posterior)
+    alone = "a narrowed posterior reads recordings of the design its round was trained at alone"
+    if len(slots) != len(held):
+        given = f"{len(slots)} recording{'' if len(slots) == 1 else 's'} {'is' if len(slots) == 1 else 'are'} given"
+        raise Refusal(f"The posterior '{label}' was narrowed around an observation of {len(held)} recording"
+                      f"{'' if len(held) == 1 else 's'}, and {given}: {alone}, each recording in its place.",
+                      field=field)
+    for number, (text, slot, kept) in enumerate(zip(labels, slots, held), start=1):
+        if slot != kept:
+            raise Refusal(f"{text} is {_slot_said(slot, kept)}, and the posterior '{label}' was narrowed at a design "
+                          f"whose recording {number} is {_slot_said(kept, slot)}: {alone}, each recording under its "
+                          f"condition and of its frames, in its order.", field=field)
+
+
+def accepted_of(posterior) -> list:
+    """The consents the set posterior ``posterior`` was read under (``set_records.load_set_posterior``): none for an
+    amortized posterior, the consent to read a narrowed one for a narrowed one."""
+    return list(getattr(posterior, "accepted", None) or [])
+
+
+def narrowed_reading(posterior, slots: Sequence[dict], labels: Sequence[str], digest: str, accept, *,
+                     design_field: str) -> "list | None":
+    """The consents a narrowed posterior's reading of recordings (``slots``, named by ``labels``, of the digest
+    ``digest``) records, None for an amortized posterior: recordings of another design refused under ``design_field``
+    whatever is accepted (``refuse_another_design``); recordings of another digest than the observation the region was
+    drawn around refused under the consent to read another observation, unless ``accept`` (an ``Accept``) gives it, and
+    then read, warned about and that consent recorded after the posterior's own."""
+    region = narrowed_region(posterior)
+    if region is None:
+        return None
+    refuse_another_design(posterior, slots, labels, field=design_field)
+    accepted = accepted_of(posterior)
+    if digest == region.observation_digest:
+        return accepted
+    label = _posterior_label(posterior)
+    if accept is None or not accept.other_observation:
+        raise Refusal(f"The posterior '{label}' was narrowed around the observation of digest "
+                      f"{region.observation_digest}, and the recordings given have the digest {digest}: its round was "
+                      f"trained inside the region drawn around that observation alone, and it reads another only with "
+                      f"the consent to read another observation.", field="accept_other_observation")
+    log.warning(f"[sets] the posterior '{label}' was narrowed around the observation of digest "
+                f"{region.observation_digest}, and reads recordings of the digest {digest} with the consent to read "
+                f"another observation: its samples hold only as far as these recordings' posterior lies inside the "
+                f"region drawn around the other.")
+    return accepted + ["other_observation"]
+
+
+def recorded(cfg, posterior, observation) -> tuple:
+    """The recorded ``observation`` (a ``LoadedSetObservation``) checked against the set posterior as an inference
+    checks its recordings (``check_described``): the experiment it stands for and its recordings as ``Observed``.
+    Every refusal under the observation, a model that is not one of one's own under the model."""
+    label = observation.name or observation.id
+    conditions = {}
+    for one in observation.recordings:
+        if one.condition is not None:
+            conditions.setdefault(one.condition.name, one.condition)
+    experiment = replace(posterior.experiment, name=observation.experiment, frame_interval=observation.frame_interval,
+                         channels=(observation.channel,), conditions=tuple(conditions.values()),
+                         recordings=tuple(experiments.Recording(None if one.condition is None else one.condition.name,
+                                                                one.length) for one in observation.recordings))
+    given = [GivenRecording(one.path, None if one.condition is None else one.condition.name, one.frame_interval)
+             for one in observation.recordings]
+    labels = [f"Recording {number} ('{one.path}')" for number, one in enumerate(given, start=1)]
+    try:
+        check_described(cfg, posterior, experiment, given, labels, [one.frames for one in observation.recordings])
+    except Refusal as error:
+        if error.field == "model":
+            raise
+        raise Refusal(f"The observation '{label}' cannot be checked with this posterior: {error}",
+                      field="observation") from None
+    observed = [Observed(given=one, label=text, trace=recording.trace, condition=recording.condition,
+                         frames=recording.frames, length=recording.length,
+                         file={"path": recording.path, "sha256": recording.sha256})
+                for one, text, recording in zip(given, labels, observation.recordings)]
+    return experiment, observed
 
 
 def _summary(samples: torch.Tensor, keys: list[str], assumed) -> list[dict]:
@@ -649,23 +814,29 @@ def _described(summary: list[dict]) -> str:
 @public_entry
 def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *,
                frame_interval: "float | None" = None, n_samples: "int | None" = None, name: str = "", note: str = "",
-               store=None, if_name_taken: str = "refuse"):
+               store=None, if_name_taken: str = "refuse", accept=None):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the bench ``recordings`` (each a
     ``GivenRecording``) made under ``experiment``'s conditions (the module's account), each that gives no frame
     interval of its own at ``frame_interval`` seconds (when not None): ``n_samples`` samples (``N_SAMPLES`` when None).
     The observation is written to ``store`` (the process's store when None), unnamed, and then the inference under
     ``name``, with ``note`` (``if_name_taken`` says what is done with a name another inference takes meanwhile), each
     record only once it is whole, so a stop between the two leaves the observation; returns the inference read back.
+    A narrowed posterior's reading records, in its results' ``accepted``, the consents it was read under, the one
+    ``accept`` (an ``Accept``) gives to read another observation after them when it is used (``narrowed_reading``).
 
     Refused before anything is reduced: a number of samples below 1, under the number of samples; a name that is
     taken; a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
-    experiment's, under the frame interval; and everything ``checked`` refuses. Refused once reduced, before anything
-    is drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
+    experiment's, under the frame interval; everything ``checked`` refuses; and, for a narrowed posterior, recordings
+    of another design than its round's, under the recordings, and of another digest than its region's observation
+    without the consent to read another observation, under that consent. Refused once reduced, before anything is
+    drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     store.assert_name_free("inference", name)
     check_if_name_taken(if_name_taken)
     observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval)
+    accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
+                                recordings_digest([one.trace for one in observed]), accept, design_field="recordings")
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
              f"'{_posterior_label(posterior)}', {n:,} samples to draw.")
     for one in observed:
@@ -678,32 +849,12 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     summary = _summary(samples, keys, cfg.assumed_params)
     log.info(_described(summary))
-    traces = [one.trace for one in observed]
-    digest = recordings_digest(traces)
-    (channel,) = experiment.channels
-    with store.create("observation", cfg) as w:
-        file_manager.atomic_torch_save({"recordings": traces}, w.payload(RECORDINGS_FILE))
-        w.fingerprints["x_obs"] = digest
-        w.body = {
-            "mode": "sets",
-            "conditioning": {"experiment": experiment.name, "frame_interval": experiment.frame_interval,
-                             "channel": {"name": channel.name, "expr": channel.expr, "scale": channel.scale,
-                                         "offset": channel.offset, "noise": channel.noise},
-                             "width": posterior.encoder.width},
-            "x_obs_digest": digest,
-            "T_obs_cell": None,
-            "n_obs": len(observed),
-            "forcing_vals": None,
-            "chi_obs_freqs": None,
-            "source": {"kind": "experimental", "experiment": experiment.name,
-                       "recordings": [{"path": one.file["path"], "sha256": one.file["sha256"],
-                                       "condition": _condition_record(one.condition), "channel": channel.name,
-                                       "frame_interval": float(one.given.frame_interval), "frames": one.frames,
-                                       "length": one.length} for one in observed]},
-        }
-    observation = w.id
+    digest = recordings_digest([one.trace for one in observed])
+    observation = write_set_observation(store, cfg, experiment, observed, width=posterior.encoder.width)
     results = {"posterior_summary": summary, "n_samples": n, "recordings": readings,
                "in_distribution_checked": posterior.spread is not None}
+    if accepted is not None:
+        results["accepted"] = accepted
     with store.create("inference", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_torch_save(samples, w.payload("samples.pt"))
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
@@ -743,8 +894,8 @@ class LoadedSetObservation(Loaded):
     digest: str = ""
 
 
-def _condition_of(record) -> "experiments.Condition | None":
-    """The condition a recording's record holds (``_condition_record``'s), its settings in the order its kind lists
+def condition_of(record) -> "experiments.Condition | None":
+    """The condition a recording's record holds (``condition_record``'s), its settings in the order its kind lists
     them; None for a spontaneous recording."""
     if record is None:
         return None
@@ -783,7 +934,7 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
         channel = experiments.Channel(name=channel["name"], expr=channel["expr"], scale=channel["scale"],
                                       offset=channel["offset"], noise=float(channel["noise"]))
         experiment, frame_interval, digest = held["experiment"], float(held["frame_interval"]), body["x_obs_digest"]
-        records = [(one["path"], one["sha256"], _condition_of(one["condition"]), float(one["frame_interval"]),
+        records = [(one["path"], one["sha256"], condition_of(one["condition"]), float(one["frame_interval"]),
                     int(one["frames"]), float(one["length"])) for one in described]
     except KeyError as missing:
         raise Refusal(f"Observation '{label}' has a record that lacks {missing.args[0]!r}, which every observation of "

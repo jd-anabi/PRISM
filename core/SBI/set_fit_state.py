@@ -8,7 +8,9 @@ identity). Its identity holds ``design``, ``DESIGN``, and the parts the set trai
 prior, the family, the statistic sets, the simulator, the clock, the training's settings, the code, the libraries, the
 network's shape and the kernels (a digest of each kernel's source the set simulation call built, NVRTC's version and the
 card's driver's). Today's lists of kept trainings skip a record whose identity names a design (``fit_state.kept_fits``
-and the two that read it), and this module's list holds only the records of this design (``kept_set_fits``).
+and the two that read it), and this module's list holds only the records of this design (``kept_set_fits``). A
+narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole, which the round that resumes it reads
+back, and its region's digest among its settings; its parents are the prior, the parent posterior and the observation.
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
@@ -66,6 +68,9 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.latent_prior_and_transform",
     "core.SBI.set_training.to_typed",
     "core.SBI.set_training.Rows",
+    "core.SBI.set_training.inside_region",
+    "core.SBI.set_training.RegionPrior",
+    "core.SBI.set_training._repeated",
     "core.SBI.set_training.RowDraws",
     "core.SBI.set_training.batch_length",
     "core.SBI.set_training.call_length",
@@ -81,6 +86,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training._knobs",
     "core.SBI.set_training._chosen",
     "core.SBI.set_training._clock_of",
+    "core.SBI.set_training.Narrowing",
     "core.SBI.set_training.fit_identity",
     "core.SBI.set_training._refuse_what_cannot_train",
     "core.SBI.set_training._refuse_a_changed_identity",
@@ -91,6 +97,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training._state_of",
     "core.SBI.set_training._Training",
     "core.SBI.set_training.train_sets",
+    "core.SBI.set_training.trained_posterior",
     # the set path's own modules, whole: the set encoder, the design draws, the set simulation call, the generic set,
     # the statistic sets and their graphs
     "core.SBI.set_encoder",

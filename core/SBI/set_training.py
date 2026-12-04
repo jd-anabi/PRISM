@@ -20,6 +20,20 @@ otherwise the share outside, by which the drawing again cuts the prior a row of 
 said once, as the training is prepared. The drives are scaled at each entry point as the recordings call scales them,
 by the box's own dimensional parameters; the prior record's forcing part is never read.
 
+A NARROWING ROUND'S ROWS (core/SBI/set_rounds.py hands the trainer a ``Narrowing``). The parameters are drawn from the
+prior restricted to the round's region (``RegionPrior``): the prior's log density inside, minus infinity outside,
+nothing reweighted, drawn by rejection in rounds sized by the share of the prior the region keeps, measured once from a
+fixed seed, so that a draw depends on torch's generators alone and a resumed round draws what the one that never
+stopped drew. Every row is at the design of the observation the region was drawn around, and none is drawn. A row
+whose time scale would take the design's longest recording past the guard is drawn again whole from the restricted
+prior, never its time scale alone, which would carry it out of the region along any direction the time scale loads on;
+the rows drawn again are counted in its place. The z-scoring is over the restricted prior's draws. The family's check
+of the guard is replaced by the round's (``RowDraws.region_shares``): a region that keeps none of the prior, or whose
+draws so seldom let the design's longest recording run inside the guard that a row would be drawn ``REDRAW_ROUNDS``
+times over with a chance above ``GUARD_SHARE_RISK``, is refused under the level before anything is spent. The round's
+region is held in its kept training's identity by its digest and whole in the kept record, and its posterior is
+written narrowed (core/SBI/set_records.py).
+
 THE CALLS AND THE BATCHES. A pass's rows are drawn in chunks of ``CHUNK_ROWS`` (each chunk's parameters, then its
 designs, then any time scale drawn again) into a queue. A simulation call takes rows from the queue's front while their
 frames stay within ``call_frames``, the rows of a training batch at least (``call_length``), and is simulated once,
@@ -87,7 +101,7 @@ THE END. The element spread is fitted on the validation set's element vectors (`
 the posterior's record written, and the kept fit removed.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets train``
-(core/tool/sets.py) reaches this module, and the window does not yet.
+(core/tool/sets.py) reaches this module, ``sets round`` through the narrowing round, and the window does not yet.
 """
 from __future__ import annotations
 
@@ -159,6 +173,11 @@ GUARD_SHARE_RISK = 1e-6
 #: The measurement's sizes, in recordings of the family's shortest length: as many as hold about ``_PROBE_FRAMES``
 #: frames, at most ``_PROBE_MOST`` and one at least, and ``_PROBE_TIMES`` times as many.
 _PROBE_FRAMES, _PROBE_MOST, _PROBE_TIMES = 2 ** 19, 256, 4
+#: A narrowing round's draws from the prior restricted to its region (``RegionPrior``): each round of the rejection
+#: draws the rows still wanted over the share of the prior the region keeps, times ``REGION_OVERDRAW``, and at most
+#: ``REGION_MOST_DRAWN`` at a time.
+REGION_OVERDRAW = 1.25
+REGION_MOST_DRAWN = 2 ** 20
 
 
 @dataclass(frozen=True)
@@ -241,15 +260,85 @@ class Rows:
                     rescale=torch.cat([part.rescale for part in parts]), designs=designs)
 
 
+def inside_region(region, latent: torch.Tensor) -> torch.Tensor:
+    """Whether each row of ``latent`` (rows, the latent coordinates) lies inside a narrowing round's ``region``
+    (``set_rounds.SetRegion``): put in the coordinates the region was measured in, the parent's z-scoring
+    (``region.theta_mean``, ``region.theta_std``) and then its principal axes (``region.axes``' columns), its place along
+    each of the first ``len(region.lo)`` axes within ``region.lo`` to ``region.hi``, both ends included, in double
+    precision; along the rest the region is the whole line. A row that is not finite is never inside. (rows,) bool on
+    the processor."""
+    point = latent.detach().to("cpu", torch.float64).reshape(-1, int(region.axes.shape[0]))
+    k = int(region.lo.shape[0])
+    along = ((point - region.theta_mean) / region.theta_std) @ region.axes[:, :k]
+    within = ((along >= region.lo) & (along <= region.hi)).all(dim=1)
+    return torch.isfinite(point).all(dim=1) & within
+
+
+class RegionPrior:
+    """The latent prior ``base`` restricted to a narrowing round's ``region``, nothing reweighted (the module's
+    account): ``log_prob`` is the base's log density inside the region and minus infinity outside, off by the constant
+    of the share the region keeps, which no training on it reads; ``sample`` draws by rejection, each round of draws
+    sized by ``kept``, the share of the prior the region keeps, measured once from a fixed seed (``RowDraws``), so that
+    what it draws depends on torch's generators alone and never on what it drew before: a training resumed from a pass
+    draws what the one that never stopped drew. A refusal under the level when the region keeps none of the prior, or
+    when ``REDRAW_ROUNDS`` rounds leave rows wanted."""
+
+    def __init__(self, base, region, kept: float):
+        self.base, self.region, self.kept = base, region, float(kept)
+
+    def log_prob(self, latent: torch.Tensor) -> torch.Tensor:
+        density = self.base.log_prob(latent)
+        inside = inside_region(self.region, latent).reshape(density.shape).to(density.device)
+        return torch.where(inside, density, torch.full_like(density, -math.inf))
+
+    def sample(self, shape) -> torch.Tensor:
+        (n,) = tuple(shape)
+        if not self.kept > 0.0:
+            raise Refusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's region: "
+                          f"its rows cannot be drawn. Raise the level, or narrow fewer directions.", field="hpd_level")
+        parts, have, rounds = [], 0, 0
+        while have < n:
+            rounds += 1
+            if rounds > REDRAW_ROUNDS:
+                raise Refusal(f"Draws of the prior made {REDRAW_ROUNDS:,} times over leave rows of the narrowing round "
+                              f"outside its region: the region keeps too little of the prior. Raise the level, or "
+                              f"narrow fewer directions.", field="hpd_level")
+            wanted = n - have
+            drawn = self.base.sample((min(REGION_MOST_DRAWN,
+                                          max(wanted, math.ceil(wanted / self.kept * REGION_OVERDRAW))),))
+            kept = drawn[inside_region(self.region, drawn).to(drawn.device)][:wanted]
+            parts.append(kept)
+            have += int(kept.shape[0])
+        return parts[0] if len(parts) == 1 else torch.cat(parts)
+
+
+def _repeated(designs: Designs, rows: int) -> Designs:
+    """``designs`` for ``rows`` rows: one design repeated for every row, or one a row as given. A ValueError for designs
+    of another count of rows than one or ``rows``."""
+    given = int(designs.frames.shape[0])
+    if given not in (1, rows):
+        raise ValueError(f"Designs of {given} rows were given for {rows} rows: one design repeated, or one a row.")
+    if given == rows:
+        return designs
+    held = {name: getattr(designs, name) for name in ("present", "frames", "condition", "kind", "entry", "settings",
+                                                      "sign")}
+    return replace(designs, **{name: value.expand(rows, *value.shape[1:]).clone() for name, value in held.items()})
+
+
 class RowDraws:
     """The rows a training draws (the module's account), for the configuration ``cfg`` and the prior ``prior`` (a
     ``LoadedPrior``), their designs from ``family`` at the lengths ``grid``: the frame interval ``dt_exp`` and the fine
     step ``dt_nd_min``, in the cell's time unit, read the fine-step guard; ``log_params`` places the box; and
     ``model_names`` orders the simulator's non-dimensional parameters. ``latent`` is the prior the parameters are drawn
     from and ``T`` the box's bijection; ``theta_mean`` and ``theta_std``, float64, are set by ``z_score``; ``redrawn``
-    counts the time scales drawn again."""
+    counts the time scales drawn again, or a narrowing round's rows. Given a narrowing round's ``region``
+    (``set_rounds.SetRegion``), the parameters are drawn from the prior restricted to it, ``inside`` (a
+    ``RegionPrior``, the share of the prior it keeps measured from a fixed seed, as ``region_shares`` measures it), and
+    a row past the guard is drawn again whole; given ``designs``, one design, every row is at it unless a chunk is
+    given its own, and none is drawn."""
 
-    def __init__(self, cfg, prior, family, grid, *, dt_exp: float, dt_nd_min: float, log_params, model_names):
+    def __init__(self, cfg, prior, family, grid, *, dt_exp: float, dt_nd_min: float, log_params, model_names,
+                 region=None, designs: "Designs | None" = None):
         self.latent, self.T = latent_prior_and_transform(cfg, prior, log_params)
         self.family, self.grid = family, tuple(int(frames) for frames in grid)
         self.dt_exp, self.dt_nd_min = float(dt_exp), float(dt_nd_min)
@@ -257,11 +346,40 @@ class RowDraws:
         self.t_column = int(cfg.rescale_idx["t_scale"])
         self.theta_mean = self.theta_std = None
         self.redrawn = 0
+        self.region, self.designs = region, designs
+        self.inside = None
+        if region is not None:
+            _latent, inside = self._seeded_inside(cfg.hw.device, GUARD_SHARE_DRAWS)
+            self.inside = RegionPrior(self.latent, region, kept=float(inside.double().mean()))
+
+    def _seeded_inside(self, device, draws: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """``draws`` rows of the latent prior drawn from torch's generators seeded alike every time on the processor and
+        on ``device`` (``core.rng.seeded``, which leaves them as they were), and whether each lies inside the region."""
+        with rng.seeded(0, torch.device(device)):
+            latent = self.latent.sample((int(draws),))
+        return latent, inside_region(self.region, latent)
+
+    def region_shares(self, device, draws: int = GUARD_SHARE_DRAWS) -> tuple[float, float]:
+        """A narrowing round's two shares, measured on ``draws`` rows of the latent prior drawn from a fixed seed, as
+        ``inside_share`` draws them: the share of the prior the region keeps, and the share of the rows inside it whose
+        time scale lets the longest recording of the round's design (of the family, without one) run inside the
+        fine-step guard; 0 for the second when the region keeps none."""
+        latent, inside = self._seeded_inside(device, draws)
+        kept = float(inside.double().mean())
+        if not bool(inside.any()):
+            return kept, 0.0
+        held = latent[inside.to(latent.device)]
+        _nd, rescale = to_typed(self.T(held), self.names, self.model_names)
+        longest = self.grid[-1] if self.designs is None else int(self.designs.frames.max())
+        frames = torch.full((int(held.shape[0]),), longest, dtype=torch.int64)
+        return kept, float((~self.past_the_guard(rescale[:, self.t_column], frames)).double().mean())
 
     def z_score(self) -> None:
-        """Draw ``Z_SCORING_DRAWS`` rows of the latent prior from torch's generators and keep their mean and their
-        standard deviation, in double precision, as what the coordinates are z-scored by."""
-        drawn = self.latent.sample((Z_SCORING_DRAWS,)).to("cpu", torch.float64)
+        """Draw ``Z_SCORING_DRAWS`` rows of the latent prior (restricted to a narrowing round's region, given one) from
+        torch's generators and keep their mean and their standard deviation, in double precision, as what the
+        coordinates are z-scored by."""
+        source = self.latent if self.inside is None else self.inside
+        drawn = source.sample((Z_SCORING_DRAWS,)).to("cpu", torch.float64)
         self.theta_mean, self.theta_std = drawn.mean(dim=0), drawn.std(dim=0)
 
     def past_the_guard(self, t_scales: torch.Tensor, longest: torch.Tensor) -> torch.Tensor:
@@ -289,32 +407,29 @@ class RowDraws:
         return float((~self.past_the_guard(rescale[:, self.t_column], longest)).double().mean())
 
     @classmethod
-    def for_experiment(cls, cfg, prior, experiment, grid, *, log_params, model_names) -> "RowDraws":
+    def for_experiment(cls, cfg, prior, experiment, grid, *, log_params, model_names, region=None,
+                       designs: "Designs | None" = None) -> "RowDraws":
         """The rows a training of ``experiment``'s family draws, the guard read at the clock the set simulation call
-        reads for ``experiment`` on ``cfg``'s box (its frame interval in the cell's time unit and its fine step)."""
+        reads for ``experiment`` on ``cfg``'s box (its frame interval in the cell's time unit and its fine step); a
+        narrowing round's inside its ``region`` at its ``designs``."""
         dt_exp, dt_nd_min, _steady = _clock_of(cfg, experiment)
         return cls(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min, log_params=log_params,
-                   model_names=model_names)
+                   model_names=model_names, region=region, designs=designs)
 
     def chunk(self, generator: torch.Generator, rows: int = CHUNK_ROWS, designs: "Designs | None" = None) -> Rows:
         """``rows`` rows: their latent parameters drawn from torch's generators, their designs from ``generator``, then
         each time scale past the guard drawn again from its own marginal until none is, each counted. Given
         ``designs``, one design repeated for every row or one a row, the rows' designs are those and none is drawn,
         ``generator`` left as it was; nothing else changes. A refusal under the experiment when ``REDRAW_ROUNDS``
-        rounds leave one past it; a ValueError for designs of another count of rows than one or ``rows``."""
+        rounds leave one past it; a ValueError for designs of another count of rows than one or ``rows``. A narrowing
+        round's rows are drawn by ``_chunk_inside``."""
+        if self.inside is not None:
+            return self._chunk_inside(generator, rows, designs)
         latent = self.latent.sample((rows,))
         if designs is None:
             designs = design_draws.draw_designs(self.family, rows, generator, self.grid)
         else:
-            given = int(designs.frames.shape[0])
-            if given not in (1, rows):
-                raise ValueError(f"Designs of {given} rows were given for {rows} rows: one design repeated, or one a "
-                                 f"row.")
-            if given != rows:
-                held = {name: getattr(designs, name)
-                        for name in ("present", "frames", "condition", "kind", "entry", "settings", "sign")}
-                designs = replace(designs, **{name: value.expand(rows, *value.shape[1:]).clone()
-                                              for name, value in held.items()})
+            designs = _repeated(designs, rows)
         longest = designs.frames.max(dim=1).values
         nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
         past = self.past_the_guard(rescale[:, self.t_column], longest)
@@ -330,6 +445,40 @@ class RowDraws:
             drawn = self.latent.distributions[1].sample((count,))[:, self.t_column]
             latent = latent.clone()
             latent[past.to(latent.device), len(self.names) + self.t_column] = drawn.to(latent.dtype)
+            self.redrawn += count
+            nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
+            past = self.past_the_guard(rescale[:, self.t_column], longest)
+        theta = ((latent.detach().to("cpu", torch.float64) - self.theta_mean) / self.theta_std).to(torch.float32)
+        return Rows(theta=theta, nd=nd, rescale=rescale, designs=designs)
+
+    def _chunk_inside(self, generator: torch.Generator, rows: int, designs: "Designs | None") -> Rows:
+        """A narrowing round's ``rows`` rows: their latent parameters drawn from the prior restricted to the region
+        (``inside``), at ``designs`` when given, else at the round's design, else drawn from ``generator``; then each
+        row whose time scale would take its longest recording past the guard drawn again whole from the restricted
+        prior until none is, each counted: a row whose time scale alone was drawn again would leave the region along
+        any direction the time scale loads on. A refusal under the level when ``REDRAW_ROUNDS`` rounds leave one past
+        it."""
+        latent = self.inside.sample((rows,))
+        if designs is None:
+            designs = self.designs
+        if designs is None:
+            designs = design_draws.draw_designs(self.family, rows, generator, self.grid)
+        else:
+            designs = _repeated(designs, rows)
+        longest = designs.frames.max(dim=1).values
+        nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
+        past = self.past_the_guard(rescale[:, self.t_column], longest)
+        rounds = 0
+        while bool(past.any()):
+            rounds += 1
+            if rounds > REDRAW_ROUNDS:
+                raise Refusal(f"Rows of the narrowing round drawn {REDRAW_ROUNDS:,} times over still take a recording "
+                              f"past the simulator's fine-step guard: too few of the region's time scales let its "
+                              f"design's longest recording run inside it. Raise the level, or narrow fewer directions.",
+                              field="hpd_level")
+            count = int(past.sum())
+            latent = latent.clone()
+            latent[past.to(latent.device)] = self.inside.sample((count,)).to(latent.dtype)
             self.redrawn += count
             nd, rescale = to_typed(self.T(latent), self.names, self.model_names)
             past = self.past_the_guard(rescale[:, self.t_column], longest)
@@ -602,9 +751,22 @@ def _clock_of(cfg, experiment) -> tuple[float, float, int]:
     return dt_exp, dt_nd_min, steady_idx
 
 
+@dataclass(frozen=True, eq=False)
+class Narrowing:
+    """What a narrowing round (core/SBI/set_rounds.py) hands the trainer: its ``region`` (``set_rounds.SetRegion``),
+    the rows drawn inside it; ``designs``, the one design of the observation it was drawn around, every row at it;
+    ``observation``, that observation's id; ``record``, what the posterior's record holds of the round beside its
+    training; and ``accepted``, the consents its parent posterior was read under."""
+    region: object
+    designs: Designs
+    observation: str
+    record: dict
+    accepted: tuple = ()
+
+
 def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
                  wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
-                 max_passes=None) -> dict:
+                 max_passes=None, region=None) -> dict:
     """A set training's identity (``set_fit_state.IDENTITY_PARTS``) but its network's shape and its kernels, as its kept
     fit records it: the design; the prior, by its id, its fingerprint and the model it was made for, which may be another
     model over this box (``set_records.load_training_prior``), with the box's parameters, ends and log box; the
@@ -613,7 +775,8 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
     the statistic sets, each with its version and its numbers; the simulator, by
     its version, the model and the file it was read from, the units file, the box's longest time scale and the clock's
     steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
-    (``batch_frames`` and ``call_frames`` as given, None until measured); the code; and the libraries."""
+    (``batch_frames`` and ``call_frames`` as given, None until measured), and a narrowing round's ``region`` by its
+    digest (``SetRegion.digest``); the code; and the libraries."""
     knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
                    call_frames=call_frames, max_passes=max_passes)
     chosen = _chosen(sets)
@@ -656,11 +819,14 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
         "code": set_fit_state.present_code(),
         "libraries": fit_state.loaded_libraries(),
     }
+    if region is not None:
+        identity["settings"]["region"] = region.digest()
     return json.loads(json.dumps(identity))
 
 
 # ── the checks made before anything is spent ─────────────────────────────────────────────────────────────────────────
-def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, rows: int) -> tuple:
+def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, rows: int,
+                              narrowing: "Narrowing | None" = None) -> tuple:
     """Refuse, before anything is spent, what the training cannot take: a model that is not one of one's own, an
     experiment of another model or of more than one channel, a family whose shortest recording the readers chosen cannot
     read, an experiment that cannot be written as its file, a clock past the fine-step guard even at the box's longest
@@ -669,7 +835,10 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     one of ``rows`` rows, a pass's and the validation's, would run through ``REDRAW_ROUNDS`` rounds of time scales drawn
     again with none inside with a chance above ``GUARD_SHARE_RISK``. Past them, says the share of the box's time scales
     that would take the family's longest recording past the guard, by which a row of that recording's redraw cuts the
-    prior. Returns the grid of lengths and the clock's three numbers."""
+    prior. For a narrowing round (``narrowing``) the last check is the round's, under the level: a region that keeps
+    none of the prior, or so little of it inside the guard at the round's design (``RowDraws.region_shares``) that a
+    row would run through ``REDRAW_ROUNDS`` rounds drawn again whole with a chance above ``GUARD_SHARE_RISK``; past it,
+    says both shares. Returns the grid of lengths and the clock's three numbers."""
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"The set trainer simulates a model of one's own, compiled from its model file; {cfg.model!r} "
                       f"is not one.", field="model")
@@ -701,6 +870,26 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     if gmm.get("param_keys") is not None and list(gmm["param_keys"]) != names:
         raise Refusal(f"The prior '{prior.name or prior.id}' is over the parameters {list(gmm['param_keys'])}, and "
                       f"this box infers {names}.", field="prior")
+    if narrowing is not None:
+        draws = RowDraws(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min,
+                         log_params=log_params_of(cfg), model_names=model_names, region=narrowing.region,
+                         designs=narrowing.designs)
+        kept, inside = draws.region_shares(cfg.hw.device)
+        longest = int(narrowing.designs.frames.max())
+        if not kept > 0.0:
+            raise Refusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's region: "
+                          f"its rows cannot be drawn. Raise the level, or narrow fewer directions.", field="hpd_level")
+        if rows * (1.0 - inside) ** REDRAW_ROUNDS > GUARD_SHARE_RISK:
+            raise Refusal(f"Of the draws of the prior inside the narrowing round's region, {inside:.2%} let the "
+                          f"longest recording of its design, {longest:,} frames, run inside the simulator's fine-step "
+                          f"guard: at that share, the chance that one of the {rows:,} rows of a pass and of the "
+                          f"validation is drawn {REDRAW_ROUNDS:,} times over with none inside is above one in a "
+                          f"million. Raise the level, or narrow fewer directions.", field="hpd_level")
+        log.info(f"[sets] the narrowing round's region keeps {kept:.2%} of the prior; {1.0 - inside:.2%} of the draws "
+                 f"inside it would take the design's longest recording, {longest:,} frames, past the simulator's "
+                 f"fine-step guard, and a row of them is drawn again whole, so the prior the round draws from is cut "
+                 f"by that share too.")
+        return grid, dt_exp, dt_nd_min, steady_idx
     draws = RowDraws(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min,
                      log_params=log_params_of(cfg), model_names=model_names)
     share = draws.inside_share(cfg.hw.device)
@@ -813,7 +1002,8 @@ class _Training:
     """One set training in this process: its draws, its networks, its simulation call, its validation set, its
     generators, its histories and its counters (the module's account)."""
 
-    def __init__(self, *, cfg, prior, experiment, chosen, learned, seed, knobs, grid, clock_of, spec, card):
+    def __init__(self, *, cfg, prior, experiment, chosen, learned, seed, knobs, grid, clock_of, spec, card,
+                 narrowing: "Narrowing | None" = None):
         self.family, self.experiment, self.chosen, self.learned = experiment.family, experiment, chosen, learned
         self.seed, self.card, self.spec, self.cfg = seed, card, spec, cfg
         self.pass_rows, self.validation_rows = knobs["pass_rows"], knobs["validation_rows"]
@@ -823,7 +1013,11 @@ class _Training:
         self.grid = grid
         dt_exp, dt_nd_min, _steady = clock_of
         self.draws = RowDraws(cfg, prior, experiment.family, grid, dt_exp=dt_exp, dt_nd_min=dt_nd_min,
-                              log_params=log_params_of(cfg), model_names=spec.compiled.param_names)
+                              log_params=log_params_of(cfg), model_names=spec.compiled.param_names,
+                              region=None if narrowing is None else narrowing.region,
+                              designs=None if narrowing is None else narrowing.designs)
+        # what a row past the guard draws again: its time scale, or a narrowing round's whole row
+        self.redrawn_what = "time scales" if narrowing is None else "rows"
         self.simulator = self.kernels = None
         self.passes, self.best, self.best_state, self.stop = 0, math.inf, None, None
         self.since_best = self.since_change = self.halvings = 0
@@ -1042,7 +1236,8 @@ class _Training:
                  f"{len(history['calls'][-1]):,} calls of {history['batches'][-1]:,} batches, "
                  f"{history['rows_dropped'][-1]:,} rows and "
                  f"{history['recordings_dropped'][-1]:,} recordings left out, "
-                 f"{history['time_scales_redrawn'][-1]:,} time scales drawn again; {elapsed / 60:.1f} minutes in.")
+                 f"{history['time_scales_redrawn'][-1]:,} {self.redrawn_what} drawn again; {elapsed / 60:.1f} minutes "
+                 f"in.")
         if self.since_best >= self.recipe.stop_after:
             self.stop = "patience"
         elif self.since_change >= self.recipe.halve_after:
@@ -1111,8 +1306,8 @@ class _Training:
                 "dropped": {"recordings": list(history["recordings_dropped"]), "rows": list(history["rows_dropped"]),
                             "validation_recordings": self.validation_dropped["recordings"],
                             "validation_rows": self.validation_dropped["rows"]},
-                "time_scales_redrawn": {"training": list(history["time_scales_redrawn"]),
-                                        "validation": self.validation.redrawn},
+                ("time_scales_redrawn" if self.redrawn_what == "time scales" else "rows_redrawn"): {
+                    "training": list(history["time_scales_redrawn"]), "validation": self.validation.redrawn},
                 "losses": {"training": list(history["training_loss"]),
                            "validation": list(history["validation_loss"])},
                 "pass_seconds": list(history["epoch_durations_sec"]),
@@ -1153,6 +1348,24 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     under the kept training. Refused when the frames are measured, before any row is drawn to train on: a room the
     memory limit leaves that cannot hold a training batch of the family's longest row, under the device. A stop or a
     failure once a pass is kept leaves the kept training, which the exception carries as ``kept_fit``."""
+    return trained_posterior(cfg, prior, experiment, sets=sets, learned=learned, seed=seed, wall_s=wall_s,
+                             pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
+                             call_frames=call_frames, max_passes=max_passes, device=device, name=name, note=note,
+                             store=store, resume_fit=resume_fit, if_name_taken=if_name_taken)
+
+
+def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int, wall_s, pass_rows, validation_rows,
+                      batch_frames, call_frames, max_passes, device: str, name: str, note: str, store,
+                      resume_fit: "str | None", if_name_taken: str,
+                      narrowing: "Narrowing | None" = None) -> set_records.LoadedSetPosterior:
+    """``train_sets``' training, its checks, refusals and record as it says; given a narrowing round's ``narrowing``
+    (core/SBI/set_rounds.py, which checks the round before it hands it here), the round's: its rows drawn from the
+    prior restricted to the round's region at its design (``RowDraws``), its region's checks made in place of the
+    family's (``_refuse_what_cannot_train``), its region in its kept training's identity by its digest and in the kept
+    record whole, with the parent posterior and the observation among the kept record's parents, and its posterior
+    written narrowed (``set_records.write_set_posterior``), its record holding the round's, the share of the prior the
+    region keeps and the share of that inside the fine-step guard at its design. A kept narrowing round is resumed
+    only as a round, and a kept training only as a training, each refused under the kept training otherwise."""
     store = resolve_store(store)
     card = torch.device(device)
     if card.type != "cuda":
@@ -1167,16 +1380,23 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
                       field="learned")
     spec = registry.get(cfg.model)
     grid, *clock_of = _refuse_what_cannot_train(cfg, prior, experiment, learned, spec,
-                                                rows=knobs["pass_rows"] + knobs["validation_rows"])
+                                                rows=knobs["pass_rows"] + knobs["validation_rows"],
+                                                **({} if narrowing is None else {"narrowing": narrowing}))
     store.assert_name_free("posterior", name)
     check_if_name_taken(if_name_taken)
+    region = None if narrowing is None else narrowing.region
     given = dict(sets=sets, learned=learned, seed=seed, wall_s=knobs["wall_s"], pass_rows=knobs["pass_rows"],
-                 validation_rows=knobs["validation_rows"], max_passes=knobs["max_passes"])
+                 validation_rows=knobs["validation_rows"], max_passes=knobs["max_passes"],
+                 **({} if region is None else {"region": region}))
     identity = fit_identity(cfg, prior, experiment, batch_frames=knobs["batch_frames"],
                             call_frames=knobs["call_frames"], **given)
     kept = None
     if resume_fit is not None:
         kept = set_fit_state.kept_set_fit(store, resume_fit)
+        if (kept.region is None) != (region is None):
+            said = ("it is a narrowing round's training, resumed as a round" if region is None else
+                    "it is a training of the family, not a narrowing round's, resumed as a training")
+            raise Refusal(f"The kept training {kept.id} cannot be resumed so: {said}.", field="resume_fit")
         if not kept.can_resume:
             raise Refusal(f"The kept training {kept.id} cannot be resumed: {kept.why_not}.", field="resume_fit")
         # The frames it was trained in, measured or given, whatever the card's memory reads now.
@@ -1190,27 +1410,42 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and the set trainer simulates its rows on the card.",
                       field="device")
-    log.info(f"[sets] training a posterior of {cfg.model} on sets of recordings drawn from the family of the experiment "
-             f"'{experiment.name}': {knobs['pass_rows']:,} rows a pass, {knobs['validation_rows']:,} validation rows, "
-             f"at most {knobs['max_passes']:,} passes, seed {seed}"
-             + (f"; resuming the kept training {kept.id}." if kept is not None else "."))
+    if region is None:
+        log.info(f"[sets] training a posterior of {cfg.model} on sets of recordings drawn from the family of the "
+                 f"experiment '{experiment.name}': {knobs['pass_rows']:,} rows a pass, {knobs['validation_rows']:,} "
+                 f"validation rows, at most {knobs['max_passes']:,} passes, seed {seed}"
+                 + (f"; resuming the kept training {kept.id}." if kept is not None else "."))
+    else:
+        log.info(f"[sets] a narrowing round of the posterior {region.parent}: rows drawn inside its region, along "
+                 f"{region.n_directions} of its principal axes at the level {region.level:g}, at the design of the "
+                 f"observation {narrowing.observation}; {knobs['pass_rows']:,} rows a pass, "
+                 f"{knobs['validation_rows']:,} validation rows, at most {knobs['max_passes']:,} passes and "
+                 f"{knobs['wall_s'] / 60:g} minutes, seed {seed}"
+                 + (f"; resuming the kept round {kept.id}." if kept is not None else "."))
     session = training = loaded = None
     cudnn = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
+    narrowed = {} if region is None else {"hpd_level": region.level, "n_directions": region.n_directions}
     try:
         if kept is not None:
             session = set_fit_state.SetFitSession.reopen(store, kept, cfg=cfg)
             session.posterior_name = name
         else:
             config = {**mf.config_from_cfg(cfg), **{key: value for key, value in knobs.items()}, "seed": seed,
-                      "learned": bool(learned)}
+                      "learned": bool(learned), **narrowed}
+            parents = {"prior": prior.id}
+            fingerprints = {"gmm": prior.fingerprint}
+            if narrowing is not None:
+                parents.update(parent_posterior=region.parent, observation=narrowing.observation)
+                fingerprints["x_obs"] = region.observation_digest
             session = set_fit_state.SetFitSession(
-                store, identity={part: value for part, value in identity.items() if part != "settings"}, region=None,
-                posterior_name=name, note=note, cfg=cfg, config=config, parents={"prior": prior.id},
-                fingerprints={"gmm": prior.fingerprint})
+                store, identity={part: value for part, value in identity.items() if part != "settings"},
+                region=None if region is None else region.as_body(), posterior_name=name, note=note, cfg=cfg,
+                config=config, parents=parents, fingerprints=fingerprints)
         torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
         with rng.seeded(seed, card):
             training = _Training(cfg=cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned,
-                                 seed=seed, knobs=knobs, grid=grid, clock_of=clock_of, spec=spec, card=card)
+                                 seed=seed, knobs=knobs, grid=grid, clock_of=clock_of, spec=spec, card=card,
+                                 **({} if narrowing is None else {"narrowing": narrowing}))
             training.prepare(identity["settings"], session.resume_pair if kept is not None else None,
                              session.identity.get("kernel") if kept is not None else None)
             if kept is None:
@@ -1222,13 +1457,18 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
         session.finished()
         log.info(f"[sets] the training stopped ({training.stop}) after {training.passes} passes and "
                  f"{training.elapsed() / 60:.1f} minutes, its best validation loss {training.best:.4f}.")
+        written = {}
+        if narrowing is not None:
+            kept_share, inside_guard = training.draws.region_shares(cfg.hw.device)
+            written["narrowing"] = replace(narrowing, record={**narrowing.record, "prior_kept": kept_share,
+                                                              "inside_guard": inside_guard})
         loaded = set_records.write_set_posterior(
             store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned, grid=grid,
             encoder=training.encoder, estimator=training.estimator, theta_mean=training.draws.theta_mean,
             theta_std=training.draws.theta_std, spread=spread, training=training.training_block(session, spread),
             name=name, note=note, if_name_taken=if_name_taken, log_prefix=session.log_before if session.resumed else "",
             config={**{key: value for key, value in training.settings.items() if key in knobs}, "seed": seed,
-                    "learned": bool(learned)})
+                    "learned": bool(learned), **narrowed}, **written)
     except fit_state.FitMismatch as error:
         reason = str(error).rstrip(".")
         session.mark_unresumable(reason)

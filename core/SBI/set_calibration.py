@@ -18,7 +18,11 @@ training recorded it, and its frame interval, the posterior's; each condition on
 the family's ranges; and each length one the posterior reads and the family draws. Each refusal is made under the
 design, naming the design and the recording at fault by its place, from 1; a configuration whose model is not one of
 one's own stays under the model. The experiment's own family block is not read. The design is one row of designs of
-the posterior's family (``design_draws.designs_of``), each recording's frames its length over the frame interval.
+the posterior's family (``design_draws.designs_of``), each recording's frames its length over the frame interval. A
+narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained at alone: a design of
+another count of recordings, or whose recording, the first that differs, is under another condition (its components
+set otherwise among them) or of other frames, in their order, is refused under the design, naming the recording or the
+count (``set_inference.refuse_another_design``).
 
 THE OBSERVATIONS (``simulated_observations``). The truths are the set trainer's rows (``set_training.RowDraws``) for the
 posterior: drawn from the prior it was trained from, at the clock the set simulation call reads for its experiment, on
@@ -34,7 +38,10 @@ the next is simulated. An observation is readable when one of its recordings is 
 (``drawn_observations``) and the simulation (``simulated_at``) are apart, so that a check can simulate the same truths,
 keys and starts at another step: a step divisor given to the simulation divides every fine step
 (``SetSimulator.simulate``), and one given to the drawing reads the fine-step guard the time scales are drawn inside at
-that divided step (``row_draws``), so that truths drawn once run inside it at both steps.
+that divided step (``row_draws``), so that truths drawn once run inside it at both steps. A narrowed posterior's
+truths are drawn as its round drew its rows: from the prior restricted to its region, at its round's design, a row past
+the guard drawn again whole (``set_training.RowDraws``), so that every check that draws as this module draws, the
+calibration's, the predictive check's, the step check's at both steps and the input use's, draws inside the region.
 
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
@@ -63,7 +70,8 @@ results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`
 ``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
 (``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
 time scales drawn again, each parameter's, whether the design passes, the floor, and the in-distribution check's
-shares; ``results.json`` is a copy of them to read. A seed of None draws one and records it.
+shares; a narrowed posterior's results hold, under ``accepted``, the consents it was read under. ``results.json`` is
+a copy of them to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
 (core/tool/sets.py) reaches this module, and ``sets ppc``, ``sets step`` and ``sets input-use`` through the checks that
@@ -88,7 +96,8 @@ from core.artifacts.store import check_if_name_taken, resolve_store
 from core.Helpers import file_manager
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
-from core.SBI import design_draws, hybrid, pipeline, set_inference, set_records, set_training, training_rows
+from core.SBI import (design_draws, hybrid, pipeline, set_inference, set_records, set_rounds, set_training,
+                      training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
 from core.SBI.set_training import Rows, RowDraws
@@ -135,8 +144,9 @@ def check_generator(name: str, seed: int) -> torch.Generator:
 # ── the design ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def design_of(cfg, posterior, experiment) -> Designs:
     """The design ``experiment`` gives, its own recordings in its order, checked against the set posterior
-    ``posterior``'s family as the module says, as one row of designs of that family. Refused under the design, naming
-    the recording at fault; a configuration whose model is not one of one's own under the model."""
+    ``posterior``'s family as the module says, as one row of designs of that family; for a narrowed posterior, the
+    design its round was trained at alone. Refused under the design, naming the recording at fault or the count; a
+    configuration whose model is not one of one's own under the model."""
     name, interval = experiment.name, experiment.frame_interval
     if not experiment.recordings:
         raise Refusal(f"The design '{name}' gives no recording; a design is the recordings an experiment gives.",
@@ -150,6 +160,12 @@ def design_of(cfg, posterior, experiment) -> Designs:
         if error.field == "model":
             raise
         raise Refusal(str(error), field="design") from None
+    if set_inference.narrowed_region(posterior) is not None:
+        conditions = {condition.name: condition for condition in experiment.conditions}
+        held = [{"condition": (None if recording.condition is None
+                               else set_inference.condition_record(conditions[recording.condition])),
+                 "frames": int(count)} for recording, count in zip(experiment.recordings, frames)]
+        set_inference.refuse_another_design(posterior, held, labels, field="design")
     slots = [(recording.condition, count) for recording, count in zip(experiment.recordings, frames)]
     return design_draws.designs_of(replace(experiment, family=posterior.family), slots)
 
@@ -196,15 +212,18 @@ def row_draws(cfg, posterior, prior, *, step_divisor: int = 1) -> RowDraws:
     """The set trainer's draws of rows for the set posterior ``posterior``, from ``prior`` (a ``LoadedPrior``, the one
     it was trained from): at the clock the set simulation call reads for its experiment, on its grid of lengths,
     through its log box, z-scored by its own mean and spread; the fine-step guard read at the step divided by
-    ``step_divisor``, so that rows simulated there too are drawn inside it (the trainer's own guard at 1). A ValueError
-    for a divisor that is not a whole number from 1."""
+    ``step_divisor``, so that rows simulated there too are drawn inside it (the trainer's own guard at 1); for a
+    narrowed posterior, inside its region at its round's design. A ValueError for a divisor that is not a whole number
+    from 1."""
     if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
         raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
     body = posterior.manifest.body
     kind = RowDraws if step_divisor == 1 else _GuardAtDivisor
+    region = set_inference.narrowed_region(posterior)
     draws = kind.for_experiment(cfg, prior, posterior.experiment, body["conditioning"]["length_grid"],
                                 log_params=list(body["transform"]["log_params"]),
-                                model_names=registry.get(cfg.model).compiled.param_names)
+                                model_names=registry.get(cfg.model).compiled.param_names, region=region,
+                                designs=None if region is None else set_rounds.designs_at(region, posterior))
     if step_divisor != 1:
         draws.step_divisor = step_divisor
     draws.theta_mean, draws.theta_std = posterior.theta_mean, posterior.theta_std
@@ -592,6 +611,8 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
                **calibration_results(names, ranks, spreads, n_samples=n, simulated=simulated.rows.count,
                                      redrawn=simulated.redrawn),
                "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
+    if set_inference.narrowed_region(posterior) is not None:
+        results["accepted"] = set_inference.accepted_of(posterior)
     log.info(_described(results, design.name))
     with store.create("calibration", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))

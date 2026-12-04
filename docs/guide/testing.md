@@ -121,13 +121,15 @@ and the session guards).
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
-    check's, and its step check's and input use's: 8 in `tests/test_statistic_sets.py`, 5 in
+    check's, its step check's and input use's, and its narrowing round's: 8 in
+    `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 10 in `tests/test_set_training.py`, 1 in
     `tests/test_set_inference.py`, 1 in `tests/test_set_calibration.py`, 1 in
-    `tests/test_set_predictive.py` and 1 in `tests/test_set_checks.py`
-    ([The representation's card tests](#the-representations-card-tests)); 193 in all, in nineteen
+    `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py` and 1 in
+    `tests/test_set_rounds.py`
+    ([The representation's card tests](#the-representations-card-tests)); 194 in all, in twenty
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -323,7 +325,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (73 tests, 10 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (75 tests, 10 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -360,8 +362,12 @@ and the session guards).
   set or order of inferred parameters, box, simulator, clock or set version, and a record that lacks
   one of its parts, naming it; a choice of sets that cannot be read said in one sentence; the time
   scales drawn again past the guard, rows given their designs drawing none and changing nothing else,
-  the z-scoring, and the code a kept set training is held to, the trainer's and the code it runs.
-  `tests/test_set_inference.py` (44 tests, 1 of them on the card): the inference from sets of
+  the z-scoring, and the code a kept set training is held to, the trainer's and the code it runs;
+  and a narrowing round's rows: the prior restricted to its region the base prior's log density
+  inside and minus infinity outside, its draws holding no history, a region that keeps none of the
+  prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
+  drawn again whole and counted.
+  `tests/test_set_inference.py` (46 tests, 1 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -388,7 +394,10 @@ and the session guards).
   today's observation loader refusing an observation of sets; and an observation of sets read back
   with its recordings, their conditions, frame intervals, lengths and files, one whose file of
   recordings was changed refused by its digest, and one of another model or mode refused, each under
-  the observation. On the card, a posterior a tiny
+  the observation; and a narrowed set posterior reading recordings other than the observation its
+  region was drawn around only with the consent to, the reading warned about and the consent
+  recorded, and never recordings of another design, whatever is given, naming the recording, before
+  anything is written. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
   `tests/test_set_calibration.py` (14 tests, 1 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
@@ -442,15 +451,36 @@ and the session guards).
   replaced changing only its own numbers where they are read. On the card, a tiny
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw.
+  `tests/test_set_rounds.py` (19 tests, 1 of them on the card): the narrowing round of a set
+  posterior, which the command line's [sets round](command-line.md#sets-round) runs
+  ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
+  typed 3D model's development family cut to recordings of 1 to 2 s, its networks fresh: on the
+  processor, the region's axes the principal axes of draws of a known covariance in the parent's
+  coordinates, the best constrained first, their signs fixed, the same from the same digest, a draw
+  that is not finite left out and counted; a region refused against a parent of another id or
+  z-scoring, and a kept round resumed from another parent, level or observation refused, nothing
+  drawn or trained; a level outside (0, 1), a count of directions outside 1 to the box's parameters,
+  another prior, a parent or an observation of another model, a narrowed parent around another
+  observation and a device that is not the card each refused under its own key before anything is
+  spent, and a level below 0.99 warned about; a narrowed posterior's record, which reads back only
+  with the consent to read one, a region whose parent is not its record's or that cannot be read
+  refused under the posterior; the truth of a simulated observation placed along each direction and
+  one outside warned about by its number; and a narrowed posterior's calibration, predictive check,
+  step check and input use drawing their truths inside the region at its round's design, another
+  design refused naming the recording. On the card, a tiny training, a simulated observation at a
+  design of a spontaneous recording and a tone of 1 s, and a round of two passes on it, every row it
+  simulated inside the region at that design, its posterior read back narrowed and an inference run
+  with it on the observation's own recordings.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
-  `tests/test_set_calibration.py`, `tests/test_set_predictive.py` and `tests/test_set_checks.py`
-  writes a file: each writes to the suites' temporary store, or the last to a store of its own in a
-  temporary folder, and the inference's and the predictive check's suites their recordings into a
-  folder of the test's own too;
+  `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py` and
+  `tests/test_set_rounds.py` writes a file: each writes to the suites' temporary store, or
+  `tests/test_set_checks.py` to a store of its own in a temporary folder, and the inference's, the
+  predictive check's and the round's suites their recordings into a folder of the test's own too, the
+  round's suite its kept rounds into a store there;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
-  `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py` and
-  `tests/test_set_checks.py` register the models of your own from their files and take out at their
-  end those they registered.
+  `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
+  `tests/test_set_checks.py` and `tests/test_set_rounds.py` register the models of your own from
+  their files and take out at their end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -934,17 +964,18 @@ The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set_records.py`, the
 inference from sets of recordings, `core/SBI/set_inference.py`, the calibration of a set
 posterior, `core/SBI/set_calibration.py`, its readable predictive check,
-`core/SBI/set_predictive.py`, and its step check and use of each part of the input,
-`core/SBI/set_checks.py`, are reached, of the front ends,
+`core/SBI/set_predictive.py`, its step check and use of each part of the input,
+`core/SBI/set_checks.py`, and its narrowing round, `core/SBI/set_rounds.py`, are reached, of the
+front ends,
 by the command line's [sets](command-line.md#sets) family alone, and by no control of the window
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
-and nothing the card smoke gate runs reaches them. Their card tests are the 100 gpu-marked tests of
-their twelve suites, which run inside every fast gate when a card is present. After touching one of
-the fifteen, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
+and nothing the card smoke gate runs reaches them. Their card tests are the 101 gpu-marked tests of
+their thirteen suites, which run inside every fast gate when a card is present. After touching one of
+the sixteen, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
 they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_rounds.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1055,12 +1086,20 @@ they run on the card, run them alone, from the repository root:
   spontaneous recording of 1.5 s and a tone of 2 s, its observations read and left out making 8, and
   an input use of 64 held-out rows, each part replaced by its mean over 64 rows more, every part the
   encoder reads named in its order with a finite rise.
+- `tests/test_set_rounds.py`, 1: a tiny training's posterior, as above, a simulated observation at a
+  design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
+  rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the
+  round simulated inside the region at that design, its posterior read back narrowed, with the
+  consent, its record holding the shares of the prior it keeps and the truth's place along each
+  direction, and an inference with it on the observation's own recordings, the consent recorded.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at
 commit 8f0b2f37, the 87 took 2 min 49 s; on 3 December, the calibration's card test alone took
 20 s, its training included, and the predictive check's, run with its suite, 27 s, its training
-included; on 4 December, the 100 took 3 min 32 s, the step check's and input use's card test 13 s.
+included; on 4 December, the 100 took 3 min 32 s, the step check's and input use's card test 13 s;
+and later on 4 December, the round's suite among them, the 101 took 3 min 56 s, the round's card
+test 20 s, its parent's training included.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase

@@ -14,13 +14,27 @@ prior was made for. Beside the manifest, two files: ``set_posterior.pt``, of for
 flow's states (the encoder's holding its scaling and the range of what its training read), the z-scoring and the element
 spread, and ``experiment.json``, the experiment's file.
 
+A NARROWED POSTERIOR, one a narrowing round trained (core/SBI/set_rounds.py), is written as any other but that it is not
+amortized: its ``truncation`` holds its region's record (``SetRegion.as_body``: the parent's principal axes, the box
+along the first of them, the parent's z-scoring, the level, the count of directions, the parent, the observation's
+digest and design, the prior's fingerprint and the draws made and left out); its parents are the prior, the parent
+posterior (``parent_posterior``) and the observation, and its fingerprints hold the observation's digest (``x_obs``)
+beside the prior's; and its ``training`` holds, under ``round``, the round's record (where the truth of a simulated
+observation lies along each direction, the share of the prior the region keeps and the share of that inside the
+fine-step guard at the design), and under ``accepted`` the consents the parent was read under.
+
 THE READING (``load_set_posterior``). Refused, under the posterior, before any file but the manifest is read: another
 mode, another model, another set of inferred parameters or another order of them, another box, another simulator
 version, record clock or step divisor, and a statistic set this version does not know or computes under another version;
 a record that lacks a part the reading reads is refused under the posterior too, naming the part. Then each file is
 checked against the digest the manifest holds and the experiment is read back from its file; a file of states of
 another format than ``FORMAT`` is refused under the posterior, naming its format, before any network is built; and the
-encoder and the flow are built in their recorded shapes, on the configuration's device, and their states loaded.
+encoder and the flow are built in their recorded shapes, on the configuration's device, and their states loaded. A
+narrowed posterior's region is read from its record first, refused under the posterior when it cannot be or when its
+parent is not the record's parent posterior; then the posterior is refused, under the consent to read a narrowed
+posterior, without that consent (an ``Accept``'s ``truncated``), naming the observation its region was drawn around, and
+with it read back holding its region, the consent among those it was read under (``accepted``). An amortized posterior
+is read as it always was, whatever is accepted, holding no region and no consent.
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
 simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
@@ -45,13 +59,13 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import torch
 from torch import nn
 
 from core import cli, experiments, registry
-from core.artifacts import provenance
+from core.artifacts import Accept, provenance
 from core.artifacts.store import Loaded, StoreError
 from core.Helpers import file_manager
 from core.refusals import Refusal
@@ -77,8 +91,9 @@ class LoadedSetPosterior(Loaded):
     ``estimator``, the flow, conditioned on the encoder's representation; ``scaling``, the encoder's; ``theta_mean`` and
     ``theta_std``, float64, the mean and spread the parameters' latent coordinates were z-scored by; ``family``, the
     experiment's family it was trained on; ``sets``, the statistic sets read, each a ``statistic_sets.Chosen``;
-    ``spread``, the element spread (``hybrid.Spread``), or None when the training could not fit one; and
-    ``experiment``, the experiment read back from the record."""
+    ``spread``, the element spread (``hybrid.Spread``), or None when the training could not fit one;
+    ``experiment``, the experiment read back from the record; ``region``, a narrowed posterior's region
+    (``set_rounds.SetRegion``), None for an amortized one; and ``accepted``, the consents it was read under."""
     encoder: object = None
     estimator: object = None
     scaling: object = None
@@ -88,6 +103,8 @@ class LoadedSetPosterior(Loaded):
     sets: tuple = ()
     spread: object = None
     experiment: object = None
+    region: object = None
+    accepted: list = field(default_factory=list)
 
 
 # ── the networks ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,14 +155,16 @@ def _finite_or_none(value):
 def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool, grid, encoder: SetEncoder,
                         estimator: nn.Module, theta_mean: torch.Tensor, theta_std: torch.Tensor, spread: "Spread | None",
                         training: dict, name: str = "", note: str = "", if_name_taken: str = "refuse",
-                        log_prefix: str = "", config: "dict | None" = None) -> LoadedSetPosterior:
+                        log_prefix: str = "", config: "dict | None" = None, narrowing=None) -> LoadedSetPosterior:
     """Write the set posterior's record (the module's account) to ``store``, for the configuration ``cfg``, trained from
     ``prior`` (a ``LoadedPrior``) on ``experiment``'s family, reading the statistic sets ``chosen`` (each a
     ``statistic_sets.Chosen``) and, when ``learned``, the learned part, its rows drawn at the lengths ``grid``; the
     trained ``encoder`` and ``estimator``, the z-scoring ``theta_mean`` and ``theta_std``, the element ``spread`` (or
     None), and ``training``, how the training went (a number that is not finite recorded as None). ``log_prefix``
     begins the record's log (a resumed training's earlier processes' records); ``config`` is added to the record's
-    configuration block. Returns the record read back through ``load_set_posterior``."""
+    configuration block. Given a narrowing round's ``narrowing`` (``set_training.Narrowing``), the posterior is written
+    narrowed, as the module says. Returns the record read back through ``load_set_posterior``, a narrowed one with the
+    consent to read it."""
     text = experiments.experiment_text(experiment)
     document = json.loads(text)
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
@@ -164,6 +183,9 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
         w.payload(EXPERIMENT_FILE).write_text(text, encoding="utf-8", newline="\n")
         w.parents = {"prior": prior.id}
         w.fingerprints = {"gmm": prior.fingerprint}
+        if narrowing is not None:
+            w.parents.update(parent_posterior=narrowing.region.parent, observation=narrowing.observation)
+            w.fingerprints["x_obs"] = narrowing.region.observation_digest
         w.config.update(dict(config or {}))
         w.body = {
             "mode": "sets",
@@ -191,19 +213,24 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
                           "V": None, "V_orientation": "columns", "fisher_eigenvalues": None, "V_digest": None,
                           "theta_mean": [float(v) for v in theta_mean.tolist()],
                           "theta_std": [float(v) for v in theta_std.tolist()]},
-            "amortized": True,
-            "truncation": None,
-            "training": _finite_or_none(json.loads(json.dumps(training, default=float))),
+            "amortized": narrowing is None,
+            "truncation": None if narrowing is None else narrowing.region.as_body(),
+            "training": _finite_or_none(json.loads(json.dumps(
+                training if narrowing is None else {**training, "round": narrowing.record,
+                                                    "accepted": list(narrowing.accepted)}, default=float))),
         }
-    return load_set_posterior(store, cfg, w.id)
+    return load_set_posterior(store, cfg, w.id, **({} if narrowing is None else {"accept": Accept(truncated=True)}))
 
 
-def load_set_posterior(store, cfg, ref: str) -> LoadedSetPosterior:
+def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosterior:
     """The set posterior ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the module's
     account): refused under the posterior for another mode, model, set or order of inferred parameters, box, simulator
     version, record clock, step divisor or set version, for a file that is not the one written, and for a record that
     lacks a part it reads, naming the part (one that lacks its conditioning or its transform the store itself refuses,
-    as an incomplete record)."""
+    as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
+    whose parent is not its record's, and then, before any file but the manifest is read, without the consent to read
+    a narrowed posterior that ``accept`` (an ``Accept``) gives, under that consent; with it, it is read back with its
+    region and the consent among those it was read under."""
     try:
         m = store.get("posterior", ref)
         sub = store.path("posterior", ref)
@@ -220,11 +247,30 @@ def load_set_posterior(store, cfg, ref: str) -> LoadedSetPosterior:
                f"today's posterior loader, not as a set posterior.")
     if m.config.get("model") != cfg.model:
         refuse(f"was trained for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
+    region = None
+    if body.get("truncation") is not None:
+        from core.SBI import set_rounds  # the round's module imports this one's readers; read here, at its use
+        try:
+            region = set_rounds.SetRegion.from_body(body["truncation"])
+        except (AttributeError, KeyError, TypeError, ValueError, RuntimeError) as error:
+            refuse(f"is narrowed, and the region its round drew its rows inside cannot be read from its record "
+                   f"({error}): it was changed since it was written.")
+        if region.parent != m.parents.get("parent_posterior"):
+            refuse(f"is narrowed inside a region drawn from the posterior {region.parent}, and its record names the "
+                   f"parent posterior {m.parents.get('parent_posterior')}: it was changed since it was written.")
+        if accept is None or not accept.truncated:
+            raise Refusal(f"Posterior '{label}' is narrowed: a round trained it inside a region drawn around the "
+                          f"observation of digest {region.observation_digest}, so it is not amortized, and its samples "
+                          f"hold for that observation's recordings alone. It is read only with the consent to read a "
+                          f"narrowed posterior.", field="accept_truncated")
     try:
-        return _read_back(m, sub, cfg, refuse)
+        loaded = _read_back(m, sub, cfg, refuse)
     except KeyError as missing:
         raise Refusal(f"Posterior '{label}' has a record that lacks {missing.args[0]!r}, which every set posterior's "
                       f"record holds: it was changed since it was written.", field="posterior") from None
+    if region is not None:
+        loaded.region, loaded.accepted = region, ["truncated"]
+    return loaded
 
 
 def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:

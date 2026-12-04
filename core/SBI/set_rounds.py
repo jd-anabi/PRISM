@@ -1,0 +1,388 @@
+"""Narrowing rounds of a set posterior (core/SBI/set_records.py): a region drawn along the posterior's own principal axes
+from its draws at one observation, and a posterior trained on rows drawn from the prior restricted to that region, at
+the observation's design, written as a narrowed posterior of its own.
+
+THE REGION (``SetRegion``, ``region_of``). The parent posterior reads the observation's recordings as an inference
+reads them (``set_inference.recorded``, ``set_inference.observed_batch``, ``set_inference.read``) and is drawn from
+``N_SAMPLES`` times given them, unweighted, in the coordinates its flow was trained in: its latent coordinates z-scored
+by its own mean and spread. The draws come from torch's generators seeded from the observation's digest, the level,
+the count of directions and the number of draws (``drawn_at``), which are left as they were: the same observation gives
+the same region, bit for bit, and another another. A draw that is not finite is left out and counted. The region's axes
+are the remaining draws' principal axes, the eigenvectors of their covariance, in ascending variance, each column's
+largest entry made positive, so that the first is the direction the observation constrains best; the region is the box,
+along the first ``n_directions`` of them, from the draws' quantile at half of one less the level to the one at one less
+that: the central interval of the level's mass along each. Along the rest it is the whole line. A point that is not
+finite is never inside. There is no rotation of the box's parameters: the axes are the parent's own, in its own
+coordinates, and the region holds that basis whole (the axes, the parent's mean and spread, and the parent by its id),
+so that it is enforced only in the basis it was measured in (``SetRegion.check_basis``). It holds too the level, the
+count of directions, the observation's digest, its design (each recording's condition record and frames, in their
+order), the fingerprint of the prior the parent was trained from, and the draws made and left out. Its record
+(``SetRegion.as_body``) is what the narrowed posterior's record and its kept training hold, its digest
+(``SetRegion.digest``) the sha256 of that record's text, in its keys' order, cut to 16 hexadecimal digits.
+
+THE ROUND (``round_sets``). The rows are drawn from the prior the parent was trained from, restricted to the region,
+nothing reweighted, every row at the observation's design, and trained on as a set training trains
+(``set_training.trained_posterior``, which says how a round's rows are drawn and checked). Before anything is drawn or
+trained, a round refuses: a level outside (0, 1), under the level; a count of directions that is not a whole number
+from 1 to the box's parameters, under the directions; a device that is not a card, under the device; a parent or an
+observation of another model, each under its own key; a prior that is not the one the parent was trained from, under
+the prior; and a narrowed parent drawn around another observation, or at another design, under the observation, which
+no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept training resumes in the
+region its rows were drawn in, read from its kept record, and is refused a parent of another basis, under the
+posterior, another level or count of directions, each under its own key, or another observation, under the
+observation. The round's training is then the set trainer's, a seed out of its range, a taken name and the rest of its
+refusals among it.
+
+THE TRUTH. On an observation simulated from a known truth (``set_inference.write_set_observation`` given it), the
+truth is put in the parent's coordinates through the box's bijection built with the parent's own log box, and the
+round records, for each direction narrowed, the region's box along it, the truth's place along it and whether it lies
+inside (``SetRegion.containment``); a direction it lies outside is warned about, and the round goes on. A bench
+observation has no truth, and none is recorded.
+
+THE RECORD. The narrowed posterior's record (``set_records.write_set_posterior``) is not amortized and holds the
+region's record as its truncation; its parents are the prior, the parent posterior and the observation, and its
+fingerprints the observation's digest beside the prior's; its training holds the round's record (the truth, the share
+of the prior the region keeps and the share of that inside the fine-step guard at the design) and the consents the
+parent was read under. It is read back only with the consent to read a narrowed posterior, and then reads only
+recordings of its round's design, another observation's only with the consent to read one
+(``set_inference.narrowed_reading``); its checks draw their truths inside its region at its design
+(core/SBI/set_calibration.py).
+
+Every knob is an argument; the store's records are the only files written. The command line's ``sets round``
+(core/tool/sets.py) reaches this module, and the window does not yet.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+from dataclasses import dataclass, replace
+
+import torch
+
+from core import rng
+from core.artifacts.store import check_if_name_taken, resolve_store
+from core.refusals import Refusal, require_at_least, require_between
+from core.runs import public_entry
+from core.SBI import design_draws, reparam, set_fit_state, set_inference, set_training, truncate
+
+log = logging.getLogger(__name__)
+
+#: The draws of the parent at the observation the region is measured on.
+N_SAMPLES = 20_000
+#: The level below which a round is warned about: a region of a lower level leaves more of the posterior's mass out.
+WARN_BELOW = 0.99
+
+
+# ── the region ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _tensor(value) -> torch.Tensor:
+    return torch.as_tensor(value).detach().to("cpu", torch.float64).clone()
+
+
+@dataclass(frozen=True, eq=False)
+class SetRegion:
+    """A narrowing round's region (the module's account): ``axes``, (parameters, parameters) float64, the parent's
+    principal axes as columns, in ascending variance, in its z-scored coordinates; ``lo`` and ``hi``, (n_directions,),
+    the box along the first ``n_directions`` of them; ``theta_mean`` and ``theta_std``, the parent's z-scoring;
+    ``level``; ``parent``, the parent's id; ``observation_digest`` and ``design``, the observation's digest and its
+    design (each recording's ``{"condition": its record or None, "frames": its frames}``, in order);
+    ``prior_fingerprint``, that of the prior the parent was trained from; and ``left_out`` and ``drawn``, the draws
+    left out as not finite and the draws made."""
+    axes: torch.Tensor
+    lo: torch.Tensor
+    hi: torch.Tensor
+    theta_mean: torch.Tensor
+    theta_std: torch.Tensor
+    level: float
+    n_directions: int
+    parent: str
+    observation_digest: str
+    design: tuple
+    prior_fingerprint: "str | None" = None
+    left_out: int = 0
+    drawn: int = 0
+
+    def __post_init__(self):
+        for name in ("axes", "lo", "hi", "theta_mean", "theta_std"):
+            object.__setattr__(self, name, _tensor(getattr(self, name)))
+        object.__setattr__(self, "design", tuple({"condition": slot["condition"], "frames": int(slot["frames"])}
+                                                 for slot in self.design))
+        object.__setattr__(self, "level", float(self.level))
+        object.__setattr__(self, "n_directions", int(self.n_directions))
+
+    def contains(self, latent: torch.Tensor) -> torch.Tensor:
+        """Whether each row of ``latent`` (rows, the latent coordinates, unscored) lies inside the region
+        (``set_training.inside_region``): (rows,) bool on the processor."""
+        return set_training.inside_region(self, latent)
+
+    def containment(self, latent: torch.Tensor) -> list[dict]:
+        """Where the point ``latent`` (the latent coordinates, unscored) lies along each direction narrowed: its
+        ``direction``, from 0, the best constrained; the region's ``lo`` and ``hi`` along it; the point's ``value``
+        there, None when it is not finite; and whether it lies ``inside``, both ends included, None with no value."""
+        point = latent.detach().to("cpu", torch.float64).reshape(-1)
+        along = (((point - self.theta_mean) / self.theta_std)[None] @ self.axes)[0, :int(self.lo.shape[0])]
+        entries = []
+        for direction, (value, lo, hi) in enumerate(zip(along.tolist(), self.lo.tolist(), self.hi.tolist())):
+            finite = math.isfinite(value)
+            entries.append({"direction": direction, "lo": lo, "hi": hi, "value": value if finite else None,
+                            "inside": (lo <= value <= hi) if finite else None})
+        return entries
+
+    def check_basis(self, posterior) -> None:
+        """Refuse, under the posterior, a ``posterior`` that is not the region's parent in the basis it was measured
+        in: another posterior, or the same one z-scoring its coordinates otherwise, bit for bit."""
+        label = posterior.name or posterior.id
+        if posterior.id != self.parent:
+            raise Refusal(f"The region was drawn from the posterior {self.parent}, and the posterior given is "
+                          f"'{label}': a region is enforced only in the coordinates of the posterior it was measured "
+                          f"in.", field="posterior")
+        if not (torch.equal(_tensor(posterior.theta_mean), self.theta_mean)
+                and torch.equal(_tensor(posterior.theta_std), self.theta_std)):
+            raise Refusal(f"The posterior '{label}' z-scores its parameters otherwise than when the region was drawn "
+                          f"from it: a region is enforced only in the coordinates it was measured in.",
+                          field="posterior")
+
+    def as_body(self) -> dict:
+        """The region's record, as the narrowed posterior's record and its kept training hold it."""
+        return {"basis": "principal axes", "orientation": "columns",
+                "axes": self.axes.tolist(), "lo": self.lo.tolist(), "hi": self.hi.tolist(),
+                "theta_mean": self.theta_mean.tolist(), "theta_std": self.theta_std.tolist(),
+                "level": self.level, "n_directions": self.n_directions, "parent": self.parent,
+                "observation_digest": self.observation_digest, "design": [dict(slot) for slot in self.design],
+                "prior_fingerprint": self.prior_fingerprint, "left_out": int(self.left_out),
+                "drawn": int(self.drawn)}
+
+    def digest(self) -> str:
+        """16 hexadecimal digits of the sha256 of the region's record's text, its keys in order."""
+        text = json.dumps(self.as_body(), sort_keys=True, allow_nan=False)
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+    @classmethod
+    def from_body(cls, body: dict) -> "SetRegion":
+        """The region a record holds (``as_body``'s). A KeyError, a TypeError or a ValueError for a record that is not
+        one: a part missing, or parts of shapes that do not fit together."""
+        if body.get("basis") != "principal axes" or body.get("orientation") != "columns":
+            raise ValueError("the record is not a region along principal axes held as columns")
+        axes, lo, hi = (torch.tensor(body[key], dtype=torch.float64) for key in ("axes", "lo", "hi"))
+        mean, std = (torch.tensor(body[key], dtype=torch.float64) for key in ("theta_mean", "theta_std"))
+        p, k = int(mean.shape[0]) if mean.dim() == 1 else -1, int(body["n_directions"])
+        if (mean.dim() != 1 or tuple(std.shape) != (p,) or tuple(axes.shape) != (p, p) or not 1 <= k <= p
+                or tuple(lo.shape) != (k,) or tuple(hi.shape) != (k,)):
+            raise ValueError("the region's parts are not of shapes that fit together")
+        design = tuple({"condition": slot["condition"], "frames": int(slot["frames"])} for slot in body["design"])
+        return cls(axes=axes, lo=lo, hi=hi, theta_mean=mean, theta_std=std, level=float(body["level"]),
+                   n_directions=k, parent=str(body["parent"]), observation_digest=str(body["observation_digest"]),
+                   design=design, prior_fingerprint=body["prior_fingerprint"], left_out=int(body["left_out"]),
+                   drawn=int(body["drawn"]))
+
+
+def designs_at(region: SetRegion, posterior) -> design_draws.Designs:
+    """The one design of the observation ``region`` was drawn around, as a row of designs of ``posterior``'s family
+    (``design_draws.designs_of``), each recording's condition rebuilt from its record (``set_inference.condition_of``)
+    and its frames, in their order."""
+    conditions = {}
+    for slot in region.design:
+        if slot["condition"] is not None:
+            conditions.setdefault(slot["condition"]["name"], set_inference.condition_of(slot["condition"]))
+    experiment = replace(posterior.experiment, family=posterior.family, conditions=tuple(conditions.values()))
+    return design_draws.designs_of(experiment, [(None if slot["condition"] is None else slot["condition"]["name"],
+                                                 int(slot["frames"])) for slot in region.design])
+
+
+def _draw_seed(digest: str, level: float, n_directions: int, n_samples: int) -> int:
+    text = f"{digest}|{float(level)!r}|{int(n_directions)}|{int(n_samples)}"
+    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:16], 16) % 2 ** 63
+
+
+@torch.no_grad()
+def drawn_at(estimator, representation: torch.Tensor, digest: str, *, level: float, n_directions: int,
+             n_samples: int = N_SAMPLES) -> torch.Tensor:
+    """``n_samples`` draws of the flow ``estimator`` given ``representation`` (1, width), in the coordinates it was
+    trained in, from torch's generators on the representation's device and the processor seeded from the observation's
+    ``digest``, the ``level``, the count of directions and the number of draws, and left as they were: (n_samples,
+    parameters) float64 on the processor."""
+    with rng.seeded(_draw_seed(digest, level, n_directions, n_samples), representation.device):
+        drawn = estimator.sample((int(n_samples),), representation)[:, 0, :]
+    return drawn.detach().to("cpu", torch.float64)
+
+
+def principal_region(drawn: torch.Tensor, *, level: float, n_directions: int, theta_mean, theta_std, parent: str,
+                     observation_digest: str, design, prior_fingerprint) -> SetRegion:
+    """The region of the draws ``drawn`` (draws, parameters), in the parent's z-scored coordinates (the module's
+    account): a draw that is not finite left out and counted; the rest's principal axes in ascending variance, each
+    column's largest entry positive; and the central interval of the ``level``'s mass along the first
+    ``n_directions``. Refused under the observation when fewer than two draws are finite."""
+    drawn = drawn.detach().to("cpu", torch.float64)
+    finite = torch.isfinite(drawn).all(dim=1)
+    kept = drawn[finite]
+    if int(kept.shape[0]) < 2:
+        raise Refusal(f"Of {int(drawn.shape[0]):,} draws of the posterior at the observation, {int(kept.shape[0])} "
+                      f"{'is' if int(kept.shape[0]) == 1 else 'are'} finite: no region can be measured on them.",
+                      field="observation")
+    _values, vectors = torch.linalg.eigh(torch.cov(kept.T))
+    largest = vectors.gather(0, vectors.abs().argmax(dim=0, keepdim=True))
+    axes = vectors * torch.where(largest < 0, -1.0, 1.0).to(vectors.dtype)
+    k = int(n_directions)
+    tail = (1.0 - float(level)) / 2.0
+    q = torch.quantile((kept @ axes)[:, :k], torch.tensor([tail, 1.0 - tail], dtype=torch.float64), dim=0)
+    return SetRegion(axes=axes, lo=q[0], hi=q[1], theta_mean=theta_mean, theta_std=theta_std, level=float(level),
+                     n_directions=k, parent=parent, observation_digest=observation_digest, design=tuple(design),
+                     prior_fingerprint=prior_fingerprint, left_out=int((~finite).sum()), drawn=int(drawn.shape[0]))
+
+
+def region_of(cfg, parent, observation, *, level: float = truncate.DEFAULT_HPD,
+              n_directions: int = truncate.DEFAULT_N_DIRECTIONS, n_samples: int = N_SAMPLES) -> SetRegion:
+    """The region of the set posterior ``parent`` at the recorded ``observation`` (a
+    ``set_inference.LoadedSetObservation``), at ``level`` along ``n_directions`` of its principal axes, measured on
+    ``n_samples`` draws (the module's account). The observation is checked against the parent as an inference checks
+    its recordings, each refusal under the observation, a model that is not one of one's own under the model."""
+    experiment, observed = set_inference.recorded(cfg, parent, observation)
+    batch, tags = set_inference.observed_batch(cfg, parent, experiment, observed)
+    try:
+        representation, _readings = set_inference.read(parent, batch, tags, observed)
+    except Refusal as error:
+        raise Refusal(str(error), field="observation") from None
+    drawn = drawn_at(parent.estimator, representation, observation.digest, level=level, n_directions=n_directions,
+                     n_samples=n_samples)
+    return principal_region(drawn, level=level, n_directions=n_directions, theta_mean=parent.theta_mean,
+                            theta_std=parent.theta_std, parent=parent.id, observation_digest=observation.digest,
+                            design=set_inference.slots_of(observed),
+                            prior_fingerprint=parent.manifest.fingerprints.get("gmm"))
+
+
+# ── the round ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _truth_of(cfg, observation) -> "torch.Tensor | None":
+    """The truth a simulated observation was simulated from, in the box's order, float64; None for a bench one."""
+    source = observation.manifest.body.get("source") or {}
+    if source.get("kind") != "simulated":
+        return None
+    try:
+        values = ([float(source["params"][key]) for key in cfg.params_dict]
+                  + [float(source["rescale"][key]) for key in cfg.rescale_params])
+    except (KeyError, TypeError, ValueError):
+        label = observation.name or observation.id
+        raise Refusal(f"The observation '{label}' was simulated, and its record does not hold the truth it was "
+                      f"simulated from for every parameter of this box.", field="observation") from None
+    return torch.tensor(values, dtype=torch.float64)
+
+
+def _truth_record(cfg, parent, observation, region: SetRegion) -> "list | None":
+    """Where a simulated observation's truth lies along each direction narrowed (``SetRegion.containment``), a
+    direction it lies outside warned about; None for a bench observation."""
+    truth = _truth_of(cfg, observation)
+    if truth is None:
+        return None
+    transform = reparam.build_inferred_bijection(cfg, log_params=list(parent.manifest.body["transform"]["log_params"]))
+    moved = truth.to(device=reparam.transform_device(transform), dtype=cfg.hw.dtype)[None]
+    latent = transform.inv(moved).detach().to("cpu", torch.float64)
+    entries = region.containment(latent)
+    outside = [entry for entry in entries if entry["inside"] is not True]
+    if outside:
+        said = "; ".join(f"direction {entry['direction']}: "
+                         + ("not a finite number" if entry["value"] is None else
+                            f"{entry['value']:.4g}, the region {entry['lo']:.4g} to {entry['hi']:.4g}")
+                         for entry in outside)
+        log.warning(f"[sets] the truth the observation '{observation.name or observation.id}' was simulated from lies "
+                    f"outside the region along {len(outside)} of its {len(entries)} directions (counted from 0, the "
+                    f"best constrained): {said}. The round goes on; a posterior trained inside the region cannot "
+                    f"place mass on that truth.")
+    return entries
+
+
+@public_entry
+def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.DEFAULT_HPD,
+               n_directions: int = truncate.DEFAULT_N_DIRECTIONS, seed: int, wall_s: "float | None" = None,
+               pass_rows: "int | None" = None, validation_rows: "int | None" = None, batch_frames: "int | None" = None,
+               call_frames: "int | None" = None, max_passes: "int | None" = None, device: str = "cuda",
+               name: str = "", note: str = "", store=None, resume_fit: "str | None" = None,
+               if_name_taken: str = "refuse"):
+    """A narrowing round of the set posterior ``parent`` (a ``LoadedSetPosterior``, trained from ``prior``, a
+    ``LoadedPrior``) at the recorded ``observation`` (a ``set_inference.LoadedSetObservation``), the module's account:
+    its region at ``hpd_level`` along ``n_directions`` of the parent's principal axes, and a posterior trained on rows
+    drawn inside it at the observation's design, from ``seed``, on the card ``device``, with the set trainer's knobs
+    (``set_training.train_sets``: ``wall_s``, ``pass_rows``, ``validation_rows``, ``batch_frames``, ``call_frames``,
+    ``max_passes``), written to ``store`` (the process's store when None) under ``name``, with ``note``
+    (``if_name_taken`` says what is done with a name another posterior takes meanwhile), and read back narrowed.
+    ``resume_fit`` names a kept round to resume, in the region its rows were drawn in.
+
+    Refused before the region is drawn or anything trained, as the module says; a stop or a failure once a pass is kept
+    leaves the kept round, which the exception carries as ``kept_fit``."""
+    store = resolve_store(store)
+    level = require_between("hpd_level", hpd_level, 0.0, 1.0, open_lo=True, open_hi=True)
+    p = len(cfg.params_dict) + len(cfg.rescale_params)
+    k = require_at_least("n_directions", n_directions, 1)
+    if k > p:
+        raise Refusal(f"The directions to narrow are at most the box's {p} parameters; got {k}.",
+                      field="n_directions")
+    if level < WARN_BELOW:
+        log.warning(f"[sets] a region at the level {level:g}, below {WARN_BELOW:g}, leaves out more of the posterior's "
+                    f"mass along each direction narrowed than the {truncate.DEFAULT_HPD:g} a round is drawn at by "
+                    f"default: a truth may fall outside it more often.")
+    if torch.device(device).type != "cuda":
+        raise Refusal(f"A narrowing round simulates its rows and trains on the card alone; got the device {device!r}.",
+                      field="device")
+    parent_label, observation_label = parent.name or parent.id, observation.name or observation.id
+    if parent.manifest.config.get("model") != cfg.model:
+        raise Refusal(f"The posterior '{parent_label}' was trained for the model {parent.manifest.config.get('model')},"
+                      f" and this configuration is of {cfg.model}.", field="posterior")
+    if observation.manifest.config.get("model") != cfg.model:
+        raise Refusal(f"The observation '{observation_label}' was recorded for the model "
+                      f"{observation.manifest.config.get('model')}, and this configuration is of {cfg.model}.",
+                      field="observation")
+    if parent.manifest.parents.get("prior") != prior.id:
+        raise Refusal(f"The posterior '{parent_label}' was trained from the prior "
+                      f"{parent.manifest.parents.get('prior')}, and the prior given is {prior.name or prior.id}: a "
+                      f"round draws its rows from the prior its parent was trained from.", field="prior")
+    held = set_inference.narrowed_region(parent)
+    if held is not None:
+        if held.observation_digest != observation.digest:
+            raise Refusal(f"The posterior '{parent_label}' was narrowed around the observation of digest "
+                          f"{held.observation_digest}, and the observation '{observation_label}' has the digest "
+                          f"{observation.digest}: a further round narrows around the observation its parent was "
+                          f"narrowed around alone.", field="observation")
+        observed = [one for one in observation.recordings]
+        set_inference.refuse_another_design(parent, set_inference.slots_of(observed),
+                                            [f"Recording {number} of the observation '{observation_label}'"
+                                             for number in range(1, len(observed) + 1)], field="observation")
+    seed = rng.require_seed(seed)
+    store.assert_name_free("posterior", name)
+    check_if_name_taken(if_name_taken)
+    if resume_fit is not None:
+        kept = set_fit_state.kept_set_fit(store, resume_fit)
+        try:
+            region = SetRegion.from_body(kept.region)
+        except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
+            raise Refusal(f"The kept training {kept.id} cannot be resumed as a narrowing round: it holds no region "
+                          f"its rows were drawn in that can be read.", field="resume_fit") from None
+        region.check_basis(parent)
+        if region.level != level:
+            raise Refusal(f"The kept round {kept.id} drew its rows inside a region at the level {region.level:g}, and "
+                          f"the level given is {level:g}: a round resumes in the region it was drawn in.",
+                          field="hpd_level")
+        if region.n_directions != k:
+            raise Refusal(f"The kept round {kept.id} drew its rows inside a region along {region.n_directions} "
+                          f"directions, and {k} are given: a round resumes in the region it was drawn in.",
+                          field="n_directions")
+        if region.observation_digest != observation.digest:
+            raise Refusal(f"The kept round {kept.id} drew its rows inside a region around the observation of digest "
+                          f"{region.observation_digest}, and the observation '{observation_label}' has the digest "
+                          f"{observation.digest}: a round resumes in the region it was drawn in.",
+                          field="observation")
+        log.info(f"[sets] resuming the kept round {kept.id} in the region its rows were drawn in, {region.digest()}.")
+    else:
+        region = region_of(cfg, parent, observation, level=level, n_directions=k)
+        log.info(f"[sets] the region of the posterior '{parent_label}' at the observation '{observation_label}': "
+                 f"{k} of its {p} principal axes at the level {level:g}, measured on {region.drawn - region.left_out:,} "
+                 f"of {region.drawn:,} draws" + (f" ({region.left_out:,} left out, not finite)."
+                                                  if region.left_out else "."))
+    designs = designs_at(region, parent)
+    record = {"truth": _truth_record(cfg, parent, observation, region)}
+    narrowing = set_training.Narrowing(region=region, designs=designs, observation=observation.id, record=record,
+                                       accepted=tuple(set_inference.accepted_of(parent)))
+    return set_training.trained_posterior(
+        cfg, prior, parent.experiment, sets=tuple((one.set.name, tuple(one.names)) for one in parent.sets),
+        learned=bool(parent.encoder.learned), seed=seed, wall_s=wall_s, pass_rows=pass_rows,
+        validation_rows=validation_rows, batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes,
+        device=device, name=name, note=note, store=store, resume_fit=resume_fit, if_name_taken=if_name_taken,
+        narrowing=narrowing)

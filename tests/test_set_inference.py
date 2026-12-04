@@ -734,6 +734,91 @@ def test_a_stop_between_the_two_records_leaves_the_observation_alone(cfg, held, 
     assert store.list("inference") == []
 
 
+# ── a narrowed posterior ─────────────────────────────────────────────────────────────────────────────────────────────
+def _narrowed_around(cfg, held, given, name: str):
+    """A narrowed posterior of the held one's networks, its region (wide along one axis) drawn around the observation an
+    inference with the held posterior wrote of the recordings ``given``, at their design; and that observation."""
+    from core.artifacts import Accept
+    from core.SBI import set_rounds
+    store, parent = held.store, held.posterior
+    written = set_inference.infer_sets(cfg, parent, held.experiment, given, n_samples=4, store=store)
+    observation = set_inference.load_set_observation(store, cfg, written.manifest.parents["observation"])
+    p = len(cfg.params_dict) + len(cfg.rescale_params)
+    region = set_rounds.SetRegion(
+        axes=torch.eye(p, dtype=torch.float64), lo=torch.tensor([-1e9], dtype=torch.float64),
+        hi=torch.tensor([1e9], dtype=torch.float64), theta_mean=parent.theta_mean, theta_std=parent.theta_std,
+        level=0.999, n_directions=1, parent=parent.id, observation_digest=observation.digest,
+        design=tuple({"condition": set_inference.condition_record(one.condition), "frames": one.frames}
+                     for one in observation.recordings),
+        prior_fingerprint=parent.manifest.fingerprints["gmm"])
+    narrowing = set_training.Narrowing(region=region, designs=set_rounds.designs_at(region, parent),
+                                       observation=observation.id, record={"truth": None})
+    grid = design_draws.length_grid(held.experiment.family.length, held.experiment.frame_interval)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=store.load_prior(cfg, "p"), experiment=held.experiment, chosen=_GENERIC, learned=True,
+        grid=grid, encoder=parent.encoder, estimator=parent.estimator, theta_mean=parent.theta_mean,
+        theta_std=parent.theta_std, spread=parent.spread, training={"passes": 1, "stop": "max_passes"}, name=name,
+        narrowing=narrowing)
+    assert posterior.accepted == ["truncated"]
+    return set_records.load_set_posterior(store, cfg, posterior.id, accept=Accept(truncated=True)), observation
+
+
+def test_a_narrowed_set_posterior_reads_another_observation_only_with_accept_other_observation_and_records_it(
+        cfg, held, tmp_path, caplog):
+    """A narrowed posterior reads the recordings its region was drawn around as any posterior reads recordings, its
+    reading recording the consent it was loaded under. Recordings of the same design whose digest is not the region's
+    are refused under the consent to read another observation, naming both digests and no control, before anything is
+    written; with that consent they are read, the reading warned about and the consent recorded beside the other."""
+    from core.artifacts import Accept
+    caplog.set_level(logging.INFO, logger="core")
+    given = [GivenRecording(str(_recording(tmp_path, "quiet", 1000, seed=1)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "tone", 1000, tone=True, seed=2)), "tone", _INTERVAL)]
+    narrowed, observation = _narrowed_around(cfg, held, given, "narrowed-other")
+    own = set_inference.infer_sets(cfg, narrowed, held.experiment, given, n_samples=4, store=held.store)
+    assert own.results["accepted"] == ["truncated"]
+    plain = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=held.store)
+    assert "accepted" not in plain.results, "an amortized posterior's reading is as it always was"
+
+    other = [GivenRecording(str(_recording(tmp_path, "quiet-again", 1000, seed=3)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "tone-again", 1000, tone=True, seed=4)), "tone", _INTERVAL)]
+    before = len(held.store.list("inference"))
+    for accept in (None, Accept(truncated=True)):
+        with pytest.raises(Refusal) as refused:
+            set_inference.infer_sets(cfg, narrowed, held.experiment, other, n_samples=4, store=held.store,
+                                     **({} if accept is None else {"accept": accept}))
+        said = str(refused.value)
+        assert refused.value.field == "accept_other_observation", said
+        assert observation.digest in said and "--" not in said, said
+    assert len(held.store.list("inference")) == before
+    caplog.clear()
+    read = set_inference.infer_sets(cfg, narrowed, held.experiment, other, n_samples=4, store=held.store,
+                                    accept=Accept(other_observation=True))
+    assert read.results["accepted"] == ["truncated", "other_observation"]
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert any(observation.digest in line and "narrowed" in line for line in warned), warned
+
+
+def test_a_narrowed_set_posterior_never_reads_another_design(cfg, held, tmp_path):
+    """Recordings of another design than the one a narrowed posterior's round was trained at are refused under the
+    recordings, naming the recording at fault by its place, or their count, whatever consent is given, before anything
+    is written: a recording of another length, the recordings in another order, and fewer of them."""
+    from core.artifacts import Accept
+    given = [GivenRecording(str(_recording(tmp_path, "quiet", 1000, seed=5)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "tone", 1000, tone=True, seed=6)), "tone", _INTERVAL)]
+    narrowed, _observation = _narrowed_around(cfg, held, given, "narrowed-design")
+    longer = GivenRecording(str(_recording(tmp_path, "longer", 1500, seed=7)), None, _INTERVAL)
+    before = len(held.store.list("inference"))
+    for other, named in (([longer, given[1]], "Recording 1"), ([given[1], given[0]], "Recording 1"),
+                         ([given[0]], "1 recording")):
+        for accept in (Accept(truncated=True), Accept(truncated=True, other_observation=True)):
+            with pytest.raises(Refusal) as refused:
+                set_inference.infer_sets(cfg, narrowed, held.experiment, other, n_samples=4, store=held.store,
+                                         accept=accept)
+            said = str(refused.value)
+            assert refused.value.field == "recordings" and named in said and "--" not in said, said
+    assert len(held.store.list("inference")) == before
+
+
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.gpu
 def test_a_tiny_inference_runs_on_the_card(cfg, store, tmp_path):

@@ -52,6 +52,11 @@ diagnostic's body (core/artifacts/manifest.py): ``diagnostic`` is ``"sets"``, ``
 it found, ``mode`` ``"sets"`` and ``what`` ``"set step"`` or ``"set input use"`` among them; ``results.json`` is a copy
 of the results. A number that is not finite is recorded as None. A seed of None draws one and records it.
 
+A NARROWED POSTERIOR (core/SBI/set_rounds.py). Both checks draw as the calibration draws, so a narrowed posterior's
+truths and rows are drawn inside its region at its round's design (``set_calibration.row_draws``): the step check's at
+both steps, at the design its round was trained at alone, another refused under the design; the input use's held-out and
+stand-in rows at its round's design, none drawn. Their results hold, under ``accepted``, the consents it was read under.
+
 Every knob is an argument; the store's records are the only files written. The command line's ``sets step`` and
 ``sets input-use`` (core/tool/sets.py) reach this module, and the window does not yet.
 """
@@ -71,7 +76,7 @@ from core.artifacts.store import check_if_name_taken, resolve_store
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, default_text, require_at_least
 from core.runs import public_entry
-from core.SBI import design_draws, hybrid, set_calibration, set_records, set_training
+from core.SBI import design_draws, hybrid, set_calibration, set_inference, set_records, set_training
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
 
 log = logging.getLogger(__name__)
@@ -358,6 +363,8 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
                                        "time_scales_redrawn": int(drawn.redrawn)},
                       "recordings_not_finite": {"step": step_lost, "half": half_lost},
                       "classifier": told, "log_density": difference})
+    if set_inference.narrowed_region(posterior) is not None:
+        results["accepted"] = set_inference.accepted_of(posterior)
     return _written(store, cfg, posterior, prior, variant="step", settings=settings, results=results, name=name,
                     note=note, if_name_taken=if_name_taken)
 
@@ -464,5 +471,7 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
                                "time_scales_redrawn": {"held_out": int(held_out.redrawn),
                                                        "stand_in": int(stand_in.redrawn)}},
                       "recordings_not_finite": lost, "loss": loss, "parts": entries})
+    if set_inference.narrowed_region(posterior) is not None:
+        results["accepted"] = set_inference.accepted_of(posterior)
     return _written(store, cfg, posterior, prior, variant="input use", settings=settings, results=results, name=name,
                     note=note, if_name_taken=if_name_taken)

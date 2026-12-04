@@ -2041,6 +2041,49 @@ not one it should not read. `tests/test_set_encoder.py` pins the replacement, ea
 what reads it and entering where it is read; `tests/test_set_checks.py` pins a tiny input use on the
 card.
 
+## Narrowing a set posterior
+
+A set posterior is narrowed at one observation by a round of its own
+(`core.SBI.set_rounds.round_sets`; the command line's [sets round](command-line.md#sets-round)). It
+keeps every reason of today's rounds ([Narrowing rounds](#narrowing-rounds)) but one: a set posterior
+has no rotation to cut its region in, so the region is cut along the posterior's own axes.
+[Narrowing-round safety rules for a set posterior](rules-and-traps.md#narrowing-round-safety-rules-for-a-set-posterior)
+says where each rule is enforced on this path and the test that pins it.
+
+- **The region along the posterior's own axes.** 20,000 unweighted draws of the parent given the
+  observation, in the coordinates its flow was trained in (each parameter's latent value less its
+  mean over the training's rows, over their spread), give a covariance. Its eigenvectors, in
+  ascending variance, are the axes, the best constrained first, each made to point where its largest
+  entry is positive, so that the same draws give the same axes. Along each of the first K axes the
+  region is the draws' central interval at the level; the rest keep the prior's full width. A draw
+  that is not finite is left out of both and counted.
+- **Why the posterior's axes.** Today's rounds cut along the Fisher rotation's leading directions,
+  where the posterior is close to axis-aligned. A set posterior has no rotation, and its own draws'
+  principal axes are where it lies: along the axes of smallest variance it is best constrained, and
+  those are the ones worth cutting, while a box in the physical parameters would cut the barely
+  constrained ones on noise. Unweighted draws, as today's, apply no second likelihood.
+- **The same region every time.** The draws are seeded from the observation's digest, the level, K
+  and their number, so a round drawn again at the same observation draws the same region; the axes
+  are kept with the record, never recomputed.
+- **The z-scoring is the basis.** The axes mean something only in the parent's coordinates, so the
+  region records the parent's mean and spread, bit for bit, and its id, and is refused against a
+  parent whose differ.
+- **Rows drawn again whole.** A set training draws a row's time scale again when its longest
+  recording would run past the simulator's fine-step guard. Inside a region that would carry the row
+  out of it along any axis the time scale loads on, turning the restriction into a reweighting, which
+  NPE does not correct. A round draws such a row again whole, inside the region, so no direction is
+  skipped, as today's rounds skip one loaded on t_scale. The share of the prior the region keeps, and
+  the share of that inside the guard at the design's longest recording, are measured before anything
+  is simulated and recorded, and a region whose rows could not be drawn is refused.
+- **At the observation's design.** Every row a round trains on is at the observation's own design,
+  its recordings' conditions and lengths in their order: the round's posterior is valid only near that
+  observation, so nothing is spent on others. A narrowed posterior reads only recordings of that
+  design, whatever is accepted, and reads recordings other than the observation's only with the
+  consent to; its calibration, predictive check, step check and input use draw their truths from the
+  region at that design, so a flat calibration certifies it on the region only.
+- **The region's mass has a bound,** as today's: the box misses at most K(1 − q) of the posterior's
+  mass, so at 99.9 % along five directions it holds at least 99.5 %.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.

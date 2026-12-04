@@ -90,6 +90,14 @@ _PER_LEAF = {
                   "--observations": (VALUE, "2000"), "--seed": (VALUE, None)},
     "sets input-use": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior"),
                        "--rows": (VALUE, "8192"), "--seed": (VALUE, None)},
+    # a narrowing round: its level and count of directions answer to the names a refusal of them gives, so their
+    # defaults are pinned here, and its budget and frames are the set trainer's
+    "sets round": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--prior", "--observation"),
+                   "--hpd-level": (VALUE, "0.999"), "--n-directions": (VALUE, "5"),
+                   "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed round's own"),
+                   "--budget-minutes": (VALUE, "55"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
+                   "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed round's own"),
+                   "--resume-fit": (BEHAVIOUR, "a new round")},
     "sbc": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--repeats", "--cal-n-scales"),
             "--n-cal": (VALUE, "2000"), "--posterior-samples": (VALUE, "1000"),
             "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),

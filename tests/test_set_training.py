@@ -1597,6 +1597,115 @@ def test_given_designs_draw_no_design_and_change_nothing_else(cfg, store):
                     designs=replace(designs, **{name: getattr(designs, name)[:2] for name in fields}))
 
 
+def _box_region(draws, held: tuple, *, quantiles=(0.2, 0.8)):
+    """A narrowing round's region in ``draws``' own z-scoring along the box's own axes, its box along the parameters
+    ``held`` each their prior's draws' central ``quantiles``, at no observation."""
+    from core.SBI import set_rounds
+    p = int(draws.theta_mean.shape[0])
+    with rng.seeded(4, _CPU):
+        latent = draws.latent.sample((20_000,)).double()
+    along = (latent - draws.theta_mean) / draws.theta_std
+    ends = torch.quantile(along[:, list(held)], torch.tensor(quantiles, dtype=torch.float64), dim=0)
+    axes = torch.eye(p, dtype=torch.float64)[:, list(held) + [k for k in range(p) if k not in held]]
+    return set_rounds.SetRegion(axes=axes, lo=ends[0], hi=ends[1], theta_mean=draws.theta_mean.clone(),
+                                theta_std=draws.theta_std.clone(), level=0.999, n_directions=len(held), parent="parent",
+                                observation_digest="0" * 16, design=(), prior_fingerprint=None)
+
+
+def test_the_truncated_prior_is_the_base_density_inside_and_minus_inf_outside(cfg, store):
+    """The prior restricted to a round's region is the base prior's log density inside the region and minus infinity
+    outside, nothing reweighted; its draws all lie inside, each a draw of the base prior's; and it holds no history: the
+    same generators give the same draws whatever it drew before, so a training resumed from a pass draws what the one
+    that never stopped drew. A region that keeps none of the prior is refused under the level when drawn from."""
+    prior, experiment = _prior(store, cfg), _experiment()
+    draws = _draws(cfg, prior, experiment)
+    with rng.seeded(9, _CPU):
+        draws.z_score()
+    region = _box_region(draws, (0, 3))
+    restricted = set_training.RegionPrior(draws.latent, region, kept=0.36)
+    with rng.seeded(3, _CPU):
+        points = draws.latent.sample((4096,))
+    inside = set_training.inside_region(region, points)
+    assert 0.2 < float(inside.double().mean()) < 0.6
+    density, base = restricted.log_prob(points), draws.latent.log_prob(points)
+    assert torch.equal(density[inside], base[inside])
+    assert bool(torch.isneginf(density[~inside]).all())
+    spoiled = points[:3].clone()
+    spoiled[0, 0] = math.nan
+    assert bool(torch.isneginf(restricted.log_prob(spoiled)[:1]).all()), "a point that is not finite is never inside"
+
+    with rng.seeded(5, _CPU):
+        drawn = restricted.sample((1000,))
+    assert tuple(drawn.shape) == (1000, points.shape[1])
+    assert bool(set_training.inside_region(region, drawn).all())
+    restricted.sample((77,))
+    with rng.seeded(5, _CPU):
+        again = restricted.sample((1000,))
+    assert torch.equal(drawn, again), "what it drew before changes nothing it draws"
+    # each draw is the base prior's: the first rows of the base's draws at the same seed that lie inside, in their order
+    with rng.seeded(5, _CPU):
+        first = draws.latent.sample((math.ceil(1000 / 0.36 * set_training.REGION_OVERDRAW),))
+    kept = first[set_training.inside_region(region, first)]
+    count = min(int(kept.shape[0]), 1000)
+    assert torch.equal(drawn[:count], kept[:count])
+    with pytest.raises(Refusal) as refused:
+        set_training.RegionPrior(draws.latent, region, kept=0.0).sample((4,))
+    assert refused.value.field == "hpd_level", str(refused.value)
+
+
+def test_every_row_lies_inside_the_region_redrawn_rows_included(cfg, store, monkeypatch):
+    """A round's rows at its fixed design, of a family and a fine step that take many rows past the guard: every row's
+    latent coordinates lie inside the region, and every row, a row drawn again past the guard among them, is one the
+    restricted prior drew, whole, never a row whose time scale alone was drawn again (which would carry it out of the
+    region along any direction the time scale loads on). The rows drawn again are counted; the generator a chunk draws
+    designs from is left as it was, every row the design given; the share of the prior the region keeps and the share
+    of it inside the guard are measured from a fixed seed, the generators left as they were."""
+    prior, experiment = _prior(store, cfg), _experiment(1.0, 10.0)
+    plain = _draws(cfg, prior, experiment, dt_nd_min=2.5e-5)
+    with rng.seeded(7, _CPU):
+        plain.z_score()
+    column = len(cfg.params_dict) + cfg.rescale_idx["t_scale"]
+    region = _box_region(plain, (0, column), quantiles=(0.1, 0.9))
+    design = design_draws.designs_of(experiment, [(None, 10_000), ("tone", 10_000)])
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    held = torch.get_rng_state()
+    draws = set_training.RowDraws(cfg, prior, experiment.family, grid, dt_exp=1.0, dt_nd_min=2.5e-5,
+                                  log_params=_log_params(cfg), model_names=registry.get(_NAME).compiled.param_names,
+                                  region=region, designs=design)
+    kept, inside_guard = draws.region_shares(_CPU)
+    assert torch.equal(torch.get_rng_state(), held), "the shares are measured from a seed of their own"
+    assert 0.5 < kept < 0.75 and draws.inside.kept == kept, kept
+    assert 0.0 < inside_guard < 1.0, inside_guard
+    sampled = []
+    sample = draws.inside.sample
+
+    def recorded(shape):
+        out = sample(shape)
+        sampled.append(out.clone())
+        return out
+
+    monkeypatch.setattr(draws.inside, "sample", recorded)
+    with rng.seeded(7, _CPU):
+        draws.z_score()
+        generator = torch.Generator().manual_seed(2)
+        before = generator.get_state()
+        rows = draws.chunk(generator, rows=256)
+    assert torch.equal(generator.get_state(), before), "no design was drawn"
+    assert rows.designs.frames.tolist() == [[10_000, 10_000]] * 256
+    latent = rows.theta.double() * draws.theta_std + draws.theta_mean
+    assert bool(set_training.inside_region(region, latent).all())
+    assert draws.redrawn > 0, "the family and the fine step take rows past the guard"
+    # every row is a whole row the restricted prior drew, the z-scoring's draws apart
+    candidates = torch.cat(sampled[1:])
+    theta = ((candidates.double() - draws.theta_mean) / draws.theta_std).float()
+    for row in rows.theta:
+        assert bool((theta == row).all(dim=1).any()), "a row is a whole draw of the restricted prior"
+    first = sampled[1]
+    assert not torch.equal(rows.theta, ((first.double() - draws.theta_mean) / draws.theta_std).float())
+    # the z-scoring is the restricted prior's draws'
+    assert torch.equal(draws.theta_mean, sampled[0].double().mean(dim=0))
+
+
 # The code a kept set training is held to beside the trainer's own: the set path's own modules and the simulator the set
 # call runs, each whole, then the shared functions and classes its draws, its simulation call, the features it reads and
 # its networks run.

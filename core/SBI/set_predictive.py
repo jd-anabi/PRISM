@@ -69,14 +69,18 @@ recordings reduced as an inference reduces a recorded observation's (``set_infer
 parameters outside the box, each parameter in turn ``OUTSIDE`` of its width past its high end (in the log on a log box)
 and the others at the box's middle, simulated at the design, one past the guard left out and counted. Each reference's
 flagged share is the share of its observations read that are flagged. The references draw from a generator of their
-own (``REFERENCES``).
+own (``REFERENCES``). A narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained
+at alone, its observations' truths drawn inside its region as the calibration draws them.
 
 AT A RECORDED OBSERVATION. One observation an inference from sets of recordings wrote
 (``set_inference.load_set_observation``), its recordings checked against the posterior as an inference checks its own
 (``set_inference.check_described``) and reduced and read as an inference reads them; each refusal there is made under
 the observation, a model that is not one of one's own staying under the model. Its draws are simulated at its own
 design, at the posterior's frame interval, and each is read at that interval, the observation at its own. There is no
-verdict of a design.
+verdict of a design. A narrowed posterior reads a recorded observation as an inference reads recordings
+(``set_inference.narrowed_reading``): one of another design than its round's is refused under the observation whatever
+is accepted, and one of another digest than its region's observation only with the consent to read another observation
+(``accept``).
 
 THE RECORD. Kind ``calibration``, its parents the posterior, the prior it was trained from and, at a recorded
 observation, the observation; its body holds its results alone, as every calibration's does: ``mode`` ``"sets"`` and
@@ -87,8 +91,9 @@ simulated, drawn again and left out past the guard, its smallest p-value, that t
 flagged; the flagged count and whether the design passes; each reference's observations, those read, flagged and
 their share; and which observations the figures show. The figures, PNG files of the record, show the draws' 5 to 95 %
 band and their median against the observed, a figure a statistic and a panel a recording, for the first observation
-read and the most flagged, the one of smallest corrected p-value. ``results.json`` is a copy of the results to read. A
-seed of None draws one and records it.
+read and the most flagged, the one of smallest corrected p-value. A narrowed posterior's results hold, under
+``accepted``, the consents it was read under, and the consent to read another observation after them when it was used.
+``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets ppc``
 (core/tool/sets.py) reaches this module, and the window does not yet.
@@ -105,7 +110,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import torch
 
-from core import experiments, registry, rng
+from core import registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, default_text, require_at_least
@@ -456,37 +461,6 @@ def _draws(draws, tests: int, recordings: int) -> int:
     return n
 
 
-def _recorded(cfg, posterior, observation) -> tuple:
-    """The recorded ``observation`` (a ``set_inference.LoadedSetObservation``) checked against the set posterior as an
-    inference checks its recordings: the experiment it stands for and its recordings as ``set_inference.Observed``.
-    Every refusal under the observation, a model that is not one of one's own under the model."""
-    label = observation.name or observation.id
-    conditions = {}
-    for one in observation.recordings:
-        if one.condition is not None:
-            conditions.setdefault(one.condition.name, one.condition)
-    experiment = replace(posterior.experiment, name=observation.experiment, frame_interval=observation.frame_interval,
-                         channels=(observation.channel,), conditions=tuple(conditions.values()),
-                         recordings=tuple(experiments.Recording(None if one.condition is None else one.condition.name,
-                                                                one.length) for one in observation.recordings))
-    given = [set_inference.GivenRecording(one.path, None if one.condition is None else one.condition.name,
-                                          one.frame_interval) for one in observation.recordings]
-    labels = [f"Recording {number} ('{one.path}')" for number, one in enumerate(given, start=1)]
-    try:
-        set_inference.check_described(cfg, posterior, experiment, given, labels,
-                                      [one.frames for one in observation.recordings])
-    except Refusal as error:
-        if error.field == "model":
-            raise
-        raise Refusal(f"The observation '{label}' cannot be checked with this posterior: {error}",
-                      field="observation") from None
-    observed = [set_inference.Observed(given=one, label=text, trace=recording.trace, condition=recording.condition,
-                                       frames=recording.frames, length=recording.length,
-                                       file={"path": recording.path, "sha256": recording.sha256})
-                for one, text, recording in zip(given, labels, observation.recordings)]
-    return experiment, observed
-
-
 def _prior(store, cfg, posterior):
     label = posterior.name or posterior.id
     reference = posterior.manifest.parents.get("prior")
@@ -744,7 +718,8 @@ def _figure(title: str, kind: str, shown: dict, frames: list, frame_interval: fl
 @public_entry
 def predictive_check_sets(cfg, posterior, *, design=None, observation=None, observations: int = OBSERVATIONS,
                           draws: "int | None" = None, references: bool = True, seed: "int | None" = None,
-                          device="cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
+                          device="cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse",
+                          accept=None):
     """The readable predictive check of the set posterior ``posterior`` (a ``LoadedSetPosterior``), at the design the
     experiment ``design`` gives or on the recorded ``observation`` (a ``set_inference.LoadedSetObservation``), one of
     the two (the module's account): at a design, ``observations`` observations simulated on the card ``device``, with
@@ -756,7 +731,9 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
     Refused before anything is simulated: neither a design nor an observation, under the design, or both, under the
     observation; a number of observations below 1, under the observations; a device that is not a card, under the
     device; a seed out of its range; a name that is taken; a design the posterior cannot be checked at, or that cannot
-    be written as its file, under the design; a recorded observation the posterior cannot read, under the observation;
+    be written as its file, under the design; a recorded observation the posterior cannot read, under the observation,
+    and for a narrowed posterior one of another design than its round's, under the observation, or of another digest
+    than its region's without the consent to read another observation ``accept`` gives, under that consent;
     a model that is not one of one's own, under the model; fewer draws than a hundred a test, under the draws; a prior
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the device.
     A recorded recording that reduces to numbers that are not all finite is refused under the observation once
@@ -782,8 +759,13 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
         designs = set_calibration.design_of(cfg, posterior, design)
         digest = set_calibration.design_digest(design)
         recordings = len(design.recordings)
+        accepted = (None if set_inference.narrowed_region(posterior) is None
+                    else set_inference.accepted_of(posterior))
     else:
-        experiment, observed = _recorded(cfg, posterior, observation)
+        experiment, observed = set_inference.recorded(cfg, posterior, observation)
+        accepted = set_inference.narrowed_reading(posterior, set_inference.slots_of(observed),
+                                                  [one.label for one in observed], observation.digest, accept,
+                                                  design_field="observation")
         recordings = len(observed)
     tests = count_tests(recordings)
     n = _draws(draws, tests, recordings)
@@ -855,6 +837,8 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                                 else {"recorded": 1, "read": read, "left_out": 1 - read}),
                "per_observation": entries, "flagged": hit, "passes": passes, "references": reference,
                "figures": {"first": first, "most_flagged": most}}
+    if accepted is not None:
+        results["accepted"] = accepted
     if at_design:
         log.info(f"[sets] {hit:,} of the {read:,} observations read flagged; the design '{design.name}' "
                  + ("passes." if passes else f"does not pass: it passes with at most {PASS_SHARE:.0%} flagged."))

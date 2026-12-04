@@ -190,22 +190,25 @@ it resumes one.
 
 ### Acceptance flags
 
-A posterior that a narrowing round (`tsnpe`) trained is valid only near the observation its region
-was drawn around, so the tool refuses to load one unless told to, and `infer` refuses to run one on
-any other observation unless told to. These two flags are the only ways past those two refusals:
-`--accept-truncated` answers the load refusal (`core.artifacts.store.ArtifactStore.load_posterior`),
-and `--accept-other-observation` the other. They map one to one onto `core.artifacts.Accept`, and
-each use is recorded in what the run writes
+A posterior that a narrowing round (`tsnpe`, or `sets round` for a set posterior) trained is valid
+only near the observation its region was drawn around, so the tool refuses to load one unless told
+to, and `infer`, `sets infer` and `sets ppc` refuse to run one on any other observation unless told
+to. These two flags are the only ways past those two refusals: `--accept-truncated` answers the load
+refusal (`core.artifacts.store.ArtifactStore.load_posterior`, and for a set posterior
+`core.SBI.set_records.load_set_posterior`), and `--accept-other-observation` the other. They map one
+to one onto `core.artifacts.Accept`, and each use is recorded in what the run writes
 ([The artifact store](getting-started.md#the-artifact-store)). A narrowing round drawn from a
-narrowed parent around another observation is refused outright ([tsnpe](#tsnpe)).
+narrowed parent around another observation is refused outright ([tsnpe](#tsnpe),
+[sets round](#sets-round)), and so are recordings of another design than a narrowed set posterior's
+round, whatever is given.
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `validate`, `infer`,
   `tsnpe`, `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
-  that load one of today's posteriors; no round narrows a set posterior, and `sets infer` takes
-  neither flag.
-- `--accept-other-observation` — `infer` only: run a narrowed posterior on an observation other
-  than its region's. A simulated inference always needs it for a narrowed posterior: re-simulating a
-  cell draws new noise, so the observation can never be the region's own.
+  that load one of today's posteriors, and by `sets infer`, `sets sbc`, `sets ppc`, `sets step`,
+  `sets input-use` and `sets round`, the modes that load a set posterior.
+- `--accept-other-observation` — `infer`, `sets infer` and `sets ppc`: run a narrowed posterior on
+  an observation other than its region's. A simulated inference always needs it for a narrowed
+  posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
 
 ## Environment variables
 
@@ -641,11 +644,13 @@ a set posterior on a prior, over the recordings the experiment's family draws; `
 one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment gives, on
 observations simulated there; `ppc` checks one's draws against observations by statistics a person
 can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
-observations simulated at half the step as it reads them at the step, at a design; and `input-use`
+observations simulated at half the step as it reads them at the step, at a design; `input-use`
 reads how far one's loss rises when each part of the input its encoder reads is replaced by its
-mean. `train` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
+mean; and `round` narrows one at an observation `infer` wrote, training a posterior as `train`
+does, on rows drawn from its prior inside a region along its own principal axes, at that
+observation's design. `train` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
 and `step` their design (`--design NAME`): the file `NAME.json` in the model's `experiments/`
-folder, read when the command runs. The six build their
+folder, read when the command runs. The seven build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -739,6 +744,8 @@ condition's drive at its own frame times, as a training reduces the recordings i
 - `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
 - `--n-samples N` — the samples drawn from the posterior (default 1000).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
+- `--accept-other-observation` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** two records and prints a line for each: the observation, never named,
 `[prism] observation _unnamed__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
@@ -751,11 +758,14 @@ and kept as `results.posterior_summary`, and each recording's reading against th
 posterior was trained on, kept as `results.recordings`. A recording that lies outside them is
 warned about on stderr, by its number and its file, naming what flags it, each number past the
 full range the training read among them, and the inference still runs
-([What an inference warns of](recordings.md#what-an-inference-warns-of)).
+([What an inference warns of](recordings.md#what-an-inference-warns-of)). With a narrowed posterior,
+`results.accepted` lists the consents it was read under: `truncated`, and `other_observation` when
+the recordings are not the observation its region was drawn around, which is warned about.
 
 **Refuses**, before any recording is reduced: a posterior that is not there, is not a set
 posterior, does not match `--bounds`, or was written in an older record format, without the range
-its training read `(--posterior)`; an experiment file that is not there or
+its training read `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; an experiment file that is not there or
 that the experiment's reader refuses, and an experiment of another model, of more than one channel,
 or that records its channel or its frame interval otherwise than the posterior's training did, and
 an experiment holding a condition named `spontaneous`, which stands for none `(--experiment)`; an
@@ -771,7 +781,12 @@ cannot be read as one trace, or that holds a frame that is not a finite number; 
 fewer than 4 frames, of fewer than 513 when the posterior reads the learned part, or longer or
 shorter than the family's recordings, each end widened by 1 %. Once the recordings are reduced,
 before anything is drawn or written, a recording that reduces to numbers that are not all finite,
-such as one holding a single value throughout, is refused `(--recording)`.
+such as one holding a single value throughout, is refused `(--recording)`. With a narrowed
+posterior, once the recordings are checked and before any is reduced: recordings of another design
+than its round's, another count of them, or one of another condition or another length in its place,
+whatever is given, naming the recording `(--recording)`; and recordings that are not the observation
+its region was drawn around, by their digest, without `--accept-other-observation`
+`(--accept-other-observation)`.
 
 **Usage errors**: an `--experiment` with a folder in it, and a `--recording` with no `=`, no file
 or no condition, or with an `@` and no number after it.
@@ -799,6 +814,7 @@ runs on the card alone.
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `calibration`, its parents the posterior and the prior it was trained
 from, and prints `[prism] calibration <name>__<id>  <path>`. Its results, in the manifest and in
@@ -810,10 +826,13 @@ coverage at each level with the level's line and whether it holds, its rank hist
 its mean coverage error and its narrowing; whether the design passes, every parameter holding at
 every level; the floor, the narrowing averaged over the box's parameters but `T`, with `T`'s apart;
 and the share of the finite recordings the in-distribution check flags, by part. The coverage table,
-the floor and the verdict are logged as `[sets]` lines.
+the floor and the verdict are logged as `[sets]` lines. A narrowed posterior is calibrated on its
+region: its truths are drawn from its prior restricted to the region, at its round's design, and
+`results.accepted` lists `truncated`.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
-does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; a design file that is not there or that the experiment's
 reader refuses `(--design)`; an `--observations` or an `--n-samples` below 1, each naming its flag;
 a device that is not the card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a
 model that is not one of one's own `(--model)`; a design the posterior cannot be calibrated at,
@@ -821,8 +840,9 @@ naming the recording at fault by its number in the design, from 1 `(--design)`: 
 of more than one channel, recording its channel or its frame interval otherwise than the posterior's
 training did, a condition the posterior's family could not draw, more or fewer recordings of a kind
 than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
-shorter than the family's recordings, each end widened by 1 %; a prior the posterior was trained
-from that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
+shorter than the family's recordings, each end widened by 1 %, and, for a narrowed posterior, a
+design other than its round's `(--design)`; a prior the posterior was trained from that cannot be
+read `(--posterior)`; and no card available to the process `(--device)`.
 
 **Usage errors**: a `--design` with a folder in it.
 
@@ -856,6 +876,8 @@ design. It runs on the card alone.
 - `--no-references` — with `--design` only: judge no reference.
 - `--draws N` — the posterior's draws given each observation, each simulated at its design; at least a hundred a test, so that a corrected p-value under 0.01 can be reached: 600 for two recordings, 1,200 for four (default a hundred times the tests, three a recording).
 - `--seed N` — the seed the observations, their draws and the references are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
+- `--accept-other-observation` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `calibration`, its parents the posterior, the prior it was trained
 from and, on a recorded observation, the observation, and prints
@@ -871,10 +893,13 @@ observations, those read, those flagged and their share; and which observations 
 The figures, PNG files of the record, show the draws' 5 to 95 % band and their median against the
 observed, one a statistic, a panel a recording, for the first observation read and the most flagged.
 Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the
-references are logged as `[sets]` lines.
+references are logged as `[sets]` lines. With a narrowed posterior, the observations at a design are
+simulated from truths drawn inside its region at its round's design, and `results.accepted` lists the
+consents it was read under, as [sets infer](#sets-infer) lists them.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
-does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; a design file that is not there or that the experiment's
 reader refuses `(--design)`; an observation that is not there, is not one of sets, is of another
 model, or whose file of recordings was changed since it was written, by its digest
 `(--observation)`; an `--observations` below 1 `(--observations)`; a device that is not the card
@@ -885,7 +910,10 @@ recordings the posterior's family could not draw, or of a length it does not rea
 fewer `--draws` than a hundred a test `(--draws)`; a prior the posterior was trained from that cannot
 be read `(--posterior)`; and no card available to the process `(--device)`. On a recorded
 observation, once it is reduced and before anything is drawn, a recording that reduces to numbers
-that are not all finite `(--observation)`.
+that are not all finite `(--observation)`. With a narrowed posterior: a design other than its
+round's `(--design)`, and an observation of another design `(--observation)`, whatever is given;
+and an observation other than the one its region was drawn around, by its digest, without
+`--accept-other-observation` `(--accept-other-observation)`.
 
 **Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
 and `--observations` or `--no-references` beside `--observation`.
@@ -915,6 +943,7 @@ judged. It runs on the card alone.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name, as `sets sbc` reads one.
 - `--observations N` — the observations simulated at the design, at both steps; at least 4, two for each half the classifier is trained on (default 2000).
 - `--seed N` — the seed the observations, their simulation and the classifier are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `diagnostic`, its parents the posterior and the prior it was trained
 from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its
@@ -928,15 +957,17 @@ the line past chance and whether it is past it, and each way's pairs fitted and 
 its best epoch and held-out loss and how it stopped (None when fewer than 4 pairs are finite, and no
 classifier is trained); and the paired difference's observations and those left out, its mean, its
 standard error, the mean in those errors and whether it lies beyond three. The classifier's accuracy
-and the paired difference are logged as `[sets]` lines.
+and the paired difference are logged as `[sets]` lines. With a narrowed posterior, the truths are
+drawn inside its region at its round's design, and `results.accepted` lists `truncated`.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
-does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; a design file that is not there or that the experiment's
 reader refuses `(--design)`; an `--observations` below 4 `(--observations)`; a device that is not the
 card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
-own `(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`;
-a prior the posterior was trained from that cannot be read `(--posterior)`; and no card available to
-the process `(--device)`.
+own `(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one, a narrowed
+posterior's other than its round's among them `(--design)`; a prior the posterior was trained from
+that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
 
 **Usage errors**: a `--design` with a folder in it.
 
@@ -963,6 +994,7 @@ the card alone.
 - `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
 - `--rows N` — the held-out rows read, and the rows more each part's mean is taken over; at least 2 (default 8192).
 - `--seed N` — the seed the rows and their simulation are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `diagnostic`, its parents the posterior and the prior it was trained
 from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its
@@ -972,13 +1004,105 @@ out (one none of whose recordings is finite is left out and counted), with the t
 again past the guard in each draw; the recordings not finite in each draw; the held-out loss as read;
 and, for each part in the encoder's order, its rise, its standard error, the rows it is read over and
 those left out (a row either of whose losses is not finite). Each part's rise is logged as a `[sets]`
-line.
+line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
+`results.accepted` lists `truncated`.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
-does not match `--bounds` `(--posterior)`; a `--rows` below 2 `(--rows)`; a device that is not the
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; a `--rows` below 2 `(--rows)`; a device that is not the
 card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
 own `(--model)`; a prior the posterior was trained from that cannot be read `(--posterior)`; and no
 card available to the process `(--device)`.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets round
+
+Narrows a set posterior at one observation `sets infer` wrote (`core.SBI.set_rounds.round_sets`): a
+region is drawn from the parent's draws given the observation, along the parent's own principal axes,
+and a new posterior is trained, as `sets train` trains one, on rows drawn from the parent's prior
+restricted to that region, every row at the observation's own design
+([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). The result is valid only near
+that observation. It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the rows are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to narrow, the parent, by name or id, one `sets train` or `sets round` wrote over this bounds file.
+- `--prior REF` — required: the prior the parent was trained from, by name or id.
+- `--observation REF` — required: the observation the region is drawn around, one `sets infer` wrote, by name or id (`artifacts list observation` shows them, their mode `sets`); every row the round trains on is at its design.
+- `--hpd-level X`, `--level X` — the share of the parent's draws at the observation the region holds, a central interval, along each direction narrowed: above 0 and below 1; below 0.99 warns, because a region deletes the prior's support for good (default 0.999).
+- `--n-directions K`, `--directions K` — the directions narrowed: the parent's principal axes in its own coordinates, the best constrained first, from 1 to the box's parameters; the rest keep the prior's full width (default 5).
+- `--seed N` — the seed the round draws its rows and its networks from; without it the tool draws one and passes it, as for [sets train](#sets-train) (default none: one is drawn and recorded, or a resumed round's own).
+- `--budget-minutes X` — the wall-clock budget of the round's training, in minutes, refused as [sets train](#sets-train) refuses one (default 55).
+- `--pass-rows N` — the rows of a training pass, drawn fresh for each inside the region (default 262144).
+- `--validation-rows N` — the rows of the validation, drawn once inside the region (default 8192).
+- `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed round's own).
+- `--max-passes N` — the most training passes (default 1000).
+- `--resume-fit REF` — resume the kept narrowing round REF, by the id `artifacts list fit` prints, in the region its rows were drawn in, given the settings it was trained with (default a new round).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); needed when the parent is itself narrowed.
+
+**Writes** a set posterior that is not amortized: a record of the kind `posterior` whose mode is
+`sets` and whose body says `amortized: false` and holds, as `truncation`, the region: the parent's
+principal axes, in columns, the box along the first K, the parent's z-scoring, the level, K, the
+parent's id, the observation's digest, the design (each recording's condition and frames, in their
+order), the prior's fingerprint and the parent's draws read and left out (a draw that is not finite).
+Its parents are the prior, the parent posterior and the observation, and the observation's digest is
+among its fingerprints. Its training holds `round`: the share of the prior the region keeps, the share
+of those draws the simulator's fine-step guard lets run at the design's longest recording and, when
+the observation's record holds the truth it was simulated from, the truth's place along each
+direction narrowed; and `rows_redrawn`, the rows drawn again whole past the guard. It prints the
+region's line, the round's line and the share of the prior the region keeps as `[sets]` lines, the
+set trainer's lines, then `[prism] posterior <name>__<id>  <path>`. Its fit is kept after every pass,
+as `sets train` keeps one, the region's digest in its identity and the region in its record; after a
+Ctrl-C, a crash or a power cut, the same command with `--resume-fit <id>` continues it from its last
+saved pass. The posterior loads only with `--accept-truncated`.
+
+**Rules:**
+
+- The region is drawn along the parent's own principal axes: the eigenvectors of the covariance of
+  20,000 unweighted draws of the parent given the observation, in the coordinates its flow was trained
+  in, the best constrained first; each of the first K is cut to the draws' central interval at the
+  level, and the rest keep the prior's full width. No rotation is computed or read, and no direction
+  is skipped. The draws are seeded from the observation's digest, the level, K and their number, so
+  the same round draws the same region.
+- The rows are drawn from the parent's prior restricted to the region, nothing reweighted; a row
+  whose recordings the simulator's fine-step guard would not let run is drawn again whole inside the
+  region, never its time scale alone.
+- A round trains a new network, reading the parent's statistic sets and, when the parent reads it,
+  the learned part; it does not inherit the parent's row counts, passes or budget, so pass them to
+  match a parent trained at another size.
+- A `--level` below 0.99 raises a warning.
+- A narrowed parent drawn around another observation is refused, and no flag overrides it: a further
+  round is drawn around the parent's own observation, at its round's design.
+- Truth containment: when the observation's record holds the truth it was simulated from, the round
+  records the truth's place along each direction narrowed and warns of each it lies outside; an
+  observation `sets infer` wrote has no truth, and nothing is said.
+- A kept round resumes with `--resume-fit` in the region read from its record, never drawn again;
+  `--level`, `--directions` and `--observation` must be those it was drawn with, and `--posterior`
+  the parent it was drawn from, its z-scoring unchanged.
+
+**Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of minutes
+above 0, in the minutes typed `(--budget-minutes)`. Then, before the region is drawn: a parent that is
+not there, is not a set posterior or does not match `--bounds` `(--posterior)`; a narrowed parent
+without `--accept-truncated` `(--accept-truncated)`; a prior that is not there or does not match
+`--bounds` `(--prior)`; an observation that is not there, is not one of sets, is of another model, or
+whose file of recordings was changed since it was written `(--observation)`; a `--level` not strictly
+between 0 and 1 `(--level)`; a `--directions` below 1 or above the box's parameters `(--directions)`;
+a device that is not the card `(--device)`; a parent of another model `(--posterior)`, and a parent
+trained from another prior than `--prior` `(--prior)`; a narrowed parent drawn around another
+observation, or an observation of another design than its round's `(--observation)`; a `--seed` out
+of range `(--seed)`; a taken name; and a kept round that is not there or holds no region that can be
+read `(--resume-fit)`, or that was drawn from a parent of another z-scoring `(--posterior)`, at
+another level `(--level)`, along another count of directions `(--directions)` or around another
+observation `(--observation)`. As the region is drawn: an observation the parent cannot read, as
+`sets ppc` refuses one, and one at which fewer than two of the parent's draws are finite
+`(--observation)`. Then, before any row is drawn to train on, the refusals of
+[sets train](#sets-train), each under its flag, and a region that keeps none of the prior, or inside
+which so few draws let the design's longest recording run inside the simulator's fine-step guard
+that a pass's rows might not be drawn `(--level)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

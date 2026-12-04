@@ -191,7 +191,7 @@ def _owned_defaults() -> dict:
     """``{(leaf, flag): value}`` for every default the help table pins, read from what owns it."""
     import inspect
     from core.diagnostics import identifiability, probes, sbc
-    from core.SBI import set_checks, set_predictive, set_training
+    from core.SBI import set_checks, set_predictive, set_rounds, set_training
 
     def sig(fn, name):
         return str(inspect.signature(fn).parameters[name].default)
@@ -233,6 +233,10 @@ def _owned_defaults() -> dict:
         # the step check's observations and the input use's rows, each its own, not the registry's
         ("sets step", "--observations"): sig(set_checks.step_check_sets, "observations"),
         ("sets input-use", "--rows"): sig(set_checks.input_use_sets, "rows"),
+        # the narrowing round's level, directions and budget, its own signature's and the trainer's recipe's
+        ("sets round", "--hpd-level"): sig(set_rounds.round_sets, "hpd_level"),
+        ("sets round", "--n-directions"): sig(set_rounds.round_sets, "n_directions"),
+        ("sets round", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
     }
 
 
@@ -826,6 +830,128 @@ def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(to
     assert stepped.calls == []
 
 
+def _sets_round_argv(bounds, *more):
+    return ["sets", "round", *_cfg(bounds), "--posterior", "sp", "--prior", "tp", "--observation", "ob", *more]
+
+
+def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets round`` is one keyword of the narrowing round, given only when the flag is: the budget,
+    given in minutes, in seconds. The parent posterior is loaded by its reference, with the consent to read a narrowed
+    one only when --accept-truncated is given; the prior by its reference, as a set training takes one; the observation
+    read back by its reference. Without --seed a seed is drawn and handed on, and a resumed round's own is read from it.
+    --hpd-level and --n-directions answer to --level and --directions too, the flags a refusal of the level or the count
+    names. A budget that is not minutes above 0 is refused in minutes, and nothing is loaded."""
+    from core.artifacts import Accept
+    from core.SBI import set_fit_state, set_inference, set_records, set_rounds
+    bounds, cell, root = tool_env
+    parent, prior, observation = SimpleNamespace(id="sp"), SimpleNamespace(id="tp"), SimpleNamespace(id="ob")
+    loads, priors, observed = [], [], []
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **kw: loads.append((ref, kw)) or parent)
+    monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: priors.append(ref) or prior)
+    monkeypatch.setattr(set_inference, "load_set_observation",
+                        lambda store, cfg, ref: observed.append(ref) or observation)
+    rounded = _Rec(_art(root, "posterior"))
+    monkeypatch.setattr(set_rounds, "round_sets", rounded)
+    monkeypatch.setattr(set_fit_state, "kept_set_fit",
+                        lambda store, ref: SimpleNamespace(id=ref, identity={"settings": {"seed": 78}}))
+
+    assert main(_sets_round_argv(bounds, "--hpd-level", "0.99", "--n-directions", "3", "--seed", "5",
+                                 "--budget-minutes", "1.5", "--pass-rows", "64", "--validation-rows", "32",
+                                 "--batch-frames", "4096", "--max-passes", "3", "--resume-fit", "kf",
+                                 "--accept-truncated", "--name", "r1", "--note", "n")) == 0
+    assert loads == [("sp", {"accept": Accept(truncated=True)})] and priors == ["tp"] and observed == ["ob"]
+    (cfg, got, got_prior, got_observation), kw = rounded.calls[0]
+    assert (got, got_prior, got_observation) == (parent, prior, observation)
+    assert set(kw) == {"hpd_level", "n_directions", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
+                       "max_passes", "resume_fit", "device", "name", "note", "store"}
+    assert (kw["hpd_level"], kw["n_directions"], kw["seed"], kw["wall_s"]) == (0.99, 3, 5, 90.0)
+    assert (kw["pass_rows"], kw["validation_rows"], kw["batch_frames"], kw["max_passes"]) == (64, 32, 4096, 3)
+    assert (kw["resume_fit"], kw["device"], kw["name"], kw["note"]) == ("kf", "cpu", "r1", "n")
+
+    rounded.calls.clear()
+    loads.clear()
+    assert main(_sets_round_argv(bounds)) == 0
+    assert loads == [("sp", {})], "no consent is handed on unless it is given"
+    kw = rounded.calls[0][1]
+    assert set(kw) == {"seed", "device", "name", "note", "store"}
+    assert isinstance(kw["seed"], int) and 0 <= kw["seed"] < 2 ** 31
+    rounded.calls.clear()
+    assert main(_sets_round_argv(bounds, "--resume-fit", "kf")) == 0
+    assert rounded.calls[0][1]["seed"] == 78, "a resume without --seed takes the kept round's own"
+    rounded.calls.clear()
+    assert main(_sets_round_argv(bounds, "--level", "0.995", "--directions", "2")) == 0
+    assert (rounded.calls[0][1]["hpd_level"], rounded.calls[0][1]["n_directions"]) == (0.995, 2)
+
+    for bad in (["--call-frames", "4096"], ["--experiment", "development"], ["--accept-other-observation"],
+                ["--hpd"], []):
+        loads.clear()
+        rounded.calls.clear()
+        capsys.readouterr()
+        argv = (["sets", "round", *_cfg(bounds), "--posterior", "sp", "--prior", "tp"] if bad == []
+                else _sets_round_argv(bounds, *bad))
+        assert main(argv) == 2, bad
+        assert loads == [] and rounded.calls == [], bad
+    loads.clear()
+    capsys.readouterr()
+    assert main(_sets_round_argv(bounds, "--budget-minutes", "0")) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert len(refused) == 1 and refused[0].endswith(" (--budget-minutes)"), refused
+    assert loads == [] and rounded.calls == []
+
+
+def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_env, monkeypatch, capsys):
+    """``--accept-truncated``, on every mode that loads a set posterior, hands the loader the consent to read a narrowed
+    one; ``--accept-other-observation``, on the two modes that read recorded recordings, ``infer`` and ``ppc``, hands
+    the loader and the stage the consent to read recordings other than the ones a narrowed posterior was drawn around.
+    Neither is handed on when not given; the modes that read no recording take no ``--accept-other-observation``."""
+    from core import experiments
+    from core.artifacts import Accept
+    from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),))
+    loads = []
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **kw: loads.append(kw) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: held)
+    monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: SimpleNamespace(id=ref))
+    inferred = _Rec(SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
+                                    manifest=SimpleNamespace(parents={})))
+    stages = {"infer": inferred, "sbc": _Rec(_art(root, "calibration")), "ppc": _Rec(_art(root, "calibration")),
+              "step": _Rec(_art(root, "diagnostic")), "input-use": _Rec(_art(root, "diagnostic"))}
+    monkeypatch.setattr(set_inference, "infer_sets", stages["infer"])
+    monkeypatch.setattr(set_calibration, "calibrate_sets", stages["sbc"])
+    monkeypatch.setattr(set_predictive, "predictive_check_sets", stages["ppc"])
+    monkeypatch.setattr(set_checks, "step_check_sets", stages["step"])
+    monkeypatch.setattr(set_checks, "input_use_sets", stages["input-use"])
+    argv = {"infer": _sets_infer_argv(bounds, "--recording", "a.npy=tone@0.001"),
+            "sbc": _sets_sbc_argv(bounds),
+            "ppc": _sets_ppc_argv(bounds, "--observation", "ob"),
+            "step": ["sets", "step", *_cfg(bounds), "--posterior", "sp", "--design", "spontaneous-pair"],
+            "input-use": ["sets", "input-use", *_cfg(bounds), "--posterior", "sp"]}
+    for mode, args in argv.items():
+        reads = mode in ("infer", "ppc")
+        for given, accept in (((), None), (("--accept-truncated",), Accept(truncated=True)),
+                              (("--accept-truncated", "--accept-other-observation"),
+                               Accept(truncated=True, other_observation=True)),
+                              (("--accept-other-observation",), Accept(other_observation=True))):
+            loads.clear()
+            stages[mode].calls.clear()
+            capsys.readouterr()
+            if "--accept-other-observation" in given and not reads:
+                assert main([*args, *given]) == 2, (mode, given)
+                assert loads == [] and stages[mode].calls == [], (mode, given)
+                continue
+            assert main([*args, *given]) == 0, (mode, given)
+            assert loads == [{} if accept is None else {"accept": accept}], (mode, given, loads)
+            kw = stages[mode].calls[0][1]
+            if reads and accept is not None:
+                assert kw["accept"] == accept, (mode, given)
+            else:
+                assert "accept" not in kw, (mode, given)
+
+
 def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
     """A recording's condition ``spontaneous`` stands for none, so an experiment holding a condition of that name is
     refused under the experiment, naming the condition and asking for it to be renamed, before any recording is
@@ -867,12 +993,14 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
-    """The family's six modes, train, infer, sbc, ppc, step and input-use, take none of today's chi, cache or acceptance
-    flags and none of each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its
-    modes. Ctrl-C gets each mode's own note: a set training names its kept training, an inference names the
-    observation a stop between its two records leaves, and how to remove it, and a calibration, a predictive check, a
-    step check and an input use say that they keep nothing until they are whole. ``--help`` costs no torch import,
-    checked in a FRESH interpreter because this process imported torch long ago."""
+    """The family's seven modes, train, infer, sbc, ppc, step, input-use and round, take none of today's chi or cache
+    flags and none of each other's; the consent to read a narrowed posterior is taken by every mode that loads one, and
+    the consent to read another observation by the two that read recorded recordings alone; no parser of the family
+    matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and
+    a narrowing round name their kept training, an inference names the observation a stop between its two records
+    leaves, and how to remove it, and a calibration, a predictive check, a step check and an input use say that they
+    keep nothing until they are whole. ``--help`` costs no torch import, checked in a FRESH interpreter because this
+    process imported torch long ago."""
     import subprocess
     import sys
 
@@ -881,15 +1009,27 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use"}, sorted(modes)
+    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use", "round"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
     train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
-    step, input_use = modes["step"], modes["input-use"]
-    for mode in (train, infer, sbc, ppc, step, input_use):
-        for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--accept-truncated",
-                     "--accept-other-observation", "--cell", "--t-obs", "--num-runs", "--checkpoint-every"):
+    step, input_use, rounds = modes["step"], modes["input-use"], modes["round"]
+    for mode in (train, infer, sbc, ppc, step, input_use, rounds):
+        for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--cell", "--t-obs", "--num-runs",
+                     "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
+    assert "--accept-truncated" not in train._option_string_actions
+    assert all("--accept-truncated" in mode._option_string_actions
+               for mode in (infer, sbc, ppc, step, input_use, rounds))
+    assert [mode for mode in modes if "--accept-other-observation" in modes[mode]._option_string_actions] == [
+        "infer", "ppc"]
+    for flag in ("--experiment", "--recording", "--frame-interval", "--design", "--set", "--no-learned",
+                 "--call-frames", "--observations", "--draws", "--no-references", "--rows", "--n-samples"):
+        assert flag not in rounds._option_string_actions, flag
+    for flag in ("--hpd-level", "--n-directions", "--level", "--directions"):
+        for mode in (train, infer, sbc, ppc, step, input_use):
+            assert flag not in mode._option_string_actions, flag
+        assert flag in rounds._option_string_actions, flag
     for flag in ("--posterior", "--recording", "--frame-interval", "--n-samples"):
         assert flag not in train._option_string_actions, flag
     for flag in ("--prior", "--set", "--no-learned", "--seed", "--budget-minutes", "--pass-rows", "--resume-fit"):
@@ -921,10 +1061,12 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     assert ppc.get_default("interrupt_note") == tool_sets.PPC_INTERRUPT_NOTE
     assert step.get_default("interrupt_note") == tool_sets.STEP_INTERRUPT_NOTE
     assert input_use.get_default("interrupt_note") == tool_sets.INPUT_USE_INTERRUPT_NOTE
+    assert rounds.get_default("interrupt_note") == tool_sets.ROUND_INTERRUPT_NOTE
+    assert "--resume-fit <id>" in tool_sets.ROUND_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer,sbc,ppc,step,input-use}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert "{train,infer,sbc,ppc,step,input-use,round}" in capsys.readouterr().err, "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
 
@@ -960,19 +1102,23 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.INPUT_USE_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    assert main(_sets_round_argv(bounds)) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.ROUND_INTERRUPT_NOTE), err
 
     probe = ("import sys\n"
              "from core.tool import main\n"
              "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
              "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help']), main(['sets', 'step', '--help']),\n"
-             "      main(['sets', 'input-use', '--help'])]\n"
+             "      main(['sets', 'input-use', '--help']), main(['sets', 'round', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0, 0, 0, 0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
-            and "{train,infer,sbc,ppc,step,input-use}" in r.stdout), r.stdout
+            and "{train,infer,sbc,ppc,step,input-use,round}" in r.stdout), r.stdout
+    assert "--hpd-level X" in r.stdout and "(default 0.999)" in r.stdout and "--accept-truncated" in r.stdout, r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
     assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout
     assert "--rows N" in r.stdout and "(default 2000)" in r.stdout and "(default 8192)" in r.stdout, r.stdout
