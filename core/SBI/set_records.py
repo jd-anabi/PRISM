@@ -96,7 +96,8 @@ def build_networks(shape: dict, flags, device, *, sets=()) -> tuple[SetEncoder, 
     entry points, the tag's width, the inferred parameters, the box of lengths, the frame interval, whether the learned
     part is read, and the element's and the representation's widths), the numbers' flags ``flags``
     (``set_encoder.flags_of``), on ``device``; ``sets``, each chosen set's name and its count of numbers, names each
-    set's numbers as a part of the encoder, which changes nothing it reads. The encoder holds a scaling of no range
+    choice's numbers as a part of the encoder (a set chosen again by its turn), which changes nothing it reads. The
+    encoder holds a scaling of no range
     until one is fitted or loaded; the flow (``hybrid_training.FLOW``) is built on the representation with no
     standardisation of it, its first weights drawn from torch's processor generator, the encoder first."""
     columns = int(shape["n_numbers"]) + 2

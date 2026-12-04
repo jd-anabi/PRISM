@@ -35,7 +35,8 @@ the processor unless marked:
       place in the element and only for the recordings that read it, entering a run read padded over each recording's
       own frames and windows alone, a number whose flag is down left 0; nothing replaced moves the range the training
       read; a part the encoder does not read, a value of another shape or one not finite is refused. Each part's sums
-      are over the recordings that read it.
+      are over the recordings that read it. A set chosen twice is two parts, the second named by its turn, each
+      replaced changing only its own numbers.
     * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
       among it tags of another shape than the batch's and a group whose length is not its frames'.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
@@ -1247,6 +1248,37 @@ def test_a_part_that_cannot_be_replaced_is_refused(family):
         assert said in str(caught.value), str(caught.value)
     with pytest.raises(ValueError) as caught:
         _encoder(length_box=_MIXED_BOX, sets=(("generic", _N - 1),))
+    assert "generic" in str(caught.value), str(caught.value)
+
+
+def test_a_set_chosen_twice_is_two_parts_named_by_their_turn(development, family):
+    """A statistic set chosen twice, each choice its own numbers in the order chosen, as the trainer takes a set chosen
+    again, is two parts: the first named by the set, the second by the set and its turn, ``numbers:generic#2``, their
+    counts still the encoder's numbers in all. Each replaced changes only its own numbers in what the element network
+    is handed, and only where they are read; counts that are not the encoder's numbers are still refused."""
+    split = 20
+    designs, recorded = _two_lengths(development)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    encoder = _encoder(length_box=_TWO_BOX, learned=False, sets=(("generic", split), ("generic", _N - split)))
+    assert list(encoder.parts) == ["numbers:generic", "numbers:generic#2", "offset_scale", "tag", "log_length"]
+    assert (encoder.parts["numbers:generic"], encoder.parts["numbers:generic#2"]) == ((split,), (_N - split,))
+    reads = torch.cat([encoder.range_read(group)[1][:, :_N] & group.finite[:, None] for group in batch.groups])
+    seen, hook = _inputs_to(encoder.element_network)
+    encoder(batch, tags)
+    (base,) = seen
+    for part, (lo, hi) in (("numbers:generic", (0, split)), ("numbers:generic#2", (split, _N))):
+        seen.clear()
+        encoder(batch, tags, replaced={part: torch.full((hi - lo,), 0.4)})
+        (got,) = seen
+        changed = got != base
+        assert not changed[:, :lo].any() and not changed[:, hi:].any(), part
+        read = reads[:, lo:hi]
+        assert bool(read.any()) and torch.equal(got[:, lo:hi][read], torch.full((int(read.sum()),), 0.4)), part
+        assert torch.equal(got[:, lo:hi][~read], base[:, lo:hi][~read]), part
+    hook.remove()
+    with pytest.raises(ValueError) as caught:
+        _encoder(length_box=_TWO_BOX, sets=(("generic", split), ("generic", _N - split - 1)))
     assert "generic" in str(caught.value), str(caught.value)
 
 

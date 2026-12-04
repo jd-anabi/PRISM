@@ -2012,7 +2012,8 @@ the step, the kernel's printed source the same at both steps.
 ## The use of each part of the input
 
 A set posterior's encoder reads several parts of each recording: the learned part's response, drive
-and spectrogram, each chosen statistic set's numbers, the offset and the log scale, the tag of the
+and spectrogram, each chosen statistic set's numbers (a set chosen twice is two parts, the second
+named by its turn, `numbers:generic#2`), the offset and the log scale, the tag of the
 recording's condition and its length ([The set encoder](#the-set-encoder)). How much the posterior
 leans on each is read by replacing it, alone, by its mean, and measuring how far the loss rises
 (`core.SBI.set_checks.input_use_sets`; the command line's

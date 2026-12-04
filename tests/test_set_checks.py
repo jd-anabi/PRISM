@@ -15,7 +15,9 @@ On the processor:
       of whose recordings is finite at either step is left out and counted, and so is a log density that is not
       finite; the record holds what the module names, in its results;
     * each check refuses before anything is drawn: too few observations or rows, each with its own default, a device
-      that is not a card, a seed out of range and a design outside the posterior's family.
+      that is not a card, a seed out of range and a design outside the posterior's family;
+    * a set posterior that chooses one set twice is written and read back, its two choices two parts named apart, each
+      replaced changing only its own numbers where they are read.
 On the card: a tiny step check and input use of the fresh posterior, 8 observations at a design of a spontaneous
 recording and a tone, and 64 rows of each draw.
 
@@ -281,6 +283,61 @@ def test_the_checks_refuse_before_anything_is_drawn(cfg, held, monkeypatch):
         assert refused.value.field == field, (knobs, refused.value.field, str(refused.value))
         assert said is None or said in str(refused.value), str(refused.value)
     assert len(held.store.list("diagnostic")) == before
+
+
+def test_a_posterior_choosing_one_set_twice_is_read_back_and_each_choice_replaced(cfg, tmp_path):
+    """A set posterior that chooses the generic set twice, its first ten numbers and its next ten, as the trainer takes
+    a set chosen again, without the learned part, its networks fresh: written, it is read back, and read back again,
+    its encoder naming the two choices apart, ``numbers:generic`` and then ``numbers:generic#2``, each its own count.
+    On observations made up at a design of two spontaneous recordings, each choice replaced in turn changes only its
+    own numbers in what the element network is handed, and only where they are read."""
+    store = ArtifactStore(tmp_path / "store")
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    experiment = _experiment()
+    names = statistic_sets.SETS["generic"].names
+    chosen = (statistic_sets.choose("generic", names[:10]), statistic_sets.choose("generic", names[10:20]))
+    counts = tuple(len(one.columns) for one in chosen)
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, chosen, learned=False, n_params=n_params)
+    with rng.seeded(7, _CPU):
+        encoder, estimator = set_records.build_networks(shape, flags_of(chosen), _CPU)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    written = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=False, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name="twice")
+    posterior = set_records.load_set_posterior(store, cfg, written.id)
+    for one in (written, posterior):
+        assert list(one.encoder.parts) == ["numbers:generic", "numbers:generic#2", "offset_scale", "tag",
+                                           "log_length"]
+        assert (one.encoder.parts["numbers:generic"], one.encoder.parts["numbers:generic#2"]) == tuple(
+            (count,) for count in counts)
+    designs = set_calibration.design_of(cfg, posterior, _design(experiment, (None, 1.5), (None, 1.5)))
+    drawn = set_calibration.drawn_observations(cfg, posterior, prior, designs, count=4, name="twice", seed=1,
+                                               device=_CPU)
+    simulated = _made_up(posterior, drawn, 1, unreadable=1)
+    batch, tags = simulated.batch, simulated.tags
+    width = sum(counts)
+    (group,) = batch.groups
+    reads = posterior.encoder.range_read(group)[1][:, :width] & group.finite[:, None]
+    seen = []
+    hook = posterior.encoder.element_network.register_forward_hook(
+        lambda _module, args, _out: seen.append(args[0].detach().clone()))
+    posterior.encoder(batch, tags)
+    (base,) = seen
+    for part, (lo, hi) in (("numbers:generic", (0, counts[0])), ("numbers:generic#2", (counts[0], width))):
+        seen.clear()
+        posterior.encoder(batch, tags, replaced={part: torch.full((hi - lo,), 0.4)})
+        (got,) = seen
+        changed = got != base
+        assert not changed[:, :lo].any() and not changed[:, hi:].any(), part
+        read = reads[:, lo:hi]
+        assert bool(read.any()) and torch.equal(got[:, lo:hi][read], torch.full((int(read.sum()),), 0.4)), part
+        assert torch.equal(got[:, lo:hi][~read], base[:, lo:hi][~read]), part
+    hook.remove()
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

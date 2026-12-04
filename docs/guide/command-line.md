@@ -946,8 +946,9 @@ the process `(--device)`.
 
 Reads how far a set posterior's loss rises when each part of the input its encoder reads is replaced
 by its mean (`core.SBI.set_checks.input_use_sets`): the learned part's response, drive and
-spectrogram, each chosen statistic set's numbers, the offset and the log scale, the tag and the
-length. `--rows` held-out rows of the posterior's family are drawn and simulated on the card as the
+spectrogram, each chosen statistic set's numbers (a set chosen twice is two parts, the second named
+by its turn, `numbers:generic#2`), the offset and the log scale, the tag and the length. `--rows`
+held-out rows of the posterior's family are drawn and simulated on the card as the
 training draws and simulates its validation, and as many more standing in for the training's, over
 whose recordings each part's mean is taken; each held-out row is read as it is and with each part in
 turn replaced by its mean where it is read ([The use of each part of the

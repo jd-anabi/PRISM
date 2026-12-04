@@ -90,7 +90,8 @@ THE PARTS (``SetEncoder.parts``). What an element is read from, part by part, ea
 ``response`` (the trace the trace branch reads, one number held over a recording's frames), ``drive`` (the drive's
 tracks it reads, one number an entry point) and ``spectrogram`` (the log magnitudes the spectrogram branch reads, one
 spectrum held over a recording's windows); ``numbers:<set>`` for each chosen set, when the encoder was built with its
-sets' names (``sets``), its numbers after the scaling; ``offset_scale``, the offset and the log scale after the scaling;
+sets' names (``sets``), its numbers after the scaling, a set chosen again named by its turn (``numbers:generic#2``,
+the second choice of the generic set), so that each choice is a part of its own; ``offset_scale``, the offset and the log scale after the scaling;
 ``tag``, the coded tag, after the tag network and the sum over the components; and ``log_length``, the length placed in
 the box. ``forward`` and ``elements`` take ``replaced``, a value for each part named, which enters the element where the
 part is read, in the padded reading as alone: over each finite recording's own frames or windows, the padding past them
@@ -325,11 +326,11 @@ class SetEncoder(nn.Module):
     learned part's two branches; ``element_width`` is the element's width and ``width`` the representation's, by
     default 8 times ceil(2 times ``n_params`` / 8).
 
-    ``sets``, each chosen set's name and its count of numbers, in the order chosen, names each set's numbers as a part
-    (the module's account); it reads nothing and holds no state.
+    ``sets``, each chosen set's name and its count of numbers, in the order chosen, names each choice's numbers as a
+    part (the module's account), a set chosen again by its turn; it reads nothing and holds no state.
 
     A ValueError for a choice with nothing to read (no learned part and no numbers), a scaling of another width, flags
-    that do not fit (``flags_of``), sets whose numbers are not the encoder's or whose names repeat, a box of lengths
+    that do not fit (``flags_of``), sets whose counts of numbers are not the encoder's, a box of lengths
     that is not two finite numbers above 0, the low one first, a frame interval that is not a finite number above 0, a
     representation narrower than twice the inferred parameters, and, with the learned part, a box whose shortest
     recording holds fewer than ``FEWEST_LEARNED_FRAMES`` and a branch the padded reading cannot read
@@ -343,13 +344,17 @@ class SetEncoder(nn.Module):
             raise ValueError("A choice with nothing to read: it holds neither the learned part nor any statistic "
                              "set's numbers, and the offset, the log scale, the tag and the length alone are no "
                              "choice. Choose the learned part, a set, or both.")
-        named, first = [], 0
+        # Each choice's part, its first number and its count; a set chosen again is named by its turn, so that each
+        # choice is a part of its own: numbers:generic, then numbers:generic#2.
+        named, first, turns = [], 0, {}
         for name, count in sets:
-            named.append((str(name), first, int(count)))
+            turns[str(name)] = turns.get(str(name), 0) + 1
+            turn = turns[str(name)]
+            named.append((f"numbers:{name}" if turn == 1 else f"numbers:{name}#{turn}", first, int(count)))
             first += int(count)
-        if named and (first != n_numbers or len({name for name, _first, _count in named}) != len(named)):
-            raise ValueError(f"The sets named, {[(name, count) for name, _first, count in named]}, are each set's name "
-                             f"once and its count of numbers, {n_numbers} in all; they are not the encoder's.")
+        if named and first != n_numbers:
+            raise ValueError(f"The sets named, {[(str(name), int(count)) for name, count in sets]}, are each chosen "
+                             f"set's name and its count of numbers, {n_numbers} in all; they are not the encoder's.")
         self.sets = tuple(named)
         columns = n_numbers + 2
         if any(tuple(part.shape) != (columns,) for part in (scaling.lo, scaling.hi, scaling.mean, scaling.std)):
@@ -418,7 +423,7 @@ class SetEncoder(nn.Module):
         shapes = {}
         if self.learned:
             shapes.update(response=(), drive=(self.n_entries,), spectrogram=(_N_FFT // 2 + 1,))
-        shapes.update({f"numbers:{name}": (count,) for name, _first, count in self.sets})
+        shapes.update({part: (count,) for part, _first, count in self.sets})
         shapes.update(offset_scale=(2,), tag=(_TAG_WIDTH,), log_length=())
         return shapes
 
@@ -545,8 +550,8 @@ class SetEncoder(nn.Module):
                 add("spectrogram", heard, finite[:, None].expand_as(heard))
             inputs, read = self.range_read(group)
             scaled = self._scaled(inputs.masked_fill(~finite[:, None], 0.0))
-            for name, first, count in self.sets:
-                add(f"numbers:{name}", scaled[:, first:first + count], read[:, first:first + count])
+            for part, first, count in self.sets:
+                add(part, scaled[:, first:first + count], read[:, first:first + count])
             add("offset_scale", scaled[:, -2:], read[:, -2:])
             components = tags[group.row.to(device), group.slot.to(device)]
             present = (components != 0).any(dim=-1, keepdim=True)
@@ -610,9 +615,9 @@ class SetEncoder(nn.Module):
         flag is down left as it is, 0."""
         value = torch.zeros_like(self.lo)
         which = torch.zeros(value.shape, dtype=torch.bool, device=value.device)
-        for name, first, count in self.sets:
-            if f"numbers:{name}" in given:
-                value[first:first + count] = given[f"numbers:{name}"]
+        for part, first, count in self.sets:
+            if part in given:
+                value[first:first + count] = given[part]
                 which[first:first + count] = True
         if "offset_scale" in given:
             value[-2:] = given["offset_scale"]

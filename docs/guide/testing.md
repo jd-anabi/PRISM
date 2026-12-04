@@ -300,7 +300,7 @@ and the session guards).
   and an entry point the model does not declare refused; and the step divisor: a divisor of 1
   today's call bit for bit, a divisor of 2 doubling each stride and the settling's steps and halving
   each step, the kernel's printed source the same at both, and a divisor that is not a whole number
-  from 1 refused. `tests/test_set_encoder.py` (49 tests, 10
+  from 1 refused. `tests/test_set_encoder.py` (50 tests, 10
   of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
   batches laid out as the set simulation call lays one out, of the development family's designs at
   600 and 1,000 frames: its branches and its clipping the hybrid representation's, each branch
@@ -321,7 +321,8 @@ and the session guards).
   traces' or its drive's, a batch without its designs, and what else the encoder cannot read,
   refused; each part of the input replaced by a value where it is read, in the padded reading too,
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
-  replaced refused, and each part's sums over the recordings that read it; and, on the card, a batch
+  replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
+  parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
   read as on the processor and steps of training. `tests/test_set_training.py` (73 tests, 10 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
@@ -422,7 +423,7 @@ and the session guards).
   observation, which is a parent, one recorded on another channel's scale refused under the
   observation; and its streams its own. On the card, a tiny training's posterior checked at a design
   of a spontaneous recording and a tone, 2 observations of 600 draws, the references on.
-  `tests/test_set_checks.py` (5 tests, 1 of them on the card): the step check and the use of each
+  `tests/test_set_checks.py` (6 tests, 1 of them on the card): the step check and the use of each
   part of the input of a set posterior, which the command line's [sets step](command-line.md#sets-step)
   and [sets input-use](command-line.md#sets-input-use) run
   ([The step check of a set posterior](science.md#the-step-check-of-a-set-posterior),
@@ -436,7 +437,9 @@ and the session guards).
   made up, its truths, keys and starts drawn once with the guard read at half the step, an
   observation with no finite recording at either step and a log density that is not finite each left
   out and counted, and its record; and each check's settings, the device, the seed and a design
-  outside the family each refused under its own key before anything is drawn. On the card, a tiny
+  outside the family each refused under its own key before anything is drawn; and a set posterior
+  choosing the generic set twice written and read back, its two choices two parts named apart, each
+  replaced changing only its own numbers where they are read. On the card, a tiny
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
