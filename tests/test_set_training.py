@@ -16,6 +16,9 @@ On the card, for the typed 3D model on its master box and its development family
     * the validation set, two calls of several batches, is simulated again every pass and once more for the element
       spread, the same bits each time, and the first pass's calls, which the scaling is fitted on, are simulated twice,
       the same bits;
+    * a short fit's timing, at the same sizes, times its preparation, the scaling's simulation, one pass and its
+      validation, writes a diagnostic and keeps no training and no posterior, and estimates the passes up to the
+      fewer of the most passes and those the wall-clock cap allows;
     * a training in batches of 2^16 frames and calls of 2^19, each pass four calls of more than one batch each,
       stopped after its first pass, resumes, both its frames read from the kept fit while the card's memory reads
       otherwise, to the same bits as the training that never stopped, and to the same losses, the same rows and
@@ -358,6 +361,47 @@ def test_the_validation_set_is_the_same_bits_every_pass(tiny):
     assert set(held) <= {1, 2, passes + 1}, held
     assert (held[2], held[1]) == (first, second), (held, training["calls"])
     assert held[passes + 1] >= 2, held
+
+
+@pytest.mark.gpu
+def test_time_sets_keeps_nothing_and_estimates_up_to_the_cap(cfg, store):
+    """A short fit's timing, at a pass of 64 rows and a validation of 32, in calls of 2^19 frames and batches of 2^17:
+    its preparation, the scaling's simulation within it, one pass and its validation each timed, and a record of the
+    kind diagnostic written, of sets and its variant the timing, its parent the prior; no kept training and no
+    posterior. The passes it estimates are the fewer of the most passes and those the wall-clock cap allows, the cap
+    allowing the passes up to the first after which the time counted from the preparation's start is past it: at the
+    most passes when they come first, and at the cap when it does."""
+    prior = _prior(store, cfg)
+    rows = dict(pass_rows=64, validation_rows=32)
+    for max_passes, wall_s, stop in ((5, 3300.0, "max_passes"), (1000, 30.0, "wall_clock")):
+        timed = set_training.time_sets(cfg, prior, _experiment(), seed=_SEED, wall_s=wall_s, max_passes=max_passes,
+                                       **rows, **_CUT)
+        assert (timed.kind, timed.diagnostic, timed.variant) == ("diagnostic", "sets", "timing")
+        assert timed.manifest.parents == {"prior": prior.id}
+        results = timed.results
+        assert (results["mode"], results["what"], results["seed"]) == ("sets", "set timing", _SEED)
+        assert results["experiment"]["name"] == "development"
+        seconds = results["seconds"]
+        assert all(math.isfinite(seconds[part]) and seconds[part] > 0.0
+                   for part in ("preparation", "scaling", "pass", "validation")), seconds
+        assert results["frames"] == {"batch": _CUT["batch_frames"], "call": _CUT["call_frames"]}
+        assert (results["pass"]["rows"], results["validation"]["rows"]) == (64, 32)
+        assert results["pass"]["batches"] >= results["pass"]["calls"] >= 1, results["pass"]
+        assert timed.settings["max_passes"] == max_passes and timed.settings["wall_s"] == wall_s
+        base, per = seconds["preparation"] + seconds["scaling"], seconds["pass"] + seconds["validation"]
+        estimate = results["estimate"]
+        allowed = estimate["passes_the_cap_allows"]
+        # The cap stops the training after the first pass at whose end its time is past the cap, and not before.
+        assert allowed >= 1 and base + allowed * per > wall_s, (base, per, estimate)
+        assert allowed == 1 or base + (allowed - 1) * per <= wall_s, (base, per, estimate)
+        assert (estimate["passes"], estimate["stop"]) == (min(max_passes, allowed), stop), estimate
+        assert estimate["minutes"] == pytest.approx((base + estimate["passes"] * per) / 60)
+        assert estimate["rows_an_hour"] == pytest.approx(64 * 3600 / per)
+        assert json.loads((timed.path / "results.json").read_text(encoding="utf-8")) == results
+    # Nothing kept: no training, kept or stopped, and no posterior.
+    assert store.list("fit") == [] and store.list("posterior") == []
+    assert set_fit_state.kept_set_fits(store) == []
+    assert len(store.list("diagnostic")) == 2
 
 
 # Its frames: a training batch of 2^16 frames, two rows or so, and a call of 2^19, with which the rows this seed draws

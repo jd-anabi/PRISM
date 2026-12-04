@@ -55,14 +55,14 @@ flag's entry here ends with the same clause. The examples are run from the repos
 - **Defaults stay with their stage.** A value flag is forwarded only when it is given
   (`core.tool.config_args.knobs`), so the stage's own default applies: the one `core/config.py` or
   the stage's signature holds, which is the one each entry below states. The exceptions are
-  `validate --seed` and `sets train --seed`: when none is given the tool draws a seed and passes it,
-  so the record names the seed it ran with (a resumed set training takes its own instead). Such a
-  run is therefore not reproduced from its command line alone: the seed it drew is recorded in its
-  manifest, to be given back with `--seed`.
-  `sets train --budget-minutes` is the one value the tool converts: it is given in minutes and handed
-  to the trainer in seconds; the tool refuses a budget that is not a finite number of minutes above
-  0 itself, in the minutes typed. `smoke` is the other way round: its defaults are its own small
-  sizes, which it always passes.
+  `validate --seed`, `sets train --seed` and `sets timing --seed`: when none is given the tool draws
+  a seed and passes it, so the record names the seed it ran with (a resumed set training takes its
+  own instead). Such a run is therefore not reproduced from its command line alone: the seed it drew
+  is recorded in its manifest, to be given back with `--seed`.
+  `--budget-minutes` of `sets train` and `sets timing` is the one value the tool converts: it is
+  given in minutes and handed to the trainer in seconds; the tool refuses a budget that is not a
+  finite number of minutes above 0 itself, in the minutes typed. `smoke` and `sets smoke` are the
+  other way round: their defaults are their own small sizes, which they always pass.
 - **Flags in full.** argparse accepts an unambiguous prefix of a long flag on every command except
   the `probes` and `sets` modes, which refuse abbreviations so that a flag typed from habit cannot
   silently set a longer one. This page always writes flags in full.
@@ -80,7 +80,8 @@ command that takes them. Each command's section lists them again, briefly, with 
 Taken by `prior`, `train`, `validate`, `infer`, `tsnpe`, `sbc`, the three `identifiability` modes,
 `ablation` and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because
 each sets its own observation mode, and so do the `sets` modes, whose recordings are no chi
-observation. `artifacts` takes none of them.
+observation, all but `sets smoke`, which takes `--device` alone: its model and bounds file are its
+own. `artifacts` takes none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box, and whether a drive is declared (a Forcing section). With `--no-chi`, a bounds
@@ -112,9 +113,9 @@ observation. `artifacts` takes none of them.
 
 ### Naming flags
 
-Taken by every command that writes a record except `smoke`, whose `--save` names what it builds:
-the five stages, the `sets` modes, `sbc`, the `identifiability` modes, `ablation` and the `probes`
-modes.
+Taken by every command that writes a record except `smoke`, whose `--save` names what it builds,
+and `sets smoke`, which names nothing: the five stages, the other `sets` modes, `sbc`, the
+`identifiability` modes, `ablation` and the `probes` modes.
 
 - `--name NAME` — names the record the command writes; `''`, the default, leaves it unnamed. A taken
   name is refused when the stage starts, before anything is spent. `infer` and `sets infer` name
@@ -218,7 +219,7 @@ The tool reads no environment variable itself; every setting is a flag. PRISM re
 | variable | what it sets | when it is read |
 |---|---|---|
 | `PRISM_RESOURCES` | the inputs root | see [Inputs and records](getting-started.md#inputs-and-records) |
-| `PRISM_ARTIFACTS` | the records root | see [Inputs and records](getting-started.md#inputs-and-records); the tool resolves it once, when a command starts, except for `smoke`, which uses another root |
+| `PRISM_ARTIFACTS` | the records root | see [Inputs and records](getting-started.md#inputs-and-records); the tool resolves it once, when a command starts, except for `smoke` and `sets smoke`, which use another root |
 | `PRISM_VRAM_CEILING_GIB` | the GiB one simulation batch may plan to hold on the card; 0 or unset is automatic; in the window, a number here takes precedence over the memory limit kept in Settings; a value that is no number (a word, an infinity, NaN, or more GiB than can be counted in bytes) is ignored, with a warning | afresh for every batch plan |
 | `PRISM_MEM_LOG_EVERY` | the batches between `[mem]` memory lines, 250 when unset; a value that is not a whole number of at least 1 is taken as unset, with a warning | once, when the simulation pipeline is first imported |
 
@@ -307,6 +308,12 @@ Two more are set rather than read as settings:
     and the same command starts it again;
   - `sets step` and `sets input-use`: each check writes its record only once it is whole, so nothing
     was kept, and the same command starts it again;
+  - `sets timing`: it keeps no training and writes its record only once it is whole, so nothing was
+    kept, and the same command starts it again;
+  - `sets smoke`: each stage's records are written as the stage ends, in the store its `[smoke]` line
+    names; the stage stopped kept nothing of its own, but a training or a round stopped after a saved
+    pass is kept, as a `[fit]` line says; nothing resumes the card test, and the same command runs it
+    again, in a fresh store unless `--store-root` names one;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -646,11 +653,14 @@ observations simulated there; `ppc` checks one's draws against observations by s
 can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
 observations simulated at half the step as it reads them at the step, at a design; `input-use`
 reads how far one's loss rises when each part of the input its encoder reads is replaced by its
-mean; and `round` narrows one at an observation `infer` wrote, training a posterior as `train`
+mean; `round` narrows one at an observation `infer` wrote, training a posterior as `train`
 does, on rows drawn from its prior inside a region along its own principal axes, at that
-observation's design. `train` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
+observation's design; `timing` times a short training, its preparation, one pass and that pass's
+validation, and estimates the training's length up to its cap, keeping no training; and `smoke`
+runs the whole route end to end at small sizes on the card, as [smoke](#smoke) runs today's.
+`train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
 and `step` their design (`--design NAME`): the file `NAME.json` in the model's `experiments/`
-folder, read when the command runs. The seven build their
+folder, read when the command runs. The nine build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -1103,6 +1113,105 @@ observation `(--observation)`. As the region is drawn: an observation the parent
 [sets train](#sets-train), each under its flag, and a region that keeps none of the prior, or inside
 which so few draws let the design's longest recording run inside the simulator's fine-step guard
 that a pass's rows might not be drawn `(--level)`.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets timing
+
+Times a short set training (`core.SBI.set_training.time_sets`), to say how long one would run before
+it is started: the training `sets train` would run on the same flags is prepared, the scaling's
+simulation timed within that, then one pass and that pass's validation are run, each read off the
+clock once the card has finished, and the training's length is estimated from them up to its cap. It
+keeps no training and writes no posterior. It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the timing needs the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags); the name is a diagnostic's.
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--prior REF` — required: the prior the training timed would train on, by name or id.
+- `--experiment NAME` — required: the experiment whose family the rows are drawn from, by its name.
+- `--set NAME[=PART,...]` — a statistic set to read, as for [sets train](#sets-train) (default the generic set, whole).
+- `--no-learned` — read the statistic sets alone, not the learned part.
+- `--seed N` — the seed the training timed draws its rows and its networks from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded).
+- `--budget-minutes X` — the wall-clock budget of the training timed, in minutes, the cap the estimate runs up to, refused as [sets train](#sets-train) refuses one (default 55).
+- `--pass-rows N` — the rows of a training pass, the one pass timed among them (default 262144).
+- `--validation-rows N` — the rows of the validation (default 8192).
+- `--batch-frames N` — the most frames a training batch holds (default measured on the card).
+- `--call-frames N` — the most frames a simulation call holds (default measured on the card).
+- `--max-passes N` — the most training passes, the other end the estimate runs up to (default 1000).
+
+It takes no `--resume-fit`, since it resumes nothing.
+
+**Writes** a record of the kind `diagnostic`, its variant `timing`, its parent the prior, and prints
+`[prism] diagnostic <name>__<id>  <path>`. Its body's `settings` are the training's, the frames it
+measured among them, and its `results` (also in `results.json`) hold the experiment's name and the
+digest of its file, the seed, the seconds of the preparation (without the scaling's simulation), the
+scaling's simulation, the pass and the validation, the frames of a batch and of a call, what the
+pass and the validation read and left out, their losses (none when not finite, with a warning), and
+the `estimate`: the cap and the most passes, the passes the cap allows, the passes the training would
+run, which of the two stops it (`wall_clock` or `max_passes`), its minutes and the rows a training
+reads an hour. The training reads its clock after each pass and stops once it is past the cap, so the
+passes the cap allows are the fewest whose time is past it, and at least one. The estimate leaves out
+the save after each pass, and a training whose patience runs out stops sooner. Its `[sets]` lines
+give the times and the estimate.
+
+**Refuses** what [sets train](#sets-train) refuses, each under its flag, but a kept training, and a
+taken name among the diagnostics.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets smoke
+
+The card test of sets of recordings: the whole route of this family end to end at small sizes on the
+card, as [smoke](#smoke) runs today's stages. Run it after changing code the route reaches. It
+configures the typed 3D model, `HAIRBUNDLEGATINGSPRING3D`, over the built-in Nadrowski model's
+`master_tier1.txt`, and its stages, each a public stage of its own, run in this order:
+
+1. `prior` — the Nadrowski twin's prior, built by the prior stage over the same file at its own
+   sizes, or the prior `--prior` names, loaded;
+2. `train` — a training of three passes of 256 rows, its validation of 128, on the `development`
+   family;
+3. `sbc` — a calibration of 8 observations, 50 draws each, at the `spontaneous-pair` design;
+4. `step` — a step check of 8 observations at the `bench` design;
+5. `input-use` — the use of each part of the input, on 64 rows;
+6. `infer` — one observation simulated at the `bench` design from a truth drawn from the prior, its
+   recordings put back in the channel's units and written as the `.npy` files `sets infer` reads, in a
+   folder `smoke-recordings-*` inside the store, then inferred from as `sets infer` infers, 200 draws;
+   the observation that inference wrote is read back and its digest held to the recordings written;
+7. `ppc` — a predictive check of that observation;
+8. `round` — a narrowing round of two passes of 256 rows around it;
+9. `infer narrowed` — an inference from the narrowed posterior on the same files, the posterior read
+   with the consent to read a narrowed one, which that inference records.
+
+- `--device auto|cpu|cuda` — `auto` picks the card as [Configuration flags](#configuration-flags) says; the card test runs on the card alone, so any other device is refused (default auto).
+- `--seed N` — the seed of the first stage; each stage after it draws from the next, so that no stage draws what another drew (default 0).
+- `--store-root PATH` — the store the card test writes, the recordings it simulates in a folder of their own inside it (default a fresh temporary directory, left on disk).
+- `--prior REF` — a prior in that store to load instead of building one, by name or id: one made for the twin over the same box, or for the model itself (default the twin's, built over the same box).
+
+It takes no configuration flag but `--device` and no naming flag: its model, its file, its
+experiments and its sizes are its own, and it names nothing it writes.
+
+**Writes** into a store of its own, as [smoke](#smoke) does: a fresh temporary folder, or the one
+`--store-root` names, and a failed run removes the temporary folder it made only when nothing was
+written into it. In it: the prior, unless `--prior` named one; two set posteriors, the trained one
+and the narrowed one; two calibrations, the calibration and the predictive check; two diagnostics,
+the step check and the use of the input; and two observations and two inferences. Each record is
+reported on its `[prism]` line. No kept training is left, since both trainings finish.
+
+**What to watch.** The `[smoke]` line first names the stages, the seed, the prior and the store,
+then the sizes. Each stage opens with `=== <stage> ===` and ends with `[ok] <stage> in <s>s`; on a
+failure, `[smoke] *** FAILED in stage <stage> ***` comes before the traceback. Each inference prints
+`[smoke] the 4 recordings written and read back give the observation's digest <digest>.` The run ends
+with `[smoke] ALL STAGES COMPLETED in <s>s (<stage> <s>s, ...)` and a line saying that at these sizes
+no check has power: the run shows that the route runs on the card, not that anything is calibrated.
+
+**Refuses**, before anything is spent, a device that is not the card, or no card `(--device)`; a
+`--seed` out of range for any stage `(--seed)`; and an experiment it reads that is missing or refused,
+under the flag of the modes that name one, `(--experiment)` or `(--design)`. Then each stage refuses
+as its own mode does, a `--prior` that is not in the store or does not match the box among them
+`(--prior)`. A simulated recording that is not finite, or an observation whose digest is not the
+recordings', fails the run.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

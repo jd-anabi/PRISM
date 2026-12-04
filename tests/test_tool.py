@@ -228,6 +228,7 @@ def _owned_defaults() -> dict:
         ("smoke", "--t-obs"): str(config.T_MIN_EXP_S),
         # the set trainer's wall-clock budget, in seconds, as the flag gives it, in minutes
         ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
+        ("sets timing", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
         # the predictive check's observations at a design, not the calibration's, which the registry states
         ("sets ppc", "--observations"): sig(set_predictive.predictive_check_sets, "observations"),
         # the step check's observations and the input use's rows, each its own, not the registry's
@@ -900,6 +901,95 @@ def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeyp
     assert loads == [] and rounded.calls == []
 
 
+def _sets_timing_argv(bounds, *more):
+    return ["sets", "timing", *_cfg(bounds), "--prior", "tp", "--experiment", "development", *more]
+
+
+def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool_env, monkeypatch, capsys, tmp_path):
+    """Every flag of ``sets timing`` is one keyword of the timing of a short set fit, given only when the flag is, as
+    ``sets train``'s are: the budget, given in minutes, in seconds; each ``--set`` a set's name and the numbers or groups
+    chosen from it; the learned part's choice always; a seed drawn and handed on when none is given. It resumes nothing,
+    so it takes no --resume-fit. Every flag of ``sets smoke`` reaches the card test as a keyword: --prior the prior's
+    reference, handed on only when given; --seed the seed, 0 when not given; --device the device; and --store-root the
+    root of the store it is handed, a fresh temporary one when not given. The card test is of the typed 3D model over the
+    built-in Nadrowski model's tier-1 box, its twin's prior made over the same box; it takes no configuration flag but
+    --device, no name and no note."""
+    import shutil
+
+    from core import experiments
+    from core.SBI import set_records, set_training
+    from core.tool import sets as tool_sets
+    bounds, cell, root = tool_env
+    loaded_prior = _art(root, "prior")
+    priors, read = [], []
+    monkeypatch.setattr(set_records, "load_training_prior",
+                        lambda store, cfg, ref: priors.append(ref) or loaded_prior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
+    timed = _Rec(_art(root, "diagnostic"))
+    monkeypatch.setattr(set_training, "time_sets", timed)
+
+    assert main(_sets_timing_argv(bounds, "--name", "t1", "--note", "n", "--set", "generic=spectrum,peak", "--set",
+                                  "features", "--no-learned", "--seed", "5", "--budget-minutes", "1.5", "--pass-rows",
+                                  "64", "--validation-rows", "32", "--batch-frames", "4096", "--call-frames", "16384",
+                                  "--max-passes", "3")) == 0
+    assert priors == ["tp"], "sets timing LOADS its prior"
+    (cfg, prior, experiment), kw = timed.calls[0]
+    assert prior is loaded_prior and experiment == "EXPERIMENT"
+    assert read == [config.experiments_folder(cfg.model) / "development.json"]
+    assert set(kw) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
+                       "call_frames", "max_passes", "device", "name", "note", "store"}
+    assert kw["sets"] == (("generic", ("spectrum", "peak")), ("features", None))
+    assert (kw["learned"], kw["seed"], kw["wall_s"]) == (False, 5, 90.0)
+    assert (kw["pass_rows"], kw["validation_rows"], kw["max_passes"]) == (64, 32, 3)
+    assert (kw["batch_frames"], kw["call_frames"]) == (4096, 16384)
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "t1", "n")
+    timed.calls.clear()
+    assert main(_sets_timing_argv(bounds)) == 0
+    kw = timed.calls[0][1]
+    assert set(kw) == {"learned", "seed", "device", "name", "note", "store"}
+    assert kw["learned"] is True and isinstance(kw["seed"], int) and 0 <= kw["seed"] < 2 ** 31
+    for bad in (["--resume-fit", "kf"], ["--set", "generic="], ["--posterior", "sp"]):
+        timed.calls.clear()
+        capsys.readouterr()
+        assert main(_sets_timing_argv(bounds, *bad)) == 2, bad
+        assert timed.calls == [], bad
+    capsys.readouterr()
+    assert main(_sets_timing_argv(bounds, "--budget-minutes", "0")) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert len(refused) == 1 and refused[0].endswith(" (--budget-minutes)") and timed.calls == [], refused
+
+    smoked = _Rec(SimpleNamespace(seconds={"prior": 1.0, "train": 2.0}))
+    monkeypatch.setattr(tool_sets, "smoke_sets", smoked)
+    given_root = tmp_path / "smoke store"
+    capsys.readouterr()
+    assert main(["sets", "smoke", "--store-root", str(given_root), "--prior", "tp", "--seed", "7", "--device",
+                 "cpu"]) == 0
+    out = capsys.readouterr().out
+    (cfg, twin), kw = smoked.calls[0]
+    assert set(kw) == {"prior", "seed", "device", "store"}
+    assert (kw["prior"], kw["seed"], kw["device"]) == ("tp", 7, "cpu")
+    assert Path(kw["store"].root) == given_root
+    box = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
+    assert (cfg.model, twin.model) == ("HAIRBUNDLEGATINGSPRING3D", "NADROWSKI")
+    assert Path(cfg.sources["bounds"]) == box == Path(twin.sources["bounds"]), (cfg.sources, twin.sources)
+    assert str(cfg.hw.device) == str(twin.hw.device) == "cpu"
+    assert "[cfg] model=HAIRBUNDLEGATINGSPRING3D mode=SETS device=cpu" in out and "[smoke]" in out, out
+    smoked.calls.clear()
+    assert main(["sets", "smoke", "--device", "cpu"]) == 0
+    (cfg, twin), kw = smoked.calls[0]
+    made = Path(kw["store"].root)
+    try:
+        assert set(kw) == {"seed", "device", "store"} and kw["seed"] == 0, kw
+        assert made.name.startswith("prism_smoke_") and made != Path(root), made
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+    for bad in (["--bounds", bounds], ["--name", "s"], ["--experiment", "development"], ["--stor", "x"]):
+        smoked.calls.clear()
+        capsys.readouterr()
+        assert main(["sets", "smoke", "--device", "cpu", *bad]) == 2, bad
+        assert smoked.calls == [], bad
+
+
 def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_env, monkeypatch, capsys):
     """``--accept-truncated``, on every mode that loads a set posterior, hands the loader the consent to read a narrowed
     one; ``--accept-other-observation``, on the two modes that read recorded recordings, ``infer`` and ``ppc``, hands
@@ -992,15 +1082,18 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
     assert priors == [] and trained.calls == []
 
 
-def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
-    """The family's seven modes, train, infer, sbc, ppc, step, input-use and round, take none of today's chi or cache
-    flags and none of each other's; the consent to read a narrowed posterior is taken by every mode that loads one, and
-    the consent to read another observation by the two that read recorded recordings alone; no parser of the family
-    matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and
-    a narrowing round name their kept training, an inference names the observation a stop between its two records
-    leaves, and how to remove it, and a calibration, a predictive check, a step check and an input use say that they
-    keep nothing until they are whole. ``--help`` costs no torch import, checked in a FRESH interpreter because this
-    process imported torch long ago."""
+def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_path):
+    """The family's nine modes, train, infer, sbc, ppc, step, input-use, round, timing and smoke, take none of today's
+    chi or cache flags and none of each other's; the consent to read a narrowed posterior is taken by every mode that
+    loads one, and the consent to read another observation by the two that read recorded recordings alone; no parser of
+    the family matches an abbreviated option. The timing of a short fit takes the training's flags but the resumption
+    of a kept one; the card test takes --device, --seed, --store-root and --prior alone, and is the one mode whose
+    store is a fresh temporary one unless --store-root names one. A bare ``sets`` names its modes. Ctrl-C gets each
+    mode's own note: a set training and a narrowing round name their kept training, an inference names the observation
+    a stop between its two records leaves, and how to remove it, a calibration, a predictive check, a step check, an
+    input use and a timing say that they keep nothing until they are whole, and the card test that what its finished
+    stages wrote stays in its store and nothing resumes it. ``--help`` costs no torch import, checked in a FRESH
+    interpreter because this process imported torch long ago."""
     import subprocess
     import sys
 
@@ -1009,15 +1102,21 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use", "round"}, sorted(modes)
+    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use", "round", "timing", "smoke"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
     train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
     step, input_use, rounds = modes["step"], modes["input-use"], modes["round"]
-    for mode in (train, infer, sbc, ppc, step, input_use, rounds):
+    timing, smoke = modes["timing"], modes["smoke"]
+    for mode in (train, infer, sbc, ppc, step, input_use, rounds, timing, smoke):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--cell", "--t-obs", "--num-runs",
                      "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
+    for mode in (train, infer, sbc, ppc, step, input_use, rounds, timing):
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
+        assert mode.get_default("temp_store_root") is None
+    assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit"}
+    assert set(smoke._option_string_actions) == {"-h", "--help", "--device", "--seed", "--store-root", "--prior"}
+    assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
     assert "--accept-truncated" not in train._option_string_actions
     assert all("--accept-truncated" in mode._option_string_actions
                for mode in (infer, sbc, ppc, step, input_use, rounds))
@@ -1063,10 +1162,13 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     assert input_use.get_default("interrupt_note") == tool_sets.INPUT_USE_INTERRUPT_NOTE
     assert rounds.get_default("interrupt_note") == tool_sets.ROUND_INTERRUPT_NOTE
     assert "--resume-fit <id>" in tool_sets.ROUND_INTERRUPT_NOTE
+    assert timing.get_default("interrupt_note") == tool_sets.TIMING_INTERRUPT_NOTE
+    assert smoke.get_default("interrupt_note") == tool_sets.SMOKE_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer,sbc,ppc,step,input-use,round}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert "{train,infer,sbc,ppc,step,input-use,round,timing,smoke}" in capsys.readouterr().err, \
+        "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
 
@@ -1105,19 +1207,30 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     assert main(_sets_round_argv(bounds)) == 130
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.ROUND_INTERRUPT_NOTE), err
+    assert main(_sets_timing_argv(bounds)) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.TIMING_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
+    monkeypatch.setattr(tool_sets, "smoke_sets", _interrupted)
+    assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(tmp_path / "smoke")]) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.SMOKE_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
 
     probe = ("import sys\n"
              "from core.tool import main\n"
              "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
              "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help']), main(['sets', 'step', '--help']),\n"
-             "      main(['sets', 'input-use', '--help']), main(['sets', 'round', '--help'])]\n"
+             "      main(['sets', 'input-use', '--help']), main(['sets', 'round', '--help']),\n"
+             "      main(['sets', 'timing', '--help']), main(['sets', 'smoke', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0, 0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0] * 10 and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
-            and "{train,infer,sbc,ppc,step,input-use,round}" in r.stdout), r.stdout
+            and "{train,infer,sbc,ppc,step,input-use,round,timing,smoke}" in r.stdout), r.stdout
+    assert "--store-root PATH" in r.stdout, r.stdout
     assert "--hpd-level X" in r.stdout and "(default 0.999)" in r.stdout and "--accept-truncated" in r.stdout, r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
     assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout

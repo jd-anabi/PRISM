@@ -11,9 +11,12 @@ can read, at a design or on one observation an inference wrote (core/SBI/set_pre
 step, at a design, and ``input-use`` how far its loss rises when each part of the input its encoder reads is replaced by
 its mean (core/SBI/set_checks.py); ``round`` narrows one at an observation an inference wrote, training a posterior
 on rows drawn from the prior inside a region along the posterior's own principal axes, at the observation's design
-(core/SBI/set_rounds.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
-(core/tool/browse.py), so a flag that means nothing to a mode is an argparse error rather than a setting silently
-ignored; every parser of the family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
+(core/SBI/set_rounds.py); ``timing`` times a short set training, its preparation, one pass and its validation, and
+estimates the training's length up to its cap, keeping no training and no posterior (``set_training.time_sets``); and
+``smoke`` runs the sets of recordings end to end at small sizes on the card (THE CARD TEST below). Each mode is a parser
+of its own, as ``artifacts`` builds its modes (core/tool/browse.py), so a flag that means nothing to a mode is an
+argparse error rather than a setting silently ignored; every parser of the family is built with ``allow_abbrev=False``,
+so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
 when the handler runs. A name with a folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``
@@ -38,6 +41,7 @@ and records it.
 ``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise.
 ``round``'s ``--seed`` and ``--budget-minutes`` are ``train``'s, a resumed round's seed its own; its ``--hpd-level`` and
 ``--n-directions`` answer to ``--level`` and ``--directions`` too, the flags a refusal of the level or the count names.
+``timing``'s flags are ``train``'s but ``--resume-fit``, since it resumes nothing, and are handed on as ``train``'s are.
 
 THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``, ``step``,
 ``input-use`` and ``round``, consents to reading a narrowed posterior; ``--accept-other-observation``, on the two modes
@@ -55,11 +59,26 @@ it (``config_args.make_cfg(..., entry_points=True)``), where every other command
 prior for such a model, so ``sets train`` takes the prior it made for another model over the same box
 (``set_records.load_training_prior``).
 
+THE CARD TEST (``smoke``, ``smoke_sets``). The typed 3D model over the built-in Nadrowski model's tier-1 box, its twin's
+prior made by today's prior stage over the same box at its own sizes (or the prior ``--prior`` names, loaded), then, in
+small sizes on the card, each stage a public stage of its own: a training of three passes on the development family; a
+calibration at the spontaneous pair; a step check at the bench design; the use of each part of the input; recordings
+simulated at the bench design, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers,
+the observation that inference writes read back and its digest held to the recordings written; a predictive check of
+that observation; a narrowing round of two passes around it; and an inference from the narrowed posterior on the same
+files, the posterior read with the consent to read a narrowed one. Each stage is framed on the console as today's
+``smoke`` frames its stages, and each record it writes is reported. The stages' seeds are the seed given and those after
+it, one a stage, so that no stage draws what another drew. Like today's ``smoke``, it writes to a fresh temporary store
+unless ``--store-root`` names one, and the recordings it simulates are written in a folder of their own inside that
+store. It shows that the route runs on the card, not that anything is calibrated: at these sizes no check has power.
+
 Torch-free at import, like every parser module: the stage modules are imported inside the handlers, so ``--help``
 costs no torch import.
 """
 import math
 import random
+import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -95,6 +114,14 @@ ROUND_INTERRUPT_NOTE = ("a narrowing round writes its posterior only when it fin
                         "round is kept as fit <id>, the same command with --resume-fit <id> continues it from its last "
                         "saved pass, in the region its rows were drawn in; otherwise nothing was kept, and the same "
                         "command starts it again, drawing the same region.")
+#: What Ctrl-C leaves behind in a timing: nothing, since it keeps no training and writes its record only once whole.
+TIMING_INTERRUPT_NOTE = ("the timing of a set training keeps no training and writes its record only once it is whole, "
+                         "so nothing was kept; the same command starts it again.")
+#: What Ctrl-C leaves behind in the card test: the records of the stages it finished, in its store.
+SMOKE_INTERRUPT_NOTE = ("the card test of sets of recordings writes each stage's records as the stage ends, in the "
+                        "store its [smoke] line names. The stage stopped kept nothing of its own, but a training or a "
+                        "round stopped after a saved pass is kept, as a [fit] line above says. Nothing resumes the card "
+                        "test: the same command runs it again, in a fresh store unless --store-root names one.")
 
 _TRAIN = "sets train"
 _INFER = "sets infer"
@@ -103,9 +130,27 @@ _PPC = "sets ppc"
 _STEP = "sets step"
 _INPUT_USE = "sets input-use"
 _ROUND = "sets round"
+_TIMING = "sets timing"
+_SMOKE = "sets smoke"
 _TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
+_TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob != "resume_fit")
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
                 "resume_fit")
+
+#: The card test's model, the built-in model whose prior it trains on (its twin, the prior stage making none for a model
+#: whose drives enter at its entry points), and the twin's bounds file both are configured over.
+SMOKE_MODEL, SMOKE_TWIN, SMOKE_BOUNDS = "HAIRBUNDLEGATINGSPRING3D", "NADROWSKI", "master_tier1.txt"
+#: The experiments it reads: the family it trains on, the design it calibrates at, and the bench design its step check,
+#: its inferences, its predictive check and its round are at.
+SMOKE_FAMILY, SMOKE_PAIR, SMOKE_BENCH = "development", "spontaneous-pair", "bench"
+#: Its stages, in their order, and its small sizes.
+SMOKE_STAGES = ("prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed")
+SMOKE_TRAINING = {"pass_rows": 256, "validation_rows": 128, "max_passes": 3}
+SMOKE_CALIBRATION = {"observations": 8, "n_samples": 50}
+SMOKE_STEP = {"observations": 8}
+SMOKE_INPUT_USE = {"rows": 64}
+SMOKE_SAMPLES = 200
+SMOKE_ROUND = {"pass_rows": 256, "validation_rows": 128, "max_passes": 2}
 
 
 def _value_flag(p, leaf, *flags, help, **kw):
@@ -215,7 +260,7 @@ def _seed(args, store) -> int:
     if args.seed is not None:
         return args.seed
     seed = None
-    if args.resume_fit is not None:
+    if getattr(args, "resume_fit", None) is not None:
         from core.SBI import set_fit_state
         seed = (set_fit_state.kept_set_fit(store, args.resume_fit).identity.get("settings") or {}).get("seed")
     return random.randrange(2 ** 31) if seed is None else seed
@@ -232,7 +277,9 @@ def _refuse_a_condition_named_spontaneous(experiment) -> None:
 
 
 # ── the handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def _train(args, store) -> int:
+def _fit(args, store, stage: str, names) -> int:
+    """A training on sets of recordings or its timing, ``stage`` the set trainer's function the flags reach and
+    ``names`` its knobs handed on as typed: the prior loaded, the experiment read and the seed drawn when not given."""
     name = _experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
     wall_s = _budget_s(args.budget_minutes)
@@ -241,16 +288,24 @@ def _train(args, store) -> int:
     prior = set_records.load_training_prior(store, cfg, args.prior)
     experiment = _experiment(cfg, name)
     seed = _seed(args, store)
-    given = knobs(args, *_TRAIN_KNOBS)
+    given = knobs(args, *names)
     if sets is not None:
         given["sets"] = sets
     if wall_s is not None:
         given["wall_s"] = wall_s
-    posterior = set_training.train_sets(cfg, prior, experiment, learned=not args.no_learned, seed=seed,
+    made = getattr(set_training, stage)(cfg, prior, experiment, learned=not args.no_learned, seed=seed,
                                         device=str(cfg.hw.device), name=args.name, note=args.note, store=store,
                                         **given)
-    report(posterior)
+    report(made)
     return 0
+
+
+def _train(args, store) -> int:
+    return _fit(args, store, "train_sets", _TRAIN_KNOBS)
+
+
+def _timing(args, store) -> int:
+    return _fit(args, store, "time_sets", _TIMING_KNOBS)
 
 
 def _infer(args, store) -> int:
@@ -344,6 +399,158 @@ def _round(args, store) -> int:
     return 0
 
 
+# ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _smoke(args, store) -> int:
+    from core import config
+    box = str(config.bounds_folder(SMOKE_TWIN) / SMOKE_BOUNDS)
+    cfg = _config(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device, chi_mode=False, chi_n_freqs=None))
+    # the twin as today's prior stage configures it from the same file
+    twin = config_args.make_cfg(SimpleNamespace(model=SMOKE_TWIN, bounds=box, device=args.device, chi_mode=None,
+                                                chi_n_freqs=None))
+    made = f"(build the {SMOKE_TWIN} twin's)"
+    print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
+          flush=True)
+    print(f"[smoke] a training of {SMOKE_TRAINING['max_passes']} passes of {SMOKE_TRAINING['pass_rows']} rows on the "
+          f"'{SMOKE_FAMILY}' family; checks at '{SMOKE_PAIR}' and '{SMOKE_BENCH}'; inferences, a predictive check and a "
+          f"round of {SMOKE_ROUND['max_passes']} passes at '{SMOKE_BENCH}'.", flush=True)
+    began = time.time()
+    given = {} if args.prior is None else {"prior": args.prior}
+    done = smoke_sets(cfg, twin, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
+    print(f"\n[smoke] ALL STAGES COMPLETED in {time.time() - began:.1f}s "
+          f"({', '.join(f'{stage} {seconds:.0f}s' for stage, seconds in done.seconds.items())})")
+    print("[smoke] This says the route of sets of recordings RUNS on the card. It says nothing about calibration: at "
+          "these sizes no check has power.")
+    return 0
+
+
+def _reported(made):
+    report(made)
+    return made
+
+
+def smoke_sets(cfg, twin, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
+    """The card test of sets of recordings (the module's account) on ``cfg``, the typed model over its box, writing to
+    ``store``: the prior ``prior`` names loaded, or one built for ``twin``, the built-in model over the same box, at the
+    seed ``seed``; then each stage on the card ``device`` at ``seed`` and the seeds after it, one a stage, each framed on
+    the console. Returns each stage's wall seconds (``seconds``), the records written and the recordings' digest.
+
+    Refused before anything is spent: a device that is not a card, or no card, under the device; a seed out of range,
+    for any stage, under the seed; and an experiment it reads that is refused, under the experiment or the design."""
+    import torch
+    from core import orchestrator, rng
+    from core.artifacts import Accept
+    from core.refusals import Refusal
+    from core.SBI import (set_calibration, set_checks, set_inference, set_predictive, set_records, set_rounds,
+                          set_training)
+    card = torch.device(device)
+    if card.type != "cuda" or not torch.cuda.is_available():
+        raise Refusal(f"The card test of sets of recordings runs on the card alone; got the device {device!r}.",
+                      field="device")
+    rng.require_seed(seed)
+    seeds = {stage: rng.require_seed(seed + number) for number, stage in enumerate(SMOKE_STAGES)}
+    family = _experiment(cfg, SMOKE_FAMILY)
+    pair, bench = _design(cfg, SMOKE_PAIR), _design(cfg, SMOKE_BENCH)
+    _refuse_a_condition_named_spontaneous(bench)
+    seconds, records = {}, []
+
+    def run(stage, call):
+        began = time.time()
+        print(f"\n=== {stage} ===", flush=True)
+        try:
+            out = call()
+        except BaseException:
+            # The stage's banner before the traceback, as today's smoke prints it.
+            print(f"\n[smoke] *** FAILED in stage {stage} ***", flush=True)
+            raise
+        seconds[stage] = time.time() - began
+        print(f"[ok] {stage} in {seconds[stage]:.1f}s", flush=True)
+        return out
+
+    def kept(made):
+        records.append(made)
+        return _reported(made)
+
+    def made_prior():
+        if prior is not None:
+            return set_records.load_training_prior(store, cfg, prior)
+        with rng.seeded(seed, twin.hw.device):
+            built = kept(orchestrator.build_prior(twin, None, True, fig_sink=config_args.close_sink, store=store))
+        return set_records.load_training_prior(store, cfg, built.id)
+
+    def inferred(posterior, recordings, written, stage):
+        with rng.seeded(seeds[stage], card):
+            inference = set_inference.infer_sets(cfg, posterior, bench, recordings, n_samples=SMOKE_SAMPLES,
+                                                 store=store)
+        ref = inference.manifest.parents["observation"]
+        kept(SimpleNamespace(kind="observation", path=store.path("observation", ref)))
+        kept(inference)
+        observation = set_inference.load_set_observation(store, cfg, ref)
+        digest = set_inference.recordings_digest(written)
+        if observation.digest != digest:
+            raise RuntimeError(f"the observation {ref} the inference wrote has the digest {observation.digest}, and "
+                               f"the recordings written as its files give {digest}.")
+        print(f"[smoke] the {len(written)} recordings written and read back give the observation's digest {digest}.",
+              flush=True)
+        return observation
+
+    def simulated_and_inferred(posterior, loaded_prior):
+        recordings, written = _simulated_recordings(cfg, posterior, loaded_prior, bench, seed=seeds["infer"],
+                                                    device=device, folder=Path(tempfile.mkdtemp(
+                                                        prefix="smoke-recordings-", dir=store.root)))
+        return recordings, written, inferred(posterior, recordings, written, "infer")
+
+    loaded_prior = run("prior", made_prior)
+    posterior = run("train", lambda: kept(set_training.train_sets(
+        cfg, loaded_prior, family, seed=seeds["train"], device=device, store=store, **SMOKE_TRAINING)))
+    run("sbc", lambda: kept(set_calibration.calibrate_sets(
+        cfg, posterior, pair, seed=seeds["sbc"], device=device, store=store, **SMOKE_CALIBRATION)))
+    run("step", lambda: kept(set_checks.step_check_sets(
+        cfg, posterior, bench, seed=seeds["step"], device=device, store=store, **SMOKE_STEP)))
+    run("input-use", lambda: kept(set_checks.input_use_sets(
+        cfg, posterior, seed=seeds["input-use"], device=device, store=store, **SMOKE_INPUT_USE)))
+    recordings, written, observation = run("infer", lambda: simulated_and_inferred(posterior, loaded_prior))
+    run("ppc", lambda: kept(set_predictive.predictive_check_sets(
+        cfg, posterior, observation=observation, seed=seeds["ppc"], device=device, store=store)))
+    rounded = run("round", lambda: kept(set_rounds.round_sets(
+        cfg, posterior, loaded_prior, observation, seed=seeds["round"], device=device, store=store, **SMOKE_ROUND)))
+    # The narrowed posterior is read with the consent to read one, which its inference then records.
+    run("infer narrowed", lambda: inferred(
+        set_records.load_set_posterior(store, cfg, rounded.id, accept=Accept(truncated=True)), recordings, written,
+        "infer narrowed"))
+    return SimpleNamespace(seconds=seconds, records=records, digest=observation.digest, recordings=recordings)
+
+
+def _simulated_recordings(cfg, posterior, prior, design, *, seed: int, device: str, folder: Path):
+    """One observation simulated at ``design`` for ``posterior``, from a truth drawn from ``prior``, on the card
+    ``device`` at ``seed``, its recordings put back in the channel's units and written to ``folder`` as the files an
+    inference reads, one ``.npy`` of float64 a recording: each as an inference is given it (``GivenRecording``), and
+    the frames written, in the design's order. A recording that is not finite is refused here, by its number: the
+    inference would refuse its file."""
+    import numpy as np
+    import torch
+    from core.SBI import set_calibration, set_inference
+    designs = set_calibration.design_of(cfg, posterior, design)
+    simulated = set_calibration.simulated_observations(cfg, posterior, prior, designs, count=1, name="smoke",
+                                                       seed=seed, device=device)
+    traces = {}
+    for group in simulated.batch.groups:
+        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        for slot, trace, finite in zip(group.slot.tolist(), raw, group.finite.tolist()):
+            traces[slot] = (trace, bool(finite) and bool(torch.isfinite(trace).all()))
+    recordings, written = [], []
+    for slot, recording in enumerate(design.recordings):
+        trace, finite = traces[slot]
+        if not finite:
+            raise RuntimeError(f"recording {slot + 1} of the observation simulated at the design '{design.name}' is not "
+                               f"finite, so no inference could read its file; another seed draws another truth.")
+        frames = trace.numpy().astype(np.float64)
+        path = folder / f"recording-{slot + 1}.npy"
+        np.save(path, frames)
+        recordings.append(set_inference.GivenRecording(str(path), recording.condition, design.frame_interval))
+        written.append(torch.from_numpy(frames))
+    return recordings, written
+
+
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 _EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
                     "experiments, without .json")
@@ -363,38 +570,72 @@ def _accept_flags(p, *, other_observation: bool) -> None:
                             "given")
 
 
-def _register_train(modes) -> None:
-    text = "train a set posterior on a prior over the recordings an experiment's family draws"
-    train = modes.add_parser("train", help=text, description=text, allow_abbrev=False)
-    add_config_flags(train, chi=False)
-    add_name_flags(train)
-    train.add_argument("--prior", required=True, metavar="REF", help="the prior to train on: its name, or its id")
-    train.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
-    _value_flag(train, _TRAIN, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
+def _fit_flags(p, leaf: str, what: str) -> None:
+    """The flags ``train`` and ``timing`` share, each stating its default from the help table under ``leaf`` ("sets
+    train"); ``what`` is the training they set ("the training")."""
+    add_config_flags(p, chi=False)
+    add_name_flags(p)
+    p.add_argument("--prior", required=True, metavar="REF", help="the prior to train on: its name, or its id")
+    p.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
+    _value_flag(p, leaf, "--set", dest="sets", action="append", default=None, metavar="NAME[=PART,...]",
                 help="a statistic set to read, alone for the whole set or followed by = and the numbers or groups "
                      "chosen from it, separated by commas; give it once a set. Today's features depend on the "
                      "recordings reduced beside them, so a training that reads features reads, at an inference, "
                      "numbers that depend on the recordings given with each")
-    train.add_argument("--no-learned", action="store_true",
-                       help="read the statistic sets alone, and not the learned part, which reads each recording's "
-                            "frames and spectrogram")
-    _value_flag(train, _TRAIN, "--seed", type=int, default=None, metavar="N",
-                help="the seed the training draws its rows and its networks from")
-    _value_flag(train, _TRAIN, "--budget-minutes", type=float, default=None, metavar="X",
-                help="the wall-clock budget of the training, in minutes")
-    _value_flag(train, _TRAIN, "--pass-rows", type=int, default=None, metavar="N",
+    p.add_argument("--no-learned", action="store_true",
+                   help="read the statistic sets alone, and not the learned part, which reads each recording's "
+                        "frames and spectrogram")
+    _value_flag(p, leaf, "--seed", type=int, default=None, metavar="N",
+                help=f"the seed {what} draws its rows and its networks from")
+    _value_flag(p, leaf, "--budget-minutes", type=float, default=None, metavar="X",
+                help=f"the wall-clock budget of {what}, in minutes")
+    _value_flag(p, leaf, "--pass-rows", type=int, default=None, metavar="N",
                 help="the rows of a training pass, drawn fresh for each")
-    _value_flag(train, _TRAIN, "--validation-rows", type=int, default=None, metavar="N",
+    _value_flag(p, leaf, "--validation-rows", type=int, default=None, metavar="N",
                 help="the rows of the validation, drawn once")
-    _value_flag(train, _TRAIN, "--batch-frames", type=int, default=None, metavar="N",
+    _value_flag(p, leaf, "--batch-frames", type=int, default=None, metavar="N",
                 help="the most frames a training batch holds")
-    _value_flag(train, _TRAIN, "--call-frames", type=int, default=None, metavar="N",
+    _value_flag(p, leaf, "--call-frames", type=int, default=None, metavar="N",
                 help="the most frames a simulation call holds")
-    _value_flag(train, _TRAIN, "--max-passes", type=int, default=None, metavar="N",
+    _value_flag(p, leaf, "--max-passes", type=int, default=None, metavar="N",
                 help="the most training passes")
+
+
+def _register_train(modes) -> None:
+    text = "train a set posterior on a prior over the recordings an experiment's family draws"
+    train = modes.add_parser("train", help=text, description=text, allow_abbrev=False)
+    _fit_flags(train, _TRAIN, "the training")
     _value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
                 help="resume a kept set training, by its id, given the settings it was trained with")
     train.set_defaults(handler=_train, chi_mode=False, chi_n_freqs=None, interrupt_note=TRAIN_INTERRUPT_NOTE)
+
+
+def _register_timing(modes) -> None:
+    text = ("time a short set training, its preparation, one pass and its validation, and estimate the training's "
+            "length up to its cap, keeping no training and no posterior")
+    timing = modes.add_parser("timing", help=text, description=text, allow_abbrev=False)
+    _fit_flags(timing, _TIMING, "the training timed")
+    timing.set_defaults(handler=_timing, chi_mode=False, chi_n_freqs=None, interrupt_note=TIMING_INTERRUPT_NOTE)
+
+
+def _register_smoke(modes) -> None:
+    text = ("run sets of recordings end to end at small sizes on the card: a training on the twin's prior, its checks, "
+            "an inference of recordings written as files, a narrowing round and an inference from it")
+    smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
+    _value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
+                help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "
+                     "requires it; the card test runs on the card alone, so any other device is refused")
+    _value_flag(smoke, _SMOKE, "--seed", type=int, default=0, metavar="N",
+                help="the seed of the first stage, each stage after it drawing from the next")
+    _value_flag(smoke, _SMOKE, "--store-root", dest="store_root", default=None, metavar="PATH",
+                help="the artifact store the card test writes, the recordings it simulates in a folder of their own "
+                     "inside it")
+    _value_flag(smoke, _SMOKE, "--prior", default=None, metavar="REF",
+                help="a prior in that store to load instead of building one, by its name or its id: one made for the "
+                     "twin over the same box, or for the model itself")
+    # The one mode of the family with a root of its own, as today's smoke: a fresh temporary store unless one is named
+    # (core/tool/__init__.py reads this property).
+    smoke.set_defaults(handler=_smoke, temp_store_root=True, interrupt_note=SMOKE_INTERRUPT_NOTE)
 
 
 def _register_infer(modes) -> None:
@@ -543,7 +784,8 @@ def _register_round(modes) -> None:
 
 def register(sub) -> dict:
     """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
-    text = "train, infer on and check sets of recordings made under an experiment's conditions"
+    text = ("train, time, infer on and check sets of recordings made under an experiment's conditions, and run them "
+            "end to end on the card")
     p = sub.add_parser("sets", help=text, description=text, allow_abbrev=False)
     modes = p.add_subparsers(dest="mode", required=True)
     _register_train(modes)
@@ -553,6 +795,8 @@ def register(sub) -> dict:
     _register_step(modes)
     _register_input_use(modes)
     _register_round(modes)
+    _register_timing(modes)
+    _register_smoke(modes)
     # the metavar names the modes in a bare `sets` usage error, never the internal dest
     modes.metavar = "{" + ",".join(modes.choices) + "}"
     return {"sets": p}

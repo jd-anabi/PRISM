@@ -28,9 +28,9 @@ environment -- the only variables PRISM reads; none stands in for a flag:
   PRISM_RESOURCES         the inputs root, one folder for each model under
                           Models/ (default <repo>/Resources)
   PRISM_ARTIFACTS         the artifacts root (default <repo>/Artifacts). Every
-                          subcommand writes here except smoke, which makes a
-                          fresh temporary root for each run, or the one its
-                          --store-root names
+                          subcommand writes here except smoke and sets smoke,
+                          each of which makes a fresh temporary root for each
+                          run, or the one its --store-root names
   PRISM_VRAM_CEILING_GIB  GiB one simulation batch may plan to occupy
                           (0 = automatic); read afresh for every batch plan
   PRISM_MEM_LOG_EVERY     batches between memory log lines; read once, when the
@@ -116,13 +116,15 @@ def main(argv=None) -> int:
     from core import config, registry
     from core.artifacts import ArtifactStore, use_store
     registry.load_user_models()                # idempotent; AFTER parsing, so --help stays torch-free
-    # smoke is the one subcommand with its own root: a fresh store per run unless one is named, so
-    # two runs never share a cache by accident and a named one can be resumed. Keyed on smoke's OWN
-    # PROPERTY, never on the FLAG's presence and never on the subcommand name, so that a subcommand
-    # that came to take --store-root would not inherit the behaviours below, all three wrong for it: an
-    # unnamed root must be the operator's PRISM_ARTIFACTS; `auto_root` must stay false, or a failed run
-    # would call rmdir on that real root; and _smoke_interrupt_advice reads args.prior/args.save.
-    temp_store_root = bool(getattr(args, "temp_store_root", False))   # set by smoke's parser alone
+    # smoke and the card test of sets of recordings are the two commands with their own root: a fresh
+    # store per run unless one is named, so two runs never share a store by accident (and smoke's named
+    # one can be resumed). Keyed on their OWN PROPERTY, never on the FLAG's presence and never on the
+    # subcommand name, so that a subcommand that came to take --store-root would not inherit the
+    # behaviours below, all three wrong for it: an unnamed root must be the operator's PRISM_ARTIFACTS;
+    # `auto_root` must stay false, or a failed run would call rmdir on that real root; and
+    # _smoke_interrupt_advice reads args.prior/args.save (the card test of sets sets its own
+    # interrupt_note, so the advice is never built for it).
+    temp_store_root = bool(getattr(args, "temp_store_root", False))   # set by the two smoke parsers alone
     named_root = getattr(args, "store_root", None)
     auto_root = temp_store_root and not named_root             # True only for smoke's own mkdtemp
     if named_root:

@@ -100,8 +100,19 @@ was kept under is warned about.
 THE END. The element spread is fitted on the validation set's element vectors (``set_records.fit_element_spread``),
 the posterior's record written, and the kept fit removed.
 
-Every knob is an argument; the store's records are the only files written. The command line's ``sets train``
-(core/tool/sets.py) reaches this module, ``sets round`` through the narrowing round, and the window does not yet.
+THE TIMING OF A SHORT FIT (``time_sets``). The training a set of arguments describes is prepared as it would be, and
+one pass and its validation are run, each part timed once the card has finished what it was given: the preparation, the
+scaling's simulation within it, the pass and the validation. Nothing is kept and no posterior is written. The
+training's length is estimated as the training reads its cap: the passes it would run are the fewest whose time, the
+preparation's and the scaling's and then each pass's with its validation, is past the wall-clock cap, one at least, and
+no more than the most passes; the save after each pass is left out, and a training whose patience runs out stops
+sooner. The record is a diagnostic of the variant ``timing``: what each part took, the frames a batch and a call held,
+what the pass and the validation read, left out and drew again, their losses (a loss that is not finite recorded as
+none, and said), and the estimate, with the rows an hour a pass with its validation trains on.
+
+Every knob is an argument; the store's records are the only files written. The command line's ``sets train`` and
+``sets timing`` (core/tool/sets.py) reach this module, ``sets round`` through the narrowing round, and the window does
+not yet.
 """
 from __future__ import annotations
 
@@ -125,7 +136,7 @@ from core import experiments, registry, rng
 from core.artifacts import manifest as mf
 from core.artifacts import provenance
 from core.artifacts.store import check_if_name_taken, resolve_store
-from core.Helpers import units
+from core.Helpers import file_manager, units
 from core.refusals import Refusal
 from core.runs import public_entry
 from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline, recordings, reparam, set_fit_state,
@@ -1486,6 +1497,146 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
             training.release()
     session.done(loaded.name or loaded.id)
     return loaded
+
+
+# ── the timing of a short fit ────────────────────────────────────────────────────────────────────────────────────────
+class _TimedTraining(_Training):
+    """A set training timed and not trained on (``time_sets``): its preparation, the scaling's simulation within it,
+    one pass and that pass's validation, each read off the clock once the card has finished what it was given."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.clock_started, self.scaling_seconds = time.perf_counter(), 0.0
+
+    def _clock(self) -> float:
+        torch.cuda.synchronize(self.card)
+        return time.perf_counter()
+
+    def fit_scaling(self) -> None:
+        began = self._clock()
+        super().fit_scaling()
+        self.scaling_seconds = self._clock() - began
+
+    def timed(self, settings: dict) -> dict:
+        """The training prepared on ``settings``, then one pass and its validation run: what each took, in seconds, the
+        preparation without the scaling's simulation; the frames a batch and a call held; what the pass and the
+        validation read, left out and drew again; and their losses, as they came."""
+        self.prepare(settings, None)
+        prepared = self._clock()
+        self.one_pass()
+        passed = self._clock()
+        validation = self.validation_loss()
+        validated = self._clock()
+        history = self.history
+        return {"seconds": {"preparation": prepared - self.clock_started - self.scaling_seconds,
+                            "scaling": self.scaling_seconds, "pass": passed - prepared,
+                            "validation": validated - passed},
+                "frames": {"batch": int(self.batch_frames), "call": int(self.call_frames)},
+                "pass": {"rows": self.pass_rows, "calls": len(history["calls"][-1]), "batches": history["batches"][-1],
+                         "rows_left_out": history["rows_dropped"][-1],
+                         "recordings_left_out": history["recordings_dropped"][-1],
+                         "time_scales_redrawn": history["time_scales_redrawn"][-1]},
+                "validation": {"rows": self.validation_rows, "rows_left_out": self.validation_dropped["rows"],
+                               "recordings_left_out": self.validation_dropped["recordings"],
+                               "time_scales_redrawn": self.validation.redrawn},
+                "losses": {"training": history["training_loss"][-1], "validation": validation}}
+
+
+@public_entry
+def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
+              wall_s: "float | None" = None, pass_rows: "int | None" = None, validation_rows: "int | None" = None,
+              batch_frames: "int | None" = None, call_frames: "int | None" = None, max_passes: "int | None" = None,
+              device: str = "cuda", name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
+    """The timing of a short set training (the module's account): the training ``train_sets`` would run on the same
+    arguments prepared, the scaling's simulation within it, one pass and that pass's validation, each timed on the card
+    ``device``, and the training's length estimated from them up to its cap: the passes the wall-clock cap ``wall_s``
+    lets run, each read after a pass as the training reads it, and no more than ``max_passes``. No kept training and no
+    posterior are written: the timing's record, of kind diagnostic, is written to ``store`` (the process's store when
+    None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another diagnostic takes
+    meanwhile), and read back. The estimate leaves out the save after each pass, and a training whose patience runs out
+    stops sooner.
+
+    Refused before anything is spent as ``train_sets`` refuses, a name taken among the diagnostics; and when the
+    frames are measured as it refuses then."""
+    store = resolve_store(store)
+    card = torch.device(device)
+    if card.type != "cuda":
+        raise Refusal(f"The timing of a set training simulates its rows and trains on the card alone; got the device "
+                      f"{device!r}.", field="device")
+    seed = rng.require_seed(seed)
+    knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
+                   call_frames=call_frames, max_passes=max_passes)
+    chosen = _chosen(sets)
+    if not learned and not any(one.columns for one in chosen):
+        raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
+                      field="learned")
+    spec = registry.get(cfg.model)
+    grid, *clock_of = _refuse_what_cannot_train(cfg, prior, experiment, learned, spec,
+                                                rows=knobs["pass_rows"] + knobs["validation_rows"])
+    store.assert_name_free("diagnostic", name)
+    check_if_name_taken(if_name_taken)
+    if not torch.cuda.is_available():
+        raise Refusal("No card is available to this process, and the timing of a set training simulates its rows on "
+                      "the card.", field="device")
+    log.info(f"[sets] timing a training of {cfg.model} on sets of recordings drawn from the family of the experiment "
+             f"'{experiment.name}': its preparation, one pass of {knobs['pass_rows']:,} rows and its validation of "
+             f"{knobs['validation_rows']:,}, seed {seed}; nothing is kept but the timing's record.")
+    settings = {"experiment": experiment.name, "sets": [[one.set.name, one.set.version, list(one.names)]
+                                                        for one in chosen],
+                "learned": bool(learned), "seed": seed, "wall_s": knobs["wall_s"], "pass_rows": knobs["pass_rows"],
+                "validation_rows": knobs["validation_rows"], "max_passes": knobs["max_passes"]}
+    training = None
+    cudnn = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
+    try:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
+        with rng.seeded(seed, card):
+            training = _TimedTraining(cfg=cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned,
+                                      seed=seed, knobs=knobs, grid=grid, clock_of=clock_of, spec=spec, card=card)
+            measured = training.timed(settings)
+    finally:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = cudnn
+        if training is not None:
+            training.release()
+    seconds = measured["seconds"]
+    base, per = seconds["preparation"] + seconds["scaling"], seconds["pass"] + seconds["validation"]
+    # The training reads its clock after each pass and stops once it is past the cap: the passes it runs are the fewest
+    # whose time is past the cap, and at least one.
+    allowed = 1 if base + per > knobs["wall_s"] else math.floor((knobs["wall_s"] - base) / per) + 1
+    passes = min(knobs["max_passes"], allowed)
+    stop = "wall_clock" if allowed <= knobs["max_passes"] else "max_passes"
+    losses = {}
+    for which, loss in measured["losses"].items():
+        if math.isfinite(loss):
+            losses[which] = float(loss)
+        else:
+            losses[which] = None
+            log.warning(f"[sets] the timed pass's {which} loss is not finite, since no row it read held a finite "
+                        f"recording: it is recorded as none.")
+    estimate = {"wall_s": knobs["wall_s"], "max_passes": knobs["max_passes"], "passes_the_cap_allows": int(allowed),
+                "passes": int(passes), "stop": stop, "minutes": (base + passes * per) / 60,
+                "rows_an_hour": knobs["pass_rows"] * 3600 / per}
+    log.info(f"[sets] the preparation took {seconds['preparation']:.1f} s and the scaling's simulation "
+             f"{seconds['scaling']:.1f} s; one pass {seconds['pass']:.1f} s and its validation "
+             f"{seconds['validation']:.1f} s, {estimate['rows_an_hour']:,.0f} rows an hour; batches of "
+             f"{measured['frames']['batch']:,} frames, calls of {measured['frames']['call']:,}.")
+    log.info(f"[sets] the training would run {passes:,} passes, about {estimate['minutes']:.1f} minutes, and stop at "
+             + ("its wall-clock cap" if stop == "wall_clock" else "its most passes")
+             + f" ({allowed:,} passes the cap of {knobs['wall_s']:g} s allows, {knobs['max_passes']:,} the most); "
+               f"sooner if its patience runs out, and later by the save after each pass.")
+    results = {"mode": "sets", "what": "set timing",
+               "experiment": {"name": experiment.name,
+                              "sha256": hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8"))
+                              .hexdigest()},
+               "seed": seed, "seconds": dict(seconds), "frames": dict(measured["frames"]),
+               "pass": dict(measured["pass"]), "validation": dict(measured["validation"]), "losses": losses,
+               "estimate": estimate}
+    settings = {**settings, "batch_frames": measured["frames"]["batch"], "call_frames": measured["frames"]["call"]}
+    with store.create("diagnostic", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
+        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+        w.parents = {"prior": prior.id}
+        w.config.update(settings)
+        w.body = {"diagnostic": "sets", "variant": "timing", "settings": settings, "results": results}
+    return store.load_diagnostic(w.id)
 
 
 fit_state.remember_loaded_code(set_fit_state.SET_FIT_CODE)

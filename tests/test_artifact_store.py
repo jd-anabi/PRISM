@@ -4853,6 +4853,49 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
                                                 device=device, store=_EntryStore(case))
 
 
+def _leg_time_sets(case, monkeypatch, tmp_path):
+    """The timing of a short set training's leg. It hands its working config to the trainer's checks before anything
+    else, so the seam is there: the checks, standing in, write on the config they are handed and, for "boom", raise
+    after that write; for "success" the timed training stands in too, with the card's presence and its generators, and
+    the stage returns the record. Its own pre-spend refusal is a device that is not a card, refused before anything is
+    read."""
+    import contextlib
+    from core import experiments
+    from core.SBI import set_training
+
+    cfg = _nad_cfg()
+
+    def _checks(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return (1024,), 1.0, 1.0, 1
+
+    class _Timed:
+        def __init__(self, **k):
+            pass
+
+        def timed(self, settings):
+            return {"seconds": {"preparation": 2.0, "scaling": 1.0, "pass": 1.0, "validation": 0.5},
+                    "frames": {"batch": 1024, "call": 4096},
+                    "pass": {"rows": 64, "calls": 1, "batches": 1, "rows_left_out": 0, "recordings_left_out": 0,
+                             "time_scales_redrawn": 0},
+                    "validation": {"rows": 32, "rows_left_out": 0, "recordings_left_out": 0, "time_scales_redrawn": 0},
+                    "losses": {"training": 1.0, "validation": 1.0}}
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(set_training, "_refuse_what_cannot_train", _checks)
+    monkeypatch.setattr(set_training.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_training.rng, "seeded", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(set_training, "_TimedTraining", _Timed)
+    monkeypatch.setattr(experiments, "experiment_text", lambda experiment: "{}")
+    device = "cpu" if case == "refusal" else "cuda"
+    return cfg, lambda: set_training.time_sets(cfg, _prior_stub(), SimpleNamespace(name="family"), seed=1,
+                                               device=device, store=_EntryStore(case))
+
+
 def _leg_infer_sets(case, monkeypatch, tmp_path):
     """The inference from sets of recordings' leg. It hands its working config to its checks of the recordings before
     anything else, so the seam is there: the checks, standing in, write on the config they are handed and, for
@@ -5091,6 +5134,7 @@ _UNTOUCHED_LEGS = {
     "probe_drive": _leg_probe_drive,
     "card_test": _leg_card_test,
     "train_sets": _leg_train_sets,
+    "time_sets": _leg_time_sets,
     "infer_sets": _leg_infer_sets,
     "calibrate_sets": _leg_calibrate_sets,
     "predictive_check_sets": _leg_predictive_check_sets,
@@ -5126,6 +5170,7 @@ _REFUSAL_FIELDS = {
     "probe_drive": "drive_repeats",
     "card_test": "cell",                             # a cell that names no file, checked before the prior
     "train_sets": "device",                          # a device that is not a card, refused before anything
+    "time_sets": "device",                           # as the trainer's
     "infer_sets": "n_samples",
     "calibrate_sets": "observations",
     "predictive_check_sets": "observations",
@@ -5139,8 +5184,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     """Every public stage works on a private copy of its config, and that copy is kept by ONE
     decorator on exactly the functions named below: the ten stages and compositions of
     core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
-    card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, the inference from sets of
-    recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
+    card test, core/diagnostics/card.py, the set trainer and the timing of a short set training,
+    core/SBI/set_training.py, the inference from sets of recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
     core/SBI/set_predictive.py, the step check and the use of each part of the input of a set posterior,
     core/SBI/set_checks.py, and the narrowing round of a set posterior, core/SBI/set_rounds.py. Read off the source
@@ -5170,8 +5215,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     # The card test runs four of the stages above as one step: as an entry of its own it shares one run
     # log with them, so each record it writes carries the lines since the card test began.
     want |= {("core/diagnostics/card.py", "card_test")}
-    # The set trainer trains a posterior from sets of recordings drawn from an experiment's family.
-    want |= {("core/SBI/set_training.py", "train_sets")}
+    # The set trainer trains a posterior from sets of recordings drawn from an experiment's family, and the timing of a
+    # short set training times its preparation, one pass and its validation, and estimates the training's length.
+    want |= {("core/SBI/set_training.py", n) for n in ("train_sets", "time_sets")}
     # The inference from sets of recordings reads bench recordings with a set posterior.
     want |= {("core/SBI/set_inference.py", "infer_sets")}
     # The calibration of a set posterior simulates observations at a design and judges the posterior's coverage there.
