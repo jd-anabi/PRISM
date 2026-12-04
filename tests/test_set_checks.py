@@ -24,6 +24,7 @@ recording and a tone, and 64 rows of each draw.
 Everything is written to the suites' temp store or a store of the module's own; the models are registered from their
 files and taken out again.
 """
+import contextlib
 import hashlib
 import json
 import math
@@ -254,6 +255,119 @@ def test_a_step_check_leaves_out_and_counts_what_it_cannot_read(cfg, held, monke
     assert (density["observations"], density["left_out"]) == (5, 1) and math.isfinite(density["mean"])
     assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
     json.dumps(results, allow_nan=False)
+
+
+def _narrowed_alike(posterior):
+    """``posterior`` read as a narrowed one whose round was trained at two spontaneous recordings of 1,500 frames: a
+    region holding that design alone, nothing else of it read where it stands in."""
+    region = SimpleNamespace(design=({"condition": None, "frames": 1500},) * 2)
+    return replace(posterior, region=region, accepted=["truncated"])
+
+
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
+def test_a_step_check_names_what_its_truths_drew_again(cfg, held, monkeypatch, narrowed):
+    """The step check counts what its truths drew again past the guard at half the step under the name of what was
+    drawn: a time scale alone for an amortized posterior (``time_scales_redrawn``), a whole row inside the region for a
+    narrowed one (``rows_redrawn``), whose record holds the consent it was read under."""
+    posterior = _narrowed_alike(held.posterior) if narrowed else held.posterior
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    real_drawn = set_calibration.drawn_observations
+
+    def drawn_observations(c, p, prior, designs, **kwargs):
+        # The truths drawn for the posterior that stands in, as the step check draws them; the count set apart.
+        return replace(real_drawn(c, held.posterior, prior, designs, **{**kwargs, "device": _CPU}), redrawn=5)
+
+    monkeypatch.setattr(set_calibration, "drawn_observations", drawn_observations)
+    monkeypatch.setattr(set_calibration, "simulated_at",
+                        lambda c, p, drawn, *, device, step_divisor=1: _made_up(p, drawn, step_divisor, unreadable=-1))
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    results = set_checks.step_check_sets(cfg, posterior, design, observations=4, seed=5, store=held.store).results
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["observations"][key] == 5 and set(results["observations"]) == {"simulated", "read", "left_out",
+                                                                                   key}, results["observations"]
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
+
+
+class _Encoder:
+    """An encoder standing in on the processor, of two parts, ``a`` of two numbers and ``b`` of one: each batch's sums
+    of each part as ``sums`` holds them, the stand-in rows' in turn; a row's representation its batch's value, plus the
+    sum of a part's mean where that part is replaced; and the rows read as the batch says."""
+    parts = {"a": (2,), "b": (1,)}
+
+    def __init__(self):
+        self.sums = [{"a": (torch.tensor([2.0, 4.0]), torch.tensor([1.0, 2.0])),
+                      "b": (torch.tensor([0.0]), torch.tensor([0.0]))},
+                     {"a": (torch.tensor([4.0, 2.0]), torch.tensor([1.0, 0.0])),
+                      "b": (torch.tensor([0.0]), torch.tensor([0.0]))}]
+        self.replaced = []
+
+    def part_sums(self, batch, tags):
+        return self.sums.pop(0)
+
+    def __call__(self, batch, tags, replaced=None):
+        (group,) = batch.groups
+        value = group.offset.double()[:, None]
+        if replaced:
+            ((part, mean),) = replaced.items()
+            self.replaced.append((part, mean.clone()))
+            value = value + float(mean.sum())
+        return value, group.log_scale > 0
+
+
+class _Estimator:
+    """A flow standing in: a row's loss its representation's one number."""
+
+    def loss(self, theta, condition):
+        return condition[:, 0]
+
+
+def _rows(values, read, finite) -> tuple:
+    """A batch of one recording a row: each row's value carried in its offset, whether the encoder reads it in its log
+    scale, and whether its recording is finite."""
+    count = len(values)
+    group = SetGroup(frames=4, row=torch.arange(count), slot=torch.zeros(count, dtype=torch.int64),
+                     traces=torch.zeros((count, 4)), drive=torch.zeros((count, 1, 4)), statistics=torch.zeros((count, 1)),
+                     offset=torch.tensor(values, dtype=torch.float32),
+                     log_scale=torch.tensor([1.0 if one else 0.0 for one in read]),
+                     finite=torch.tensor(finite))
+    return SimpleNamespace(theta=torch.zeros((count, 3)), designs=None), SetBatch(groups=(group,), designs=None,
+                                                                                    rows=count)
+
+
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
+def test_the_input_use_reads_each_parts_rise_over_the_rows_read(cfg, held, monkeypatch, narrowed):
+    """The use of each part of the input, its rows and its networks standing in on the processor: each part's mean is
+    its sums over the stand-in rows' batches over its counts, 0 where none was counted (``a`` reads 3 and 3, ``b`` 0);
+    the held-out rows read are those the encoder reads, one whose loss is not finite among them and the rest left out;
+    the loss as read is the mean of the finite losses; each part's rise is the paired difference of the loss with it
+    replaced by its mean less as read, over the rows both of whose losses are finite; and the recordings not finite are
+    counted in each draw. What each draw drew again past the guard is named for what was drawn: time scales for an
+    amortized posterior, whole rows for a narrowed one, whose record holds the consent it was read under."""
+    encoder = _Encoder()
+    posterior = replace(_narrowed_alike(held.posterior) if narrowed else held.posterior, encoder=encoder,
+                        estimator=_Estimator())
+    held_out = SimpleNamespace(redrawn=7, batches=[_rows([1.0, 2.0, 99.0, math.nan], [True, True, False, True],
+                                                         [True, True, True, False])])
+    stand_in = SimpleNamespace(redrawn=9, batches=[_rows([0.0, 0.0], [True, True], [True, True])] * 2)
+    validations = [held_out, stand_in]
+    monkeypatch.setattr(set_calibration, "row_draws", lambda *args, **kwargs: None)
+    monkeypatch.setattr(set_training.Validation, "drawn", staticmethod(lambda *args: validations.pop(0)))
+    monkeypatch.setattr(set_checks.rng, "seeded", lambda *args: contextlib.nullcontext())
+    monkeypatch.setattr(set_checks, "SetSimulator",
+                        lambda *args, **kwargs: SimpleNamespace(statistics=SimpleNamespace(drop=lambda: None)))
+    monkeypatch.setattr(set_checks, "_batches", lambda simulator, validation: iter(validation.batches))
+    monkeypatch.setattr(set_checks.design_draws, "tag_features", lambda designs, family: torch.zeros((1, 1)))
+    monkeypatch.setattr(set_checks.hybrid, "device_of", lambda module: _CPU)
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    results = set_checks.input_use_sets(cfg, posterior, rows=4, seed=5, store=held.store).results
+    assert [(part, mean.tolist()) for part, mean in encoder.replaced] == [("a", [3.0, 3.0]), ("b", [0.0])]
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["rows"] == {"drawn": 4, "read": 3, "left_out": 1, key: {"held_out": 7, "stand_in": 9}}
+    assert results["recordings_not_finite"] == {"held_out": 1, "stand_in": 0}
+    assert results["loss"] == 1.5
+    assert results["parts"] == [{"part": "a", "rise": 6.0, "standard_error": 0.0, "rows": 2, "left_out": 1},
+                                {"part": "b", "rise": 0.0, "standard_error": 0.0, "rows": 2, "left_out": 1}]
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
 
 
 def test_the_checks_refuse_before_anything_is_drawn(cfg, held, monkeypatch):

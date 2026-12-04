@@ -1888,7 +1888,8 @@ given, and is one row of that family's designs; the experiment's own family bloc
 - **The floor.** A posterior can be calibrated and have learned nothing, its draws as wide as the
   prior's, so what it learned is read too: each parameter's narrowing is its draws' standard
   deviation in the flow's coordinates, the prior's being 1 there, averaged over the observations
-  read. The floor's reading averages the narrowing over the box's parameters but the temperature T,
+  read. For a narrowed posterior the 1 is its region's spread, the rows its round trained on, not
+  the prior's ([Narrowing a set posterior](#narrowing-a-set-posterior)). The floor's reading averages the narrowing over the box's parameters but the temperature T,
   the twelve of the spontaneous box, on which the hybrid representation was measured
   ([The hybrid representation](#the-hybrid-representation)); T, which the tier-1 box adds
   ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature)), is reported
@@ -1938,7 +1939,8 @@ calibration simulates its own, or on one recorded observation an inference wrote
   test lacking most lacks, drawn and simulated as the main draws are, from the same streams, at the
   same design, until every test reads its full count; each test then reads its first full count of
   finite draws. A check that loses no draw draws nothing more and judges exactly what it would
-  have judged without the rounds. The references are made up alike.
+  have judged without the rounds. The references are made up alike. A narrowed posterior's draws are
+  the flow's own too, not cut to its region.
 - **The p-value.** One statistic of one recording is one test. Its reference is the mean and the
   population spread of each of its numbers over the observed and its N draws together, each sum
   taken over the values in order of size, so that the reference is the same, bit for bit, whichever
@@ -2089,13 +2091,24 @@ says where each rule is enforced on this path and the test that pins it.
   NPE does not correct. A round draws such a row again whole, inside the region, so no direction is
   skipped, as today's rounds skip one loaded on t_scale. The share of the prior the region keeps, and
   the share of that inside the guard at the design's longest recording, are measured before anything
-  is simulated and recorded, and a region whose rows could not be drawn is refused.
+  is simulated and recorded, and a region whose rows could not be drawn is refused: one that keeps
+  none of the prior; one that keeps so little that the rejection's most rounds of its most draws, a
+  thousand of 2^20, are expected to hold fewer than the 65,536 rows drawn first to z-score the
+  round's coordinates, which would otherwise be refused only once those draws were spent; and one
+  with so little inside the guard that a row might be drawn the most rounds over without a draw
+  inside it. A check's record counts such rows drawn again as `rows_redrawn`, where an amortized
+  posterior's counts its time scales drawn again as `time_scales_redrawn`.
 - **At the observation's design.** Every row a round trains on is at the observation's own design,
   its recordings' conditions and lengths in their order: the round's posterior is valid only near that
   observation, so nothing is spent on others. A narrowed posterior reads only recordings of that
   design, whatever is accepted, and reads recordings other than the observation's only with the
   consent to; its calibration, predictive check, step check and input use draw their truths from the
-  region at that design, so a flat calibration certifies it on the region only.
+  region at that design, so a flat calibration certifies it on the region only, and a region they
+  cannot draw from is refused under the posterior, whose region it is. Its narrowing is measured
+  against the region's own draws, the rows it was trained on, not against the prior's: its coordinates
+  are z-scored by the region's draws, so a narrowing of 1 is as wide as the region, not as the
+  prior. Its predictive check's draws are the flow's own, not cut to the region: a draw the flow
+  makes outside the region is simulated and judged as drawn.
 - **The region's mass has a bound,** as today's: the box misses at most K(1 − q) of the posterior's
   mass, so at 99.9 % along five directions it holds at least 99.5 %.
 

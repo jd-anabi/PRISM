@@ -42,6 +42,10 @@ that divided step (``row_draws``), so that truths drawn once run inside it at bo
 truths are drawn as its round drew its rows: from the prior restricted to its region, at its round's design, a row past
 the guard drawn again whole (``set_training.RowDraws``), so that every check that draws as this module draws, the
 calibration's, the predictive check's, the step check's at both steps and the input use's, draws inside the region.
+Each such check's record names what it drew again for what was drawn (``redrawn_key``): ``time_scales_redrawn`` for an
+amortized posterior, ``rows_redrawn`` for a narrowed one. A region its truths cannot be drawn inside, which keeps none
+of the prior or too little inside the guard, is refused under the posterior (``drawn_inside``): it is the posterior's
+own, and a check takes no level that would draw another.
 
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
@@ -79,7 +83,7 @@ THE RECORD. Kind ``calibration``, its parents the posterior and the prior it was
 results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`` ``"sets"`` and ``check``
 ``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
 (``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
-time scales drawn again, each parameter's, whether the design passes, the floor, the flow's draws that were not finite,
+time scales drawn again (for a narrowed posterior, the rows), each parameter's, whether the design passes, the floor, the flow's draws that were not finite,
 and the in-distribution check's shares; a narrowed posterior's results hold, under ``accepted``, the consents it was read under. ``results.json`` is
 a copy of them to read. A seed of None draws one and records it.
 
@@ -96,6 +100,7 @@ import logging
 import math
 import random
 from collections.abc import Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -240,6 +245,28 @@ def row_draws(cfg, posterior, prior, *, step_divisor: int = 1) -> RowDraws:
     return draws
 
 
+def redrawn_key(posterior) -> str:
+    """The name a check's record gives what its draws drew again past the fine-step guard: a time scale alone for an
+    amortized posterior (``time_scales_redrawn``), a whole row inside the region for a narrowed one (``rows_redrawn``),
+    as the set trainer names them."""
+    return "time_scales_redrawn" if set_inference.narrowed_region(posterior) is None else "rows_redrawn"
+
+
+@contextmanager
+def drawn_inside(posterior):
+    """The block's draws of a narrowed posterior's region: a refusal they make under the level, which no check takes,
+    made again under the posterior, whose region it is, with what draws a region that keeps more."""
+    try:
+        yield
+    except Refusal as error:
+        if error.field != "hpd_level":
+            raise
+        said = str(error).split(" Raise the level")[0]
+        raise Refusal(f"{said} The region is the one the posterior '{posterior.name or posterior.id}' was narrowed in: "
+                      f"a round at a higher level, or along fewer directions, draws one that keeps more.",
+                      field="posterior") from None
+
+
 def drawn_truths(draws: RowDraws, designs: Designs, generator: torch.Generator, *, count: int, name: str, seed: int,
                  device) -> Rows:
     """``count`` truths of the check ``name`` at the seed ``seed``, drawn by ``draws`` a chunk of
@@ -324,11 +351,13 @@ def drawn_observations(cfg, posterior, prior, designs: Designs, *, count: int, n
     """``count`` observations of the check ``name`` at the seed ``seed`` for the set posterior ``posterior``, trained
     from ``prior`` (a ``LoadedPrior``), drawn at ``designs`` (``design_of``'s), torch's generators seeded on the card
     ``device`` (the module's account): their truths, the guard read at the step divided by ``step_divisor``
-    (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator."""
+    (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator. A narrowed
+    posterior's region its truths cannot be drawn inside is refused under the posterior (``drawn_inside``)."""
     card = torch.device(device)
     draws = row_draws(cfg, posterior, prior, step_divisor=step_divisor)
     generator = check_generator(name, seed)
-    rows = drawn_truths(draws, designs, generator, count=count, name=name, seed=seed, device=card)
+    with drawn_inside(posterior):
+        rows = drawn_truths(draws, designs, generator, count=count, name=name, seed=seed, device=card)
     training = posterior.manifest.body["training"]
     calls = set_training.split_calls(rows, int(training["call_frames"]), int(training["batch_frames"]))
     keys = [training_rows.pass_keys(generator) for _call in calls]
@@ -528,10 +557,12 @@ def _finite_or_none(value) -> "float | None":
 
 
 def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torch.Tensor, *, n_samples: int,
-                        simulated: int, redrawn: int, finite: "torch.Tensor | None" = None) -> dict:
+                        simulated: int, redrawn: int, finite: "torch.Tensor | None" = None,
+                        redrawn_as: str = "time_scales_redrawn") -> dict:
     """The results of a calibration (the module's account) from each read observation's ``ranks`` among ``n_samples``
     draws and its draws' ``spreads``, (read, parameters) each, the parameters ``names`` in the box's order, of
-    ``simulated`` observations simulated, ``redrawn`` time scales drawn again: all but the in-distribution shares.
+    ``simulated`` observations simulated, ``redrawn`` time scales drawn again, or rows (``redrawn_as`` names which,
+    ``redrawn_key``'s): all but the in-distribution shares.
     ``finite`` holds each observation's finite draws (``ranked``'s; every draw when None): an observation's rank is
     read among its own, one with none is left out of every reading, and the draws left out are counted."""
     read = int(ranks.shape[0])
@@ -588,7 +619,7 @@ def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torc
     spread = [narrowing[name] for name in floor]
     return {"n_samples": int(n_samples),
             "observations": {"simulated": int(simulated), "read": read, "left_out": int(simulated) - read,
-                             "time_scales_redrawn": int(redrawn)},
+                             redrawn_as: int(redrawn)},
             "parameters": parameters,
             "passes": bool(read) and all(entry["holds"] for entry in parameters),
             "floor": {"parameters": floor,
@@ -693,7 +724,7 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     names = list(cfg.params_dict) + list(cfg.rescale_params)
     results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed,
                **calibration_results(names, ranks, spreads, n_samples=n, simulated=simulated.rows.count,
-                                     redrawn=simulated.redrawn, finite=finite),
+                                     redrawn=simulated.redrawn, finite=finite, redrawn_as=redrawn_key(posterior)),
                "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
     lost = results["non_finite_draws"]
     if lost["draws"]:

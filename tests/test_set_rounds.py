@@ -14,7 +14,10 @@ recordings of 1 to 2 s, its networks fresh:
       onto another region: another parent's z-scoring, another level, another observation;
     * a round refuses, before anything is drawn or trained, a level outside (0, 1), a count of directions outside 1 to
       the parameters, a parent of another prior, a narrowed parent around another observation, and a parent or an
-      observation of another model; it warns below a level of 0.99;
+      observation of another model; it warns below a level of 0.99; once its region is drawn, it refuses under the
+      level, before anything is drawn to train on, a region that keeps none of the prior, one inside which too few
+      draws run inside the fine-step guard, and one that keeps too little of the prior for its rows to be drawn;
+    * a kept round is resumed only as a round, and a kept training of the family only as a training;
     * a narrowed set posterior's record holds that it is not amortized, the region's body, the observation's digest,
       the parent and the observation; it is read back only with the consent to read a narrowed posterior, which its
       reading records; a region whose parent is not the record's, or that cannot be read, is refused;
@@ -22,12 +25,14 @@ recordings of 1 to 2 s, its networks fresh:
       and warns of a direction it lies outside; on a bench observation it records no truth;
     * a calibration, a predictive check, a step check and an input use of a narrowed posterior draw their truths
       inside the region at the round's design, at the step and at half of it; another design is refused under the
-      design.
+      design; a region they cannot draw from is refused under the posterior, a flag each of their modes takes.
 On the card: a tiny training, a simulated observation at its design, and a round of two passes on it; the round's
-posterior reads back narrowed, every row it trained on inside the region.
+posterior reads back narrowed, the rows it trained on read back inside the region but for round-off at its edges. And
+a round stopped after its first pass is saved, kept, and resumed in its region to its end.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
+import argparse
 import json
 import logging
 import math
@@ -44,10 +49,13 @@ from core import cli, config, registry, rng
 from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, fit_state, hybrid, reparam, set_calibration, set_fit_state, set_inference,
-                      set_records, set_rounds, set_simulation, set_training, statistic_sets, truncate)
+from core.SBI import (design_draws, fit_state, hybrid, reparam, set_calibration, set_checks, set_fit_state,
+                      set_inference, set_predictive, set_records, set_rounds, set_simulation, set_training,
+                      statistic_sets, truncate)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_inference import GivenRecording
+from core.tool import build_parser
+from core.tool import fields as tool_fields
 from tests._fixtures import _prior_artifact
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -205,6 +213,24 @@ def _narrowed(cfg, held, region, *, name: str = ""):
     return _written(held.store, cfg, held.prior, held.experiment, name=name, narrowing=narrowing)
 
 
+def _kept_fit(cfg, held, store, region):
+    """A set training kept in ``store`` after its first pass, as the set trainer keeps one, and its identity: a narrowing
+    round's, its rows drawn inside ``region``, or, given None, a training of the family's."""
+    identity = set_training.fit_identity(cfg, held.prior, held.parent.experiment, sets=(("generic", None),),
+                                         learned=True, seed=3, batch_frames=4096, pass_rows=64, validation_rows=32,
+                                         max_passes=2, **({} if region is None else {"region": region}))
+    session = set_fit_state.SetFitSession(
+        store, identity={**{k: v for k, v in identity.items() if k != "settings"}, "kernel": {"sources": []}},
+        region=None if region is None else region.as_body(), posterior_name="", note="", cfg=cfg, config={},
+        parents={"prior": held.prior.id, **({} if region is None else {"parent_posterior": held.parent.id})},
+        fingerprints={})
+    session.save_pass(lambda: ({"passes": 1, "summary": {"validation_loss": [1.0]}},
+                               {"settings": identity["settings"], "network": "0" * 16, "started": time.time()}))
+    session.stopped(KeyboardInterrupt())
+    (kept,) = set_fit_state.kept_set_fits(store)
+    return kept, identity
+
+
 class _Spent(Exception):
     """A round went past its checks to draw its region or to train."""
 
@@ -308,19 +334,8 @@ def test_a_region_is_refused_in_another_basis(cfg, held, nothing_spent):
             region.check_basis(changed)
         assert refused.value.field == "posterior", str(refused.value)
     store = ArtifactStore(Path(held.folder) / "kept-rounds")
-    experiment = held.parent.experiment
-    identity = set_training.fit_identity(cfg, held.prior, experiment, sets=(("generic", None),), learned=True, seed=3,
-                                         batch_frames=4096, pass_rows=64, validation_rows=32, max_passes=2,
-                                         region=region)
+    kept, identity = _kept_fit(cfg, held, store, region)
     assert identity["settings"]["region"] == region.digest()
-    session = set_fit_state.SetFitSession(
-        store, identity={**{k: v for k, v in identity.items() if k != "settings"}, "kernel": {"sources": []}},
-        region=region.as_body(), posterior_name="", note="", cfg=cfg, config={},
-        parents={"prior": held.prior.id, "parent_posterior": held.parent.id}, fingerprints={})
-    session.save_pass(lambda: ({"passes": 1, "summary": {"validation_loss": [1.0]}},
-                               {"settings": identity["settings"], "network": "0" * 16, "started": time.time()}))
-    session.stopped(KeyboardInterrupt())
-    (kept,) = set_fit_state.kept_set_fits(store)
     assert kept.region == region.as_body()
     changed = replace(held.parent, theta_mean=held.parent.theta_mean * 1.5)
     other = replace(held.observation, digest="f" * 16)
@@ -385,6 +400,58 @@ def test_round_sets_warns_below_0_99(cfg, held, nothing_spent, caplog):
             assert len(said) == 1 and f"{level:g}" in said[0] and "0.99" in said[0], said
         else:
             assert said == [], said
+
+
+def _spent(*_args, **_kwargs):
+    raise _Spent
+
+
+@pytest.mark.parametrize("shares, said", [
+    ((0.0, 0.0), "None of 65,536 draws"), ((0.5, 0.001), "fine-step guard"), ((2e-5, 1.0), "1,000 rounds of"),
+    ((1e-4, 1.0), None),
+], ids=["keeps-none", "few-inside-the-guard", "too-little-to-draw-its-rows", "enough"])
+def test_a_round_refuses_a_region_it_cannot_draw_its_rows_from_before_any_spend(cfg, held, monkeypatch, shares, said):
+    """Once its region is drawn, a round refuses under the level, before its training is identified or anything drawn
+    to train on: a region that keeps none of the prior; one inside which so few draws let the design's longest
+    recording run inside the fine-step guard that a row of a pass or of the validation might be drawn the most rounds
+    over with none inside; and one that keeps so little of the prior that the most rounds of the most draws a round of
+    the rejection makes are expected to hold fewer rows than the round z-scores its coordinates over, at 2e-5 of the
+    prior. At 1e-4 of the prior, every row inside the guard, it goes on to train."""
+    region = _tight_region(cfg, held)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    monkeypatch.setattr(set_training.RowDraws, "region_shares", lambda self, device, draws=None: shares)
+    monkeypatch.setattr(set_training, "fit_identity", _spent)
+    monkeypatch.setattr(set_training, "_Training", _spent)
+    before = len(held.store.list("posterior"))
+    if said is None:
+        with pytest.raises(_Spent):
+            set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, seed=3, store=held.store)
+        return
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, seed=3, store=held.store)
+    assert refused.value.field == "hpd_level" and said in str(refused.value), str(refused.value)
+    assert len(held.store.list("posterior")) == before
+
+
+def test_a_kept_round_resumes_only_as_a_round_and_a_kept_training_only_as_one(cfg, held, monkeypatch, tmp_path):
+    """A kept narrowing round given to the set trainer as a training to resume is refused under the kept training, and
+    so is a kept training of the family given to a round, which holds no region its rows were drawn in: each before
+    anything is drawn or trained, nothing written."""
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    monkeypatch.setattr(set_training, "_Training", _spent)
+    rounds = ArtifactStore(tmp_path / "kept-round")
+    kept, _identity = _kept_fit(cfg, held, rounds, _tight_region(cfg, held))
+    with pytest.raises(Refusal) as refused:
+        set_training.train_sets(cfg, held.prior, held.parent.experiment, seed=3, batch_frames=4096, pass_rows=64,
+                                validation_rows=32, max_passes=2, store=rounds, resume_fit=kept.id)
+    assert refused.value.field == "resume_fit" and "narrowing round" in str(refused.value), str(refused.value)
+    trainings = ArtifactStore(tmp_path / "kept-training")
+    kept, _identity = _kept_fit(cfg, held, trainings, None)
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, seed=3, store=trainings,
+                              resume_fit=kept.id)
+    assert refused.value.field == "resume_fit" and "no region" in str(refused.value), str(refused.value)
+    assert rounds.list("posterior") == [] and trainings.list("posterior") == []
 
 
 # ── the record ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -521,6 +588,50 @@ def test_a_calibration_of_a_narrowed_posterior_draws_its_truths_inside_the_regio
     assert refused.value.field == "design"
 
 
+@pytest.fixture(scope="module")
+def nowhere(cfg, held):
+    """A narrowed posterior whose region, along the parent's first coordinate 50 to 51 of its spreads past its mean,
+    keeps none of the prior."""
+    region = _region(cfg, parent=held.parent, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[50.0], hi=[51.0], fingerprint=held.prior.fingerprint)
+    return _narrowed(cfg, held, region)
+
+
+_CHECKS = {
+    "sbc": lambda cfg, posterior, design, store: set_calibration.calibrate_sets(
+        cfg, posterior, design, observations=4, n_samples=4, seed=1, store=store),
+    "ppc": lambda cfg, posterior, design, store: set_predictive.predictive_check_sets(
+        cfg, posterior, design=design, observations=2, references=False, seed=1, store=store),
+    "step": lambda cfg, posterior, design, store: set_checks.step_check_sets(
+        cfg, posterior, design, observations=4, seed=1, store=store),
+    "input-use": lambda cfg, posterior, design, store: set_checks.input_use_sets(
+        cfg, posterior, rows=2, seed=1, store=store),
+}
+
+
+@pytest.mark.parametrize("mode", list(_CHECKS))
+def test_a_checks_region_it_cannot_draw_from_is_refused_under_a_flag_its_mode_takes(cfg, held, nowhere, monkeypatch,
+                                                                                     mode):
+    """A narrowed posterior whose region keeps none of the prior cannot have its truths or its rows drawn there: each
+    check of it, the calibration, the predictive check, the step check and the input use, refuses under the posterior,
+    which each mode's flags name, and not under the level, which none of them takes, before anything is simulated; the
+    message says how another round draws a region that keeps more, and names no flag."""
+    seeded = rng.seeded
+    monkeypatch.setattr(rng, "seeded", lambda seed, device: seeded(seed, _CPU))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_calibration, "simulated_at", _spent)
+    monkeypatch.setattr(set_checks, "SetSimulator", _spent)
+    design = _design(held.experiment, (None, 1.0), ("tone", 1.0))
+    with pytest.raises(Refusal) as refused:
+        _CHECKS[mode](cfg, nowhere, design, held.store)
+    said = str(refused.value)
+    assert refused.value.field == "posterior", (refused.value.field, said)
+    assert "None of 65,536 draws" in said and "fewer directions" in said and "--" not in said, said
+    parser = build_parser().subcommands["sets"]
+    (modes,) = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
+    assert tool_fields.FLAG[refused.value.field] in modes[mode]._option_string_actions, mode
+
+
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def _simulated_observation(card, store, posterior, prior, design, *, seed: int):
     """One observation simulated at ``design`` from a truth drawn from the prior, its recordings put back in the
@@ -556,8 +667,11 @@ def test_a_tiny_round_runs_on_the_card(cfg, store, monkeypatch, tmp_path):
     two passes), a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a round of two
     passes on it, along the parent's five best-constrained axes at 0.999: the round's posterior reads back narrowed,
     with the consent, around the observation and its design, its record holding the share of the prior the region
-    keeps and whether the truth lies inside each direction; every row it trained on, and every validation row, lies
-    inside the region at the observation's design; an inference with it on the observation's own recordings runs."""
+    keeps and whether the truth lies inside each direction; every row it simulated, a pass's and the validation's, is
+    at the observation's design, and of each call's rows more than 99 % read back inside the region (each was drawn
+    inside it, and its parameters, simulated in single precision, are put back into the parent's coordinates here, so
+    that a row drawn at the region's edge may read back a rounding outside); an inference with it on the observation's
+    own recordings runs."""
     experiment = _experiment(noise=0.5)
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
     tiny = dict(pass_rows=64, validation_rows=32, max_passes=2, batch_frames=2 ** 17, call_frames=2 ** 19)
@@ -611,3 +725,44 @@ def test_a_tiny_round_runs_on_the_card(cfg, store, monkeypatch, tmp_path):
     inference = set_inference.infer_sets(card, again, design, given, n_samples=16, store=store)
     assert inference.results["accepted"] == ["truncated"]
     assert seconds < 900, seconds
+
+
+@pytest.mark.gpu
+def test_a_kept_round_stopped_after_a_pass_resumes_to_its_end(cfg, store, monkeypatch):
+    """A tiny training, as above, a simulated observation at a design of a spontaneous recording and a tone of 1 s, and
+    a round of two passes on it stopped like a Ctrl-C right after its first pass is saved: the round is kept, after one
+    pass, resumable, its region in its record, around the observation and drawn from the parent. The same round given
+    the kept one resumes it in that region, without drawing another, and runs to its end: its posterior reads back
+    narrowed in the same region, its record saying it was resumed after two passes, and the kept round is let go."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    tiny = dict(pass_rows=64, validation_rows=32, max_passes=2, batch_frames=2 ** 17, call_frames=2 ** 19)
+    began = time.monotonic()
+    parent = set_training.train_sets(cfg, prior, experiment, seed=11, store=store, **tiny)
+    card = _config("cuda")
+    design = _design(experiment, (None, 1.0), ("tone", 1.0))
+    observation, _truth = _simulated_observation(card, store, set_records.load_set_posterior(store, card, parent.id),
+                                                 prior, design, seed=5)
+    save_pass = set_fit_state.SetFitSession.save_pass
+
+    def stop_after_the_first(self, take):
+        save_pass(self, take)
+        if self.passes == 1:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_first)
+        with pytest.raises(KeyboardInterrupt) as stop:
+            set_rounds.round_sets(cfg, parent, prior, observation, seed=12, store=store, **tiny)
+    note = stop.value.kept_fit
+    (kept,) = set_fit_state.kept_set_fits(store)
+    assert (kept.id, kept.can_resume, kept.passes) == (note.id, True, 1)
+    region = set_rounds.SetRegion.from_body(kept.region)
+    assert (region.parent, region.observation_digest) == (parent.id, observation.digest)
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    resumed = set_rounds.round_sets(cfg, parent, prior, observation, seed=12, store=store, resume_fit=kept.id, **tiny)
+    training = resumed.manifest.body["training"]
+    assert (training["resumed_fit"], training["passes"]) == (True, 2)
+    assert resumed.accepted == ["truncated"] and resumed.region.digest() == region.digest()
+    assert set_fit_state.kept_set_fits(store) == []
+    assert time.monotonic() - began < 900

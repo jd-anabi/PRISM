@@ -475,6 +475,31 @@ def test_an_unreadable_observation_is_out_of_n_and_counted(cfg, held, monkeypatc
     json.dumps(results, allow_nan=False)
 
 
+def _narrowed_alike(posterior, frames: int = 1500):
+    """``posterior`` read as a narrowed one whose round was trained at two spontaneous recordings of ``frames`` frames:
+    a region holding that design alone, nothing else of it read where it stands in."""
+    region = SimpleNamespace(design=({"condition": None, "frames": frames},) * 2)
+    return replace(posterior, region=region, accepted=["truncated"])
+
+
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
+def test_what_the_truths_drew_again_is_named_for_what_was_drawn(cfg, held, monkeypatch, narrowed):
+    """A calibration counts what its truths drew again past the fine-step guard under the name of what was drawn: an
+    amortized posterior's truths draw a time scale alone again (``time_scales_redrawn``), a narrowed posterior's a whole
+    row inside its region (``rows_redrawn``), as its round's training names them; the narrowed one's record holds the
+    consent it was read under."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = replace(_simulated(cfg, held, design, unreadable=-1), redrawn=4)
+    posterior = _narrowed_alike(held.posterior) if narrowed else held.posterior
+    monkeypatch.setattr(set_calibration, "simulated_observations", lambda *args, **kwargs: simulated)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    results = set_calibration.calibrate_sets(cfg, posterior, design, observations=3, n_samples=8, seed=5,
+                                             store=held.store).results
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["observations"] == {"simulated": 3, "read": 3, "left_out": 0, key: 4}, results["observations"]
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
+
+
 def test_a_calibration_refuses_before_anything_is_spent(cfg, held, monkeypatch):
     """Too few observations or draws, a device that is not a card, a seed out of range and a design outside the family
     are each refused under their own key before anything is simulated or written."""

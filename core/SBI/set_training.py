@@ -847,9 +847,12 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
     again with none inside with a chance above ``GUARD_SHARE_RISK``. Past them, says the share of the box's time scales
     that would take the family's longest recording past the guard, by which a row of that recording's redraw cuts the
     prior. For a narrowing round (``narrowing``) the last check is the round's, under the level: a region that keeps
-    none of the prior, or so little of it inside the guard at the round's design (``RowDraws.region_shares``) that a
-    row would run through ``REDRAW_ROUNDS`` rounds drawn again whole with a chance above ``GUARD_SHARE_RISK``; past it,
-    says both shares. Returns the grid of lengths and the clock's three numbers."""
+    none of the prior; one that keeps so little (``RowDraws.region_shares``) that ``REDRAW_ROUNDS`` rounds of
+    ``REGION_MOST_DRAWN`` draws, the most the rejection makes (``RegionPrior``), are expected to hold fewer than the
+    ``Z_SCORING_DRAWS`` rows it draws first, so that it would refuse only after those draws were spent; or one that keeps
+    so little inside the guard at the round's design that a row would run through ``REDRAW_ROUNDS`` rounds drawn again
+    whole with a chance above ``GUARD_SHARE_RISK``; past it, says both shares. Returns the grid of lengths and the
+    clock's three numbers."""
     if spec is None or not spec.is_user_model or spec.compiled is None:
         raise Refusal(f"The set trainer simulates a model of one's own, compiled from its model file; {cfg.model!r} "
                       f"is not one.", field="model")
@@ -890,6 +893,12 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
         if not kept > 0.0:
             raise Refusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's region: "
                           f"its rows cannot be drawn. Raise the level, or narrow fewer directions.", field="hpd_level")
+        if kept * REGION_MOST_DRAWN * REDRAW_ROUNDS < Z_SCORING_DRAWS:
+            raise Refusal(f"Of {GUARD_SHARE_DRAWS:,} draws of the prior, {kept:.4%} lie inside the narrowing round's "
+                          f"region: at that share, {REDRAW_ROUNDS:,} rounds of {REGION_MOST_DRAWN:,} draws of the prior "
+                          f"are expected to hold fewer than the {Z_SCORING_DRAWS:,} rows the round z-scores its "
+                          f"coordinates over, and its rows could not be drawn. Raise the level, or narrow fewer "
+                          f"directions.", field="hpd_level")
         if rows * (1.0 - inside) ** REDRAW_ROUNDS > GUARD_SHARE_RISK:
             raise Refusal(f"Of the draws of the prior inside the narrowing round's region, {inside:.2%} let the "
                           f"longest recording of its design, {longest:,} frames, run inside the simulator's fine-step "

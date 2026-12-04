@@ -80,7 +80,10 @@ parameters outside the box, each parameter in turn ``OUTSIDE`` of its width past
 and the others at the box's middle, simulated at the design, one past the guard left out and counted. Each reference's
 flagged share is the share of its observations read that are flagged. The references draw from a generator of their
 own (``REFERENCES``). A narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained
-at alone, its observations' truths drawn inside its region as the calibration draws them.
+at alone, its observations' truths drawn inside its region as the calibration draws them, a row past the guard drawn
+again whole and counted as ``rows_redrawn`` (an amortized posterior's time scales as ``time_scales_redrawn``). Its draws
+given each observation, at a design or at a recorded observation, are the flow's own, as THE DRAWS says, not cut to the
+region: the flow was trained on rows inside it, and a draw it makes outside is simulated and judged as drawn.
 
 AT A RECORDED OBSERVATION. One observation an inference from sets of recordings wrote
 (``set_inference.load_set_observation``), its recordings checked against the posterior as an inference checks its own
@@ -929,7 +932,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, obse
                "statistics": {"names": list(STATISTICS), "spectrum_run": SPECTRUM_RUN, "amplitude_bins": AMPLITUDE_BINS,
                               "increment_bins": INCREMENT_BINS, "span": SPAN, "lags": list(LAGS)},
                "observations": ({"simulated": count, "read": read, "left_out": count - read,
-                                 "time_scales_redrawn": int(simulated.redrawn)} if at_design
+                                 set_calibration.redrawn_key(posterior): int(simulated.redrawn)} if at_design
                                 else {"recorded": 1, "read": read, "left_out": 1 - read}),
                "per_observation": entries, "flagged": hit, "unreachable": unreachable, "passes": passes,
                "references": reference,

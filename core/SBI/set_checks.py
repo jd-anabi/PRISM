@@ -55,7 +55,10 @@ of the results. A number that is not finite is recorded as None. A seed of None 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Both checks draw as the calibration draws, so a narrowed posterior's
 truths and rows are drawn inside its region at its round's design (``set_calibration.row_draws``): the step check's at
 both steps, at the design its round was trained at alone, another refused under the design; the input use's held-out and
-stand-in rows at its round's design, none drawn. Their results hold, under ``accepted``, the consents it was read under.
+stand-in rows at its round's design, none drawn. Their results hold, under ``accepted``, the consents it was read under,
+and count the rows drawn again whole past the guard as ``rows_redrawn`` where an amortized posterior's count its time
+scales drawn again as ``time_scales_redrawn`` (``set_calibration.redrawn_key``). A region its truths or rows cannot be
+drawn inside is refused under the posterior (``set_calibration.drawn_inside``).
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets step`` and
 ``sets input-use`` (core/tool/sets.py) reach this module, and the window does not yet.
@@ -360,7 +363,7 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
     results = _plain({"mode": "sets", "what": "set step", "design": {"name": design.name, "sha256": digest},
                       "seed": seed, "step_divisor": HALF,
                       "observations": {"simulated": count, "read": n_read, "left_out": count - n_read,
-                                       "time_scales_redrawn": int(drawn.redrawn)},
+                                       set_calibration.redrawn_key(posterior): int(drawn.redrawn)},
                       "recordings_not_finite": {"step": step_lost, "half": half_lost},
                       "classifier": told, "log_density": difference})
     if set_inference.narrowed_region(posterior) is not None:
@@ -413,7 +416,7 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     call_frames, batch_frames = int(training["call_frames"]), int(training["batch_frames"])
     draws = set_calibration.row_draws(cfg, posterior, prior)
     generator = set_calibration.check_generator(INPUT_USE, seed)
-    with rng.seeded(set_calibration.check_seed(INPUT_USE, seed), card):
+    with rng.seeded(set_calibration.check_seed(INPUT_USE, seed), card), set_calibration.drawn_inside(posterior):
         held_out = set_training.Validation.drawn(draws, generator, count, call_frames, batch_frames)
         stand_in = set_training.Validation.drawn(draws, generator, count, call_frames, batch_frames)
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
@@ -468,8 +471,8 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     settings = {"rows": count, "seed": seed}
     results = _plain({"mode": "sets", "what": "set input use", "seed": seed,
                       "rows": {"drawn": count, "read": n_read, "left_out": count - n_read,
-                               "time_scales_redrawn": {"held_out": int(held_out.redrawn),
-                                                       "stand_in": int(stand_in.redrawn)}},
+                               set_calibration.redrawn_key(posterior): {"held_out": int(held_out.redrawn),
+                                                                        "stand_in": int(stand_in.redrawn)}},
                       "recordings_not_finite": lost, "loss": loss, "parts": entries})
     if set_inference.narrowed_region(posterior) is not None:
         results["accepted"] = set_inference.accepted_of(posterior)

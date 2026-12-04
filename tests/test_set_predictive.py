@@ -27,7 +27,10 @@ On the processor:
     * the record at a design holds each observation's p-values by recording and statistic, its smallest corrected,
       whether it is flagged, the flagged count and the verdict, the draws left out, and the figures of the first
       observation and the most flagged; at a recorded observation it holds the observation as a parent, and an
-      observation recorded otherwise than the posterior's training is refused under the observation.
+      observation recorded otherwise than the posterior's training is refused under the observation;
+    * what the observations drew again past the fine-step guard is named for what was drawn, a time scale alone or,
+      for a narrowed posterior, a whole row; a narrowed posterior reads a recorded observation as an inference does,
+      another digest only with the consent to, another design never.
 For the typed 3D model on its master box and a set posterior of its development family cut to recordings of 1 to 2 s,
 its networks fresh, with the posterior's draws standing in on the processor.
 On the card: a tiny training's posterior checked at a design of a spontaneous recording and a tone, 2 observations, the
@@ -46,7 +49,7 @@ import pytest
 import torch
 
 from core import cli, config, registry, rng
-from core.artifacts import ArtifactStore
+from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
 from core.SBI import (design_draws, hybrid, set_calibration, set_inference, set_predictive, set_records,
@@ -676,6 +679,82 @@ def test_a_check_at_a_recorded_observation_holds_it_as_a_parent(cfg, held, monke
     with pytest.raises(Refusal) as refused:
         set_predictive.predictive_check_sets(cfg, held.posterior, observation=other, seed=2, store=held.store)
     assert refused.value.field == "observation", (refused.value.field, str(refused.value))
+
+
+def _narrowed_alike(posterior, design, digest: str):
+    """``posterior`` read as a narrowed one whose round was trained at ``design`` (a region's design: each recording's
+    condition record and frames) around the observation of ``digest``, nothing else of the region read where it stands
+    in."""
+    region = SimpleNamespace(design=tuple(design), observation_digest=digest)
+    return replace(posterior, region=region, accepted=["truncated"])
+
+
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
+def test_what_the_observations_drew_again_is_named_for_what_was_drawn(cfg, held, monkeypatch, narrowed):
+    """At a design, the observations' truths drawn again past the fine-step guard are counted under the name of what was
+    drawn: a time scale alone for an amortized posterior (``time_scales_redrawn``), a whole row inside the region for a
+    narrowed one (``rows_redrawn``), whose record holds the consent it was read under."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = replace(_simulated(cfg, held, design), redrawn=4)
+    posterior = held.posterior
+    if narrowed:
+        posterior = _narrowed_alike(posterior, [{"condition": None, "frames": 1500}] * 2, "0" * 16)
+    monkeypatch.setattr(set_calibration, "simulated_observations", lambda *args, **kwargs: simulated)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    results = set_predictive.predictive_check_sets(cfg, posterior, design=design, observations=3, references=False,
+                                                   seed=5, store=held.store).results
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, key: 4}, results["observations"]
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
+
+
+def test_a_narrowed_posterior_reads_a_recorded_observation_as_an_inference_does(cfg, held, monkeypatch, tmp_path,
+                                                                                caplog):
+    """A narrowed posterior checked on a recorded observation reads it as an inference from sets of recordings reads
+    recordings: the observation its region was drawn around is checked, its consent recorded; one of another digest is
+    refused under the consent to read another observation before anything is drawn, and with that consent checked,
+    warned about and the consent recorded after its own; and one of another design than its round's is refused under
+    the observation whatever is given, before anything is drawn."""
+    t = np.arange(1500) * _INTERVAL
+    noise = np.random.default_rng(7)
+    given = []
+    for name, condition in (("quiet", None), ("tone", "tone")):
+        trace = 3.0 + noise.normal(0.0, 0.5, 1500)
+        if condition is not None:
+            trace = trace + 2.0 * np.sin(2 * np.pi * 31.64 * t)
+        np.save(tmp_path / f"{name}.npy", trace)
+        given.append(set_inference.GivenRecording(str(tmp_path / f"{name}.npy"), condition, _INTERVAL))
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=held.store)
+    observation = set_inference.load_set_observation(held.store, cfg, inference.manifest.parents["observation"])
+    slots = set_inference.slots_of(observation.recordings)
+    monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_predictive, "Draws", _Draws)
+    _Draws.made.clear()
+    own = _narrowed_alike(held.posterior, slots, observation.digest)
+    loaded = set_predictive.predictive_check_sets(cfg, own, observation=observation, seed=2, store=held.store)
+    assert loaded.results["accepted"] == ["truncated"] and loaded.results["observation"] == observation.id
+    assert loaded.manifest.parents["observation"] == observation.id
+    assert len(_Draws.made) == 1
+    other = _narrowed_alike(held.posterior, slots, "f" * 16)
+    before = len(held.store.list("calibration"))
+    with pytest.raises(Refusal) as refused:
+        set_predictive.predictive_check_sets(cfg, other, observation=observation, seed=2, store=held.store)
+    assert refused.value.field == "accept_other_observation", (refused.value.field, str(refused.value))
+    assert len(_Draws.made) == 1 and len(held.store.list("calibration")) == before
+    caplog.set_level("WARNING", logger="core")
+    loaded = set_predictive.predictive_check_sets(cfg, other, observation=observation, seed=2, store=held.store,
+                                                  accept=Accept(other_observation=True))
+    assert loaded.results["accepted"] == ["truncated", "other_observation"]
+    assert any("f" * 16 in record.getMessage() and observation.digest in record.getMessage()
+               for record in caplog.records if record.levelname == "WARNING"), caplog.text
+    elsewhere = _narrowed_alike(held.posterior, [dict(slots[0], frames=1000), slots[1]], observation.digest)
+    for accept in (None, Accept(other_observation=True)):
+        with pytest.raises(Refusal) as refused:
+            set_predictive.predictive_check_sets(cfg, elsewhere, observation=observation, seed=2, store=held.store,
+                                                 accept=accept)
+        assert refused.value.field == "observation" and "Recording 1" in str(refused.value), str(refused.value)
+    assert len(_Draws.made) == 2
 
 
 def test_the_checks_draw_from_seeds_of_their_own():

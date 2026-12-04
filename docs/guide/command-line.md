@@ -831,10 +831,14 @@ from, and prints `[prism] calibration <name>__<id>  <path>`. Its results, in the
 `results.json`, hold `mode` `sets` and `check` `calibration`, the design's name and the hash of its
 file, the seed and the number of samples; the observations simulated, read and left out (one none
 of whose recordings is finite is left out of every coverage and counted), with the time scales
-drawn again past the simulator's fine-step guard; for each parameter, in the box's order, its
+drawn again past the simulator's fine-step guard (`time_scales_redrawn`; for a narrowed posterior,
+whose truths are drawn again whole inside its region, the rows, `rows_redrawn`); for each
+parameter, in the box's order, its
 coverage at each level with the level's line and whether it holds, its rank histogram of 20 bins,
-its mean coverage error and its narrowing; whether the design passes, every parameter holding at
-every level; the floor, the narrowing averaged over the box's parameters but `T`, with `T`'s apart;
+its mean coverage error and its narrowing (its draws' spread against the rows the posterior was
+trained on: the prior's, or a narrowed posterior's region's); whether the design passes, every
+parameter holding at every level; the floor, the narrowing averaged over the box's parameters but
+`T`, with `T`'s apart;
 the flow's draws that were not finite (`non_finite_draws`: the draws, the observations they were
 drawn for, and those with none finite, which are left out of every reading; each such draw is left
 out of its observation's ranks and spread, warned of); and the share of the finite recordings the
@@ -855,7 +859,11 @@ training did, a condition the posterior's family could not draw, more or fewer r
 than the family draws in a set, or a recording of fewer frames than the posterior reads or longer or
 shorter than the family's recordings, each end widened by 1 %, and, for a narrowed posterior, a
 design other than its round's `(--design)`; a prior the posterior was trained from that cannot be
-read `(--posterior)`; and no card available to the process `(--device)`.
+read `(--posterior)`; and no card available to the process `(--device)`. As its truths are drawn,
+before anything is simulated, a narrowed posterior's region that keeps none of the prior, or so
+little of it inside the simulator's fine-step guard that its truths cannot be drawn there
+`(--posterior)`: the region is the posterior's own, and a round at a higher level or along fewer
+directions draws one that keeps more.
 
 **Usage errors**: a `--design` with a folder in it.
 
@@ -897,7 +905,9 @@ from and, on a recorded observation, the observation, and prints
 `[prism] calibration <name>__<id>  <path>`. Its results, in the manifest and in `results.json`,
 hold `mode` `sets` and `check` `predictive`, the design's name and the hash of its file or the
 observation's id, the seed, the draws and the tests, and the statistics' settings; the observations
-simulated, read and left out (one none of whose recordings is finite is left out and counted); for
+simulated, read and left out (one none of whose recordings is finite is left out and counted), at a
+design with what their truths drew again past the guard (`time_scales_redrawn`, or `rows_redrawn`
+for a narrowed posterior); for
 each observation read, its p-values by recording and statistic, the draws each test read and left
 out (a draw any of whose numbers is not finite is left out of its test and counted) and whether it
 can still flag (`reachable`; None for a test not judged), its draws simulated, drawn again and left
@@ -916,7 +926,9 @@ observed, one a statistic, a panel a recording, for the first observation read a
 Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the
 references are logged as `[sets]` lines. With a narrowed posterior, the observations at a design are
 simulated from truths drawn inside its region at its round's design, and `results.accepted` lists the
-consents it was read under, as [sets infer](#sets-infer) lists them.
+consents it was read under, as [sets infer](#sets-infer) lists them. Its draws given each
+observation are the flow's own, not cut to the region: a draw the flow makes outside it is simulated
+and judged as drawn.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -934,7 +946,9 @@ observation, once it is reduced and before anything is drawn, a recording that r
 that are not all finite `(--observation)`. With a narrowed posterior: a design other than its
 round's `(--design)`, and an observation of another design `(--observation)`, whatever is given;
 and an observation other than the one its region was drawn around, by its digest, without
-`--accept-other-observation` `(--accept-other-observation)`.
+`--accept-other-observation` `(--accept-other-observation)`. At a design, as the observations'
+truths are drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses
+one `(--posterior)`.
 
 **Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
 and `--observations` or `--no-references` beside `--observation`.
@@ -972,7 +986,8 @@ from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is 
 in the manifest and in `results.json`, hold `mode` `sets` and `what` `set step`, the design's name
 and the hash of its file, the seed and the step divisor, 2; the observations simulated, read at both
 steps and left out (one none of whose recordings is finite at one step or both is left out and
-counted), with the time scales drawn again past the guard; the recordings not finite at each step;
+counted), with the time scales drawn again past the guard at half the step (`time_scales_redrawn`,
+or the rows, `rows_redrawn`, for a narrowed posterior); the recordings not finite at each step;
 the classifier's pairs and those left out, the representations scored and told right, its accuracy,
 the line past chance and whether it is past it, and each way's pairs fitted and held out, its epochs,
 its best epoch and held-out loss and how it stopped (None when fewer than 4 pairs are finite, and no
@@ -988,7 +1003,9 @@ reader refuses `(--design)`; an `--observations` below 4 `(--observations)`; a d
 card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
 own `(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one, a narrowed
 posterior's other than its round's among them `(--design)`; a prior the posterior was trained from
-that cannot be read `(--posterior)`; and no card available to the process `(--device)`.
+that cannot be read `(--posterior)`; and no card available to the process `(--device)`. As the
+truths are drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses
+one `(--posterior)`.
 
 **Usage errors**: a `--design` with a folder in it.
 
@@ -1022,7 +1039,8 @@ from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is 
 `variant` `input use`; its settings hold the rows and the seed; its results, in the manifest and in
 `results.json`, hold `mode` `sets` and `what` `set input use`, the seed; the rows drawn, read and left
 out (one none of whose recordings is finite is left out and counted), with the time scales drawn
-again past the guard in each draw; the recordings not finite in each draw; the held-out loss as read;
+again past the guard in each draw (`time_scales_redrawn`, or the rows, `rows_redrawn`, for a
+narrowed posterior); the recordings not finite in each draw; the held-out loss as read;
 and, for each part in the encoder's order, its rise, its standard error, the rows it is read over and
 those left out (a row either of whose losses is not finite). Each part's rise is logged as a `[sets]`
 line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
@@ -1033,7 +1051,8 @@ does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accep
 `(--accept-truncated)`; a `--rows` below 2 `(--rows)`; a device that is not the
 card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
 own `(--model)`; a prior the posterior was trained from that cannot be read `(--posterior)`; and no
-card available to the process `(--device)`.
+card available to the process `(--device)`. As the rows are drawn, a narrowed posterior's region
+they cannot be drawn inside, as `sets sbc` refuses one `(--posterior)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -1121,9 +1140,11 @@ another level `(--level)`, along another count of directions `(--directions)` or
 observation `(--observation)`. As the region is drawn: an observation the parent cannot read, as
 `sets ppc` refuses one, and one at which fewer than two of the parent's draws are finite
 `(--observation)`. Then, before any row is drawn to train on, the refusals of
-[sets train](#sets-train), each under its flag, and a region that keeps none of the prior, or inside
-which so few draws let the design's longest recording run inside the simulator's fine-step guard
-that a pass's rows might not be drawn `(--level)`.
+[sets train](#sets-train), each under its flag, and a region that keeps none of the prior, that
+keeps so little of it that the most rounds of the most draws its rejection makes are expected to hold
+fewer than the 65,536 rows it draws first to z-score its coordinates, or inside which so few draws
+let the design's longest recording run inside the simulator's fine-step guard that a pass's rows
+might not be drawn `(--level)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
