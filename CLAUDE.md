@@ -198,7 +198,10 @@ rules:
     `train` keep by default (a commit every 50 batches): any stop loses at most the pass in progress
     (about an hour at full size), and the stopped training is kept as a record of its own (kind
     `fit`, under `Artifacts/fits/`). A fit trained with checkpointing off is not saved and cannot be
-    resumed.
+    resumed. A set training (`python -m core sets train`, which no window reaches yet) trains every
+    batch on fresh rows, simulated in calls of many batches, and keeps no simulation set: its fit is
+    saved after every pass whatever its settings, as a `fit` record whose identity names its design;
+    today's lists of kept trainings skip it.
   - A kept training is resumed from the window: Resume on the run's page of a training that stopped
     or failed in its fit, until PRISM is closed, and after a reopening on the Training step's list of
     kept trainings and on Home (a kept narrowing round after a reopening on the Narrowing round step's
