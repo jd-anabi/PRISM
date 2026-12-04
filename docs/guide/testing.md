@@ -399,11 +399,13 @@ and the session guards).
   and one outside it (a condition, a length, a count, a frame interval) refused under the design,
   naming the recording. On the card, a tiny training's posterior calibrated at a design of a
   spontaneous recording and a tone, its observations simulated twice from one seed to the same bits.
-  `tests/test_set_predictive.py` (13 tests, 1 of them on the card): the readable predictive check of
+  `tests/test_set_predictive.py` (14 tests, 1 of them on the card): the readable predictive check of
   a set posterior, which the command line's [sets ppc](command-line.md#sets-ppc) runs
-  ([The readable predictive check](science.md#the-readable-predictive-check)): on the processor, a
-  correct posterior's observations, exchangeable with their draws, flagged at most 1 % of the time
-  over 2,000 trials, and an observation with a tone its draws lack flagged at the smallest p-value;
+  ([The readable predictive check](science.md#the-readable-predictive-check)): on the processor,
+  observations exchangeable with their draws flagged at most 1 % of the time over 2,000 trials, an
+  exact posterior's own observations (a normal prior and normal noise, the draws from the posterior
+  given each) flagged at most 1 % and three binomial errors over 300 trials at each of two prior
+  spreads, and an observation with a tone its draws lack flagged at the smallest p-value;
   the observed judged by the reference its draws are, any of them swapped with it permuting the
   discrepancies and nothing else, bit for bit; a draw or a statistic that is not finite left out and
   counted; three tests a recording, the draws at least a hundred a test, fewer refused under the

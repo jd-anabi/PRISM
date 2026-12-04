@@ -1932,18 +1932,26 @@ calibration simulates its own, or on one recorded observation an inference wrote
   taken over the values in order of size, so that the reference is the same, bit for bit, whichever
   of the N + 1 is the observed; a number whose spread is 0 is left out. Each one's discrepancy is the
   mean of its squared standardised differences, and the p-value is (1 + the draws at or above the
-  observed) / (1 + N), a tie counted against the observed. An observation drawn as its draws are is
-  one of N + 1 exchangeable recordings judged alike, so its p-value is at or above uniform: it falls
-  under any level at most that share of the time. A draw any of whose numbers is not finite is left
-  out of the test, its reference and its p-value, and counted; an observed statistic that is not
-  finite is judged by no p-value.
+  observed) / (1 + N), a tie counted against the observed. An observation exchangeable with its
+  draws (drawn as they are, and apart from them) is one of N + 1 exchangeable recordings judged
+  alike, so its p-value is at or above uniform: it falls under any level at most that share of the
+  time, exactly. A correct posterior's own observation is not exchangeable with its draws, since
+  they are drawn given it: its p-value is a posterior predictive p-value (Meng, 1994). That is
+  conservative in typical cases, lying nearer the middle or 1 the more the statistics inform the
+  parameters, and at worst falls under a level about twice as often as the level. A draw any of
+  whose numbers is not finite is left out of the test, its reference and its p-value, and counted;
+  an observed statistic that is not finite is judged by no p-value.
 - **The correction.** An observation is judged by three tests a recording, 6 for a pair of
   recordings, 12 for a bench of four and 96 for 32, and flagged when its smallest p-value times its
-  tests lies under 0.01: Bonferroni's correction, so that an observation drawn as its draws are is
-  flagged at most once in a hundred, whatever its tests. The smallest p-value is one over the draws
-  and one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a
-  corrected 1 % to be reachable at all; fewer are refused. A design passes when at most 4 of 100
-  observations read are flagged.
+  tests lies under 0.01: Bonferroni's correction, so that an observation exchangeable with its
+  draws is flagged at most once in a hundred, whatever its tests, and a correct posterior's own
+  observation at worst about twice in a hundred and in typical cases less, its flagged share falling
+  toward 0 as the statistics inform the parameters. The smallest p-value is one over the draws and
+  one, so the draws are at least a hundred times the tests, 600, 1,200 and 9,600, for a corrected
+  1 % to be reachable at all; fewer are refused. A design passes when at most 4 of 100 observations
+  read are flagged, which a correct posterior passes in typical cases at least as easily as a share
+  of 1 % an observation would; how often the check flags a moderately wrong posterior is what the
+  references below measure.
 - **The references.** At a design, three references are judged as observations are and reported,
   not judged: white noise, Gaussian at each recording's mean and spread, and a pure tone at the
   design's first tone frequency (31.64 Hz at a design with none), at each recording's mean and
@@ -1955,8 +1963,10 @@ calibration simulates its own, or on one recorded observation an inference wrote
   their own, as the calibration's checks do ([Calibration at a design, and the
   floor](#calibration-at-a-design-and-the-floor)).
 
-`tests/test_set_predictive.py` pins each of these, among them a correct posterior flagged at most 1 %
-of the time over 2,000 trials, and a predictive check of a tiny training's posterior on the card.
+`tests/test_set_predictive.py` pins each of these, among them an observation exchangeable with its
+draws flagged at most 1 % of the time over 2,000 trials, an exact posterior's own observation (a
+normal prior and normal noise) flagged no more often over 300 trials at each of two prior spreads,
+and a predictive check of a tiny training's posterior on the card.
 
 ## Open questions
 

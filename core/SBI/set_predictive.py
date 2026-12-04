@@ -29,16 +29,22 @@ the mean and the population spread of each of its numbers over the observed and 
 each sum taken over the values in order of size, so that the reference is the same, bit for bit, whichever of the N +
 1 is the observed; a number whose spread is 0 is left out. Each recording's discrepancy is the mean of its squared
 standardised differences, and the p-value is ``(1 + #{draws at or above the observed}) / (1 + N)``, a tie counted
-against the observed. Since the observed is judged by the same reference as its draws, an observation drawn as its
-draws are is one of N + 1 exchangeable recordings, and the p-value is at or above uniform. A draw any of whose numbers
-is not finite is left out of the reference and the p-value, and counted; an observed statistic that is not finite is
-judged by no p-value.
+against the observed. Since the observed is judged by the same reference as its draws, an observation exchangeable
+with its draws, drawn as they are and apart from them, is one of N + 1 exchangeable recordings, and its p-value is at
+or above uniform, exactly. A correct posterior's own observation is not exchangeable with its draws, which are drawn
+given it: its p-value is a posterior predictive p-value (Meng, 1994), conservative in typical cases, lying nearer the
+middle or 1 the more the statistics inform the parameters, and at worst under a level about twice as often as the
+level. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted; an
+observed statistic that is not finite is judged by no p-value.
 
 THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording, and flagged when its
-smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation drawn as its draws are is
-flagged at most one time in a hundred). The smallest p-value is one over the draws and one, so the draws are at least
-``DRAWS_A_TEST`` times the tests, a corrected 1 % reachable; fewer are refused. A design passes when at most
-``PASS_SHARE`` of the observations read are flagged: 4 of 100.
+smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation exchangeable with its
+draws is flagged at most one time in a hundred; a correct posterior's own observation at worst about twice that, and
+in typical cases less, its flagged share falling toward 0 as the statistics inform the parameters). The smallest
+p-value is one over the draws and one, so the draws are at least ``DRAWS_A_TEST`` times the tests, a corrected 1 %
+reachable; fewer are refused. A design passes when at most ``PASS_SHARE`` of the observations read are flagged: 4 of
+100, which a correct posterior passes in typical cases at least as easily as a share of 1 % an observation would; how
+often the check flags a moderately wrong posterior is what the references measure.
 
 THE DRAWS (``Draws``). For each observation, its representation read by the posterior's encoder, the flow is drawn from
 given it, each draw put back from the z-scored coordinates the training drew in and through the box's bijection into the

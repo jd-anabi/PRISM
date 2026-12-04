@@ -7,6 +7,8 @@ WHAT THESE LOCK DOWN.
 On the processor:
     * an observation and its draws drawn from one distribution are flagged at most one time in a hundred, the
       correction counting three tests a recording;
+    * an exact posterior's own observation, its draws drawn given it, is flagged no more often, within three binomial
+      errors, near the prior and where the observation informs the parameters;
     * an observation whose spectrum holds a peak its draws lack is flagged;
     * the observed is judged by the reference its draws are judged by: swapping it with any draw swaps their
       discrepancies and changes nothing else, bit for bit;
@@ -156,7 +158,7 @@ def _exchangeable(generator: torch.Generator, rows: int) -> torch.Tensor:
     return torch.cat([normal[:, :2], correlated, heavy, skewed, count, share, constant], dim=1)
 
 
-def test_a_correct_posterior_is_flagged_at_most_one_percent_of_the_time():
+def test_an_observation_exchangeable_with_its_draws_is_flagged_at_most_one_percent_of_the_time():
     """2,000 trials on the processor, each an observation and its draws exchangeable, all drawn from one distribution:
     6 tests, the three statistics of two recordings, 600 draws each, the least the correction lets reach 1 %. The share
     of trials flagged lies at most three binomial errors above 1 %."""
@@ -174,6 +176,35 @@ def test_a_correct_posterior_is_flagged_at_most_one_percent_of_the_time():
         flagged += bool(set_predictive.flagged(p_values, tests))
     share = flagged / trials
     assert share <= 0.01 + 3 * math.sqrt(0.01 * 0.99 / trials), (flagged, share)
+
+
+def test_an_exact_posterior_s_own_observation_is_flagged_at_most_one_percent_of_the_time():
+    """An exact posterior on the processor, which a correct one is: each truth eight parameters drawn from a normal
+    prior of spread ``tau`` about 0, its observation the truth with normal noise of spread 1 added, its draws from the
+    exact posterior given the observation, each with fresh noise of its own. The observation is not exchangeable with
+    its draws, which are drawn given it, and its p-value is a posterior predictive one. 300 trials at each of two prior
+    spreads, 0.1 (the posterior near the prior, the observation near exchangeable with its draws) and 1 (the posterior
+    half as wide in variance as the prior), each 6 tests of 600 draws judged and flagged by the check's own rule: the
+    share of trials flagged lies at most three binomial errors above 1 % at each."""
+    trials, tests, draws, width = 300, 6, 600, 8
+    generator = torch.Generator().manual_seed(17)
+    for tau in (0.1, 1.0):
+        shrink = tau * tau / (1 + tau * tau)
+        flagged = 0
+        for _trial in range(trials):
+            p_values = []
+            for _test in range(tests):
+                truth = tau * torch.randn(width, generator=generator, dtype=torch.float64)
+                observed = truth + torch.randn(width, generator=generator, dtype=torch.float64)
+                drawn = observed * shrink + math.sqrt(shrink) * torch.randn((draws, width), generator=generator,
+                                                                            dtype=torch.float64)
+                simulated = drawn + torch.randn((draws, width), generator=generator, dtype=torch.float64)
+                judged = set_predictive.judged(observed, simulated)
+                assert judged.read == draws and judged.left_out == 0
+                p_values.append(judged.p)
+            flagged += bool(set_predictive.flagged(p_values, tests))
+        share = flagged / trials
+        assert share <= 0.01 + 3 * math.sqrt(0.01 * 0.99 / trials), (tau, flagged, share)
 
 
 def _process(generator: torch.Generator, rows: int, frames: int) -> torch.Tensor:
