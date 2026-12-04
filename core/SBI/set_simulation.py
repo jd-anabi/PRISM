@@ -25,6 +25,9 @@ A BATCH. ``SetSimulator.simulate`` takes a row of the box's parameters for each 
 ``SetBatch``: a ``SetGroup`` for each count of frames the designs hold, the longest first, each holding every recording
 of that length in the batch's order, all on the card. A recording's dynamics draw under the batch's key and its
 measurement noise under its noise key (core/Solvers/fused.py), and its start is drawn from the numpy generator given.
+At a step divisor (``simulate``'s ``step_divisor``, 1 by default) every fine step is divided by it, the settling's too,
+as ``clock.rows_clock`` divides them: a recording's stride is its row's times the divisor and its step half as long at
+2. The kernel is the same at every divisor, the step and the stride reaching it as numbers.
 
 THE ORDER. Every recording of a batch is put in one order: by its count of frames, the longest first; then by its row's
 stride, the most fine steps a frame first; then by row; then by slot. A recording's place in that order is its global
@@ -351,7 +354,7 @@ class SetSimulator:
 
     # ── a batch ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def simulate(self, nd: torch.Tensor, rescale: torch.Tensor, designs: Designs, *, key: fused.Key,
-                 noise_key: fused.Key, rng) -> SetBatch:
+                 noise_key: fused.Key, rng, step_divisor: int = 1) -> SetBatch:
         """A batch: the recordings of ``designs`` (a ``Designs`` of the family's, a row a design) for the rows of ``nd``
         (rows, the model's non-dimensional parameters, in its order) and ``rescale`` (rows, the box's dimensional
         parameters, in the cell's units), a row a design, each recording on the clock of its row's time scale and under
@@ -359,15 +362,24 @@ class SetSimulator:
         ``rng`` (a ``numpy.random.RandomState``, by ``user_prior.drawn_inits``, one a recording in the batch's order). A
         ``SetBatch``, as the module says.
 
-        A ValueError, a caller's mistake, for parameters of the wrong shape, designs that are not one a row or not of
-        the family's entry points, or hold no recording, and a time scale that is not a finite number above 0. Refused
-        under the experiment, before anything is drawn or launched, for a recording past the fine-step guard, and first
-        for a time scale so short that a frame holds 2^63 certified steps or more, whose stride no 64-bit whole number
-        holds: the guard refuses its row's first recording in the batch's order on that recording's own clock, its
-        stride taken exactly. What a drive is refused for on the box is refused as the recordings call refuses it,
-        before anything is drawn or launched. ``torch.OutOfMemoryError`` for a batch whose results the card cannot
-        hold, before anything is drawn or launched, and for one recording that does not fit, in its part or in its
-        reduction."""
+        ``step_divisor``, a whole number from 1, divides every fine step, the settling's too, as
+        ``clock.rows_clock`` divides it: each recording's stride is its row's stride times the divisor and its step
+        its frame's model time over that stride, in one division; the settling's steps are multiplied by it and its
+        step divided. At 1 the batch is the undivided one, bit for bit. The step and the stride reach the kernel as
+        numbers, so its source is the same at every divisor. The guard reads each recording's own clock at the
+        divisor.
+
+        A ValueError, a caller's mistake, for a divisor that is not a whole number from 1, before anything else is
+        read; for parameters of the wrong shape, designs that are not one a row or not of the family's entry points,
+        or hold no recording, and a time scale that is not a finite number above 0. Refused under the experiment,
+        before anything is drawn or launched, for a recording past the fine-step guard, and first for a time scale so
+        short that a frame holds 2^63 fine steps or more at the divisor, whose stride no 64-bit whole number holds: the
+        guard refuses its row's first recording in the batch's order on that recording's own clock, its stride taken
+        exactly. What a drive is refused for on the box is refused as the recordings call refuses it, before anything
+        is drawn or launched. ``torch.OutOfMemoryError`` for a batch whose results the card cannot hold, before
+        anything is drawn or launched, and for one recording that does not fit, in its part or in its reduction."""
+        if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
+            raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
         rows = recordings.row_count(nd, rescale, None, self._compiled)
         if not isinstance(designs, Designs) or designs.present.dim() != 2 or designs.present.shape[0] != rows:
             given = tuple(designs.present.shape) if isinstance(designs, Designs) else type(designs).__name__
@@ -388,15 +400,17 @@ class SetSimulator:
         # every recording in the batch's order, its place its global index.
         delta = self._dt_exp / t_scales
         ratios = delta / self._dt_nd_min
-        self._refuse_past_the_strides(designs, pairs, ratios, t_scales)
+        self._refuse_past_the_strides(designs, pairs, ratios, t_scales, step_divisor)
         strides = clock.strides_for(ratios)
         row, slot = pairs[:, 0], pairs[:, 1]
         order = torch.argsort(-strides[row], stable=True)
         order = order[torch.argsort(-designs.frames[row[order], slot[order]], stable=True)]
         row, slot = row[order], slot[order]
-        stride, frames = strides[row], designs.frames[row, slot]
+        # Each recording's stride at the divisor, and its step that stride's: at 1 the same numbers, bit for bit.
+        stride, frames = strides[row] * step_divisor, designs.frames[row, slot]
         clk = fused.MixedClock(strides=stride, frames=frames, step=delta[row] / stride.double(), t_scale=t_scales[row],
-                               n_transient=self._steady_idx, transient_step=self._dt_nd_min, dt_exp=self._dt_exp)
+                               n_transient=self._steady_idx * step_divisor,
+                               transient_step=self._dt_nd_min / step_divisor, dt_exp=self._dt_exp)
         fused.refuse_mixed_past_the_guard(clk)
         packed, factor = self._drive(designs, row, slot, clk, nd, rescale)
         count = int(row.shape[0])
@@ -423,14 +437,16 @@ class SetSimulator:
         return SetBatch(groups=tuple(group for _first, group in batch.groups), designs=designs, rows=rows)
 
     def _refuse_past_the_strides(self, designs: Designs, pairs: torch.Tensor, ratios: torch.Tensor,
-                                 t_scales: torch.Tensor) -> None:
+                                 t_scales: torch.Tensor, step_divisor: int) -> None:
         """Refuse under the experiment, as the fine-step guard refuses it, a recording of a row whose frame holds 2^63
-        certified steps or more (``ratios``, a row each), a stride no 64-bit whole number holds and so a recording past
-        the guard too: the first such recording of ``pairs`` (its row and slot, each) in the batch's order, the longest
-        first, then the most certified steps a frame, then by row and slot, on its own clock, its stride taken exactly
-        (``clock.stride_for``)."""
+        fine steps or more at the step divisor (``ratios``, a row each, its certified steps a frame, times
+        ``step_divisor``), a stride no 64-bit whole number holds and so a recording past the guard too: the first such
+        recording of ``pairs`` (its row and slot, each) in the batch's order, the longest first, then the most
+        certified steps a frame, then by row and slot, on its own clock at the divisor, its stride taken exactly
+        (``clock.stride_for``, times the divisor)."""
         row, slot = pairs[:, 0], pairs[:, 1]
-        past = (ratios[row] >= clock.STRIDES_BELOW) & torch.isfinite(ratios[row])
+        divided = ratios[row] * step_divisor
+        past = (divided >= clock.STRIDES_BELOW) & torch.isfinite(divided)
         if not bool(past.any()):
             return
         row, slot = row[past], slot[past]
@@ -438,9 +454,10 @@ class SetSimulator:
         order = torch.argsort(-ratios[row], stable=True)
         first = int(order[torch.argsort(-frames[order], stable=True)][0])
         k, n = int(row[first]), int(frames[first])
-        stride = clock.stride_for(float(ratios[k]))
-        fused.refuse_past_the_guard(clock.frame_clock(self._dt_exp, float(t_scales[k]), n, self._dt_nd_min,
-                                                      self._steady_idx, stride * n, stride=stride))
+        stride = clock.stride_for(float(ratios[k])) * step_divisor
+        fused.refuse_past_the_guard(clock.frame_clock(self._dt_exp, float(t_scales[k]), n,
+                                                      self._dt_nd_min / step_divisor, self._steady_idx * step_divisor,
+                                                      stride * n, stride=stride))
 
     # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────
     def _drive(self, designs: Designs, row: torch.Tensor, slot: torch.Tensor, clk: fused.MixedClock, nd: torch.Tensor,

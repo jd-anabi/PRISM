@@ -191,7 +191,7 @@ def _owned_defaults() -> dict:
     """``{(leaf, flag): value}`` for every default the help table pins, read from what owns it."""
     import inspect
     from core.diagnostics import identifiability, probes, sbc
-    from core.SBI import set_predictive, set_training
+    from core.SBI import set_checks, set_predictive, set_training
 
     def sig(fn, name):
         return str(inspect.signature(fn).parameters[name].default)
@@ -230,6 +230,9 @@ def _owned_defaults() -> dict:
         ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
         # the predictive check's observations at a design, not the calibration's, which the registry states
         ("sets ppc", "--observations"): sig(set_predictive.predictive_check_sets, "observations"),
+        # the step check's observations and the input use's rows, each its own, not the registry's
+        ("sets step", "--observations"): sig(set_checks.step_check_sets, "observations"),
+        ("sets input-use", "--rows"): sig(set_checks.input_use_sets, "rows"),
     }
 
 
@@ -755,6 +758,74 @@ def test_every_sets_ppc_flag_reaches_predictive_check_sets_as_a_keyword(tool_env
         assert "--design" in err or "--observation" in err, (bad, err)
 
 
+def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets step`` is one keyword of the step check and every flag of ``sets input-use`` one of the
+    input use, given only when the flag is, so that each default stays with its check: without --seed none is handed
+    on, and the check draws one and records it. The posterior is loaded by its reference; the step check's design is
+    read by its name from the model's folder of experiments, a --design that cannot be one a usage error with nothing
+    loaded, and a design file the reader refuses refused under the design. The input use reads no design."""
+    from core import experiments
+    from core.SBI import set_checks, set_records
+    bounds, cell, root = tool_env
+    posterior = SimpleNamespace(id="sp")
+    held = SimpleNamespace(name="spontaneous-pair", conditions=())
+    loads, read = [], []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref: loads.append(ref) or posterior)
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
+    stepped, used = _Rec(_art(root, "diagnostic")), _Rec(_art(root, "diagnostic"))
+    monkeypatch.setattr(set_checks, "step_check_sets", stepped)
+    monkeypatch.setattr(set_checks, "input_use_sets", used)
+    step = ["sets", "step", *_cfg(bounds), "--posterior", "sp", "--design", "spontaneous-pair"]
+    input_use = ["sets", "input-use", *_cfg(bounds), "--posterior", "sp"]
+
+    assert main([*step, "--observations", "8", "--seed", "3", "--name", "s1", "--note", "n"]) == 0
+    assert loads == ["sp"]
+    (cfg, got, design), kw = stepped.calls[0]
+    assert got is posterior and design is held
+    assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
+    assert set(kw) == {"observations", "seed", "device", "name", "note", "store"}
+    assert (kw["observations"], kw["seed"], kw["device"], kw["name"], kw["note"]) == (8, 3, "cpu", "s1", "n")
+    stepped.calls.clear()
+    assert main(step) == 0
+    assert set(stepped.calls[0][1]) == {"device", "name", "note", "store"}, "nothing not given is handed on"
+
+    loads.clear()
+    read.clear()
+    assert main([*input_use, "--rows", "64", "--seed", "4", "--name", "u1", "--note", "m"]) == 0
+    assert loads == ["sp"] and read == []
+    (cfg, got), kw = used.calls[0]
+    assert got is posterior
+    assert set(kw) == {"rows", "seed", "device", "name", "note", "store"}
+    assert (kw["rows"], kw["seed"], kw["device"], kw["name"], kw["note"]) == (64, 4, "cpu", "u1", "m")
+    used.calls.clear()
+    assert main(input_use) == 0
+    assert set(used.calls[0][1]) == {"device", "name", "note", "store"}, "nothing not given is handed on"
+
+    for bad in (["sets", "step", *_cfg(bounds), "--posterior", "sp", "--design", "../spontaneous-pair"],
+                ["sets", "step", *_cfg(bounds), "--posterior", "sp"],
+                [*input_use, "--design", "spontaneous-pair"], [*input_use, "--observations", "8"],
+                [*step, "--rows", "8"], [*step, "--observ", "8"]):
+        loads.clear()
+        stepped.calls.clear()
+        used.calls.clear()
+        capsys.readouterr()
+        assert main(bad) == 2, bad
+        assert loads == [] and stepped.calls == [] and used.calls == [], bad
+
+    def unreadable(path):
+        problem = experiments.ExperimentProblem(None, f"The experiment file was not found: '{path}'.")
+        raise experiments.ExperimentRefusal(f"This experiment cannot be used: 1 problem in {Path(path).name}.\n"
+                                            f"{problem.message}", [problem])
+
+    monkeypatch.setattr(experiments, "read_experiment", unreadable)
+    capsys.readouterr()
+    assert main(step) == 1
+    err = capsys.readouterr().err
+    refused = _refused_lines(err)
+    assert len(refused) == 1 and err.rstrip().endswith("spontaneous-pair.json'. (--design)"), err
+    assert stepped.calls == []
+
+
 def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
     """A recording's condition ``spontaneous`` stands for none, so an experiment holding a condition of that name is
     refused under the experiment, naming the condition and asking for it to be renamed, before any recording is
@@ -796,12 +867,12 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
-    """The family's four modes, train, infer, sbc and ppc, take none of today's chi, cache or acceptance flags and none
-    of each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its modes. Ctrl-C
-    gets each mode's own note: a set training names its kept training, an inference names the observation a stop
-    between its two records leaves, and how to remove it, and a calibration and a predictive check say that they keep
-    nothing until they are whole. ``--help`` costs no torch import, checked in a FRESH interpreter because this process
-    imported torch long ago."""
+    """The family's six modes, train, infer, sbc, ppc, step and input-use, take none of today's chi, cache or acceptance
+    flags and none of each other's; no parser of the family matches an abbreviated option. A bare ``sets`` names its
+    modes. Ctrl-C gets each mode's own note: a set training names its kept training, an inference names the
+    observation a stop between its two records leaves, and how to remove it, and a calibration, a predictive check, a
+    step check and an input use say that they keep nothing until they are whole. ``--help`` costs no torch import,
+    checked in a FRESH interpreter because this process imported torch long ago."""
     import subprocess
     import sys
 
@@ -810,10 +881,11 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer", "sbc", "ppc"}, sorted(modes)
+    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
     train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
-    for mode in (train, infer, sbc, ppc):
+    step, input_use = modes["step"], modes["input-use"]
+    for mode in (train, infer, sbc, ppc, step, input_use):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--accept-truncated",
                      "--accept-other-observation", "--cell", "--t-obs", "--num-runs", "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
@@ -832,16 +904,27 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     for flag in ("--n-samples",):
         assert flag not in ppc._option_string_actions, flag
     for flag in ("--observation", "--draws", "--no-references"):
-        for mode in (train, infer, sbc):
+        for mode in (train, infer, sbc, step, input_use):
+            assert flag not in mode._option_string_actions, flag
+    for flag in ("--prior", "--experiment", "--recording", "--frame-interval", "--set", "--no-learned",
+                 "--budget-minutes", "--pass-rows", "--validation-rows", "--batch-frames", "--call-frames",
+                 "--max-passes", "--resume-fit", "--n-samples", "--observation", "--draws", "--no-references"):
+        assert flag not in step._option_string_actions and flag not in input_use._option_string_actions, flag
+    assert "--rows" not in step._option_string_actions and "--design" not in input_use._option_string_actions
+    assert "--observations" not in input_use._option_string_actions
+    for flag in ("--rows",):
+        for mode in (train, infer, sbc, ppc):
             assert flag not in mode._option_string_actions, flag
     assert train.get_default("interrupt_note") == tool_sets.TRAIN_INTERRUPT_NOTE
     assert infer.get_default("interrupt_note") == tool_sets.INFER_INTERRUPT_NOTE
     assert sbc.get_default("interrupt_note") == tool_sets.SBC_INTERRUPT_NOTE
     assert ppc.get_default("interrupt_note") == tool_sets.PPC_INTERRUPT_NOTE
+    assert step.get_default("interrupt_note") == tool_sets.STEP_INTERRUPT_NOTE
+    assert input_use.get_default("interrupt_note") == tool_sets.INPUT_USE_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer,sbc,ppc}" in capsys.readouterr().err, "a bare sets names its modes"
+    assert "{train,infer,sbc,ppc,step,input-use}" in capsys.readouterr().err, "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
 
@@ -869,20 +952,30 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.PPC_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    assert main(["sets", "step", *_cfg(bounds), "--posterior", "sp", "--design", "spontaneous-pair"]) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.STEP_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
+    assert main(["sets", "input-use", *_cfg(bounds), "--posterior", "sp"]) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.INPUT_USE_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
 
     probe = ("import sys\n"
              "from core.tool import main\n"
              "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
-             "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help'])]\n"
+             "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help']), main(['sets', 'step', '--help']),\n"
+             "      main(['sets', 'input-use', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0, 0, 0, 0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
-            and "{train,infer,sbc,ppc}" in r.stdout), r.stdout
+            and "{train,infer,sbc,ppc,step,input-use}" in r.stdout), r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
     assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout
+    assert "--rows N" in r.stdout and "(default 2000)" in r.stdout and "(default 8192)" in r.stdout, r.stdout
 
 
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"

@@ -120,13 +120,14 @@ and the session guards).
     all 37 of `tests/test_fused_kernel.py`, 5 in `tests/test_cpu_kernel.py` and 17 in
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
-    inference's from sets of recordings, the calibration's of a set posterior and its predictive
-    check's: 8 in `tests/test_statistic_sets.py`, 5 in `tests/test_driven_numbers.py`, 10 in
-    `tests/test_statistics_graphs.py`, 29 in `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`,
-    20 in `tests/test_set_simulation.py`, 10 in `tests/test_set_encoder.py`, 10 in
-    `tests/test_set_training.py`, 1 in `tests/test_set_inference.py`, 1 in
-    `tests/test_set_calibration.py` and 1 in `tests/test_set_predictive.py`
-    ([The representation's card tests](#the-representations-card-tests)); 189 in all, in eighteen
+    inference's from sets of recordings, the calibration's of a set posterior, its predictive
+    check's, and its step check's and input use's: 8 in `tests/test_statistic_sets.py`, 5 in
+    `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
+    `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
+    10 in `tests/test_set_encoder.py`, 10 in `tests/test_set_training.py`, 1 in
+    `tests/test_set_inference.py`, 1 in `tests/test_set_calibration.py`, 1 in
+    `tests/test_set_predictive.py` and 1 in `tests/test_set_checks.py`
+    ([The representation's card tests](#the-representations-card-tests)); 193 in all, in nineteen
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -280,8 +281,8 @@ and the session guards).
   `tests/test_hybrid.py` (30 tests, 1 of them on the card): the network, its scaling, the trainer,
   the evaluation and the two checks, on synthetic rows of an autoregressive recording whose
   coefficient is the parameter, and what the trainer reads of a recording imported without the
-  trainer's simulation call. `tests/test_set_simulation.py` (25
-  tests, 20 of them on the card): the set simulation call for the typed 3D model on its master box,
+  trainer's simulation call. `tests/test_set_simulation.py` (29
+  tests, 23 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
   long as the budget holds, and under the memory limit as long as the limit holds beside the
@@ -295,8 +296,11 @@ and the session guards).
   neighbours it leaves as they were; one launch when the batch fits; an observed recording reduced
   as a simulated one, bit for bit, what `reduce_group` refuses, `normalised` writing nothing it is
   handed, and the reference amplitude where the family draws none; a time scale too short for its
-  stride and results that do not fit, each before anything is drawn; and two channels, a processor
-  and an entry point the model does not declare refused. `tests/test_set_encoder.py` (43 tests, 10
+  stride and results that do not fit, each before anything is drawn; two channels, a processor
+  and an entry point the model does not declare refused; and the step divisor: a divisor of 1
+  today's call bit for bit, a divisor of 2 doubling each stride and the settling's steps and halving
+  each step, the kernel's printed source the same at both, and a divisor that is not a whole number
+  from 1 refused. `tests/test_set_encoder.py` (49 tests, 10
   of them on the card): the set encoder ([The set encoder](science.md#the-set-encoder)) on synthetic
   batches laid out as the set simulation call lays one out, of the development family's designs at
   600 and 1,000 frames: its branches and its clipping the hybrid representation's, each branch
@@ -315,8 +319,10 @@ and the session guards).
   encoder is built; the most a recording is padded, in whole frames; a box of lengths or a group too
   short for the spectrogram, tags of another shape than the batch's, a group whose length is not its
   traces' or its drive's, a batch without its designs, and what else the encoder cannot read,
-  refused; and, on the card, a batch read as on the processor and steps of
-  training. `tests/test_set_training.py` (73 tests, 10 of them on the card): the set trainer, its kept
+  refused; each part of the input replaced by a value where it is read, in the padded reading too,
+  changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
+  replaced refused, and each part's sums over the recordings that read it; and, on the card, a batch
+  read as on the processor and steps of training. `tests/test_set_training.py` (73 tests, 10 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -416,13 +422,32 @@ and the session guards).
   observation, which is a parent, one recorded on another channel's scale refused under the
   observation; and its streams its own. On the card, a tiny training's posterior checked at a design
   of a spontaneous recording and a tone, 2 observations of 600 draws, the references on.
+  `tests/test_set_checks.py` (5 tests, 1 of them on the card): the step check and the use of each
+  part of the input of a set posterior, which the command line's [sets step](command-line.md#sets-step)
+  and [sets input-use](command-line.md#sets-input-use) run
+  ([The step check of a set posterior](science.md#the-step-check-of-a-set-posterior),
+  [The use of each part of the input](science.md#the-use-of-each-part-of-the-input)), for a set
+  posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its networks
+  fresh: on the processor, the classifier stopping on its held-out part when its loss has not
+  improved for five epochs, keeping its best weights, within three binomial errors of chance on one
+  set of representations split in two at least 19 times in 20 seeds, and telling a shifted set
+  apart; the paired difference over the observations both of whose readings are finite, its mean,
+  its standard error and whether it lies beyond three of them; a step check whose observations are
+  made up, its truths, keys and starts drawn once with the guard read at half the step, an
+  observation with no finite recording at either step and a log density that is not finite each left
+  out and counted, and its record; and each check's settings, the device, the seed and a design
+  outside the family each refused under its own key before anything is drawn. On the card, a tiny
+  step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
+  of 64 rows of each draw.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
-  `tests/test_set_calibration.py` and `tests/test_set_predictive.py` writes a file: each writes to the
-  suites' temporary store, and the inference's and the predictive check's suites their recordings
-  into a folder of the test's own too;
+  `tests/test_set_calibration.py`, `tests/test_set_predictive.py` and `tests/test_set_checks.py`
+  writes a file: each writes to the suites' temporary store, or the last to a store of its own in a
+  temporary folder, and the inference's and the predictive check's suites their recordings into a
+  folder of the test's own too;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
-  `tests/test_set_inference.py`, `tests/test_set_calibration.py` and `tests/test_set_predictive.py`
-  register the models of your own from their files and take out at their end those they registered.
+  `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py` and
+  `tests/test_set_checks.py` register the models of your own from their files and take out at their
+  end those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -887,8 +912,8 @@ so after touching
   ([The fused simulator against today's](science.md#the-fused-simulator-against-todays)); the card's
   engine and the law with no fallback, so that each runs on the card's kernel or fails.
 
-Run alone on 2 December 2026, at commit 84bb1a27, the 74 card tests there were then took 39 s; on
-30 November, the 70 there were then took 35 s. Each of the four files, run whole on 30 November,
+Run alone on 4 December 2026, the 78 card tests took 34 s; on 2 December, at commit 84bb1a27, the 74
+there were then took 39 s; on 30 November, the 70 there were then took 35 s. Each of the four files, run whole on 30 November,
 took: `tests/test_kernel_printer.py` about 5 s; `tests/test_fused_kernel.py` about 5 s once the driver
 holds the kernels' machine code, and about 10 s on its first run after a change to the kernel's
 text, while the driver compiles the new PTX; `tests/test_cpu_kernel.py` about a minute, most of it
@@ -905,17 +930,18 @@ The six modules of the hybrid representation, `core/SBI/statistic_sets.py`,
 `core/SBI/set_simulation.py`, the set encoder, `core/SBI/set_encoder.py`, the set trainer's
 three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set_records.py`, the
 inference from sets of recordings, `core/SBI/set_inference.py`, the calibration of a set
-posterior, `core/SBI/set_calibration.py`, and its readable predictive check,
-`core/SBI/set_predictive.py`, are reached, of the front ends,
+posterior, `core/SBI/set_calibration.py`, its readable predictive check,
+`core/SBI/set_predictive.py`, and its step check and use of each part of the input,
+`core/SBI/set_checks.py`, are reached, of the front ends,
 by the command line's [sets](command-line.md#sets) family alone, and by no control of the window
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
-and nothing the card smoke gate runs reaches them. Their card tests are the 96 gpu-marked tests of
-their eleven suites, which run inside every fast gate when a card is present. After touching one of
-the fourteen, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
+and nothing the card smoke gate runs reaches them. Their card tests are the 100 gpu-marked tests of
+their twelve suites, which run inside every fast gate when a card is present. After touching one of
+the fifteen, or `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`, which
 they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -958,7 +984,7 @@ they run on the card, run them alone, from the repository root:
 - `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
   pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
   there.
-- `tests/test_set_simulation.py`, 20: the set simulation call for the typed 3D model on its master
+- `tests/test_set_simulation.py`, 23: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, reading the generic set and today's features (two tests); a part as long as the
   budget holds, and under the memory limit as long as the limit holds beside the batch's results; a
@@ -969,8 +995,11 @@ they run on the card, run them alone, from the repository root:
   among them, and an exponential at its own sign whatever its value; every layout the experiment's
   own designs take launched when the call is prepared; a spontaneous recording's zero drive; a tone
   read at its frequency; the keys; a recording that blows up; one launch; an observed recording
-  reduced as a simulated one, bit for bit; and a time scale too short for its stride, and results
-  that do not fit, each before anything is drawn.
+  reduced as a simulated one, bit for bit; a time scale too short for its stride, and results
+  that do not fit, each before anything is drawn; and the step divisor (three tests): a divisor of 1
+  the call's own bits, a divisor of 2 doubling each stride and the settling's steps and halving each
+  step, its recordings at the same lengths and places, and the kernel's printed source the same at
+  both.
 - `tests/test_set_encoder.py`, 10: on the card, another order of a row's recordings within 1e-6
   and an empty slot bit for bit; the same batch read as the same bits twenty times, from the batch
   and from copies of it, its elements too, sixty-four rows of up to thirty-two recordings, where a
@@ -1018,12 +1047,17 @@ they run on the card, run them alone, from the repository root:
   draws each, the least for their 6 tests, and the references on: every p-value from one over 601 to
   1, each reference's flagged share from 0 to 1, the pure tone at 31.64 Hz, one observation outside
   the box a parameter, and the figures written.
+- `tests/test_set_checks.py`, 1: a set posterior of the development family cut to recordings of 1 to
+  2 s, its networks fresh, read back on the card: a step check of 8 observations at a design of a
+  spontaneous recording of 1.5 s and a tone of 2 s, its observations read and left out making 8, and
+  an input use of 64 held-out rows, each part replaced by its mean over 64 rows more, every part the
+  encoder reads named in its order with a finite rise.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at
 commit 8f0b2f37, the 87 took 2 min 49 s; on 3 December, the calibration's card test alone took
 20 s, its training included, and the predictive check's, run with its suite, 27 s, its training
-included.
+included; on 4 December, the 100 took 3 min 32 s, the step check's and input use's card test 13 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase

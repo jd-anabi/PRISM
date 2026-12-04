@@ -24,6 +24,10 @@ designs drawn at lengths of 240 and 480 frames:
     * The same keys give the same batch, other keys another, and torch's own generator is left as it was.
     * A recording that blows up is marked not finite, and its neighbours are as they would be.
     * A batch is one launch when it fits.
+    * At a step divisor of 1 a batch is today's, bit for bit, its clock the same; at 2 each recording's stride is
+      twice its own and its step half, the settling's steps twice as many and its step half, and the kernel launched is
+      the same, its printed source unchanged; a divisor that is not a whole number from 1 is refused before anything
+      of the call is read.
     * An observed recording reduced alone is reduced as a simulated one, bit for bit; ``reduce_group`` refuses a drive
       and tones that are not its inputs, and ``normalised`` writes nothing it is handed.
     * Every drive layout the experiment's own designs take is test-launched when the call is prepared.
@@ -135,11 +139,11 @@ def _designs(rows: int = len(_T_SCALES), seed: int = 7):
     return draw_designs(_development().family, rows, torch.Generator().manual_seed(seed), _GRID)
 
 
-def _batch(sim, designs, nd, rescale, *, seed: int = 3, key: int = 11, noise_key: int = 12):
+def _batch(sim, designs, nd, rescale, *, seed: int = 3, key: int = 11, noise_key: int = 12, **given):
     """A batch of ``designs`` at the rows, its starts drawn from a numpy generator seeded at ``seed``, its keys made
-    from the seeds ``key`` and ``noise_key``."""
+    from the seeds ``key`` and ``noise_key``; ``given`` handed on to the call."""
     return sim.simulate(nd, rescale, designs, key=fused.key_from_seed(key),
-                        noise_key=fused.key_from_seed(noise_key), rng=np.random.RandomState(seed))
+                        noise_key=fused.key_from_seed(noise_key), rng=np.random.RandomState(seed), **given)
 
 
 def _bits(tensor: torch.Tensor) -> torch.Tensor:
@@ -724,6 +728,117 @@ def test_the_reference_amplitude_is_1_where_the_family_draws_no_amplitude():
     assert set_simulation.reference_amplitudes(replace(family, boxes=silent)).tolist() == [1.0]
     two = replace(family, entry_points=("F", "G"), conditions=(0, 0))
     assert set_simulation.reference_amplitudes(two).tolist() == [1.0, 1.0]
+
+
+# ── the step divisor ──────────────────────────────────────────────────────────────────────────────────────────────────
+# A design of two lengths and two conditions beside a spontaneous recording, for two rows of their own time scales.
+_SLOTS = [(None, 480), ("tone", 240), ("slow", 480), ("tone", 480)]
+_TWO_T_SCALES = (3.73, 12.0)
+
+
+def _two_conditions():
+    """The development experiment with a second condition, a slower sine, beside its tone."""
+    development = _development()
+    slow = Condition("slow", (ComponentSpec("sin", "F", {"amp": 3e-12, "freq": 20.0, "phase": 0.0, "offset": 0.0}),))
+    return replace(development, conditions=development.conditions + (slow,))
+
+
+def _repeated(designs, rows: int):
+    """One row of ``designs`` repeated for ``rows`` rows."""
+    names = ("present", "frames", "condition", "kind", "entry", "settings", "sign")
+    return replace(designs, **{name: getattr(designs, name).expand(rows, *getattr(designs, name).shape[1:]).clone()
+                               for name in names})
+
+
+def _clocks(monkeypatch) -> list:
+    """A spy on the mixed-clock entry's calls: each call's kernel and clock, kept in order, the call running as it
+    would."""
+    real, kept = fused.simulate_mixed, []
+
+    def simulate_mixed(kernel, **kwargs):
+        kept.append(SimpleNamespace(kernel=kernel, clk=kwargs["clk"]))
+        return real(kernel, **kwargs)
+
+    monkeypatch.setattr(fused, "simulate_mixed", simulate_mixed)
+    return kept
+
+
+@pytest.mark.gpu
+def test_a_divisor_of_one_is_todays_set_call_bit_for_bit(cfg, simulator, monkeypatch):
+    """A batch at a step divisor of 1 is today's batch, bit for bit, for a design of two lengths and two conditions
+    beside a spontaneous recording at two time scales; its launch reads the same clock, every tensor of it the same
+    bits and its settling the same."""
+    designs = _repeated(designs_of(_two_conditions(), _SLOTS), len(_TWO_T_SCALES))
+    nd, rescale = _rows(cfg, _TWO_T_SCALES)
+    launches = _clocks(monkeypatch)
+    today = _batch(simulator, designs, nd, rescale)
+    (first,) = launches
+    launches.clear()
+    _same(_batch(simulator, designs, nd, rescale, step_divisor=1), today)
+    (second,) = launches
+    for name in ("strides", "frames", "step", "t_scale"):
+        assert torch.equal(_bits(getattr(second.clk, name)), _bits(getattr(first.clk, name))), name
+    for name in ("n_transient", "transient_step", "dt_exp"):
+        assert getattr(second.clk, name) == getattr(first.clk, name), name
+
+
+@pytest.mark.gpu
+def test_a_divisor_of_two_doubles_each_stride_and_halves_each_step(cfg, simulator, monkeypatch):
+    """At a step divisor of 2 each recording's stride is twice its stride at the step and its step the frame's model
+    time over that stride, half its step at the step, bit for bit, the settling's steps twice as many and its step
+    half; its frames and time scale are its own, and the recordings are the same, in the same order, each finite,
+    their traces another's."""
+    designs = _repeated(designs_of(_two_conditions(), _SLOTS), len(_TWO_T_SCALES))
+    nd, rescale = _rows(cfg, _TWO_T_SCALES)
+    launches = _clocks(monkeypatch)
+    whole = _batch(simulator, designs, nd, rescale)
+    halved = _batch(simulator, designs, nd, rescale, step_divisor=2)
+    at_step, at_half = (launch.clk for launch in launches)
+    assert torch.equal(at_half.strides, at_step.strides * 2) and torch.equal(at_half.frames, at_step.frames)
+    assert sorted(set(at_step.strides.tolist())) == [4, 11]
+    delta = cfg.dt_exp / at_step.t_scale
+    torch.testing.assert_close(at_half.step, delta / at_half.strides.double(), rtol=1e-15, atol=0.0)
+    assert torch.equal(_bits(at_half.step), _bits(at_step.step / 2))
+    assert torch.equal(_bits(at_half.t_scale), _bits(at_step.t_scale)) and at_half.dt_exp == at_step.dt_exp
+    assert (at_half.n_transient, at_half.transient_step) == (2 * at_step.n_transient, at_step.transient_step / 2)
+    assert [(group.frames, group.row.tolist(), group.slot.tolist()) for group in halved.groups] == \
+        [(group.frames, group.row.tolist(), group.slot.tolist()) for group in whole.groups]
+    assert all(bool(group.finite.all()) for group in halved.groups)
+    assert all(not torch.equal(mine.traces, theirs.traces) for mine, theirs in zip(halved.groups, whole.groups))
+
+
+class _Untouched:
+    """A call that must not be read: a divisor is refused before anything of the call is."""
+
+    def __getattr__(self, name):
+        pytest.fail(f"the call's {name} was read before the divisor was refused")
+
+
+def test_a_bad_divisor_is_refused():
+    """A step divisor that is not a whole number from 1 (0, True, 1.5, -2, "2") is a ValueError, a caller's mistake
+    rather than a refusal, naming the divisor, before anything of the call is read."""
+    for bad in (0, True, 1.5, -2, "2"):
+        with pytest.raises(ValueError) as caught:
+            set_simulation.SetSimulator.simulate(_Untouched(), torch.zeros((1, 1)), torch.zeros((1, 1)), None,
+                                                 key=(0, 0), noise_key=(0, 0), rng=None, step_divisor=bad)
+        said = str(caught.value)
+        assert not isinstance(caught.value, Refusal) and "step divisor" in said and repr(bad) in said, said
+
+
+@pytest.mark.gpu
+def test_the_kernels_source_is_the_same_at_both_divisors(cfg, simulator, monkeypatch):
+    """The step and the stride enter the kernel as numbers: a batch at the step and one at half of it launch the same
+    kernel, its printed source one the call built when it was prepared, and the call's kernels' sources are what they
+    were."""
+    before = simulator.kernel_sources()
+    designs = _repeated(designs_of(_two_conditions(), _SLOTS), len(_TWO_T_SCALES))
+    nd, rescale = _rows(cfg, _TWO_T_SCALES)
+    launches = _clocks(monkeypatch)
+    _batch(simulator, designs, nd, rescale)
+    _batch(simulator, designs, nd, rescale, step_divisor=2)
+    at_step, at_half = launches
+    assert at_half.kernel.source == at_step.kernel.source and at_step.kernel.source in before
+    assert simulator.kernel_sources() == before
 
 
 # ── what is refused ───────────────────────────────────────────────────────────────────────────────────────────────────

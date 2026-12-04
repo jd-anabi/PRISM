@@ -7,13 +7,16 @@ conditions.
 simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws against an observation by statistics a person
 can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
 ``--observation`` one or the other, and ``--observations`` and ``--no-references`` a usage error beside
-``--observation``. Each mode is a parser of its own, as ``artifacts`` builds its modes
+``--observation``; ``step`` checks whether one reads observations simulated at half the step as it reads them at the
+step, at a design, and ``input-use`` how far its loss rises when each part of the input its encoder reads is replaced by
+its mean (core/SBI/set_checks.py). Each mode is a parser of its own, as ``artifacts`` builds its modes
 (core/tool/browse.py), so a flag that means nothing to a mode is an argparse error rather than a setting silently
 ignored; every parser of the family is built with ``allow_abbrev=False``, so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
-when the handler runs. A name with a folder in it is a usage error. ``sbc``'s and ``ppc``'s ``--design`` name one the
-same way; a design file the reader refuses is refused under the design, since there it is the design that is at fault.
+when the handler runs. A name with a folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``
+name one the same way; a design file the reader refuses is refused under the design, since there it is the design that
+is at fault.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -28,7 +31,8 @@ after the ``@`` that follows it, so a file's name may hold either. ``--frame-int
 the frame interval of each recording that gives none after ``@``, checked by the inference under a key of its own; a
 recording given none by either the inference refuses. Since ``spontaneous`` stands for no condition, an experiment
 holding a condition of that name is refused under the experiment, once it is read and before any recording is.
-``sbc``'s and ``ppc``'s ``--seed``, when not given, is not handed on: the check draws one and records it.
+``sbc``'s, ``ppc``'s, ``step``'s and ``input-use``'s ``--seed``, when not given, is not handed on: the check draws one
+and records it.
 ``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
@@ -69,11 +73,19 @@ SBC_INTERRUPT_NOTE = ("a calibration of a set posterior writes its record only o
 #: What Ctrl-C leaves behind in a predictive check: nothing, since its record is written only once it is whole.
 PPC_INTERRUPT_NOTE = ("a predictive check of a set posterior writes its record only once it is whole, so nothing was "
                       "kept; the same command starts it again.")
+#: What Ctrl-C leaves behind in a step check: nothing, since its record is written only once it is whole.
+STEP_INTERRUPT_NOTE = ("a step check of a set posterior writes its record only once it is whole, so nothing was kept; "
+                       "the same command starts it again.")
+#: What Ctrl-C leaves behind in an input use: nothing, since its record is written only once it is whole.
+INPUT_USE_INTERRUPT_NOTE = ("a check of a set posterior's use of each part of its input writes its record only once it "
+                            "is whole, so nothing was kept; the same command starts it again.")
 
 _TRAIN = "sets train"
 _INFER = "sets infer"
 _SBC = "sets sbc"
 _PPC = "sets ppc"
+_STEP = "sets step"
+_INPUT_USE = "sets input-use"
 _TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
 
 
@@ -263,6 +275,28 @@ def _ppc(args, store) -> int:
     return 0
 
 
+def _step(args, store) -> int:
+    name = _experiment_name(args.design, "--design", "spontaneous-pair")
+    from core.SBI import set_checks, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior)
+    design = _design(cfg, name)
+    check = set_checks.step_check_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
+                                       note=args.note, store=store, **knobs(args, "observations", "seed"))
+    report(check)
+    return 0
+
+
+def _input_use(args, store) -> int:
+    from core.SBI import set_checks, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior)
+    check = set_checks.input_use_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name, note=args.note,
+                                      store=store, **knobs(args, "rows", "seed"))
+    report(check)
+    return 0
+
+
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 _EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
                     "experiments, without .json")
@@ -368,6 +402,42 @@ def _register_ppc(modes) -> None:
     ppc.set_defaults(handler=_ppc, chi_mode=False, chi_n_freqs=None, interrupt_note=PPC_INTERRUPT_NOTE)
 
 
+def _register_step(modes) -> None:
+    text = ("check whether a set posterior reads observations simulated at half the step as it reads them at the step, "
+            "at a design, the recordings an experiment gives")
+    step = modes.add_parser("step", help=text, description=text, allow_abbrev=False)
+    add_config_flags(step, chi=False)
+    add_name_flags(step)
+    step.add_argument("--posterior", required=True, metavar="REF",
+                      help="the set posterior to check: its name, or its id")
+    step.add_argument("--design", required=True, metavar="NAME",
+                      help="the experiment whose recordings are the design, by its name: its file in the model's "
+                           "folder of experiments, without .json")
+    _value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
+                help="the observations simulated at the design at both steps, their truths drawn from the "
+                     "posterior's prior")
+    _value_flag(step, _STEP, "--seed", type=int, default=None, metavar="N",
+                help="the seed the observations, their simulation and the classifier are drawn from")
+    step.set_defaults(handler=_step, chi_mode=False, chi_n_freqs=None, interrupt_note=STEP_INTERRUPT_NOTE)
+
+
+def _register_input_use(modes) -> None:
+    text = ("check how far a set posterior's loss rises when each part of the input its encoder reads is replaced by "
+            "its mean")
+    input_use = modes.add_parser("input-use", help=text, description=text, allow_abbrev=False)
+    add_config_flags(input_use, chi=False)
+    add_name_flags(input_use)
+    input_use.add_argument("--posterior", required=True, metavar="REF",
+                           help="the set posterior to check: its name, or its id")
+    _value_flag(input_use, _INPUT_USE, "--rows", type=int, default=None, metavar="N",
+                help="the held-out rows of the posterior's family read, and the rows more each part's mean is taken "
+                     "over")
+    _value_flag(input_use, _INPUT_USE, "--seed", type=int, default=None, metavar="N",
+                help="the seed the rows and their simulation are drawn from")
+    input_use.set_defaults(handler=_input_use, chi_mode=False, chi_n_freqs=None,
+                           interrupt_note=INPUT_USE_INTERRUPT_NOTE)
+
+
 def register(sub) -> dict:
     """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
     text = "train, infer on and check sets of recordings made under an experiment's conditions"
@@ -377,6 +447,8 @@ def register(sub) -> dict:
     _register_infer(modes)
     _register_sbc(modes)
     _register_ppc(modes)
+    _register_step(modes)
+    _register_input_use(modes)
     # the metavar names the modes in a bare `sets` usage error, never the internal dest
     modes.metavar = "{" + ",".join(modes.choices) + "}"
     return {"sets": p}

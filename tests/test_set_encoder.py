@@ -29,6 +29,13 @@ the processor unless marked:
       padded beside longer ones, its spectrogram reflected at its own end; a run read again gives the same bits; a
       recording that is not finite reaches none of its run's others; the lengths a run keeps are read from each
       convolution's own geometry, and a branch the padded reading cannot read is refused when the encoder is built.
+    * With no part replaced a batch reads as it does with none asked for, bit for bit, and an encoder built with its
+      sets' names as one built without them. Each part replaced (the response, the drive and the spectrogram the
+      learned part reads, a set's numbers, the offset and the log scale, the tag and the length) changes only its own
+      place in the element and only for the recordings that read it, entering a run read padded over each recording's
+      own frames and windows alone, a number whose flag is down left 0; nothing replaced moves the range the training
+      read; a part the encoder does not read, a value of another shape or one not finite is refused. Each part's sums
+      are over the recordings that read it.
     * A box of lengths or a group too short for the spectrogram is refused, and so is what the encoder cannot read,
       among it tags of another shape than the batch's and a group whose length is not its frames'.
     * On the card the encoder reads a batch as the processor does, within the card's rounding, and trains.
@@ -1049,6 +1056,240 @@ def test_a_non_finite_recording_reaches_no_other_element_in_its_bucket(family, d
         assert bool(torch.isfinite(one).all()), frames
         torch.testing.assert_close(one, other, rtol=1e-5, atol=1e-5)
     _gradients_close(gradients, gradients_want)
+
+
+# ── the parts replaced ────────────────────────────────────────────────────────────────────────────────────────────────
+# The generic set named, as a posterior read back names its sets; a value for each part, of the part's shape.
+_SETS = (("generic", _N),)
+_VALUES = {"response": torch.tensor(0.7), "drive": torch.tensor([0.3]), "spectrogram": torch.full((513,), 0.2),
+           "numbers:generic": torch.full((_N,), 0.4), "offset_scale": torch.tensor([0.5, -0.5]),
+           "tag": torch.full((32,), 0.1), "log_length": torch.tensor(0.25)}
+# Where each part sits in what the element network is handed: the learned part's trace codes, then its spectrogram's,
+# the numbers, the offset and the log scale, the tag and the length.
+_LEARNED_CODES = 2 * 64 + 2 * 64
+_SPANS = {"response": (0, 128), "drive": (0, 128), "spectrogram": (128, _LEARNED_CODES),
+          "numbers:generic": (_LEARNED_CODES, _LEARNED_CODES + _N),
+          "offset_scale": (_LEARNED_CODES + _N, _LEARNED_CODES + _N + 2),
+          "tag": (_LEARNED_CODES + _N + 2, _LEARNED_CODES + _N + 34),
+          "log_length": (_LEARNED_CODES + _N + 34, _LEARNED_CODES + _N + 35)}
+_TWO_BOX = (1.0, 1.167)
+
+
+def _two_lengths(development, *, spontaneous: bool = False) -> tuple[Designs, dict]:
+    """Two rows of a recording of 1,000 frames and one of 1,167, read in one run, padded; a spontaneous recording and
+    a tone in each (none but spontaneous ones when ``spontaneous``); the second row's recording of 1,167 frames not
+    finite."""
+    first = [(None, 1_000), (None if spontaneous else "tone", 1_167)]
+    second = [(None if spontaneous else "tone", 1_000), (None, 1_167)]
+    designs = _stacked(designs_of(development, first), designs_of(development, second))
+    recorded = _recorded(designs, seed=47)
+    recorded[1, 1] = _not_finite(recorded[1, 1])
+    assert set_encoder.read_buckets([1_000, 1_167]) == ((1_000, 1_167),)
+    return designs, recorded
+
+
+def _in_read_order(designs: Designs, batch: SetBatch) -> SimpleNamespace:
+    """Each recording of ``batch`` in the order the encoder reads them, a group after another: its frames, whether it
+    is finite and whether it is under a condition."""
+    frames = torch.cat([torch.full((int(group.finite.shape[0]),), group.frames) for group in batch.groups])
+    finite = torch.cat([group.finite for group in batch.groups])
+    driven = torch.cat([designs.condition[group.row, group.slot] >= 0 for group in batch.groups])
+    return SimpleNamespace(frames=frames, finite=finite, driven=driven)
+
+
+@pytest.mark.parametrize("learned", [True, False])
+def test_no_part_replaced_is_todays_reading_bit_for_bit(family, learned):
+    """With no part replaced, None or none named, a batch whose lengths are read alone and in padded runs, one recording
+    not finite, reads as it does with no part asked for, bit for bit: its representation, its readable rows and its
+    elements; and an encoder built with its sets' names reads as one built without them."""
+    designs, recorded = _mixed(family, 3, seed=41)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    named = _encoder(length_box=_MIXED_BOX, learned=learned, sets=_SETS)
+    plain = _encoder(length_box=_MIXED_BOX, learned=learned)
+    today, readable = plain(batch, tags)
+    elements = plain.elements(batch, tags)
+    for encoder in (plain, named):
+        for none in (None, {}):
+            got, got_readable = encoder(batch, tags, replaced=none)
+            assert torch.equal(_bits(got), _bits(today)) and torch.equal(got_readable, readable), none
+            assert all(torch.equal(_bits(one), _bits(two))
+                       for one, two in zip(encoder.elements(batch, tags, replaced=none), elements, strict=True))
+
+
+def test_each_part_replaced_changes_only_what_reads_it(development, family):
+    """Each part replaced changes only its own place in what the element network is handed, the value given there,
+    and only for the recordings that read it: every finite recording, the tag only under a condition; a recording that
+    is not finite reads as it did. The numbers enter as given where they are read, a number whose flag is down left 0;
+    the offset, the log scale, the tag and the length as given. The numbers replaced leave the learned part's
+    branches as they were, what each is handed bit for bit; the tag replaced leaves a batch of spontaneous recordings
+    alone as it was, bit for bit."""
+    designs, recorded = _two_lengths(development)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    order = _in_read_order(designs, batch)
+    encoder = _encoder(length_box=_TWO_BOX, sets=_SETS)
+    seen, hook = _inputs_to(encoder.element_network)
+    encoder(batch, tags)
+    (base,) = seen
+    for part, value in _VALUES.items():
+        seen.clear()
+        encoder(batch, tags, replaced={part: value})
+        (got,) = seen
+        lo, hi = _SPANS[part]
+        changed = got != base
+        assert not changed[:, :lo].any() and not changed[:, hi:].any(), part
+        reads = order.finite & order.driven if part == "tag" else order.finite
+        assert not changed[~reads].any() and bool(changed[reads][:, lo:hi].any(dim=1).all()), part
+        if part in ("offset_scale", "tag", "log_length"):
+            assert torch.equal(got[reads][:, lo:hi], value.reshape(1, -1).expand(int(reads.sum()), -1)), part
+    hook.remove()
+
+    # the numbers enter where they are read, a number whose flag is down left 0
+    seen, hook = _inputs_to(encoder.element_network)
+    encoder(batch, tags, replaced={"numbers:generic": _VALUES["numbers:generic"]})
+    hook.remove()
+    (got,) = seen
+    lo, hi = _SPANS["numbers:generic"]
+    for at, group in enumerate(batch.groups):
+        first = sum(int(one.finite.shape[0]) for one in batch.groups[:at])
+        _inputs, read = encoder.range_read(group)
+        numbers = got[first:first + int(group.finite.shape[0]), lo:hi]
+        assert torch.equal(numbers[read[:, :_N]], torch.full((int(read[:, :_N].sum()),), 0.4)), group.frames
+        held = base[first:first + int(group.finite.shape[0]), lo:hi]
+        assert torch.equal(numbers[~read[:, :_N]], held[~read[:, :_N]]), group.frames
+        assert bool((held[group.finite[:, None] & ~read[:, :_N]] == 0).all()), group.frames
+
+    # the numbers replaced: the learned part's branches handed what they were handed
+    branches = (encoder.trace_branch[0], encoder.spectrogram_branch[0])
+    for replaced in (None, {"numbers:generic": _VALUES["numbers:generic"]}):
+        hooks = [_inputs_to(branch) for branch in branches]
+        encoder(batch, tags, replaced=replaced)
+        for _seen, one in hooks:
+            one.remove()
+        if replaced is None:
+            want = [held for held, _one in hooks]
+        else:
+            assert all(torch.equal(_bits(a), _bits(b)) for (mine, _one), theirs in zip(hooks, want)
+                       for a, b in zip(mine, theirs, strict=True))
+
+    # the tag replaced: a batch of spontaneous recordings alone reads as it did
+    alone, alone_recorded = _two_lengths(development, spontaneous=True)
+    alone_tags = tag_features(alone, family)
+    alone_batch = _batch(alone, alone_recorded)
+    assert not bool((alone.condition >= 0).any())
+    plain = encoder.elements(alone_batch, alone_tags)
+    tagged = encoder.elements(alone_batch, alone_tags, replaced={"tag": _VALUES["tag"]})
+    assert all(torch.equal(_bits(one), _bits(two)) for one, two in zip(tagged, plain, strict=True))
+
+
+def test_a_replaced_part_enters_where_it_is_read_in_the_padded_reading(development, family):
+    """In a run read padded, the response and the drive replaced enter the trace branch over each finite recording's
+    own frames alone, the padding past them 0, and the spectrogram replaced enters the spectrogram branch over its own
+    windows alone; the spectrogram is read off the recording's own trace whatever the response is replaced by, and the
+    trace branch reads the recording's own tracks whatever the spectrogram is; a recording that is not finite is
+    handed what it was. Nothing replaced moves the range the training read."""
+    designs, recorded = _two_lengths(development)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    order = _in_read_order(designs, batch)
+    encoder = _encoder(length_box=_TWO_BOX, sets=_SETS)
+    encoder.widen(batch)
+    range_before = _bits(encoder.seen_lo).clone(), _bits(encoder.seen_hi).clone()
+
+    def handed(replaced):
+        hooks = [_inputs_to(branch) for branch in (encoder.trace_branch[0], encoder.spectrogram_branch[0])]
+        encoder(batch, tags, replaced=replaced)
+        for _seen, hook in hooks:
+            hook.remove()
+        (tracks,), (heard,) = (seen for seen, _hook in hooks)
+        return tracks, heard
+
+    base_tracks, base_heard = handed(None)
+    assert base_tracks.shape == (4, 1 + _ENTRIES, 1_167)
+    tracks, heard = handed({"response": _VALUES["response"], "drive": _VALUES["drive"]})
+    assert torch.equal(_bits(heard), _bits(base_heard)), "the spectrogram reads the recording's own trace"
+    only_heard_tracks, only_heard = handed({"spectrogram": _VALUES["spectrogram"]})
+    assert torch.equal(_bits(only_heard_tracks), _bits(base_tracks)), "the trace branch reads its own tracks"
+    for i, (frames, finite) in enumerate(zip(order.frames.tolist(), order.finite.tolist())):
+        windows = 1 + frames // 256
+        if not finite:
+            assert torch.equal(tracks[i], base_tracks[i]) and torch.equal(only_heard[i], base_heard[i]), i
+            continue
+        assert bool((tracks[i, 0, :frames] == 0.7).all()) and bool((tracks[i, 1, :frames] == 0.3).all()), i
+        assert not bool(tracks[i, :, frames:].any()), i
+        assert bool((only_heard[i, :, :windows] == 0.2).all()) and not bool(only_heard[i, :, windows:].any()), i
+    for part, value in _VALUES.items():
+        encoder(batch, tags, replaced={part: value})
+    assert torch.equal(_bits(encoder.seen_lo), range_before[0]) and torch.equal(_bits(encoder.seen_hi), range_before[1])
+
+
+def test_a_part_that_cannot_be_replaced_is_refused(family):
+    """The encoder lists the parts it reads, each with its shape: the learned part's response, drive and spectrogram,
+    each chosen set's numbers when it was built with its sets' names, the offset and the log scale, the tag and the
+    length. A part it does not read, a value of another shape or one that is not finite is a ValueError naming it;
+    so are sets' names whose numbers are not the encoder's."""
+    designs, recorded = _mixed(family, 3, seed=41)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    named = _encoder(length_box=_MIXED_BOX, sets=_SETS)
+    assert named.parts == {"response": (), "drive": (_ENTRIES,), "spectrogram": (513,), "numbers:generic": (_N,),
+                           "offset_scale": (2,), "tag": (32,), "log_length": ()}
+    bare = _encoder(length_box=_MIXED_BOX, learned=False)
+    assert bare.parts == {"offset_scale": (2,), "tag": (32,), "log_length": ()}
+    for encoder, replaced, said in ((named, {"speed": torch.tensor(1.0)}, "'speed'"),
+                                    (named, {"drive": torch.zeros(2)}, "'drive'"),
+                                    (named, {"tag": torch.full((32,), math.nan)}, "'tag'"),
+                                    (bare, {"response": torch.tensor(0.0)}, "'response'"),
+                                    (bare, {"numbers:generic": torch.zeros(_N)}, "'numbers:generic'")):
+        with pytest.raises(ValueError) as caught:
+            encoder(batch, tags, replaced=replaced)
+        assert said in str(caught.value), str(caught.value)
+    with pytest.raises(ValueError) as caught:
+        _encoder(length_box=_MIXED_BOX, sets=(("generic", _N - 1),))
+    assert "generic" in str(caught.value), str(caught.value)
+
+
+def test_each_parts_sums_are_over_the_recordings_that_read_it(development, family):
+    """What each part's mean is taken over: for each part, the sum of each recording's value as it enters, over the
+    recordings that read it, and their count, column by column: each finite recording's trace and drive averaged over
+    its own frames and its spectrogram's magnitudes over its own windows; its scaled numbers where they are read, a
+    number whose flag is down not counted; its offset and log scale; its coded tag under a condition alone; and its
+    length placed in the box."""
+    designs, recorded = _two_lengths(development)
+    tags = tag_features(designs, family)
+    batch = _batch(designs, recorded)
+    encoder = _encoder(length_box=_TWO_BOX, sets=_SETS)
+    sums = encoder.part_sums(batch, tags)
+    assert list(sums) == list(encoder.parts)
+    finite = [one for one in recorded.values() if one.finite]
+    total, count = sums["response"]
+    assert int(count) == len(finite) == 3
+    torch.testing.assert_close(total, torch.tensor(sum(float(one.trace.double().mean()) for one in finite),
+                                                   dtype=torch.float64), rtol=1e-6, atol=1e-6)
+    total, count = sums["drive"]
+    torch.testing.assert_close(total, sum(one.drive.double().mean(dim=-1) for one in finite), rtol=1e-5, atol=1e-6)
+    total, count = sums["spectrogram"]
+    window = torch.hann_window(1_024)
+    want = sum(torch.log1p(torch.stft(one.trace, 1_024, 256, window=window, return_complex=True).abs()).mean(dim=-1)
+               for one in finite)
+    assert count.tolist() == [3] * 513
+    torch.testing.assert_close(total, want.double(), rtol=1e-5, atol=1e-4)
+    total, count = sums["numbers:generic"]
+    read = torch.cat([encoder.range_read(group)[1][:, :_N] for group in batch.groups])
+    assert torch.equal(count, read.sum(dim=0))
+    total, count = sums["offset_scale"]
+    assert count.tolist() == [3, 3]
+    torch.testing.assert_close(total, torch.tensor([sum(one.offset for one in finite),
+                                                    sum(one.log_scale for one in finite)], dtype=torch.float64),
+                               rtol=1e-6, atol=1e-6)
+    _total, count = sums["tag"]
+    driven = [place for place, one in recorded.items() if one.finite and int(designs.condition[place]) >= 0]
+    assert count.tolist() == [len(driven)] * 32 and len(driven) == 2
+    total, count = sums["log_length"]
+    lo, hi = _TWO_BOX
+    placed = [(math.log(one.frames * _FRAME) - math.log(lo)) / (math.log(hi) - math.log(lo)) - 0.5 for one in finite]
+    assert int(count) == 3 and float(total) == pytest.approx(sum(placed), abs=1e-6)
 
 
 def _rebuilt(convolutions, change):

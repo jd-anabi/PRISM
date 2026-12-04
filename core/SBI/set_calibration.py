@@ -30,7 +30,11 @@ batch its record holds), a pair of keys drawn for each call (``training_rows.pas
 starts' generator, all from the check's generator, as the trainer draws its validation's; each call simulated on the
 card by the set simulation call built for the posterior's experiment and sets, the card's cached memory let go first,
 and its recordings copied into the processor's room for the whole batch, a length at a time, the longest first, before
-the next is simulated. An observation is readable when one of its recordings is finite.
+the next is simulated. An observation is readable when one of its recordings is finite. The drawing
+(``drawn_observations``) and the simulation (``simulated_at``) are apart, so that a check can simulate the same truths,
+keys and starts at another step: a step divisor given to the simulation divides every fine step
+(``SetSimulator.simulate``), and one given to the drawing reads the fine-step guard the time scales are drawn inside at
+that divided step (``row_draws``), so that truths drawn once run inside it at both steps.
 
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
@@ -62,7 +66,8 @@ time scales drawn again, each parameter's, whether the design passes, the floor,
 shares; ``results.json`` is a copy of them to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
-(core/tool/sets.py) reaches this module, and the window does not yet.
+(core/tool/sets.py) reaches this module, and ``sets ppc``, ``sets step`` and ``sets input-use`` through the checks that
+draw as it draws (core/SBI/set_predictive.py, core/SBI/set_checks.py); the window does not yet.
 """
 from __future__ import annotations
 
@@ -175,14 +180,33 @@ class Simulated:
     redrawn: int
 
 
-def row_draws(cfg, posterior, prior) -> RowDraws:
+class _GuardAtDivisor(RowDraws):
+    """The set trainer's draws, the fine-step guard read at a step divisor (``step_divisor``): at it a recording's fine
+    steps after its first frame are its stride times the divisor times its frames less one, so a row is past the guard
+    exactly when its longest recording, of that many frames less one times the divisor, more one, is past it at the
+    step."""
+    step_divisor = 1
+
+    def past_the_guard(self, t_scales: torch.Tensor, longest: torch.Tensor) -> torch.Tensor:
+        gaps = longest.to("cpu", torch.int64) - 1
+        return super().past_the_guard(t_scales, gaps * self.step_divisor + 1)
+
+
+def row_draws(cfg, posterior, prior, *, step_divisor: int = 1) -> RowDraws:
     """The set trainer's draws of rows for the set posterior ``posterior``, from ``prior`` (a ``LoadedPrior``, the one
     it was trained from): at the clock the set simulation call reads for its experiment, on its grid of lengths,
-    through its log box, z-scored by its own mean and spread."""
+    through its log box, z-scored by its own mean and spread; the fine-step guard read at the step divided by
+    ``step_divisor``, so that rows simulated there too are drawn inside it (the trainer's own guard at 1). A ValueError
+    for a divisor that is not a whole number from 1."""
+    if isinstance(step_divisor, bool) or not isinstance(step_divisor, int) or step_divisor < 1:
+        raise ValueError(f"The step divisor is a whole number, 1 or more; got {step_divisor!r}.")
     body = posterior.manifest.body
-    draws = RowDraws.for_experiment(cfg, prior, posterior.experiment, body["conditioning"]["length_grid"],
-                                    log_params=list(body["transform"]["log_params"]),
-                                    model_names=registry.get(cfg.model).compiled.param_names)
+    kind = RowDraws if step_divisor == 1 else _GuardAtDivisor
+    draws = kind.for_experiment(cfg, prior, posterior.experiment, body["conditioning"]["length_grid"],
+                                log_params=list(body["transform"]["log_params"]),
+                                model_names=registry.get(cfg.model).compiled.param_names)
+    if step_divisor != 1:
+        draws.step_divisor = step_divisor
     draws.theta_mean, draws.theta_std = posterior.theta_mean, posterior.theta_std
     return draws
 
@@ -253,31 +277,55 @@ def _kept(room: dict, call: SetBatch, start: int) -> None:
         held["at"] = at + count
 
 
+@dataclass(frozen=True, eq=False)
+class Drawn:
+    """Observations drawn at a design and not yet simulated (``drawn_observations``): ``rows``, their truths and their
+    designs; ``calls``, the rows cut into calls; ``keys``, each call's pair of keys; ``word``, the seed of the starts'
+    generator; and ``redrawn``, the time scales drawn again."""
+    rows: Rows
+    calls: tuple
+    keys: tuple
+    word: int
+    redrawn: int
+
+
 @torch.no_grad()
-def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: int, name: str, seed: int,
-                           device) -> Simulated:
+def drawn_observations(cfg, posterior, prior, designs: Designs, *, count: int, name: str, seed: int, device,
+                       step_divisor: int = 1) -> Drawn:
     """``count`` observations of the check ``name`` at the seed ``seed`` for the set posterior ``posterior``, trained
-    from ``prior`` (a ``LoadedPrior``), simulated at ``designs`` (``design_of``'s) on the card ``device`` (the module's
-    account): their truths, their recordings on the processor, their tags and which are readable."""
+    from ``prior`` (a ``LoadedPrior``), drawn at ``designs`` (``design_of``'s), torch's generators seeded on the card
+    ``device`` (the module's account): their truths, the guard read at the step divided by ``step_divisor``
+    (``row_draws``), the calls they are cut into, each call's keys and the seed of the starts' generator."""
     card = torch.device(device)
-    draws = row_draws(cfg, posterior, prior)
+    draws = row_draws(cfg, posterior, prior, step_divisor=step_divisor)
     generator = check_generator(name, seed)
     rows = drawn_truths(draws, designs, generator, count=count, name=name, seed=seed, device=card)
     training = posterior.manifest.body["training"]
     calls = set_training.split_calls(rows, int(training["call_frames"]), int(training["batch_frames"]))
     keys = [training_rows.pass_keys(generator) for _call in calls]
-    starts = np.random.RandomState(int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64)))
+    word = int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64))
+    return Drawn(rows=rows, calls=tuple(calls), keys=tuple(keys), word=word, redrawn=draws.redrawn)
+
+
+@torch.no_grad()
+def simulated_at(cfg, posterior, drawn: Drawn, *, device, step_divisor: int = 1) -> Simulated:
+    """The observations ``drawn`` (``drawn_observations``') for the set posterior ``posterior`` simulated on the card
+    ``device`` at the step divided by ``step_divisor`` (the module's account): their truths, their recordings on the
+    processor, their tags and which are readable. The same draws simulated again give the same bits."""
+    card = torch.device(device)
+    rows = drawn.rows
+    starts = np.random.RandomState(drawn.word)
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
                              tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=posterior.sets,
                              device=card)
     room = _room(rows, sum(len(one.columns) for one in posterior.sets), len(posterior.family.entry_points))
     try:
         start = 0
-        for call, (key, noise_key) in zip(calls, keys):
+        for call, (key, noise_key) in zip(drawn.calls, drawn.keys):
             torch.cuda.empty_cache()
             # Read in a call of its own, so that no name holds the call's recordings on the card once copied.
             _kept(room, simulator.simulate(call.nd, call.rescale, call.designs, key=key, noise_key=noise_key,
-                                           rng=starts), start)
+                                           rng=starts, step_divisor=step_divisor), start)
             start += call.count
     finally:
         simulator.statistics.drop()
@@ -286,7 +334,17 @@ def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: in
     batch = SetBatch(groups=groups, designs=rows.designs, rows=rows.count)
     return Simulated(rows=rows, physical=physical_of(cfg, rows), batch=batch,
                      tags=design_draws.tag_features(rows.designs, posterior.family), readable=readable_rows(batch),
-                     redrawn=draws.redrawn)
+                     redrawn=drawn.redrawn)
+
+
+@torch.no_grad()
+def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: int, name: str, seed: int,
+                           device) -> Simulated:
+    """``count`` observations of the check ``name`` at the seed ``seed`` for the set posterior ``posterior``, trained
+    from ``prior`` (a ``LoadedPrior``), simulated at ``designs`` (``design_of``'s) on the card ``device`` (the module's
+    account): drawn (``drawn_observations``) and simulated at the step (``simulated_at``)."""
+    drawn = drawn_observations(cfg, posterior, prior, designs, count=count, name=name, seed=seed, device=device)
+    return simulated_at(cfg, posterior, drawn, device=device)
 
 
 # ── the reading and the draws ────────────────────────────────────────────────────────────────────────────────────────

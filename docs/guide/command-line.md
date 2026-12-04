@@ -26,7 +26,7 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
   tool's carries the key), so a refusal that names one is the window's and never the tool's.
 - **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
-  or with `--design` for the design `sets sbc` calibrates at and `sets ppc` checks at: the file of that name, with `.json`, in
+  or with `--design` for the design `sets sbc` calibrates at and `sets ppc` and `sets step` check at: the file of that name, with `.json`, in
   the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So
   `experiment`, the key of an experiment file's refusals and of what a model cannot take of one,
   maps to `--experiment` in the tool's table, and `design`, the key of a design's, to `--design`.
@@ -302,6 +302,8 @@ Two more are set rather than read as settings:
     the same command starts it again;
   - `sets ppc`: the predictive check writes its record only once it is whole, so nothing was kept,
     and the same command starts it again;
+  - `sets step` and `sets input-use`: each check writes its record only once it is whole, so nothing
+    was kept, and the same command starts it again;
   - every other command: the generic advice, that the record being written was removed and, if a
     `[checkpoint]` line said batches were saved, the same command with `--resume require` continues
     them, and, if a `[fit]` line said the training is kept as fit `<id>`, the same command with
@@ -638,9 +640,12 @@ conditions or under none ([The experiment file](recordings.md#the-experiment-fil
 a set posterior on a prior, over the recordings the experiment's family draws; `infer` draws from
 one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment gives, on
 observations simulated there; `ppc` checks one's draws against observations by statistics a person
-can read, at a design or on one observation `infer` wrote. `train` and `infer` name the experiment by
-its name (`--experiment NAME`), and `sbc` and `ppc` their design (`--design NAME`): the file
-`NAME.json` in the model's `experiments/` folder, read when the command runs. The four build their
+can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
+observations simulated at half the step as it reads them at the step, at a design; and `input-use`
+reads how far one's loss rises when each part of the input its encoder reads is replaced by its
+mean. `train` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
+and `step` their design (`--design NAME`): the file `NAME.json` in the model's `experiments/`
+folder, read when the command runs. The six build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -884,6 +889,95 @@ that are not all finite `(--observation)`.
 
 **Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
 and `--observations` or `--no-references` beside `--observation`.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets step
+
+Checks whether a set posterior reads observations simulated at half the step as it reads them at the
+step (`core.SBI.set_checks.step_check_sets`), at a design, the recordings an experiment gives.
+Observations are drawn there as `sets sbc` draws its own, their truths from the prior the posterior
+was trained from, each time scale inside the simulator's fine-step guard at half the step; the same
+truths, keys and starts are simulated on the card at half the step and then at the step, and each
+is read by the posterior's encoder. A classifier of its own, trained on half the observations and
+scored on the other half, both ways, reads whether the two steps' representations can be told
+apart, past three binomial errors of chance; and each observation's log density of its truth at
+half the step less at the step gives a mean and its standard error
+([The step check of a set posterior](science.md#the-step-check-of-a-set-posterior)). Neither is
+judged. It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the observations are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
+- `--design NAME` — required: the experiment whose recordings are the design, by its name, as `sets sbc` reads one.
+- `--observations N` — the observations simulated at the design, at both steps; at least 4, two for each half the classifier is trained on (default 2000).
+- `--seed N` — the seed the observations, their simulation and the classifier are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+
+**Writes** a record of the kind `diagnostic`, its parents the posterior and the prior it was trained
+from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its
+`variant` `step`; its settings hold the design's name, the observations and the seed; its results,
+in the manifest and in `results.json`, hold `mode` `sets` and `what` `set step`, the design's name
+and the hash of its file, the seed and the step divisor, 2; the observations simulated, read at both
+steps and left out (one none of whose recordings is finite at one step or both is left out and
+counted), with the time scales drawn again past the guard; the recordings not finite at each step;
+the classifier's pairs and those left out, the representations scored and told right, its accuracy,
+the line past chance and whether it is past it, and each way's pairs fitted and held out, its epochs,
+its best epoch and held-out loss and how it stopped (None when fewer than 4 pairs are finite, and no
+classifier is trained); and the paired difference's observations and those left out, its mean, its
+standard error, the mean in those errors and whether it lies beyond three. The classifier's accuracy
+and the paired difference are logged as `[sets]` lines.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a design file that is not there or that the experiment's
+reader refuses `(--design)`; an `--observations` below 4 `(--observations)`; a device that is not the
+card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
+own `(--model)`; a design the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`;
+a prior the posterior was trained from that cannot be read `(--posterior)`; and no card available to
+the process `(--device)`.
+
+**Usage errors**: a `--design` with a folder in it.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets input-use
+
+Reads how far a set posterior's loss rises when each part of the input its encoder reads is replaced
+by its mean (`core.SBI.set_checks.input_use_sets`): the learned part's response, drive and
+spectrogram, each chosen statistic set's numbers, the offset and the log scale, the tag and the
+length. `--rows` held-out rows of the posterior's family are drawn and simulated on the card as the
+training draws and simulates its validation, and as many more standing in for the training's, over
+whose recordings each part's mean is taken; each held-out row is read as it is and with each part in
+turn replaced by its mean where it is read ([The use of each part of the
+input](science.md#the-use-of-each-part-of-the-input)). The rises are reported, not judged. It runs on
+the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the rows are simulated on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: the set posterior to check, by name or id, one `sets train` wrote over this bounds file.
+- `--rows N` — the held-out rows read, and the rows more each part's mean is taken over; at least 2 (default 8192).
+- `--seed N` — the seed the rows and their simulation are drawn from; without it the check draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+
+**Writes** a record of the kind `diagnostic`, its parents the posterior and the prior it was trained
+from, and prints `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its
+`variant` `input use`; its settings hold the rows and the seed; its results, in the manifest and in
+`results.json`, hold `mode` `sets` and `what` `set input use`, the seed; the rows drawn, read and left
+out (one none of whose recordings is finite is left out and counted), with the time scales drawn
+again past the guard in each draw; the recordings not finite in each draw; the held-out loss as read;
+and, for each part in the encoder's order, its rise, its standard error, the rows it is read over and
+those left out (a row either of whose losses is not finite). Each part's rise is logged as a `[sets]`
+line.
+
+**Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a `--rows` below 2 `(--rows)`; a device that is not the
+card `(--device)`; a `--seed` out of range `(--seed)`; a taken name; a model that is not one of one's
+own `(--model)`; a prior the posterior was trained from that cannot be read `(--posterior)`; and no
+card available to the process `(--device)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

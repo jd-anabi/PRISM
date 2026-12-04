@@ -91,13 +91,14 @@ class LoadedSetPosterior(Loaded):
 
 
 # ── the networks ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def build_networks(shape: dict, flags, device) -> tuple[SetEncoder, nn.Module]:
+def build_networks(shape: dict, flags, device, *, sets=()) -> tuple[SetEncoder, nn.Module]:
     """The set encoder and the flow in the shape ``shape`` (the record's ``conditioning["encoder"]``: the numbers, the
     entry points, the tag's width, the inferred parameters, the box of lengths, the frame interval, whether the learned
     part is read, and the element's and the representation's widths), the numbers' flags ``flags``
-    (``set_encoder.flags_of``), on ``device``. The encoder holds a scaling of no range until one is fitted or loaded;
-    the flow (``hybrid_training.FLOW``) is built on the representation with no standardisation of it, its first weights
-    drawn from torch's processor generator, the encoder first."""
+    (``set_encoder.flags_of``), on ``device``; ``sets``, each chosen set's name and its count of numbers, names each
+    set's numbers as a part of the encoder, which changes nothing it reads. The encoder holds a scaling of no range
+    until one is fitted or loaded; the flow (``hybrid_training.FLOW``) is built on the representation with no
+    standardisation of it, its first weights drawn from torch's processor generator, the encoder first."""
     columns = int(shape["n_numbers"]) + 2
     unfitted = Scaling(lo=torch.zeros(columns), hi=torch.zeros(columns), mean=torch.zeros(columns),
                        std=torch.ones(columns))
@@ -105,7 +106,7 @@ def build_networks(shape: dict, flags, device) -> tuple[SetEncoder, nn.Module]:
                          n_entries=int(shape["n_entries"]), n_tag=int(shape["n_tag"]), n_params=int(shape["n_params"]),
                          length_box=tuple(shape["length_box"]), frame_interval=float(shape["frame_interval"]),
                          learned=bool(shape["learned"]), element_width=int(shape["element_width"]),
-                         width=int(shape["width"]))
+                         width=int(shape["width"]), sets=tuple(sets))
     estimator = hybrid_training.build_flow(nn.Identity(), torch.zeros((2, int(shape["n_params"]))),
                                            torch.zeros((2, encoder.width)), hybrid_training.FLOW, device)
     return encoder.to(device), estimator
@@ -279,7 +280,8 @@ def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
         refuse(f"has a file of states of {said}, and this version reads format {FORMAT}, whose encoder holds the range "
                f"of what its training read, which an inference holds each recording to: retrain it.")
     with torch.random.fork_rng(devices=[]):
-        encoder, estimator = build_networks(held["encoder"], flags_of(tuple(chosen)), device)
+        encoder, estimator = build_networks(held["encoder"], flags_of(tuple(chosen)), device,
+                                            sets=[(one.set.name, len(one.names)) for one in chosen])
     encoder.load_state_dict(payload["encoder"])
     estimator.load_state_dict(payload["estimator"])
     encoder.eval()

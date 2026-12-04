@@ -86,6 +86,21 @@ rounding of a launch of another shape. The step is bound by its launches, not by
 launches train on more rows an hour; what the padding costs in memory is counted by the set trainer's room
 (core/SBI/set_training.py) at the most a recording is padded, in whole frames (``most_padded``).
 
+THE PARTS (``SetEncoder.parts``). What an element is read from, part by part, each with its shape: the learned part's
+``response`` (the trace the trace branch reads, one number held over a recording's frames), ``drive`` (the drive's
+tracks it reads, one number an entry point) and ``spectrogram`` (the log magnitudes the spectrogram branch reads, one
+spectrum held over a recording's windows); ``numbers:<set>`` for each chosen set, when the encoder was built with its
+sets' names (``sets``), its numbers after the scaling; ``offset_scale``, the offset and the log scale after the scaling;
+``tag``, the coded tag, after the tag network and the sum over the components; and ``log_length``, the length placed in
+the box. ``forward`` and ``elements`` take ``replaced``, a value for each part named, which enters the element where the
+part is read, in the padded reading as alone: over each finite recording's own frames or windows, the padding past them
+0 as before; a number where the range the training read reads it (``range_read``), a number whose flag is down left 0;
+the tag under a condition alone, a spontaneous recording's left 0; the rest for each finite recording. A recording that
+is not finite reads as it does, and nothing replaced moves the range the training read. With none replaced the reading
+is today's, bit for bit. ``part_sums`` gives, for each part, each recording's value as it enters summed over the
+recordings that read it, and their count: a track's mean over its own frames, a spectrum's over its own windows, and
+the rest as they enter, so that a caller can replace a part by its mean over a draw of rows.
+
 A batch runs through the encoder at once, in float32 on its device; its tags are copied there. Nothing here writes a
 file; of the front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, and the window
 does not yet.
@@ -94,6 +109,7 @@ from __future__ import annotations
 
 import math
 import numbers
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -309,20 +325,32 @@ class SetEncoder(nn.Module):
     learned part's two branches; ``element_width`` is the element's width and ``width`` the representation's, by
     default 8 times ceil(2 times ``n_params`` / 8).
 
+    ``sets``, each chosen set's name and its count of numbers, in the order chosen, names each set's numbers as a part
+    (the module's account); it reads nothing and holds no state.
+
     A ValueError for a choice with nothing to read (no learned part and no numbers), a scaling of another width, flags
-    that do not fit (``flags_of``), a box of lengths that is not two finite numbers above 0, the low one first, a frame
-    interval that is not a finite number above 0, a representation narrower than twice the inferred parameters, and,
-    with the learned part, a box whose shortest recording holds fewer than ``FEWEST_LEARNED_FRAMES`` and a branch the
-    padded reading cannot read (``_check_branch``)."""
+    that do not fit (``flags_of``), sets whose numbers are not the encoder's or whose names repeat, a box of lengths
+    that is not two finite numbers above 0, the low one first, a frame interval that is not a finite number above 0, a
+    representation narrower than twice the inferred parameters, and, with the learned part, a box whose shortest
+    recording holds fewer than ``FEWEST_LEARNED_FRAMES`` and a branch the padded reading cannot read
+    (``_check_branch``)."""
 
     def __init__(self, *, n_numbers: int, scaling: Scaling, flags: tuple[int, ...], n_entries: int, n_tag: int,
                  n_params: int, length_box: tuple[float, float], frame_interval: float, learned: bool = True,
-                 element_width: int = 64, width: int | None = None):
+                 element_width: int = 64, width: int | None = None, sets: Sequence[tuple[str, int]] = ()):
         super().__init__()
         if not learned and n_numbers == 0:
             raise ValueError("A choice with nothing to read: it holds neither the learned part nor any statistic "
                              "set's numbers, and the offset, the log scale, the tag and the length alone are no "
                              "choice. Choose the learned part, a set, or both.")
+        named, first = [], 0
+        for name, count in sets:
+            named.append((str(name), first, int(count)))
+            first += int(count)
+        if named and (first != n_numbers or len({name for name, _first, _count in named}) != len(named)):
+            raise ValueError(f"The sets named, {[(name, count) for name, _first, count in named]}, are each set's name "
+                             f"once and its count of numbers, {n_numbers} in all; they are not the encoder's.")
+        self.sets = tuple(named)
         columns = n_numbers + 2
         if any(tuple(part.shape) != (columns,) for part in (scaling.lo, scaling.hi, scaling.mean, scaling.std)):
             raise ValueError(f"The scaling holds {scaling.lo.numel()} columns; an encoder of {n_numbers} numbers reads "
@@ -382,6 +410,39 @@ class SetEncoder(nn.Module):
         return Scaling(**{name: getattr(self, name).detach().to("cpu", torch.float32, copy=True)
                           for name in ("lo", "hi", "mean", "std")})
 
+    @property
+    def parts(self) -> dict[str, tuple[int, ...]]:
+        """Each part the encoder reads, in the order an element joins them, and the shape of the value that replaces it
+        (the module's account): the learned part's response, drive and spectrogram, with the learned part; each named
+        set's numbers; the offset and the log scale; the tag; and the length."""
+        shapes = {}
+        if self.learned:
+            shapes.update(response=(), drive=(self.n_entries,), spectrogram=(_N_FFT // 2 + 1,))
+        shapes.update({f"numbers:{name}": (count,) for name, _first, count in self.sets})
+        shapes.update(offset_scale=(2,), tag=(_TAG_WIDTH,), log_length=())
+        return shapes
+
+    def _replacements(self, replaced: Mapping | None) -> dict | None:
+        """``replaced`` checked against ``parts`` and each value on the encoder's device in float32; None when nothing
+        is replaced. A ValueError naming a part the encoder does not read, a value of another shape than its part's and
+        one that is not finite."""
+        if not replaced:
+            return None
+        shapes, given = self.parts, {}
+        for name, value in replaced.items():
+            if name not in shapes:
+                raise ValueError(f"The encoder reads the parts {', '.join(shapes)}; {name!r} is none of them (a set's "
+                                 f"numbers are a part of an encoder built with its sets' names).")
+            value = torch.as_tensor(value).to(device=self.lo.device, dtype=torch.float32)
+            if tuple(value.shape) != shapes[name]:
+                raise ValueError(f"The part {name!r} is replaced by a value of shape {shapes[name]}; got "
+                                 f"{tuple(value.shape)}.")
+            if not bool(torch.isfinite(value).all()):
+                raise ValueError(f"The part {name!r} is replaced by finite numbers; got a value holding "
+                                 f"{int((~torch.isfinite(value)).sum())} that are not.")
+            given[name] = value
+        return given
+
     # ── the range the training read ───────────────────────────────────────────────────────────────────────────────────
     def range_read(self, group) -> tuple[torch.Tensor, torch.Tensor]:
         """What the range the training read reads of ``group``'s recordings (the module's account): their inputs, each
@@ -406,10 +467,12 @@ class SetEncoder(nn.Module):
         self.seen_lo.copy_(torch.minimum(self.seen_lo, torch.where(read, inputs, math.inf).amin(dim=0)))
         self.seen_hi.copy_(torch.maximum(self.seen_hi, torch.where(read, inputs, -math.inf).amax(dim=0)))
 
-    def forward(self, batch, tags: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, batch, tags: torch.Tensor, *, replaced: Mapping[str, torch.Tensor] | None = None,
+                ) -> tuple[torch.Tensor, torch.Tensor]:
         """The representation of each row of ``batch`` (a ``SetBatch``), its tags ``tags`` (``tag_features``' of the
         batch's designs), and whether the row holds a finite recording: ``(rows, width)`` float32 and ``(rows,)`` bool,
-        on the encoder's device.
+        on the encoder's device. ``replaced`` names parts (``parts``) and the value each is replaced by where it is
+        read (the module's account); None, or none named, reads as today, bit for bit.
 
         No two recordings of ``batch`` share a row and a slot, as the set simulation call lays a batch out, a recording
         at each present slot of its designs: each element is written at a place of its own, and the same batch's giving
@@ -417,7 +480,7 @@ class SetEncoder(nn.Module):
         checks it, which would wait on the card at every call.
 
         A ValueError as ``elements`` gives one."""
-        read = self._read(batch, tags)
+        read = self._read(batch, tags, replaced)
         rows, slots = int(tags.shape[0]), int(tags.shape[1])
         device = self.lo.device
         placed = torch.zeros((rows, slots, self.element_width), dtype=torch.float32, device=device)
@@ -437,20 +500,78 @@ class SetEncoder(nn.Module):
         largest = placed.masked_fill(~held[:, :, None], -math.inf).amax(dim=1).masked_fill(~some[:, None], 0.0)
         return self.final_network(torch.cat([mean, largest, torch.log(counted)[:, None]], dim=1)), some
 
-    def elements(self, batch, tags: torch.Tensor) -> list[torch.Tensor]:
-        """Each group's element vectors, for ``batch`` (a ``SetBatch``) and its tags ``tags``: a ``(n, element width)``
-        float32 tensor for each of its groups, in its order, a recording a row, NaN throughout for a recording that is
-        not finite. A ValueError for a batch without its designs (None in their place); for tags of another shape
-        than the batch's designs and the encoder's tag give, (rows, slots, components, tag), or that are not a tensor;
-        for a group whose numbers or drive are of another width than
-        the encoder's, or whose traces or drive are not as long as the group; and, with the learned part, for a group of
-        fewer than ``FEWEST_LEARNED_FRAMES``."""
-        return [element.masked_fill(~finite[:, None], math.nan) for _group, element, finite in self._read(batch, tags)]
+    def elements(self, batch, tags: torch.Tensor, *, replaced: Mapping[str, torch.Tensor] | None = None,
+                 ) -> list[torch.Tensor]:
+        """Each group's element vectors, for ``batch`` (a ``SetBatch``) and its tags ``tags``, ``replaced`` as
+        ``forward`` takes it: a ``(n, element width)`` float32 tensor for each of its groups, in its order, a recording
+        a row, NaN throughout for a recording that is not finite. A ValueError for a batch without its designs (None in
+        their place); for tags of another shape than the batch's designs and the encoder's tag give, (rows, slots,
+        components, tag), or that are not a tensor; for a group whose numbers or drive are of another width than the
+        encoder's, or whose traces or drive are not as long as the group; with the learned part, for a group of fewer
+        than ``FEWEST_LEARNED_FRAMES``; and for a part replaced that the encoder does not read, or by a value of another
+        shape than its own or that is not finite."""
+        return [element.masked_fill(~finite[:, None], math.nan)
+                for _group, element, finite in self._read(batch, tags, replaced)]
+
+    @torch.no_grad()
+    def part_sums(self, batch, tags: torch.Tensor) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+        """For each part (``parts``, in its order), each recording's value as it enters an element, summed over the
+        recordings of ``batch`` that read it, and their count, column by column (the module's account): a float64 and
+        an int64 tensor of the part's shape, on the encoder's device. A track's value is its mean over the recording's
+        own frames and the spectrogram's its log magnitudes' mean over its own windows, each over its finite recordings;
+        a number's, the offset's and the log scale's their scaled value where the range the training read reads them
+        (``range_read``); the coded tag's under a condition alone; the placed length's over the finite recordings. A
+        ValueError as ``elements`` gives one, the parts replaced aside."""
+        tags = self._checked(batch, tags)
+        device = self.lo.device
+        sums = {name: (torch.zeros(shape, dtype=torch.float64, device=device),
+                       torch.zeros(shape, dtype=torch.int64, device=device)) for name, shape in self.parts.items()}
+
+        def add(name: str, values: torch.Tensor, read: torch.Tensor) -> None:
+            total, count = sums[name]
+            total += torch.where(read, values, 0.0).double().sum(dim=0)
+            count += read.sum(dim=0)
+
+        for group in batch.groups:
+            finite = group.finite.to(device)
+            n = int(finite.shape[0])
+            if self.learned:
+                traces = group.traces.to(device).masked_fill(~finite[:, None], 0.0)
+                add("response", traces.mean(dim=-1), finite)
+                drive = group.drive.to(device).masked_fill(~finite[:, None, None], 0.0).mean(dim=-1)
+                add("drive", drive, finite[:, None].expand_as(drive))
+                spectrum = torch.stft(traces, _N_FFT, _HOP, window=self.window, return_complex=True)
+                heard = torch.log1p(spectrum.abs()).mean(dim=-1)
+                add("spectrogram", heard, finite[:, None].expand_as(heard))
+            inputs, read = self.range_read(group)
+            scaled = self._scaled(inputs.masked_fill(~finite[:, None], 0.0))
+            for name, first, count in self.sets:
+                add(f"numbers:{name}", scaled[:, first:first + count], read[:, first:first + count])
+            add("offset_scale", scaled[:, -2:], read[:, -2:])
+            components = tags[group.row.to(device), group.slot.to(device)]
+            present = (components != 0).any(dim=-1, keepdim=True)
+            coded = _in_order(self.tag_network(components).masked_fill(~present, 0.0), dim=1)
+            add("tag", coded, (present.any(dim=1) & finite[:, None]).expand_as(coded))
+            add("log_length", torch.full((n,), self._log_length(group.frames), dtype=torch.float32, device=device),
+                finite)
+        return sums
 
     # ── the elements ──────────────────────────────────────────────────────────────────────────────────────────────────
-    def _read(self, batch, tags: torch.Tensor) -> list[tuple]:
-        """Each group of ``batch``, its recordings' elements and whether each is finite, the refusals ``elements``
-        names made first."""
+    def _read(self, batch, tags: torch.Tensor, replaced: Mapping | None = None) -> list[tuple]:
+        """Each group of ``batch``, its recordings' elements, ``replaced`` replacing what it names, and whether each is
+        finite, the refusals ``elements`` names made first."""
+        tags = self._checked(batch, tags)
+        given = self._replacements(replaced)
+        groups = tuple(batch.groups)
+        if not groups:
+            return []
+        counts = [int(group.finite.shape[0]) for group in groups]
+        elements = self._elements_of(groups, counts, tags, given).split(counts)
+        return [(group, element, group.finite) for group, element in zip(groups, elements)]
+
+    def _checked(self, batch, tags: torch.Tensor) -> torch.Tensor:
+        """``tags`` on the encoder's device in float32, the refusals ``elements`` names of ``batch`` and its tags made
+        first."""
         designs = batch.designs
         if designs is None:
             raise ValueError("A batch is read with its designs, which its tags are read against; got None.")
@@ -473,61 +594,109 @@ class SetEncoder(nn.Module):
                 raise ValueError(f"The learned part reads recordings of {FEWEST_LEARNED_FRAMES} frames or more (its "
                                  f"spectrogram's windows of {_N_FFT:,} frames are padded at each end by half a window "
                                  f"reflected from the recording); a group of {group.frames:,} frames was handed in.")
-        tags = tags.to(device=self.lo.device, dtype=torch.float32)
-        groups = tuple(batch.groups)
-        if not groups:
-            return []
-        counts = [int(group.finite.shape[0]) for group in groups]
-        elements = self._elements_of(groups, counts, tags).split(counts)
-        return [(group, element, group.finite) for group, element in zip(groups, elements)]
+        return tags.to(device=self.lo.device, dtype=torch.float32)
 
-    def _elements_of(self, groups, counts: list[int], tags: torch.Tensor) -> torch.Tensor:
+    def _scaled(self, inputs: torch.Tensor) -> torch.Tensor:
+        """``inputs`` (``_inputs``', a recording that is not finite read as 0) as they enter an element: each clipped
+        and standardised by the scaling, a flag as it is, and a number whose flag is down 0."""
+        scaled = (torch.minimum(torch.maximum(inputs, self.lo), self.hi) - self.mean) / self.std
+        scaled = torch.where(self.is_flag, inputs, scaled)
+        return scaled.masked_fill(self.flagged & (inputs.index_select(1, self.flag_index) == 0), 0.0)
+
+    def _numbers_replaced(self, numbers: torch.Tensor, inputs: torch.Tensor, finite: torch.Tensor,
+                          given: dict) -> torch.Tensor:
+        """``numbers`` (``_scaled``'s) with each set's numbers and the offset and the log scale that ``given`` names
+        replaced where the range the training read reads them (``range_read``): a finite recording's, a number whose
+        flag is down left as it is, 0."""
+        value = torch.zeros_like(self.lo)
+        which = torch.zeros(value.shape, dtype=torch.bool, device=value.device)
+        for name, first, count in self.sets:
+            if f"numbers:{name}" in given:
+                value[first:first + count] = given[f"numbers:{name}"]
+                which[first:first + count] = True
+        if "offset_scale" in given:
+            value[-2:] = given["offset_scale"]
+            which[-2:] = True
+        if not bool(which.any()):
+            return numbers
+        unmeasured = self.flagged & ~self.is_flag & (inputs.index_select(1, self.flag_index) == 0)
+        return torch.where(finite[:, None] & ~unmeasured & which, value, numbers)
+
+    def _tracks_replaced(self, tracks: torch.Tensor, kept: torch.Tensor, given: dict | None) -> torch.Tensor:
+        """``tracks`` (recordings, 1 + entry points, frames), the response and the drive ``given`` names replaced at
+        the positions ``kept`` (recordings, 1, frames) holds: each finite recording's own frames."""
+        if not given or ("response" not in given and "drive" not in given):
+            return tracks
+        value = torch.zeros(1 + self.n_entries, dtype=torch.float32, device=tracks.device)
+        which = torch.zeros(value.shape, dtype=torch.bool, device=tracks.device)
+        if "response" in given:
+            value[0], which[0] = given["response"], True
+        if "drive" in given:
+            value[1:], which[1:] = given["drive"], True
+        return torch.where(kept & which[None, :, None], value[None, :, None], tracks)
+
+    def _elements_of(self, groups, counts: list[int], tags: torch.Tensor, given: dict | None = None) -> torch.Tensor:
         """The elements of ``groups``' recordings, ``counts`` of them a group, in their order, (recordings, element
         width): each part read off a recording that is not finite as 0, so that what it holds reaches no other
         recording's element, nor any gradient; the learned part a run of lengths a launch (the module's account), the
-        rest every group at once."""
+        rest every group at once; each part ``given`` names replaced where it is read."""
         out = ~_joined([group.finite for group in groups])
-        parts = [self._codes_of(groups, counts)] if self.learned else []
+        parts = [self._codes_of(groups, counts, given)] if self.learned else []
         inputs = _joined([_inputs(group) for group in groups]).masked_fill_(out[:, None], 0.0)
-        scaled = (torch.minimum(torch.maximum(inputs, self.lo), self.hi) - self.mean) / self.std
-        scaled = torch.where(self.is_flag, inputs, scaled)
-        parts.append(scaled.masked_fill(self.flagged & (inputs.index_select(1, self.flag_index) == 0), 0.0))
+        numbers = self._scaled(inputs)
+        if given:
+            numbers = self._numbers_replaced(numbers, inputs, ~out, given)
+        parts.append(numbers)
         components = tags[_joined([group.row for group in groups]), _joined([group.slot for group in groups])]
-        coded_tags = self.tag_network(components).masked_fill(~(components != 0).any(dim=-1, keepdim=True), 0.0)
-        parts.append(_in_order(coded_tags, dim=1))
+        present = (components != 0).any(dim=-1, keepdim=True)
+        coded_tags = _in_order(self.tag_network(components).masked_fill(~present, 0.0), dim=1)
+        if given and "tag" in given:
+            coded_tags = torch.where(present.any(dim=1) & ~out[:, None], given["tag"], coded_tags)
+        parts.append(coded_tags)
         log_lengths = torch.tensor([self._log_length(group.frames) for group in groups], dtype=torch.float32)
-        parts.append(log_lengths.repeat_interleave(torch.tensor(counts)).to(out.device)[:, None])
+        log_lengths = log_lengths.repeat_interleave(torch.tensor(counts)).to(out.device)[:, None]
+        if given and "log_length" in given:
+            log_lengths = torch.where(~out[:, None], given["log_length"], log_lengths)
+        parts.append(log_lengths)
         return self.element_network(torch.cat(parts, dim=1))
 
-    def _codes_of(self, groups, counts: list[int]) -> torch.Tensor:
+    def _codes_of(self, groups, counts: list[int], given: dict | None = None) -> torch.Tensor:
         """The learned part's codes of ``groups``' recordings, ``counts`` of them a group, in their order: each one's
         trace branch and spectrogram branch pooled by their mean and their maximum over time, each run of the groups'
-        lengths (``read_buckets``) read at once, a run of one group as that group alone."""
+        lengths (``read_buckets``) read at once, a run of one group as that group alone; each part ``given`` names
+        replaced where it is read."""
         codes = [None] * len(groups)
         for run in read_buckets([group.frames for group in groups]):
             members = [at for at, group in enumerate(groups) if group.frames in run]
-            read = (self._codes_alone(groups[members[0]]) if len(members) == 1
-                    else self._codes_padded([groups[at] for at in members], [counts[at] for at in members]))
+            read = (self._codes_alone(groups[members[0]], given) if len(members) == 1
+                    else self._codes_padded([groups[at] for at in members], [counts[at] for at in members], given))
             for at, part in zip(members, read.split([counts[at] for at in members])):
                 codes[at] = part
         return _joined(codes)
 
-    def _codes_alone(self, group) -> torch.Tensor:
-        """The learned part's codes of one group's recordings, read at the group's own length."""
+    def _codes_alone(self, group, given: dict | None = None) -> torch.Tensor:
+        """The learned part's codes of one group's recordings, read at the group's own length; the response, the drive
+        and the spectrogram ``given`` names replaced over each finite recording's frames and windows, the spectrogram
+        read off the recording's own trace."""
         out = ~group.finite
         # Filled in place, the join being a tensor of its own (its backward keeps nothing of it): one copy of the
         # group's frames, not two.
         tracks = torch.cat([group.traces[:, None, :], group.drive], dim=1).masked_fill_(out[:, None, None], 0.0)
-        coded = self.trace_branch(tracks)
+        coded = self.trace_branch(self._tracks_replaced(tracks, group.finite[:, None, None], given))
         spectrum = torch.stft(tracks[:, 0], _N_FFT, _HOP, window=self.window, return_complex=True)
-        heard = self.spectrogram_branch(torch.log1p(spectrum.abs()))
+        magnitudes = torch.log1p(spectrum.abs())
+        if given and "spectrogram" in given:
+            magnitudes = torch.where(group.finite[:, None, None], given["spectrogram"][None, :, None], magnitudes)
+        heard = self.spectrogram_branch(magnitudes)
         return torch.cat([coded.mean(dim=-1), coded.amax(dim=-1), heard.mean(dim=-1), heard.amax(dim=-1)], dim=1)
 
-    def _codes_padded(self, groups, counts: list[int]) -> torch.Tensor:
+    def _codes_padded(self, groups, counts: list[int], given: dict | None = None) -> torch.Tensor:
         """The learned part's codes of several groups' recordings, ``counts`` of them a group, in their order, read in
         one launch of each layer over the recordings padded with zeros to the longest group: each layer's positions
         past a recording's own output length set to 0 before the next layer, the time pools over its own positions
-        alone, and its spectrogram's ends reflected at its own length, so that each recording reads as it does alone."""
+        alone, and its spectrogram's ends reflected at its own length, so that each recording reads as it does alone.
+        The response, the drive and the spectrogram ``given`` names are replaced over each finite recording's own
+        frames and windows alone, the padding past them 0, the spectrogram read off the recording's own trace."""
         device = self.window.device
         longest = max(group.frames for group in groups)
         # Each recording's frames, its length after each layer of the trace branch, and its spectrogram's windows.
@@ -539,10 +708,12 @@ class SetEncoder(nn.Module):
             tracks[first:first + count, 0, :group.frames] = group.traces
             tracks[first:first + count, 1:, :group.frames] = group.drive
             first += count
-        tracks.masked_fill_(~torch.cat([group.finite for group in groups])[:, None, None], 0.0)
+        finite = torch.cat([group.finite for group in groups])
+        tracks.masked_fill_(~finite[:, None, None], 0.0)
         positions = torch.arange(max(longest, _N_FFT), device=device)
         layers = list(self.trace_branch)
-        coded = tracks
+        coded = self._tracks_replaced(tracks, (finite[:, None] & (positions[:longest] < own[:, :1]))[:, None, :],
+                                      given) if given else tracks
         for layer, (convolution, gelu) in enumerate(zip(layers[0::2], layers[1::2]), start=1):
             coded = gelu(convolution(coded))
             kept = positions[:coded.shape[-1]] < own[:, layer, None]
@@ -556,6 +727,8 @@ class SetEncoder(nn.Module):
         spectrum = torch.stft(padded, _N_FFT, _HOP, window=self.window, center=False, return_complex=True)
         heard_kept = (positions[:spectrum.shape[-1]] < own[:, -1:])[:, None, :]
         heard = torch.where(heard_kept, torch.log1p(spectrum.abs()), 0.0)
+        if given and "spectrogram" in given:
+            heard = torch.where(heard_kept & finite[:, None, None], given["spectrogram"][None, :, None], heard)
         layers = list(self.spectrogram_branch)
         for convolution, gelu in zip(layers[0::2], layers[1::2]):
             heard = torch.where(heard_kept, gelu(convolution(heard)), 0.0)

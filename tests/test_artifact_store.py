@@ -4965,6 +4965,82 @@ def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
                                                              references=False, seed=1, store=_EntryStore(case))
 
 
+def _leg_step_check_sets(case, monkeypatch, tmp_path):
+    """The step check of a set posterior's leg. It hands its working config to its check of the design before anything
+    else, so the seam is there, as the calibration's is; for "success" the card's presence, the prior's loading, the
+    observations drawn, simulated at both steps and read, and the flow's loss stand in too, two of the four observations
+    readable so that no classifier is trained, and the record is written to the store's stand-in. Its own pre-spend
+    refusal is a number of observations below 4."""
+    from core import experiments
+    from core.SBI import set_calibration, set_checks
+
+    cfg = _nad_cfg()
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+
+    def _design(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return "DESIGNS"
+
+    simulated = SimpleNamespace(rows=SimpleNamespace(theta=torch.zeros((4, n)), count=4),
+                                readable=torch.tensor([True, True, False, False]),
+                                batch=SimpleNamespace(groups=()), redrawn=0)
+    monkeypatch.setattr(set_calibration, "design_of", _design)
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_checks.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
+    monkeypatch.setattr(set_calibration, "drawn_observations", lambda *a, **k: SimpleNamespace(redrawn=0))
+    monkeypatch.setattr(set_calibration, "simulated_at", lambda *a, **k: simulated)
+    monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((4, 8)), []))
+    posterior = SimpleNamespace(id="posterior", name="",
+                                estimator=SimpleNamespace(loss=lambda theta, given: torch.zeros(theta.shape[0])),
+                                manifest=SimpleNamespace(parents={"prior": "prior"},
+                                                         body={"training": {"batch_frames": 1, "call_frames": 1}}))
+    observations = 3 if case == "refusal" else 4
+    design = experiments.default_experiment(cfg.model, "x")
+    return cfg, lambda: set_checks.step_check_sets(cfg, posterior, design, observations=observations, seed=1,
+                                                   store=_EntryStore(case))
+
+
+def _leg_input_use_sets(case, monkeypatch, tmp_path):
+    """The use of each part of the input's leg. It hands its working config to the loading of the prior the posterior
+    was trained from before anything else, so the seam is there: the loading, standing in, writes on the config it is
+    handed and, for "boom", raises after that write; for "success" the card's presence and its generators, the rows'
+    draws, the simulation call and its batches, of which there are none, stand in too, and the record is written to the
+    store's stand-in. Its own pre-spend refusal is a number of rows below 2."""
+    import contextlib
+    from core.SBI import set_calibration, set_checks, set_training
+
+    cfg = _nad_cfg()
+
+    def _prior(store, c, ref):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(id=ref)
+
+    class _Simulator:
+        statistics = SimpleNamespace(drop=lambda: None)
+
+        def __init__(self, *a, **k):
+            pass
+
+    monkeypatch.setattr(set_checks.set_records, "load_training_prior", _prior)
+    monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_checks.rng, "seeded", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(set_calibration, "row_draws", lambda *a, **k: None)
+    monkeypatch.setattr(set_training.Validation, "drawn", lambda *a, **k: SimpleNamespace(redrawn=0))
+    monkeypatch.setattr(set_checks, "SetSimulator", _Simulator)
+    monkeypatch.setattr(set_checks, "_batches", lambda simulator, validation: iter(()))
+    monkeypatch.setattr(set_checks.hybrid, "device_of", lambda module: torch.device("cpu"))
+    posterior = SimpleNamespace(id="posterior", name="", encoder=SimpleNamespace(parts={"response": ()}),
+                                estimator=None, experiment=None, sets=(), family=None,
+                                manifest=SimpleNamespace(parents={"prior": "prior"},
+                                                         body={"training": {"batch_frames": 1, "call_frames": 1}}))
+    rows = 1 if case == "refusal" else 2
+    return cfg, lambda: set_checks.input_use_sets(cfg, posterior, rows=rows, seed=1, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -4989,6 +5065,8 @@ _UNTOUCHED_LEGS = {
     "infer_sets": _leg_infer_sets,
     "calibrate_sets": _leg_calibrate_sets,
     "predictive_check_sets": _leg_predictive_check_sets,
+    "step_check_sets": _leg_step_check_sets,
+    "input_use_sets": _leg_input_use_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -5021,6 +5099,8 @@ _REFUSAL_FIELDS = {
     "infer_sets": "n_samples",
     "calibrate_sets": "observations",
     "predictive_check_sets": "observations",
+    "step_check_sets": "observations",
+    "input_use_sets": "rows",
 }
 
 
@@ -5030,8 +5110,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
     card test, core/diagnostics/card.py, the set trainer, core/SBI/set_training.py, the inference from sets of
     recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
-    core/SBI/set_calibration.py, and the readable predictive check of a set posterior,
-    core/SBI/set_predictive.py. Read off the source
+    core/SBI/set_calibration.py, the readable predictive check of a set posterior,
+    core/SBI/set_predictive.py, and the step check and the use of each part of the input of a set posterior,
+    core/SBI/set_checks.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5066,6 +5147,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_calibration.py", "calibrate_sets")}
     # The readable predictive check judges a set posterior's draws against observations by statistics a person reads.
     want |= {("core/SBI/set_predictive.py", "predictive_check_sets")}
+    # The step check compares a set posterior's readings at the step and at half of it, and the input use how far its
+    # loss rises when each part of its input is replaced by its mean.
+    want |= {("core/SBI/set_checks.py", n) for n in ("step_check_sets", "input_use_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

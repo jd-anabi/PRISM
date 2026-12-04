@@ -1968,6 +1968,78 @@ draws flagged at most 1 % of the time over 2,000 trials, an exact posterior's ow
 normal prior and normal noise) flagged no more often over 300 trials at each of two prior spreads,
 and a predictive check of a tiny training's posterior on the card.
 
+## The step check of a set posterior
+
+The hybrid representation's step check ([The hybrid representation](#the-hybrid-representation))
+asks whether a representation reads the integration rather than the cell; the set posterior has a
+check of its own that asks the same (`core.SBI.set_checks.step_check_sets`; the command line's
+[sets step](command-line.md#sets-step)), at a design, on observations simulated there.
+
+- **The same observations at both steps.** Observations are drawn at the design as the calibration
+  draws its own ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)),
+  under the check's own name: their truths, their keys and their starts are drawn once, and simulated
+  at half the step and then at the step. At half the step every stride is doubled and every step
+  halved, and the settling's steps with them, so the frames fall at the same times and the settling
+  lasts as long. A recording at half the step takes twice the fine steps, so each time scale is drawn
+  inside the simulator's fine-step guard at half the step, and every truth drawn runs at both. The
+  two traces of one truth are not one trace read twice: the noise is drawn at each fine step, so
+  halving the step draws another path. What the check can see is whether the posterior's reading of
+  a truth changes in distribution.
+- **The classifier.** Each observation read at both steps gives a pair of representations, the
+  encoder's at the step and at half of it. A classifier of its own (two hidden layers of 64 on the
+  representations standardised, Adam at a learning rate of 10⁻³, batches of 256, on the processor) is
+  trained on half the pairs to say at which step a representation was simulated, a tenth of that
+  half held out: it stops when the held-out loss has not improved for five epochs, or after 200, and
+  keeps the weights of its best epoch. It is scored on the other half; then the halves swap, so that
+  every pair is scored once. Its accuracy is past chance when it exceeds 0.5 + 3 √(0.25 / n), n the
+  representations scored: three binomial errors. A representation that does not depend on the step
+  leaves the classifier at chance.
+- **The paired difference.** Each observation's log density of its truth given its representation,
+  under the posterior's flow, at half the step less at the step: their mean, its standard error over
+  the observations, and whether the mean lies beyond three of them.
+- **What is left out.** An observation none of whose recordings is finite at one step or both is
+  left out of both readings and counted; a pair whose representations are not all finite is left out
+  of the classifier, and a difference whose log densities are not both finite out of the mean, each
+  counted. Nothing that is not finite is compared.
+
+Neither reading is a verdict of the posterior: the record says what each found.
+`tests/test_set_checks.py` pins the classifier's stopping and its chance rate (within three errors
+of 0.5 on one set of representations split in two, at least 19 times in 20 seeds), the paired
+difference, a step check whose observations are made up, leaving out and counting what it cannot
+read, and a tiny step check on the card; `tests/test_set_simulation.py` pins the simulation at half
+the step, the kernel's printed source the same at both steps.
+
+## The use of each part of the input
+
+A set posterior's encoder reads several parts of each recording: the learned part's response, drive
+and spectrogram, each chosen statistic set's numbers, the offset and the log scale, the tag of the
+recording's condition and its length ([The set encoder](#the-set-encoder)). How much the posterior
+leans on each is read by replacing it, alone, by its mean, and measuring how far the loss rises
+(`core.SBI.set_checks.input_use_sets`; the command line's
+[sets input-use](command-line.md#sets-input-use)).
+
+- **The rows.** Two draws of rows of the posterior's family, each drawn and simulated as the training
+  draws and simulates its validation, from the check's own seed: the held-out rows, then as many
+  more standing in for the training's.
+- **The means.** Each part's mean is taken over every recording of the stand-in rows that reads it,
+  spontaneous recordings among them, a column at a time: the response and each drive's track over
+  each recording's own frames, the spectrogram over its windows, a number only where the encoder
+  reads it (a number whose flag is down is not read), the tag only where a condition is present.
+  A column no recording reads is held at 0.
+- **The replacement.** Each held-out row is read as it is, and then with each part in turn replaced
+  by its mean where the encoder reads it, inside its reading of recordings of several lengths at
+  once: a replaced part reads nothing a recording does not hold, and a number whose flag is down
+  stays unread. With none replaced the reading is the same, bit for bit.
+- **The rise.** For each part, the mean over the held-out rows of the loss (the negative log density
+  of the row's truth given its representation) with the part replaced, less the loss as it is, and
+  its standard error over the rows. A row none of whose recordings is finite is left out of every
+  reading, and a row either of whose losses is not finite out of that part's rise, each counted.
+
+The rises are reported, not judged: a part whose rise is near 0 is one the posterior reads little of,
+not one it should not read. `tests/test_set_encoder.py` pins the replacement, each part changing only
+what reads it and entering where it is read; `tests/test_set_checks.py` pins a tiny input use on the
+card.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.
