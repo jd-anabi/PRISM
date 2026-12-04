@@ -18,11 +18,14 @@ recordings of 1 to 2 s, its networks fresh:
       their order; the inference's record holds the samples and each recording's in-distribution reading, and the
       command line's list and show read both;
     * a recording flagged by any of the three parts, its element's distance, its numbers' excursion past the scaling's
-      range, or a number past the range the training read by any amount, is warned about by its number and its file,
-      the number past the range named with its value and the range, and the inference still runs and writes its
-      records, the posterior's range as it was; a number whose flag is down is never read against the range; one whose
-      element lies past the distance threshold alone is warned about by its distance; a posterior that holds no
-      element spread checks the range alone, says so once, and records that the spread was not read;
+      range, or a number past the range the training read by any amount (the least a float32 can lie past it), is
+      warned about by its number and its file, the number past the range named with its value and the range, and the
+      inference still runs and writes its records, the posterior's range as it was; a warning names five numbers past
+      the range at most and counts the rest, which the results name; a number whose range the training never read is
+      named so; a number whose flag is down is never read against the range; one whose element lies past the distance
+      threshold alone is warned about by its distance; a recording that is not finite reads as nothing, and the next
+      keeps its own reading; a posterior that holds no element spread checks the range alone, says so once, and
+      records that the spread was not read;
     * each check of a recording refuses before anything is reduced, naming the recording and the setting at fault, and
       nothing is written; an experiment that records otherwise than the posterior's is refused the same way; so are the
       counts a set is held to at their fewest, a condition from a family that draws spontaneous recordings alone, and
@@ -35,7 +38,8 @@ recordings of 1 to 2 s, its networks fresh:
     * today's observation loader refuses an observation of sets by its mode; an observation of sets reads back with
       its recordings, each with its condition, its frame interval, its frames, its length and its file, and one whose
       file of recordings no longer gives its digest, of another model or of another mode is refused under the
-      observation.
+      observation; so is one whose file of recordings is garbage, cut short or of another shape, or whose record
+      lacks a part or holds one of another shape, and nothing else escapes the loader.
 On the card: a posterior a tiny training wrote is read back on the card and draws samples from two recordings, every one
 inside the box.
 
@@ -367,6 +371,53 @@ def test_a_set_observation_loads_and_its_digest_is_checked(cfg, held, store, tmp
     assert refused.value.field == "observation" and "digest" in str(refused.value), str(refused.value)
 
 
+def _without(body: dict, key: str) -> dict:
+    return {name: value for name, value in body.items() if name != key}
+
+
+@pytest.mark.parametrize("raw, payload, body, said", [
+    (b"this is not a file of recordings\n" * 8, None, None, "file of recordings"),
+    (b"\x80\x02.", None, None, "file of recordings"),
+    ("half", None, None, "file of recordings"),
+    (None, [1, 2], None, "file of recordings"),
+    (None, {"recordings": [1, 2]}, None, "file of recordings"),
+    (None, {"recordings": torch.tensor(3.0)}, None, "file of recordings"),
+    (None, {"traces": "kept"}, None, "file of recordings"),
+    (None, None, lambda body: {**body, "conditioning": _without(body["conditioning"], "channel")}, "lacks 'channel'"),
+    (None, None, lambda body: {**body, "source": None}, "record that cannot be read"),
+], ids=["garbage", "a-pickle-of-nothing", "truncated", "foreign-list", "foreign-numbers", "foreign-one-number",
+        "missing-key-in-the-file", "missing-key-in-the-record", "a-record-of-another-shape"])
+def test_an_observation_whose_file_or_record_cannot_be_read_is_refused_under_the_observation(cfg, held, store,
+                                                                                              tmp_path, raw, payload,
+                                                                                              body, said):
+    """An observation of sets whose file of recordings is garbage, a pickle of nothing, cut short, a file of another
+    shape or one that lacks its recordings, or whose record lacks a part it reads or holds one of another shape, is
+    refused under the observation, naming it; nothing else escapes the loader."""
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment,
+                                         [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)], n_samples=4,
+                                         store=store)
+    ref = inference.manifest.parents["observation"]
+    kept = store.get("observation", ref)
+    whole = (store.path("observation", ref) / set_inference.RECORDINGS_FILE).read_bytes()
+    with store.create("observation", cfg) as w:
+        file = w.payload(set_inference.RECORDINGS_FILE)
+        if raw == "half":
+            file.write_bytes(whole[:len(whole) // 2])
+        elif raw is not None:
+            file.write_bytes(raw)
+        elif payload is not None:
+            torch.save(payload, file)
+        else:
+            file.write_bytes(whole)
+        w.body = dict(kept.body) if body is None else body(dict(kept.body))
+    with pytest.raises(Refusal) as refused:
+        set_inference.load_set_observation(store, cfg, w.id)
+    message = str(refused.value)
+    assert refused.value.field == "observation", (refused.value.field, message)
+    assert f"Observation '{w.id}'" in message and said in message, message
+    assert "weights_only" not in message and not message.endswith(": ."), message
+
+
 # ── in distribution ──────────────────────────────────────────────────────────────────────────────────────────────────
 def _inputs_of(batch) -> torch.Tensor:
     """The first recording of ``batch``'s one group: its numbers, then its offset and its log scale, as reduced."""
@@ -379,8 +430,9 @@ _NAMES = list(_GENERIC[0].names) + ["offset", "log_scale"]
 
 def test_a_number_past_the_range_by_any_amount_is_named(cfg, held, store, tmp_path, caplog):
     """The range the posterior's training read set to a recording's own inputs: the recording lies inside it, its ends
-    included. One number's upper end then set 1e-6 under the recording's value: the recording is flagged by that number
-    alone, its name, its set, its value and the range in its reading and in the warning. A number whose flag is down
+    included. One number's upper end then set to the largest float32 below the recording's value, the least amount it
+    can lie past: the recording is flagged by that number alone, its name, its set, its value and the range in its
+    reading and in the warning. A number whose flag is down
     for the recording, a spontaneous recording's gain at its tone, is never read: its range, set to leave out the
     recording's 0, flags nothing."""
     posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
@@ -399,9 +451,10 @@ def test_a_number_past_the_range_by_any_amount_is_named(cfg, held, store, tmp_pa
     flags = flags_of(_GENERIC)
     place = next(place for place, flag in enumerate(flags) if flag < 0 and 0.01 < abs(float(read[place])) < 100.0)
     value = float(read[place])
-    encoder.seen_hi[place] = value - 1e-6
+    below = torch.nextafter(torch.tensor(value, dtype=torch.float32), torch.tensor(-math.inf, dtype=torch.float32))
+    encoder.seen_hi[place] = below
     hi = float(encoder.seen_hi[place])
-    assert value - 2e-6 < hi < value, (value, hi)
+    assert hi < value and float(torch.nextafter(below, torch.tensor(math.inf))) == value, (value, hi)
     (past,) = set_inference.in_distribution(posterior, batch, tags)
     assert past.outside is True
     assert past.past_range == (set_inference.PastRange(name=_NAMES[place], set="generic", value=value, lo=value,
@@ -696,6 +749,73 @@ def test_a_recordings_element_far_from_the_training_ones_is_warned_by_its_distan
     assert "squared distance" in warned[0] and "(the threshold, their 99.9th percentile, is 0)" in warned[0], warned
     (reading,) = inference.results["recordings"]
     assert reading["outside"] is True and reading["distance"] > 0.0 and reading["excursion"] <= 1e30
+
+
+def test_a_warning_names_five_numbers_past_the_range_and_counts_the_rest(cfg, held, store, tmp_path, caplog):
+    """Every number the range reads set past it, more than five: the warning counts them, names the first five, each
+    with its value and the range, and says how many more the inference's results name; the results name every one."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    path = _ok(tmp_path, "a")
+    given = [GivenRecording(path, None, _INTERVAL)]
+    read = _inputs_of(_reduced(cfg, posterior, held.experiment, given)[0])
+    encoder = posterior.encoder
+    encoder.seen_hi.copy_(read - read.abs() * 0.5 - 1.0)
+    encoder.seen_lo.copy_(encoder.seen_hi - 1.0)
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, given, n_samples=8, store=store)
+    (reading,) = inference.results["recordings"]
+    past = [set_inference.PastRange(**one) for one in reading["past_range"]]
+    n, named = len(past), set_inference._NAMED_PAST
+    assert n > named, n
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1 and f"{n} of its numbers lie past the full range" in warned[0], warned
+    assert all(set_inference._past_said(one) in warned[0] for one in past[:named]), warned
+    assert not any(set_inference._past_said(one) in warned[0] for one in past[named:]), warned
+    assert f"; and {n - named} more, each named in the inference's results" in warned[0], warned
+
+
+def test_a_number_whose_range_the_training_never_read_is_named_so(cfg, held, store, tmp_path, caplog):
+    """A number whose range the training never read, its ends as a fresh encoder holds them (+inf and -inf), lies past
+    it whatever its value: the results name it with its value and no ends, and the warning says the training never
+    read it."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    path = _ok(tmp_path, "a")
+    given = [GivenRecording(path, None, _INTERVAL)]
+    read = _inputs_of(_reduced(cfg, posterior, held.experiment, given)[0])
+    place = _NAMES.index("offset")
+    posterior.encoder.seen_lo[place] = math.inf
+    posterior.encoder.seen_hi[place] = -math.inf
+    caplog.set_level(logging.INFO, logger="core")
+    inference = set_inference.infer_sets(cfg, posterior, held.experiment, given, n_samples=8, store=store)
+    (reading,) = inference.results["recordings"]
+    assert reading["past_range"] == [{"name": "offset", "set": None, "value": float(read[place]), "lo": None,
+                                      "hi": None}], reading
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert len(warned) == 1, warned
+    assert f"the offset is {float(read[place]):.9g}, which the training never read" in warned[0], warned
+
+
+def test_a_recording_that_is_not_finite_reads_as_nothing_and_the_next_keeps_its_own_reading(cfg, held, tmp_path):
+    """Two recordings read with the element spread, the first then marked not finite, its trace and its numbers made
+    NaN: it reads as nothing (no distance, no excursion, no number past the range, not outside), and the second keeps
+    the reading it has beside a finite first, its element's distance and excursion its own."""
+    posterior = set_records.load_set_posterior(held.store, cfg, held.posterior.id)
+    assert posterior.spread is not None
+    given = [GivenRecording(str(_recording(tmp_path, "a", 1500, seed=21)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "b", 1500, seed=22, scale=3.0)), None, _INTERVAL)]
+    batch, tags = _reduced(cfg, posterior, held.experiment, given)
+    whole = set_inference.in_distribution(posterior, batch, tags)
+    assert whole[0].distance != whole[1].distance, whole
+    (group,) = batch.groups
+    keep = torch.tensor([False, True], device=group.finite.device)
+    broken = replace(group, finite=group.finite & keep, traces=torch.where(keep[:, None], group.traces, math.nan),
+                     statistics=torch.where(keep[:, None], group.statistics, math.nan),
+                     offset=torch.where(keep, group.offset, math.nan),
+                     log_scale=torch.where(keep, group.log_scale, math.nan))
+    first, second = set_inference.in_distribution(posterior, replace(batch, groups=(broken,)), tags)
+    assert (first.finite, first.distance, first.distance_threshold, first.excursion, first.excursion_threshold,
+            first.past_range, first.outside) == (False, None, None, None, None, (), False), first
+    assert second == whole[1], (second, whole[1])
 
 
 def test_the_results_copy_to_read_is_written_by_the_atomic_writer(cfg, held, store, tmp_path, monkeypatch):

@@ -370,7 +370,7 @@ and the session guards).
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (46 tests, 1 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (58 tests, 1 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -380,10 +380,12 @@ and the session guards).
   interval and length, and the inference's its samples and each recording's in-distribution
   reading; a recording past the scaling's range warned about by its excursion and the inference
   run, one far from the training's elements warned about by its distance, a number past the range
-  the training read by any amount named with its value and the range (a number whose flag is down
-  never read), a recording flagged by each part alone warned about with both records written and
-  the range left as it was, and a posterior with no element spread checking the range alone and
-  saying so; each check of a recording (a missing file, a file of two columns, of
+  the training read by any amount, down to the least a float32 can lie past it, named with its value
+  and the range (a number whose flag is down never read; a warning naming five at most and counting
+  the rest; a number whose range the training never read named so), a recording flagged by each
+  part alone warned about with both records written and the range left as it was, a recording that
+  is not finite read as nothing and the next keeping its own reading, and a posterior with no
+  element spread checking the range alone and saying so; each check of a recording (a missing file, a file of two columns, of
   numbers not finite or of text, a condition unknown or one whose settings lie outside the family,
   more recordings than a set holds, too few frames, too few for the learned part, a length past the
   family's longest, no frame interval or one off the experiment's) refusing before anything is
@@ -396,8 +398,9 @@ and the session guards).
   written by the atomic writer, and a stop between the two records leaving the observation;
   today's observation loader refusing an observation of sets; and an observation of sets read back
   with its recordings, their conditions, frame intervals, lengths and files, one whose file of
-  recordings was changed refused by its digest, and one of another model or mode refused, each under
-  the observation; and a narrowed set posterior reading recordings other than the observation its
+  recordings was changed refused by its digest, one of another model or mode refused, and one whose
+  file of recordings is garbage, cut short or of another shape, or whose record lacks a part or holds
+  one of another shape, refused, each under the observation; and a narrowed set posterior reading recordings other than the observation its
   region was drawn around only with the consent to, the reading warned about and the consent
   recorded, and never recordings of another design, whatever is given, naming the recording, before
   anything is written. On the card, a posterior a tiny

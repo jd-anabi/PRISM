@@ -92,6 +92,7 @@ import json
 import logging
 import math
 import numbers
+import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -910,8 +911,9 @@ def condition_of(record) -> "experiments.Condition | None":
 def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
     """The observation of sets ``ref`` (a name or an id) of ``store``, read back for the configuration ``cfg`` (the
     module's account): refused under the observation for one that is not there, of another mode or another model, whose
-    record lacks a part it reads, whose file of recordings cannot be read or does not hold the recordings its record
-    describes, or whose recordings do not give its digest again."""
+    record lacks a part it reads or holds one of another shape, whose file of recordings cannot be read (garbage, cut
+    short, or of another shape) or does not hold the recordings its record describes, or whose recordings do not give
+    its digest again."""
     try:
         m = store.get("observation", ref)
         sub = store.path("observation", ref)
@@ -939,11 +941,20 @@ def load_set_observation(store, cfg, ref: str) -> LoadedSetObservation:
     except KeyError as missing:
         raise Refusal(f"Observation '{label}' has a record that lacks {missing.args[0]!r}, which every observation of "
                       f"sets holds: it was changed since it was written.", field="observation") from None
+    except (TypeError, ValueError, AttributeError, IndexError) as error:
+        raise Refusal(f"Observation '{label}' has a record that cannot be read ({str(error).rstrip('.')}): it was "
+                      f"changed since it was written.", field="observation") from None
     try:
         traces = torch.load(str(sub / RECORDINGS_FILE), map_location="cpu", weights_only=True)["recordings"]
-    except (OSError, RuntimeError, KeyError, TypeError, EOFError, ValueError) as error:
+        if not isinstance(traces, (list, tuple)) or not all(isinstance(trace, torch.Tensor) for trace in traces):
+            raise TypeError("it does not hold a list of recordings")
+    except (OSError, RuntimeError, KeyError, TypeError, EOFError, ValueError, IndexError, AttributeError,
+            pickle.UnpicklingError) as error:
+        # the weights-only reader's own message is about how else to read a file, which is no help here
+        said = str(error).rstrip(".") if str(error) and not isinstance(error, pickle.UnpicklingError) else (
+            "it is not a file of recordings")
         raise Refusal(f"Observation '{label}' has a file of recordings, {RECORDINGS_FILE}, that cannot be read: "
-                      f"{str(error).rstrip('.')}.", field="observation") from None
+                      f"{said}.", field="observation") from None
     frames = [int(trace.numel()) for trace in traces]
     if frames != [record[4] for record in records]:
         refuse(f"has a file of recordings, {RECORDINGS_FILE}, holding recordings of {frames} frames, and its record "
