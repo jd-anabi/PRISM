@@ -212,7 +212,12 @@ rules:
     was trained with: an edit inside that
     code (`fit_state.FIT_CODE`), even a comment, makes every training kept before it unresumable, so
     finish a kept training you want before such an edit. A resume reads the simulation set back
-    first (about four minutes at full size).
+    first (about four minutes at full size). A kept set training is resumed by `sets train
+    --resume-fit <id>`, given the same `--prior`, `--experiment`, `--set` and settings it was trained
+    with, while the code `set_fit_state.SET_FIT_CODE` names, the libraries, the card's kernel sources
+    and NVRTC's version are what it was trained with (an edit inside that code, even a comment, makes
+    every set training kept before it unresumable; another display driver is warned about, not
+    refused); it reads nothing back and makes its next pass at once.
 - Git: work directly on the local `main` branch — no feature branches, no worktrees (decided
   2026-09-11). Claude makes the local commits, one per logical step, never amended, ending with the
   Co-Authored-By line the harness provides. Commit messages are SHORT: a one-line subject, a brief
