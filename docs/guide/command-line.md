@@ -822,7 +822,7 @@ runs on the card alone.
 - `--posterior REF` — required: the set posterior to calibrate, by name or id, one `sets train` wrote over this bounds file.
 - `--design NAME` — required: the experiment whose recordings are the design, by its name; it must record the channel and the frame interval the posterior was trained on, and each of its recordings must be one the posterior's family could draw.
 - `--observations N` — the observations simulated at the design (default 1000).
-- `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
+- `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
@@ -835,7 +835,10 @@ drawn again past the simulator's fine-step guard; for each parameter, in the box
 coverage at each level with the level's line and whether it holds, its rank histogram of 20 bins,
 its mean coverage error and its narrowing; whether the design passes, every parameter holding at
 every level; the floor, the narrowing averaged over the box's parameters but `T`, with `T`'s apart;
-and the share of the finite recordings the in-distribution check flags, by part. The coverage table,
+the flow's draws that were not finite (`non_finite_draws`: the draws, the observations they were
+drawn for, and those with none finite, which are left out of every reading; each such draw is left
+out of its observation's ranks and spread, warned of); and the share of the finite recordings the
+in-distribution check flags, by part. The coverage table,
 the floor and the verdict are logged as `[sets]` lines. A narrowed posterior is calibrated on its
 region: its truths are drawn from its prior restricted to the region, at its round's design, and
 `results.accepted` lists `truncated`.

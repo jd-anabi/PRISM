@@ -1866,13 +1866,20 @@ given, and is one row of that family's designs; the experiment's own family bloc
   to the largest at or below n(1 + level)/2 of n draws, both ends included; it is read at 0.5, 0.8,
   0.9 and 0.95. Ranks are read in the coordinates the flow was trained in, the log box's z-scored by
   the training prior's draws: each parameter's map from them to the physical parameter is monotone,
-  so a truth's rank there is its rank among the physical draws.
+  so a truth's rank there is its rank among the physical draws. A draw of the flow any of whose
+  numbers is not finite is left out of its observation's ranks and spread, which are read over its
+  finite draws alone, its central interval its own; an observation with none is left out of every
+  reading; both are counted (`non_finite_draws`). While every draw is finite nothing changes.
 - **The line.** A parameter holds at a level when its coverage is at or above
   level − 4 · √(level · (1 − level) / n), n the observations read: four binomial errors under the
   level, about 0.862 at 0.9 for 1,000. Four errors, because a box of 13 parameters is read at four
   levels, 52 readings, and a posterior that is calibrated misses a line at four errors, on the normal
   approximation, about once in 600 designs at most; at two errors it would expect about one miss a
-  design.
+  design. With few draws a calibrated posterior's coverage is itself under the level: its truth's
+  rank is uniform over 0 to n, so it covers (hi − lo + 1)/(n + 1) of the time, 47/51 at 0.95 for 50
+  draws, which the line of 1,000 observations, 0.922, would fail more often than not. The line is
+  therefore taken under the lesser of the level and that expected coverage; at 1,000 draws, the
+  default, as at 40, the expected coverage is at or above every level and the line is the level's.
   Coverage above the level is allowed and reported: a posterior wider than it needs to be states its
   doubt truly, and the narrowing says how wide it is. A design passes when every parameter holds at
   every level. Beside the coverages stand each parameter's rank histogram, 20 bins, flat for a

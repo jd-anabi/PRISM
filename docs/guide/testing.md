@@ -402,7 +402,7 @@ and the session guards).
   recorded, and never recordings of another design, whatever is given, naming the recording, before
   anything is written. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
-  `tests/test_set_calibration.py` (14 tests, 1 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (17 tests, 1 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -410,7 +410,11 @@ and the session guards).
   validation's or another check's; its truths the trainer's rows at the check's seed, a time scale
   past the guard drawn again and counted, at the design given, the check's generator read for no
   design; a truth covered at a level inside the central interval of that mass, both ends included,
-  and a level's line four binomial errors under it; the floor averaged over the box's parameters but
+  and a level's line four binomial errors under it, or under a calibrated posterior's expected
+  coverage where few draws put that under the level; a flow draw that is not finite left out of its
+  observation's ranks and spread and counted, an observation with none left unranked, and with every
+  draw finite the ranks, spreads and results as they always were, bit for bit; the floor averaged
+  over the box's parameters but
   the temperature, reported apart; an observation none of whose recordings is finite left out and
   counted, and the record's parents, its design, its seed and its results; a seed of None drawn and
   recorded; the settings, the device, the seed and a design outside the family each refused under

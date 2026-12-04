@@ -4951,7 +4951,8 @@ def _leg_calibrate_sets(case, monkeypatch, tmp_path):
     monkeypatch.setattr(set_calibration, "simulated_observations", lambda *a, **k: simulated)
     monkeypatch.setattr(set_calibration, "read_observations", lambda *a, **k: (torch.zeros((2, 8)), []))
     monkeypatch.setattr(set_calibration, "ranked", lambda *a, **k: (torch.zeros((2, n), dtype=torch.int64),
-                                                                    torch.ones((2, n), dtype=torch.float64)))
+                                                                    torch.ones((2, n), dtype=torch.float64),
+                                                                    torch.full((2,), 4, dtype=torch.int64)))
     posterior = SimpleNamespace(id="posterior", name="", spread=None, estimator=None,
                                 manifest=SimpleNamespace(parents={"prior": "prior"},
                                                          body={"training": {"batch_frames": 1, "call_frames": 1}}))

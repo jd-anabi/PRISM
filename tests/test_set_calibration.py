@@ -210,6 +210,131 @@ class _Drawn:
         return self.values[:n, None, :].expand(n, rows, self.values.shape[1]).clone()
 
 
+class _Lost(_Drawn):
+    """The flow stand-in, some draws not finite: ``lost`` maps (draw, observation, parameter) to the value put there,
+    the observation counted in the call's rows."""
+
+    def __init__(self, values: torch.Tensor, lost: dict):
+        super().__init__(values)
+        self.lost = lost
+
+    def sample(self, shape, condition):
+        drawn = super().sample(shape, condition)
+        for (draw, row, column), value in self.lost.items():
+            if draw < drawn.shape[0] and row < drawn.shape[1]:
+                drawn[draw, row, column] = value
+        return drawn
+
+
+def _merged(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: int, draws: int):
+    """The ranks and the spreads of a flow all of whose draws are finite, as the calibration has always read them, one
+    observation at a time in batches of ``draws`` draws: each rank the draws below the truth, each spread the draws'
+    standard deviation with one degree of freedom taken, the batches' moments joined each about its own mean."""
+    ranks, spreads = [], []
+    for row in range(int(truths.shape[0])):
+        given, truth = condition[row:row + 1], truths[row:row + 1].to(torch.float32)
+        below = torch.zeros(truth.shape, dtype=torch.int64)
+        mean = torch.zeros(truth.shape, dtype=torch.float64)
+        squares = torch.zeros_like(mean)
+        seen = 0
+        while seen < n_samples:
+            take = min(draws, n_samples - seen)
+            drawn = estimator.sample((take,), given)
+            below += (drawn < truth).sum(dim=0)
+            values = drawn.to(torch.float64)
+            part = values.mean(dim=0)
+            total = seen + take
+            delta = part - mean
+            squares += ((values - part) ** 2).sum(dim=0) + delta ** 2 * (seen * take / total)
+            mean += delta * (take / total)
+            seen = total
+        ranks.append(below)
+        spreads.append((squares / (n_samples - 1)).sqrt())
+    return torch.cat(ranks), torch.cat(spreads)
+
+
+def test_a_flow_draw_that_is_not_finite_is_left_out_of_its_rank_and_counted(monkeypatch):
+    """Of 40 draws, 0 to 39, of two parameters, the first observation's draw 10 is not a number and the second's draw 30
+    is infinite in one parameter: each is left out of its observation's ranks and spreads in both parameters, which
+    are its 39 finite draws' alone, and counted. A truth at 20.5 has 20 finite draws below it in the first, 21 in the
+    second and 21 of 40 in the third; each coverage is read against its own observation's draws, the floor's reading
+    stays a number, and the results count the draws left out and the observations they were drawn for. With every draw
+    finite, in batches of 16 draws, the ranks and the spreads are what the calibration always read, bit for bit, and so
+    are the results."""
+    n = 40
+    values = torch.stack([torch.arange(n, dtype=torch.float32), 2.0 * torch.arange(n, dtype=torch.float32)], dim=1)
+    truths = torch.tensor([[20.5, 41.0]] * 3)
+    lost = _Lost(values, {(10, 0, 0): math.nan, (30, 1, 1): math.inf})
+    ranks, spreads, finite = set_calibration.ranked(lost, torch.zeros((3, 2)), truths, n)
+    assert finite.tolist() == [39, 39, 40]
+    assert ranks.tolist() == [[20, 20], [21, 21], [21, 21]]
+    for row, gone in ((0, 10), (1, 30), (2, None)):
+        kept = values.double()[[d for d in range(n) if d != gone]]
+        assert torch.allclose(spreads[row], kept.std(dim=0), rtol=1e-12, atol=0), row
+    results = set_calibration.calibration_results(["k", "x_scale"], ranks, spreads, n_samples=n, simulated=3,
+                                                  redrawn=0, finite=finite)
+    assert results["non_finite_draws"] == {"draws": 2, "observations": 2, "unranked": 0}
+    assert all(math.isfinite(entry["narrowing"]) for entry in results["parameters"])
+    assert math.isfinite(results["floor"]["spread"])
+    for entry in results["parameters"]:
+        assert sum(entry["rank_histogram"]) == 3
+        at = {level["level"]: level for level in entry["coverage"]}
+        assert at[0.5]["coverage"] == 1.0, at
+    # every draw finite, in batches of 16: the ranks and the spreads as they always were, bit for bit
+    monkeypatch.setattr(set_calibration, "PROCESSOR_DRAWS", 16)
+    whole = _Drawn(values)
+    ranks, spreads, finite = set_calibration.ranked(whole, torch.zeros((3, 2)), truths, n)
+    before_ranks, before_spreads = _merged(whole, torch.zeros((3, 2)), truths, n, 16)
+    assert torch.equal(ranks, before_ranks) and torch.equal(spreads, before_spreads)
+    assert finite.tolist() == [n] * 3
+    given = set_calibration.calibration_results(["k", "x_scale"], ranks, spreads, n_samples=n, simulated=3,
+                                                redrawn=0, finite=finite)
+    alone = set_calibration.calibration_results(["k", "x_scale"], ranks, spreads, n_samples=n, simulated=3, redrawn=0)
+    assert given == alone and given["non_finite_draws"] == {"draws": 0, "observations": 0, "unranked": 0}
+
+
+def test_an_observation_with_no_finite_draw_is_left_out_of_its_readings_and_counted():
+    """An observation every draw of which is not finite has no rank: it is left out of the coverages, the histogram and
+    the narrowing, and counted as unranked; the others are read as they are."""
+    n = 40
+    values = torch.arange(n, dtype=torch.float32)[:, None]
+    lost = _Lost(values, {(d, 1, 0): math.nan for d in range(n)})
+    ranks, spreads, finite = set_calibration.ranked(lost, torch.zeros((3, 2)), torch.tensor([[20.5]] * 3), n)
+    assert finite.tolist() == [40, 0, 40]
+    results = set_calibration.calibration_results(["k"], ranks, spreads, n_samples=n, simulated=3, redrawn=0,
+                                                  finite=finite)
+    assert results["non_finite_draws"] == {"draws": 40, "observations": 1, "unranked": 1}
+    (only,) = results["parameters"]
+    assert sum(only["rank_histogram"]) == 2 and math.isfinite(only["narrowing"])
+    assert all(level["line"] == set_calibration.coverage_line(level["level"], 2) for level in only["coverage"])
+
+
+def test_a_calibrated_posterior_holds_its_line_at_few_draws():
+    """A calibrated posterior's rank is uniform over 0 to the draws, so its expected coverage at a level is the share of
+    those ranks the central interval holds, (hi - lo + 1) / (n + 1): at 50 draws 25/51 at 0.5, 45/51 at 0.9 and 47/51
+    at 0.95, under the level. Each line is taken under the lesser of the level and that share, so that ranks exactly
+    uniform over 0 to 50, twenty of each, hold at every level, though at 0.95 their coverage lies under the line the
+    level alone would give. Where the share is at or above the level, at 40 draws and at 1,000, the line is the
+    level's, as it always was."""
+    n, each = 50, 20
+    ranks = torch.arange(n + 1).repeat_interleave(each)[:, None]
+    read = int(ranks.shape[0])
+    results = set_calibration.calibration_results(["k"], ranks, torch.ones((read, 1), dtype=torch.float64),
+                                                  n_samples=n, simulated=read, redrawn=0)
+    (only,) = results["parameters"]
+    at = {level["level"]: level for level in only["coverage"]}
+    for level, share in ((0.5, 25 / 51), (0.8, 41 / 51), (0.9, 45 / 51), (0.95, 47 / 51)):
+        lo, hi = set_calibration.central(n, level)
+        assert (hi - lo + 1) / (n + 1) == pytest.approx(share) and at[level]["coverage"] == pytest.approx(share)
+        assert at[level]["line"] == set_calibration.coverage_line(min(level, share), read), level
+        assert at[level]["holds"], at[level]
+    assert at[0.95]["coverage"] < set_calibration.coverage_line(0.95, read)
+    for many in (40, 1000):
+        for level in _LEVELS:
+            lo, hi = set_calibration.central(many, level)
+            assert (hi - lo + 1) / (many + 1) >= level, (many, level)
+
+
 def test_coverage_counts_the_truth_inside_the_central_interval():
     """Of 40 draws, 0 to 39, a truth with r draws below it lies inside the central interval of mass L when r/40 lies
     from (1 - L) / 2 to (1 + L) / 2, both edges included, counted exactly: at 0.5 from 10 to 30, at 0.8 from 4 to 36,
@@ -220,7 +345,7 @@ def test_coverage_counts_the_truth_inside_the_central_interval():
         assert set_calibration.central(n, level) == (lo, hi), level
         wanted = [lo - 1, lo, hi, hi + 1]
         truths = torch.tensor([[r - 0.5] for r in wanted])
-        ranks, spreads = set_calibration.ranked(_Drawn(values), torch.zeros((4, 3)), truths, n)
+        ranks, spreads, _finite = set_calibration.ranked(_Drawn(values), torch.zeros((4, 3)), truths, n)
         assert ranks[:, 0].tolist() == wanted, level
         results = set_calibration.calibration_results(["k"], ranks, spreads, n_samples=n, simulated=4, redrawn=0)
         (only,) = results["parameters"]
@@ -264,7 +389,7 @@ def test_the_floor_averages_the_spread_over_the_parameters_but_the_temperature()
     assert without["floor"]["spread"] == pytest.approx((1.0 + 0.6 + 0.3) / 3)
     values = torch.randn((1000, 3), generator=torch.Generator().manual_seed(4), dtype=torch.float64)
     values = ((values - values.mean(dim=0)) / values.std(dim=0)).to(torch.float32)
-    ranks, spreads = set_calibration.ranked(_Drawn(values), torch.zeros((5, 2)), torch.zeros((5, 3)), 1000)
+    ranks, spreads, _finite = set_calibration.ranked(_Drawn(values), torch.zeros((5, 2)), torch.zeros((5, 3)), 1000)
     prior_like = set_calibration.calibration_results(["k", "T", "x_scale"], ranks, spreads, n_samples=1000,
                                                      simulated=5, redrawn=0)
     assert prior_like["floor"]["spread"] == pytest.approx(1.0, abs=1e-6)
@@ -326,7 +451,8 @@ def test_an_unreadable_observation_is_out_of_n_and_counted(cfg, held, monkeypatc
     assert manifest.config["n_samples"] == 40 and manifest.config["seed"] == 5
     results = loaded.results
     assert set(results) == {"mode", "check", "design", "seed", "n_samples", "observations", "parameters", "passes",
-                            "floor", "in_distribution"}
+                            "floor", "non_finite_draws", "in_distribution"}
+    assert results["non_finite_draws"] == {"draws": 0, "observations": 0, "unranked": 0}
     assert results["mode"] == "sets" and results["check"] == "calibration"
     assert results["design"] == {"name": "design", "sha256": digest} and results["seed"] == 5
     assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == results
@@ -359,6 +485,7 @@ def test_a_calibration_refuses_before_anything_is_spent(cfg, held, monkeypatch):
 
     monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
     monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    before = [(row.id, row.complete) for row in held.store.list("calibration")]
     for knobs, field in ((dict(observations=0), "observations"), (dict(n_samples=0), "n_samples"),
                          (dict(device="cpu"), "device"), (dict(seed=-1), "seed"),
                          (dict(design=_design(held.experiment, (None, 5.0))), "design")):
@@ -366,8 +493,7 @@ def test_a_calibration_refuses_before_anything_is_spent(cfg, held, monkeypatch):
         with pytest.raises(Refusal) as refused:
             set_calibration.calibrate_sets(cfg, held.posterior, given.pop("design"), store=held.store, **given)
         assert refused.value.field == field, (knobs, refused.value.field, str(refused.value))
-    assert held.store.list("calibration") == [] or all(row.name == "unreadable"
-                                                       for row in held.store.list("calibration"))
+    assert [(row.id, row.complete) for row in held.store.list("calibration")] == before, "nothing was written"
 
 
 def test_a_seed_of_none_is_drawn_and_recorded(cfg, held, monkeypatch):

@@ -49,7 +49,10 @@ go once read; each recording is read against what the posterior was trained on (
 the share of the finite recordings each part flags is recorded. An observation none of whose recordings is finite is
 left out of the observations read, and counted. For each readable observation, ``n_samples`` draws of the flow given
 its representation (``ranked``), in the coordinates the flow was trained in: each parameter's map into the physical
-parameters is monotone, so a draw's rank there is its rank among the physical draws. The draws are drawn in batches
+parameters is monotone, so a draw's rank there is its rank among the physical draws. A draw any of whose numbers is
+not finite is left out of its observation's ranks and spread, in every parameter, which are read over its finite draws
+alone, and counted; while every draw is finite they are read as they always were, bit for bit. The draws are drawn in
+batches
 sized by the room the memory limit leaves on the card (``DRAW_SHARE`` of it, a batch's memory measured on a small one
 times ``set_training.MARGIN``), as many observations a batch as hold all their draws, a power of two, or one
 observation's draws a power of two at a time; on the processor ``PROCESSOR_DRAWS`` draws a batch. The same seed gives
@@ -62,15 +65,22 @@ lies in the central interval of that mass (``central``, both ends included); the
 at or above, coverage above the level allowed; whether every level holds; the rank histogram, ``BINS`` bins over the
 ranks 0 to ``n_samples``; the mean coverage error, the mean of the distances of the four coverages from their levels;
 and the narrowing, the standard deviation of its draws in the flow's coordinates averaged over the observations read,
-the prior's spread there being 1. The floor's reading is the narrowing averaged over the box's parameters but the
-temperature ``T``, which is reported apart (None for a box without it). The design passes when every parameter holds.
+the spread of the rows the posterior was trained on being 1 there (the prior's, or a narrowed posterior's region's). The
+line is taken under the lesser of the level and a calibrated posterior's expected coverage over the draws
+(``expected_coverage``), which lies under the level at some levels for few draws (47/51 at 0.95 for 50), so that a
+calibrated posterior read on few draws is not failed for their count; at 1,000 draws, as at 40, the expected coverage
+is at or above every level and the line is the level's. An observation whose draws are not all finite is read among
+its own finite draws, its central interval and its histogram's bins its own, one with none left out of every reading,
+and the draws left out are counted (``non_finite_draws``: the draws, the observations they were drawn for, and those
+left unranked). The floor's reading is the narrowing averaged over the box's parameters but the temperature ``T``,
+which is reported apart (None for a box without it). The design passes when every parameter holds.
 
 THE RECORD. Kind ``calibration``, its parents the posterior and the prior it was trained from; its body holds its
 results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`` ``"sets"`` and ``check``
 ``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
 (``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
-time scales drawn again, each parameter's, whether the design passes, the floor, and the in-distribution check's
-shares; a narrowed posterior's results hold, under ``accepted``, the consents it was read under. ``results.json`` is
+time scales drawn again, each parameter's, whether the design passes, the floor, the flow's draws that were not finite,
+and the in-distribution check's shares; a narrowed posterior's results hold, under ``accepted``, the consents it was read under. ``results.json`` is
 a copy of them to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
@@ -348,6 +358,7 @@ def simulated_at(cfg, posterior, drawn: Drawn, *, device, step_divisor: int = 1)
             start += call.count
     finally:
         simulator.statistics.drop()
+    assert all(held["at"] == int(held["row"].shape[0]) for held in room.values()), "a length's room was not filled"
     groups = tuple(SetGroup(frames=length, **{field: held[field] for field in _GROUP_FIELDS})
                    for length, held in room.items())
     batch = SetBatch(groups=groups, designs=rows.designs, rows=rows.count)
@@ -418,42 +429,73 @@ def _draw_batch(estimator, condition: torch.Tensor, n_samples: int) -> tuple[int
 
 @torch.no_grad()
 def ranked(estimator, condition: torch.Tensor, truths: torch.Tensor, n_samples: int) -> tuple[torch.Tensor,
+                                                                                               torch.Tensor,
                                                                                                torch.Tensor]:
     """Each observation's rank of its truth among ``n_samples`` draws of the flow ``estimator`` given its
-    representation (``condition``, a row an observation), for each parameter, and the draws' standard deviation, in
-    the flow's coordinates (``truths``, a row an observation): (rows, parameters) int64 and float64 on the processor, a
-    rank the number of draws below the truth. Drawn from torch's generators, in batches as the module says; the
-    deviation is the draws' own, with one degree of freedom taken, NaN for a single draw."""
+    representation (``condition``, a row an observation), for each parameter, the draws' standard deviation, in the
+    flow's coordinates (``truths``, a row an observation), and how many of its draws were finite: (rows, parameters)
+    int64 and float64, and (rows,) int64, on the processor, a rank the number of finite draws below the truth. Drawn
+    from torch's generators, in batches as the module says; the deviation is the finite draws' own, with one degree of
+    freedom taken, NaN for one finite draw or none. A draw any of whose numbers is not finite is left out of its
+    observation's rank and deviation, in every parameter, and counted; while every draw is finite the ranks and the
+    deviations are read as they always were, bit for bit."""
     rows, params = int(truths.shape[0]), int(truths.shape[1])
     if rows == 0:
-        return torch.zeros((0, params), dtype=torch.int64), torch.zeros((0, params), dtype=torch.float64)
+        return (torch.zeros((0, params), dtype=torch.int64), torch.zeros((0, params), dtype=torch.float64),
+                torch.zeros(0, dtype=torch.int64))
     device = condition.device
     truths = truths.to(device=device, dtype=torch.float32)
     observations, draws = _draw_batch(estimator, condition, n_samples)
-    ranks, spreads = [], []
+    ranks, spreads, finite_draws = [], [], []
     for first in range(0, rows, observations):
         given, truth = condition[first:first + observations], truths[first:first + observations]
         below = torch.zeros(truth.shape, dtype=torch.int64, device=device)
         mean = torch.zeros(truth.shape, dtype=torch.float64, device=device)
         squares = torch.zeros_like(mean)
         seen = 0
+        # Each observation's finite draws so far, (observations, 1) float64, once a draw is not finite; None before.
+        counted = None
         while seen < n_samples:
             take = min(draws, n_samples - seen)
             drawn = estimator.sample((take,), given)
-            below += (drawn < truth).sum(dim=0)
-            values = drawn.to(torch.float64)
-            part = values.mean(dim=0)
-            # The batch's spread joined to the draws before it, each kept about its own mean.
-            total = seen + take
-            delta = part - mean
-            squares += ((values - part) ** 2).sum(dim=0) + delta ** 2 * (seen * take / total)
-            mean += delta * (take / total)
-            seen = total
+            finite = torch.isfinite(drawn).all(dim=-1, keepdim=True)
+            if counted is None and bool(finite.all()):
+                below += (drawn < truth).sum(dim=0)
+                values = drawn.to(torch.float64)
+                part = values.mean(dim=0)
+                # The batch's spread joined to the draws before it, each kept about its own mean.
+                total = seen + take
+                delta = part - mean
+                squares += ((values - part) ** 2).sum(dim=0) + delta ** 2 * (seen * take / total)
+                mean += delta * (take / total)
+                seen = total
+            else:
+                # As above, each observation over its own finite draws.
+                if counted is None:
+                    counted = torch.full((int(truth.shape[0]), 1), float(seen), dtype=torch.float64, device=device)
+                below += ((drawn < truth) & finite).sum(dim=0)
+                values = torch.where(finite, drawn.to(torch.float64), torch.zeros((), dtype=torch.float64,
+                                                                                  device=device))
+                got = finite.sum(dim=0).to(torch.float64)
+                part = values.sum(dim=0) / got.clamp(min=1.0)
+                total = counted + got
+                delta = part - mean
+                moved = torch.where(finite, values - part, torch.zeros((), dtype=torch.float64, device=device))
+                squares += (moved ** 2).sum(dim=0) + delta ** 2 * (counted * got / total.clamp(min=1.0))
+                mean += delta * (got / total.clamp(min=1.0))
+                counted = total
+                seen += take
             del drawn, values
         ranks.append(below.to("cpu"))
-        spreads.append((squares / (n_samples - 1)).sqrt().to("cpu") if n_samples > 1
-                       else torch.full(truth.shape, math.nan, dtype=torch.float64))
-    return torch.cat(ranks), torch.cat(spreads)
+        if counted is None:
+            finite_draws.append(torch.full((int(truth.shape[0]),), n_samples, dtype=torch.int64))
+            spreads.append((squares / (n_samples - 1)).sqrt().to("cpu") if n_samples > 1
+                           else torch.full(truth.shape, math.nan, dtype=torch.float64))
+        else:
+            finite_draws.append(counted[:, 0].round().to("cpu", torch.int64))
+            spread = (squares / (counted - 1.0).clamp(min=1.0)).sqrt()
+            spreads.append(torch.where(counted > 1.0, spread, torch.full_like(spread, math.nan)).to("cpu"))
+    return torch.cat(ranks), torch.cat(spreads), torch.cat(finite_draws)
 
 
 # ── the results ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -471,35 +513,76 @@ def coverage_line(level: float, n: int) -> float:
     return level - ERRORS_UNDER * math.sqrt(level * (1 - level) / n)
 
 
+def expected_coverage(n_samples: int, level: float) -> float:
+    """The coverage at ``level`` a calibrated posterior gives in expectation over ``n_samples`` draws: its truth's rank
+    is uniform over 0 to ``n_samples``, so it is the share of those ranks the central interval holds (``central``),
+    ``(hi - lo + 1) / (n_samples + 1)``. At or above the level for 1,000 draws and for 40 at every one of ``LEVELS``;
+    under it at some for fewer draws, 47/51 at 0.95 for 50."""
+    lo, hi = central(n_samples, level)
+    return max(0, hi - lo + 1) / (n_samples + 1)
+
+
 def _finite_or_none(value) -> "float | None":
     value = float(value)
     return value if math.isfinite(value) else None
 
 
 def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torch.Tensor, *, n_samples: int,
-                        simulated: int, redrawn: int) -> dict:
+                        simulated: int, redrawn: int, finite: "torch.Tensor | None" = None) -> dict:
     """The results of a calibration (the module's account) from each read observation's ``ranks`` among ``n_samples``
     draws and its draws' ``spreads``, (read, parameters) each, the parameters ``names`` in the box's order, of
-    ``simulated`` observations simulated, ``redrawn`` time scales drawn again: all but the in-distribution shares."""
+    ``simulated`` observations simulated, ``redrawn`` time scales drawn again: all but the in-distribution shares.
+    ``finite`` holds each observation's finite draws (``ranked``'s; every draw when None): an observation's rank is
+    read among its own, one with none is left out of every reading, and the draws left out are counted."""
     read = int(ranks.shape[0])
+    counts = None
+    if finite is not None:
+        finite = torch.as_tensor(finite).to("cpu", torch.int64).reshape(-1)
+        if not bool((finite == int(n_samples)).all()):
+            counts = finite
+    if counts is None:
+        each, kept, n_ranked = None, None, read
+        lost = {"draws": 0, "observations": 0, "unranked": 0}
+    else:
+        kept = counts > 0
+        each, n_ranked = counts[kept], int(kept.sum())
+        lost = {"draws": int((int(n_samples) - counts).sum()), "observations": int((counts < int(n_samples)).sum()),
+                "unranked": read - n_ranked}
     parameters = []
     for k, name in enumerate(names):
         rank = ranks[:, k].to("cpu", torch.int64)
+        if each is not None:
+            rank = rank[kept]
         coverage = []
         for level in LEVELS:
-            lo, hi = central(n_samples, level)
-            if read:
-                share = int(((rank >= lo) & (rank <= hi)).sum()) / read
-                line = coverage_line(level, read)
+            if each is None:
+                lo, hi = central(n_samples, level)
+                expected = expected_coverage(n_samples, level)
+            else:
+                ends = {n: central(n, level) for n in torch.unique(each).tolist()}
+                lo = torch.tensor([ends[n][0] for n in each.tolist()], dtype=torch.int64)
+                hi = torch.tensor([ends[n][1] for n in each.tolist()], dtype=torch.int64)
+                expected = (sum(expected_coverage(n, level) for n in each.tolist()) / n_ranked if n_ranked
+                            else level)
+            if n_ranked:
+                share = int(((rank >= lo) & (rank <= hi)).sum()) / n_ranked
+                line = coverage_line(min(level, expected), n_ranked)
                 coverage.append({"level": level, "coverage": share, "line": line, "holds": bool(share >= line)})
             else:
                 coverage.append({"level": level, "coverage": None, "line": None, "holds": False})
-        histogram = torch.bincount((rank * BINS) // (n_samples + 1), minlength=BINS).tolist()
+        if each is None:
+            histogram = torch.bincount((rank * BINS) // (n_samples + 1), minlength=BINS).tolist()
+            narrowed = _finite_or_none(spreads[:, k].mean()) if read else None
+        else:
+            histogram = torch.bincount((rank * BINS) // (each + 1), minlength=BINS).tolist()
+            column = spreads[:, k].to("cpu", torch.float64)[kept]
+            column = column[torch.isfinite(column)]
+            narrowed = _finite_or_none(column.mean()) if column.numel() else None
         errors = [abs(entry["coverage"] - entry["level"]) for entry in coverage if entry["coverage"] is not None]
         parameters.append({"name": name, "coverage": coverage, "holds": all(entry["holds"] for entry in coverage),
                            "rank_histogram": [int(count) for count in histogram],
                            "mean_coverage_error": sum(errors) / len(errors) if errors else None,
-                           "narrowing": _finite_or_none(spreads[:, k].mean()) if read else None})
+                           "narrowing": narrowed})
     narrowing = {entry["name"]: entry["narrowing"] for entry in parameters}
     floor = [name for name in names if name != TEMPERATURE]
     spread = [narrowing[name] for name in floor]
@@ -510,7 +593,8 @@ def calibration_results(names: Sequence[str], ranks: torch.Tensor, spreads: torc
             "passes": bool(read) and all(entry["holds"] for entry in parameters),
             "floor": {"parameters": floor,
                       "spread": sum(spread) / len(spread) if spread and None not in spread else None,
-                      "temperature": narrowing.get(TEMPERATURE)}}
+                      "temperature": narrowing.get(TEMPERATURE)},
+            "non_finite_draws": lost}
 
 
 def in_distribution_shares(readings: Sequence, element_spread: bool) -> dict:
@@ -605,12 +689,21 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
              + (f"; {left_out:,} left out, none of their recordings finite." if left_out else "."))
     condition = representation[readable.to(representation.device)]
     with rng.seeded(check_seed(DRAWS, seed), condition.device):
-        ranks, spreads = ranked(posterior.estimator, condition, simulated.rows.theta[readable], n)
+        ranks, spreads, finite = ranked(posterior.estimator, condition, simulated.rows.theta[readable], n)
     names = list(cfg.params_dict) + list(cfg.rescale_params)
     results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed,
                **calibration_results(names, ranks, spreads, n_samples=n, simulated=simulated.rows.count,
-                                     redrawn=simulated.redrawn),
+                                     redrawn=simulated.redrawn, finite=finite),
                "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
+    lost = results["non_finite_draws"]
+    if lost["draws"]:
+        log.warning(f"[sets] {lost['draws']:,} of the flow's draws, at {lost['observations']:,} observations, were not "
+                    f"finite: each is left out of its observation's ranks and spread, which are read over its finite "
+                    f"draws alone" + (f"; {lost['unranked']:,} observations had none, and are left out of every "
+                                      f"reading." if lost["unranked"] else "."))
+    if any(expected_coverage(n, level) < level for level in LEVELS):
+        log.info(f"[sets] at {n:,} draws a calibrated posterior's expected coverage lies under some levels (at 0.95, "
+                 f"{expected_coverage(n, 0.95):.4f}): each line there is taken under that expected coverage instead.")
     if set_inference.narrowed_region(posterior) is not None:
         results["accepted"] = set_inference.accepted_of(posterior)
     log.info(_described(results, design.name))
