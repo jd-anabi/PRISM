@@ -2,7 +2,9 @@
 conditions.
 
 ``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py);
-``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
+``average`` averages several set trainings of one design into one posterior that draws from each in turn, written as a
+posterior of its own (core/SBI/set_average.py), ``--posterior`` given once a member, the first's coordinates the
+average's; ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
 (core/SBI/set_inference.py); ``sbc`` calibrates one at a design, the recordings an experiment gives, on observations
 simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws against an observation by statistics a person
 can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
@@ -48,7 +50,8 @@ THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, 
 that read recorded recordings, ``infer`` and ``ppc``, consents to a narrowed posterior's reading recordings other than
 the observation its region was drawn around. When either is given, the loader is handed ``accept``
 (``config_args.accept_from``), and so are ``infer``'s and ``ppc``'s stages; when neither is, nothing is handed on, so
-that a narrowed posterior is refused by its loader, which says what it needs.
+that a narrowed posterior is refused by its loader, which says what it needs. ``average`` takes neither: a narrowed
+posterior is no training of the design, and it is refused as a member whatever is given.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -114,6 +117,9 @@ ROUND_INTERRUPT_NOTE = ("a narrowing round writes its posterior only when it fin
                         "round is kept as fit <id>, the same command with --resume-fit <id> continues it from its last "
                         "saved pass, in the region its rows were drawn in; otherwise nothing was kept, and the same "
                         "command starts it again, drawing the same region.")
+#: What Ctrl-C leaves behind in an average: nothing, since its record is written only once it is whole.
+AVERAGE_INTERRUPT_NOTE = ("an average of set posteriors writes its record only once it is whole, so nothing was kept; "
+                          "the same command starts it again.")
 #: What Ctrl-C leaves behind in a timing: nothing, since it keeps no training and writes its record only once whole.
 TIMING_INTERRUPT_NOTE = ("the timing of a set training keeps no training and writes its record only once it is whole, "
                          "so nothing was kept; the same command starts it again.")
@@ -306,6 +312,14 @@ def _train(args, store) -> int:
 
 def _timing(args, store) -> int:
     return _fit(args, store, "time_sets", _TIMING_KNOBS)
+
+
+def _average(args, store) -> int:
+    from core.SBI import set_average
+    cfg = _config(args)
+    average = set_average.average_sets(cfg, args.posteriors, name=args.name, note=args.note, store=store)
+    report(average)
+    return 0
 
 
 def _infer(args, store) -> int:
@@ -610,6 +624,18 @@ def _register_train(modes) -> None:
     train.set_defaults(handler=_train, chi_mode=False, chi_n_freqs=None, interrupt_note=TRAIN_INTERRUPT_NOTE)
 
 
+def _register_average(modes) -> None:
+    text = ("average several set trainings of one design into one posterior that draws from each in turn, written as a "
+            "posterior of its own")
+    average = modes.add_parser("average", help=text, description=text, allow_abbrev=False)
+    add_config_flags(average, chi=False)
+    add_name_flags(average)
+    average.add_argument("--posterior", dest="posteriors", action="append", required=True, metavar="REF",
+                         help="a set posterior to average, by its name or its id; give it once a member, two to eight "
+                              "of them, the first's coordinates the average's")
+    average.set_defaults(handler=_average, chi_mode=False, chi_n_freqs=None, interrupt_note=AVERAGE_INTERRUPT_NOTE)
+
+
 def _register_timing(modes) -> None:
     text = ("time a short set training, its preparation, one pass and its validation, and estimate the training's "
             "length up to its cap, keeping no training and no posterior")
@@ -784,11 +810,12 @@ def _register_round(modes) -> None:
 
 def register(sub) -> dict:
     """``{"sets": parent}``: the family's parent parser, its modes under ``mode``."""
-    text = ("train, time, infer on and check sets of recordings made under an experiment's conditions, and run them "
-            "end to end on the card")
+    text = ("train, average, time, infer on and check sets of recordings made under an experiment's conditions, and "
+            "run them end to end on the card")
     p = sub.add_parser("sets", help=text, description=text, allow_abbrev=False)
     modes = p.add_subparsers(dest="mode", required=True)
     _register_train(modes)
+    _register_average(modes)
     _register_infer(modes)
     _register_sbc(modes)
     _register_ppc(modes)

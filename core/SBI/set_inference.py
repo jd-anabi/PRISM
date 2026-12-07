@@ -45,7 +45,9 @@ element spread the training fitted holds (``hybrid.distances``, ``hybrid.excursi
 offset and its log scale against the full range the training read (``SetEncoder.widen``), raw, a number whose flag is
 0 not read, past it by any amount. A recording that any part flags is warned about, by its number and its file, naming
 each part, and the numbers past the range with their values and the range; the inference still runs. A posterior whose
-training fitted no element spread checks the range alone, and says so. Nothing read moves the range. The flow is drawn
+training fitted no element spread checks the range alone, and says so. Nothing read moves the range. An averaged
+posterior (core/SBI/set_average.py) reads each recording through every member, and a recording lies outside when any
+member's reading says so. The flow is drawn
 from given the representation, its draws put back from the z-scored coordinates the training drew in and through the
 box's bijection, built with the posterior's own log box, into the physical parameters.
 
@@ -492,7 +494,13 @@ def in_distribution(posterior, batch: SetBatch, tags: torch.Tensor) -> "list[Rea
     spread's threshold (``hybrid.distances``, ``hybrid.excursions``; neither for a posterior that holds no element
     spread), and each of its numbers, its offset and its log scale past the range the training read, by any amount,
     raw, as the scaling's clip reads them (``SetEncoder.range_read``: a number whose flag is 0 is not read). Reads the
-    posterior and moves nothing it holds."""
+    posterior and moves nothing it holds. An averaged posterior (core/SBI/set_average.py) is read member by member,
+    and each recording keeps the first member's reading that lies outside, else the first member's: it lies outside
+    when any member's reading says so."""
+    members = getattr(posterior, "members", ())
+    if members:
+        each = [in_distribution(member, batch, tags) for member in members]
+        return [next((reading for reading in readings if reading.outside), readings[0]) for readings in zip(*each)]
     encoder, spread = posterior.encoder, posterior.spread
     names = [(name, chosen.set.name) for chosen in posterior.sets for name in chosen.names]
     names += [("offset", None), ("log_scale", None)]

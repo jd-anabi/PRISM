@@ -1542,15 +1542,16 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     version, the inference from sets of recordings, which reads a bench recording's drive at its frames as the
     recordings call does, the calibration of a set posterior at a design, which runs the set simulation call, the
     readable predictive check, which runs it too, the step check and the use of each part of the input, which run it
-    too, and the narrowing round, which runs the set trainer; and, of the front ends, through the command line's family
-    of sets of recordings alone, which runs the set trainer, the inference, the calibration, the predictive check, the
-    step check, the input use and the narrowing round. Under core/, the
+    too, the narrowing round, which runs the set trainer, and the average of set posteriors, which reads their records;
+    and, of the front ends, through the command line's family of sets of recordings alone, which runs the set trainer,
+    the average, the inference, the calibration, the predictive check, the step check, the input use and the narrowing
+    round. Under core/, the
     files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the trainer's
     call core/SBI/training_rows.py, the set simulation call core/SBI/set_simulation.py, the design draws
     core/SBI/design_draws.py, the set trainer core/SBI/set_training.py, its records core/SBI/set_records.py, the
-    inference core/SBI/set_inference.py, the calibration core/SBI/set_calibration.py, the predictive check
-    core/SBI/set_predictive.py, the step check and the input use core/SBI/set_checks.py, the narrowing round
-    core/SBI/set_rounds.py, the fused simulator's two modules,
+    average core/SBI/set_average.py, the inference core/SBI/set_inference.py, the calibration
+    core/SBI/set_calibration.py, the predictive check core/SBI/set_predictive.py, the step check and the input use
+    core/SBI/set_checks.py, the narrowing round core/SBI/set_rounds.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with,
     through it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
     which takes the tool's entry from the package; no file of the window is among them. A module taken from a package
@@ -1572,9 +1573,9 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
-    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_calibration.py",
-            "core/SBI/set_checks.py", "core/SBI/set_inference.py", "core/SBI/set_predictive.py", "core/SBI/set_records.py",
-            "core/SBI/set_rounds.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
+    want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
+            "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
+            "core/SBI/set_predictive.py", "core/SBI/set_records.py", "core/SBI/set_rounds.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
             "core/SBI/training_rows.py",
             "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py",
             "core/tool/sets.py"]
@@ -1593,7 +1594,8 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/design_draws.py", "core/SBI/set_simulation.py", "core/SBI/set_encoder.py",
                          "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py",
                          "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
-                         "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/tool/sets.py")
+                         "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/SBI/set_average.py",
+                         "core/tool/sets.py")
 # Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
 # and of its out-of-memory handling, which the modules above read, keep their names.
 _TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (

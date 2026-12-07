@@ -1083,17 +1083,19 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_path):
-    """The family's nine modes, train, infer, sbc, ppc, step, input-use, round, timing and smoke, take none of today's
-    chi or cache flags and none of each other's; the consent to read a narrowed posterior is taken by every mode that
-    loads one, and the consent to read another observation by the two that read recorded recordings alone; no parser of
-    the family matches an abbreviated option. The timing of a short fit takes the training's flags but the resumption
-    of a kept one; the card test takes --device, --seed, --store-root and --prior alone, and is the one mode whose
-    store is a fresh temporary one unless --store-root names one. A bare ``sets`` names its modes. Ctrl-C gets each
-    mode's own note: a set training and a narrowing round name their kept training, an inference names the observation
-    a stop between its two records leaves, and how to remove it, a calibration, a predictive check, a step check, an
-    input use and a timing say that they keep nothing until they are whole, and the card test that what its finished
-    stages wrote stays in its store and nothing resumes it. ``--help`` costs no torch import, checked in a FRESH
-    interpreter because this process imported torch long ago."""
+    """The family's ten modes, train, average, infer, sbc, ppc, step, input-use, round, timing and smoke, take none of
+    today's chi or cache flags and none of each other's; the consent to read a narrowed posterior is taken by every mode
+    that loads one to read it, and the consent to read another observation by the two that read recorded recordings
+    alone; the average, which refuses a narrowed member whatever is given, takes neither, and takes its members, the
+    configuration and the names alone; no parser of the family matches an abbreviated option. The timing of a short fit
+    takes the training's flags but the resumption of a kept one; the card test takes --device, --seed, --store-root and
+    --prior alone, and is the one mode whose store is a fresh temporary one unless --store-root names one. A bare
+    ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and a narrowing round name their kept
+    training, an inference names the observation a stop between its two records leaves, and how to remove it, an
+    average, a calibration, a predictive check, a step check, an input use and a timing say that they keep nothing
+    until they are whole, and the card test that what its finished stages wrote stays in its store and nothing resumes
+    it. ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch long
+    ago."""
     import subprocess
     import sys
 
@@ -1102,18 +1104,22 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "infer", "sbc", "ppc", "step", "input-use", "round", "timing", "smoke"}, sorted(modes)
+    assert set(modes) == {"train", "average", "infer", "sbc", "ppc", "step", "input-use", "round", "timing",
+                          "smoke"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
     train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
     step, input_use, rounds = modes["step"], modes["input-use"], modes["round"]
-    timing, smoke = modes["timing"], modes["smoke"]
-    for mode in (train, infer, sbc, ppc, step, input_use, rounds, timing, smoke):
+    timing, smoke, average = modes["timing"], modes["smoke"], modes["average"]
+    for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing, smoke):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--cell", "--t-obs", "--num-runs",
                      "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
-    for mode in (train, infer, sbc, ppc, step, input_use, rounds, timing):
+    for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing):
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
         assert mode.get_default("temp_store_root") is None
+    assert set(average._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
+                                                   "--note", "--posterior"}
+    assert average._option_string_actions["--posterior"].required
     assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit"}
     assert set(smoke._option_string_actions) == {"-h", "--help", "--device", "--seed", "--store-root", "--prior"}
     assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
@@ -1164,10 +1170,11 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert "--resume-fit <id>" in tool_sets.ROUND_INTERRUPT_NOTE
     assert timing.get_default("interrupt_note") == tool_sets.TIMING_INTERRUPT_NOTE
     assert smoke.get_default("interrupt_note") == tool_sets.SMOKE_INTERRUPT_NOTE
+    assert average.get_default("interrupt_note") == tool_sets.AVERAGE_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,infer,sbc,ppc,step,input-use,round,timing,smoke}" in capsys.readouterr().err, \
+    assert "{train,average,infer,sbc,ppc,step,input-use,round,timing,smoke}" in capsys.readouterr().err, \
         "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
@@ -1204,6 +1211,11 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.INPUT_USE_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    monkeypatch.setattr("core.SBI.set_average.average_sets", _interrupted)
+    assert main(["sets", "average", *_cfg(bounds), "--posterior", "sp", "--posterior", "sq"]) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.AVERAGE_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
     assert main(_sets_round_argv(bounds)) == 130
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.ROUND_INTERRUPT_NOTE), err
@@ -1222,14 +1234,16 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
              "rc = [main(['sets', '--help']), main(['sets', 'train', '--help']), main(['sets', 'infer', '--help']),\n"
              "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help']), main(['sets', 'step', '--help']),\n"
              "      main(['sets', 'input-use', '--help']), main(['sets', 'round', '--help']),\n"
-             "      main(['sets', 'timing', '--help']), main(['sets', 'smoke', '--help'])]\n"
+             "      main(['sets', 'timing', '--help']), main(['sets', 'smoke', '--help']),\n"
+             "      main(['sets', 'average', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0] * 10 and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0] * 11 and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
-            and "{train,infer,sbc,ppc,step,input-use,round,timing,smoke}" in r.stdout), r.stdout
+            and "{train,average,infer,sbc,ppc,step,input-use,round,timing,smoke}" in r.stdout), r.stdout
+    assert "give it once a member" in " ".join(r.stdout.split()), r.stdout
     assert "--store-root PATH" in r.stdout, r.stdout
     assert "--hpd-level X" in r.stdout and "(default 0.999)" in r.stdout and "--accept-truncated" in r.stdout, r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout

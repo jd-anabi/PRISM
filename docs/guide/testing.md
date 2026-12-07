@@ -121,16 +121,16 @@ and the session guards).
     `tests/test_recordings.py` ([The kernel's card tests](#the-kernels-card-tests)), and the hybrid
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
-    check's, its step check's and input use's, its narrowing round's, and the card test's of the
-    whole route: 8 in
+    check's, its step check's and input use's, its narrowing round's, the averaged set posterior's,
+    and the card test's of the whole route: 8 in
     `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in
     `tests/test_set_inference.py`, 1 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2 in
-    `tests/test_set_rounds.py` and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 197 in all, in twenty-one
+    `tests/test_set_rounds.py`, 1 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
+    ([The representation's card tests](#the-representations-card-tests)); 198 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -505,6 +505,27 @@ and the session guards).
   row it simulated at that design and, but for round-off at the region's edges, inside the region,
   its posterior read back narrowed and an inference run with it on the observation's own recordings;
   and a round stopped after its first pass is saved, kept, and resumed in its region to its end.
+  `tests/test_set_average.py` (14 tests, 1 of them on the card): the averaged set posterior, which the
+  command line's [sets average](command-line.md#sets-average) writes
+  ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
+  typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
+  its own seed and z-scoring: on the processor, the record, its members its parents beside the prior,
+  each named by its id, its name and its file of states' digest, its batch sizes the members' least
+  divided by their count, read back by its name holding its members; an inference with an average,
+  its observation as wide as the members' widths together; the first member's draws its own, bit for
+  bit, another member's put in the first member's coordinates, each draw's member chosen with equal
+  chance within four binomial errors over 30,000 draws, the same seed the same draws; the density the
+  members' densities averaged, worked by hand; the encoder joining the members' readings in their
+  order; a recording outside when any member's reading says so; one member, more than eight, a member
+  named twice, one not there, a narrowed one, an average, and members of another experiment, other
+  statistic sets, another encoder or another prior, each refused under the posterior with nothing
+  written, and so are the use of each part of the input of an average and a narrowing round from one;
+  an average whose member was changed or deleted refused naming it, and a member the store will not
+  delete while an average names it; the command line's `sets average`, each refusal naming
+  `--posterior`; and a posterior of one training read, drawn from and its density given bit for bit
+  as before. On the card, two tiny trainings averaged, calibrated at a design of a spontaneous
+  recording and a tone, 8 observations of 50 draws, and checked by the predictive check, 2
+  observations, and by the step check, 8, each record's parent the average.
   `tests/test_set_card.py` (1 test, on the card): the card test of the whole route, which the command
   line's [sets smoke](command-line.md#sets-smoke) runs, end to end in a store of the test's own, the
   twin's tiny prior installed there and named by `--prior`: every stage framed and finished, each
@@ -513,15 +534,17 @@ and the session guards).
   inference from the narrowed posterior recording its consent.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
-  `tests/test_set_rounds.py` and `tests/test_set_card.py` writes a file: each writes to the suites'
-  temporary store, or `tests/test_set_checks.py` and `tests/test_set_card.py` to a store of their own
-  in a temporary folder, and the inference's, the predictive check's and the round's suites their
+  `tests/test_set_rounds.py`, `tests/test_set_average.py` and `tests/test_set_card.py` writes a file:
+  each writes to the suites' temporary store, or `tests/test_set_checks.py`,
+  `tests/test_set_average.py` and `tests/test_set_card.py` to stores of their own in temporary
+  folders, and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
-  `tests/test_set_checks.py`, `tests/test_set_rounds.py` and `tests/test_set_card.py` register the
-  models of your own from their files and take out at their end those they registered.
+  `tests/test_set_checks.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py` and
+  `tests/test_set_card.py` register the models of your own from their files and take out at their end
+  those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
 - **One pytest process at a time.** Two would share the card and the test model the fixtures install
@@ -1006,19 +1029,19 @@ three, `core/SBI/set_training.py`, `core/SBI/set_fit_state.py` and `core/SBI/set
 inference from sets of recordings, `core/SBI/set_inference.py`, the calibration of a set
 posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_predictive.py`, its step check and use of each part of the input,
-`core/SBI/set_checks.py`, and its narrowing round, `core/SBI/set_rounds.py`, are reached, of the
-front ends,
+`core/SBI/set_checks.py`, its narrowing round, `core/SBI/set_rounds.py`, and the averaged set
+posterior, `core/SBI/set_average.py`, are reached, of the front ends,
 by the command line's [sets](command-line.md#sets) family alone, and by no control of the window
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 104 gpu-marked tests of their fourteen suites, the card test's own among them, which run
-inside every fast gate when a card is present. After touching one of the sixteen, or
+tests are the 105 gpu-marked tests of their fifteen suites, the card test's own among them, which run
+inside every fast gate when a card is present. After touching one of the seventeen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_rounds.py tests/test_set_card.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1143,6 +1166,12 @@ which they run on the card, run them alone, from the repository root:
   stopped like a Ctrl-C right after its first pass is saved, kept after one pass with its region, and
   resumed from the kept round, drawing no region, to its end, its record saying it was resumed after
   two passes and the kept round let go.
+- `tests/test_set_average.py`, 1: two tiny trainings of the development family cut to recordings of
+  1 to 2 s (a pass of 64 rows, a validation of 32, two passes), from two seeds, averaged and read
+  back on the card, its batch the members' halved; a calibration of 8 observations of 50 draws, a
+  predictive check of 2 observations and a step check of 8, its observations read and left out making
+  8, at a design of a spontaneous recording of 1.5 s and a tone of 2 s, each record's parent the
+  average; the whole under 30 minutes.
 - `tests/test_set_card.py`, 1: the command line's `sets smoke` for the typed 3D model over the
   built-in Nadrowski model's tier-1 box, the twin's tiny prior installed in the test's own store and
   named by `--prior`: a training of three passes of 256 rows on the development family's own lengths
@@ -1161,7 +1190,8 @@ included; on 4 December, the 100 took 3 min 32 s, the step check's and input use
 and later on 4 December, the round's suite among them, the 101 took 3 min 56 s, the round's card
 test 20 s, its parent's training included; and later still that day, the timing's test and the
 card test of the whole route among them, the 103 took 4 min 42 s, the timing's test 21 s and the
-card test of the whole route 24 s.
+card test of the whole route 24 s. On 7 December, the averaged set posterior's card test alone took
+52 s, its two trainings included.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase

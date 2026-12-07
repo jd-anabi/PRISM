@@ -34,7 +34,9 @@ narrowed posterior's region is read from its record first, refused under the pos
 parent is not the record's parent posterior; then the posterior is refused, under the consent to read a narrowed
 posterior, without that consent (an ``Accept``'s ``truncated``), naming the observation its region was drawn around, and
 with it read back holding its region, the consent among those it was read under (``accepted``). An amortized posterior
-is read as it always was, whatever is accepted, holding no region and no consent.
+is read as it always was, whatever is accepted, holding no region and no consent. An averaged posterior, one whose
+``training`` holds ``averaged`` (core/SBI/set_average.py), is handed, past its mode and its model, to that module's
+reading, which reads each of its members by its id through this loader and holds them (``members``).
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
 simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
@@ -93,7 +95,9 @@ class LoadedSetPosterior(Loaded):
     experiment's family it was trained on; ``sets``, the statistic sets read, each a ``statistic_sets.Chosen``;
     ``spread``, the element spread (``hybrid.Spread``), or None when the training could not fit one;
     ``experiment``, the experiment read back from the record; ``region``, a narrowed posterior's region
-    (``set_rounds.SetRegion``), None for an amortized one; and ``accepted``, the consents it was read under."""
+    (``set_rounds.SetRegion``), None for an amortized one; ``accepted``, the consents it was read under; and
+    ``members``, an averaged posterior's members (core/SBI/set_average.py), each a ``LoadedSetPosterior``, in their
+    order, empty for a posterior of one training."""
     encoder: object = None
     estimator: object = None
     scaling: object = None
@@ -105,6 +109,7 @@ class LoadedSetPosterior(Loaded):
     experiment: object = None
     region: object = None
     accepted: list = field(default_factory=list)
+    members: tuple = ()
 
 
 # ── the networks ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -247,6 +252,10 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
                f"today's posterior loader, not as a set posterior.")
     if m.config.get("model") != cfg.model:
         refuse(f"was trained for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
+    training = body.get("training")
+    if isinstance(training, dict) and "averaged" in training:
+        from core.SBI import set_average  # the average's module reads this one's loader; read here, at its use
+        return set_average.read_averaged(store, cfg, m, refuse)
     region = None
     if body.get("truncation") is not None:
         from core.SBI import set_rounds  # the round's module imports this one's readers; read here, at its use

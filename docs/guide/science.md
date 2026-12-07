@@ -2126,6 +2126,59 @@ says where each rule is enforced on this path and the test that pins it.
 - **The region's mass has a bound,** as today's: the box misses at most K(1 − q) of the posterior's
   mass, so at 99.9 % along five directions it holds at least 99.5 %.
 
+## An averaged set posterior
+
+A single trained network of this kind tends to come out over-sure: its intervals a little too narrow,
+mostly in the tails, so that a calibration at a design finds a parameter's 95 % interval holding a few
+truths in a thousand fewer than it should. Averaging several trainings of the same design, each from a
+seed of its own, is the usual remedy: where the trainings disagree the average is wider than each,
+and where they agree it is as sharp. An averaged set posterior (`core.SBI.set_average`; the command
+line's [sets average](command-line.md#sets-average)) is such an average, written as a posterior of its
+own and read by its name wherever a set posterior is.
+
+- **The mixture.** Each draw comes from one member, chosen at random with equal chance, and the
+  density at a point is the members' densities there averaged. Each member's coordinates are its own,
+  z-scored by the mean μ_k and spread σ_k of its own training's rows, so a member's draws are put in
+  the first member's coordinates, (z_k σ_k + μ_k − μ_1) / σ_1, in double precision, and its density is
+  read at the point put in its own, times the change of coordinates' factor, the product of σ_1 / σ_k
+  over the parameters: p = (1/K) Σ_k p_k(z_k) Π σ_1 / σ_k, summed in logs. The first member's draws
+  are its own, bit for bit. A calibration reads the average's ranks in the first member's
+  coordinates; each parameter's map from one member's coordinates to another's is increasing, so a
+  truth's rank among the draws is the same in any of them.
+- **Why at random, with equal chance.** When every member is a correct posterior, a draw from a
+  member chosen at random, whatever the observation and the truth, is a draw from that posterior, so
+  the average is correct too and its ranks are spread evenly; when the members are each over-sure in
+  their own places, the average is wider there. Picking the member that fits best would be one
+  training again, over-sure as any; equal weights fit nothing more. The choice is one whole number a
+  draw, drawn after the members' draws from the generator a check seeds, so the same seed gives the
+  same draws.
+- **Every member reads every recording.** Each recording is read by each member's own encoder, their
+  representations joined in the members' order and each member's flow given its own, so the
+  representation an inference writes is as wide as the members' together. A recording lies outside
+  what the average was trained on when any member's reading says so. Because every recording a check
+  reads is read by every member, the sizes its batches and its simulation calls are cut by are the
+  members' least divided by their count, and at most eight members are averaged.
+- **One design.** The members are trainings of one design: one prior, one experiment, the same
+  statistic sets, learned part, encoder and flow shapes, simulator, clock, step divisor and grid of
+  lengths, and one box; only their seeds differ, and so their networks and their z-scorings. A
+  narrowed posterior is no training of the design, its rows drawn inside a region around one
+  observation, and is refused as a member, and so is an average.
+- **What it is not read by.** The use of each part of the input
+  ([The use of each part of the input](#the-use-of-each-part-of-the-input)) measures what one network
+  reads, and a narrowing round ([Narrowing a set posterior](#narrowing-a-set-posterior)) trains one
+  network from one parent's draws: both refuse an average, and each member is checked and narrowed on
+  its own.
+- **The floor still binds.** An average's spread along each parameter is at least its members' spread
+  averaged, and more where their draws' means disagree, so it could pass a calibration by being vague;
+  the calibration reads its narrowing as it reads any set
+  posterior's ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)), and
+  the floor holds it alike.
+
+`tests/test_set_average.py` pins the record, the draws put in the first member's coordinates, each
+member's share of 30,000 draws within four binomial errors of an equal one, the density worked by
+hand, the reading of each recording by every member, every refusal, and, on the card, an average of
+two tiny trainings calibrated and checked by the predictive check and the step check.
+
 ## Open questions
 
 Each is unknown today; each paragraph says what would settle it.

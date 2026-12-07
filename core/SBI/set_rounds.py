@@ -24,14 +24,15 @@ THE ROUND (``round_sets``). The rows are drawn from the prior the parent was tra
 nothing reweighted, every row at the observation's design, and trained on as a set training trains
 (``set_training.trained_posterior``, which says how a round's rows are drawn and checked). Before anything is drawn or
 trained, a round refuses: a level outside (0, 1), under the level; a count of directions that is not a whole number
-from 1 to the box's parameters, under the directions; a device that is not a card, under the device; a parent or an
-observation of another model, each under its own key; a prior that is not the one the parent was trained from, under
-the prior; and a narrowed parent drawn around another observation, or at another design, under the observation, which
-no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept training resumes in the
-region its rows were drawn in, read from its kept record, and is refused a parent of another basis, under the
-posterior, another level or count of directions, each under its own key, or another observation, under the
-observation. The round's training is then the set trainer's, a seed out of its range, a taken name and the rest of its
-refusals among it.
+from 1 to the box's parameters, under the directions; a device that is not a card, under the device; an averaged
+parent (core/SBI/set_average.py), under the posterior, since a round draws its region from one network and trains one
+from it; a parent or an observation of another model, each under its own key; a prior that is not the one the parent
+was trained from, under the prior; and a narrowed parent drawn around another observation, or at another design, under
+the observation, which no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept
+training resumes in the region its rows were drawn in, read from its kept record, and is refused a parent of another
+basis, under the posterior, another level or count of directions, each under its own key, or another observation,
+under the observation. The round's training is then the set trainer's, a seed out of its range, a taken name and the
+rest of its refusals among it.
 
 THE TRUTH. On an observation simulated from a known truth (``set_inference.write_set_observation`` given it), the
 truth is put in the parent's coordinates through the box's bijection built with the parent's own log box, and the
@@ -322,7 +323,13 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     if torch.device(device).type != "cuda":
         raise Refusal(f"A narrowing round simulates its rows and trains on the card alone; got the device {device!r}.",
                       field="device")
-    parent_label, observation_label = parent.name or parent.id, observation.name or observation.id
+    parent_label = parent.name or parent.id
+    members = getattr(parent, "members", ())
+    if members:
+        raise Refusal(f"The posterior '{parent_label}' is an average of {len(members)} trainings: a narrowing round "
+                      f"draws its region from one network's draws and trains one network from that parent, so narrow "
+                      f"one of its members instead.", field="posterior")
+    observation_label = observation.name or observation.id
     if parent.manifest.config.get("model") != cfg.model:
         raise Refusal(f"The posterior '{parent_label}' was trained for the model {parent.manifest.config.get('model')},"
                       f" and this configuration is of {cfg.model}.", field="posterior")

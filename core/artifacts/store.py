@@ -61,7 +61,10 @@ RECENT_WRITE_SECONDS = 300.0
 LEGACY_DIRS: tuple = ("crossval",)
 # Which ``parents`` keys can name an artifact of a given kind.
 _PARENT_KEYS = {"prior": ("prior",), "simulation": ("simulation",),
-                "posterior": ("posterior", "parent_posterior"), "observation": ("observation",),
+                # An averaged set posterior names each of its members, in their order, member_1 to member_8, so that
+                # none of them can be deleted under it.
+                "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, 9))),
+                "observation": ("observation",),
                 "calibration": (), "inference": (), "diagnostic": (),
                 # Nothing names a kept training. It names what it trains on and from -- its prior,
                 # its simulation cache, and for a narrowing round its observation and parent

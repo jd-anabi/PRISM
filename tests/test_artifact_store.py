@@ -5115,6 +5115,35 @@ def _leg_round_sets(case, monkeypatch, tmp_path):
                                               store=_EntryStore(case))
 
 
+def _leg_average_sets(case, monkeypatch, tmp_path):
+    """The average of set posteriors' leg. It reads its members' records, then hands its working config to the loading
+    of its members before anything else, so the seam is there: the loading, standing in, writes on the config it is
+    handed and, for "boom", raises after that write; for "success" the members' records stand in for the store's, and
+    the record is written to the store's stand-in. Its own pre-spend refusal is one member, under the posterior."""
+    from core.SBI import set_average, set_records
+
+    cfg = _nad_cfg()
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+
+    def _loaded(store, c, ref, **_kwargs):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(id=ref, name="", theta_mean=torch.zeros(n, dtype=torch.float64),
+                               theta_std=torch.ones(n, dtype=torch.float64))
+
+    class _Members(_EntryStore):
+        def get(self, kind, ref):
+            return SimpleNamespace(id=ref, name=ref, parents={"prior": "prior"}, fingerprints={},
+                                   payloads={"set_posterior.pt": "0" * 64},
+                                   body={"mode": "sets", "conditioning": {}, "transform": {}, "amortized": True,
+                                         "truncation": None, "training": {"batch_frames": 2, "call_frames": 4}})
+
+    monkeypatch.setattr(set_records, "load_set_posterior", _loaded)
+    members = ["a"] if case == "refusal" else ["a", "b"]
+    return cfg, lambda: set_average.average_sets(cfg, members, store=_Members(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -5143,6 +5172,7 @@ _UNTOUCHED_LEGS = {
     "step_check_sets": _leg_step_check_sets,
     "input_use_sets": _leg_input_use_sets,
     "round_sets": _leg_round_sets,
+    "average_sets": _leg_average_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -5179,6 +5209,7 @@ _REFUSAL_FIELDS = {
     "step_check_sets": "observations",
     "input_use_sets": "rows",
     "round_sets": "hpd_level",                       # a level that is not between 0 and 1
+    "average_sets": "posterior",                     # one member, where an average reads two or more
 }
 
 
@@ -5190,7 +5221,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     core/SBI/set_training.py, the inference from sets of recordings, core/SBI/set_inference.py, the calibration of a set posterior at a design,
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
     core/SBI/set_predictive.py, the step check and the use of each part of the input of a set posterior,
-    core/SBI/set_checks.py, and the narrowing round of a set posterior, core/SBI/set_rounds.py. Read off the source
+    core/SBI/set_checks.py, the narrowing round of a set posterior, core/SBI/set_rounds.py, and the average of set
+    posteriors, core/SBI/set_average.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5231,6 +5263,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_checks.py", n) for n in ("step_check_sets", "input_use_sets")}
     # The narrowing round trains a set posterior on rows drawn inside a region of its parent at one observation.
     want |= {("core/SBI/set_rounds.py", "round_sets")}
+    # The average of set posteriors writes several trainings of one design as one posterior drawing from each in turn.
+    want |= {("core/SBI/set_average.py", "average_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

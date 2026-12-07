@@ -276,8 +276,8 @@ Two more are set rather than read as settings:
   units flag), and a rule two settings answer together. The narrowed-parent rule of
   [tsnpe](#tsnpe) ends `(--observation)`, and the posterior refusals of [ablation](#ablation) and of
   [identifiability laplace](#identifiability-laplace) end `(--posterior)`, as do those of
-  [sets infer](#sets-infer), a reference that resolves to nothing among them. A kept training that cannot
-  be resumed for a reason no setting of the command
+  [sets infer](#sets-infer) and [sets average](#sets-average), a reference that resolves to nothing
+  among them. A kept training that cannot be resumed for a reason no setting of the command
   answers (its code, a constant, a library or its cache changed, or its rows read back do not give its
   fit; [Training-cache flags](#training-cache-flags)) is refused ending `(--resume-fit)`, the flag that
   named it. An error raised as a plain `ValueError`, such as a failed probe measurement that
@@ -298,6 +298,8 @@ Two more are set rather than read as settings:
   - `sets train`: the posterior is written only when the training finishes; if a `[fit]` line said
     the training is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
     its last saved pass, and otherwise nothing was kept and the same command starts it again;
+  - `sets average`: an average of set posteriors writes its record only once it is whole, so nothing
+    was kept, and the same command starts it again;
   - `sets round`: a narrowing round writes its posterior only when it finishes; if a `[fit]` line
     said the round is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
     its last saved pass, in the region its rows were drawn in, and otherwise nothing was kept and the
@@ -651,9 +653,10 @@ that does not match `--bounds`; and a narrowed parent without `--accept-truncate
 
 Training, inferring on and checking sets of recordings, each made under one of an experiment's
 conditions or under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains
-a set posterior on a prior, over the recordings the experiment's family draws; `infer` draws from
-one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment gives, on
-observations simulated there; `ppc` checks one's draws against observations by statistics a person
+a set posterior on a prior, over the recordings the experiment's family draws; `average` averages
+several such trainings of one design into one posterior that draws from each in turn; `infer` draws
+from one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment
+gives, on observations simulated there; `ppc` checks one's draws against observations by statistics a person
 can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
 observations simulated at half the step as it reads them at the step, at a design; `input-use`
 reads how far one's loss rises when each part of the input its encoder reads is replaced by its
@@ -664,7 +667,7 @@ validation, and estimates the training's length up to its cap, keeping no traini
 runs the whole route end to end at small sizes on the card, as [smoke](#smoke) runs today's.
 `train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
 and `step` their design (`--design NAME`): the file `NAME.json` in the model's `experiments/`
-folder, read when the command runs. The nine build their
+folder, read when the command runs. The ten build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -738,6 +741,53 @@ training batch of the family's longest row `(--device)`.
 
 **Usage errors**: an `--experiment` with a folder in it, and a `--set` with no name, or with an `=`
 and an empty part.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets average
+
+Averages several set trainings of one design into one posterior (`core.SBI.set_average.average_sets`):
+each draw comes from one member, chosen at random with equal chance, and the average's density is the
+members' densities averaged ([An averaged set posterior](science.md#an-averaged-set-posterior)). The
+members are two to eight set posteriors `sets train` wrote on one prior and one experiment, reading
+the same statistic sets and the same encoder and flow shapes, each trained from its own seed; the
+first one named sets the coordinates the average draws in. Nothing is simulated or trained, and the
+card is not needed: the members are read on the device given.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the members are read onto it (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags).
+- `--note TEXT` — see [Naming flags](#naming-flags).
+- `--posterior REF` — required: a set posterior to average, by name or id, one `sets train` wrote over this bounds file; given once a member, two to eight times, in the order the record keeps.
+
+**Writes** a set posterior of its own: a record of the kind `posterior` whose mode is `sets`, amortized
+and not narrowed, its conditioning the members' and its box and z-scoring the first member's. Its
+training holds `averaged`: the members in the order given, each its id, its name, the digest of its
+file of states and the mean and spread it z-scores by; and `batch_frames` and `call_frames`, each the
+least of the members' divided by their count, since every recording a check reads is read by every
+member's encoder. Its parents are the prior and the members, `member_1` to `member_K` in their order,
+so `artifacts rm` refuses to remove a member while an average names it. It holds no file of its own:
+the members' networks are read from their own records. It prints a `[sets]` line naming the members,
+one giving the sizes, then `[prism] posterior <name>__<id>  <path>`. The average is read by name or
+id wherever a set posterior is: `sets infer`, `sets sbc`, `sets ppc` and `sets step` take it as
+`--posterior`. `sets input-use` refuses it, since the use of each part of the input measures what one
+network reads, and so does `sets round`, which trains one network from one parent's draws; each
+member is checked and narrowed on its own. An average whose member was removed by hand, or whose
+member's file of states changed, is refused when it is read, naming the member.
+
+**Refuses**, before anything is written, each ending `(--posterior)`: fewer than two posteriors or
+more than eight; then, from each member's record before any of its files is read, one that is not
+there, one named twice (by its name and its id, say), one that is not a set posterior, a narrowed one
+(a round trained it around one observation, so it is no training of the design) and an average; then
+each member as [sets infer](#sets-infer) refuses its `--posterior` (another model or box, or files
+changed since it was written); then members that are not trainings of one design, naming the first that
+differs from the first member and in what: the prior it was trained from, the experiment, the
+statistic sets, the learned part, the encoder's or the flow's shape, the simulator's version, the
+record clock, the step divisor, the grid of lengths, the representation's width or the box. A model
+that is not one of one's own is refused `(--model)`, and a taken name with no flag.
+
+**Usage errors**: no `--posterior`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

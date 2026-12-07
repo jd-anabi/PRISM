@@ -46,7 +46,9 @@ held at 0. Then each held-out row is read as it is and with each part in turn re
 read each time. For each part: the rise of the held-out loss, the mean over the rows of the loss with the part replaced
 less the loss as it is, and its standard error over the rows (``paired_difference``), a row either of whose losses is
 not finite left out and counted. A row none of whose recordings is finite is left out of every reading, and counted.
-The rises are reported, not judged.
+The rises are reported, not judged. An averaged posterior (core/SBI/set_average.py) is refused, under the posterior,
+before anything is drawn: the input use measures what one network reads, and each member's own stands. The step check
+reads an average as it reads any set posterior.
 
 THE RECORDS. Kind ``diagnostic``, its parents the posterior and the prior it was trained from. The store fixes a
 diagnostic's body (core/artifacts/manifest.py): ``diagnostic`` is ``"sets"``, ``variant`` ``"step"`` or
@@ -399,10 +401,17 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another
     diagnostic takes meanwhile), and read back.
 
-    Refused before anything is drawn: fewer than ``FEWEST_ROWS`` rows, under the rows; a device that is not a card,
-    under the device; a seed out of its range; a name that is taken; a prior the posterior was trained from that cannot
-    be read, under the posterior; and no card available, under the device."""
+    Refused before anything is drawn: an averaged posterior (core/SBI/set_average.py), under the posterior, since the
+    input use measures what one network reads (each member's own stands); fewer than ``FEWEST_ROWS`` rows, under the
+    rows; a device that is not a card, under the device; a seed out of its range; a name that is taken; a prior the
+    posterior was trained from that cannot be read, under the posterior; and no card available, under the device."""
     store = resolve_store(store)
+    members = getattr(posterior, "members", ())
+    if members:
+        label = posterior.name or posterior.id
+        raise Refusal(f"Posterior '{label}' is an average of {len(members)} trainings, and the use of each part of the "
+                      f"input measures what one network reads: check each member's input use instead.",
+                      field="posterior")
     count = _at_least("rows", rows, FEWEST_ROWS, ROWS)
     card = _card(device, "An input use")
     drawn_seed = seed is None

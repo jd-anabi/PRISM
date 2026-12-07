@@ -78,6 +78,8 @@ _PER_LEAF = {
                    "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
                    "--call-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
                    **_RESUME_FIT},
+    # an average of set trainings: its members are named, once each, and nothing else is set
+    "sets average": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior")},
     "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
                    **_value("--n-samples")},

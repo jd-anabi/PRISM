@@ -226,7 +226,15 @@ when it holds nothing but a docstring.
   (`load_training_prior`); the networks built in their recorded shapes (`build_networks`); and the
   element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
-  `fit_element_spread`).
+  `fit_element_spread`). A record that averages several trainings it hands to `set_average.py`.
+- `set_average.py`: an averaged set posterior (`average_sets`), several set trainings of one design
+  written as one `posterior` record of the mode `"sets"` that names them as its parents, `member_1`
+  to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
+  through `read_averaged`, its members on `LoadedSetPosterior.members`, its encoder each member's
+  joined (`AveragedEncoder`) and its flow drawing each draw from one member chosen with equal chance
+  and averaging their densities, in the first member's coordinates (`AveragedFlow`). Of the front
+  ends, only the command line's [sets average](command-line.md#sets-average) reaches it
+  ([An averaged set posterior](science.md#an-averaged-set-posterior)).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
@@ -831,6 +839,12 @@ is how the store is built, in `core/artifacts/`.
 - **Saving is a rename.** `ArtifactStore.rename` rewrites the manifest's name, then renames the
   directory. A directory rename that Windows refuses is tolerated, because the manifest is what
   resolves.
+- **A record is not removed while another names it.** `ArtifactStore.delete` refuses a record that
+  another names among its parents, naming each such record (`dependents`), and `artifacts summary`'s
+  lineage follows the same keys. The keys that can name a record of each kind are `_PARENT_KEYS`:
+  a posterior is named as `posterior`, as `parent_posterior` (a narrowing round's parent) and, by an
+  averaged set posterior, as `member_1` to `member_8`, its members in their order, so that no member is
+  removed under the average that reads it.
 - **A folder an older build left is no kind.** A folder `fdt/` beside the kind directories, where an
   older PRISM kept its effective-temperature records, is neither a kind nor a legacy directory: no
   listing, load or sweep reads, names or removes it.
@@ -938,7 +952,10 @@ is how the store is built, in `core/artifacts/`.
     manifest is read, another mode, another model, another set of inferred parameters or another
     order of them, another box, another simulator version, record clock or step divisor, and a
     statistic set this version does not know, computes under another version or holds other numbers
-    of; then each file against the digest the manifest holds.
+    of; then each file against the digest the manifest holds. An averaged set posterior holds no file:
+    each member is read by its id through the same loader, with every check it makes, and a member no
+    longer in the store, whose file of states is not the digest the average recorded, or whose
+    conditioning no longer is the average's, is refused under the posterior, naming the member.
   - `load_observation`: the model, the parameter order, the mode, the width, and in chi mode the
     layout and slots; then the payload must hash to the manifest's digest and have the declared width.
   - Recorded but never compared on load:
