@@ -222,7 +222,10 @@ rules:
     with, while the code `set_fit_state.SET_FIT_CODE` names, the libraries, the card's kernel sources
     and NVRTC's version are what it was trained with (an edit inside that code, even a comment, makes
     every set training kept before it unresumable; another display driver is warned about, not
-    refused); it reads nothing back and makes its next pass at once.
+    refused); it reads nothing back and makes its next pass at once. A kept narrowing round of a set
+    posterior (`sets round`) is resumed by `sets round --resume-fit <id>`, given the same `--posterior`,
+    `--observation`, `--level` and `--directions` it was drawn with, in the region read from its record,
+    never drawn again, under the same code rule as a kept set training.
 - Git: work directly on the local `main` branch — no feature branches, no worktrees (decided
   2026-09-11). Claude makes the local commits, one per logical step, never amended, ending with the
   Co-Authored-By line the harness provides. Commit messages are SHORT: a one-line subject, a brief
