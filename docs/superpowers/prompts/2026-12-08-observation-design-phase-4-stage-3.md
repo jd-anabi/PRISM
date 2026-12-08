@@ -207,8 +207,8 @@ Stage 2's ledger, `.superpowers/sdd/2026-12-03-sets-stage-2/progress.md`:
   - the ledger, with Rulings 40 to 63;
   - the verdicts `task-8-verdict.md`, `task-8b-verdict.md` and `task-9-verdict.md`;
   - `owner-report-stage-2.md`;
-  - `claude-md-proposals.md`: four `CLAUDE.md` changes stage 2 left for my yes, if I have not
-    answered them yet;
+  - `claude-md-proposals.md`: the four `CLAUDE.md` changes stage 2 left, made on my yes of
+    8 December (`e3634ba1` to `5fe01ee0`);
   - the gate logs in `gates/`;
   - `dev-store/`.
 - **Check** that:
