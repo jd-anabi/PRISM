@@ -74,9 +74,10 @@ and the session guards).
   minutes. One process, because the session installs its temporary records root once: only a single
   process can catch code that swaps the default store and never puts it back, and a gate split
   across processes hides it. Its time of record is taken in one process on a quiet machine, nothing
-  else running: at commit 84bb1a27, on 2 December 2026, in the uv environment, 4695 passed, 14 skipped
-  (the display-marked tests) and 3 deselected (the slow set) in 1 h 5 min 46 s, at night, the card
-  present, so the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At commit
+  else running: at commit 1498fddb, on 8 December 2026, in the uv environment, 5133 passed, 14 skipped
+  (the display-marked tests) and 3 deselected (the slow set) in 1 h 4 min 8 s, in the morning, the
+  card present, so the gpu-marked tests ran on it; the target of 16 minutes is no longer met. At
+  commit 84bb1a27, on 2 December, at night, 4695 had taken 1 h 5 min 46 s; at commit
   187fcfc6, on the evening of 30 November, 4599 had taken 1 h 25 min 43 s; at commit fa3704ea, on
   26 November, 4482 had taken 1 h 25 min 30 s; at commit f84224e9, on 25 November, 4371 had taken
   1 h 14 min 29 s; and at commit f91ac4c9, on 23 November, 4320 had taken
@@ -100,6 +101,7 @@ and the session guards).
   `tests/test_user_sbi.py::test_chi_mode_full_sbi_pipeline`,
   `tests/test_tier1.py::test_smoke_runs_every_stage_on_the_tier1_box` and
   `tests/test_diagnostics.py::test_probes_band_gives_the_same_criteria_on_the_master_cell_and_its_tier1_twin`.
+  At commit 1498fddb, on 8 December 2026, it ran in 1 h 17 min 41 s, timed whole.
   At commit fa3704ea, on 26 November 2026, in the uv environment, it ran in 2 h 39 min 18 s, and these
   three took 6494 s (the chi pipeline), 3028 s (the tier-1 `smoke`) and 18 s (the probes' twin-cell
   check), every simulation in them on the corrected step. At f84224e9, on 25 November, they had taken
@@ -1191,7 +1193,7 @@ and later on 4 December, the round's suite among them, the 101 took 3 min 56 s, 
 test 20 s, its parent's training included; and later still that day, the timing's test and the
 card test of the whole route among them, the 103 took 4 min 42 s, the timing's test 21 s and the
 card test of the whole route 24 s. On 7 December, the averaged set posterior's card test alone took
-52 s, its two trainings included.
+52 s, its two trainings included; on 8 December, at commit 1498fddb, the 105 took 5 min 43 s.
 
 **The statistic sets' speed.** Measured on 1 December 2026 on the card (an RTX 5070 Ti), at a batch
 of 1,024 float32 recordings of a noisy oscillation (a cosine at 0.02 cycles a frame whose phase
