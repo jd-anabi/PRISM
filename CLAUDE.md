@@ -102,7 +102,9 @@ rules:
   card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends a
   training like a power cut right after a chosen pass is saved), from the repo root — and check
   `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also run
-  the diagnostic card. The block (the command lines, the drill and every pass criterion) is in
+  the diagnostic card; after a change to the set path (the sets of recordings, which the card smoke
+  gate does not reach), run its card tests alone (`docs/guide/testing.md` gives the one command line,
+  `sets smoke` among them). The block (the command lines, the drill and every pass criterion) is in
   `docs/guide/testing.md`, "The card smoke gate", and `docs/STATE.md`'s gate table carries it word for
   word: change both together. The last result, with its stage timings, is in that table.
 - A foreground `python` check that imports torch and touches the prior or checkpoint machinery
