@@ -238,7 +238,10 @@ when it holds nothing but a docstring.
   averaged training (`train_averaged_sets`): one training the set trainer's own, or several of one
   design trained in turn, each from its own seed and holding its place in the average, then
   averaged (`train_in_turn`), a stop between two continued after the last finished
-  (`continue_after`) and the averages begun and not written listed (`unfinished_averages`). Of the
+  (`continue_after`; `continued_record` and `continued_turn`, which a narrowing round of an average
+  continued after its last finished training shares, `set_rounds.round_sets`) and the averages begun
+  and not written listed (`unfinished_averages`), a round's among them; narrowed trainings are
+  averaged only with the consent to read a narrowed posterior, which the average's record names. Of the
   front ends, only the command line's [sets average](command-line.md#sets-average) and
   [sets train](command-line.md#sets-train) reach it
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).

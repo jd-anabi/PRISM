@@ -205,8 +205,9 @@ round, whatever is given.
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `validate`, `infer`,
   `tsnpe`, `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
-  that load one of today's posteriors, and by `sets infer`, `sets sbc`, `sets ppc`, `sets step`,
-  `sets input-use` and `sets round`, the modes that load a set posterior.
+  that load one of today's posteriors, by `sets infer`, `sets sbc`, `sets ppc`, `sets step`,
+  `sets input-use` and `sets round`, the modes that load a set posterior, and by `sets average`, to
+  average the narrowed trainings of one narrowing round.
 - `--accept-other-observation` — `infer`, `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
@@ -305,8 +306,8 @@ Two more are set rather than read as settings:
     its last saved pass, in the region its rows were drawn in, a round of an average going on to the
     trainings after it and the average, and otherwise nothing was kept and the same command starts it
     again, drawing the same region; a round of an average stopped between two of its trainings keeps
-    those finished, which no command continues, so it is run again under another `--name` or once
-    each is removed;
+    those finished, and the same command with `--continue-after <id>`, the last finished, and without
+    `--seed`, trains the rest in the region they were drawn in and writes the average;
   - `sets infer`: the observation's record is written and then the inference's, each only once it
     is whole, so a stop between the two leaves the observation alone: `artifacts list observation`
     shows it, newest first, and `artifacts rm observation <id>` removes it; the same command starts
@@ -768,9 +769,11 @@ trainings `(--name)`; a `--seed` whose later seeds run past the range `(--seed)`
 a continuation that cannot be made. A kept training of an average resumed with another
 `--trainings` `(--trainings)`, with a `--seed` other than its own `(--seed)` or a `--name` other
 than the one its average was asked for `(--name)`; and, ending `(--resume-fit)`, a kept training of its own resumed
-with more than one training, or one whose earlier training is no longer in the store or no longer
+with more than one training, a kept training of a narrowing round of an average (resumed with
+[sets round](#sets-round)), or one whose earlier training is no longer in the store or no longer
 reads. Ending `(--continue-after)`: a `--continue-after` beside `--resume-fit`; a posterior that is
-not there, that is a training of its own, whose average is written already, whose earlier training
+not there, that is a training of its own or of a narrowing round of an average (continued with
+[sets round](#sets-round)), whose average is written already, whose earlier training
 is gone or no longer reads, a later training of whose average is finished (continue after that
 one), or whose next training is kept (resume that one); and settings other than those it was
 trained with: the prior, the experiment (its name, and its file as the record's digest of it
@@ -801,12 +804,14 @@ card is not needed: the members are read on the device given.
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: a set posterior to average, by name or id, one `sets train` wrote over this bounds file; given once a member, two to eight times, in the order the record keeps.
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); needed to average the trainings of a narrowing round, each narrowed, and named in the average's record.
 
 **Writes** a set posterior of its own: a record of the kind `posterior` whose mode is `sets`, amortized
 and not narrowed, its conditioning the members' and its box and z-scoring the first member's; of
-narrowed members, a narrowed average, its `truncation` the members' region, its parents the parent
-posterior and the observation beside the prior and the members, its training the first member's
-`round` and `accepted`, which loads only with `--accept-truncated`. Its
+narrowed members, given `--accept-truncated`, a narrowed average, its `truncation` the members'
+region, its parents the parent posterior and the observation beside the prior and the members, its
+training the first member's `round` and `accepted`, and `accepted: ["truncated"]` among its
+`averaged`, the consent its members were averaged under; it loads only with `--accept-truncated`. Its
 training holds `averaged`: the members in the order given, each its id, its name, the digest of its
 file of states and the mean and spread it z-scores by; and `batch_frames` and `call_frames`, each the
 least of the members' divided by their count, since every recording a check reads is read by every
@@ -820,11 +825,13 @@ network reads; each member is checked on its own. `sets round` narrows it into a
 trainings as it has members, averaged. An average whose member was removed by hand, or whose
 member's file of states changed, is refused when it is read, naming the member.
 
-**Refuses**, before anything is written, each ending `(--posterior)`: fewer than two posteriors or
-more than eight; then, from each member's record before any of its files is read, one that is not
-there, one named twice (by its name and its id, say), one that is not a set posterior and an average;
-then, from the records, a narrowed member beside amortized ones, or an amortized one beside narrowed
-ones, and narrowed members of different regions or observations, naming the first that differs; then
+**Refuses**, before anything is written, each ending `(--posterior)` but one: fewer than two
+posteriors or more than eight; then, from each member's record before any of its files is read, one
+that is not there, one named twice (by its name and its id, say), one that is not a set posterior and
+an average; then, from the records, a narrowed member beside amortized ones, or an amortized one beside
+narrowed ones, and narrowed members of different regions or observations, naming the first that
+differs; then narrowed members without `--accept-truncated`, naming the observation their region was
+drawn around `(--accept-truncated)`; then
 each member as [sets infer](#sets-infer) refuses its `--posterior` (another model or box, or files
 changed since it was written); then members that are not trainings of one design, naming the first that
 differs from the first member and in what: the prior it was trained from, the experiment, the
@@ -1193,6 +1200,7 @@ that observation. It runs on the card alone.
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed round's own).
 - `--max-passes N` — the most training passes (default 1000).
 - `--resume-fit REF` — resume the kept narrowing round REF, by the id `artifacts list fit` prints, in the region its rows were drawn in, given the settings it was trained with (default a new round).
+- `--continue-after REF` — continue a round of an average stopped between two of its trainings after the last one finished, by its name or id, given the settings it was trained with: the trainings left are trained in the region that training's record holds, never drawn again, from the round's seeds and under its names, then the average is written; never beside `--resume-fit` (default a new round).
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags); needed when the parent is itself narrowed.
 
 **Writes** a set posterior that is not amortized: a record of the kind `posterior` whose mode is
@@ -1209,7 +1217,11 @@ region's line, the round's line and the share of the prior the region keeps as `
 set trainer's lines, then `[prism] posterior <name>__<id>  <path>`. Its fit is kept after every pass,
 as `sets train` keeps one, the region's digest in its identity and the region in its record; after a
 Ctrl-C, a crash or a power cut, the same command with `--resume-fit <id>` continues it from its last
-saved pass. The posterior loads only with `--accept-truncated`.
+saved pass. A round of an average stopped between two of its trainings, or while they are averaged,
+keeps those finished and no training: the same command with `--continue-after <ref>`, the last
+finished, and without `--seed`, trains the rest in their region and writes the average. A round's
+average reads its trainings under the round's own consent to read the narrowed trainings it trained,
+`accepted: ["truncated"]` among its `averaged`. The posterior loads only with `--accept-truncated`.
 
 **Rules:**
 
@@ -1239,6 +1251,11 @@ saved pass. The posterior loads only with `--accept-truncated`.
 - A kept round resumes with `--resume-fit` in the region read from its record, never drawn again;
   `--level`, `--directions` and `--observation` must be those it was drawn with, and `--posterior`
   the parent it was drawn from, its z-scoring unchanged.
+- A round of an average continues with `--continue-after` in the region read from the last finished
+  training's record, never drawn again, as a kept round resumes: the same `--level`, `--directions`,
+  `--observation` and `--posterior`, and the settings its trainings were trained with
+  (`--pass-rows`, `--validation-rows`, `--max-passes` and `--budget-minutes`). Its finished
+  trainings are listed among the averages begun and not written until the average is.
 
 **Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of minutes
 above 0, in the minutes typed `(--budget-minutes)`. Then, before the region is drawn: a parent that is
@@ -1253,9 +1270,18 @@ observation, or an observation of another design than its round's `(--observatio
 of range `(--seed)`; a taken name; and a kept round that is not there or holds no region that can be
 read `(--resume-fit)`, or that was drawn from a parent of another z-scoring `(--posterior)`, at
 another level `(--level)`, along another count of directions `(--directions)` or around another
-observation `(--observation)`. As the region is drawn: an observation the parent cannot read, as
-`sets ppc` refuses one, and one at which fewer than two of the parent's draws are finite
-`(--observation)`. Then, before any row is drawn to train on, the refusals of
+observation `(--observation)`. Ending `(--continue-after)`: a `--continue-after` beside
+`--resume-fit`; one given with a parent of one training, whose round is one training; a posterior
+that is not there, that is a training of its own or of an average that is no round's (continued with
+[sets train](#sets-train)), whose record holds no region that can be read, or a training finished
+before which was narrowed in another region; and the refusals of `sets train`'s `--continue-after`
+(its average written, an earlier training gone or unreadable, a later one finished, the next one
+kept, and settings other than those it was trained with), a `--seed` other than the next training's
+`(--seed)` and a `--name` other than the round's `(--name)`. And a finished training whose region was
+drawn from a parent of another z-scoring `(--posterior)`, at another level `(--level)`, along another
+count of directions `(--directions)` or around another observation `(--observation)`. As the region
+is drawn: an observation the parent cannot read, as `sets ppc` refuses one, and one at which fewer
+than two of the parent's draws are finite `(--observation)`. Then, before any row is drawn to train on, the refusals of
 [sets train](#sets-train), each under its flag, and a region that keeps none of the prior, that
 keeps so little of it that the most rounds of the most draws its rejection makes are expected to hold
 fewer than the 65,536 rows it draws first to z-score its coordinates, or inside which so few draws

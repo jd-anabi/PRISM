@@ -91,7 +91,8 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     # frame interval given for those that give none of their own
                                     "recording", "recording_condition", "recordings", "recording_length",
                                     "recording_interval", "frame_interval",
-                                    # the finished training of an average an averaged training continues after
+                                    # the finished training of an average an averaged training, or a round of an
+                                    # average, continues after
                                     "continue_after"),
     "it is the folder the plan stands in": ("model",),
     "an experiment is chosen with the model, which a plan does not set yet": ("experiment", "design"),

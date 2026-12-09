@@ -78,7 +78,8 @@ _PER_LEAF = {
                    "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
                    "--call-frames": (BEHAVIOUR, "measured on the card, or a resumed training's own"),
                    **_value("--trainings"), **_RESUME_FIT, "--continue-after": (BEHAVIOUR, "a new training")},
-    # an average of set trainings: its members are named, once each, and nothing else is set
+    # an average of set trainings: its members are named, once each, and nothing else is set but the consent to
+    # average the narrowed trainings of a round
     "sets average": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior")},
     "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
@@ -99,7 +100,7 @@ _PER_LEAF = {
                    "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed round's own"),
                    "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                    "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed round's own"),
-                   "--resume-fit": (BEHAVIOUR, "a new round")},
+                   "--resume-fit": (BEHAVIOUR, "a new round"), "--continue-after": (BEHAVIOUR, "a new round")},
     # the timing of a short set training takes the trainer's flags but the resumption of a kept training
     "sets timing": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior", "--experiment"),
                     "--set": (BEHAVIOUR, "the generic set, whole"),

@@ -39,14 +39,24 @@ average its parent; then K trainings are trained in that region, in turn, each a
 handed its place in an average (``set_average.train_in_turn``, which a set training's average shares), their seeds the
 seed given and those after it, or K drawn distinct when none is given, and their names the round's followed by ``_``
 and the training's number, each checked before the region is drawn; and they are averaged under the round's name into
-a narrowed average, which is read back as a narrowed posterior is, only with the consent to read one. The count K is
-the parent's, never given. A stop or a failure carries the trainings finished as ``finished`` beside the kept
+a narrowed average, the trainings read under the round's own consent to read the narrowed trainings it trained, which
+the average's record names; it is read back as a narrowed posterior is, only with the consent to read one. The count K
+is the parent's, never given. A stop or a failure carries the trainings finished as ``finished`` beside the kept
 training. A kept training of a round of an average is resumed in the region its kept record holds, never drawn again,
 the trainings after it trained there and the average written, refused under the kept training, before anything is
 trained, beside the refusals of a resumed average's training (another seed or name, a training finished before it gone
 or unreadable, or trained on an experiment that differs from the parent's): a kept round of one training, and a
-training finished before it narrowed in another region. A stop between two trainings of a round's average keeps no
-training, and no command continues the round after its last finished training: it is run again.
+training finished before it narrowed in another region. A stop between two trainings keeps no training: the round is
+continued after its last finished training (``continue_after``, a posterior's name or id, never beside
+``resume_fit``), in the region that training's record holds, never drawn again, the trainings after it trained there
+from the round's seeds and under its names and the average written, as a round never stopped would. Refused before
+anything is trained, as a continued averaged training is (``set_average.continued_turn``: its average written, a
+training finished before it gone or unreadable, a later one finished, the next one kept, another seed or name, or
+settings other than those it was trained with), and, under the training to continue after, beside a kept training to
+resume, for a parent of one training, a training of an average that is no round's, one whose record holds no region
+that can be read, and one a training finished before which was narrowed in another region; and, as a resumed round is,
+a parent of another basis, under the posterior, and another level, count of directions or observation than the
+region's, each under its own key.
 
 THE TRUTH. On an observation simulated from a known truth (``set_inference.write_set_observation`` given it), the
 truth is put in the parent's coordinates through the box's bijection built with the parent's own log box, and the
@@ -77,7 +87,7 @@ from dataclasses import dataclass, replace
 import torch
 
 from core import rng
-from core.artifacts.store import check_if_name_taken, resolve_store
+from core.artifacts.store import Accept, check_if_name_taken, resolve_store
 from core.refusals import Refusal, require_at_least, require_between
 from core.runs import public_entry
 from core.SBI import design_draws, reparam, set_average, set_fit_state, set_inference, set_training, truncate
@@ -311,7 +321,7 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
                pass_rows: "int | None" = None, validation_rows: "int | None" = None, batch_frames: "int | None" = None,
                call_frames: "int | None" = None, max_passes: "int | None" = None, device: str = "cuda",
                name: str = "", note: str = "", store=None, resume_fit: "str | None" = None,
-               if_name_taken: str = "refuse"):
+               continue_after: "str | None" = None, if_name_taken: str = "refuse"):
     """A narrowing round of the set posterior ``parent`` (a ``LoadedSetPosterior``, trained from ``prior``, a
     ``LoadedPrior``) at the recorded ``observation`` (a ``set_inference.LoadedSetObservation``), the module's account:
     its region at ``hpd_level`` along ``n_directions`` of the parent's principal axes, and a posterior trained on rows
@@ -321,7 +331,9 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     (``if_name_taken`` says what is done with a name another posterior takes meanwhile), and read back narrowed.
     ``resume_fit`` names a kept round to resume, in the region its rows were drawn in. An averaged parent is narrowed
     into as many trainings as it has members, averaged under ``name`` (the module's account of a round of an average),
-    ``seed`` the first training's, or None for seeds drawn, or for a resumed training's own.
+    ``seed`` the first training's, or None for seeds drawn, or for a resumed or continued training's own;
+    ``continue_after`` names the last finished training of such a round stopped between two of its trainings, after
+    which it is continued in the region that training's record holds.
 
     Refused before the region is drawn or anything trained, as the module says; a stop or a failure once a pass is kept
     leaves the kept round, which the exception carries as ``kept_fit``, and a round of an average carries the trainings
@@ -365,6 +377,10 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         set_inference.refuse_another_design(parent, set_inference.slots_of(observed),
                                             [f"Recording {number} of the observation '{observation_label}'"
                                              for number in range(1, len(observed) + 1)], field="observation")
+    set_average.refuse_resume_beside_continuation(resume_fit, continue_after)
+    if continue_after is not None and not trainings:
+        raise Refusal(f"The posterior '{parent_label}' is a training of its own: its round is one training, and no "
+                      f"training of it is continued after.", field="continue_after")
     turn = None
     if trainings:
         check_if_name_taken(if_name_taken)
@@ -372,6 +388,12 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         seed = rng.require_seed(seed)
         store.assert_name_free("posterior", name)
         check_if_name_taken(if_name_taken)
+    given = dict(sets=tuple((one.set.name, tuple(one.names)) for one in parent.sets),
+                 learned=bool(parent.encoder.learned), wall_s=wall_s, pass_rows=pass_rows,
+                 validation_rows=validation_rows, batch_frames=batch_frames, call_frames=call_frames,
+                 max_passes=max_passes, device=device, note=note, store=store, if_name_taken=if_name_taken)
+    # the round's own consent to read the narrowed trainings it trains, which its average's record names
+    accept = Accept(truncated=True)
     if resume_fit is not None:
         kept = set_fit_state.kept_set_fit(store, resume_fit)
         try:
@@ -379,24 +401,30 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             raise Refusal(f"The kept training {kept.id} cannot be resumed as a narrowing round: it holds no region "
                           f"its rows were drawn in that can be read.", field="resume_fit") from None
-        region.check_basis(parent)
-        if region.level != level:
-            raise Refusal(f"The kept round {kept.id} drew its rows inside a region at the level {region.level:g}, and "
-                          f"the level given is {level:g}: a round resumes in the region it was drawn in.",
-                          field="hpd_level")
-        if region.n_directions != k:
-            raise Refusal(f"The kept round {kept.id} drew its rows inside a region along {region.n_directions} "
-                          f"directions, and {k} are given: a round resumes in the region it was drawn in.",
-                          field="n_directions")
-        if region.observation_digest != observation.digest:
-            raise Refusal(f"The kept round {kept.id} drew its rows inside a region around the observation of digest "
-                          f"{region.observation_digest}, and the observation '{observation_label}' has the digest "
-                          f"{observation.digest}: a round resumes in the region it was drawn in.",
-                          field="observation")
+        _held_in(region, parent, observation, level=level, k=k, who=f"The kept round {kept.id}", goes="resumes")
         if trainings:
             turn = _resumed_turn(cfg, parent, kept, region, trainings=trainings, seed=seed, name=name, store=store,
-                                 if_name_taken=if_name_taken)
+                                 if_name_taken=if_name_taken, accept=accept)
         log.info(f"[sets] resuming the kept round {kept.id} in the region its rows were drawn in, {region.digest()}.")
+    elif continue_after is not None:
+        m, place, said = set_average.continued_record(store, continue_after, narrowed=True)
+        try:
+            region = SetRegion.from_body(m.body["truncation"])
+        except (AttributeError, KeyError, TypeError, ValueError, RuntimeError) as error:
+            raise Refusal(f"{said}, and the region its round drew its rows in cannot be read from its record "
+                          f"({error!r}): it was changed since it was written.", field="continue_after") from None
+        _held_in(region, parent, observation, level=level, k=k, who=f"The posterior '{m.name or m.id}'",
+                 goes="is continued")
+        knobs = set_training.resolved_knobs(**{key: given[key] for key in ("wall_s", "pass_rows", "validation_rows",
+                                                                           "batch_frames", "call_frames",
+                                                                           "max_passes")})
+        turn = set_average.continued_turn(store, cfg, m, place, said, prior, parent.experiment, trainings=trainings,
+                                          seed=seed, name=name, sets=given["sets"], learned=given["learned"],
+                                          knobs=knobs, if_name_taken=if_name_taken, accept=accept)
+        _refuse_another_region(store, turn.finished, region,
+                               f"The round continued after the posterior '{m.name or m.id}' goes on")
+        log.info(f"[sets] continuing the round of the average '{parent_label}' after its training "
+                 f"'{m.name or m.id}', in the region its rows were drawn in, {region.digest()}.")
     else:
         if trainings:
             turn = set_average.fresh_turn(store, trainings=trainings, seed=seed, name=name, if_name_taken=if_name_taken)
@@ -409,45 +437,66 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     record = {"truth": _truth_record(cfg, parent, observation, region)}
     narrowing = set_training.Narrowing(region=region, designs=designs, observation=observation.id, record=record,
                                        accepted=tuple(set_inference.accepted_of(parent)))
+
+    def train(*, seed: int, name: str, resume_fit, **place):
+        """The round's training, from ``seed`` under ``name``, resuming ``resume_fit``, ``place`` its place in an
+        average when it has one."""
+        return set_training.trained_posterior(cfg, prior, parent.experiment, seed=seed, name=name,
+                                              resume_fit=resume_fit, narrowing=narrowing, **given, **place)
+
     if turn is None:
-        return set_training.trained_posterior(
-            cfg, prior, parent.experiment, sets=tuple((one.set.name, tuple(one.names)) for one in parent.sets),
-            learned=bool(parent.encoder.learned), seed=seed, wall_s=wall_s, pass_rows=pass_rows,
-            validation_rows=validation_rows, batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes,
-            device=device, name=name, note=note, store=store, resume_fit=resume_fit, if_name_taken=if_name_taken,
-            narrowing=narrowing)
-
-    def train(*, seed: int, name: str, averaging, resume_fit):
-        return set_training.trained_posterior(
-            cfg, prior, parent.experiment, sets=tuple((one.set.name, tuple(one.names)) for one in parent.sets),
-            learned=bool(parent.encoder.learned), seed=seed, wall_s=wall_s, pass_rows=pass_rows,
-            validation_rows=validation_rows, batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes,
-            device=device, name=name, note=note, store=store, resume_fit=resume_fit, if_name_taken=if_name_taken,
-            narrowing=narrowing, averaging=averaging)
-
-    return set_average.train_in_turn(cfg, train, turn, note=note, store=store, if_name_taken=if_name_taken)
+        return train(seed=seed, name=name, resume_fit=resume_fit)
+    return set_average.train_in_turn(cfg, train, turn, note=note, store=store, if_name_taken=if_name_taken,
+                                     accept=accept)
 
 
-def _resumed_turn(cfg, parent, kept, region: SetRegion, *, trainings: int, seed, name: str, store,
-                  if_name_taken: str):
-    """The turn a kept round of an average resumes (``set_average.resumed_turn``, its trainings those of the parent's
-    experiment), refused under the kept training as well when it holds no place in an average or when a training
-    finished before it was narrowed in another region than ``region``, the one its rows were drawn in."""
-    if kept.config.get("averaging") is None:
-        raise Refusal(f"The kept round {kept.id} is a round of a posterior of one training, and the posterior "
-                      f"'{parent.name or parent.id}' is an average of {trainings}: resume it with the posterior it was "
-                      f"drawn from.", field="resume_fit")
-    turn = set_average.resumed_turn(store, cfg, kept, trainings=trainings, seed=seed, name=name,
-                                    if_name_taken=if_name_taken, experiment=parent.experiment)
-    for ref in turn.finished:
+def _held_in(region: SetRegion, parent, observation, *, level: float, k: int, who: str, goes: str) -> None:
+    """Refuse a round that goes on in ``region``, the one ``who`` (a kept round, or a finished training of a round)
+    drew its rows inside, with ``parent`` at ``observation`` at the ``level`` along ``k`` directions given, when the
+    parent is not the region's in its basis, under the posterior, or the level, the count of directions or the
+    observation is not the region's, each under its own key: a round ``goes`` (resumes, or is continued) in the region
+    it was drawn in."""
+    region.check_basis(parent)
+    if region.level != level:
+        raise Refusal(f"{who} drew its rows inside a region at the level {region.level:g}, and the level given is "
+                      f"{level:g}: a round {goes} in the region it was drawn in.", field="hpd_level")
+    if region.n_directions != k:
+        raise Refusal(f"{who} drew its rows inside a region along {region.n_directions} directions, and {k} are given: "
+                      f"a round {goes} in the region it was drawn in.", field="n_directions")
+    if region.observation_digest != observation.digest:
+        raise Refusal(f"{who} drew its rows inside a region around the observation of digest "
+                      f"{region.observation_digest}, and the observation '{observation.name or observation.id}' has "
+                      f"the digest {observation.digest}: a round {goes} in the region it was drawn in.",
+                      field="observation")
+
+
+def _refuse_another_region(store, finished, region: SetRegion, opening: str, *, field: str = "continue_after") -> None:
+    """Refuse, under ``field``, a training of ``finished`` (the ids of a round's trainings finished) not narrowed in
+    ``region``, the one the round goes on in, ``opening`` the words that say which round goes on."""
+    for ref in finished:
         try:
             digest = SetRegion.from_body(store.get("posterior", ref).body.get("truncation")).digest()
         except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             digest = None
         if digest != region.digest():
-            raise Refusal(f"The kept round {kept.id} resumes in the region its rows were drawn in, {region.digest()}, "
-                          f"and the training {ref} finished before it was narrowed in another region: the average of "
-                          f"a round holds the trainings of its one region. Run the round again.", field="resume_fit")
+            raise Refusal(f"{opening} in the region its rows were drawn in, {region.digest()}, and the training {ref} "
+                          f"finished before it was narrowed in another region: the average of a round holds the "
+                          f"trainings of its one region. Run the round again.", field=field)
+
+
+def _resumed_turn(cfg, parent, kept, region: SetRegion, *, trainings: int, seed, name: str, store,
+                  if_name_taken: str, accept: Accept):
+    """The turn a kept round of an average resumes (``set_average.resumed_turn``, its trainings those of the parent's
+    experiment, those finished read under ``accept``), refused under the kept training as well when it holds no place
+    in an average or when a training finished before it was narrowed in another region than ``region``, the one its
+    rows were drawn in."""
+    if kept.config.get("averaging") is None:
+        raise Refusal(f"The kept round {kept.id} is a round of a posterior of one training, and the posterior "
+                      f"'{parent.name or parent.id}' is an average of {trainings}: resume it with the posterior it was "
+                      f"drawn from.", field="resume_fit")
+    turn = set_average.resumed_turn(store, cfg, kept, trainings=trainings, seed=seed, name=name,
+                                    if_name_taken=if_name_taken, experiment=parent.experiment, accept=accept)
+    _refuse_another_region(store, turn.finished, region, f"The kept round {kept.id} resumes", field="resume_fit")
     return turn
 
 

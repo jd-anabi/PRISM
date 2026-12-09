@@ -2168,7 +2168,8 @@ never stopped.
   lengths, and one box; only their seeds differ, and so their networks and their z-scorings. A
   narrowed posterior is no training of the design, its rows drawn inside a region around one
   observation, and is averaged only with the other trainings of its narrowing round, each narrowed in
-  the same region, into a narrowed average; an average is refused as a member.
+  the same region, into a narrowed average, and only with the consent to read a narrowed posterior,
+  which the average's record names; an average is refused as a member.
 - **What it is not read by.** The use of each part of the input
   ([The use of each part of the input](#the-use-of-each-part-of-the-input)) measures what one network
   reads: it refuses an average, and each member is checked on its own. A narrowing round

@@ -35,8 +35,9 @@ the whole set or followed by ``=`` and the numbers or groups chosen from it, sep
 not given, is drawn and handed on, as ``validate`` draws its own, so that the record names the seed the training ran
 with; a resumed training's own is read from it instead, since a resume with another seed is refused, and a
 continuation after a finished training of an average (``--continue-after``) hands none on, since the average's own
-seeds are the ones its trainings left are trained from. ``train``'s ``--trainings`` and ``--continue-after`` are handed
-on as typed, and an average's trainings are reported before it. Each
+seeds are the ones its trainings left are trained from, and so does ``round``'s, a round of an average continued after
+its last finished training. ``train``'s ``--trainings`` and ``--continue-after`` are handed on as typed, as is
+``round``'s ``--continue-after``, and an average's trainings are reported before it. Each
 ``--recording`` is one recording: its file, then ``=`` and the condition it was recorded under (``spontaneous`` for
 none), then, after ``@``, the seconds between its frames. The condition is after the last ``=`` and its frame interval
 after the ``@`` that follows it, so a file's name may hold either. ``--frame-interval`` is the inference's own keyword,
@@ -55,13 +56,13 @@ training and resumes nothing, and are handed on as ``train``'s are. ``infer``'s 
 observation is written under, handed on only when given.
 
 THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``, ``step``,
-``input-use`` and ``round``, consents to reading a narrowed posterior; ``--accept-other-observation``, on the two modes
-that read recorded recordings, ``infer`` and ``ppc``, consents to a narrowed posterior's reading recordings other than
-the observation its region was drawn around. When either is given, the loader is handed ``accept``
-(``config_args.accept_from``), and so are ``infer``'s and ``ppc``'s stages; when neither is, nothing is handed on, so
-that a narrowed posterior is refused by its loader, which says what it needs. ``average`` takes neither: it averages
-the trainings of one design, or of one narrowing round into a narrowed average, which a later reading reads only with
-the consent to read a narrowed posterior.
+``input-use`` and ``round``, consents to reading a narrowed posterior, and on ``average`` to averaging the narrowed
+trainings of one narrowing round into a narrowed average, whose record names it; ``--accept-other-observation``, on
+the two modes that read recorded recordings, ``infer`` and ``ppc``, consents to a narrowed posterior's reading
+recordings other than the observation its region was drawn around. When either is given, the loader is handed
+``accept`` (``config_args.accept_from``), and so are ``infer``'s, ``ppc``'s and ``average``'s stages; when neither is,
+nothing is handed on, so that a narrowed posterior is refused by its loader, or narrowed trainings by the average, each
+saying what it needs. A narrowed average is read later only with the consent to read a narrowed posterior.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -131,9 +132,9 @@ ROUND_INTERRUPT_NOTE = ("a narrowing round writes its posterior only when it fin
                         "saved pass, in the region its rows were drawn in, and a round of an average goes on to the "
                         "trainings after it and the average (give no --seed, or that training's own); otherwise "
                         "nothing was kept, and the same command starts it again, drawing the same region. A round of "
-                        "an average stopped between two of its trainings keeps those finished, which no command "
-                        "continues: with another --name, or once python -m core artifacts rm posterior <id> has "
-                        "removed each, the same command starts the round again.")
+                        "an average stopped between two of its trainings keeps those finished: the same command with "
+                        "--continue-after <id>, the last finished, and no --seed, trains the rest in the region the "
+                        "finished ones were drawn in, never drawn again, and the average.")
 #: What Ctrl-C leaves behind in an average: nothing, since its record is written only once it is whole.
 AVERAGE_INTERRUPT_NOTE = ("an average of set posteriors writes its record only once it is whole, so nothing was kept; "
                           "the same command starts it again.")
@@ -159,7 +160,7 @@ _TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "
                 "continue_after")
 _TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob not in ("resume_fit", "trainings", "continue_after"))
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
-                "resume_fit")
+                "resume_fit", "continue_after")
 
 #: The card test's model, the built-in model whose prior it trains on (its twin, the prior stage making none for a model
 #: whose drives enter at its entry points), and the twin's bounds file both are configured over.
@@ -350,7 +351,8 @@ def _timing(args, store) -> int:
 def _average(args, store) -> int:
     from core.SBI import set_average
     cfg = _config(args)
-    average = set_average.average_sets(cfg, args.posteriors, name=args.name, note=args.note, store=store)
+    average = set_average.average_sets(cfg, args.posteriors, name=args.name, note=args.note, store=store,
+                                       **_accepted(args))
     report(average)
     return 0
 
@@ -678,6 +680,7 @@ def _register_average(modes) -> None:
     average.add_argument("--posterior", dest="posteriors", action="append", required=True, metavar="REF",
                          help="a set posterior to average, by its name or its id; give it once a member, two to eight "
                               "of them, the first's coordinates the average's")
+    _accept_flags(average, other_observation=False)
     average.set_defaults(handler=_average, chi_mode=False, chi_n_freqs=None, interrupt_note=AVERAGE_INTERRUPT_NOTE)
 
 
@@ -855,6 +858,11 @@ def _register_round(modes) -> None:
                 help="the most training passes")
     _value_flag(rounds, _ROUND, "--resume-fit", default=None, metavar="REF",
                 help="resume a kept narrowing round, by its id, given the settings it was trained with")
+    _value_flag(rounds, _ROUND, "--continue-after", default=None, metavar="REF",
+                help="continue a round of an average stopped between two of its trainings after the last finished, "
+                     "by its name or its id, given the settings it was trained with: the rest are trained in the "
+                     "region the finished ones were drawn in, from the round's seeds and under its names, then "
+                     "averaged")
     _accept_flags(rounds, other_observation=False)
     rounds.set_defaults(handler=_round, chi_mode=False, chi_n_freqs=None, interrupt_note=ROUND_INTERRUPT_NOTE)
 

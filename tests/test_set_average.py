@@ -20,10 +20,11 @@ own:
     * every refusal is made under the posterior, before anything is written, each arm by its own message, and a
       refused average says nothing of its own; loading an average whose member was deleted or changed is refused,
       naming the member; the store does not delete a member an average names;
-    * the trainings of one narrowing round, narrowed in one region, make a narrowed average, read only with the consent
-      to read a narrowed posterior; narrowed members of different regions, and narrowed beside amortized ones, are
-      refused;
-    * the command line's ``sets average`` writes the record, and each refusal names --posterior;
+    * the trainings of one narrowing round, narrowed in one region, make a narrowed average only with the consent to
+      read a narrowed posterior, which its record names, and it is read only with that consent; narrowed members of
+      different regions, and narrowed beside amortized ones, are refused;
+    * the command line's ``sets average`` writes the record, each refusal of its members names --posterior, and narrowed
+      members are averaged only given --accept-truncated;
     * a posterior of one training reads, draws and gives its density as it always did, holding no members;
     * an averaged training, the trainer's training standing in: one training is the trainer's own, handed every
       argument as given; several are trained in turn, each from its own seed (the seed given and those after it, or as
@@ -35,7 +36,8 @@ own:
       since a training finished; the lines say which training of
       how many; a stop between two trainings is continued after the last finished one to the same average, listed
       among the unfinished averages until it is written, and a continuation that cannot be made is refused; a
-      training of a narrowing round of an average is neither listed nor continued after.
+      training of a narrowing round of an average is listed, and an averaged training is refused its continuation and
+      the resume of a kept training of its round, which go on as a round.
 On the card: two tiny trainings averaged, then calibrated, checked by the predictive check and by the step check at a
 tiny design, each record's parent the average; and two tiny trainings of one average stopped after the second's first
 saved pass, resumed from its kept training to the average.
@@ -544,7 +546,7 @@ def test_narrowed_members_of_one_region_make_a_narrowed_average(cfg, held):
     two = _narrowed(store, cfg, held, region, name="n2", seed=14,
                     theta_mean=torch.linspace(0.4, -0.3, n, dtype=torch.float64),
                     theta_std=torch.linspace(1.8, 0.6, n, dtype=torch.float64), batch_frames=2 ** 18)
-    average = set_average.average_sets(cfg, ["n1", "n2"], name="navg", store=store)
+    average = set_average.average_sets(cfg, ["n1", "n2"], name="navg", store=store, accept=Accept(truncated=True))
     manifest = average.manifest
     assert (manifest.body["amortized"], manifest.body["truncation"]) == (False, region.as_body())
     assert manifest.parents == {"prior": held.prior.id, "member_1": one.id, "member_2": two.id,
@@ -557,6 +559,7 @@ def test_narrowed_members_of_one_region_make_a_narrowed_average(cfg, held):
     assert training["round"] == one.manifest.body["training"]["round"] == {"truth": None, "prior_kept": 0.5,
                                                                             "inside_guard": 1.0}
     assert training["accepted"] == one.manifest.body["training"]["accepted"]
+    assert training["averaged"]["accepted"] == ["truncated"], "the consent the members were read under is named"
     assert average.region.digest() == region.digest() and average.accepted == ["truncated"]
     assert set_inference.narrowed_region(average) is average.region
     with pytest.raises(Refusal) as refused:
@@ -606,6 +609,32 @@ def test_narrowed_and_amortized_members_together_are_refused(cfg, held, monkeypa
             said = str(refused.value)
             assert refused.value.field == "posterior" and named in said and what in said, said
     assert _listed(store) == before, "something was written"
+
+
+def test_narrowed_members_are_averaged_only_with_the_consent_to_read_them(cfg, held, monkeypatch):
+    """The trainings of one narrowing round are averaged only with the consent to read a narrowed posterior: without
+    it, or with the consent to read another observation alone, they are refused under that consent, the key the set
+    posterior loader refuses a narrowed posterior under, naming the observation their region was drawn around, from
+    their records, before any member's files are read; nothing is written. Given it, the average is written, and its
+    record names the consent its members were read under; an average of amortized members names none."""
+    store = held.store
+    region = _held_region(cfg, held)
+    _narrowed(store, cfg, held, region, name="asked_1", seed=24)
+    _narrowed(store, cfg, held, region, name="asked_2", seed=25)
+    before = _listed(store)
+    with monkeypatch.context() as patch:
+        patch.setattr(set_records, "load_set_posterior", _no_files)
+        for accept in (None, Accept(other_observation=True)):
+            with pytest.raises(Refusal) as refused:
+                set_average.average_sets(cfg, ["asked_1", "asked_2"], name="refused", store=store, accept=accept)
+            said = str(refused.value)
+            assert refused.value.field == "accept_truncated" and held.observation.digest in said, said
+            assert "'asked_1'" in said and "--" not in said, said
+    assert _listed(store) == before, "something was written"
+    average = set_average.average_sets(cfg, ["asked_1", "asked_2"], name="asked", store=store,
+                                       accept=Accept(truncated=True, other_observation=True))
+    assert average.manifest.body["training"]["averaged"]["accepted"] == ["truncated"]
+    assert "accepted" not in held.avg.manifest.body["training"]["averaged"]
 
 
 #: Each arm of the holding of the members to one design, by the part of the second member's record changed (in its
@@ -686,7 +715,7 @@ def test_each_refusal_of_an_average_stands_alone(cfg, held, tmp_path, arm):
                     for name, seed in (("one", 5), ("two", 6)))
     else:
         one, two = _pair(store, cfg, prior, _experiment())
-    average = set_average.average_sets(cfg, ["one", "two"], name="avg", store=store)
+    average = set_average.average_sets(cfg, ["one", "two"], name="avg", store=store, accept=Accept(truncated=True))
 
     def cut(m):
         averaged = m["body"]["training"]["averaged"]
@@ -733,7 +762,11 @@ def test_a_refused_average_writes_no_line_of_its_own(cfg, tmp_path, monkeypatch,
     assert said and said[0].startswith("[sets] an average of 2 set posteriors, 'one', 'two'"), said
 
 
-def test_sets_average_from_the_command_line(cfg, tmp_path, monkeypatch, capsys):
+def test_sets_average_from_the_command_line(cfg, held, tmp_path, monkeypatch, capsys):
+    """``sets average`` writes the average of the posteriors named, in their order, and reports it; the trainings of a
+    narrowing round it averages only given --accept-truncated, which it hands on as the other modes of sets do, the
+    refusal without it naming that flag, and the record naming the consent; each refusal of the members names
+    --posterior, and nothing is written."""
     from core.tool import main
     store = ArtifactStore(tmp_path / "store")
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
@@ -747,6 +780,19 @@ def test_sets_average_from_the_command_line(cfg, tmp_path, monkeypatch, capsys):
     loaded = set_records.load_set_posterior(store, cfg, "avg")
     assert [member.id for member in loaded.members] == [one.id, two.id] and loaded.manifest.note == "two seeds"
     assert f"[prism] posterior avg__{loaded.id}" in out, out
+    assert "accepted" not in loaded.manifest.body["training"]["averaged"]
+    region = _held_region(cfg, held)
+    narrowed = [_narrowed(store, cfg, held, region, name=name, seed=seed) for name, seed in (("n1", 26), ("n2", 27))]
+    before = _listed(store)
+    assert main([*argv, "--posterior", "n1", "--posterior", "n2", "--name", "navg"]) == 1
+    refused = [line for line in capsys.readouterr().err.splitlines() if ": refused: " in line]
+    assert len(refused) == 1 and refused[0].endswith("(--accept-truncated)"), refused
+    assert _listed(store) == before
+    assert main([*argv, "--posterior", "n1", "--posterior", "n2", "--name", "navg", "--accept-truncated"]) == 0
+    assert "[prism] posterior navg__" in capsys.readouterr().out
+    average = set_records.load_set_posterior(store, cfg, "navg", accept=Accept(truncated=True))
+    assert [member.id for member in average.members] == [member.id for member in narrowed]
+    assert average.manifest.body["training"]["averaged"]["accepted"] == ["truncated"]
     for given in (["--posterior", "one"], ["--posterior", "one", "--posterior", one.id],
                   ["--posterior", "one", "--posterior", "nowhere"], ["--posterior", "avg", "--posterior", "one"]):
         before = _listed(store)
@@ -1206,21 +1252,35 @@ def test_unfinished_averages_lists_a_group_with_no_average(unfinished, monkeypat
     assert [m.id for m in set_average.unfinished_averages(unfinished.store)] == [ids["g_2"]]
 
 
-def test_a_training_of_a_round_of_an_average_is_neither_listed_nor_continued(cfg, held, tmp_path, monkeypatch):
+def test_a_training_of_a_round_of_an_average_is_listed_and_goes_on_as_a_round_alone(cfg, held, tmp_path, monkeypatch):
     """The first training of a narrowing round of an average of three, finished, narrowed in the round's region and
-    holding its place, its round stopped before the second: no command continues a round after a finished training, so
-    it is listed among no averages begun and not written, and continuing after it is refused under the training to
-    continue after, before anything is trained."""
+    holding its place, its round stopped before the second: it is listed among the averages begun and not written, its
+    record holding its region and naming its parent posterior and its observation, since its round is continued after
+    it. An averaged training is refused it, continued after it or resumed from a kept training of its round, under the
+    training continued after or the kept training, before anything is trained: a round's training goes on as a
+    round."""
     store = ArtifactStore(tmp_path / "round")
     place = _Averaging("r", 3, 1, (21, 22, 23), ())
-    _narrowed(store, cfg, held, _held_region(cfg, held), name="r_1", seed=21, config={"averaging": place.as_config()})
-    assert set_average.unfinished_averages(store) == []
+    region = _held_region(cfg, held)
+    first = _narrowed(store, cfg, held, region, name="r_1", seed=21, config={"averaging": place.as_config()})
+    (listed,) = set_average.unfinished_averages(store)
+    assert listed.id == first.id and listed.body["truncation"] == region.as_body()
+    assert (listed.parents["parent_posterior"], listed.parents["observation"]) == (held.a.id, held.observation.id)
     trainer = _Trainer(cfg, held.experiment)
     monkeypatch.setattr(set_training, "trained_posterior", trainer)
     with pytest.raises(Refusal) as refused:
         set_average.train_averaged_sets(cfg, held.prior, held.experiment, continue_after="r_1", store=store)
     said = str(refused.value)
     assert refused.value.field == "continue_after" and "narrowing round" in said and "'r_1'" in said, said
+    assert "as a round" in said and "--" not in said, said
+    kept = _kept_place(_Averaging("r", 3, 2, (21, 22, 23), (first.id,)), seed=22, name="r_2")
+    kept.region = region.as_body()
+    monkeypatch.setattr(set_fit_state, "kept_set_fit", lambda _store, ref: kept)
+    with pytest.raises(Refusal) as refused:
+        set_average.train_averaged_sets(cfg, held.prior, held.experiment, trainings=3, resume_fit=_KEPT, store=store)
+    said = str(refused.value)
+    assert refused.value.field == "resume_fit" and "narrowing round" in said and _KEPT in said, said
+    assert "as a round" in said and "--" not in said, said
     assert trainer.calls == []
 
 

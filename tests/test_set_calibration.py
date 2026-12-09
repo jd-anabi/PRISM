@@ -939,7 +939,7 @@ def test_a_check_of_a_narrowed_average_draws_its_truths_inside_its_region(cfg, h
             theta_std=posterior.theta_std * (1.0 + shift), spread=None,
             training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name,
             narrowing=narrowing)
-    set_average.average_sets(cfg, ["one", "two"], name="navg", store=store)
+    set_average.average_sets(cfg, ["one", "two"], name="navg", store=store, accept=Accept(truncated=True))
     average = set_records.load_set_posterior(store, cfg, "navg", accept=Accept(truncated=True))
     assert average.region.digest() == region.digest() and len(average.members) == 2
     design = _design(held.experiment, (None, 1.5), (None, 1.5))

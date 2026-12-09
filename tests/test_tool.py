@@ -918,7 +918,9 @@ def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeyp
     """Every flag of ``sets round`` is one keyword of the narrowing round, given only when the flag is: the budget,
     given in minutes, in seconds. The parent posterior is loaded by its reference, with the consent to read a narrowed
     one only when --accept-truncated is given; the prior by its reference, as a set training takes one; the observation
-    read back by its reference. Without --seed a seed is drawn and handed on, and a resumed round's own is read from it.
+    read back by its reference. Without --seed a seed is drawn and handed on, a resumed round's own is read from it,
+    and a round continued after a finished training of its average (--continue-after) hands none on, its seeds the
+    round's own.
     --hpd-level and --n-directions answer to --level and --directions too, the flags a refusal of the level or the count
     names. An average for the parent is handed on as any parent is, the count of its trainings read from it and never
     given, and the narrowed average's trainings are reported before it. A budget that is not minutes above 0 is refused
@@ -964,6 +966,11 @@ def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeyp
     rounded.calls.clear()
     assert main(_sets_round_argv(bounds, "--level", "0.995", "--directions", "2")) == 0
     assert (rounded.calls[0][1]["hpd_level"], rounded.calls[0][1]["n_directions"]) == (0.995, 2)
+    rounded.calls.clear()
+    assert main(_sets_round_argv(bounds, "--continue-after", "cf")) == 0
+    kw = rounded.calls[0][1]
+    assert set(kw) == {"seed", "continue_after", "device", "name", "note", "store"}
+    assert (kw["continue_after"], kw["seed"]) == ("cf", None), "a continuation draws no seed: the round's are its own"
 
     # An average for the parent: its round is handed the same keywords, the count of trainings read from the parent and
     # never handed on, and the narrowed average's trainings are reported before it.
@@ -1093,8 +1100,10 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
 def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_env, monkeypatch, capsys):
     """``--accept-truncated``, on every mode that loads a set posterior, hands the loader the consent to read a narrowed
     one; ``--accept-other-observation``, on the two modes that read recorded recordings, ``infer`` and ``ppc``, hands
-    the loader and the stage the consent to read recordings other than the ones a narrowed posterior was drawn around.
-    Neither is handed on when not given; the modes that read no recording take no ``--accept-other-observation``."""
+    the loader and the stage the consent to read recordings other than the ones a narrowed posterior was drawn around;
+    on ``average``, which loads no posterior, ``--accept-truncated`` hands the stage the consent to average the narrowed
+    trainings of a round. Neither is handed on when not given; the modes that read no recording take no
+    ``--accept-other-observation``."""
     from core import experiments
     from core.artifacts import Accept
     from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
@@ -1140,6 +1149,17 @@ def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_e
                 assert kw["accept"] == accept, (mode, given)
             else:
                 assert "accept" not in kw, (mode, given)
+    from core.SBI import set_average
+    averaged = _Rec(_art(root, "posterior"))
+    monkeypatch.setattr(set_average, "average_sets", averaged)
+    average = ["sets", "average", *_cfg(bounds), "--posterior", "sp", "--posterior", "sq"]
+    for given, accept in (((), None), (("--accept-truncated",), Accept(truncated=True))):
+        averaged.calls.clear()
+        assert main([*average, *given]) == 0, given
+        kw = averaged.calls[0][1]
+        assert kw.get("accept") == accept and ("accept" in kw) == (accept is not None), (given, kw)
+    capsys.readouterr()
+    assert main([*average, "--accept-other-observation"]) == 2
 
 
 def test_sets_infer_refuses_an_experiment_holding_a_condition_named_spontaneous(tool_env, monkeypatch, capsys):
@@ -1219,7 +1239,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
         assert mode.get_default("temp_store_root") is None
     assert set(average._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
-                                                   "--note", "--posterior"}
+                                                   "--note", "--posterior", "--accept-truncated"}
     assert average._option_string_actions["--posterior"].required
     assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit", "--trainings",
                                                                                        "--continue-after"}
@@ -1229,7 +1249,8 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
     assert "--accept-truncated" not in train._option_string_actions
     assert all("--accept-truncated" in mode._option_string_actions
-               for mode in (infer, sbc, ppc, step, input_use, rounds))
+               for mode in (infer, sbc, ppc, step, input_use, rounds, average))
+    assert {"--resume-fit", "--continue-after"} <= set(rounds._option_string_actions)
     assert [mode for mode in modes if "--accept-other-observation" in modes[mode]._option_string_actions] == [
         "infer", "ppc"]
     for flag in ("--experiment", "--recording", "--frame-interval", "--design", "--set", "--no-learned",
@@ -1324,6 +1345,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert main(_sets_round_argv(bounds)) == 130
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.ROUND_INTERRUPT_NOTE), err
+    assert "--continue-after <id>" in tool_sets.ROUND_INTERRUPT_NOTE, "a round stopped between trainings goes on"
     assert main(_sets_timing_argv(bounds)) == 130
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.TIMING_INTERRUPT_NOTE), err
