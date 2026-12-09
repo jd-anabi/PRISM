@@ -2427,8 +2427,9 @@ argument, and the store's records are the only files it writes.
   another driver of the card is warned about and the training goes on. A stop or a failure once a
   pass is kept leaves the kept training, which
   the exception carries as `kept_fit`. A training of an average holds its place there
-  (`set_training.Averaging`: the average's name, the count, its number, every training's seed and the
-  ids of those finished before it) in its kept fit's configuration and its posterior's, under
+  (`set_training.Averaging`: the average's name, the count, its number, every training's seed, the
+  ids of those finished before it, every training's name and the name asked for) in its kept fit's
+  configuration and its posterior's, under
   `averaging`; a kept training is resumed only in the place it was kept in, or as a training of its
   own when it was kept in none, refused under the kept training otherwise. Two of the session's lines are the set trainer's own, since
   it keeps no simulation set: a resume says the pass it starts after and that nothing is read back

@@ -787,24 +787,33 @@ class Averaging:
     """A training's place in an average of several trainings of one design trained in turn (core/SBI/set_average.py),
     which its kept training's record and its posterior's hold under ``averaging``: ``average``, the name the average is
     to be written under ("" for none); ``trainings``, how many are averaged; ``member``, this training's number among
-    them, from 1; ``seeds``, every training's seed, in their order, this one's the ``member``-th; and ``finished``, the
-    ids of the posteriors of the trainings before it, in their order."""
+    them, from 1; ``seeds``, every training's seed, in their order, this one's the ``member``-th; ``finished``, the ids
+    of the posteriors of the trainings before it, in their order; ``names``, every training's name, in their order, as
+    the run named them before its first training ("" for one written unnamed); and ``asked``, the name the average was
+    asked for, which the trainings' names are made from, though a name taken left it unnamed ("" for none). The same
+    names, seeds and average in every training's place let the trainings left after a stop be named, seeded and
+    averaged as a run that never stopped would."""
     average: str
     trainings: int
     member: int
     seeds: tuple
-    finished: tuple = ()
+    finished: tuple
+    names: tuple
+    asked: str
     #: The keys of the place as its records hold it (``as_config``), in their order.
-    KEYS = ("average", "trainings", "member", "seeds", "finished")
+    KEYS = ("average", "trainings", "member", "seeds", "finished", "names", "asked")
 
     def __post_init__(self):
         object.__setattr__(self, "seeds", tuple(self.seeds))
         object.__setattr__(self, "finished", tuple(self.finished))
+        object.__setattr__(self, "names", tuple(self.names))
 
     def as_config(self) -> dict:
-        """The place as a record's configuration holds it: plain values, the seeds and the finished ids as lists."""
+        """The place as a record's configuration holds it: plain values, the seeds, the finished ids and the names as
+        lists."""
         return {"average": self.average, "trainings": self.trainings, "member": self.member,
-                "seeds": list(self.seeds), "finished": list(self.finished)}
+                "seeds": list(self.seeds), "finished": list(self.finished), "names": list(self.names),
+                "asked": self.asked}
 
     def said(self) -> str:
         """The place in words: "the training 2 of 3 for the average 'avg'", or "for an unnamed average"."""
@@ -814,8 +823,9 @@ class Averaging:
     @classmethod
     def from_config(cls, value, *, field: str = "resume_fit", of: str = "the kept training") -> "Averaging":
         """The place a record's ``averaging`` block holds; one that cannot be read as one (other keys, a count of
-        trainings not a whole number from 2, a number outside them, seeds not one a training and each a seed, or
-        finished ids not one a training before it) refused under ``field``, ``of`` naming the record."""
+        trainings not a whole number from 2, a number outside them, seeds not one a training and each a seed, finished
+        ids not one a training before it, names not one a training, or a name asked for that is no text) refused under
+        ``field``, ``of`` naming the record."""
         def refused(why: str):
             return Refusal(f"The place in an average {of} records cannot be read: {why}.", field=field)
 
@@ -823,7 +833,7 @@ class Averaging:
             raise refused(f"it holds {sorted(value) if isinstance(value, dict) else type(value).__name__}, not the "
                           f"keys {list(cls.KEYS)}")
         average, trainings, member = value["average"], value["trainings"], value["member"]
-        seeds, finished = value["seeds"], value["finished"]
+        seeds, finished, names, asked = value["seeds"], value["finished"], value["names"], value["asked"]
 
         def whole(number) -> bool:
             return isinstance(number, numbers.Integral) and not isinstance(number, bool)
@@ -840,7 +850,12 @@ class Averaging:
         if (not isinstance(finished, list) or len(finished) != member - 1
                 or not all(isinstance(one, str) and one for one in finished)):
             raise refused(f"the trainings finished before it are {finished!r}, not {member - 1} ids")
-        return cls(average, int(trainings), int(member), tuple(int(seed) for seed in seeds), tuple(finished))
+        if not isinstance(names, list) or len(names) != trainings or not all(isinstance(one, str) for one in names):
+            raise refused(f"the trainings' names are {names!r}, not {trainings} names")
+        if not isinstance(asked, str):
+            raise refused(f"the name the average was asked for is {asked!r}")
+        return cls(average, int(trainings), int(member), tuple(int(seed) for seed in seeds), tuple(finished),
+                   tuple(names), asked)
 
 
 def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,

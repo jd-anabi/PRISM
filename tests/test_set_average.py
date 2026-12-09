@@ -138,10 +138,11 @@ def _params(cfg) -> int:
 
 def _written(store, cfg, prior, experiment, *, name: str, seed: int, theta_mean=None, theta_std=None,
              batch_frames: int = 2 ** 17, call_frames: int = 2 ** 19, chosen=_GENERIC, learned: bool = True,
-             narrowing=None, config=None):
+             narrowing=None, config=None, training=None):
     """A set posterior written as the trainer writes one, its networks fresh, drawn from ``seed``, z-scored by
     ``theta_mean`` and ``theta_std``; its element spread flags nothing, and nor does the range its training read; with
-    ``narrowing``, a narrowed one; ``config`` added to its record's configuration."""
+    ``narrowing``, a narrowed one; ``config`` added to its record's configuration and ``training`` to its training
+    block."""
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     n_params = _params(cfg)
     shape = set_training.encoder_shape(experiment, chosen, learned=learned, n_params=n_params)
@@ -158,7 +159,8 @@ def _written(store, cfg, prior, experiment, *, name: str, seed: int, theta_mean=
     return set_records.write_set_posterior(
         store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned, grid=grid, encoder=encoder,
         estimator=estimator, theta_mean=mean, theta_std=std, spread=spread,
-        training={"passes": 1, "stop": "max_passes", "batch_frames": batch_frames, "call_frames": call_frames},
+        training={"passes": 1, "stop": "max_passes", "batch_frames": batch_frames, "call_frames": call_frames,
+                  **(training or {})},
         name=name, narrowing=narrowing, config=config)
 
 
@@ -563,9 +565,12 @@ def test_an_existing_posterior_loads_as_before(cfg, held):
 
 
 # ── an averaged training ─────────────────────────────────────────────────────────────────────────────────────────────
-def _Averaging(*args):
-    """A training's place in an average, as the trainer takes it."""
-    return set_training.Averaging(*args)
+def _Averaging(average, trainings, member, seeds, finished, names=None, asked=None):
+    """A training's place in an average, as the trainer takes it; unless given, the trainings named after the average,
+    as a run all of whose names were free names them, and the average asked for the name it is written under."""
+    names = tuple(f"{average}_{k}" if average else "" for k in range(1, trainings + 1)) if names is None else names
+    return set_training.Averaging(average, trainings, member, seeds, finished, names,
+                                  average if asked is None else asked)
 
 
 #: The kept training of an average the resume tests stand in for, by its id.
@@ -580,10 +585,12 @@ def _store_and_prior(cfg, folder: Path):
 
 class _Trainer:
     """A stand-in for the set trainer's training (``set_training.trained_posterior``): every call's keywords recorded,
-    and a set posterior written as ``_written`` writes one, under the name handed and from the seed handed, its record's
-    configuration holding the knobs resolved, the seed, the learned part's choice and the place in an average it was
-    handed, as the trainer's holds them. At the call of the member ``stop_at`` a stop like a Ctrl-C comes before
-    anything is written, carrying ``kept`` as its kept training when given."""
+    and a set posterior written as ``_written`` writes one, under the name handed and from the seed handed, each knob
+    resolved and held where the trainer's records hold it: its record's configuration the rows of a pass and of the
+    validation, the most passes and the frames measured, the seed, the learned part's choice and the place in an average
+    it was handed, and no wall-clock budget; its training block the rows and the passes again, and the budget in its
+    recipe alone. At the call of the member ``stop_at`` a stop like a Ctrl-C comes before anything is written, carrying
+    ``kept`` as its kept training when given."""
 
     def __init__(self, cfg, experiment, *, stop_at: "int | None" = None, kept=None):
         self.cfg, self.experiment, self.stop_at, self.kept, self.calls = cfg, experiment, stop_at, kept, []
@@ -598,10 +605,15 @@ class _Trainer:
             raise stop
         knobs = set_training._knobs(**{key: kwargs[key] for key in ("wall_s", "pass_rows", "validation_rows",
                                                                     "batch_frames", "call_frames", "max_passes")})
-        config = {**knobs, "seed": kwargs["seed"], "learned": kwargs["learned"],
-                  **({} if averaging is None else {"averaging": averaging.as_config()})}
+        sizes = {key: knobs[key] for key in ("pass_rows", "validation_rows", "max_passes")}
+        config = {**sizes, "batch_frames": 2 ** 17, "call_frames": 2 ** 19, "seed": kwargs["seed"],
+                  "learned": kwargs["learned"], **({} if averaging is None else {"averaging": averaging.as_config()})}
+        recipe = set_training.SetRecipe(wall_s=knobs["wall_s"])
+        training = {"recipe": {"lr": recipe.lr, "clip": recipe.clip, "halve_after": recipe.halve_after,
+                               "stop_after": recipe.stop_after, "min_delta": recipe.min_delta, "wall_s": recipe.wall_s},
+                    "seed": kwargs["seed"], "learned": kwargs["learned"], **sizes}
         return _written(kwargs["store"], self.cfg, prior, self.experiment, name=kwargs["name"], seed=kwargs["seed"],
-                        config=config)
+                        config=config, training=training)
 
     def made(self) -> list:
         """Each call's seed, name and place in an average, in their order."""
@@ -610,8 +622,9 @@ class _Trainer:
 
 def _places(made) -> list:
     """``_Trainer.made``'s calls but the ids of the trainings finished before each, which another store names
-    otherwise: each call's seed, its name, and its place's average, count, number and seeds."""
-    return [(seed, name, place.average, place.trainings, place.member, place.seeds) for seed, name, place in made]
+    otherwise: each call's seed, its name, and its place's average, count, number, seeds, names and name asked for."""
+    return [(seed, name, place.average, place.trainings, place.member, place.seeds, place.names, place.asked)
+            for seed, name, place in made]
 
 
 def _averaged(monkeypatch) -> list:
@@ -758,6 +771,7 @@ def test_a_taken_member_name_is_refused_or_unnamed_before_any_training(cfg, tmp_
                                               if_name_taken="unnamed")
     assert [name for _seed, name, _place in trainer.made()] == ["avg_1", "", "avg_3"]
     assert {place.average for _seed, _name, place in trainer.made()} == {""}
+    assert {(place.names, place.asked) for _seed, _name, place in trainer.made()} == {(("avg_1", "", "avg_3"), "avg")}
     assert {call["if_name_taken"] for call in trainer.calls} == {"unnamed"}
     assert averaged[0][1]["name"] == "" and average.name == ""
     said = _said(caplog)
@@ -952,19 +966,26 @@ def test_unfinished_averages_lists_a_group_with_no_average(unfinished, monkeypat
     (lambda ids: dict(continue_after="g_1"), "continue_after", "'g_2'"),
     (lambda ids: dict(continue_after="avg_1", kept=True), "continue_after", _KEPT),
     (lambda ids: dict(continue_after="avg_1", pass_rows=64), "continue_after", "64"),
+    (lambda ids: dict(continue_after="avg_1", wall_s=60.0), "continue_after", "60"),
+    (lambda ids: dict(continue_after="avg_1", experiment="changed"), "continue_after", "the experiment"),
     (lambda ids: dict(continue_after="avg_1", trainings=4), "trainings", "3"),
     (lambda ids: dict(continue_after="avg_1", seed=99), "seed", "seed 5"),
     (lambda ids: dict(continue_after="avg_1", name="other"), "name", "'avg'"),
 ], ids=["with-a-resume", "not-there", "of-its-own", "averaged-already", "an-earlier-one-gone", "a-later-one-finished",
-        "the-next-one-kept", "other-settings", "another-count", "another-seed", "another-name"])
+        "the-next-one-kept", "other-settings", "another-budget", "another-experiment", "another-count",
+        "another-seed", "another-name"])
 def test_a_continuation_that_cannot_be_made_is_refused_before_anything_is_trained(cfg, unfinished, monkeypatch, given,
                                                                                  field, said):
     """Continuing after a training is refused under the kept training to continue after: given beside a kept training
     to resume; a posterior that is not there, one of its own, one of an average written, one whose earlier training is
     gone, one a later training of whose average is finished, one whose next training is kept, and given settings other
-    than those it was trained with. And under its own key: a count other than its average's, a seed other than the next
-    training's, a name other than its average's. Each before anything is trained or written."""
+    than those it was trained with, the rows of a pass, the wall-clock budget its training's recipe holds, and an
+    experiment of the same name whose file differs. And under its own key: a count other than its average's, a seed
+    other than the next training's, a name other than its average's. Each before anything is trained or written."""
     kwargs = given(unfinished.ids)
+    experiment = unfinished.experiment
+    if kwargs.pop("experiment", None) == "changed":
+        experiment = replace(experiment, about="the same name, its file changed since")
     if kwargs.pop("kept", False):
         next_kept = _kept_place(_Averaging("avg", 3, 2, (4, 5, 6), (unfinished.ids["avg_1"],)), seed=5, name="avg_2")
         monkeypatch.setattr(set_fit_state, "kept_set_fits", lambda _store: [next_kept])
@@ -974,10 +995,73 @@ def test_a_continuation_that_cannot_be_made_is_refused_before_anything_is_traine
     monkeypatch.setattr(set_average, "average_sets", _spent)
     before = _listed(unfinished.store)
     with pytest.raises(Refusal) as refused:
-        set_average.train_averaged_sets(cfg, unfinished.prior, unfinished.experiment, store=unfinished.store, **kwargs)
+        set_average.train_averaged_sets(cfg, unfinished.prior, experiment, store=unfinished.store, **kwargs)
     assert refused.value.field == field, (refused.value.field, str(refused.value))
     assert said in str(refused.value), str(refused.value)
     assert trainer.calls == [] and _listed(unfinished.store) == before
+
+
+def test_a_failure_while_averaging_carries_every_finished_training(cfg, tmp_path, monkeypatch):
+    """A failure while the trainings are averaged, every one finished, carries all three as ``finished``; the last is
+    listed among the unfinished averages, and continued after it, nothing more is trained and the average alone is
+    written, of the three in their order."""
+    store, prior = _store_and_prior(cfg, tmp_path)
+    experiment = _experiment()
+    trainer = _Trainer(cfg, experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+
+    def failed(*_args, **_kwargs):
+        raise RuntimeError("the average failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(set_average, "average_sets", failed)
+        with pytest.raises(RuntimeError) as failure:
+            set_average.train_averaged_sets(cfg, prior, experiment, trainings=3, seed=4, name="avg", store=store)
+    ids = tuple(store.get("posterior", f"avg_{k}").id for k in (1, 2, 3))
+    assert failure.value.finished == ids
+    assert [m.id for m in set_average.unfinished_averages(store)] == [ids[-1]]
+    average = set_average.train_averaged_sets(cfg, prior, experiment, continue_after=ids[-1], store=store)
+    assert len(trainer.calls) == 3 and average.name == "avg" and tuple(m.id for m in average.members) == ids
+
+
+def test_a_name_left_out_is_left_out_again_after_a_stop(cfg, tmp_path, monkeypatch):
+    """The average's name taken and, asked to, left out: each training's place records every training's name and the
+    name asked for, so that a continuation after a stop between two trainings and a resume of a kept one, given no
+    name, name the trainings left as a run never stopped names them, ``avg_2`` and ``avg_3``, and leave the average
+    unnamed, as it does."""
+    experiment = _experiment()
+
+    def taken(folder: Path):
+        store, prior = _store_and_prior(cfg, folder)
+        _written(store, cfg, prior, experiment, name="avg", seed=1)
+        return store, prior
+
+    whole_store, whole_prior = taken(tmp_path / "whole")
+    whole = _Trainer(cfg, experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", whole)
+    never = set_average.train_averaged_sets(cfg, whole_prior, experiment, trainings=3, seed=4, name="avg",
+                                            store=whole_store, if_name_taken="unnamed")
+    assert [name for _seed, name, _place in whole.made()] == ["avg_1", "avg_2", "avg_3"] and never.name == ""
+    assert {(place.average, place.names, place.asked) for _seed, _name, place in whole.made()} == {
+        ("", ("avg_1", "avg_2", "avg_3"), "avg")}
+    for kept in (None, SimpleNamespace(id=_KEPT)):
+        store, prior = taken(tmp_path / ("continued" if kept is None else "resumed"))
+        stopped = _Trainer(cfg, experiment, stop_at=2, kept=kept)
+        monkeypatch.setattr(set_training, "trained_posterior", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            set_average.train_averaged_sets(cfg, prior, experiment, trainings=3, seed=4, name="avg", store=store,
+                                            if_name_taken="unnamed")
+        trainer = _Trainer(cfg, experiment)
+        monkeypatch.setattr(set_training, "trained_posterior", trainer)
+        if kept is None:
+            average = set_average.train_averaged_sets(cfg, prior, experiment, continue_after="avg_1", store=store)
+        else:
+            held = _kept_place(stopped.calls[1]["averaging"], seed=5, name="avg_2")
+            monkeypatch.setattr(set_fit_state, "kept_set_fit", lambda _store, ref: held if ref == _KEPT else _spent())
+            average = set_average.train_averaged_sets(cfg, prior, experiment, trainings=3, resume_fit=_KEPT,
+                                                      store=store)
+        assert _places(stopped.made()[:1] + trainer.made()) == _places(whole.made()), kept
+        assert average.name == "" and [member.name for member in average.members] == ["avg_1", "avg_2", "avg_3"]
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1017,6 +1101,41 @@ def test_a_tiny_average_of_two_trainings_stopped_and_resumed_on_the_card(cfg, st
     assert (second.config["seed"], second.config["averaging"]["member"]) == (12, 2)
     assert set_fit_state.kept_set_fits(store) == []
     assert [member.id for member in set_records.load_set_posterior(store, cfg, "avg").members] == [first.id, second.id]
+    assert time.monotonic() - began < 1800
+
+
+@pytest.mark.gpu
+def test_continue_after_a_stop_between_trainings_on_the_card(cfg, store, monkeypatch):
+    """Two tiny trainings of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of
+    32, one pass) for one average, from the seed 11, stopped like a Ctrl-C between the two, before the second begins:
+    the first finished and no training kept. Continued after the first, on its record as the trainer wrote it, given no
+    seed, the second is trained and the two averaged, the members, seeds and names of a run never stopped: ``avg_1``
+    from the seed 11 and ``avg_2`` from the seed 12, averaged as ``avg``; the whole under 30 minutes."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    tiny = dict(pass_rows=64, validation_rows=32, max_passes=1, batch_frames=2 ** 17, call_frames=2 ** 19)
+    trained = set_training.trained_posterior
+
+    def stop_before_the_second(*args, **kwargs):
+        if kwargs["averaging"].member == 2:
+            raise KeyboardInterrupt
+        return trained(*args, **kwargs)
+
+    began = time.monotonic()
+    with monkeypatch.context() as patch:
+        patch.setattr(set_training, "trained_posterior", stop_before_the_second)
+        with pytest.raises(KeyboardInterrupt) as stop:
+            set_average.train_averaged_sets(cfg, prior, experiment, trainings=2, seed=11, name="avg", store=store,
+                                            **tiny)
+    first = store.get("posterior", "avg_1")
+    assert stop.value.finished == (first.id,) and set_fit_state.kept_set_fits(store) == []
+    assert [m.id for m in set_average.unfinished_averages(store)] == [first.id]
+    average = set_average.train_averaged_sets(cfg, prior, experiment, continue_after=first.id, store=store, **tiny)
+    second = store.get("posterior", "avg_2")
+    assert average.name == "avg" and [member.id for member in average.members] == [first.id, second.id]
+    assert [(m.name, m.config["seed"]) for m in (first, second)] == [("avg_1", 11), ("avg_2", 12)]
+    assert second.config["averaging"] == _Averaging("avg", 2, 2, (11, 12), (first.id,)).as_config()
+    assert set_average.unfinished_averages(store) == []
     assert time.monotonic() - began < 1800
 
 

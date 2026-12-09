@@ -59,26 +59,30 @@ call's note. Their seeds are the seed given and those after it, each a seed, or 
 none is given; the trainings are named after the average, its name followed by ``_`` and the training's number, and are
 unnamed when it is. Every name is checked before the first training, the average's first: a name taken is refused, or,
 asked to, left out and said, the training or the average written unnamed, and a name that is no name is refused either
-way. A line before each training says its number, the count, the average and its seed, and one before the average how
+way. Every training's place records every training's name and the average's as the run named them, and the name asked
+for. A line before each training says its number, the count, the average and its seed, and one before the average how
 many it averages (``train_in_turn``, the loop a round of several trainings shares).
 
 A STOP AND A RESUME. A stop or a failure carries the ids of the trainings finished, as ``finished``, beside the kept
 training the trainer's exception carries as ``kept_fit``. A stop during a training that has saved a pass leaves it kept,
 its place in its record: resumed (``resume_fit``) with its count of trainings, the seed given its own or none and the
-name given its average's or none, the training is resumed from its kept pass in its place, the trainings after it
-trained and the average written, the same seeds, names and order as a run that never stopped. Refused before anything
+name given the one its average was asked for or none, the training is resumed from its kept pass in its place, the
+trainings after it trained and the average written, the same seeds, names and order as a run that never stopped: the
+names its place records, each checked again before the first training as a new run's are, a name left out then left
+out again. Refused before anything
 is trained: a kept training of an average resumed with another count, under the count; with another seed, under the
 seed; with another name, under the name; and, under the kept training, a kept training of its own resumed as one of
 several, a place its record holds that cannot be read, and a training finished before it that is no longer in the store
 or no longer reads. A stop between two trainings keeps no training: the average is continued after its last finished
 training (``continue_after``, a posterior's name or id, never beside ``resume_fit``), the trainings after it trained from
 the average's seeds and under its names, given the settings the trainings were trained with, the count left at one or
-the average's, the seed none or the next training's and the name none or the average's; with every training finished,
-the average alone is written. Refused under the training to continue after: a posterior that is not there, one of its
+the average's, the seed none or the next training's and the name none or the one asked for; with every training
+finished, a failure while averaging among them, the average alone is written. Refused under the training to continue after: a posterior that is not there, one of its
 own, one whose average is written, one whose earlier training is gone or no longer reads, one a later training of whose
 average is finished (continue after that one), one whose next training is kept (resume that one), and settings other
-than those its record says it was trained with: the prior, the experiment, the statistic sets, the learned part, the
-rows of a pass and of the validation, the most passes and the wall-clock budget, the frames being measured for each.
+than those its record says it was trained with: the prior, the experiment (its name, and its file by the digest the
+record holds of it), the statistic sets, the learned part, the rows of a pass and of the validation, the most passes and
+the wall-clock budget, each read where the trainer's record holds it, the frames being measured for each.
 The averages begun and not written are listed by their newest finished training (``unfinished_averages``).
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets average`` and
@@ -87,6 +91,7 @@ Every knob is an argument; the store's records are the only files written. The c
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import math
@@ -407,12 +412,16 @@ def read_averaged(store, cfg, manifest, refuse) -> LoadedSetPosterior:
 # ── the averaged training ────────────────────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class InTurn:
-    """The trainings of an average left to train, as ``train_in_turn`` trains them: ``average``, the name every place
-    names (``set_training.Averaging.average``); ``written_as``, the name the average is written under, each checked
-    before the first training; ``seeds`` and ``names``, every training's, in their order; ``finished``, the ids of
-    the posteriors of the trainings finished already; and ``resume_fit``, the kept training the next one resumes, None
-    for a training started afresh."""
+    """The trainings of an average left to train, as ``train_in_turn`` trains them: ``average``, ``asked`` and
+    ``planned``, the average's name, the name asked for and every training's name as every place records them
+    (``set_training.Averaging``); ``written_as``, the name the average is written under, checked before the first
+    training; ``seeds``, every training's, in their order; ``names``, the name each training left is written under,
+    each checked before the first training (those finished already, ""); ``finished``, the ids of the posteriors of the
+    trainings finished already; and ``resume_fit``, the kept training the next one resumes, None for a training started
+    afresh."""
     average: str
+    asked: str
+    planned: tuple
     written_as: str
     seeds: tuple
     names: tuple
@@ -428,24 +437,26 @@ def train_in_turn(cfg, train: Callable, turn: InTurn, *, note: str, store, if_na
     """Each training of ``turn`` left after those finished, in turn, by ``train`` (called with ``seed``, ``name``,
     ``averaging``, its place, and ``resume_fit``, the turn's for the first trained and None after it), each said in a
     line before it; then the trainings averaged (``average_sets``) under the turn's name, with ``note``, in their order,
-    said in a line before. A stop or a failure carries the ids of the trainings finished, those before the turn's
-    first among them, as ``finished``, beside the kept training the trainer's exception carries."""
+    said in a line before. A stop or a failure, while the trainings are averaged too, carries the ids of the trainings
+    finished, those before the turn's first among them, as ``finished``, beside the kept training the trainer's
+    exception carries."""
     trainings, done = len(turn.seeds), list(turn.finished)
     whose = _whose(turn.written_as)
     try:
         for member in range(len(turn.finished) + 1, trainings + 1):
             seed = turn.seeds[member - 1]
             log.info(f"[sets] training {member} of {trainings} for {whose}, seed {seed}.")
-            place = set_training.Averaging(turn.average, trainings, member, turn.seeds, tuple(done))
+            place = set_training.Averaging(turn.average, trainings, member, turn.seeds, tuple(done), turn.planned,
+                                           turn.asked)
             made = train(seed=seed, name=turn.names[member - 1], averaging=place,
                          resume_fit=turn.resume_fit if member == len(turn.finished) + 1 else None)
             done.append(made.id)
+        log.info(f"[sets] the {trainings} trainings are averaged into '{turn.written_as}'." if turn.written_as else
+                 f"[sets] the {trainings} trainings are averaged, the average unnamed.")
+        return average_sets(cfg, done, name=turn.written_as, note=note, store=store, if_name_taken=if_name_taken)
     except BaseException as error:
         error.finished = tuple(done)
         raise
-    log.info(f"[sets] the {trainings} trainings are averaged into '{turn.written_as}'." if turn.written_as else
-             f"[sets] the {trainings} trainings are averaged, the average unnamed.")
-    return average_sets(cfg, done, name=turn.written_as, note=note, store=store, if_name_taken=if_name_taken)
 
 
 def _free(store, name: str, if_name_taken: str, what: str) -> str:
@@ -475,6 +486,24 @@ def _named(store, base: str, trainings: int, members, if_name_taken: str) -> tup
     return written_as, names
 
 
+def _left(store, place, members, if_name_taken: str) -> tuple[str, list]:
+    """The name the average of ``place`` (a ``set_training.Averaging``) is written under and each of ``members``'
+    names, those its place records, each checked again as ``_free`` checks one, the average's first: a name the run
+    left out is left out again."""
+    written_as = _free(store, place.average, if_name_taken, "the average") if place.average else ""
+    names = [_free(store, place.names[member - 1], if_name_taken, f"the training {member} of {place.trainings}")
+             if place.names[member - 1] else "" for member in members]
+    return written_as, names
+
+
+def _asked_otherwise(place, name: str, said: str, doing: str) -> None:
+    """Refuse, under the name, a ``name`` given other than the one the average of ``place`` was asked for."""
+    if name and name != place.asked:
+        asked = f"asked to be named '{place.asked}'" if place.asked else "asked for no name"
+        raise Refusal(f"{said}, its average {asked}: {doing} it under {'that name' if place.asked else 'none'}"
+                      f"{' or none' if place.asked else ''}, not '{name}'.", field="name")
+
+
 def _finished_member(store, cfg, ref: str, said: str, field: str) -> None:
     """Refuse, under ``field``, a training of an average finished before the one ``said`` names that is no longer in
     the store or no longer reads."""
@@ -501,47 +530,59 @@ def _resumed(store, cfg, kept, *, trainings: int, seed, name: str, if_name_taken
     if seed is not None and seed != own:
         raise Refusal(f"{said}, trained from the seed {own}: resume it with that seed or none, not {seed!r}.",
                       field="seed")
-    if name and place.average and name != place.average:
-        raise Refusal(f"{said}: resume it under that name or none, not '{name}'.", field="name")
+    _asked_otherwise(place, name, said, "resume")
     for ref in place.finished:
         _finished_member(store, cfg, ref, said, "resume_fit")
-    base = name or place.average
-    written_as, later = _named(store, base, trainings, range(place.member + 1, trainings + 1), if_name_taken)
+    written_as, later = _left(store, place, range(place.member + 1, trainings + 1), if_name_taken)
     current = _free(store, kept.posterior_name, if_name_taken, f"the training {place.member} of {trainings}")
-    return InTurn(place.average, written_as, place.seeds, (*[""] * (place.member - 1), current, *later),
-                  place.finished, kept.id)
+    return InTurn(place.average, place.asked, place.names, written_as, place.seeds,
+                  (*[""] * (place.member - 1), current, *later), place.finished, kept.id)
 
 
-#: The knobs a training continued after another of its average is held to, each said in words; the frames are measured
-#: for each training, as the trainings of an average may hold different ones.
-_HELD_KNOBS = (("pass_rows", "the rows of a pass"), ("validation_rows", "the rows of the validation"),
-               ("max_passes", "the most passes"), ("wall_s", "the wall-clock budget in seconds"))
+#: The knobs a training continued after another of its average is held to, each with the keys its posterior's training
+#: block holds it under (the trainer's ``training_block``: the budget in its recipe alone) and said in words; the frames
+#: are measured for each training, as the trainings of an average may hold different ones.
+_HELD_KNOBS = (("pass_rows", ("pass_rows",), "the rows of a pass"),
+               ("validation_rows", ("validation_rows",), "the rows of the validation"),
+               ("max_passes", ("max_passes",), "the most passes"),
+               ("wall_s", ("recipe", "wall_s"), "the wall-clock budget in seconds"))
+
+
+def _held(block, keys):
+    """The value ``block`` holds under the keys ``keys`` in turn, None where one is missing."""
+    for key in keys:
+        block = block.get(key) if isinstance(block, dict) else None
+    return block
 
 
 def _held_to(m, cfg, prior, experiment, *, sets, learned, knobs: dict, said: str) -> None:
     """Refuse, under the finished training to continue after, settings other than those its record ``m`` says it was
-    trained with: the prior, the experiment, the statistic sets, the learned part, and the knobs a training is held to
-    (``_HELD_KNOBS``), resolved as the trainer resolves them."""
+    trained with: the prior, the experiment (its name, and its file by the digest the record holds of the file kept
+    beside it), the statistic sets, the learned part, and the knobs a training is held to (``_HELD_KNOBS``), resolved
+    as the trainer resolves them and read where its training block holds them."""
     conditioning = m.body.get("conditioning") or {}
     document = json.loads(experiments.experiment_text(experiment))
+    digest = hashlib.sha256(experiments.experiment_text(experiment).encode("utf-8")).hexdigest()
     chosen = [{"name": one.set.name, "version": one.set.version, "numbers": list(one.names)}
               for one in set_training._chosen(sets)]
     differ = []
     if (conditioning.get("prior") or {}).get("id") != prior.id:
         differ.append(f"the prior {(conditioning.get('prior') or {}).get('id')}, and {prior.id} is given")
     held = conditioning.get("experiment") or {}
-    if held.get("name") != experiment.name or any(held.get(key) != document.get(key)
-                                                  for key in ("frame_interval", "channels", "family")):
-        differ.append(f"the experiment '{held.get('name')}' as it was then, and '{experiment.name}' is given")
+    if (held.get("name") != experiment.name or m.payloads.get(set_records.EXPERIMENT_FILE) != digest
+            or any(held.get(key) != document.get(key) for key in ("frame_interval", "channels", "family"))):
+        differ.append(f"the experiment '{held.get('name')}' as its file was then, and '{experiment.name}' as its file "
+                      f"is now is given")
     if conditioning.get("sets") != chosen:
         differ.append(f"the statistic sets {[one['name'] for one in conditioning.get('sets') or []]}, and "
                       f"{[one['name'] for one in chosen]} are given")
     if conditioning.get("learned") != bool(learned):
         differ.append(f"the learned part {'read' if conditioning.get('learned') else 'not read'}, and "
                       f"{'read' if learned else 'not read'} is given")
-    for key, what in _HELD_KNOBS:
-        if m.config.get(key) != knobs[key]:
-            differ.append(f"{what} {m.config.get(key)!r}, and {knobs[key]!r} is given")
+    training = m.body.get("training") or {}
+    for key, keys, what in _HELD_KNOBS:
+        if _held(training, keys) != knobs[key]:
+            differ.append(f"{what} {_held(training, keys)!r}, and {knobs[key]!r} is given")
     if differ:
         raise Refusal(f"{said}, trained with {'; '.join(differ)}: continue it with the settings it was trained "
                       f"with.", field="continue_after")
@@ -628,12 +669,11 @@ def _continued(store, cfg, prior, experiment, continue_after: str, *, trainings:
         if seed != place.seeds[place.member]:
             raise Refusal(f"{said}, and the training after it is trained from the seed {place.seeds[place.member]}: "
                           f"give that seed or none, not {seed!r}.", field="seed")
-    if name and place.average and name != place.average:
-        raise Refusal(f"{said}: continue it under that name or none, not '{name}'.", field="name")
+    _asked_otherwise(place, name, said, "continue")
     _held_to(m, cfg, prior, experiment, sets=sets, learned=learned, knobs=knobs, said=said)
-    written_as, names = _named(store, name or place.average, place.trainings,
-                               range(place.member + 1, place.trainings + 1), if_name_taken)
-    return InTurn(place.average, written_as, place.seeds, (*[""] * place.member, *names), (*place.finished, m.id))
+    written_as, names = _left(store, place, range(place.member + 1, place.trainings + 1), if_name_taken)
+    return InTurn(place.average, place.asked, place.names, written_as, place.seeds, (*[""] * place.member, *names),
+                  (*place.finished, m.id))
 
 
 @public_entry
@@ -682,7 +722,7 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=(("g
         seeds = (tuple(random.sample(range(2 ** 31), trainings)) if first is None
                  else tuple(rng.require_seed(first + offset) for offset in range(trainings)))
         written_as, names = _named(store, name, trainings, range(1, trainings + 1), if_name_taken)
-        turn = InTurn(written_as, written_as, seeds, tuple(names))
+        turn = InTurn(written_as, name, tuple(names), written_as, seeds, tuple(names))
     elif kept is not None:
         turn = _resumed(store, cfg, kept, trainings=trainings, seed=seed, name=name, if_name_taken=if_name_taken)
     else:

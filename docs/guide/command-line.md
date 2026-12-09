@@ -729,16 +729,17 @@ kept training's own, since a resume on another seed is refused.
 
 With `--trainings K` above one it writes each training's posterior as it finishes, each holding
 its place in the average (`averaging` in its record's configuration: the average's name, the count,
-its number, every training's seed and the ids of those finished before it), and then the average,
+its number, every training's seed, the ids of those finished before it, every training's name and
+the name asked for), and then the average,
 as [sets average](#sets-average) writes one; it prints a `[sets]` line before each training, naming
 its number, the count, the average and its seed, and one before the average, then a
 `[prism] posterior` line for each training and the average's last. Every name is checked before the
 first training, the average's first. A stop during a training that saved a pass keeps it, and the
 same command with `--resume-fit <id>` (without `--seed`, or with that training's own) resumes it and
 goes on to the trainings after it and the average, with the same seeds and names as a run that
-never stopped. A stop between two trainings keeps those finished and no training: the same command
-with `--continue-after <ref>`, the last finished, and without `--seed`, trains the rest and writes
-the average.
+never stopped. A stop between two trainings, or while they are averaged, keeps those finished and
+no training: the same command with `--continue-after <ref>`, the last finished, and without
+`--seed`, trains the rest and writes the average.
 
 **Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of
 minutes above 0, in the minutes typed `(--budget-minutes)`. Then, before anything is spent: a prior
@@ -763,16 +764,17 @@ For an average, before anything is loaded, a `--trainings` that is not a whole n
 trainings `(--name)`; a `--seed` whose later seeds run past the range `(--seed)`; and a resume or
 a continuation that cannot be made. A kept training of an average resumed with another
 `--trainings` `(--trainings)`, with a `--seed` other than its own `(--seed)` or a `--name` other
-than its average's `(--name)`; and, ending `(--resume-fit)`, a kept training of its own resumed
+than the one its average was asked for `(--name)`; and, ending `(--resume-fit)`, a kept training of its own resumed
 with more than one training, or one whose earlier training is no longer in the store or no longer
 reads. Ending `(--continue-after)`: a `--continue-after` beside `--resume-fit`; a posterior that is
 not there, that is a training of its own, whose average is written already, whose earlier training
 is gone or no longer reads, a later training of whose average is finished (continue after that
 one), or whose next training is kept (resume that one); and settings other than those it was
-trained with: the prior, the experiment, the statistic sets, the learned part, `--pass-rows`,
-`--validation-rows`, `--max-passes` and `--budget-minutes`. And a `--trainings` other than the
-average's `(--trainings)`, a `--seed` other than the next training's `(--seed)` and a `--name` other
-than the average's `(--name)`.
+trained with: the prior, the experiment (its name, and its file as the record's digest of it
+holds it), the statistic sets, the learned part, `--pass-rows`, `--validation-rows`, `--max-passes`
+and `--budget-minutes`. And a `--trainings` other than the average's `(--trainings)`, a `--seed`
+other than the next training's `(--seed)` and a `--name` other than the one the average was asked
+for `(--name)`.
 
 **Usage errors**: an `--experiment` with a folder in it, and a `--set` with no name, or with an `=`
 and an empty part.

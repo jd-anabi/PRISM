@@ -1955,10 +1955,16 @@ def test_a_kept_training_records_its_place_in_an_average(cfg, store, monkeypatch
     monkeypatch.setattr(set_training.rng, "seeded", lambda *_args, **_kwargs: contextlib.nullcontext())
     monkeypatch.setattr(set_records, "write_set_posterior",
                         lambda *_args, **kwargs: written.append(kwargs["config"]) or SimpleNamespace(id="p", name=""))
-    place = set_training.Averaging("avg", 3, 2, (4, 5, 6), ("20260101T000000",))
-    assert place.as_config() == {"average": "avg", "trainings": 3, "member": 2, "seeds": [4, 5, 6],
-                                 "finished": ["20260101T000000"]}
-    assert set_training.Averaging.from_config(json.loads(json.dumps(place.as_config()))) == place
+    place = set_training.Averaging("avg", 3, 2, (4, 5, 6), ("20260101T000000",), ("avg_1", "", "avg_3"), "avg")
+    block = place.as_config()
+    assert block == {"average": "avg", "trainings": 3, "member": 2, "seeds": [4, 5, 6], "finished": ["20260101T000000"],
+                     "names": ["avg_1", "", "avg_3"], "asked": "avg"}
+    assert set_training.Averaging.from_config(json.loads(json.dumps(block))) == place
+    for broken in ({**block, "names": ["avg_1", "avg_2"]}, {**block, "names": ["avg_1", 2, "avg_3"]},
+                   {**block, "asked": None}, {key: value for key, value in block.items() if key != "asked"}):
+        with pytest.raises(Refusal) as refused:
+            set_training.Averaging.from_config(broken)
+        assert refused.value.field == "resume_fit" and "cannot be read" in str(refused.value), str(refused.value)
 
     def train(averaging, resume_fit=None):
         return set_training.trained_posterior(

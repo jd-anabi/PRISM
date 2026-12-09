@@ -131,8 +131,8 @@ and the session guards).
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2 in
-    `tests/test_set_rounds.py`, 2 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 200 in all, in twenty-two
+    `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
+    ([The representation's card tests](#the-representations-card-tests)); 201 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -518,7 +518,7 @@ and the session guards).
   row it simulated at that design and, but for round-off at the region's edges, inside the region,
   its posterior read back narrowed and an inference run with it on the observation's own recordings;
   and a round stopped after its first pass is saved, kept, and resumed in its region to its end.
-  `tests/test_set_average.py` (42 tests, 2 of them on the card): the averaged set posterior, which the
+  `tests/test_set_average.py` (47 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
@@ -536,22 +536,27 @@ and the session guards).
   an average whose member was changed or deleted refused naming it, and a member the store will not
   delete while an average names it; the command line's `sets average`, each refusal naming
   `--posterior`; and a posterior of one training read, drawn from and its density given bit for bit
-  as before. The averaged training, the trainer standing in: one training handed to the trainer as
+  as before. The averaged training, the trainer standing in and writing its records as the trainer
+  does (the wall-clock budget in its training's recipe alone): one training handed to the trainer as
   it was; K trainings in turn from the seed given and those after it, or K drawn distinct, named
   after the average, each holding its place, then averaged; a count of trainings that is not a whole
   number from 1 to 8 refused before anything is loaded; a taken name of the average's or a
   training's refused before the first training, or, when taken names are written unnamed, each
-  written unnamed and said; its lines; a stop during a training keeping it and those finished, a
-  stop between two keeping the finished; a kept training resumed to the average with the seeds and
-  names of a run that never stopped, refused with another count, seed or name, and when a training
-  finished before it is gone or unreadable; a continuation after the last finished training, and
-  each of its refusals (not there, a training of its own, its average written, a training finished
-  before it gone, a later one finished, the next kept, another count, seed, name, prior, experiment,
-  set, learned part, size or budget, beside a resume); and the averages begun and not written
-  listed, the newest training of each, none of an average written, one whose earlier training is
-  gone or whose next is kept. On the card, two tiny trainings averaged, calibrated at a design of a
+  written unnamed and said, every place recording the names and the name asked for; its lines; a
+  stop during a training keeping it and those finished, a stop between two keeping the finished, and
+  a failure while averaging carrying every training, continued after the last to the average alone;
+  a kept training resumed to the average with the seeds and names of a run that never stopped,
+  refused with another count, seed or name, and when a training finished before it is gone or
+  unreadable; a continuation after the last finished training, and each of its refusals (not there,
+  a training of its own, its average written, a training finished before it gone, a later one
+  finished, the next kept, another count, seed, name, prior, experiment file, set, learned part, size
+  or budget, beside a resume); a name left out left out again, continued or resumed, as a run never
+  stopped leaves it out; and the averages begun and not written listed, the newest training of each,
+  none of an average written, one whose earlier training is gone or whose next is kept. On the card, two tiny trainings averaged, calibrated at a design of a
   spontaneous recording and a tone, 8 observations of 50 draws, and checked by the predictive check,
-  2 observations, and by the step check, 8, each record's parent the average; and two tiny trainings
+  2 observations, and by the step check, 8, each record's parent the average; two tiny trainings of
+  one average stopped between the two and continued after the first on its own record to the
+  average, the members, seeds and names of a run never stopped; and two tiny trainings
   of one average stopped right after the second's first pass is saved and resumed from it to the
   average.
   `tests/test_set_card.py` (1 test, on the card): the card test of the whole route, which the command
@@ -1195,7 +1200,7 @@ which they run on the card, run them alone, from the repository root:
   stopped like a Ctrl-C right after its first pass is saved, kept after one pass with its region, and
   resumed from the kept round, drawing no region, to its end, its record saying it was resumed after
   two passes and the kept round let go.
-- `tests/test_set_average.py`, 2: two tiny trainings of the development family cut to recordings of
+- `tests/test_set_average.py`, 3: two tiny trainings of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), from two seeds, averaged and read
   back on the card, its batch the members' halved; a calibration of 8 observations of 50 draws, a
   predictive check of 2 observations and a step check of 8, its observations read and left out making
@@ -1204,7 +1209,11 @@ which they run on the card, run them alone, from the repository root:
   stopped like a Ctrl-C right after the second's first pass is saved, the first finished and the
   second kept in its place; resumed from the kept training with no seed given, the second going on
   from its kept pass and the two averaged, read back with both as its members and no kept training
-  left; the whole under 30 minutes.
+  left; the whole under 30 minutes. And two such trainings of one pass, from the seed 11, stopped like
+  a Ctrl-C between the two, the first finished and no training kept; continued after the first on its
+  record as the trainer wrote it, with no seed given, the second trained from the seed 12 as `avg_2`
+  and the two averaged as `avg`, the members, seeds and names of a run never stopped; the whole under
+  30 minutes.
 - `tests/test_set_card.py`, 1: the command line's `sets smoke` for the typed 3D model over the
   built-in Nadrowski model's tier-1 box, the twin's tiny prior installed in the test's own store and
   named by `--prior`: a training of three passes of 256 rows on the development family's own lengths
