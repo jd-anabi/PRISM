@@ -19,14 +19,21 @@ recordings of 1 to 2 s, its networks fresh:
     * the floor averages the spread over the box's parameters but the temperature, which is reported apart, and draws
       as spread as the prior's read 1;
     * a design's own recordings are one row of the posterior's family, and a design outside it is refused under the
-      design, naming the recording.
+      design, naming the recording;
+    * a calibration at half the step draws its truths once inside the fine-step guard at half the step and simulates
+      them at half the step and then at the step, its control, both ranked from one seed and read into one record,
+      an observation unreadable at either step left out of both; without it, a calibration is today's, bit for bit;
+    * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior,
+      without the advice to raise the level.
 On the card: a tiny training's posterior calibrated at a design of its family, 8 observations of 50 draws each, the
-observations simulated twice from one seed the same bits.
+observations simulated twice from one seed the same bits; and the same posterior calibrated at half the step, its
+control beside it.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
 import hashlib
 import json
+import logging
 import math
 import time
 from dataclasses import replace
@@ -445,16 +452,16 @@ def test_the_floor_averages_the_spread_over_the_parameters_but_the_temperature()
 
 
 # ── a whole calibration on the processor ─────────────────────────────────────────────────────────────────────────────
-def _simulated(cfg, held, design, unreadable: int):
+def _simulated(cfg, held, design, unreadable: int, *, noise: int = 6):
     """Three observations at ``design`` (two spontaneous recordings of 1.5 s), their truths the trainer's rows at seed 5
-    and their recordings made up on the processor, finite but for the row ``unreadable``'s (no row for -1), both of
-    whose recordings are not."""
+    and their recordings made up on the processor from a generator seeded at ``noise``, finite but for the row
+    ``unreadable``'s (no row for -1), both of whose recordings are not."""
     posterior = held.posterior
     designs = set_calibration.design_of(cfg, posterior, design)
     draws = set_calibration.row_draws(cfg, posterior, held.prior)
     rows = set_calibration.drawn_truths(draws, designs, set_calibration.check_generator("calibration", 5), count=3,
                                         name="calibration", seed=5, device=_CPU)
-    generator = torch.Generator().manual_seed(6)
+    generator = torch.Generator().manual_seed(noise)
     width = sum(len(one.columns) for one in posterior.sets)
     row = torch.tensor([0, 0, 1, 1, 2, 2])
     finite = row != unreadable
@@ -588,6 +595,285 @@ def test_a_seed_of_none_is_drawn_and_recorded(cfg, held, monkeypatch):
     assert loaded.results["seed"] == seed and loaded.manifest.config["seed"] == seed
 
 
+# ── a calibration at half the step ───────────────────────────────────────────────────────────────────────────────────
+#: Today's reading of three observations at two spontaneous recordings of 1.5 s, the second unreadable, 40 draws each
+#: at seed 5 (``test_without_half_step_the_calibration_is_todays``), frozen from a call made before a calibration at
+#: half the step was built: the sha256 of its results written with their keys sorted, its floor's reading, and the
+#: histogram's bins each parameter's two ranks lie in.
+_TODAYS_DIGEST = "572927793f21394e0c6dd0b39c222f07a2bd05bba77be52918cb030e46f7b32a"
+_TODAYS_FLOOR = 1.0094776765118982
+_TODAYS_BINS = {"k": [18, 19], "n": [10, 19], "beta": [14, 19], "f_max": [19, 19], "s": [17, 18], "lam": [0, 11],
+                "temp": [13, 15], "tau": [15, 17], "tau_c": [12, 15], "delta_E": [6, 11], "x_scale": [6, 7],
+                "t_scale": [0, 0], "f_scale": [0, 3]}
+_TODAYS_KEYS = {"mode", "check", "design", "seed", "n_samples", "observations", "parameters", "passes", "floor",
+                "non_finite_draws", "in_distribution"}
+_CONTROL_KEYS = {"step_divisor", "parameters", "passes", "floor", "non_finite_draws", "in_distribution"}
+
+
+def _bins(results: dict) -> dict:
+    """Each parameter's histogram as the bins its ranks lie in, a bin once a rank."""
+    return {entry["name"]: [at for at, count in enumerate(entry["rank_histogram"]) for _ in range(count)]
+            for entry in results["parameters"]}
+
+
+def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
+    """Without ``half_step``, or with it False, a calibration is today's: three observations at two spontaneous
+    recordings of 1.5 s, the second unreadable, 40 draws each at seed 5, simulated once at the step and nothing drawn
+    or simulated apart, are read as a call made before a calibration at half the step was built read them, bit for bit
+    (its reading frozen here); the results hold today's keys alone, no step divisor and no control, and the record's
+    configuration no ``half_step``."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    simulated = _simulated(cfg, held, design, unreadable=1)
+    asked = []
+
+    def simulate(c, posterior, prior, designs, *, count, name, seed, device):
+        asked.append((count, name, seed))
+        return simulated
+
+    def apart(*_args, **_kwargs):
+        raise AssertionError("the truths were drawn or simulated apart")
+
+    monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
+    monkeypatch.setattr(set_calibration, "drawn_observations", apart)
+    monkeypatch.setattr(set_calibration, "simulated_at", apart)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    for given in ({}, {"half_step": False}):
+        asked.clear()
+        loaded = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                                store=held.store, **given)
+        results = loaded.results
+        assert asked == [(3, "calibration", 5)], given
+        assert set(results) == _TODAYS_KEYS, (given, set(results))
+        assert "half_step" not in loaded.manifest.config, given
+        assert results["observations"] == {"simulated": 3, "read": 2, "left_out": 1, "time_scales_redrawn": 0}
+        assert _bins(results) == _TODAYS_BINS, given
+        assert results["floor"]["spread"] == _TODAYS_FLOOR, given
+        text = json.dumps(results, sort_keys=True, allow_nan=False)
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == _TODAYS_DIGEST, given
+
+
+def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreadable=None):
+    """The drawing and the simulation of a calibration at half the step stood in for on the processor, each call
+    recorded: the truths drawn once (a ``Drawn`` of ``_simulated``'s three truths at ``design``, 5 time scales drawn
+    again past the guard at half the step, 2 of them past it at the step too); each simulation made up as ``_simulated``
+    makes it, on those truths, its recordings from a generator of its step divisor's own, the row
+    ``unreadable[divisor]`` unreadable (none when not given). A calibration simulated at the step alone fails."""
+    unreadable = dict(unreadable or {})
+    made = _simulated(cfg, held, design, unreadable=-1)
+    observed = set_calibration.Drawn(rows=made.rows, calls=(), keys=(), word=0, redrawn=5, past_at_the_step=2)
+    calls = SimpleNamespace(drawn=[], simulated=[], observed=observed)
+
+    def drawn_observations(c, posterior, prior, designs, *, count, name, seed, device, step_divisor=1):
+        calls.drawn.append({"count": count, "name": name, "seed": seed, "frames": designs.frames.tolist(),
+                            "device": str(device), "step_divisor": step_divisor})
+        return observed
+
+    def simulated_at(c, posterior, drawn, *, device, step_divisor=1):
+        one = replace(_simulated(cfg, held, design, unreadable=unreadable.get(step_divisor, -1),
+                                 noise=6 + step_divisor), rows=drawn.rows)
+        calls.simulated.append((drawn, step_divisor, one))
+        return one
+
+    def at_the_step_alone(*_args, **_kwargs):
+        raise AssertionError("the observations were simulated at the step alone")
+
+    monkeypatch.setattr(set_calibration, "drawn_observations", drawn_observations)
+    monkeypatch.setattr(set_calibration, "simulated_at", simulated_at)
+    monkeypatch.setattr(set_calibration, "simulated_observations", at_the_step_alone)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    return calls
+
+
+def _rankings(monkeypatch) -> list:
+    """Each ranking a calibration makes, recorded as it is made: the representations and the truths it is handed and
+    the seed torch's processor generator was seeded from."""
+    rankings, real = [], set_calibration.ranked
+
+    def ranked(estimator, condition, truths, n_samples):
+        rankings.append({"condition": condition.clone(), "truths": truths.clone(), "seed": torch.initial_seed()})
+        return real(estimator, condition, truths, n_samples)
+
+    monkeypatch.setattr(set_calibration, "ranked", ranked)
+    return rankings
+
+
+def test_a_half_step_calibration_draws_once_inside_the_guard_at_half_the_step(cfg, held, monkeypatch):
+    """A calibration at half the step draws its truths once, at the calibration's name and seed and at the design's
+    own recordings, each time scale inside the fine-step guard read at half the step (a step divisor of 2), and
+    simulates those same draws twice, at half the step and then at the step, its control: the same ``Drawn`` handed to
+    both, and nothing simulated at the step alone."""
+    assert set_calibration.HALF_STEP == 2
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    calls = _at_half_the_step(cfg, held, design, monkeypatch)
+    set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5, half_step=True,
+                                   store=held.store)
+    assert calls.drawn == [{"count": 3, "name": "calibration", "seed": 5, "frames": [[1500, 1500]], "device": "cuda",
+                            "step_divisor": 2}]
+    assert [divisor for _drawn, divisor, _one in calls.simulated] == [2, 1]
+    assert all(drawn is calls.observed for drawn, _divisor, _one in calls.simulated)
+
+
+def test_the_control_reads_the_same_truths_at_the_step(cfg, held, monkeypatch):
+    """The reading at half the step and its control at the step rank the same truths from the same seed, the
+    calibration draws' own, each on the representations its own simulation was read to, half the step's first. The
+    results are today's keys for the reading at half the step, which decides whether the design passes, with its step
+    divisor, 2, and the control's under ``control``: its step divisor, 1, its parameters, its verdict, its floor, its
+    draws that were not finite and its in-distribution shares. The observations count the time scales drawn again past
+    the guard at half the step and, beside them, those the guard at the step would have drawn again too."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    calls = _at_half_the_step(cfg, held, design, monkeypatch)
+    rankings = _rankings(monkeypatch)
+    results = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                             half_step=True, store=held.store).results
+    half, step = rankings
+    assert torch.equal(half["truths"], step["truths"]) and torch.equal(half["truths"], calls.observed.rows.theta)
+    assert half["seed"] == step["seed"] == set_calibration.check_seed(set_calibration.DRAWS, 5)
+    batch_frames = int(held.posterior.manifest.body["training"]["batch_frames"])
+    for got, (_drawn, divisor, one) in zip((half, step), calls.simulated):
+        read, _readings = set_calibration.read_observations(held.posterior, one, batch_frames=batch_frames)
+        assert torch.equal(got["condition"], read), divisor
+    assert not torch.equal(half["condition"], step["condition"]), "each reading reads its own simulation"
+    assert set(results) == _TODAYS_KEYS | {"step_divisor", "control"}, set(results)
+    assert results["step_divisor"] == 2 and results["control"]["step_divisor"] == 1
+    control = results["control"]
+    assert set(control) == _CONTROL_KEYS, set(control)
+    names = list(cfg.params_dict) + list(cfg.rescale_params)
+    for reading in (results, control):
+        assert [entry["name"] for entry in reading["parameters"]] == names
+        assert reading["passes"] == all(entry["holds"] for entry in reading["parameters"])
+        assert reading["non_finite_draws"] == {"draws": 0, "observations": 0, "unranked": 0}
+        assert reading["in_distribution"]["recordings"] == 6
+    assert results["parameters"] != control["parameters"], "the control is a reading of its own"
+    assert results["observations"] == {"simulated": 3, "read": 3, "left_out": 0, "time_scales_redrawn": 5,
+                                       "time_scales_redrawn_at_the_step": 2}
+
+
+def test_an_observation_unreadable_at_either_step_is_left_out_of_both(cfg, held, monkeypatch):
+    """Of three observations, the first unreadable at half the step alone and the third at the step alone: both are
+    left out of both readings and counted, and each reading ranks the one observation readable at both, its truth
+    alone, its histograms summing to it and each line read over it."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    calls = _at_half_the_step(cfg, held, design, monkeypatch, unreadable={2: 0, 1: 2})
+    rankings = _rankings(monkeypatch)
+    results = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                             half_step=True, store=held.store).results
+    assert [one.readable.tolist() for _drawn, _divisor, one in calls.simulated] == [[False, True, True],
+                                                                                     [True, True, False]]
+    count = 3
+    assert results["observations"] == {"simulated": count, "read": count - 2, "left_out": 2,
+                                       "time_scales_redrawn": 5, "time_scales_redrawn_at_the_step": 2}
+    for ranking in rankings:
+        assert torch.equal(ranking["truths"], calls.observed.rows.theta[[1]])
+    for reading in (results, results["control"]):
+        for entry in reading["parameters"]:
+            assert sum(entry["rank_histogram"]) == count - 2, entry
+            assert all(level["line"] == set_calibration.coverage_line(level["level"], count - 2)
+                       for level in entry["coverage"]), entry
+
+
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
+def test_a_half_step_calibration_names_what_its_truths_drew_again_at_both_steps(cfg, held, monkeypatch, narrowed):
+    """At half the step, what the truths drew again past the guard is counted under the name of what was drawn, and
+    what the guard at the step would have drawn again of it under that name at the step: a time scale alone for an
+    amortized posterior, a whole row inside its region for a narrowed one, whose record holds the consent it was read
+    under."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    posterior = _narrowed_alike(held.posterior) if narrowed else held.posterior
+    _at_half_the_step(cfg, held, design, monkeypatch)
+    results = set_calibration.calibrate_sets(cfg, posterior, design, observations=3, n_samples=8, seed=5,
+                                             half_step=True, store=held.store).results
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["observations"] == {"simulated": 3, "read": 3, "left_out": 0, key: 5, f"{key}_at_the_step": 2}
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
+
+
+def test_the_half_step_record_says_so(cfg, held, monkeypatch, caplog):
+    """A calibration at half the step writes one record, its control in it, whose configuration holds ``half_step``
+    true beside the settings every calibration records; its log's start line names half the step, and the control's
+    coverage table, at the step, follows the reading's at half the step."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    _at_half_the_step(cfg, held, design, monkeypatch)
+    caplog.set_level(logging.INFO, logger="core")
+    before = len(held.store.list("calibration"))
+    loaded = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=40, seed=5,
+                                            half_step=True, store=held.store, name="halved")
+    assert len(held.store.list("calibration")) == before + 1, "the control is read into the same record"
+    config = loaded.manifest.config
+    assert config["half_step"] is True
+    assert (config["observations"], config["n_samples"], config["seed"]) == (3, 40, 5)
+    assert json.loads((loaded.path / "results.json").read_text(encoding="utf-8")) == loaded.results
+    said = [record.getMessage() for record in caplog.records if record.name == set_calibration.__name__]
+    (start,) = [line for line in said if line.startswith("[sets] calibrating")]
+    assert "half the step" in start, start
+    tables = [line.splitlines()[0] for line in said if line.startswith("[sets] coverage at the design")]
+    assert len(tables) == 2, tables
+    assert tables[0].startswith("[sets] coverage at the design 'design' at half the step "), tables
+    assert tables[1].startswith("[sets] coverage at the design 'design' at the step "), tables
+
+
+# ── the region's refusals, re-filed ──────────────────────────────────────────────────────────────────────────────────
+def _box_region(dimension: int, *, lo, hi):
+    """A narrowing round's region stand-in over ``dimension`` latent coordinates, measured in them as they are (no
+    z-scoring, its axes the coordinates' own): from ``lo`` to ``hi`` along the first ``len(lo)``, the whole line along
+    the rest."""
+    return SimpleNamespace(theta_mean=torch.zeros(dimension, dtype=torch.float64),
+                           theta_std=torch.ones(dimension, dtype=torch.float64),
+                           axes=torch.eye(dimension, dtype=torch.float64),
+                           lo=torch.tensor(lo, dtype=torch.float64), hi=torch.tensor(hi, dtype=torch.float64))
+
+
+#: The set trainer's three refusals of a narrowing round's region, each by the opening of its reason: the region
+#: prior's two (a region that keeps none of the prior; rounds of draws that leave rows outside it) and the region's
+#: chunk's (rows whose time scales stay past the fine-step guard).
+_REGION_REFUSALS = {"none kept": "None of 65,536 draws of the prior lies inside the narrowing round's region",
+                    "too little kept": "Draws of the prior made 1,000 times over leave rows of the narrowing round",
+                    "past the guard": "Rows of the narrowing round drawn 1,000 times over still take a recording"}
+
+
+@pytest.mark.parametrize("half_step", [False, True], ids=["at the step", "at half the step"])
+@pytest.mark.parametrize("refusal", list(_REGION_REFUSALS))
+def test_each_region_refusal_reaches_a_check_without_the_advice(cfg, held, monkeypatch, refusal, half_step):
+    """Each of the set trainer's three refusals of a narrowing round's region, made under the level as the region's
+    rows are drawn (``RegionPrior.sample``'s two, for a region that keeps none of the prior and for rounds of draws
+    that leave rows outside it, and ``RowDraws._chunk_inside``'s, for rows the region's time scales keep past the
+    fine-step guard), reaches a calibration, at the step and at half the step, re-filed under the posterior
+    (``drawn_inside``) before anything is simulated: its reason kept, the posterior named, and its text ending on the
+    round that draws a region that keeps more, without the advice to raise the level or narrow fewer directions, which
+    no check takes, and naming no flag."""
+    dimension = len(cfg.params_dict) + len(cfg.rescale_params)
+    real = set_calibration.row_draws
+
+    def inside_a_region(*args, **kwargs):
+        draws = real(*args, **kwargs)
+        if refusal == "past the guard":
+            draws.dt_nd_min = 1e-30
+            region, kept = _box_region(dimension, lo=[], hi=[]), 1.0
+        else:
+            region, kept = _box_region(dimension, lo=[1.0], hi=[0.0]), (0.0 if refusal == "none kept" else 1.0)
+        draws.inside = set_training.RegionPrior(draws.latent, region, kept=kept)
+        return draws
+
+    def spent(*_args, **_kwargs):
+        raise AssertionError("observations were simulated")
+
+    seeded = rng.seeded
+    monkeypatch.setattr(rng, "seeded", lambda seed, device: seeded(seed, _CPU))
+    monkeypatch.setattr(set_calibration, "row_draws", inside_a_region)
+    monkeypatch.setattr(set_calibration, "simulated_at", spent)
+    monkeypatch.setattr(set_calibration.torch.cuda, "is_available", lambda: True)
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    with pytest.raises(Refusal) as refused:
+        set_calibration.calibrate_sets(cfg, held.posterior, design, observations=4, n_samples=4, seed=1,
+                                       store=held.store, **({"half_step": True} if half_step else {}))
+    said = str(refused.value)
+    assert refused.value.field == "posterior", (refused.value.field, said)
+    assert said.startswith(_REGION_REFUSALS[refusal]), said
+    assert "the posterior 'held'" in said, said
+    assert "Raise the level" not in said and "narrow fewer directions" not in said, said
+    assert said.endswith("draws one that keeps more."), said
+    assert "--" not in said, said
+
+
 # ── the design ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_designs_own_recordings_are_one_row_of_the_posteriors_family(cfg, held):
     """A design's recordings, in its order, are one row of designs of the posterior's family: each its condition's
@@ -629,6 +915,18 @@ def test_a_design_outside_the_posteriors_family_is_refused_by_field(cfg, held, c
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _tiny_posterior(cfg, store):
+    """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
+    two passes), written to ``store``: its experiment, its prior, its posterior read back on the card and that
+    configuration."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    trained = set_training.train_sets(cfg, prior, experiment, seed=11, pass_rows=64, validation_rows=32, max_passes=2,
+                                      batch_frames=2 ** 17, call_frames=2 ** 19, store=store)
+    card = _config("cuda")
+    return experiment, prior, set_records.load_set_posterior(store, card, trained.id), card
+
+
 @pytest.mark.gpu
 def test_a_tiny_calibration_runs_on_the_card(cfg, store):
     """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
@@ -636,12 +934,7 @@ def test_a_tiny_calibration_runs_on_the_card(cfg, store):
     observations of 50 draws each. The observations simulated twice from one seed are the same truths and the same
     bits; the record holds every parameter's coverage at the four levels, between 0 and 1, its histogram summing to
     the observations read, a finite narrowing above 0 and a floor with no temperature on this box."""
-    experiment = _experiment(noise=0.5)
-    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
-    trained = set_training.train_sets(cfg, prior, experiment, seed=11, pass_rows=64, validation_rows=32, max_passes=2,
-                                      batch_frames=2 ** 17, call_frames=2 ** 19, store=store)
-    card = _config("cuda")
-    posterior = set_records.load_set_posterior(store, card, trained.id)
+    experiment, prior, posterior, card = _tiny_posterior(cfg, store)
     design = _design(experiment, (None, 1.5), ("tone", 2.0))
     designs = set_calibration.design_of(card, posterior, design)
     loaded = set_records.load_training_prior(store, card, prior.id)
@@ -669,4 +962,29 @@ def test_a_tiny_calibration_runs_on_the_card(cfg, store):
         assert sum(entry["rank_histogram"]) == read
         assert math.isfinite(entry["narrowing"]) and entry["narrowing"] > 0.0
     assert math.isfinite(results["floor"]["spread"]) and results["floor"]["temperature"] is None
+    assert seconds < 600, seconds
+
+
+@pytest.mark.gpu
+def test_a_tiny_half_step_calibration_runs_on_the_card(cfg, store):
+    """The tiny training of the card's calibration test, its posterior read back on the card, calibrated at half the
+    step at a design of a spontaneous recording and a tone, 8 observations of 50 draws each from seed 3: the reading
+    at half the step and its control at the step read the same observations, each parameter's histogram in each
+    summing to them, every coverage between 0 and 1; one record, its configuration saying so."""
+    experiment, prior, posterior, card = _tiny_posterior(cfg, store)
+    design = _design(experiment, (None, 1.5), ("tone", 2.0))
+    began = time.monotonic()
+    calibration = set_calibration.calibrate_sets(card, posterior, design, observations=8, n_samples=50, seed=3,
+                                                 half_step=True, store=store)
+    seconds = time.monotonic() - began
+    assert calibration.manifest.parents == {"posterior": posterior.id, "prior": prior.id}
+    assert calibration.manifest.config["half_step"] is True
+    results = calibration.results
+    assert results["step_divisor"] == 2 and results["control"]["step_divisor"] == 1
+    read = results["observations"]["read"]
+    assert read + results["observations"]["left_out"] == 8 and read >= 1
+    for reading in (results, results["control"]):
+        for entry in reading["parameters"]:
+            assert all(0.0 <= level["coverage"] <= 1.0 for level in entry["coverage"]), entry
+            assert sum(entry["rank_histogram"]) == read, entry
     assert seconds < 600, seconds

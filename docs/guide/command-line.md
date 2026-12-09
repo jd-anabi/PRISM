@@ -878,6 +878,7 @@ runs on the card alone.
 - `--observations N` — the observations simulated at the design (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000); at some smaller counts, 50 or 100 among them, a calibrated posterior's own coverage lies under some levels (47/51 at 0.95 for 50), and each line there is taken under that expected coverage instead of the level.
 - `--seed N` — the seed the truths, their simulation and the draws are drawn from; without it the calibration draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
+- `--half-step` — calibrate at half the step, whether the step is fine enough for what the posterior is read for: the truths are drawn once, each time scale inside the simulator's fine-step guard at half the step, simulated at half the step and then at the step, the control, and both are read and judged against the same lines in the one record; the design passes when the reading at half the step does. An observation unreadable at either step is left out of both. The guard at half the step draws again more of the shortest time scales than the training did, so a miss at half the step that the control does not share is the step's.
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 
 **Writes** a record of the kind `calibration`, its parents the posterior and the prior it was trained
@@ -899,7 +900,13 @@ out of its observation's ranks and spread, warned of); and the share of the fini
 in-distribution check flags, by part. The coverage table,
 the floor and the verdict are logged as `[sets]` lines. A narrowed posterior is calibrated on its
 region: its truths are drawn from its prior restricted to the region, at its round's design, and
-`results.accepted` lists `truncated`.
+`results.accepted` lists `truncated`. With `--half-step` the results are the reading at half the
+step's, with `step_divisor` 2 and, beside the time scales drawn again past the guard at half the
+step, those of them the guard at the step would have drawn again too
+(`time_scales_redrawn_at_the_step`; `rows_redrawn_at_the_step` for a narrowed posterior); `control`
+holds the control's step divisor, 1, its parameters, its verdict, its floor, its draws that were not
+finite and its in-distribution shares; the record's configuration holds `half_step` true; and the
+control's coverage table, floor and verdict are logged after the reading's.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`

@@ -40,7 +40,9 @@ recording given none by either the inference refuses. Since ``spontaneous`` stan
 holding a condition of that name is refused under the experiment, once it is read and before any recording is.
 ``sbc``'s, ``ppc``'s, ``step``'s and ``input-use``'s ``--seed``, when not given, is not handed on: the check draws one
 and records it.
-``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise.
+``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise; ``sbc``'s
+``--half-step`` hands on ``half_step=True``, a calibration at half the step beside its control at the step, when
+given, and nothing otherwise.
 ``round``'s ``--seed`` and ``--budget-minutes`` are ``train``'s, a resumed round's seed its own; its ``--hpd-level`` and
 ``--n-directions`` answer to ``--level`` and ``--directions`` too, the flags a refusal of the level or the count names.
 ``timing``'s flags are ``train``'s but ``--resume-fit``, since it resumes nothing, and are handed on as ``train``'s are.
@@ -345,9 +347,11 @@ def _sbc(args, store) -> int:
     cfg = _config(args)
     posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
     design = _design(cfg, name)
+    given = knobs(args, "observations", "n_samples", "seed")
+    if args.half_step:
+        given["half_step"] = True
     calibration = set_calibration.calibrate_sets(cfg, posterior, design, device=str(cfg.hw.device), name=args.name,
-                                                 note=args.note, store=store,
-                                                 **knobs(args, "observations", "n_samples", "seed"))
+                                                 note=args.note, store=store, **given)
     report(calibration)
     return 0
 
@@ -702,6 +706,10 @@ def _register_sbc(modes) -> None:
                 help="the samples drawn from the posterior for each observation")
     _value_flag(sbc, _SBC, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations' truths, their simulation and the draws are drawn from")
+    sbc.add_argument("--half-step", action="store_true",
+                     help="calibrate at half the step: the truths drawn once inside the fine-step guard at half the "
+                          "step, simulated at half the step and then at the step, the control, both read into the one "
+                          "record, whose verdict is the reading at half the step's")
     _accept_flags(sbc, other_observation=False)
     sbc.set_defaults(handler=_sbc, chi_mode=False, chi_n_freqs=None, interrupt_note=SBC_INTERRUPT_NOTE)
 

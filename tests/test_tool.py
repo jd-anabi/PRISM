@@ -653,10 +653,11 @@ def _sets_sbc_argv(bounds, *more):
 
 def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monkeypatch, capsys):
     """Every flag of ``sets sbc`` is one keyword of the calibration, given only when the flag is, so that each default
-    stays with the calibration: without --seed none is handed on, and the calibration draws one and records it. The
-    posterior is loaded by its reference and the design read by its name from the model's folder of experiments. A
-    --design that cannot be one is a usage error, and nothing is loaded; a design file the reader refuses is refused
-    under the design, and nothing is calibrated."""
+    stays with the calibration: without --seed none is handed on, and the calibration draws one and records it;
+    --half-step hands on ``half_step=True``, and without it no ``half_step`` is handed on. The posterior is loaded by
+    its reference and the design read by its name from the model's folder of experiments. A --design that cannot be
+    one is a usage error, and nothing is loaded; a design file the reader refuses is refused under the design, and
+    nothing is calibrated."""
     from core import experiments
     from core.SBI import set_calibration, set_records
     bounds, cell, root = tool_env
@@ -668,19 +669,20 @@ def test_every_sets_sbc_flag_reaches_calibrate_sets_as_a_keyword(tool_env, monke
     calibrated = _Rec(_art(root, "calibration"))
     monkeypatch.setattr(set_calibration, "calibrate_sets", calibrated)
 
-    assert main(_sets_sbc_argv(bounds, "--observations", "8", "--n-samples", "50", "--seed", "3", "--name", "c1",
-                               "--note", "n")) == 0
+    assert main(_sets_sbc_argv(bounds, "--observations", "8", "--n-samples", "50", "--seed", "3", "--half-step",
+                               "--name", "c1", "--note", "n")) == 0
     assert loads == ["sp"]
     (cfg, got, design), kw = calibrated.calls[0]
     assert got is posterior and design is held
     assert read == [config.experiments_folder(cfg.model) / "spontaneous-pair.json"]
-    assert set(kw) == {"observations", "n_samples", "seed", "device", "name", "note", "store"}
-    assert (kw["observations"], kw["n_samples"], kw["seed"]) == (8, 50, 3)
+    assert set(kw) == {"observations", "n_samples", "seed", "half_step", "device", "name", "note", "store"}
+    assert (kw["observations"], kw["n_samples"], kw["seed"], kw["half_step"]) == (8, 50, 3, True)
     assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "c1", "n")
 
     calibrated.calls.clear()
     assert main(_sets_sbc_argv(bounds)) == 0
-    assert set(calibrated.calls[0][1]) == {"device", "name", "note", "store"}, "a seed not given is not handed on"
+    assert set(calibrated.calls[0][1]) == {"device", "name", "note", "store"}, \
+        "neither a seed not given nor a half step not asked for is handed on"
 
     for bad in ("../spontaneous-pair", "a/b", ""):
         loads.clear()

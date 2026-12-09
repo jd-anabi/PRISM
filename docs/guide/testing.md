@@ -129,10 +129,10 @@ and the session guards).
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in
-    `tests/test_set_inference.py`, 1 in `tests/test_set_calibration.py`, 1 in
+    `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_rounds.py`, 1 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 198 in all, in twenty-two
+    ([The representation's card tests](#the-representations-card-tests)); 199 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -410,7 +410,7 @@ and the session guards).
   recorded, and never recordings of another design, whatever is given, naming the recording, before
   anything is written. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
-  `tests/test_set_calibration.py` (20 tests, 1 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (34 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -431,10 +431,17 @@ and the session guards).
   recorded; the settings, the device, the seed and a design outside the family each refused under
   its own key before anything is simulated; a design's recordings one row of the posterior's family,
   and one outside it (a condition, a length, a count, a frame interval) refused under the design,
-  naming the recording; and what the truths drew again past the guard named for what was drawn,
-  time scales for an amortized posterior and whole rows for a narrowed one. On the card, a tiny
+  naming the recording; what the truths drew again past the guard named for what was drawn,
+  time scales for an amortized posterior and whole rows for a narrowed one; a calibration at half
+  the step drawing its truths once inside the guard at half the step and simulating the same draws
+  at half the step and then at the step, its control, both ranked on the same truths from one seed
+  and read into one record that says so, an observation unreadable at either step left out of both
+  and counted, and what was drawn again counted at both steps; without it, a calibration as it
+  always was, bit for bit, its reading frozen from a call made before the half step was built; and
+  each of the set trainer's three refusals of a narrowing round's region reaching a calibration, at
+  either step, under the posterior and without the advice to raise the level. On the card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
-  simulated twice from one seed to the same bits.
+  simulated twice from one seed to the same bits, and calibrated there at half the step.
   `tests/test_set_predictive.py` (20 tests, 1 of them on the card): the readable predictive check of
   a set posterior, which the command line's [sets ppc](command-line.md#sets-ppc) runs
   ([The readable predictive check](science.md#the-readable-predictive-check)): on the processor,
@@ -1039,7 +1046,7 @@ by the command line's [sets](command-line.md#sets) family alone, and by no contr
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 105 gpu-marked tests of their fifteen suites, the card test's own among them, which run
+tests are the 106 gpu-marked tests of their fifteen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the seventeen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
@@ -1144,10 +1151,11 @@ which they run on the card, run them alone, from the repository root:
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), its posterior read back on the card,
   and two recordings, one spontaneous and one a tone, giving 64 samples, every one finite and inside
   the box.
-- `tests/test_set_calibration.py`, 1: a tiny training's posterior, as above, read back on the card and
+- `tests/test_set_calibration.py`, 2: a tiny training's posterior, as above, read back on the card and
   calibrated at a design of a spontaneous recording of 1.5 s and a tone of 2 s, 8 observations of 50
   draws each; the observations simulated twice from one seed, the same bits, their recordings on the
-  processor, the longest first.
+  processor, the longest first; and the same calibrated at half the step, its reading and its
+  control at the step reading the same observations, every coverage from 0 to 1.
 - `tests/test_set_predictive.py`, 1: a tiny training's posterior, as above, read back on the card and
   checked at a design of a spontaneous recording of 1.5 s and a tone of 2 s, 2 observations of 600
   draws each, the least for their 6 tests, and the references on: every p-value from one over 601 to

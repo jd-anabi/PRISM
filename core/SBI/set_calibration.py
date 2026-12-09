@@ -79,13 +79,34 @@ and the draws left out are counted (``non_finite_draws``: the draws, the observa
 left unranked). The floor's reading is the narrowing averaged over the box's parameters but the temperature ``T``,
 which is reported apart (None for a box without it). The design passes when every parameter holds.
 
+THE HALF STEP (``calibrate_sets``' ``half_step``). Whether the step is fine enough for what the posterior is read for:
+the observations are simulated at half the step and calibrated as above, beside a control at the step. The truths,
+their calls, their keys and their starts are drawn once (``drawn_observations``), each time scale inside the fine-step
+guard read at half the step (a step divisor of ``HALF_STEP``), so that every truth runs at both steps; they are
+simulated at half the step and read, the processor's copy of that batch let go, then simulated at the step and read:
+the control. An observation is read when it is readable at both steps; one that is not at either is left out of both
+readings, and counted. Each reading is ranked as the calibration ranks, from the same seed, and judged against the same
+lines; each reading's in-distribution shares are those of its own finite recordings. The control is read because the
+guard at half the step is narrower than the training prior's, the guard at the step: it draws again more of the
+shortest time scales the training drew, so the truths are not quite the rows trained on, and a miss at half the step
+that the control does not share is the step's, where one it shares is not. The results are the reading at half the
+step's, which decides whether the design passes, with its ``step_divisor``, ``HALF_STEP``, and the time scales drawn
+again past the guard at half the step (``time_scales_redrawn``) beside those of them the guard at the step would have
+drawn again too (``time_scales_redrawn_at_the_step``; for a narrowed posterior the rows, ``rows_redrawn`` and
+``rows_redrawn_at_the_step``); and under ``control`` its step divisor, 1, and the control's parameters, verdict,
+floor, draws that were not finite and in-distribution shares. The control is read in the same call and written in the
+same record; the log names half the step in its first line and gives the control's table after the reading's.
+Without ``half_step`` a calibration is as it always was, bit for bit.
+
 THE RECORD. Kind ``calibration``, its parents the posterior and the prior it was trained from; its body holds its
 results alone, as every calibration's does (core/artifacts/manifest.py): ``mode`` ``"sets"`` and ``check``
 ``"calibration"``, the design's name and the sha256 of its file's text as the software writes it
 (``experiments.experiment_text``), the seed, the number of draws, the observations simulated, read and left out with the
-time scales drawn again (for a narrowed posterior, the rows), each parameter's, whether the design passes, the floor, the flow's draws that were not finite,
-and the in-distribution check's shares; a narrowed posterior's results hold, under ``accepted``, the consents it was read under. ``results.json`` is
-a copy of them to read. A seed of None draws one and records it.
+time scales drawn again (for a narrowed posterior, the rows), each parameter's, whether the design passes, the floor,
+the flow's draws that were not finite, and the in-distribution check's shares; a narrowed posterior's results hold,
+under ``accepted``, the consents it was read under, and a calibration at half the step's its step divisor and its
+control. Its configuration holds the observations, the draws and the seed, and, for a calibration at half the step,
+``half_step`` true. ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets sbc``
 (core/tool/sets.py) reaches this module, and ``sets ppc``, ``sets step`` and ``sets input-use`` through the checks that
@@ -132,6 +153,9 @@ BINS = 20
 ERRORS_UNDER = 4
 #: The parameter the floor leaves out and reports apart: the temperature, which no spontaneous recording informs.
 TEMPERATURE = "T"
+#: The step divisor a calibration at half the step simulates its observations at beside its control at the step, and
+#: the step check its own (core/SBI/set_checks.py): half the step.
+HALF_STEP = 2
 #: The share of the room the memory limit leaves on the card that a batch of draws may take; and the draws a batch
 #: takes on the processor, where no memory is measured. A batch's memory is measured on draws of a probe of
 #: ``_PROBE_OBSERVATIONS`` observations by ``_PROBE_DRAWS`` draws.
@@ -657,38 +681,63 @@ def in_distribution_shares(readings: Sequence, element_spread: bool) -> dict:
             "element_spread": bool(element_spread)}
 
 
-def _described(results: dict, design: str) -> str:
+def _described(results: dict, design: str, at: str = "") -> str:
     """The results as lines to read: each parameter's coverage at each level, its narrowing and whether it holds; the
-    floor; and the verdict."""
+    floor; and the verdict. ``at``, put after the design's name, says the step they were read at (" at half the
+    step"); it is empty for a calibration at the step alone."""
     def shown(value, spec: str = ".3f") -> str:
         return "-" if value is None else format(value, spec)
     parameters = results["parameters"]
     width = max((len(entry["name"]) for entry in parameters), default=0)
     head = "  ".join(f"{level:g}".rjust(5) for level in LEVELS)
-    lines = [f"[sets] coverage at the design '{design}' (levels {head}), narrowing:"]
+    lines = [f"[sets] coverage at the design '{design}'{at} (levels {head}), narrowing:"]
     for entry in parameters:
         cells = "  ".join(shown(level["coverage"]).rjust(5) for level in entry["coverage"])
         lines.append(f"  {entry['name']:<{width}s}  {cells}  {shown(entry['narrowing'])}"
                      + ("" if entry["holds"] else "  under the line"))
     floor = results["floor"]
-    lines.append(f"[sets] the floor's reading, the narrowing over {len(floor['parameters'])} parameters: "
+    lines.append(f"[sets] the floor's reading{at}, the narrowing over {len(floor['parameters'])} parameters: "
                  f"{shown(floor['spread'])}" + ("" if floor["temperature"] is None else
                                                f"; the temperature's, apart: {shown(floor['temperature'])}"))
-    lines.append(f"[sets] the design '{design}' " + ("passes: no parameter's coverage lies under its line."
-                                                     if results["passes"] else "does not pass."))
+    lines.append(f"[sets] the design '{design}'{at} " + ("passes: no parameter's coverage lies under its line."
+                                                         if results["passes"] else "does not pass."))
     return "\n".join(lines)
+
+
+def _ranked_results(posterior, representation: torch.Tensor, readable: torch.Tensor, theta: torch.Tensor, *,
+                    n_samples: int, seed: int, names: Sequence[str], simulated: int, redrawn: int,
+                    redrawn_as: str) -> dict:
+    """The calibration's results (``calibration_results``) of the observations ``readable`` marks among those whose
+    representations are ``representation`` and whose truths are ``theta``: ``n_samples`` draws of each ranked
+    (``ranked``) from torch's generators seeded from the calibration draws' own seed (``check_seed(DRAWS, seed)``)."""
+    condition = representation[readable.to(representation.device)]
+    with rng.seeded(check_seed(DRAWS, seed), condition.device):
+        ranks, spreads, finite = ranked(posterior.estimator, condition, theta[readable], n_samples)
+    return calibration_results(names, ranks, spreads, n_samples=n_samples, simulated=simulated, redrawn=redrawn,
+                               finite=finite, redrawn_as=redrawn_as)
+
+
+def _say_lost(lost: dict, reading: str = "") -> None:
+    """Warn of the flow's draws that were not finite (``non_finite_draws``), when there were any; ``reading`` names the
+    reading they were drawn for, nothing for a calibration at the step alone."""
+    if lost["draws"]:
+        log.warning(f"[sets] {lost['draws']:,} of the flow's draws{reading}, at {lost['observations']:,} observations, "
+                    f"were not finite: each is left out of its observation's ranks and spread, which are read over its "
+                    f"finite draws alone" + (f"; {lost['unranked']:,} observations had none, and are left out of "
+                                             f"every reading." if lost["unranked"] else "."))
 
 
 # ── the calibration ──────────────────────────────────────────────────────────────────────────────────────────────────
 @public_entry
 def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, n_samples: int = N_SAMPLES,
-                   seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
-                   if_name_taken: str = "refuse"):
+                   seed: "int | None" = None, half_step: bool = False, device="cuda", name: str = "", note: str = "",
+                   store=None, if_name_taken: str = "refuse"):
     """The set posterior ``posterior`` (a ``LoadedSetPosterior``) calibrated at the design the experiment ``design``
     gives (the module's account): ``observations`` observations simulated on the card ``device`` from the seed
-    ``seed`` (one drawn and recorded when None), ``n_samples`` draws of each. The record is written to ``store`` (the
-    process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another
-    calibration takes meanwhile), and read back.
+    ``seed`` (one drawn and recorded when None), ``n_samples`` draws of each; with ``half_step``, simulated at half
+    the step and read beside a control at the step, both in the one record (the module's account of the half step).
+    The record is written to ``store`` (the process's store when None) under ``name``, with ``note``
+    (``if_name_taken`` says what is done with a name another calibration takes meanwhile), and read back.
 
     Refused before anything is simulated: a number of observations or of draws below 1, each under its own key; a
     device that is not a card, under the device; a seed out of its range; a name that is taken; a design the posterior
@@ -718,38 +767,82 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
     if not torch.cuda.is_available():
         raise Refusal("No card is available to this process, and a calibration of a set posterior simulates its "
                       "observations on the card.", field="device")
-    log.info(f"[sets] calibrating the posterior '{label}' at the design '{design.name}': {count:,} observations "
-             f"simulated, {n:,} draws each, seed {seed}" + (" (drawn)." if drawn else "."))
-    simulated = simulated_observations(cfg, posterior, prior, designs, count=count, name=CHECK, seed=seed, device=card)
-    training = posterior.manifest.body["training"]
-    representation, readings = read_observations(posterior, simulated, batch_frames=int(training["batch_frames"]))
-    readable = simulated.readable
+    at_half = bool(half_step)
+    log.info(f"[sets] calibrating the posterior '{label}' at the design '{design.name}'"
+             + (" at half the step" if at_half else "") + f": {count:,} observations simulated"
+             + (" at half the step and again at the step, its control" if at_half else "")
+             + f", {n:,} draws each, seed {seed}" + (" (drawn)." if drawn else "."))
+    batch_frames = int(posterior.manifest.body["training"]["batch_frames"])
+    if at_half:
+        observed, read = _read_at_both_steps(cfg, posterior, prior, designs, count=count, seed=seed, device=card,
+                                             batch_frames=batch_frames)
+        readable = read[HALF_STEP][2] & read[1][2]
+        rows, redrawn = observed.rows, observed.redrawn
+    else:
+        simulated = simulated_observations(cfg, posterior, prior, designs, count=count, name=CHECK, seed=seed,
+                                           device=card)
+        representation, readings = read_observations(posterior, simulated, batch_frames=batch_frames)
+        read = {1: (representation, readings, simulated.readable)}
+        readable = simulated.readable
+        rows, redrawn = simulated.rows, simulated.redrawn
     left_out = count - int(readable.sum())
-    log.info(f"[sets] {count - left_out:,} of the {count:,} observations read"
-             + (f"; {left_out:,} left out, none of their recordings finite." if left_out else "."))
-    condition = representation[readable.to(representation.device)]
-    with rng.seeded(check_seed(DRAWS, seed), condition.device):
-        ranks, spreads, finite = ranked(posterior.estimator, condition, simulated.rows.theta[readable], n)
+    log.info(f"[sets] {count - left_out:,} of the {count:,} observations read" + (" at both steps" if at_half else "")
+             + (f"; {left_out:,} left out, none of their recordings finite"
+                + (" at one step or both." if at_half else ".") if left_out else "."))
     names = list(cfg.params_dict) + list(cfg.rescale_params)
-    results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed,
-               **calibration_results(names, ranks, spreads, n_samples=n, simulated=simulated.rows.count,
-                                     redrawn=simulated.redrawn, finite=finite, redrawn_as=redrawn_key(posterior)),
-               "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
-    lost = results["non_finite_draws"]
-    if lost["draws"]:
-        log.warning(f"[sets] {lost['draws']:,} of the flow's draws, at {lost['observations']:,} observations, were not "
-                    f"finite: each is left out of its observation's ranks and spread, which are read over its finite "
-                    f"draws alone" + (f"; {lost['unranked']:,} observations had none, and are left out of every "
-                                      f"reading." if lost["unranked"] else "."))
+    redrawn_as = redrawn_key(posterior)
+    # Each step's reading, the one at half the step first: its ranks and its in-distribution shares.
+    readings_at = {divisor: {**_ranked_results(posterior, representation, readable, rows.theta, n_samples=n,
+                                               seed=seed, names=names, simulated=rows.count, redrawn=redrawn,
+                                               redrawn_as=redrawn_as),
+                             "in_distribution": in_distribution_shares(readings, posterior.spread is not None)}
+                   for divisor, (representation, readings, _readable) in read.items()}
+    results = {"mode": "sets", "check": CHECK, "design": {"name": design.name, "sha256": digest}, "seed": seed}
+    if at_half:
+        results["step_divisor"] = HALF_STEP
+    results.update(readings_at[HALF_STEP if at_half else 1])
+    if at_half:
+        results["observations"][f"{redrawn_as}_at_the_step"] = int(observed.past_at_the_step)
+        control = readings_at[1]
+        results["control"] = {"step_divisor": 1, **{key: control[key] for key in ("parameters", "passes", "floor",
+                                                                                  "non_finite_draws",
+                                                                                  "in_distribution")}}
+    _say_lost(results["non_finite_draws"], " at half the step" if at_half else "")
+    if at_half:
+        _say_lost(results["control"]["non_finite_draws"], " in the control at the step")
     if any(expected_coverage(n, level) < level for level in LEVELS):
         log.info(f"[sets] at {n:,} draws a calibrated posterior's expected coverage lies under some levels (at 0.95, "
                  f"{expected_coverage(n, 0.95):.4f}): each line there is taken under that expected coverage instead.")
     if set_inference.narrowed_region(posterior) is not None:
         results["accepted"] = set_inference.accepted_of(posterior)
-    log.info(_described(results, design.name))
+    log.info(_described(results, design.name, " at half the step" if at_half else ""))
+    if at_half:
+        log.info("[sets] the control: the same truths, keys and starts simulated at the step, and read as above.")
+        log.info(_described(results["control"], design.name, " at the step"))
     with store.create("calibration", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
         file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
         w.parents = {"posterior": posterior.id, "prior": prior.id}
         w.config.update({"observations": count, "n_samples": n, "seed": seed})
+        if at_half:
+            w.config["half_step"] = True
         w.body = {"results": results}
     return store.load_calibration(w.id)
+
+
+def _read_at_both_steps(cfg, posterior, prior, designs: Designs, *, count: int, seed: int, device,
+                        batch_frames: int) -> tuple[Drawn, dict]:
+    """A calibration at half the step's observations (the module's account of the half step): ``count`` drawn once at
+    the calibration's name and the seed ``seed``, the guard read at half the step, then simulated at half the step on
+    the card ``device`` and read, and at the step and read, in batches of at most ``batch_frames`` frames, the
+    processor's copy of each step's recordings let go before the next is simulated. The draws, and for each step
+    divisor, ``HALF_STEP`` first, the representations, the in-distribution readings and which observations are
+    readable."""
+    observed = drawn_observations(cfg, posterior, prior, designs, count=count, name=CHECK, seed=seed, device=device,
+                                  step_divisor=HALF_STEP)
+    read = {}
+    for divisor in (HALF_STEP, 1):
+        simulated = simulated_at(cfg, posterior, observed, device=device, step_divisor=divisor)
+        representation, readings = read_observations(posterior, simulated, batch_frames=batch_frames)
+        read[divisor] = (representation, readings, simulated.readable)
+        del simulated
+    return observed, read

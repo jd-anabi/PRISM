@@ -7,7 +7,7 @@ THE STEP CHECK (``step_check_sets``). Observations are drawn at a design as the 
 and the same starts for both steps, each time scale drawn inside the simulator's fine-step guard at half the step, so
 that every truth runs at both; the record counts the time scales drawn again past the guard at half the step
 (``time_scales_redrawn``) and, beside them, how many of those the guard at the step would have drawn again too
-(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the step (a step divisor of ``HALF``) and then at the step
+(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the step (a step divisor of ``set_calibration.HALF_STEP``) and then at the step
 (``set_calibration.simulated_at``), each read by the posterior's encoder (``set_calibration.read_observations``) and
 let go before the next. An observation none of whose recordings is finite at one step or both is left out of both
 readings, and counted. Two readings follow, over the observations read:
@@ -97,8 +97,6 @@ ROWS = 8192
 STEP = "step"
 INPUT_USE = "input use"
 CLASSIFIER = "step classifier"
-#: The step divisor the step check simulates at beside the step: half the step.
-HALF = 2
 #: The errors past which the classifier is past chance and a paired difference is beyond its error.
 ERRORS = 3
 #: The classifier: its hidden width, the representations a step of it reads, its learning rate, the epochs its held-out
@@ -332,9 +330,9 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
              f"simulated at half the step and at the step, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     training = posterior.manifest.body["training"]
     drawn = set_calibration.drawn_observations(cfg, posterior, prior, designs, count=count, name=STEP, seed=seed,
-                                               device=card, step_divisor=HALF)
+                                               device=card, step_divisor=set_calibration.HALF_STEP)
     read = {}
-    for divisor in (HALF, 1):
+    for divisor in (set_calibration.HALF_STEP, 1):
         simulated = set_calibration.simulated_at(cfg, posterior, drawn, device=card, step_divisor=divisor)
         representation, _readings = set_calibration.read_observations(posterior, simulated,
                                                                       batch_frames=int(training["batch_frames"]))
@@ -342,7 +340,8 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
                          _log_densities(posterior, simulated.rows.theta, representation),
                          simulated.readable.clone(), _not_finite(simulated.batch))
         del simulated, representation
-    (half, half_density, half_readable, half_lost), (step, step_density, step_readable, step_lost) = read[HALF], read[1]
+    half, half_density, half_readable, half_lost = read[set_calibration.HALF_STEP]
+    step, step_density, step_readable, step_lost = read[1]
     both = step_readable & half_readable
     n_read = int(both.sum())
     log.info(f"[sets] {n_read:,} of the {count:,} observations read at both steps"
@@ -367,7 +366,7 @@ def step_check_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS,
     settings = {"design": design.name, "observations": count, "seed": seed}
     redrawn = set_calibration.redrawn_key(posterior)
     results = _plain({"mode": "sets", "what": "set step", "design": {"name": design.name, "sha256": digest},
-                      "seed": seed, "step_divisor": HALF,
+                      "seed": seed, "step_divisor": set_calibration.HALF_STEP,
                       "observations": {"simulated": count, "read": n_read, "left_out": count - n_read,
                                        redrawn: int(drawn.redrawn),
                                        f"{redrawn}_at_the_step": int(drawn.past_at_the_step)},
