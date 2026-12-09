@@ -2134,7 +2134,12 @@ truths in a thousand fewer than it should. Averaging several trainings of the sa
 seed of its own, is the usual remedy: where the trainings disagree the average is wider than each,
 and where they agree it is as sharp. An averaged set posterior (`core.SBI.set_average`; the command
 line's [sets average](command-line.md#sets-average)) is such an average, written as a posterior of its
-own and read by its name wherever a set posterior is.
+own and read by its name wherever a set posterior is. The trainings can be trained for it in turn,
+each from its own seed, and averaged as they finish (`train_averaged_sets`, the command line's
+[sets train](command-line.md#sets-train) with `--trainings`): each holds its place in the average, so
+that a stop during one of them is resumed from its kept pass and goes on to the average, and a stop
+between two of them is continued after the last finished, with the same seeds and names as a run that
+never stopped.
 
 - **The mixture.** Each draw comes from one member, chosen at random with equal chance, and the
   density at a point is the members' densities there averaged. Each member's coordinates are its own,
@@ -2176,8 +2181,11 @@ own and read by its name wherever a set posterior is.
 
 `tests/test_set_average.py` pins the record, the draws put in the first member's coordinates, each
 member's share of 30,000 draws within four binomial errors of an equal one, the density worked by
-hand, the reading of each recording by every member, every refusal, and, on the card, an average of
-two tiny trainings calibrated and checked by the predictive check and the step check.
+hand, the reading of each recording by every member, every refusal, the averaged training's seeds,
+names, lines, stops, resumes and continuations with the trainer standing in, and, on the card, an
+average of two tiny trainings calibrated and checked by the predictive check and the step check, and
+an average of two tiny trainings stopped after the second's first saved pass and resumed to the
+average.
 
 ## Open questions
 

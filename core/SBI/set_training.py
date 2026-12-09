@@ -95,7 +95,11 @@ before anything is built when its prior, family, sets, simulator, clock or setti
 the code or the libraries have changed; once the networks are built, a network of another shape marks the kept
 training as one that cannot be resumed, and once the simulation call is built, so does a kernel of another source or one
 compiled by another NVRTC (``kernel_identity``, which a new training records); a card's driver other than the one it
-was kept under is warned about.
+was kept under is warned about. A training of an average of several trainings run in turn (core/SBI/set_average.py) is
+handed its place there (``Averaging``): how many are averaged, its number among them, every one's seed and the ids of
+those finished before it, which its kept fit's record and its posterior's hold under ``averaging``, so that a stop
+between two trainings, or a resume, can go on to the average; a kept training is resumed only in the place it was kept
+in, and one kept in none only as a training of its own.
 
 THE END. The element spread is fitted on the validation set's element vectors (``set_records.fit_element_spread``),
 the posterior's record written, and the kept fit removed.
@@ -112,9 +116,9 @@ long by that much. The record is a diagnostic of the variant ``timing``: what ea
 what the pass and the validation read, left out and drew again, their losses (a loss that is not finite recorded as
 none, and said), and the estimate, with the rows an hour a pass with its validation trains on.
 
-Every knob is an argument; the store's records are the only files written. The command line's ``sets train`` and
-``sets timing`` (core/tool/sets.py) reach this module, ``sets round`` through the narrowing round, and the window does
-not yet.
+Every knob is an argument; the store's records are the only files written. The command line's ``sets timing``
+(core/tool/sets.py) reaches this module, ``sets train`` through the averaged training (core/SBI/set_average.py) and
+``sets round`` through the narrowing round, and the window does not yet.
 """
 from __future__ import annotations
 
@@ -152,9 +156,10 @@ log = logging.getLogger(__name__)
 
 _PRODUCT_PRIOR = importlib.import_module("core.SBI.Priors.Product Prior.product_prior").ProductPrior
 
-#: The rows of a pass, of the validation, and the most passes, when not given.
-PASS_ROWS = 262_144
-VALIDATION_ROWS = 8_192
+#: The rows of a pass, of the validation, and the most passes, when not given: the development training passed its
+#: bar at a pass of 32,768 rows and a validation of 4,096, under a cap of six hours (``SetRecipe.wall_s``).
+PASS_ROWS = 32_768
+VALIDATION_ROWS = 4_096
 MAX_PASSES = 1000
 #: The rows drawn at a time into a pass's queue.
 CHUNK_ROWS = 64
@@ -203,7 +208,7 @@ class SetRecipe:
     halve_after: int = 5
     stop_after: int = 20
     min_delta: float = 1e-4
-    wall_s: float = 3300.0
+    wall_s: float = 21_600.0
 
 
 # ── a row ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -775,6 +780,67 @@ class Narrowing:
     observation: str
     record: dict
     accepted: tuple = ()
+
+
+@dataclass(frozen=True)
+class Averaging:
+    """A training's place in an average of several trainings of one design trained in turn (core/SBI/set_average.py),
+    which its kept training's record and its posterior's hold under ``averaging``: ``average``, the name the average is
+    to be written under ("" for none); ``trainings``, how many are averaged; ``member``, this training's number among
+    them, from 1; ``seeds``, every training's seed, in their order, this one's the ``member``-th; and ``finished``, the
+    ids of the posteriors of the trainings before it, in their order."""
+    average: str
+    trainings: int
+    member: int
+    seeds: tuple
+    finished: tuple = ()
+    #: The keys of the place as its records hold it (``as_config``), in their order.
+    KEYS = ("average", "trainings", "member", "seeds", "finished")
+
+    def __post_init__(self):
+        object.__setattr__(self, "seeds", tuple(self.seeds))
+        object.__setattr__(self, "finished", tuple(self.finished))
+
+    def as_config(self) -> dict:
+        """The place as a record's configuration holds it: plain values, the seeds and the finished ids as lists."""
+        return {"average": self.average, "trainings": self.trainings, "member": self.member,
+                "seeds": list(self.seeds), "finished": list(self.finished)}
+
+    def said(self) -> str:
+        """The place in words: "the training 2 of 3 for the average 'avg'", or "for an unnamed average"."""
+        whose = f"the average '{self.average}'" if self.average else "an unnamed average"
+        return f"the training {self.member} of {self.trainings} for {whose}"
+
+    @classmethod
+    def from_config(cls, value, *, field: str = "resume_fit", of: str = "the kept training") -> "Averaging":
+        """The place a record's ``averaging`` block holds; one that cannot be read as one (other keys, a count of
+        trainings not a whole number from 2, a number outside them, seeds not one a training and each a seed, or
+        finished ids not one a training before it) refused under ``field``, ``of`` naming the record."""
+        def refused(why: str):
+            return Refusal(f"The place in an average {of} records cannot be read: {why}.", field=field)
+
+        if not isinstance(value, dict) or sorted(value) != sorted(cls.KEYS):
+            raise refused(f"it holds {sorted(value) if isinstance(value, dict) else type(value).__name__}, not the "
+                          f"keys {list(cls.KEYS)}")
+        average, trainings, member = value["average"], value["trainings"], value["member"]
+        seeds, finished = value["seeds"], value["finished"]
+
+        def whole(number) -> bool:
+            return isinstance(number, numbers.Integral) and not isinstance(number, bool)
+
+        if not isinstance(average, str):
+            raise refused(f"the average's name is {average!r}")
+        if not whole(trainings) or trainings < 2:
+            raise refused(f"the count of trainings is {trainings!r}, not a whole number from 2")
+        if not whole(member) or not 1 <= member <= trainings:
+            raise refused(f"the training's number is {member!r}, not one from 1 to {trainings}")
+        if (not isinstance(seeds, list) or len(seeds) != trainings
+                or not all(whole(seed) and 0 <= seed <= rng.SEED_MAX for seed in seeds)):
+            raise refused(f"the seeds are {seeds!r}, not {trainings} seeds")
+        if (not isinstance(finished, list) or len(finished) != member - 1
+                or not all(isinstance(one, str) and one for one in finished)):
+            raise refused(f"the trainings finished before it are {finished!r}, not {member - 1} ids")
+        return cls(average, int(trainings), int(member), tuple(int(seed) for seed in seeds), tuple(finished))
 
 
 def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: bool = True, seed: int,
@@ -1352,12 +1418,12 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
     """A set posterior of ``cfg``'s model on its box, trained from ``prior`` (a ``LoadedPrior``) on rows drawn from
     ``experiment``'s family (the module's account), reading the statistic sets ``sets`` (each a set's name and the
     numbers or groups chosen from it, None for the whole set) and, when ``learned``, the learned part; from ``seed``, on
-    the card ``device``; a pass of ``pass_rows`` rows (262,144 when None), a validation of ``validation_rows`` (8,192),
-    at most ``max_passes`` passes (1,000) and the wall-clock cap ``wall_s`` (3,300 s); a training batch of at most
-    ``batch_frames`` frames and a simulation call of at most ``call_frames``, each measured when None, and a resume's
-    read from its kept training. ``resume_fit`` names a kept set training to resume instead of starting one. The
-    posterior is written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken``
-    says what is done with a name another posterior takes meanwhile), and read back.
+    the card ``device``; a pass of ``pass_rows`` rows (32,768 when None), a validation of ``validation_rows`` (4,096),
+    at most ``max_passes`` passes (1,000) and the wall-clock cap ``wall_s`` (21,600 s, six hours); a training batch of
+    at most ``batch_frames`` frames and a simulation call of at most ``call_frames``, each measured when None, and a
+    resume's read from its kept training. ``resume_fit`` names a kept set training to resume instead of starting one.
+    The posterior is written to ``store`` (the process's store when None) under ``name``, with ``note``
+    (``if_name_taken`` says what is done with a name another posterior takes meanwhile), and read back.
 
     Refused before anything is spent: a device that is not a card, under the device; a seed out of its range; a knob
     that is not a number of its kind, under its own key; a statistic set or a number of one this version does not know,
@@ -1379,7 +1445,8 @@ def train_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: bo
 def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int, wall_s, pass_rows, validation_rows,
                       batch_frames, call_frames, max_passes, device: str, name: str, note: str, store,
                       resume_fit: "str | None", if_name_taken: str,
-                      narrowing: "Narrowing | None" = None) -> set_records.LoadedSetPosterior:
+                      narrowing: "Narrowing | None" = None,
+                      averaging: "Averaging | None" = None) -> set_records.LoadedSetPosterior:
     """``train_sets``' training, its checks, refusals and record as it says; given a narrowing round's ``narrowing``
     (core/SBI/set_rounds.py, which checks the round before it hands it here), the round's: its rows drawn from the
     prior restricted to the round's region at its design (``RowDraws``), its region's checks made in place of the
@@ -1387,7 +1454,10 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
     record whole, with the parent posterior and the observation among the kept record's parents, and its posterior
     written narrowed (``set_records.write_set_posterior``), its record holding the round's, the share of the prior the
     region keeps and the share of that inside the fine-step guard at its design. A kept narrowing round is resumed
-    only as a round, and a kept training only as a training, each refused under the kept training otherwise."""
+    only as a round, and a kept training only as a training, each refused under the kept training otherwise. Given its
+    place in an average, ``averaging`` (an ``Averaging``, core/SBI/set_average.py), the place's block is held under
+    ``averaging`` in its kept training's record and in its posterior's; a kept training is resumed only in the place
+    it was kept in, or in none when it was kept in none, refused under the kept training otherwise."""
     store = resolve_store(store)
     card = torch.device(device)
     if card.type != "cuda":
@@ -1421,6 +1491,13 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
             raise Refusal(f"The kept training {kept.id} cannot be resumed so: {said}.", field="resume_fit")
         if not kept.can_resume:
             raise Refusal(f"The kept training {kept.id} cannot be resumed: {kept.why_not}.", field="resume_fit")
+        # A kept training of an average is resumed in its place alone, and one of its own as one of its own.
+        held, placed = kept.config.get("averaging"), None if averaging is None else averaging.as_config()
+        if held != placed:
+            was = "a training of its own" if held is None else Averaging.from_config(held).said()
+            now = "a training of its own" if averaging is None else averaging.said()
+            raise Refusal(f"The kept training {kept.id} cannot be resumed so: it was kept as {was}, and is resumed as "
+                          f"{now}.", field="resume_fit")
         # The frames it was trained in, measured or given, whatever the card's memory reads now.
         held = kept.identity.get("settings") or {}
         for knob in ("batch_frames", "call_frames"):
@@ -1447,13 +1524,14 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
     session = training = loaded = None
     cudnn = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
     narrowed = {} if region is None else {"hpd_level": region.level, "n_directions": region.n_directions}
+    placed = {} if averaging is None else {"averaging": averaging.as_config()}
     try:
         if kept is not None:
             session = set_fit_state.SetFitSession.reopen(store, kept, cfg=cfg)
             session.posterior_name = name
         else:
             config = {**mf.config_from_cfg(cfg), **{key: value for key, value in knobs.items()}, "seed": seed,
-                      "learned": bool(learned), **narrowed}
+                      "learned": bool(learned), **narrowed, **placed}
             parents = {"prior": prior.id}
             fingerprints = {"gmm": prior.fingerprint}
             if narrowing is not None:
@@ -1490,7 +1568,7 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
             theta_std=training.draws.theta_std, spread=spread, training=training.training_block(session, spread),
             name=name, note=note, if_name_taken=if_name_taken, log_prefix=session.log_before if session.resumed else "",
             config={**{key: value for key, value in training.settings.items() if key in knobs}, "seed": seed,
-                    "learned": bool(learned), **narrowed}, **written)
+                    "learned": bool(learned), **narrowed, **placed}, **written)
     except fit_state.FitMismatch as error:
         reason = str(error).rstrip(".")
         session.mark_unresumable(reason)

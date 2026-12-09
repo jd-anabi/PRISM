@@ -67,11 +67,16 @@ On the processor:
       the same seed; with none given a chunk draws its designs as it always did;
     * the code a kept set training is held to names every function and class of the trainer, and the code its draws,
       its simulation call, its encoder and its networks run: a module whose own helpers decide a bit named whole, none
-      of its members besides, and every name read.
+      of its members besides, and every name read;
+    * a training given none of its sizes takes the built-in ones: a pass of 32,768 rows, a validation of 4,096, a cap of
+      six hours and at most 1,000 passes;
+    * a training's place in an average is recorded in its kept training's record and in its posterior's, and a kept
+      training of an average is resumed only in its own place.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
 import ast
+import contextlib
 import hashlib
 import importlib
 import inspect
@@ -1878,3 +1883,107 @@ def test_the_code_a_kept_set_training_is_held_to_is_kept_as_loaded_whichever_mod
     assert set(got["loaded"]) <= set(got["kept"]), sorted(set(got["loaded"]) - set(got["kept"]))
     if first == "core.SBI.set_rounds":
         assert set(set_fit_state.SET_FIT_CODE) <= set(got["kept"])
+
+
+# ── the built-in sizes, and a training's place in an average ─────────────────────────────────────────────────────────
+def test_the_built_in_sizes_are_those_that_passed():
+    """A training given none of its sizes takes those the development training passed with: a pass of 32,768 rows, a
+    validation of 4,096, a wall-clock cap of six hours and at most 1,000 passes, its frames left to be measured."""
+    knobs = set_training._knobs(wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
+                                max_passes=None)
+    assert knobs == {"wall_s": 21_600.0, "pass_rows": 32_768, "validation_rows": 4_096, "batch_frames": None,
+                     "call_frames": None, "max_passes": 1_000}
+    assert (set_training.PASS_ROWS, set_training.VALIDATION_ROWS, set_training.MAX_PASSES) == (32_768, 4_096, 1_000)
+    assert set_training.SetRecipe().wall_s == 21_600.0
+
+
+def test_the_trainers_code_names_averaging():
+    """A training's place in an average is a class of the trainer's own, named in the code a kept set training is held
+    to as every function and class of the trainer is, in the module's order, and read."""
+    tree = ast.parse(inspect.getsource(set_training))
+    defined = [node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+    named = [name.rpartition(".")[2] for name in set_fit_state.SET_FIT_CODE if name.startswith("core.SBI.set_training.")]
+    assert "Averaging" in defined and "core.SBI.set_training.Averaging" in set_fit_state.SET_FIT_CODE
+    assert named == defined
+    assert set_fit_state.present_code()["core.SBI.set_training.Averaging"] != "unreadable"
+
+
+class _SavingTraining:
+    """A stand-in for the trainer's training (``set_training._Training``) that builds and simulates nothing: its
+    preparation keeps the settings it is handed, its run saves one pass as the trainer saves one and, when ``halt``,
+    stops like a Ctrl-C right after that save, and its end gives no element spread."""
+    halt = False
+    draws = SimpleNamespace(theta_mean=None, theta_std=None)
+    encoder = estimator = None
+
+    def __init__(self, **_kwargs):
+        self.settings, self.kernels, self.passes, self.best, self.stop = {}, _KERNEL, 1, 1.0, "max_passes"
+
+    def prepare(self, settings, _resume_pair, _kernel):
+        self.settings = dict(settings)
+
+    def run(self, session):
+        summary = {"training_loss": [1.0], "validation_loss": [1.0], "epoch_durations_sec": [1.0]}
+        session.save_pass(lambda: ({"passes": 1, "summary": summary},
+                                   {"settings": self.settings, "network": "0" * 16, "started": time.time()}))
+        if self.halt:
+            raise KeyboardInterrupt
+
+    def finish(self):
+        return None
+
+    def elapsed(self) -> float:
+        return 1.0
+
+    def training_block(self, _session, _spread) -> dict:
+        return {}
+
+    def release(self) -> None:
+        pass
+
+
+def test_a_kept_training_records_its_place_in_an_average(cfg, store, monkeypatch):
+    """A training handed its place in an average records the place's own block under ``averaging`` in its kept
+    training's record and in its posterior's record; one handed none records none. The trainer runs on the processor,
+    its training standing in (``_SavingTraining``), each run saving one pass: stopped right after it, the kept training
+    is read back; let run, the posterior's record is handed the block. A kept training of an average resumed without its
+    place, or in another, is refused under the kept training, before anything is built."""
+    prior, experiment = _prior(store, cfg), _experiment()
+    written = []
+    monkeypatch.setattr(set_training, "_Training", _SavingTraining)
+    monkeypatch.setattr(set_training.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_training.rng, "seeded", lambda *_args, **_kwargs: contextlib.nullcontext())
+    monkeypatch.setattr(set_records, "write_set_posterior",
+                        lambda *_args, **kwargs: written.append(kwargs["config"]) or SimpleNamespace(id="p", name=""))
+    place = set_training.Averaging("avg", 3, 2, (4, 5, 6), ("20260101T000000",))
+    assert place.as_config() == {"average": "avg", "trainings": 3, "member": 2, "seeds": [4, 5, 6],
+                                 "finished": ["20260101T000000"]}
+    assert set_training.Averaging.from_config(json.loads(json.dumps(place.as_config()))) == place
+
+    def train(averaging, resume_fit=None):
+        return set_training.trained_posterior(
+            cfg, prior, experiment, sets=(("generic", None),), learned=True, seed=5, wall_s=None, pass_rows=64,
+            validation_rows=32, batch_frames=4096, call_frames=2 ** 19, max_passes=2, device="cuda", name="",
+            note="", store=store, resume_fit=resume_fit, if_name_taken="refuse", averaging=averaging)
+
+    for averaging in (place, None):
+        held = None if averaging is None else averaging.as_config()
+        monkeypatch.setattr(_SavingTraining, "halt", True)
+        with pytest.raises(KeyboardInterrupt) as stop:
+            train(averaging)
+        (kept,) = set_fit_state.kept_set_fits(store)
+        assert kept.id == stop.value.kept_fit.id and kept.config.get("averaging") == held
+        store.delete("fit", kept.id)
+        monkeypatch.setattr(_SavingTraining, "halt", False)
+        train(averaging)
+        assert written[-1].get("averaging") == held
+        assert set_fit_state.kept_set_fits(store) == []
+    monkeypatch.setattr(_SavingTraining, "halt", True)
+    with pytest.raises(KeyboardInterrupt):
+        train(place)
+    (kept,) = set_fit_state.kept_set_fits(store)
+    monkeypatch.setattr(set_training, "_Training", None)
+    for other in (None, replace(place, member=3, finished=("20260101T000000", "20260101T000001"))):
+        with pytest.raises(Refusal) as refused:
+            train(other, resume_fit=kept.id)
+        assert refused.value.field == "resume_fit" and "average" in str(refused.value), str(refused.value)

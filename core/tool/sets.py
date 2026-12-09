@@ -1,7 +1,8 @@
 """``python -m core sets <mode>``: training, inferring on and checking sets of recordings made under an experiment's
 conditions.
 
-``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py);
+``train`` trains a set posterior on a prior over the rows an experiment's family draws (core/SBI/set_training.py), or,
+given ``--trainings``, several in turn, each from its own seed, and averages them (core/SBI/set_average.py);
 ``average`` averages several set trainings of one design into one posterior that draws from each in turn, written as a
 posterior of its own (core/SBI/set_average.py), ``--posterior`` given once a member, the first's coordinates the
 average's; ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
@@ -31,7 +32,10 @@ the trainer its budget in seconds, the unit the trainer takes; a budget that is 
 is refused here, before anything is loaded, in the minutes typed. Each ``--set`` is a statistic set's name, alone for
 the whole set or followed by ``=`` and the numbers or groups chosen from it, separated by commas. And ``--seed``, when
 not given, is drawn and handed on, as ``validate`` draws its own, so that the record names the seed the training ran
-with; a resumed training's own is read from it instead, since a resume with another seed is refused. Each
+with; a resumed training's own is read from it instead, since a resume with another seed is refused, and a
+continuation after a finished training of an average (``--continue-after``) hands none on, since the average's own
+seeds are the ones its trainings left are trained from. ``train``'s ``--trainings`` and ``--continue-after`` are handed
+on as typed, and an average's trainings are reported before it. Each
 ``--recording`` is one recording: its file, then ``=`` and the condition it was recorded under (``spontaneous`` for
 none), then, after ``@``, the seconds between its frames. The condition is after the last ``=`` and its frame interval
 after the ``@`` that follows it, so a file's name may hold either. ``--frame-interval`` is the inference's own keyword,
@@ -45,7 +49,9 @@ and records it.
 given, and nothing otherwise.
 ``round``'s ``--seed`` and ``--budget-minutes`` are ``train``'s, a resumed round's seed its own; its ``--hpd-level`` and
 ``--n-directions`` answer to ``--level`` and ``--directions`` too, the flags a refusal of the level or the count names.
-``timing``'s flags are ``train``'s but ``--resume-fit``, since it resumes nothing, and are handed on as ``train``'s are.
+``timing``'s flags are ``train``'s but ``--resume-fit``, ``--trainings`` and ``--continue-after``, since it times one
+training and resumes nothing, and are handed on as ``train``'s are. ``infer``'s ``--observation-name`` is the name its
+observation is written under, handed on only when given.
 
 THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``, ``step``,
 ``input-use`` and ``round``, consents to reading a narrowed posterior; ``--accept-other-observation``, on the two modes
@@ -94,8 +100,11 @@ from .config_args import UsageError, add_config_flags, add_name_flags, knobs, re
 #: is kept, after its last saved pass, when a [fit] line says so.
 TRAIN_INTERRUPT_NOTE = ("a training on sets of recordings writes its posterior only when it finishes. If a [fit] line "
                         "above says the training is kept as fit <id>, the same command with --resume-fit <id> "
-                        "continues it from its last saved pass; otherwise nothing was kept, and the same command "
-                        "starts it again.")
+                        "continues it from its last saved pass, and a training of an average goes on to the "
+                        "trainings after it and the average (give no --seed, or that training's own); otherwise "
+                        "nothing was kept, and the same command starts it again. An average stopped between two of "
+                        "its trainings keeps those finished: the same command with --continue-after <id>, the last "
+                        "finished, and no --seed, trains the rest and the average.")
 #: What Ctrl-C leaves behind in an inference: its observation's record, when the stop falls between its two records.
 INFER_INTERRUPT_NOTE = ("an inference from sets of recordings writes its observation's record and then its "
                         "inference's, each only once it is whole. A stop between the two leaves the observation alone: "
@@ -140,8 +149,9 @@ _INPUT_USE = "sets input-use"
 _ROUND = "sets round"
 _TIMING = "sets timing"
 _SMOKE = "sets smoke"
-_TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit")
-_TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob != "resume_fit")
+_TRAIN_KNOBS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "resume_fit", "trainings",
+                "continue_after")
+_TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob not in ("resume_fit", "trainings", "continue_after"))
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
                 "resume_fit")
 
@@ -263,10 +273,13 @@ def _accepted(args) -> dict:
     return {}
 
 
-def _seed(args, store) -> int:
-    """``--seed``; a resumed training's or round's own when not given; drawn when neither is."""
+def _seed(args, store) -> "int | None":
+    """``--seed``; a resumed training's or round's own when not given; None for a continuation after a finished training
+    of an average, whose next training's seed is the average's; drawn when none of these is."""
     if args.seed is not None:
         return args.seed
+    if getattr(args, "continue_after", None) is not None:
+        return None
     seed = None
     if getattr(args, "resume_fit", None) is not None:
         from core.SBI import set_fit_state
@@ -285,13 +298,14 @@ def _refuse_a_condition_named_spontaneous(experiment) -> None:
 
 
 # ── the handlers ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def _fit(args, store, stage: str, names) -> int:
-    """A training on sets of recordings or its timing, ``stage`` the set trainer's function the flags reach and
-    ``names`` its knobs handed on as typed: the prior loaded, the experiment read and the seed drawn when not given."""
+def _fit(args, store, stage, names) -> int:
+    """A training on sets of recordings or its timing, ``stage`` the stage the flags reach, read when called, and
+    ``names`` its knobs handed on as typed: the prior loaded, the experiment read and the seed drawn when not given. An
+    average's trainings are reported before it."""
     name = _experiment_name(args.experiment)
     sets = _chosen_sets(args.sets)
     wall_s = _budget_s(args.budget_minutes)
-    from core.SBI import set_records, set_training
+    from core.SBI import set_records
     cfg = _config(args)
     prior = set_records.load_training_prior(store, cfg, args.prior)
     experiment = _experiment(cfg, name)
@@ -301,19 +315,30 @@ def _fit(args, store, stage: str, names) -> int:
         given["sets"] = sets
     if wall_s is not None:
         given["wall_s"] = wall_s
-    made = getattr(set_training, stage)(cfg, prior, experiment, learned=not args.no_learned, seed=seed,
-                                        device=str(cfg.hw.device), name=args.name, note=args.note, store=store,
-                                        **given)
-    report(made)
+    if seed is not None:
+        given["seed"] = seed
+    made = stage()(cfg, prior, experiment, learned=not args.no_learned, device=str(cfg.hw.device), name=args.name,
+                   note=args.note, store=store, **given)
+    report(*getattr(made, "members", ()), made)
     return 0
 
 
+def _averaged_training():
+    from core.SBI import set_average
+    return set_average.train_averaged_sets
+
+
+def _timed_training():
+    from core.SBI import set_training
+    return set_training.time_sets
+
+
 def _train(args, store) -> int:
-    return _fit(args, store, "train_sets", _TRAIN_KNOBS)
+    return _fit(args, store, _averaged_training, _TRAIN_KNOBS)
 
 
 def _timing(args, store) -> int:
-    return _fit(args, store, "time_sets", _TIMING_KNOBS)
+    return _fit(args, store, _timed_training, _TIMING_KNOBS)
 
 
 def _average(args, store) -> int:
@@ -333,7 +358,8 @@ def _infer(args, store) -> int:
     experiment = _experiment(cfg, name)
     _refuse_a_condition_named_spontaneous(experiment)
     inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
-                                         store=store, **knobs(args, "n_samples", "frame_interval"), **_accepted(args))
+                                         store=store, **knobs(args, "n_samples", "frame_interval", "observation_name"),
+                                         **_accepted(args))
     observation = inference.manifest.parents.get("observation")
     if observation:
         report(SimpleNamespace(kind="observation", path=store.path("observation", observation)))
@@ -623,8 +649,17 @@ def _register_train(modes) -> None:
     text = "train a set posterior on a prior over the recordings an experiment's family draws"
     train = modes.add_parser("train", help=text, description=text, allow_abbrev=False)
     _fit_flags(train, _TRAIN, "the training")
+    _value_flag(train, _TRAIN, "--trainings", type=int, default=None, metavar="N",
+                help="the trainings trained in turn, each from its own seed, the seed given and those after it, then "
+                     "averaged into one posterior written under the name, the trainings under the name with _1, _2 "
+                     "and so on; one to eight")
     _value_flag(train, _TRAIN, "--resume-fit", default=None, metavar="REF",
-                help="resume a kept set training, by its id, given the settings it was trained with")
+                help="resume a kept set training, by its id, given the settings it was trained with; a training of "
+                     "an average resumed with its count of trainings goes on to the average")
+    _value_flag(train, _TRAIN, "--continue-after", default=None, metavar="REF",
+                help="continue an average stopped between two of its trainings after the last finished, by its name "
+                     "or its id, given the settings it was trained with: the rest are trained from the average's "
+                     "seeds and under its names, then averaged")
     train.set_defaults(handler=_train, chi_mode=False, chi_n_freqs=None, interrupt_note=TRAIN_INTERRUPT_NOTE)
 
 
@@ -686,6 +721,8 @@ def _register_infer(modes) -> None:
                 help="the seconds between the frames of each recording that gives none after @")
     _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
                 help="the samples drawn from the posterior")
+    _value_flag(infer, _INFER, "--observation-name", default=None, metavar="TEXT",
+                help="the name the observation of the recordings is written under; without it, it is unnamed")
     _accept_flags(infer, other_observation=True)
     infer.set_defaults(handler=_infer, chi_mode=False, chi_n_freqs=None, interrupt_note=INFER_INTERRUPT_NOTE)
 

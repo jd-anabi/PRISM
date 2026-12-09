@@ -51,7 +51,7 @@ member's reading says so. The flow is drawn
 from given the representation, its draws put back from the z-scored coordinates the training drew in and through the
 box's bijection, built with the posterior's own log box, into the physical parameters.
 
-THE RECORDS. The observation (kind ``observation``, unnamed), its body's ``mode`` ``"sets"``, so that today's
+THE RECORDS. The observation (kind ``observation``, under the name given for it, else unnamed), its body's ``mode`` ``"sets"``, so that today's
 observation loader refuses it by its mode; its ``conditioning`` the experiment's name, its frame interval, its channel
 and the representation's width; ``x_obs_digest`` (``recordings_digest``) over the recordings in their order;
 ``n_obs`` the number of recordings; and ``source`` each recording's file (resolved) and its hash, its condition (None
@@ -654,10 +654,12 @@ def condition_record(condition) -> "dict | None":
 
 
 def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], *, width: int,
-                          truth: "torch.Tensor | None" = None) -> str:
+                          truth: "torch.Tensor | None" = None, name: str = "",
+                          if_name_taken: str = "refuse") -> str:
     """Write the observation of the recordings ``observed`` (``checked``'s, or recordings simulated as they would be),
-    made under ``experiment``, read into a representation of ``width``, to ``store`` (the module's account), unnamed;
-    with ``truth``, the parameters they were simulated from in the box's order, its source is ``"simulated"`` and holds
+    made under ``experiment``, read into a representation of ``width``, to ``store`` (the module's account), under
+    ``name`` (unnamed when blank; ``if_name_taken`` says what is done with a name another observation holds); with
+    ``truth``, the parameters they were simulated from in the box's order, its source is ``"simulated"`` and holds
     them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. Returns
     its id."""
     traces = [one.trace for one in observed]
@@ -673,7 +675,7 @@ def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], 
         names = list(cfg.params_dict)
         source["params"] = dict(zip(names, values[:len(names)]))
         source["rescale"] = dict(zip(list(cfg.rescale_params), values[len(names):]))
-    with store.create("observation", cfg) as w:
+    with store.create("observation", cfg, name=name, if_name_taken=if_name_taken) as w:
         file_manager.atomic_torch_save({"recordings": traces}, w.payload(RECORDINGS_FILE))
         w.fingerprints["x_obs"] = digest
         w.body = {
@@ -824,18 +826,20 @@ def _described(summary: list[dict]) -> str:
 @public_entry
 def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording], *,
                frame_interval: "float | None" = None, n_samples: "int | None" = None, name: str = "", note: str = "",
-               store=None, if_name_taken: str = "refuse", accept=None):
+               observation_name: str = "", store=None, if_name_taken: str = "refuse", accept=None):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the bench ``recordings`` (each a
     ``GivenRecording``) made under ``experiment``'s conditions (the module's account), each that gives no frame
     interval of its own at ``frame_interval`` seconds (when not None): ``n_samples`` samples (``N_SAMPLES`` when None).
-    The observation is written to ``store`` (the process's store when None), unnamed, and then the inference under
-    ``name``, with ``note`` (``if_name_taken`` says what is done with a name another inference takes meanwhile), each
-    record only once it is whole, so a stop between the two leaves the observation; returns the inference read back.
+    The observation is written to ``store`` (the process's store when None) under ``observation_name`` (unnamed when
+    blank), and then the inference under ``name``, with ``note`` (``if_name_taken`` says what is done with a name
+    another observation or inference takes meanwhile: refused, or the record written unnamed), each record only once
+    it is whole, so a stop between the two leaves the observation; returns the inference read back.
     A narrowed posterior's reading records, in its results' ``accepted``, the consents it was read under, the one
     ``accept`` (an ``Accept``) gives to read another observation after them when it is used (``narrowed_reading``).
 
     Refused before anything is reduced: a number of samples below 1, under the number of samples; a name that is
-    taken; a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
+    taken; an observation's name that is taken or no name, under the observation's name, before any recording is read;
+    a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
     experiment's, under the frame interval; everything ``checked`` refuses; and, for a narrowed posterior, recordings
     of another design than its round's, under the recordings, and of another digest than its region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
@@ -843,6 +847,10 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
     store.assert_name_free("inference", name)
+    try:
+        store.assert_name_free("observation", observation_name)
+    except Refusal as error:
+        raise Refusal(str(error), field="observation_name") from None
     check_if_name_taken(if_name_taken)
     observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval)
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
@@ -860,7 +868,13 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     summary = _summary(samples, keys, cfg.assumed_params)
     log.info(_described(summary))
     digest = recordings_digest([one.trace for one in observed])
-    observation = write_set_observation(store, cfg, experiment, observed, width=posterior.encoder.width)
+    try:
+        observation = write_set_observation(store, cfg, experiment, observed, width=posterior.encoder.width,
+                                            name=observation_name, if_name_taken=if_name_taken)
+    except Refusal as error:
+        if error.field != "name":
+            raise
+        raise Refusal(str(error), field="observation_name") from None
     results = {"posterior_summary": summary, "n_samples": n, "recordings": readings,
                "in_distribution_checked": posterior.spread is not None}
     if accepted is not None:

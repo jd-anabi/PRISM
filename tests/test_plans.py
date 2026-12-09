@@ -300,6 +300,10 @@ def _bytes(folder, data) -> Path:
     # a training and an inference on sets of recordings, which only the command line runs
     ("pass_rows", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
     ("sets", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    # the count of trainings an averaged training trains, a setting of a training on sets of recordings; the finished
+    # training of an average it continues after, a pick
+    ("trainings", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    ("continue_after", "it is a pick, not a setting"),
     ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
     # a calibration of a set posterior at a design, which only the command line runs: the design is an experiment
     ("design", "an experiment is chosen with the model, which a plan does not set yet"),
@@ -354,9 +358,9 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
-        "it is a consent": 4, "it is a pick, not a setting": 19, "it is the folder the plan stands in": 1,
+        "it is a consent": 4, "it is a pick, not a setting": 20, "it is the folder the plan stands in": 1,
         "an experiment is chosen with the model, which a plan does not set yet": 2,
-        "it is a setting of a training on sets of recordings, which no step of the window runs yet": 8,
+        "it is a setting of a training on sets of recordings, which no step of the window runs yet": 9,
         "it is a setting of a check on sets of recordings, which no step of the window runs yet": 2,
         "it is not a setting of the inference steps": 40}
     assert reasons["an experiment is chosen with the model, which a plan does not set yet"] == {"experiment", "design"}
@@ -367,9 +371,12 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency", "drive_phase",
         # the bench recordings an inference from sets of recordings is given, each with its condition and interval, and
         # the frame interval given for those that give none of their own
-        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval"}
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
+        # the finished training of an average an averaged training continues after
+        "continue_after"}
     assert reasons["it is a setting of a training on sets of recordings, which no step of the window runs yet"] == {
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned"}
+        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
+        "trainings"}
 
 
 # One value for each allowed name: a value the rules allow, with the built-ins beside it.

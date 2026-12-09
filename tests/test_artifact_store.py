@@ -5144,6 +5144,27 @@ def _leg_average_sets(case, monkeypatch, tmp_path):
     return cfg, lambda: set_average.average_sets(cfg, members, store=_Members(case))
 
 
+def _leg_train_averaged_sets(case, monkeypatch, tmp_path):
+    """The averaged set training's leg. One training is the set trainer's own, to which it hands its working config
+    before anything else, so the seam is there: the trainer, standing in, writes on the config it is handed and, for
+    "boom", raises after that write, and for "success" returns the record. Its own pre-spend refusal is a count of
+    trainings of none, under the count, before anything is read."""
+    from core.SBI import set_average, set_training
+
+    cfg = _nad_cfg()
+
+    def _trained(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return SimpleNamespace(name="", id="posterior")
+
+    monkeypatch.setattr(set_training, "train_sets", _trained)
+    trainings = 0 if case == "refusal" else 1
+    return cfg, lambda: set_average.train_averaged_sets(cfg, _prior_stub(), SimpleNamespace(name="family"),
+                                                        trainings=trainings, seed=1, store=_EntryStore(case))
+
+
 _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
@@ -5173,6 +5194,7 @@ _UNTOUCHED_LEGS = {
     "input_use_sets": _leg_input_use_sets,
     "round_sets": _leg_round_sets,
     "average_sets": _leg_average_sets,
+    "train_averaged_sets": _leg_train_averaged_sets,
 }
 
 # The field each "refusal" leg's refusal carries, for EVERY entry. The leg used to accept any
@@ -5210,6 +5232,7 @@ _REFUSAL_FIELDS = {
     "input_use_sets": "rows",
     "round_sets": "hpd_level",                       # a level that is not between 0 and 1
     "average_sets": "posterior",                     # one member, where an average reads two or more
+    "train_averaged_sets": "trainings",              # a count of trainings of none, refused before anything
 }
 
 
@@ -5222,7 +5245,7 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
     core/SBI/set_predictive.py, the step check and the use of each part of the input of a set posterior,
     core/SBI/set_checks.py, the narrowing round of a set posterior, core/SBI/set_rounds.py, and the average of set
-    posteriors, core/SBI/set_average.py. Read off the source
+    posteriors and the averaged training, core/SBI/set_average.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5263,8 +5286,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_checks.py", n) for n in ("step_check_sets", "input_use_sets")}
     # The narrowing round trains a set posterior on rows drawn inside a region of its parent at one observation.
     want |= {("core/SBI/set_rounds.py", "round_sets")}
-    # The average of set posteriors writes several trainings of one design as one posterior drawing from each in turn.
-    want |= {("core/SBI/set_average.py", "average_sets")}
+    # The average of set posteriors writes several trainings of one design as one posterior drawing from each in turn,
+    # and the averaged training trains them in turn, each from its own seed, then writes their average.
+    want |= {("core/SBI/set_average.py", n) for n in ("average_sets", "train_averaged_sets")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

@@ -540,15 +540,17 @@ def _sets_train_argv(bounds, *more):
     return ["sets", "train", *_cfg(bounds), "--prior", "tp", "--experiment", "development", *more]
 
 
-def test_every_sets_train_flag_reaches_train_sets_as_a_keyword(tool_env, monkeypatch, capsys):
-    """Every flag of ``sets train`` is one keyword of the set trainer, given only when the flag is: the budget, given in
-    minutes, in seconds; each ``--set`` a set's name and the numbers or groups chosen from it, None for the whole set;
-    the learned part's choice always. The prior is loaded by its reference and the experiment read by its name from the
-    model's folder of experiments. Without --seed a seed is drawn and handed on, and a resumed training's own is read
-    from it, since a resume with another would be refused. A --set or an --experiment that cannot be one is a usage
-    error, and nothing is loaded."""
+def test_every_sets_train_flag_reaches_train_averaged_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets train`` is one keyword of the averaged training, given only when the flag is: the budget,
+    given in minutes, in seconds; each ``--set`` a set's name and the numbers or groups chosen from it, None for the
+    whole set; the learned part's choice always; the count of trainings and the finished training to continue after as
+    typed. The prior is loaded by its reference and the experiment read by its name from the model's folder of
+    experiments. Without --seed a seed is drawn and handed on, and a resumed training's own is read from it, since a
+    resume with another would be refused; a continuation without --seed hands none on, the average's own seeds being
+    the ones it trains from. An average's members are reported before it. A --set or an --experiment that cannot be
+    one is a usage error, and nothing is loaded."""
     from core import experiments
-    from core.SBI import set_fit_state, set_records, set_training
+    from core.SBI import set_average, set_fit_state, set_records
     bounds, cell, root = tool_env
     loaded_prior = _art(root, "prior")
     priors, read = [], []
@@ -556,25 +558,25 @@ def test_every_sets_train_flag_reaches_train_sets_as_a_keyword(tool_env, monkeyp
                         lambda store, cfg, ref: priors.append(ref) or loaded_prior)
     monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or "EXPERIMENT")
     trained = _Rec(_art(root, "posterior"))
-    monkeypatch.setattr(set_training, "train_sets", trained)
+    monkeypatch.setattr(set_average, "train_averaged_sets", trained)
     monkeypatch.setattr(set_fit_state, "kept_set_fit",
                         lambda store, ref: SimpleNamespace(id=ref, identity={"settings": {"seed": 77}}))
 
     assert main(_sets_train_argv(bounds, "--name", "s1", "--note", "n", "--set", "generic=spectrum,peak", "--set",
                                  "features", "--no-learned", "--seed", "5", "--budget-minutes", "1.5", "--pass-rows",
                                  "64", "--validation-rows", "32", "--batch-frames", "4096", "--call-frames", "16384",
-                                 "--max-passes", "3", "--resume-fit", "kf")) == 0
+                                 "--max-passes", "3", "--resume-fit", "kf", "--trainings", "3")) == 0
     assert priors == ["tp"], "sets train LOADS its prior"
     (cfg, prior, experiment), kw = trained.calls[0]
     assert prior is loaded_prior and experiment == "EXPERIMENT"
     assert read == [config.experiments_folder(cfg.model) / "development.json"]
     assert set(kw) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
-                       "call_frames", "max_passes", "resume_fit", "device", "name", "note", "store"}
+                       "call_frames", "max_passes", "resume_fit", "trainings", "device", "name", "note", "store"}
     assert kw["sets"] == (("generic", ("spectrum", "peak")), ("features", None))
     assert (kw["learned"], kw["seed"], kw["wall_s"]) == (False, 5, 90.0)
     assert (kw["pass_rows"], kw["validation_rows"], kw["max_passes"]) == (64, 32, 3)
     assert (kw["batch_frames"], kw["call_frames"], kw["resume_fit"]) == (4096, 16384, "kf")
-    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "s1", "n")
+    assert (kw["device"], kw["name"], kw["note"], kw["trainings"]) == ("cpu", "s1", "n", 3)
 
     trained.calls.clear()
     assert main(_sets_train_argv(bounds)) == 0
@@ -584,6 +586,22 @@ def test_every_sets_train_flag_reaches_train_sets_as_a_keyword(tool_env, monkeyp
     trained.calls.clear()
     assert main(_sets_train_argv(bounds, "--resume-fit", "kf")) == 0
     assert trained.calls[0][1]["seed"] == 77, "a resume without --seed takes the kept training's own"
+    trained.calls.clear()
+    assert main(_sets_train_argv(bounds, "--continue-after", "avg_1")) == 0
+    kw = trained.calls[0][1]
+    assert set(kw) == {"learned", "continue_after", "device", "name", "note", "store"}, sorted(kw)
+    assert kw["continue_after"] == "avg_1", "a continuation hands on the finished training it continues after"
+    trained.calls.clear()
+    assert main(_sets_train_argv(bounds, "--continue-after", "avg_1", "--seed", "4")) == 0
+    assert (trained.calls[0][1]["continue_after"], trained.calls[0][1]["seed"]) == ("avg_1", 4)
+    members = [_art(root / "one", "posterior"), _art(root / "two", "posterior")]
+    trained.result = SimpleNamespace(kind="posterior", path=Path(root) / "posteriors" / "avg__20260101T000002",
+                                     members=members)
+    capsys.readouterr()
+    assert main(_sets_train_argv(bounds, "--trainings", "2")) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[prism] ")]
+    assert lines == [f"[prism] posterior {made.path.name}  {made.path}" for made in (*members, trained.result)]
+    trained.result = _art(root, "posterior")
 
     for bad in (["--set", ""], ["--set", "=spectrum"], ["--set", "generic="], ["--set", "generic=spectrum,"]):
         trained.calls.clear()
@@ -605,9 +623,9 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
     """Every flag of ``sets infer`` is one keyword of the inference, given only when the flag is; each --recording is
     one recording, its file, its condition (None for spontaneous) and its frame interval from after its @, or none;
     --frame-interval is the inference's own keyword, the frame interval of each recording that gives none, checked
-    there under its own key, and a recording given none by either the inference refuses. A file's name may hold an =
-    or an @: the condition is after the last =. A recording that cannot be one is a usage error, and nothing is
-    loaded."""
+    there under its own key, and a recording given none by either the inference refuses; --observation-name is the
+    name the observation is written under. A file's name may hold an = or an @: the condition is after the last =. A
+    recording that cannot be one is a usage error, and nothing is loaded."""
     from core import experiments
     from core.SBI import set_inference, set_records
     from core.SBI.set_inference import GivenRecording
@@ -623,15 +641,16 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
 
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=spontaneous@0.001", "--recording", "b.npy=tone",
                                  "--recording", "c=d@e.npy=tone@0.00101", "--frame-interval", "0.002",
-                                 "--n-samples", "50", "--name", "i1", "--note", "n")) == 0
+                                 "--n-samples", "50", "--name", "i1", "--note", "n", "--observation-name", "o1")) == 0
     assert loads == ["sp"]
     (cfg, got, experiment, recordings), kw = inferred.calls[0]
     assert got is posterior and experiment is held
     assert read == [config.experiments_folder(cfg.model) / "development.json"]
     assert recordings == [GivenRecording("a.npy", None, 0.001), GivenRecording("b.npy", "tone", None),
                           GivenRecording("c=d@e.npy", "tone", 0.00101)]
-    assert set(kw) == {"frame_interval", "n_samples", "name", "note", "store"}
+    assert set(kw) == {"frame_interval", "n_samples", "name", "note", "observation_name", "store"}
     assert (kw["frame_interval"], kw["n_samples"], kw["name"], kw["note"]) == (0.002, 50, "i1", "n")
+    assert kw["observation_name"] == "o1"
 
     inferred.calls.clear()
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone")) == 0
@@ -645,6 +664,64 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
         capsys.readouterr()
         assert main(_sets_infer_argv(bounds, "--recording", bad)) == 2, bad
         assert inferred.calls == [] and loads == [] and "--recording" in capsys.readouterr().err, bad
+
+
+def test_the_sets_help_gives_the_built_in_sizes():
+    """The help of ``sets train``, ``sets round`` and ``sets timing`` gives the sizes a training opens at: a pass of
+    32,768 rows, a validation of 4,096 and a budget of 360 minutes, the set trainer's own; ``sets train``'s count of
+    trainings opens at one, and its continuation at a new training."""
+    from core.SBI import set_training
+    modes = {name: sub for a in build_parser().subcommands["sets"]._actions
+             if isinstance(a, argparse._SubParsersAction) for name, sub in a.choices.items()}
+
+    def said(mode, flag):
+        action = modes[mode]._option_string_actions[flag]
+        return " ".join(modes[mode]._get_formatter()._expand_help(action).split())
+
+    assert (set_training.PASS_ROWS, set_training.VALIDATION_ROWS, set_training.SetRecipe().wall_s) == (
+        32_768, 4_096, 21_600.0)
+    for mode in ("train", "round", "timing"):
+        assert said(mode, "--pass-rows").endswith("(default 32768)"), said(mode, "--pass-rows")
+        assert said(mode, "--validation-rows").endswith("(default 4096)"), said(mode, "--validation-rows")
+        assert said(mode, "--budget-minutes").endswith("(default 360)"), said(mode, "--budget-minutes")
+    assert said("train", "--trainings").endswith("(default 1)"), said("train", "--trainings")
+    assert said("train", "--continue-after").endswith("(default a new training)"), said("train", "--continue-after")
+    assert "(default" not in said("infer", "--observation-name")
+
+
+def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
+    """The card test trains with the set trainer's own training, at its own small sizes, a pass of 256 rows, a
+    validation of 128 and three passes, and narrows at a pass of 256 rows, a validation of 128 and two passes, whatever
+    the trainer's built-in sizes are. Its experiments, the card's presence and its prior stand in, and the trainer
+    stops it."""
+    import torch
+    from core.SBI import set_average, set_records, set_training
+    from core.tool import sets as tool_sets
+    assert tool_sets.SMOKE_TRAINING == {"pass_rows": 256, "validation_rows": 128, "max_passes": 3}
+    assert tool_sets.SMOKE_ROUND == {"pass_rows": 256, "validation_rows": 128, "max_passes": 2}
+    handed = []
+
+    class _Stopped(Exception):
+        pass
+
+    def trained(*_args, **kwargs):
+        handed.append(kwargs)
+        raise _Stopped
+
+    def spent(*_args, **_kwargs):
+        raise AssertionError("the card test trained through the averaged training")
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(tool_sets, "_experiment", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
+    monkeypatch.setattr(tool_sets, "_design", lambda cfg, name: SimpleNamespace(name=name, conditions=()))
+    monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: "PRIOR")
+    monkeypatch.setattr(set_training, "train_sets", trained)
+    monkeypatch.setattr(set_average, "train_averaged_sets", spent)
+    with pytest.raises(_Stopped):
+        tool_sets.smoke_sets(SimpleNamespace(), None, prior="p", device="cuda", store=SimpleNamespace())
+    ((kwargs),) = handed
+    assert {key: kwargs[key] for key in tool_sets.SMOKE_TRAINING} == tool_sets.SMOKE_TRAINING
+    assert "wall_s" not in kwargs and "trainings" not in kwargs
 
 
 def _sets_sbc_argv(bounds, *more):
@@ -1069,12 +1146,12 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
     """``--budget-minutes`` is refused by the tool, before anything is loaded, in the minutes typed, when it is not a
     finite number of minutes above 0, or past what a finite number of seconds holds: never in the seconds the trainer
     is handed."""
-    from core.SBI import set_records, set_training
+    from core.SBI import set_average, set_records
     bounds, cell, root = tool_env
     priors = []
     monkeypatch.setattr(set_records, "load_training_prior", lambda store, cfg, ref: priors.append(ref))
     trained = _Rec(_art(root, "posterior"))
-    monkeypatch.setattr(set_training, "train_sets", trained)
+    monkeypatch.setattr(set_average, "train_averaged_sets", trained)
     for typed, said in (("-1.5", "-1.5"), ("0", "0"), ("nan", "nan"), ("inf", "inf"), ("1e307", "1e+307")):
         capsys.readouterr()
         assert main(_sets_train_argv(bounds, "--budget-minutes", typed)) == 1, typed
@@ -1090,10 +1167,11 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     that loads one to read it, and the consent to read another observation by the two that read recorded recordings
     alone; the average, which refuses a narrowed member whatever is given, takes neither, and takes its members, the
     configuration and the names alone; no parser of the family matches an abbreviated option. The timing of a short fit
-    takes the training's flags but the resumption of a kept one; the card test takes --device, --seed, --store-root and
+    takes the training's flags but the resumption of a kept one, the count of trainings and the continuation after a
+    finished one, and the inference takes the observation's name; the card test takes --device, --seed, --store-root and
     --prior alone, and is the one mode whose store is a fresh temporary one unless --store-root names one. A bare
     ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and a narrowing round name their kept
-    training, an inference names the observation a stop between its two records leaves, and how to remove it, an
+    training, and a set training the continuation of an average stopped between two of its trainings, an inference names the observation a stop between its two records leaves, and how to remove it, an
     average, a calibration, a predictive check, a step check, an input use and a timing say that they keep nothing
     until they are whole, and the card test that what its finished stages wrote stays in its store and nothing resumes
     it. ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch long
@@ -1122,7 +1200,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert set(average._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
                                                    "--note", "--posterior"}
     assert average._option_string_actions["--posterior"].required
-    assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit"}
+    assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit", "--trainings",
+                                                                                       "--continue-after"}
+    assert {"--trainings", "--continue-after"} <= set(train._option_string_actions)
+    assert "--observation-name" in infer._option_string_actions
     assert set(smoke._option_string_actions) == {"-h", "--help", "--device", "--seed", "--store-root", "--prior"}
     assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
     assert "--accept-truncated" not in train._option_string_actions
@@ -1163,6 +1244,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
         for mode in (train, infer, sbc, ppc):
             assert flag not in mode._option_string_actions, flag
     assert train.get_default("interrupt_note") == tool_sets.TRAIN_INTERRUPT_NOTE
+    assert all(flag in tool_sets.TRAIN_INTERRUPT_NOTE for flag in ("--resume-fit <id>", "--continue-after <id>"))
     assert infer.get_default("interrupt_note") == tool_sets.INFER_INTERRUPT_NOTE
     assert sbc.get_default("interrupt_note") == tool_sets.SBC_INTERRUPT_NOTE
     assert ppc.get_default("interrupt_note") == tool_sets.PPC_INTERRUPT_NOTE
@@ -1250,7 +1332,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert "--hpd-level X" in r.stdout and "(default 0.999)" in r.stdout and "--accept-truncated" in r.stdout, r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
     assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout
-    assert "--rows N" in r.stdout and "(default 2000)" in r.stdout and "(default 8192)" in r.stdout, r.stdout
+    said = " ".join(r.stdout.split())
+    assert "--rows N" in said and "(default 2000)" in said and "(default 8192)" in said, r.stdout
+    assert "(default 32768)" in said and "(default 4096)" in said and "(default 360)" in said, r.stdout
+    assert "--trainings N" in said and "--continue-after REF" in said and "--observation-name TEXT" in said, r.stdout
 
 
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"
@@ -1292,7 +1377,7 @@ def test_sets_train_takes_the_prior_the_prior_stage_made_for_the_built_in_twin(t
     and hands it to the trainer, the prior's record naming the model it was made for."""
     from core import cli, registry
     from core.artifacts import ArtifactStore
-    from core.SBI import set_training
+    from core.SBI import set_average
     from tests._fixtures import _prior_artifact
     bounds, cell, root = tool_env
     box = str(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
@@ -1300,7 +1385,7 @@ def test_sets_train_takes_the_prior_the_prior_stage_made_for_the_built_in_twin(t
                                registry.state_dep_drift("NADROWSKI"), box, hw=config.cpu_device())
     made = _prior_artifact(ArtifactStore(root), twin, name="the_twins_prior")
     trained = _Rec(_art(root, "posterior"))
-    monkeypatch.setattr(set_training, "train_sets", trained)
+    monkeypatch.setattr(set_average, "train_averaged_sets", trained)
     assert main(["sets", "train", "--model", _TYPED, "--bounds", box, "--device", "cpu", "--prior", "the_twins_prior",
                  "--experiment", "development"]) == 0
     (cfg, prior, experiment), kw = trained.calls[0]

@@ -15,10 +15,8 @@ imports this module in a fresh interpreter and asserts that torch is absent afte
 constants only ``config.py`` sets (``chi_k_pad``, ``chi_max_cycles``, ``chi_f0``,
 ``chi_freq_bounds``), ``artifact``, which the ``artifacts`` subcommand names POSITIONALLY
 (``artifacts show <kind> <ref>``) -- there is no flag to print, and the refusal's own sentence already
-quotes the ref -- the model builder's seven numeric fields, which live on a window-only screen, the
-name of the
-observation an inference makes (``observation_name``), which ``infer`` never gives, so its observation
-stays unnamed, and three keys of a run plan (``plan``, ``reparam_rotate``, ``expected_epochs``): the tool
+quotes the ref -- the model builder's seven numeric fields, which live on a window-only screen, and
+three keys of a run plan (``plan``, ``reparam_rotate``, ``expected_epochs``): the tool
 reads no plan, so none of them is ever a refusal of the tool's, whatever flag sets the same setting. The
 plan's fourth, ``chi_mode``, the kind of observation, is a refusal of the tool's too: a kept training
 resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is the flag that answers it.
@@ -72,8 +70,8 @@ FLAG: dict[str, str | None] = {
     "accept_truncated": "--accept-truncated",
     "accept_other_observation": "--accept-other-observation",
     "name": "--name",
-    # the observation an inference makes: infer gives it no name, so no flag answers its name
-    "observation_name": None,
+    # the observation an inference makes: sets infer names it; infer gives it none, so it never refuses one
+    "observation_name": "--observation-name",
     # the artifact browser: `artifacts note <kind> <ref> --note TEXT`. The note text is a FLAG (and
     # not a positional) precisely so this table can name one; the artifact itself is positional.
     "artifact": None,
@@ -118,6 +116,9 @@ FLAG: dict[str, str | None] = {
     "wall_s": "--budget-minutes",     # given in minutes, handed to the stage in seconds
     "sets": "--set",
     "learned": "--no-learned",
+    # an averaged training on sets of recordings: its count of trainings, and the finished one it continues after
+    "trainings": "--trainings",
+    "continue_after": "--continue-after",
     # an inference from sets of recordings: one flag carries each recording, so it answers every check of one
     "recording": "--recording",
     "recording_condition": "--recording",

@@ -35,6 +35,8 @@ recordings of 1 to 2 s, its networks fresh:
     * a recording that reduces to numbers that are not all finite is refused once reduced, and nothing is written;
     * the copy of the results to read is written by the atomic writer, and a stop between the observation's record and
       the inference's leaves the observation;
+    * the observation is written under the name given for it, unnamed when none is, and a name of it that is taken or
+      no name is refused under the observation's name before any recording is read;
     * today's observation loader refuses an observation of sets by its mode; an observation of sets reads back with
       its recordings, each with its condition, its frame interval, its frames, its length and its file, and one whose
       file of recordings no longer gives its digest, of another model or of another mode is refused under the
@@ -852,6 +854,47 @@ def test_a_stop_between_the_two_records_leaves_the_observation_alone(cfg, held, 
                                  [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)], n_samples=4, store=store)
     assert [row.complete for row in store.list("observation")] == [True]
     assert store.list("inference") == []
+
+
+def test_the_observation_is_written_under_its_name(cfg, held, store, tmp_path):
+    """An inference given the observation's name writes its observation under it, the inference under its own and
+    naming the observation as its parent; given none, the observation is unnamed, as it always was; and a writer of
+    the observation alone given a name writes it under that name."""
+    given = [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)]
+    inference = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, name="i1",
+                                         observation_name="bench_1", store=store)
+    observation = store.get("observation", "bench_1")
+    assert inference.manifest.parents["observation"] == observation.id and inference.name == "i1"
+    unnamed = set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, store=store)
+    assert store.get("observation", unnamed.manifest.parents["observation"]).name == ""
+    assert set_inference.load_set_observation(store, cfg, "bench_1").id == observation.id
+    observed = set_inference.checked(cfg, held.posterior, held.experiment, given)
+    written = set_inference.write_set_observation(store, cfg, held.experiment, observed,
+                                                  width=held.posterior.encoder.width, name="bench_2")
+    assert store.get("observation", "bench_2").id == written
+
+
+def test_a_taken_observation_name_is_refused_before_any_recording_is_read(cfg, held, store, tmp_path, monkeypatch):
+    """The observation's name taken by another observation, or one that is no name, is refused under the observation's
+    name before any recording is read and before anything is written; the inference's own name taken is refused under
+    the name, first."""
+    given = [GivenRecording(_ok(tmp_path, "a"), None, _INTERVAL)]
+    set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, name="taken",
+                             observation_name="bench", store=store)
+    before = (len(store.list("observation")), len(store.list("inference")))
+
+    def read(*_args, **_kwargs):
+        raise AssertionError("a recording was read")
+
+    monkeypatch.setattr(set_inference, "checked", read)
+    for observation_name, name, field, said in (("bench", "", "observation_name", "'bench'"),
+                                                ("bad name!", "", "observation_name", "'bad name!'"),
+                                                ("bench", "taken", "name", "'taken'")):
+        with pytest.raises(Refusal) as refused:
+            set_inference.infer_sets(cfg, held.posterior, held.experiment, given, n_samples=4, name=name,
+                                     observation_name=observation_name, store=store)
+        assert refused.value.field == field and said in str(refused.value), (field, str(refused.value))
+    assert (len(store.list("observation")), len(store.list("inference"))) == before
 
 
 # ── a narrowed posterior ─────────────────────────────────────────────────────────────────────────────────────────────

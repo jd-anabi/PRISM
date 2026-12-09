@@ -131,8 +131,8 @@ and the session guards).
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2 in
-    `tests/test_set_rounds.py`, 1 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 199 in all, in twenty-two
+    `tests/test_set_rounds.py`, 2 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
+    ([The representation's card tests](#the-representations-card-tests)); 200 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -328,7 +328,7 @@ and the session guards).
   changing only what reads it, none replaced reading as before, bit for bit, a part that cannot be
   replaced refused, each part's sums over the recordings that read it, and a set chosen twice two
   parts, the second named by its turn, each replaced changing only its own numbers; and, on the card, a batch
-  read as on the processor and steps of training. `tests/test_set_training.py` (86 tests, 11 of them on the card): the set trainer, its kept
+  read as on the processor and steps of training. `tests/test_set_training.py` (89 tests, 11 of them on the card): the set trainer, its kept
   trainings and its posterior's record ([The set trainer](architecture.md#the-set-trainer)), for the
   typed 3D model on its master box and its development family cut to recordings of 1 to 2 s: on the
   card, a training batch of the frames measured fitting its share of the room measured in, and a
@@ -371,11 +371,14 @@ and the session guards).
   scales drawn again past the guard, rows given their designs drawing none and changing nothing else,
   the z-scoring, and the code a kept set training is held to, the trainer's and the code it runs,
   each name kept as it was loaded whichever of the trainer, the inference and the round's module a
-  fresh interpreter imports first; and a narrowing round's rows: the prior restricted to its region the base prior's log density
+  fresh interpreter imports first, the place in an average among it; the built-in sizes a pass of
+  32,768 rows, a validation of 4,096 and a cap of six hours; a training of an average holding its
+  place in its kept fit and its posterior, a kept training resumed in no other place, nor one kept
+  in none resumed in one; and a narrowing round's rows: the prior restricted to its region the base prior's log density
   inside and minus infinity outside, its draws holding no history, a region that keeps none of the
   prior refused, and every row, at the round's fixed design, inside the region, a row past the guard
   drawn again whole and counted.
-  `tests/test_set_inference.py` (58 tests, 1 of them on the card): the inference from sets of
+  `tests/test_set_inference.py` (60 tests, 1 of them on the card): the inference from sets of
   recordings, which the command line's [sets infer](command-line.md#sets-infer) runs: bench recordings read with a set posterior of the typed 3D model's development family cut to
   recordings of 1 to 2 s, its networks fresh: on the processor, a tone read in cycles per unit of the
   cell's time; a recording's drive its condition's at its own frame times, a spontaneous one's 0;
@@ -408,7 +411,8 @@ and the session guards).
   one of another shape, refused, each under the observation; and a narrowed set posterior reading recordings other than the observation its
   region was drawn around only with the consent to, the reading warned about and the consent
   recorded, and never recordings of another design, whatever is given, naming the recording, before
-  anything is written. On the card, a posterior a tiny
+  anything is written; the observation written under the name given for it, and a taken name refused
+  under it before any recording is read. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
   `tests/test_set_calibration.py` (34 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
@@ -514,7 +518,7 @@ and the session guards).
   row it simulated at that design and, but for round-off at the region's edges, inside the region,
   its posterior read back narrowed and an inference run with it on the observation's own recordings;
   and a round stopped after its first pass is saved, kept, and resumed in its region to its end.
-  `tests/test_set_average.py` (14 tests, 1 of them on the card): the averaged set posterior, which the
+  `tests/test_set_average.py` (42 tests, 2 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
@@ -532,9 +536,24 @@ and the session guards).
   an average whose member was changed or deleted refused naming it, and a member the store will not
   delete while an average names it; the command line's `sets average`, each refusal naming
   `--posterior`; and a posterior of one training read, drawn from and its density given bit for bit
-  as before. On the card, two tiny trainings averaged, calibrated at a design of a spontaneous
-  recording and a tone, 8 observations of 50 draws, and checked by the predictive check, 2
-  observations, and by the step check, 8, each record's parent the average.
+  as before. The averaged training, the trainer standing in: one training handed to the trainer as
+  it was; K trainings in turn from the seed given and those after it, or K drawn distinct, named
+  after the average, each holding its place, then averaged; a count of trainings that is not a whole
+  number from 1 to 8 refused before anything is loaded; a taken name of the average's or a
+  training's refused before the first training, or, when taken names are written unnamed, each
+  written unnamed and said; its lines; a stop during a training keeping it and those finished, a
+  stop between two keeping the finished; a kept training resumed to the average with the seeds and
+  names of a run that never stopped, refused with another count, seed or name, and when a training
+  finished before it is gone or unreadable; a continuation after the last finished training, and
+  each of its refusals (not there, a training of its own, its average written, a training finished
+  before it gone, a later one finished, the next kept, another count, seed, name, prior, experiment,
+  set, learned part, size or budget, beside a resume); and the averages begun and not written
+  listed, the newest training of each, none of an average written, one whose earlier training is
+  gone or whose next is kept. On the card, two tiny trainings averaged, calibrated at a design of a
+  spontaneous recording and a tone, 8 observations of 50 draws, and checked by the predictive check,
+  2 observations, and by the step check, 8, each record's parent the average; and two tiny trainings
+  of one average stopped right after the second's first pass is saved and resumed from it to the
+  average.
   `tests/test_set_card.py` (1 test, on the card): the card test of the whole route, which the command
   line's [sets smoke](command-line.md#sets-smoke) runs, end to end in a store of the test's own, the
   twin's tiny prior installed there and named by `--prior`: every stage framed and finished, each
@@ -1176,12 +1195,16 @@ which they run on the card, run them alone, from the repository root:
   stopped like a Ctrl-C right after its first pass is saved, kept after one pass with its region, and
   resumed from the kept round, drawing no region, to its end, its record saying it was resumed after
   two passes and the kept round let go.
-- `tests/test_set_average.py`, 1: two tiny trainings of the development family cut to recordings of
+- `tests/test_set_average.py`, 2: two tiny trainings of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), from two seeds, averaged and read
   back on the card, its batch the members' halved; a calibration of 8 observations of 50 draws, a
   predictive check of 2 observations and a step check of 8, its observations read and left out making
   8, at a design of a spontaneous recording of 1.5 s and a tone of 2 s, each record's parent the
-  average; the whole under 30 minutes.
+  average; the whole under 30 minutes. And two such trainings of one average, from the seed 11,
+  stopped like a Ctrl-C right after the second's first pass is saved, the first finished and the
+  second kept in its place; resumed from the kept training with no seed given, the second going on
+  from its kept pass and the two averaged, read back with both as its members and no kept training
+  left; the whole under 30 minutes.
 - `tests/test_set_card.py`, 1: the command line's `sets smoke` for the typed 3D model over the
   built-in Nadrowski model's tier-1 box, the twin's tiny prior installed in the test's own store and
   named by `--prior`: a training of three passes of 256 rows on the development family's own lengths

@@ -63,12 +63,13 @@ TOOL_ONLY_KEYS = ("repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "re
                   "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths", "free_min",
                   "captured_max", "drive_peak_window", "clarity_min")
 # The keys of training, inferring on and checking sets of recordings, each named by a flag of the command line's sets
-# family: the set trainer's knobs, the checks of the recordings an inference is given, the frame interval given for
-# those that give none of their own, a calibration's design and its number of simulated observations, and the posterior
-# draws a predictive check takes for each observation.
+# family: the set trainer's knobs, the count of trainings an average is trained from and the finished training of one
+# an averaged training continues after, the checks of the recordings an inference is given, the frame interval given
+# for those that give none of their own, a calibration's design and its number of simulated observations, and the
+# posterior draws a predictive check takes for each observation.
 SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
-             "recording", "recording_condition", "recordings", "recording_length", "recording_interval",
-             "frame_interval", "design", "observations", "draws")
+             "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
+             "recording_interval", "frame_interval", "design", "observations", "draws")
 
 
 def _shape(exc, key):
@@ -119,7 +120,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 115, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 117, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -607,9 +608,16 @@ def test_every_registry_default_is_the_trees_own_default():
     from core.SBI import set_predictive
     assert _default(set_predictive.predictive_check_sets, "draws") is None
     assert (set_predictive.DRAWS_A_TEST, set_predictive.count_tests(1)) == (100, 3)
+    # an averaged training trains as many trainings as its signature says, one by default (the set trainer's own), and
+    # continues after no finished training unless one is given
+    from core.SBI import set_average
+    owned_by_the_averaged_training = {"trainings": str(_default(set_average.train_averaged_sets, "trainings"))}
+    for key, expected in owned_by_the_averaged_training.items():
+        assert FIELDS[key].default == expected == "1", (key, expected, FIELDS[key].default)
+    assert _default(set_average.train_averaged_sets, "continue_after") is None
 
     looked_at = (set(owned_by_config) | set(owned_by_a_signature) | set(owned_by_the_set_trainer)
-                 | set(owned_by_the_calibration) | {"device"})
+                 | set(owned_by_the_calibration) | set(owned_by_the_averaged_training) | {"device"})
     rest = {k: f.default for k, f in FIELDS.items() if k not in looked_at}
     no_constant = {"t_obs": "none: it must be given", "seed": "none: one is drawn and recorded",
                    "draws": "a hundred times its tests, three a recording"}
@@ -1247,7 +1255,8 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "learning_rate": "--learning-rate", "stop_after_epochs": "--stop-after-epochs",
         "max_num_epochs": "--max-epochs", "fisher_m": "--fisher-m", "fisher_dz": "--fisher-dz",
         "fisher_points": "--fisher-points", "accept_truncated": "--accept-truncated",
-        "accept_other_observation": "--accept-other-observation", "name": "--name", "observation_name": None,
+        "accept_other_observation": "--accept-other-observation", "name": "--name",
+        "observation_name": "--observation-name",
         "artifact": None, "note": "--note", "param_value": None,
         "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
@@ -1270,7 +1279,8 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
         "recording_condition": "--recording", "recordings": "--recording", "recording_length": "--recording",
         "recording_interval": "--recording", "frame_interval": "--frame-interval", "design": "--design",
-        "observations": "--observations", "draws": "--draws",
+        "observations": "--observations", "draws": "--draws", "trainings": "--trainings",
+        "continue_after": "--continue-after",
     }
     differ = {key: (tool_fields.FLAG.get(key), flags.get(key)) for key in sorted(tool_fields.FLAG.keys() | flags.keys())
               if tool_fields.FLAG.get(key) != flags.get(key)}

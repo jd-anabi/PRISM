@@ -653,7 +653,8 @@ that does not match `--bounds`; and a narrowed parent without `--accept-truncate
 
 Training, inferring on and checking sets of recordings, each made under one of an experiment's
 conditions or under none ([The experiment file](recordings.md#the-experiment-file)). `train` trains
-a set posterior on a prior, over the recordings the experiment's family draws; `average` averages
+a set posterior on a prior, over the recordings the experiment's family draws, or several in turn,
+each from its own seed, and averages them; `average` averages
 several such trainings of one design into one posterior that draws from each in turn; `infer` draws
 from one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment
 gives, on observations simulated there; `ppc` checks one's draws against observations by statistics a person
@@ -691,9 +692,12 @@ is taken over its own order alone, so both lines name Nadrowski's file.
 
 ### sets train
 
-Trains a set posterior (`core.SBI.set_training.train_sets`): its rows drawn fresh every pass from the
-experiment's family, simulated on the card, each a set of recordings read by the set encoder, from
-the chosen statistic sets and, unless `--no-learned`, the learned part. It runs on the card alone.
+Trains a set posterior (`core.SBI.set_average.train_averaged_sets`, which hands one training to
+`core.SBI.set_training.train_sets`): its rows drawn fresh every pass from the experiment's family,
+simulated on the card, each a set of recordings read by the set encoder, from the chosen statistic
+sets and, unless `--no-learned`, the learned part. With `--trainings K`, K such trainings are trained
+in turn, each from its own seed, and then averaged into one posterior, as
+[sets average](#sets-average) averages them. It runs on the card alone.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -705,13 +709,15 @@ the chosen statistic sets and, unless `--no-learned`, the learned part. It runs 
 - `--set NAME[=PART,...]` — a statistic set to read: its name alone for the whole set, or followed by `=` and the numbers or groups chosen from it, separated by commas, such as `generic=spectrum,peak`; repeatable, once a set. The generic set's numbers of a recording are its own; today's features' are not: they depend on the recordings reduced beside them, so a training that reads `features` reads at inference numbers that depend on the recordings given with each (default the generic set, whole).
 - `--no-learned` — read the statistic sets alone, not the learned part, which reads each recording's frames and spectrogram.
 - `--seed N` — the seed the rows and the networks are drawn from; without it the tool draws one and passes it, so that the record names it, and the run is not reproduced from its command line alone (default none: one is drawn and recorded, or a resumed training's own).
-- `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool refuses one that is not a finite number of minutes above 0, in the minutes typed, and hands the trainer seconds (default 55).
-- `--pass-rows N` — the rows of a training pass (default 262144).
-- `--validation-rows N` — the rows of the validation, drawn once (default 8192).
+- `--budget-minutes X` — the training's wall-clock budget, in minutes; the tool refuses one that is not a finite number of minutes above 0, in the minutes typed, and hands the trainer seconds (default 360).
+- `--pass-rows N` — the rows of a training pass (default 32768).
+- `--validation-rows N` — the rows of the validation, drawn once (default 4096).
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed training's own).
 - `--call-frames N` — the most frames a simulation call holds, the rows of many training batches simulated at once (default measured on the card, or a resumed training's own).
 - `--max-passes N` — the most training passes (default 1000).
-- `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with (default a new training).
+- `--trainings N` — the trainings trained in turn and averaged, one to eight; with more than one, each is trained from its own seed, the `--seed` given and those after it, or as many drawn distinct without it, and is named `NAME_1`, `NAME_2` and so on after `--name`, unnamed when the average is (default 1).
+- `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with; a training of an average is resumed with the average's `--trainings` and goes on to the trainings after it and the average (default a new training).
+- `--continue-after REF` — continue an average stopped between two of its trainings after the last one finished, by its name or id, given the settings it was trained with: the trainings left are trained from the average's seeds and under its names, then the average is written; never beside `--resume-fit` (default a new training).
 
 **Writes** a set posterior, a record of the kind `posterior` whose mode is `sets`, its parent the
 prior, and prints `[prism] posterior <name>__<id>  <path>`. Today's posterior loader refuses it by
@@ -720,6 +726,19 @@ fit is kept after every pass as a record of the kind `fit` (`artifacts list fit`
 posterior is written. After a Ctrl-C, a crash or a power cut, the same command with
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
 kept training's own, since a resume on another seed is refused.
+
+With `--trainings K` above one it writes each training's posterior as it finishes, each holding
+its place in the average (`averaging` in its record's configuration: the average's name, the count,
+its number, every training's seed and the ids of those finished before it), and then the average,
+as [sets average](#sets-average) writes one; it prints a `[sets]` line before each training, naming
+its number, the count, the average and its seed, and one before the average, then a
+`[prism] posterior` line for each training and the average's last. Every name is checked before the
+first training, the average's first. A stop during a training that saved a pass keeps it, and the
+same command with `--resume-fit <id>` (without `--seed`, or with that training's own) resumes it and
+goes on to the trainings after it and the average, with the same seeds and names as a run that
+never stopped. A stop between two trainings keeps those finished and no training: the same command
+with `--continue-after <ref>`, the last finished, and without `--seed`, trains the rest and writes
+the average.
 
 **Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of
 minutes above 0, in the minutes typed `(--budget-minutes)`. Then, before anything is spent: a prior
@@ -738,6 +757,22 @@ scales; a box whose parameters are not the model's `(--bounds)`; a taken name; a
 that is not there, cannot be resumed or was trained otherwise `(--resume-fit)`. Then, once the card
 is measured and before any row is drawn to train on, a memory limit that leaves no room for a
 training batch of the family's longest row `(--device)`.
+
+For an average, before anything is loaded, a `--trainings` that is not a whole number from 1 to 8
+`(--trainings)`. Before the first training: a taken name of the average's or of any of its
+trainings `(--name)`; a `--seed` whose later seeds run past the range `(--seed)`; and a resume or
+a continuation that cannot be made. A kept training of an average resumed with another
+`--trainings` `(--trainings)`, with a `--seed` other than its own `(--seed)` or a `--name` other
+than its average's `(--name)`; and, ending `(--resume-fit)`, a kept training of its own resumed
+with more than one training, or one whose earlier training is no longer in the store or no longer
+reads. Ending `(--continue-after)`: a `--continue-after` beside `--resume-fit`; a posterior that is
+not there, that is a training of its own, whose average is written already, whose earlier training
+is gone or no longer reads, a later training of whose average is finished (continue after that
+one), or whose next training is kept (resume that one); and settings other than those it was
+trained with: the prior, the experiment, the statistic sets, the learned part, `--pass-rows`,
+`--validation-rows`, `--max-passes` and `--budget-minutes`. And a `--trainings` other than the
+average's `(--trainings)`, a `--seed` other than the next training's `(--seed)` and a `--name` other
+than the average's `(--name)`.
 
 **Usage errors**: an `--experiment` with a folder in it, and a `--set` with no name, or with an `=`
 and an empty part.
@@ -808,11 +843,12 @@ condition's drive at its own frame times, as a training reduces the recordings i
 - `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
 - `--n-samples N` — the samples drawn from the posterior (default 1000).
+- `--observation-name TEXT` — the name the observation of the recordings is written under; without it, it is unnamed.
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
 - `--accept-other-observation` — see [Acceptance flags](#acceptance-flags).
 
-**Writes** two records and prints a line for each: the observation, never named,
-`[prism] observation _unnamed__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
+**Writes** two records and prints a line for each: the observation, under `--observation-name` or
+unnamed, `[prism] observation <name>__<id>  <path>`, then `[prism] inference <name>__<id>  <path>`. The
 observation's mode is `sets`, which `artifacts list observation` shows; it holds each recording's
 file and its hash, its condition with its components and their settings, its channel, its frame
 interval, its frames and its length, and the recordings themselves. Today's observation loader
@@ -833,7 +869,8 @@ its training read `(--posterior)`; a narrowed posterior without `--accept-trunca
 that the experiment's reader refuses, and an experiment of another model, of more than one channel,
 or that records its channel or its frame interval otherwise than the posterior's training did, and
 an experiment holding a condition named `spontaneous`, which stands for none `(--experiment)`; an
-`--n-samples` below 1 `(--n-samples)`; a taken name; a model that is not one of one's own
+`--n-samples` below 1 `(--n-samples)`; a taken name; an `--observation-name` another observation
+holds, or that is no name, before any recording is read `(--observation-name)`; a model that is not one of one's own
 `(--model)`; and a `--frame-interval` that is not a number above 0, or more than 1 % from the
 experiment's `(--frame-interval)`. Then the recordings, each refusal naming the recording at fault by its
 number among the `--recording` flags, from 1, and its file, and ending `(--recording)`: a frame
@@ -1140,9 +1177,9 @@ that observation. It runs on the card alone.
 - `--hpd-level X`, `--level X` — the share of the parent's draws at the observation the region holds, a central interval, along each direction narrowed: above 0 and below 1; below 0.99 warns, because a region deletes the prior's support for good (default 0.999).
 - `--n-directions K`, `--directions K` — the directions narrowed: the parent's principal axes in its own coordinates, the best constrained first, from 1 to the box's parameters; the rest keep the prior's full width (default 5).
 - `--seed N` — the seed the round draws its rows and its networks from; without it the tool draws one and passes it, as for [sets train](#sets-train) (default none: one is drawn and recorded, or a resumed round's own).
-- `--budget-minutes X` — the wall-clock budget of the round's training, in minutes, refused as [sets train](#sets-train) refuses one (default 55).
-- `--pass-rows N` — the rows of a training pass, drawn fresh for each inside the region (default 262144).
-- `--validation-rows N` — the rows of the validation, drawn once inside the region (default 8192).
+- `--budget-minutes X` — the wall-clock budget of the round's training, in minutes, refused as [sets train](#sets-train) refuses one (default 360).
+- `--pass-rows N` — the rows of a training pass, drawn fresh for each inside the region (default 32768).
+- `--validation-rows N` — the rows of the validation, drawn once inside the region (default 4096).
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed round's own).
 - `--max-passes N` — the most training passes (default 1000).
 - `--resume-fit REF` — resume the kept narrowing round REF, by the id `artifacts list fit` prints, in the region its rows were drawn in, given the settings it was trained with (default a new round).
@@ -1230,9 +1267,9 @@ keeps no training and writes no posterior. It runs on the card alone.
 - `--set NAME[=PART,...]` — a statistic set to read, as for [sets train](#sets-train) (default the generic set, whole).
 - `--no-learned` — read the statistic sets alone, not the learned part.
 - `--seed N` — the seed the training timed draws its rows and its networks from; without it the tool draws one and passes it, so that the record names it (default none: one is drawn and recorded).
-- `--budget-minutes X` — the wall-clock budget of the training timed, in minutes, the cap the estimate runs up to, refused as [sets train](#sets-train) refuses one (default 55).
-- `--pass-rows N` — the rows of a training pass, the one pass timed among them (default 262144).
-- `--validation-rows N` — the rows of the validation (default 8192).
+- `--budget-minutes X` — the wall-clock budget of the training timed, in minutes, the cap the estimate runs up to, refused as [sets train](#sets-train) refuses one (default 360).
+- `--pass-rows N` — the rows of a training pass, the one pass timed among them (default 32768).
+- `--validation-rows N` — the rows of the validation (default 4096).
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card).
 - `--call-frames N` — the most frames a simulation call holds (default measured on the card).
 - `--max-passes N` — the most training passes, the other end the estimate runs up to (default 1000).

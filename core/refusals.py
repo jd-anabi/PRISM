@@ -149,14 +149,18 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # a training on sets of recordings (core/SBI/set_training.py): its knobs, the statistic sets it reads and the
     # choice of its learned part. The two frames' and the wall-clock budget's defaults are measured or stated where
     # they are given, the budget in minutes on the command line and in seconds to the stage, so none is written here.
-    Field("pass_rows", "the rows of a training pass", "262144"),                      # set_training.PASS_ROWS
-    Field("validation_rows", "the rows of the validation", "8192"),                   # set_training.VALIDATION_ROWS
+    Field("pass_rows", "the rows of a training pass", "32768"),                       # set_training.PASS_ROWS
+    Field("validation_rows", "the rows of the validation", "4096"),                   # set_training.VALIDATION_ROWS
     Field("batch_frames", "the frames of a training batch", None),
     Field("call_frames", "the frames of a simulation call", None),
     Field("max_passes", "the most training passes", "1000"),                          # set_training.MAX_PASSES
     Field("wall_s", "the wall-clock budget", None),
     Field("sets", "the statistic sets read", None),
     Field("learned", "the choice of the learned part", None),
+    # an averaged training on sets of recordings (core/SBI/set_average.py): how many trainings are trained in turn and
+    # averaged, and the finished training of an average stopped between two of its trainings to continue after
+    Field("trainings", "the count of trainings", "1"),                             # set_average.train_averaged_sets
+    Field("continue_after", "the finished training to continue after", None),
     # an inference from sets of recordings (core/SBI/set_inference.py): what is checked of each recording given, and
     # the frame interval given for those that give none of their own
     Field("recording", "the recording", None),

@@ -185,9 +185,9 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
     # training, inferring on and checking sets of recordings, which only the command line runs yet
     "pass_rows": None, "validation_rows": None, "batch_frames": None, "call_frames": None, "max_passes": None,
-    "wall_s": None, "sets": None, "learned": None, "recording": None, "recording_condition": None,
-    "recordings": None, "recording_length": None, "recording_interval": None, "frame_interval": None,
-    "design": None, "observations": None, "draws": None,
+    "wall_s": None, "sets": None, "learned": None, "trainings": None, "continue_after": None, "recording": None,
+    "recording_condition": None, "recordings": None, "recording_length": None, "recording_interval": None,
+    "frame_interval": None, "design": None, "observations": None, "draws": None,
 }
 
 

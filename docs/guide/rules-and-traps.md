@@ -167,7 +167,8 @@ exception, never a refusal. Known gaps, which are not the rule, include:
 - `experiment`, the key of an experiment file's refusals and of what a model cannot take of one when
   its recordings are simulated, and the keys of a training and an inference on sets of recordings
   (the rows of a pass and of the validation, the two frames budgets, the passes, the wall-clock
-  budget, the statistic sets, the learned part, and the five of a bench recording) map to the flags
+  budget, the statistic sets, the learned part, the count of trainings an average is trained from,
+  the finished training of one to continue after, and the five of a bench recording) map to the flags
   of the tool's [sets](command-line.md#sets) family and to no control in the window's
   (`core/tool/fields.py`, `core/gui/fields.py`): no control of the window chooses an experiment, or
   trains or infers on sets of recordings, yet, so the window is never handed a refusal under them.

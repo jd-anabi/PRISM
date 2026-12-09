@@ -11,6 +11,10 @@ card's driver's). Today's lists of kept trainings skip a record whose identity n
 and the two that read it), and this module's list holds only the records of this design (``kept_set_fits``). A
 narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole, which the round that resumes it reads
 back, and its region's digest among its settings; its parents are the prior, the parent posterior and the observation.
+A training of an average of several trainings run in turn (core/SBI/set_average.py) holds its place there in its
+configuration, under ``averaging`` (``set_training.Averaging``): the average's name, the count of trainings, its number
+among them, every one's seed and the ids of those finished before it, which a resume reads back to go on to the
+average.
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
@@ -39,8 +43,8 @@ A resume's other checks (the prior, the family, the sets, the simulator, the clo
 made before anything is built; the network's shape is checked once the networks are built, and the kernels once the
 set simulation call is built, each before any pass: another shape, a kernel of another source or another NVRTC marks the
 kept training as one that cannot be resumed, and another driver is warned about. Nothing here touches the
-card; of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this module, and the window
-does not yet.
+card; of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this module, through the
+averaged training (core/SBI/set_average.py), and the window does not yet.
 """
 from __future__ import annotations
 
@@ -91,6 +95,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training._chosen",
     "core.SBI.set_training._clock_of",
     "core.SBI.set_training.Narrowing",
+    "core.SBI.set_training.Averaging",
     "core.SBI.set_training.fit_identity",
     "core.SBI.set_training._refuse_what_cannot_train",
     "core.SBI.set_training._refuse_a_changed_identity",

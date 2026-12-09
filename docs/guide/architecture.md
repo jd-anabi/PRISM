@@ -214,8 +214,10 @@ when it holds nothing but a docstring.
   simulation call in calls of many training batches (`pass_calls`, `cut_call`), read by the set
   encoder and learnt by sbi's spline flow, its fit kept after every pass; the frames a training
   batch and a call hold, measured once (`measured_frames`), and the identity a kept set training is
-  held to (`fit_identity`). Of the front ends, only the command line's
-  [sets train](command-line.md#sets-train) reaches it ([The set trainer](#the-set-trainer)).
+  held to (`fit_identity`); and a training's place in an average of several trained in turn
+  (`Averaging`), which its kept fit and its posterior record. Of the front ends, only the command
+  line's [sets train](command-line.md#sets-train) reaches it, through the averaged training of
+  `set_average.py` ([The set trainer](#the-set-trainer)).
 - `set_fit_state.py`: a set training's kept fit, a `fit` record whose identity names its design
   (`DESIGN`), kept through today's session with this design's parts (`SetFitSession`); the code it
   is held to (`SET_FIT_CODE`, `present_code`); and the list of those kept (`kept_set_fits`,
@@ -232,8 +234,13 @@ when it holds nothing but a docstring.
   to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
   through `read_averaged`, its members on `LoadedSetPosterior.members`, its encoder each member's
   joined (`AveragedEncoder`) and its flow drawing each draw from one member chosen with equal chance
-  and averaging their densities, in the first member's coordinates (`AveragedFlow`). Of the front
-  ends, only the command line's [sets average](command-line.md#sets-average) reaches it
+  and averaging their densities, in the first member's coordinates (`AveragedFlow`); and the
+  averaged training (`train_averaged_sets`): one training the set trainer's own, or several of one
+  design trained in turn, each from its own seed and holding its place in the average, then
+  averaged (`train_in_turn`), a stop between two continued after the last finished
+  (`continue_after`) and the averages begun and not written listed (`unfinished_averages`). Of the
+  front ends, only the command line's [sets average](command-line.md#sets-average) and
+  [sets train](command-line.md#sets-train) reach it
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
@@ -241,7 +248,7 @@ when it holds nothing but a docstring.
   (`observed_batch`), read by a set posterior with each recording's in-distribution reading
   (`read`; its three parts, the element's distance, the excursion and the numbers past the range
   the training read, `in_distribution`, `Reading`, `PastRange`) and drawn from (`draws`); the
-  observation, of the mode `"sets"`, and the inference
+  observation, of the mode `"sets"`, under the name given for it, and the inference
   written as records. Of the front ends, only the command line's
   [sets infer](command-line.md#sets-infer) reaches it.
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
@@ -2278,7 +2285,8 @@ encoder ([The set encoder](science.md#the-set-encoder)), and sbi's neural spline
 (`hybrid_training.FLOW`) conditioned on the encoder's representation. Its fit is kept after every
 pass (`core.SBI.set_fit_state`) and its posterior written as a record of its own
 (`core.SBI.set_records`). Of the front ends, only the command line's
-[sets train](command-line.md#sets-train) calls it, and the window does not yet; the suites run it
+[sets train](command-line.md#sets-train) calls it, through the averaged training
+(`core.SBI.set_average.train_averaged_sets`), and the window does not yet; the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)). Every knob is an
 argument, and the store's records are the only files it writes.
 
@@ -2387,7 +2395,7 @@ argument, and the store's records are the only files it writes.
   recipe is the hybrid representation's (`SetRecipe`): a learning rate of 1e-3, gradients clipped to
   a norm of 5, the rate halved after 5 passes without an improvement of more than 1e-4 in the
   validation loss since the last improvement or halving, a stop after 20 passes without one, after
-  `max_passes` passes, or at the wall-clock cap (3,300 s), counted over every process that trained
+  `max_passes` passes, or at the wall-clock cap (21,600 s, six hours), counted over every process that trained
   the fit, each from its start, and read after each pass; the best state is put back at the end,
   with the range the training read as every pass widened it. Each training batch widens that range
   (`SetEncoder.widen`) before its step, and nothing else moves it. A
@@ -2418,7 +2426,11 @@ argument, and the store's records are the only files it writes.
   record that holds no list of its kernels, refused as kept without that record), while
   another driver of the card is warned about and the training goes on. A stop or a failure once a
   pass is kept leaves the kept training, which
-  the exception carries as `kept_fit`. Two of the session's lines are the set trainer's own, since
+  the exception carries as `kept_fit`. A training of an average holds its place there
+  (`set_training.Averaging`: the average's name, the count, its number, every training's seed and the
+  ids of those finished before it) in its kept fit's configuration and its posterior's, under
+  `averaging`; a kept training is resumed only in the place it was kept in, or as a training of its
+  own when it was kept in none, refused under the kept training otherwise. Two of the session's lines are the set trainer's own, since
   it keeps no simulation set: a resume says the pass it starts after and that nothing is read back
   first, and a stop before the first pass was kept says only that no kept training was made.
 - **The end.** The element spread (`hybrid.fit_spread`, on each recording's element vector) is
@@ -2447,9 +2459,11 @@ argument, and the store's records are the only files it writes.
     rows a second, [The set simulation call](#the-set-simulation-call), "Its speed") and about
     0.9 ms to read and train on; the pass took 100 s with its validation, about 590,000 rows an
     hour, and the scaling's own simulation of the first pass 78 s. Torch's peak was 1.70 GiB
-    allocated and 3.60 GiB reserved. At the defaults (a pass of 262,144 rows and a validation of
-    8,192) a pass would have taken about 25 minutes and the first about 21 more for the scaling, so
-    the wall-clock cap of 3,300 s ended a training after its second pass.
+    allocated and 3.60 GiB reserved. At the defaults of that time (a pass of 262,144 rows and a
+    validation of 8,192) a pass would have taken about 25 minutes and the first about 21 more for the
+    scaling, so the wall-clock cap of that time, 3,300 s, ended a training after its second pass.
+    The defaults are now a pass of 32,768 rows, a validation of 4,096 and a cap of six hours, the
+    sizes the development training passed its bar at.
   - With calls of many batches, at a pass of 32,768 rows, a validation of 4,096 and two passes, the
     batch was measured at 8,388,608 frames (2^23, about 121 rows) and a call at 234,881,024 (28
     batches' frames, about 3,400 rows, which their lengths cut into 29 batches): ten calls a pass. A
