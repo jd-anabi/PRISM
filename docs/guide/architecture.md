@@ -961,8 +961,10 @@ is how the store is built, in `core/artifacts/`.
     statistic set this version does not know, computes under another version or holds other numbers
     of; then each file against the digest the manifest holds. An averaged set posterior holds no file:
     each member is read by its id through the same loader, with every check it makes, and a member no
-    longer in the store, whose file of states is not the digest the average recorded, or whose
-    conditioning no longer is the average's, is refused under the posterior, naming the member.
+    longer in the store, whose file of states is not the digest the average recorded, whose
+    conditioning no longer is the average's, or which is narrowed in another region than the
+    average's, is refused under the posterior, naming the member; a narrowed average asks the consent
+    to read a narrowed posterior first, as a narrowed posterior of one training does.
   - `load_observation`: the model, the parameter order, the mode, the width, and in chi mode the
     layout and slots; then the payload must hash to the manifest's digest and have the declared width.
   - Recorded but never compared on load:

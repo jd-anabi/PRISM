@@ -302,8 +302,11 @@ Two more are set rather than read as settings:
     was kept, and the same command starts it again;
   - `sets round`: a narrowing round writes its posterior only when it finishes; if a `[fit]` line
     said the round is kept as fit `<id>`, the same command with `--resume-fit <id>` continues it from
-    its last saved pass, in the region its rows were drawn in, and otherwise nothing was kept and the
-    same command starts it again, drawing the same region;
+    its last saved pass, in the region its rows were drawn in, a round of an average going on to the
+    trainings after it and the average, and otherwise nothing was kept and the same command starts it
+    again, drawing the same region; a round of an average stopped between two of its trainings keeps
+    those finished, which no command continues, so it is run again under another `--name` or once
+    each is removed;
   - `sets infer`: the observation's record is written and then the inference's, each only once it
     is whole, so a stop between the two leaves the observation alone: `artifacts list observation`
     shows it, newest first, and `artifacts rm observation <id>` removes it; the same command starts
@@ -787,8 +790,9 @@ Averages several set trainings of one design into one posterior (`core.SBI.set_a
 each draw comes from one member, chosen at random with equal chance, and the average's density is the
 members' densities averaged ([An averaged set posterior](science.md#an-averaged-set-posterior)). The
 members are two to eight set posteriors `sets train` wrote on one prior and one experiment, reading
-the same statistic sets and the same encoder and flow shapes, each trained from its own seed; the
-first one named sets the coordinates the average draws in. Nothing is simulated or trained, and the
+the same statistic sets and the same encoder and flow shapes, each trained from its own seed, or
+the trainings of one narrowing round of an average, each narrowed in its one region; the first one
+named sets the coordinates the average draws in. Nothing is simulated or trained, and the
 card is not needed: the members are read on the device given.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
@@ -799,7 +803,10 @@ card is not needed: the members are read on the device given.
 - `--posterior REF` — required: a set posterior to average, by name or id, one `sets train` wrote over this bounds file; given once a member, two to eight times, in the order the record keeps.
 
 **Writes** a set posterior of its own: a record of the kind `posterior` whose mode is `sets`, amortized
-and not narrowed, its conditioning the members' and its box and z-scoring the first member's. Its
+and not narrowed, its conditioning the members' and its box and z-scoring the first member's; of
+narrowed members, a narrowed average, its `truncation` the members' region, its parents the parent
+posterior and the observation beside the prior and the members, its training the first member's
+`round` and `accepted`, which loads only with `--accept-truncated`. Its
 training holds `averaged`: the members in the order given, each its id, its name, the digest of its
 file of states and the mean and spread it z-scores by; and `batch_frames` and `call_frames`, each the
 least of the members' divided by their count, since every recording a check reads is read by every
@@ -809,14 +816,15 @@ the members' networks are read from their own records. It prints a `[sets]` line
 one giving the sizes, then `[prism] posterior <name>__<id>  <path>`. The average is read by name or
 id wherever a set posterior is: `sets infer`, `sets sbc`, `sets ppc` and `sets step` take it as
 `--posterior`. `sets input-use` refuses it, since the use of each part of the input measures what one
-network reads, and so does `sets round`, which trains one network from one parent's draws; each
-member is checked and narrowed on its own. An average whose member was removed by hand, or whose
+network reads; each member is checked on its own. `sets round` narrows it into as many narrowed
+trainings as it has members, averaged. An average whose member was removed by hand, or whose
 member's file of states changed, is refused when it is read, naming the member.
 
 **Refuses**, before anything is written, each ending `(--posterior)`: fewer than two posteriors or
 more than eight; then, from each member's record before any of its files is read, one that is not
-there, one named twice (by its name and its id, say), one that is not a set posterior, a narrowed one
-(a round trained it around one observation, so it is no training of the design) and an average; then
+there, one named twice (by its name and its id, say), one that is not a set posterior and an average;
+then, from the records, a narrowed member beside amortized ones, or an amortized one beside narrowed
+ones, and narrowed members of different regions or observations, naming the first that differs; then
 each member as [sets infer](#sets-infer) refuses its `--posterior` (another model or box, or files
 changed since it was written); then members that are not trainings of one design, naming the first that
 differs from the first member and in what: the prior it was trained from, the experiment, the
@@ -1223,6 +1231,11 @@ saved pass. The posterior loads only with `--accept-truncated`.
 - Truth containment: when the observation's record holds the truth it was simulated from, the round
   records the truth's place along each direction narrowed and warns of each it lies outside; an
   observation `sets infer` wrote has no truth, and nothing is said.
+- A parent that is an average ([sets average](#sets-average)) is narrowed as one posterior: its region
+  is drawn once from the average's draws, in its first member's coordinates, then as many trainings
+  as it has members are trained in that region, in turn, each from its own seed (`--seed` and those
+  after it), named after `--name` with `_1`, `_2` and so on, and averaged under `--name` into a
+  narrowed average; each training is printed before the average.
 - A kept round resumes with `--resume-fit` in the region read from its record, never drawn again;
   `--level`, `--directions` and `--observation` must be those it was drawn with, and `--posterior`
   the parent it was drawn from, its z-scoring unchanged.

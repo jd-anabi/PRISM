@@ -7,10 +7,11 @@ THE STEP CHECK (``step_check_sets``). Observations are drawn at a design as the 
 and the same starts for both steps, each time scale drawn inside the simulator's fine-step guard at half the step, so
 that every truth runs at both; the record counts the time scales drawn again past the guard at half the step
 (``time_scales_redrawn``) and, beside them, how many of those the guard at the step would have drawn again too
-(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the step (a step divisor of ``set_calibration.HALF_STEP``) and then at the step
-(``set_calibration.simulated_at``), each read by the posterior's encoder (``set_calibration.read_observations``) and
-let go before the next. An observation none of whose recordings is finite at one step or both is left out of both
-readings, and counted. Two readings follow, over the observations read:
+(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the
+step (a step divisor of ``set_calibration.HALF_STEP``) and then at the step (``set_calibration.simulated_at``), each
+read by the posterior's encoder (``set_calibration.read_observations``) and let go before the next. An observation
+none of whose recordings is finite at one step or both is left out of both readings, and counted. Two readings
+follow, over the observations read:
     * a classifier of its own (``told_apart``) on the two representations of each observation: is it told which step
       a representation was simulated at? A pair whose representations are not all finite is left out of it and
       counted; with fewer than ``FEWEST_PAIRS`` pairs it is not trained, and the record says None;

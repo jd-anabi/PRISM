@@ -25,10 +25,16 @@ recordings of 1 to 2 s, its networks fresh:
       and warns of a direction it lies outside; on a bench observation it records no truth;
     * a calibration, a predictive check, a step check and an input use of a narrowed posterior draw their truths
       inside the region at the round's design, at the step and at half of it; another design is refused under the
-      design; a region they cannot draw from is refused under the posterior, a flag each of their modes takes.
+      design; a region they cannot draw from is refused under the posterior, a flag each of their modes takes;
+    * a round of an averaged posterior, the trainer standing in, draws its one region from the average's draws, in the
+      first member's coordinates, trains as many trainings as the average has members in it, each from its own seed
+      under the round's name and its number, and averages them into a narrowed average; a kept training of it resumes
+      in its region and goes on to the average; a narrowed average is narrowed again around its own observation alone;
+      a round of a posterior of one training is the trainer's own, as it always was.
 On the card: a tiny training, a simulated observation at its design, and a round of two passes on it; the round's
 posterior reads back narrowed, the rows it trained on read back inside the region but for round-off at its edges. And
-a round stopped after its first pass is saved, kept, and resumed in its region to its end.
+a round stopped after its first pass is saved, kept, and resumed in its region to its end. And an average of two tiny
+trainings narrowed at a simulated observation, two passes a member, into a narrowed average of two members.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
@@ -49,9 +55,9 @@ from core import cli, config, registry, rng
 from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, fit_state, hybrid, reparam, set_calibration, set_checks, set_fit_state,
-                      set_inference, set_predictive, set_records, set_rounds, set_simulation, set_training,
-                      statistic_sets, truncate)
+from core.SBI import (design_draws, fit_state, hybrid, reparam, set_average, set_calibration, set_checks,
+                      set_fit_state, set_inference, set_predictive, set_records, set_rounds, set_simulation,
+                      set_training, statistic_sets, truncate)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_inference import GivenRecording
 from core.tool import build_parser
@@ -128,13 +134,15 @@ def _recording(folder: Path, name: str, frames: int, *, tone: bool = False, seed
     return path
 
 
-def _written(store, cfg, prior, experiment, *, name: str = "", narrowing=None, theta_mean=None, theta_std=None):
-    """A set posterior written as the trainer writes one, its networks fresh; its element spread flags nothing, and nor
-    does the range its training read; with ``narrowing``, a narrowed one."""
+def _written(store, cfg, prior, experiment, *, name: str = "", narrowing=None, theta_mean=None, theta_std=None,
+             seed: int = 5, config=None, training=None):
+    """A set posterior written as the trainer writes one, its networks fresh, drawn from ``seed``; its element spread
+    flags nothing, and nor does the range its training read; with ``narrowing``, a narrowed one; ``config`` added to its
+    record's configuration and ``training`` to its training block."""
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     n_params = len(cfg.params_dict) + len(cfg.rescale_params)
     shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
-    with rng.seeded(5, _CPU):
+    with rng.seeded(seed, _CPU):
         encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
     encoder.seen_lo.fill_(-1e30)
     encoder.seen_hi.fill_(1e30)
@@ -147,8 +155,9 @@ def _written(store, cfg, prior, experiment, *, name: str = "", narrowing=None, t
     return set_records.write_set_posterior(
         store, cfg, prior=prior, experiment=experiment, chosen=_GENERIC, learned=True, grid=grid, encoder=encoder,
         estimator=estimator, theta_mean=mean, theta_std=std, spread=spread,
-        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name,
-        narrowing=narrowing)
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19,
+                  **(training or {})},
+        name=name, narrowing=narrowing, config=config)
 
 
 @pytest.fixture(scope="module")
@@ -213,21 +222,25 @@ def _narrowed(cfg, held, region, *, name: str = ""):
     return _written(held.store, cfg, held.prior, held.experiment, name=name, narrowing=narrowing)
 
 
-def _kept_fit(cfg, held, store, region):
+def _kept_fit(cfg, held, store, region, *, parent=None, seed: int = 3, config=None, name: str = ""):
     """A set training kept in ``store`` after its first pass, as the set trainer keeps one, and its identity: a narrowing
-    round's, its rows drawn inside ``region``, or, given None, a training of the family's."""
-    identity = set_training.fit_identity(cfg, held.prior, held.parent.experiment, sets=(("generic", None),),
-                                         learned=True, seed=3, batch_frames=4096, pass_rows=64, validation_rows=32,
+    round's, its rows drawn inside ``region`` from ``parent`` (the held parent when None), or, given None, a training of
+    the family's; trained from ``seed`` for the posterior ``name``, ``config`` its record's configuration."""
+    parent = held.parent if parent is None else parent
+    identity = set_training.fit_identity(cfg, held.prior, parent.experiment, sets=(("generic", None),),
+                                         learned=True, seed=seed, batch_frames=4096, pass_rows=64, validation_rows=32,
                                          max_passes=2, **({} if region is None else {"region": region}))
+    before = {kept.id for kept in set_fit_state.kept_set_fits(store)}
     session = set_fit_state.SetFitSession(
         store, identity={**{k: v for k, v in identity.items() if k != "settings"}, "kernel": {"sources": []}},
-        region=None if region is None else region.as_body(), posterior_name="", note="", cfg=cfg, config={},
-        parents={"prior": held.prior.id, **({} if region is None else {"parent_posterior": held.parent.id})},
+        region=None if region is None else region.as_body(), posterior_name=name, note="", cfg=cfg,
+        config=dict(config or {}),
+        parents={"prior": held.prior.id, **({} if region is None else {"parent_posterior": parent.id})},
         fingerprints={})
     session.save_pass(lambda: ({"passes": 1, "summary": {"validation_loss": [1.0]}},
                                {"settings": identity["settings"], "network": "0" * 16, "started": time.time()}))
     session.stopped(KeyboardInterrupt())
-    (kept,) = set_fit_state.kept_set_fits(store)
+    (kept,) = [kept for kept in set_fit_state.kept_set_fits(store) if kept.id not in before]
     return kept, identity
 
 
@@ -632,6 +645,289 @@ def test_a_checks_region_it_cannot_draw_from_is_refused_under_a_flag_its_mode_ta
     assert tool_fields.FLAG[refused.value.field] in modes[mode]._option_string_actions, mode
 
 
+# ── a round of an average ────────────────────────────────────────────────────────────────────────────────────────────
+def _params(cfg) -> int:
+    return len(cfg.params_dict) + len(cfg.rescale_params)
+
+
+@pytest.fixture(scope="module")
+def averaged(cfg, held):
+    """Three trainings of the parent's design in the held store, each of its own seed, ``m1`` z-scored as the parent and
+    ``m2`` and ``m3`` each by a mean and a spread of its own, and their averages: ``duo`` of the first two and ``trio``
+    of all three."""
+    n = _params(cfg)
+    m1 = _written(held.store, cfg, held.prior, held.experiment, name="m1", seed=6)
+    m2 = _written(held.store, cfg, held.prior, held.experiment, name="m2", seed=7,
+                  theta_mean=torch.linspace(0.4, -0.3, n, dtype=torch.float64),
+                  theta_std=torch.linspace(1.8, 0.6, n, dtype=torch.float64))
+    m3 = _written(held.store, cfg, held.prior, held.experiment, name="m3", seed=8,
+                  theta_mean=torch.linspace(0.1, 0.2, n, dtype=torch.float64),
+                  theta_std=torch.linspace(0.9, 1.1, n, dtype=torch.float64))
+    duo = set_average.average_sets(cfg, ["m1", "m2"], name="duo", store=held.store)
+    trio = set_average.average_sets(cfg, ["m1", "m2", "m3"], name="trio", store=held.store)
+    return SimpleNamespace(members=(m1, m2, m3), duo=duo, trio=trio)
+
+
+class _RoundTrainer:
+    """A stand-in for the set trainer's training of a narrowing round (``set_training.trained_posterior`` handed a
+    ``narrowing``): every call's keywords recorded, and a narrowed set posterior written as the trainer writes one,
+    under the name handed, its networks fresh from the seed handed and z-scored by a mean of its own, each knob resolved
+    and held where the trainer's records hold it: its record's configuration the rows of a pass and of the validation,
+    the most passes and the frames measured, the seed, the learned part's choice, the round's level and count of
+    directions and the place in an average it was handed, and no wall-clock budget; its training block the rows and the
+    passes again and the budget in its recipe alone; its round's record the one handed, with the share of the prior the
+    region keeps and the share of that inside the fine-step guard. At the call of the member ``stop_at`` a stop like a
+    Ctrl-C comes before anything is written, carrying ``kept`` as its kept training when given."""
+
+    def __init__(self, cfg, experiment, *, stop_at: "int | None" = None, kept=None):
+        self.cfg, self.experiment, self.stop_at, self.kept, self.calls = cfg, experiment, stop_at, kept, []
+
+    def __call__(self, _cfg, prior, _experiment, **kwargs):
+        self.calls.append(kwargs)
+        averaging, narrowing = kwargs.get("averaging"), kwargs["narrowing"]
+        if averaging is not None and averaging.member == self.stop_at:
+            stop = KeyboardInterrupt()
+            if self.kept is not None:
+                stop.kept_fit = self.kept
+            raise stop
+        knobs = set_training.resolved_knobs(**{key: kwargs[key] for key in ("wall_s", "pass_rows", "validation_rows",
+                                                                            "batch_frames", "call_frames",
+                                                                            "max_passes")})
+        sizes = {key: knobs[key] for key in ("pass_rows", "validation_rows", "max_passes")}
+        region = narrowing.region
+        config = {**sizes, "batch_frames": 2 ** 17, "call_frames": 2 ** 19, "seed": kwargs["seed"],
+                  "learned": kwargs["learned"], "hpd_level": region.level, "n_directions": region.n_directions,
+                  **({} if averaging is None else {"averaging": averaging.as_config()})}
+        recipe = set_training.SetRecipe(wall_s=knobs["wall_s"])
+        training = {"recipe": {"lr": recipe.lr, "clip": recipe.clip, "halve_after": recipe.halve_after,
+                               "stop_after": recipe.stop_after, "min_delta": recipe.min_delta, "wall_s": recipe.wall_s},
+                    "seed": kwargs["seed"], "learned": kwargs["learned"], **sizes}
+        n = _params(self.cfg)
+        written = replace(narrowing, record={**narrowing.record, "prior_kept": 0.5, "inside_guard": 1.0})
+        return _written(kwargs["store"], self.cfg, prior, self.experiment, name=kwargs["name"], seed=kwargs["seed"],
+                        theta_mean=torch.full((n,), 0.01 * kwargs["seed"], dtype=torch.float64), narrowing=written,
+                        config=config, training=training)
+
+    def made(self) -> list:
+        """Each call's seed, name, place in an average and kept training to resume, in their order."""
+        return [(call["seed"], call["name"], call.get("averaging"), call["resume_fit"]) for call in self.calls]
+
+
+def _place(average, trainings, member, seeds, finished):
+    """A training's place in an average whose trainings are named after it, as a run all of whose names were free names
+    them."""
+    names = tuple(f"{average}_{k}" for k in range(1, trainings + 1))
+    return set_training.Averaging(average, trainings, member, seeds, finished, names, average)
+
+
+def test_a_round_of_an_average_draws_one_region_from_the_averages_draws(cfg, held, averaged, monkeypatch, tmp_path):
+    """A round of an average draws its region once, from the average's own draws at the observation (its flow drawing
+    from each member in turn), in the average's coordinates, the first member's: the region's parent is the average,
+    its z-scoring the first member's, and every training of the round is handed that one region. The same observation
+    gives the same region, bit for bit."""
+    drawn, real = [], set_rounds.region_of
+
+    def region_of(c, parent, observation, **kwargs):
+        drawn.append((parent, observation, kwargs))
+        return real(c, parent, observation, n_samples=2_000, **kwargs)
+
+    monkeypatch.setattr(set_rounds, "region_of", region_of)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+    store = ArtifactStore(tmp_path / "round")
+    set_rounds.round_sets(cfg, averaged.duo, held.prior, held.observation, n_directions=3, seed=7, name="r",
+                          store=store)
+    ((parent, observation, kwargs),) = drawn
+    assert parent is averaged.duo and observation is held.observation
+    assert kwargs == {"level": truncate.DEFAULT_HPD, "n_directions": 3}
+    regions = [call["narrowing"].region for call in trainer.calls]
+    assert len(regions) == 2 and all(region is regions[0] for region in regions)
+    region = regions[0]
+    first, second, _third = averaged.members
+    assert region.parent == averaged.duo.id and region.observation_digest == held.observation.digest
+    assert torch.equal(region.theta_mean, first.theta_mean) and torch.equal(region.theta_std, first.theta_std)
+    assert not torch.equal(region.theta_mean, second.theta_mean)
+    again = real(cfg, averaged.duo, held.observation, level=truncate.DEFAULT_HPD, n_directions=3, n_samples=2_000)
+    assert again.digest() == region.digest()
+
+
+def test_a_round_of_an_average_trains_as_many_trainings_as_it_has_members_in_that_region(cfg, held, averaged,
+                                                                                        monkeypatch, tmp_path):
+    """A round of an average of three trainings trains three in its one region, in turn, each from its own seed (the
+    seed given and those after it), under the round's name followed by ``_`` and its number, handed its place in the
+    average, the region at the observation's design and every other argument as given; then the three are averaged
+    under the round's name, with its note. The average written is narrowed: not amortized, its truncation the region's
+    record, its parents the prior, the three trainings, the parent posterior and the observation, its fingerprints the
+    observation's digest beside the prior's, its training the round's record and its sizes the members' least over
+    three. It is read back only with the consent to read a narrowed posterior, holding its region and its three
+    members."""
+    region = _region(cfg, parent=averaged.trio, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[-1.0], hi=[1.0], fingerprint=held.prior.fingerprint)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+    store = ArtifactStore(tmp_path / "round")
+    narrowed = set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=7,
+                                     pass_rows=64, name="r", note="three", store=store)
+    ids = [store.get("posterior", f"r_{k}").id for k in (1, 2, 3)]
+    seeds = (7, 8, 9)
+    assert trainer.made() == [(7, "r_1", _place("r", 3, 1, seeds, ()), None),
+                              (8, "r_2", _place("r", 3, 2, seeds, (ids[0],)), None),
+                              (9, "r_3", _place("r", 3, 3, seeds, (ids[0], ids[1])), None)]
+    sets = tuple((one.set.name, tuple(one.names)) for one in averaged.trio.sets)
+    for call in trainer.calls:
+        handed = call["narrowing"]
+        assert handed.region is region and handed.observation == held.observation.id and handed.accepted == ()
+        assert handed.designs.frames.tolist() == [[1000, 1000]]
+        assert {key: value for key, value in call.items() if key not in ("seed", "name", "averaging", "narrowing")} == {
+            "sets": sets, "learned": True, "wall_s": None, "pass_rows": 64, "validation_rows": None,
+            "batch_frames": None, "call_frames": None, "max_passes": None, "device": "cuda", "note": "three",
+            "store": store, "resume_fit": None, "if_name_taken": "refuse"}
+    assert narrowed.name == "r" and [member.id for member in narrowed.members] == ids
+    manifest = narrowed.manifest
+    assert (manifest.body["amortized"], manifest.body["truncation"]) == (False, region.as_body())
+    assert manifest.parents == {"prior": held.prior.id, "member_1": ids[0], "member_2": ids[1], "member_3": ids[2],
+                                "parent_posterior": averaged.trio.id, "observation": held.observation.id}
+    assert manifest.fingerprints["x_obs"] == held.observation.digest
+    assert manifest.body["training"]["round"] == {"truth": None, "prior_kept": 0.5, "inside_guard": 1.0}
+    assert manifest.body["training"]["batch_frames"] == 2 ** 17 // 3
+    assert narrowed.region.digest() == region.digest() and narrowed.accepted == ["truncated"]
+    with pytest.raises(Refusal) as refused:
+        set_records.load_set_posterior(store, cfg, "r")
+    assert refused.value.field == "accept_truncated", str(refused.value)
+    again = set_records.load_set_posterior(store, cfg, "r", accept=Accept(truncated=True))
+    assert [member.id for member in again.members] == ids and again.region.digest() == region.digest()
+    assert {member.region.digest() for member in again.members} == {region.digest()}
+
+
+def test_a_kept_round_of_an_average_resumes_in_its_region_and_goes_on(cfg, held, averaged, monkeypatch, tmp_path):
+    """A round of an average of three stopped during its second training, which kept a pass: the exception carries the
+    first, finished, beside the kept training. Resumed from the kept training with no seed given, the round draws no
+    region: the second is resumed in the region its kept record holds, from its own seed, under its own name and in
+    its place, the third trained after it in that region, and the three averaged, the seeds, names and places of a
+    round never stopped. Refused before anything is trained: a seed other than the kept training's own, under the seed;
+    a name other than the one the round was asked for, under the name; and a training finished before it narrowed in
+    another region, under the kept training."""
+    region = _region(cfg, parent=averaged.trio, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[-1.0], hi=[1.0], fingerprint=held.prior.fingerprint)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    whole = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", whole)
+    set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=7, name="r",
+                          store=ArtifactStore(tmp_path / "whole"))
+    store = ArtifactStore(tmp_path / "stopped")
+    stopped = _RoundTrainer(cfg, held.experiment, stop_at=2, kept=SimpleNamespace(id="kept"))
+    monkeypatch.setattr(set_training, "trained_posterior", stopped)
+    with pytest.raises(KeyboardInterrupt) as stop:
+        set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=7, name="r",
+                              store=store)
+    first = store.get("posterior", "r_1").id
+    assert stop.value.finished == (first,) and stop.value.kept_fit.id == "kept"
+    place = stopped.calls[1]["averaging"]
+    assert place == _place("r", 3, 2, (7, 8, 9), (first,))
+    kept, _identity = _kept_fit(cfg, held, store, region, parent=averaged.trio, seed=8, name="r_2",
+                                config={"averaging": place.as_config()})
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+
+    def refused(field, *said, **given):
+        with pytest.raises(Refusal) as error:
+            set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation,
+                                  **{"n_directions": 1, "seed": None, "resume_fit": kept.id, "store": store, **given})
+        assert error.value.field == field, (field, error.value.field, str(error.value))
+        for words in said:
+            assert words in str(error.value), (words, str(error.value))
+        assert trainer.calls == []
+
+    other = _region(cfg, parent=averaged.trio, digest=held.observation.digest, design=_slots(held.observation),
+                    lo=[-2.0], hi=[2.0], fingerprint=held.prior.fingerprint)
+    elsewhere = _RoundTrainer(cfg, held.experiment)(
+        cfg, held.prior, held.experiment, **{**stopped.calls[0], "name": "elsewhere",
+                                              "narrowing": replace(stopped.calls[0]["narrowing"], region=other)})
+    moved = replace(kept, config={"averaging": replace(place, finished=(elsewhere.id,)).as_config()})
+    with monkeypatch.context() as patch:
+        patch.setattr(set_average, "average_sets", _spent)
+        refused("seed", "seed 8", seed=9)
+        refused("name", "'r'", name="other")
+        patch.setattr(set_fit_state, "kept_set_fit", lambda _store, ref: moved)
+        refused("resume_fit", elsewhere.id, "another region")
+    narrowed = set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=None,
+                                     resume_fit=kept.id, store=store)
+    second, third = (store.get("posterior", name).id for name in ("r_2", "r_3"))
+    assert trainer.made() == [(8, "r_2", place, kept.id), (9, "r_3", _place("r", 3, 3, (7, 8, 9), (first, second)),
+                                                           None)]
+    assert all(call["narrowing"].region.digest() == region.digest() for call in trainer.calls)
+    assert [member.id for member in narrowed.members] == [first, second, third] and narrowed.name == "r"
+    assert ([(seed, name, (p.average, p.trainings, p.member, p.seeds, p.names, p.asked))
+             for seed, name, p, _resume in [*stopped.made()[:1], *trainer.made()]]
+            == [(seed, name, (p.average, p.trainings, p.member, p.seeds, p.names, p.asked))
+                for seed, name, p, _resume in whole.made()])
+    assert narrowed.region.digest() == region.digest()
+
+
+def test_a_round_of_one_training_is_todays(cfg, held, monkeypatch):
+    """A round of a posterior of one training is the set trainer's training of a narrowing round, called once, as it
+    always was: handed the round's region, its seed, its name and every other argument as given, and no place in an
+    average; nothing is trained in turn or averaged, and its posterior is returned as the trainer wrote it. (A round of
+    an average was refused before; it now trains a narrowed training for each of the average's members.)"""
+    region = _tight_region(cfg, held)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    handed = []
+    monkeypatch.setattr(set_training, "trained_posterior", lambda *args, **kwargs: handed.append((args, kwargs))
+                        or "trained")
+    monkeypatch.setattr(set_average, "train_in_turn", _spent)
+    monkeypatch.setattr(set_average, "average_sets", _spent)
+    assert set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, n_directions=3, seed=3, pass_rows=64,
+                                 name="one", note="n", store=held.store) == "trained"
+    ((args, kwargs),) = handed
+    assert args[1] is held.prior and args[2] is held.parent.experiment
+    assert set(kwargs) == {"sets", "learned", "seed", "wall_s", "pass_rows", "validation_rows", "batch_frames",
+                           "call_frames", "max_passes", "device", "name", "note", "store", "resume_fit",
+                           "if_name_taken", "narrowing"}, sorted(kwargs)
+    assert (kwargs["seed"], kwargs["name"], kwargs["note"], kwargs["pass_rows"], kwargs["resume_fit"]) == (
+        3, "one", "n", 64, None)
+    assert kwargs["narrowing"].region is region and kwargs["store"] is held.store
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, seed=None, store=held.store)
+    assert refused.value.field == "seed", str(refused.value)
+
+
+def test_a_further_round_of_a_narrowed_average_narrows_around_its_observation_alone(cfg, held, averaged, monkeypatch,
+                                                                                    tmp_path):
+    """A narrowed average, a round of an average, is narrowed again around its own observation alone: around another it
+    is refused under the observation before anything is drawn or trained; around its own, its region is drawn from the
+    narrowed average and as many trainings as it has members are trained in it, each handed the consent the narrowed
+    average was read under, and averaged into a narrowed average whose parent posterior is the narrowed one."""
+    region = _region(cfg, parent=averaged.duo, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[-1.0], hi=[1.0], fingerprint=held.prior.fingerprint)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    monkeypatch.setattr(set_training, "trained_posterior", _RoundTrainer(cfg, held.experiment))
+    store = ArtifactStore(tmp_path / "rounds")
+    set_rounds.round_sets(cfg, averaged.duo, held.prior, held.observation, n_directions=1, seed=7, name="r",
+                          store=store)
+    narrowed = set_records.load_set_posterior(store, cfg, "r", accept=Accept(truncated=True))
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    monkeypatch.setattr(set_training, "trained_posterior", _spent)
+    other = replace(held.observation, digest="f" * 16)
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, narrowed, held.prior, other, n_directions=1, seed=3, name="again", store=store)
+    assert refused.value.field == "observation" and narrowed.region.observation_digest in str(refused.value)
+    further = _region(cfg, parent=narrowed, digest=held.observation.digest, design=_slots(held.observation),
+                      lo=[-0.5], hi=[0.5], fingerprint=held.prior.fingerprint)
+    asked = []
+    monkeypatch.setattr(set_rounds, "region_of", lambda c, parent, *args, **kwargs: asked.append(parent) or further)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+    again = set_rounds.round_sets(cfg, narrowed, held.prior, held.observation, n_directions=1, seed=3, name="again",
+                                  store=store)
+    assert asked == [narrowed] and len(trainer.calls) == 2
+    assert {call["narrowing"].accepted for call in trainer.calls} == {("truncated",)}
+    assert all(call["narrowing"].region is further for call in trainer.calls)
+    assert again.manifest.parents["parent_posterior"] == narrowed.id and len(again.members) == 2
+    assert again.region.digest() == further.digest()
+
+
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def _simulated_observation(card, store, posterior, prior, design, *, seed: int):
     """One observation simulated at ``design`` from a truth drawn from the prior, its recordings put back in the
@@ -766,3 +1062,37 @@ def test_a_kept_round_stopped_after_a_pass_resumes_to_its_end(cfg, store, monkey
     assert resumed.accepted == ["truncated"] and resumed.region.digest() == region.digest()
     assert set_fit_state.kept_set_fits(store) == []
     assert time.monotonic() - began < 900
+
+
+@pytest.mark.gpu
+def test_a_tiny_round_of_an_average_of_two_runs_on_the_card(cfg, store):
+    """Two tiny trainings of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of
+    32, two passes) averaged, a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a
+    round of the average on it, two passes a member: the narrowed average reads back only with the consent, its two
+    members each narrowed in its one region, drawn from the average around the observation; the whole under 30
+    minutes."""
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    tiny = dict(pass_rows=64, validation_rows=32, max_passes=2, batch_frames=2 ** 17, call_frames=2 ** 19)
+    began = time.monotonic()
+    average = set_average.train_averaged_sets(cfg, prior, experiment, trainings=2, seed=11, name="avg", store=store,
+                                              **tiny)
+    card = _config("cuda")
+    design = _design(experiment, (None, 1.0), ("tone", 1.0))
+    observation, _truth = _simulated_observation(card, store, set_records.load_set_posterior(store, card, average.id),
+                                                 prior, design, seed=5)
+    narrowed = set_rounds.round_sets(cfg, average, prior, observation, seed=12, name="r", store=store, **tiny)
+    region = narrowed.region
+    assert narrowed.accepted == ["truncated"] and region.parent == average.id
+    assert region.observation_digest == observation.digest
+    assert [member.name for member in narrowed.members] == ["r_1", "r_2"]
+    assert {member.region.digest() for member in narrowed.members} == {region.digest()}
+    assert [store.get("posterior", name).config["seed"] for name in ("r_1", "r_2")] == [12, 13]
+    assert all(store.get("posterior", name).body["training"]["passes"] == 2 for name in ("r_1", "r_2"))
+    with pytest.raises(Refusal) as refused:
+        set_records.load_set_posterior(store, card, "r")
+    assert refused.value.field == "accept_truncated"
+    again = set_records.load_set_posterior(store, card, "r", accept=Accept(truncated=True))
+    assert len(again.members) == 2 and again.region.digest() == region.digest()
+    assert again.manifest.parents["parent_posterior"] == average.id
+    assert time.monotonic() - began < 1800

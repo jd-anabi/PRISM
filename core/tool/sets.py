@@ -13,8 +13,9 @@ can read, at a design or on one observation an inference wrote (core/SBI/set_pre
 ``--observation``; ``step`` checks whether one reads observations simulated at half the step as it reads them at the
 step, at a design, and ``input-use`` how far its loss rises when each part of the input its encoder reads is replaced by
 its mean (core/SBI/set_checks.py); ``round`` narrows one at an observation an inference wrote, training a posterior
-on rows drawn from the prior inside a region along the posterior's own principal axes, at the observation's design
-(core/SBI/set_rounds.py); ``timing`` times a short set training, its preparation, one pass and its validation, and
+on rows drawn from the prior inside a region along the posterior's own principal axes, at the observation's design,
+and an average into as many trainings as it holds, averaged, its trainings reported before it (core/SBI/set_rounds.py);
+``timing`` times a short set training, its preparation, one pass and its validation, and
 estimates the training's length up to its cap, keeping no training and no posterior (``set_training.time_sets``); and
 ``smoke`` runs the sets of recordings end to end at small sizes on the card (THE CARD TEST below). Each mode is a parser
 of its own, as ``artifacts`` builds its modes (core/tool/browse.py), so a flag that means nothing to a mode is an
@@ -58,8 +59,9 @@ THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, 
 that read recorded recordings, ``infer`` and ``ppc``, consents to a narrowed posterior's reading recordings other than
 the observation its region was drawn around. When either is given, the loader is handed ``accept``
 (``config_args.accept_from``), and so are ``infer``'s and ``ppc``'s stages; when neither is, nothing is handed on, so
-that a narrowed posterior is refused by its loader, which says what it needs. ``average`` takes neither: a narrowed
-posterior is no training of the design, and it is refused as a member whatever is given.
+that a narrowed posterior is refused by its loader, which says what it needs. ``average`` takes neither: it averages
+the trainings of one design, or of one narrowing round into a narrowed average, which a later reading reads only with
+the consent to read a narrowed posterior.
 
 NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
 leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
@@ -126,8 +128,12 @@ INPUT_USE_INTERRUPT_NOTE = ("a check of a set posterior's use of each part of it
 #: What Ctrl-C leaves behind in a narrowing round: as a training, its kept round after its last saved pass.
 ROUND_INTERRUPT_NOTE = ("a narrowing round writes its posterior only when it finishes. If a [fit] line above says the "
                         "round is kept as fit <id>, the same command with --resume-fit <id> continues it from its last "
-                        "saved pass, in the region its rows were drawn in; otherwise nothing was kept, and the same "
-                        "command starts it again, drawing the same region.")
+                        "saved pass, in the region its rows were drawn in, and a round of an average goes on to the "
+                        "trainings after it and the average (give no --seed, or that training's own); otherwise "
+                        "nothing was kept, and the same command starts it again, drawing the same region. A round of "
+                        "an average stopped between two of its trainings keeps those finished, which no command "
+                        "continues: with another --name, or once python -m core artifacts rm posterior <id> has "
+                        "removed each, the same command starts the round again.")
 #: What Ctrl-C leaves behind in an average: nothing, since its record is written only once it is whole.
 AVERAGE_INTERRUPT_NOTE = ("an average of set posteriors writes its record only once it is whole, so nothing was kept; "
                           "the same command starts it again.")
@@ -439,7 +445,7 @@ def _round(args, store) -> int:
         given["wall_s"] = wall_s
     posterior = set_rounds.round_sets(cfg, parent, prior, observation, seed=_seed(args, store),
                                       device=str(cfg.hw.device), name=args.name, note=args.note, store=store, **given)
-    report(posterior)
+    report(*getattr(posterior, "members", ()), posterior)
     return 0
 
 

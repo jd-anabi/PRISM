@@ -995,8 +995,8 @@ def _processor_training(cfg, store, *, pass_rows: int, validation_rows: int, bat
     generators made and nothing else prepared: no networks, no simulation call and no validation set."""
     experiment = _experiment()
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
-    knobs = set_training._knobs(wall_s=None, pass_rows=pass_rows, validation_rows=validation_rows,
-                                batch_frames=batch_frames, call_frames=call_frames, max_passes=1)
+    knobs = set_training.resolved_knobs(wall_s=None, pass_rows=pass_rows, validation_rows=validation_rows,
+                                        batch_frames=batch_frames, call_frames=call_frames, max_passes=1)
     training = set_training._Training(cfg=cfg, prior=_prior(store, cfg), experiment=experiment, chosen=_GENERIC,
                                       learned=True, seed=_SEED, knobs=knobs, grid=grid,
                                       clock_of=set_training._clock_of(cfg, experiment), spec=registry.get(_NAME),
@@ -1568,7 +1568,7 @@ def test_a_choice_of_sets_that_cannot_be_read_is_said_with_one_full_stop(monkeyp
 
     monkeypatch.setattr(set_training.statistic_sets, "choose", refused)
     with pytest.raises(Refusal) as said:
-        set_training._chosen((("generic", None),))
+        set_training.chosen_sets((("generic", None),))
     assert str(said.value).endswith(": this choice cannot be read.") and ".." not in str(said.value), str(said.value)
 
 
@@ -1889,8 +1889,8 @@ def test_the_code_a_kept_set_training_is_held_to_is_kept_as_loaded_whichever_mod
 def test_the_built_in_sizes_are_those_that_passed():
     """A training given none of its sizes takes those the development training passed with: a pass of 32,768 rows, a
     validation of 4,096, a wall-clock cap of six hours and at most 1,000 passes, its frames left to be measured."""
-    knobs = set_training._knobs(wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None, call_frames=None,
-                                max_passes=None)
+    knobs = set_training.resolved_knobs(wall_s=None, pass_rows=None, validation_rows=None, batch_frames=None,
+                                        call_frames=None, max_passes=None)
     assert knobs == {"wall_s": 21_600.0, "pass_rows": 32_768, "validation_rows": 4_096, "batch_frames": None,
                      "call_frames": None, "max_passes": 1_000}
     assert (set_training.PASS_ROWS, set_training.VALIDATION_ROWS, set_training.MAX_PASSES) == (32_768, 4_096, 1_000)

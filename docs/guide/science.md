@@ -2167,12 +2167,13 @@ never stopped.
   statistic sets, learned part, encoder and flow shapes, simulator, clock, step divisor and grid of
   lengths, and one box; only their seeds differ, and so their networks and their z-scorings. A
   narrowed posterior is no training of the design, its rows drawn inside a region around one
-  observation, and is refused as a member, and so is an average.
+  observation, and is averaged only with the other trainings of its narrowing round, each narrowed in
+  the same region, into a narrowed average; an average is refused as a member.
 - **What it is not read by.** The use of each part of the input
   ([The use of each part of the input](#the-use-of-each-part-of-the-input)) measures what one network
-  reads, and a narrowing round ([Narrowing a set posterior](#narrowing-a-set-posterior)) trains one
-  network from one parent's draws: both refuse an average, and each member is checked and narrowed on
-  its own.
+  reads: it refuses an average, and each member is checked on its own. A narrowing round
+  ([Narrowing a set posterior](#narrowing-a-set-posterior)) of an average draws its region from the
+  average's draws and trains a narrowed training for each member in it, averaged.
 - **The floor still binds.** An average's spread along each parameter is at least its members' spread
   averaged, and more where their draws' means disagree, so it could pass a calibration by being vague;
   the calibration reads its narrowing as it reads any set

@@ -13,8 +13,9 @@ narrowing round's kept training (core/SBI/set_rounds.py) holds its region whole,
 back, and its region's digest among its settings; its parents are the prior, the parent posterior and the observation.
 A training of an average of several trainings run in turn (core/SBI/set_average.py) holds its place there in its
 configuration, under ``averaging`` (``set_training.Averaging``): the average's name, the count of trainings, its number
-among them, every one's seed and the ids of those finished before it, which a resume reads back to go on to the
-average.
+among them, every one's seed, the ids of those finished before it, every training's name and the name the average was
+asked for, which a resume reads back to go on to the average; a training of a narrowing round of an average holds its
+place so beside the round's region.
 
 THE CODE. A kept set training is resumed only while the code that draws its rows, simulates and reads them, encodes them
 and trains the flow is the code it was kept with: ``SET_FIT_CODE`` names it, each name a function, a class or a whole
@@ -77,6 +78,7 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.to_typed",
     "core.SBI.set_training.Rows",
     "core.SBI.set_training.inside_region",
+    "core.SBI.set_training.RegionRefusal",
     "core.SBI.set_training.RegionPrior",
     "core.SBI.set_training._repeated",
     "core.SBI.set_training.RowDraws",
@@ -91,8 +93,8 @@ SET_FIT_CODE: tuple[str, ...] = (
     "core.SBI.set_training.longest_row",
     "core.SBI.set_training.measured_frames",
     "core.SBI.set_training._whole",
-    "core.SBI.set_training._knobs",
-    "core.SBI.set_training._chosen",
+    "core.SBI.set_training.resolved_knobs",
+    "core.SBI.set_training.chosen_sets",
     "core.SBI.set_training._clock_of",
     "core.SBI.set_training.Narrowing",
     "core.SBI.set_training.Averaging",

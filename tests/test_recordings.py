@@ -1575,8 +1575,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
     want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_average.py",
             "core/SBI/set_calibration.py", "core/SBI/set_checks.py", "core/SBI/set_inference.py",
-            "core/SBI/set_predictive.py", "core/SBI/set_records.py", "core/SBI/set_rounds.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",
-            "core/SBI/training_rows.py",
+            "core/SBI/set_predictive.py", "core/SBI/set_records.py", "core/SBI/set_rounds.py",
+            "core/SBI/set_simulation.py", "core/SBI/set_training.py", "core/SBI/training_rows.py",
             "core/Solvers/cpu_kernel.py", "core/Solvers/fused.py", "core/__main__.py", "core/tool/__init__.py",
             "core/tool/sets.py"]
     calls = ["core/SBI/set_inference.py", "core/SBI/set_simulation.py", "core/SBI/set_training.py",

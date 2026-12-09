@@ -96,10 +96,12 @@ the code or the libraries have changed; once the networks are built, a network o
 training as one that cannot be resumed, and once the simulation call is built, so does a kernel of another source or one
 compiled by another NVRTC (``kernel_identity``, which a new training records); a card's driver other than the one it
 was kept under is warned about. A training of an average of several trainings run in turn (core/SBI/set_average.py) is
-handed its place there (``Averaging``): how many are averaged, its number among them, every one's seed and the ids of
-those finished before it, which its kept fit's record and its posterior's hold under ``averaging``, so that a stop
-between two trainings, or a resume, can go on to the average; a kept training is resumed only in the place it was kept
-in, and one kept in none only as a training of its own.
+handed its place there (``Averaging``): the average's name, how many are averaged, its number among them, every one's
+seed, the ids of those finished before it, every training's name and the name the average was asked for, which its
+kept fit's record and its posterior's hold under ``averaging``, so that a stop between two trainings, or a resume, can
+go on to the average; a kept training is resumed only in the place it was kept in, and one kept in none only as a
+training of its own. A narrowing round of an average (core/SBI/set_rounds.py) trains each of its trainings so, each
+handed the round's one region.
 
 THE END. The element spread is fitted on the validation set's element vectors (``set_records.fit_element_spread``),
 the posterior's record written, and the kept fit removed.
@@ -196,6 +198,9 @@ _PROBE_FRAMES, _PROBE_MOST, _PROBE_TIMES = 2 ** 19, 256, 4
 #: ``REGION_MOST_DRAWN`` at a time.
 REGION_OVERDRAW = 1.25
 REGION_MOST_DRAWN = 2 ** 20
+#: What a refusal of a narrowing round's region advises the round (``RegionRefusal``), read when it is made; a check of
+#: a narrowed posterior, which draws no region of its own, leaves it out.
+REGION_ADVICE = "Raise the level, or narrow fewer directions."
 
 
 @dataclass(frozen=True)
@@ -292,6 +297,17 @@ def inside_region(region, latent: torch.Tensor) -> torch.Tensor:
     return torch.isfinite(point).all(dim=1) & within
 
 
+class RegionRefusal(Refusal):
+    """A refusal of a narrowing round's region, under ``field`` (the level unless said): its ``reason``, why the
+    region's rows cannot be drawn, kept apart from its ``advice`` to the round, so that a check of a narrowed posterior,
+    which draws no region and takes no advice to draw another, re-files the reason alone; its message is the reason
+    and then the advice."""
+
+    def __init__(self, reason: str, advice: str, *, field: str = "hpd_level"):
+        super().__init__(f"{reason} {advice}", field=field)
+        self.reason, self.advice = reason, advice
+
+
 class RegionPrior:
     """The latent prior ``base`` restricted to a narrowing round's ``region``, nothing reweighted (the module's
     account): ``log_prob`` is the base's log density inside the region and minus infinity outside, off by the constant
@@ -312,15 +328,15 @@ class RegionPrior:
     def sample(self, shape) -> torch.Tensor:
         (n,) = tuple(shape)
         if not self.kept > 0.0:
-            raise Refusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's region: "
-                          f"its rows cannot be drawn. Raise the level, or narrow fewer directions.", field="hpd_level")
+            raise RegionRefusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's "
+                                f"region: its rows cannot be drawn.", REGION_ADVICE)
         parts, have, rounds = [], 0, 0
         while have < n:
             rounds += 1
             if rounds > REDRAW_ROUNDS:
-                raise Refusal(f"Draws of the prior made {REDRAW_ROUNDS:,} times over leave rows of the narrowing round "
-                              f"outside its region: the region keeps too little of the prior. Raise the level, or "
-                              f"narrow fewer directions.", field="hpd_level")
+                raise RegionRefusal(f"Draws of the prior made {REDRAW_ROUNDS:,} times over leave rows of the narrowing "
+                                    f"round outside its region: the region keeps too little of the prior.",
+                                    REGION_ADVICE)
             wanted = n - have
             drawn = self.base.sample((min(REGION_MOST_DRAWN,
                                           max(wanted, math.ceil(wanted / self.kept * REGION_OVERDRAW))),))
@@ -490,10 +506,9 @@ class RowDraws:
         while bool(past.any()):
             rounds += 1
             if rounds > REDRAW_ROUNDS:
-                raise Refusal(f"Rows of the narrowing round drawn {REDRAW_ROUNDS:,} times over still take a recording "
-                              f"past the simulator's fine-step guard: too few of the region's time scales let its "
-                              f"design's longest recording run inside it. Raise the level, or narrow fewer directions.",
-                              field="hpd_level")
+                raise RegionRefusal(f"Rows of the narrowing round drawn {REDRAW_ROUNDS:,} times over still take a "
+                                    f"recording past the simulator's fine-step guard: too few of the region's time "
+                                    f"scales let its design's longest recording run inside it.", REGION_ADVICE)
             count = int(past.sum())
             latent = latent.clone()
             latent[past.to(latent.device)] = self.inside.sample((count,)).to(latent.dtype)
@@ -729,7 +744,7 @@ def _whole(value, what: str, least: int = 1, *, field: str) -> int:
     return int(value)
 
 
-def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_frames, max_passes) -> dict:
+def resolved_knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_frames, max_passes) -> dict:
     """The training's knobs, each resolved to its default when None, the frames left None until measured; one that is
     not a number of its kind refused under its own key."""
     if wall_s is None:
@@ -749,7 +764,7 @@ def _knobs(*, wall_s, pass_rows, validation_rows, batch_frames, call_frames, max
                                  field="max_passes")}
 
 
-def _chosen(sets) -> tuple:
+def chosen_sets(sets) -> tuple:
     """The statistic sets ``sets`` names, each a set's name and the numbers or groups chosen from it (None for the whole
     set), as ``statistic_sets.choose`` takes them; a set or a number it does not know, or an empty choice of one,
     refused under the sets, as it says."""
@@ -871,9 +886,9 @@ def fit_identity(cfg, prior, experiment, *, sets=(("generic", None),), learned: 
     steps; the record clock and the step divisor; the settings, the knobs resolved as ``train_sets`` resolves them
     (``batch_frames`` and ``call_frames`` as given, None until measured), and a narrowing round's ``region`` by its
     digest (``SetRegion.digest``); the code; and the libraries."""
-    knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
-                   call_frames=call_frames, max_passes=max_passes)
-    chosen = _chosen(sets)
+    knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
+                           batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
+    chosen = chosen_sets(sets)
     spec = registry.get(cfg.model)
     grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
     dt_exp, dt_nd_min, steady_idx = _clock_of(cfg, experiment)
@@ -974,20 +989,19 @@ def _refuse_what_cannot_train(cfg, prior, experiment, learned: bool, spec, *, ro
         kept, inside = draws.region_shares(cfg.hw.device)
         longest = int(narrowing.designs.frames.max())
         if not kept > 0.0:
-            raise Refusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's region: "
-                          f"its rows cannot be drawn. Raise the level, or narrow fewer directions.", field="hpd_level")
+            raise RegionRefusal(f"None of {GUARD_SHARE_DRAWS:,} draws of the prior lies inside the narrowing round's "
+                                f"region: its rows cannot be drawn.", REGION_ADVICE)
         if kept * REGION_MOST_DRAWN * REDRAW_ROUNDS < Z_SCORING_DRAWS:
-            raise Refusal(f"Of {GUARD_SHARE_DRAWS:,} draws of the prior, {kept:.4%} lie inside the narrowing round's "
-                          f"region: at that share, {REDRAW_ROUNDS:,} rounds of {REGION_MOST_DRAWN:,} draws of the prior "
-                          f"are expected to hold fewer than the {Z_SCORING_DRAWS:,} rows the round z-scores its "
-                          f"coordinates over, and its rows could not be drawn. Raise the level, or narrow fewer "
-                          f"directions.", field="hpd_level")
+            raise RegionRefusal(f"Of {GUARD_SHARE_DRAWS:,} draws of the prior, {kept:.4%} lie inside the narrowing "
+                                f"round's region: at that share, {REDRAW_ROUNDS:,} rounds of {REGION_MOST_DRAWN:,} "
+                                f"draws of the prior are expected to hold fewer than the {Z_SCORING_DRAWS:,} rows the "
+                                f"round z-scores its coordinates over, and its rows could not be drawn.", REGION_ADVICE)
         if rows * (1.0 - inside) ** REDRAW_ROUNDS > GUARD_SHARE_RISK:
-            raise Refusal(f"Of the draws of the prior inside the narrowing round's region, {inside:.2%} let the "
-                          f"longest recording of its design, {longest:,} frames, run inside the simulator's fine-step "
-                          f"guard: at that share, the chance that one of the {rows:,} rows of a pass and of the "
-                          f"validation is drawn {REDRAW_ROUNDS:,} times over with none inside is above one in a "
-                          f"million. Raise the level, or narrow fewer directions.", field="hpd_level")
+            raise RegionRefusal(f"Of the draws of the prior inside the narrowing round's region, {inside:.2%} let the "
+                                f"longest recording of its design, {longest:,} frames, run inside the simulator's "
+                                f"fine-step guard: at that share, the chance that one of the {rows:,} rows of a pass "
+                                f"and of the validation is drawn {REDRAW_ROUNDS:,} times over with none inside is "
+                                f"above one in a million.", REGION_ADVICE)
         log.info(f"[sets] the narrowing round's region keeps {kept:.2%} of the prior; {1.0 - inside:.2%} of the draws "
                  f"inside it would take the design's longest recording, {longest:,} frames, past the simulator's "
                  f"fine-step guard, and a row of them is drawn again whole, so the prior the round draws from is cut "
@@ -1479,9 +1493,9 @@ def trained_posterior(cfg, prior, experiment, *, sets, learned: bool, seed: int,
         raise Refusal(f"The set trainer simulates its rows and trains on the card alone; got the device {device!r}.",
                       field="device")
     seed = rng.require_seed(seed)
-    knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
-                   call_frames=call_frames, max_passes=max_passes)
-    chosen = _chosen(sets)
+    knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
+                           batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
+    chosen = chosen_sets(sets)
     if not learned and not any(one.columns for one in chosen):
         raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
                       field="learned")
@@ -1702,9 +1716,9 @@ def time_sets(cfg, prior, experiment, *, sets=(("generic", None),), learned: boo
         raise Refusal(f"The timing of a set training simulates its rows and trains on the card alone; got the device "
                       f"{device!r}.", field="device")
     seed = rng.require_seed(seed)
-    knobs = _knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows, batch_frames=batch_frames,
-                   call_frames=call_frames, max_passes=max_passes)
-    chosen = _chosen(sets)
+    knobs = resolved_knobs(wall_s=wall_s, pass_rows=pass_rows, validation_rows=validation_rows,
+                           batch_frames=batch_frames, call_frames=call_frames, max_passes=max_passes)
+    chosen = chosen_sets(sets)
     if not learned and not any(one.columns for one in chosen):
         raise Refusal("A choice with nothing to read: neither the learned part nor any statistic set's numbers.",
                       field="learned")

@@ -36,7 +36,9 @@ posterior, without that consent (an ``Accept``'s ``truncated``), naming the obse
 with it read back holding its region, the consent among those it was read under (``accepted``). An amortized posterior
 is read as it always was, whatever is accepted, holding no region and no consent. An averaged posterior, one whose
 ``training`` holds ``averaged`` (core/SBI/set_average.py), is handed, past its mode and its model, to that module's
-reading, which reads each of its members by its id through this loader and holds them (``members``).
+reading, which reads each of its members by its id through this loader and holds them (``members``); a narrowed
+average, the trainings of one narrowing round averaged, has its region read and the consent asked first, as a narrowed
+posterior of one training has, and holds them as it holds them.
 
 THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
 simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
@@ -235,7 +237,9 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
     as an incomplete record). A narrowed posterior is refused, under the posterior, for a region that cannot be read or
     whose parent is not its record's, and then, before any file but the manifest is read, without the consent to read
     a narrowed posterior that ``accept`` (an ``Accept``) gives, under that consent; with it, it is read back with its
-    region and the consent among those it was read under."""
+    region and the consent among those it was read under. An average (core/SBI/set_average.py) is read by its own
+    reader after these checks: a narrowed average, the trainings of one narrowing round averaged, is so read only with
+    that consent, and its members with it."""
     try:
         m = store.get("posterior", ref)
         sub = store.path("posterior", ref)
@@ -252,10 +256,6 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
                f"today's posterior loader, not as a set posterior.")
     if m.config.get("model") != cfg.model:
         refuse(f"was trained for the model {m.config.get('model')}, and this configuration is of {cfg.model}.")
-    training = body.get("training")
-    if isinstance(training, dict) and "averaged" in training:
-        from core.SBI import set_average  # the average's module reads this one's loader; read here, at its use
-        return set_average.read_averaged(store, cfg, m, refuse)
     region = None
     if body.get("truncation") is not None:
         from core.SBI import set_rounds  # the round's module imports this one's readers; read here, at its use
@@ -272,11 +272,16 @@ def load_set_posterior(store, cfg, ref: str, *, accept=None) -> LoadedSetPosteri
                           f"observation of digest {region.observation_digest}, so it is not amortized, and its samples "
                           f"hold for that observation's recordings alone. It is read only with the consent to read a "
                           f"narrowed posterior.", field="accept_truncated")
-    try:
-        loaded = _read_back(m, sub, cfg, refuse)
-    except KeyError as missing:
-        raise Refusal(f"Posterior '{label}' has a record that lacks {missing.args[0]!r}, which every set posterior's "
-                      f"record holds: it was changed since it was written.", field="posterior") from None
+    training = body.get("training")
+    if isinstance(training, dict) and "averaged" in training:
+        from core.SBI import set_average  # the average's module reads this one's loader; read here, at its use
+        loaded = set_average.read_averaged(store, cfg, m, refuse, accept=accept)
+    else:
+        try:
+            loaded = _read_back(m, sub, cfg, refuse)
+        except KeyError as missing:
+            raise Refusal(f"Posterior '{label}' has a record that lacks {missing.args[0]!r}, which every set "
+                          f"posterior's record holds: it was changed since it was written.", field="posterior") from None
     if region is not None:
         loaded.region, loaded.accepted = region, ["truncated"]
     return loaded

@@ -22,9 +22,12 @@ recordings of 1 to 2 s, its networks fresh:
       design, naming the recording;
     * a calibration at half the step draws its truths once inside the fine-step guard at half the step and simulates
       them at half the step and then at the step, its control, both ranked from one seed and read into one record,
-      an observation unreadable at either step left out of both; without it, a calibration is today's, bit for bit;
-    * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior,
-      without the advice to raise the level.
+      an observation unreadable at either step left out of both and each reading's in-distribution shares counting
+      the recordings finite at both steps alone; without it, a calibration is today's, bit for bit;
+    * each of the set trainer's refusals of a narrowing round's region reaches a calibration under the posterior, its
+      reason kept apart from the trainer's advice to raise the level, which is left out;
+    * a check of a narrowed average, the trainings of one round averaged, draws its truths inside the round's region
+      at its design.
 On the card: a tiny training's posterior calibrated at a design of its family, 8 observations of 50 draws each, the
 observations simulated twice from one seed the same bits; and the same posterior calibrated at half the step, its
 control beside it.
@@ -43,11 +46,11 @@ import pytest
 import torch
 
 from core import cli, config, experiments, registry, rng
-from core.artifacts import ArtifactStore
+from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, ComponentSpec, Condition, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, hybrid, set_calibration, set_records, set_simulation, set_training, statistic_sets,
-                      training_rows)
+from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_records, set_rounds, set_simulation,
+                      set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from tests._fixtures import _prior_artifact
@@ -452,10 +455,11 @@ def test_the_floor_averages_the_spread_over_the_parameters_but_the_temperature()
 
 
 # ── a whole calibration on the processor ─────────────────────────────────────────────────────────────────────────────
-def _simulated(cfg, held, design, unreadable: int, *, noise: int = 6):
+def _simulated(cfg, held, design, unreadable: int, *, noise: int = 6, lost=()):
     """Three observations at ``design`` (two spontaneous recordings of 1.5 s), their truths the trainer's rows at seed 5
     and their recordings made up on the processor from a generator seeded at ``noise``, finite but for the row
-    ``unreadable``'s (no row for -1), both of whose recordings are not."""
+    ``unreadable``'s (no row for -1), both of whose recordings are not, and each recording ``lost`` names by its row and
+    its slot."""
     posterior = held.posterior
     designs = set_calibration.design_of(cfg, posterior, design)
     draws = set_calibration.row_draws(cfg, posterior, held.prior)
@@ -464,10 +468,13 @@ def _simulated(cfg, held, design, unreadable: int, *, noise: int = 6):
     generator = torch.Generator().manual_seed(noise)
     width = sum(len(one.columns) for one in posterior.sets)
     row = torch.tensor([0, 0, 1, 1, 2, 2])
+    slot = torch.tensor([0, 1, 0, 1, 0, 1])
     finite = row != unreadable
+    for lost_row, lost_slot in lost:
+        finite &= ~((row == lost_row) & (slot == lost_slot))
     statistics = torch.randn((6, width), generator=generator)
     statistics[~finite] = math.nan
-    group = SetGroup(frames=1500, row=row, slot=torch.tensor([0, 1, 0, 1, 0, 1]),
+    group = SetGroup(frames=1500, row=row, slot=slot,
                      traces=torch.randn((6, 1500), generator=generator), drive=torch.zeros((6, 1, 1500)),
                      statistics=statistics, offset=torch.zeros(6), log_scale=torch.zeros(6), finite=finite)
     batch = SetBatch(groups=(group,), designs=rows.designs, rows=3)
@@ -652,13 +659,14 @@ def test_without_half_step_the_calibration_is_todays(cfg, held, monkeypatch):
         assert hashlib.sha256(text.encode("utf-8")).hexdigest() == _TODAYS_DIGEST, given
 
 
-def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreadable=None):
+def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreadable=None, lost=None):
     """The drawing and the simulation of a calibration at half the step stood in for on the processor, each call
     recorded: the truths drawn once (a ``Drawn`` of ``_simulated``'s three truths at ``design``, 5 time scales drawn
     again past the guard at half the step, 2 of them past it at the step too); each simulation made up as ``_simulated``
     makes it, on those truths, its recordings from a generator of its step divisor's own, the row
-    ``unreadable[divisor]`` unreadable (none when not given). A calibration simulated at the step alone fails."""
-    unreadable = dict(unreadable or {})
+    ``unreadable[divisor]`` unreadable (none when not given) and the recordings ``lost[divisor]`` names, each by its row
+    and its slot, not finite. A calibration simulated at the step alone fails."""
+    unreadable, lost = dict(unreadable or {}), dict(lost or {})
     made = _simulated(cfg, held, design, unreadable=-1)
     observed = set_calibration.Drawn(rows=made.rows, calls=(), keys=(), word=0, redrawn=5, past_at_the_step=2)
     calls = SimpleNamespace(drawn=[], simulated=[], observed=observed)
@@ -670,7 +678,7 @@ def _at_half_the_step(cfg, held, design, monkeypatch, *, posterior=None, unreada
 
     def simulated_at(c, posterior, drawn, *, device, step_divisor=1):
         one = replace(_simulated(cfg, held, design, unreadable=unreadable.get(step_divisor, -1),
-                                 noise=6 + step_divisor), rows=drawn.rows)
+                                 noise=6 + step_divisor, lost=lost.get(step_divisor, ())), rows=drawn.rows)
         calls.simulated.append((drawn, step_divisor, one))
         return one
 
@@ -771,6 +779,23 @@ def test_an_observation_unreadable_at_either_step_is_left_out_of_both(cfg, held,
                        for level in entry["coverage"]), entry
 
 
+def test_both_readings_count_the_recordings_finite_at_both_steps(cfg, held, monkeypatch):
+    """Of three observations, each readable at both steps, the second recording of the first not finite at half the
+    step and the first of the third and the second of the second not finite at the step: the reading at half the step
+    and its control each count, in their in-distribution shares, the three recordings finite at both steps alone, so
+    that the two compare like with like. Each recording's reading names its observation's row, whatever batch it was
+    read in."""
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    _at_half_the_step(cfg, held, design, monkeypatch, lost={2: [(0, 1)], 1: [(2, 0), (1, 1)]})
+    results = set_calibration.calibrate_sets(cfg, held.posterior, design, observations=3, n_samples=8, seed=5,
+                                             half_step=True, store=held.store).results
+    assert results["observations"]["read"] == 3
+    assert results["in_distribution"]["recordings"] == results["control"]["in_distribution"]["recordings"] == 3
+    made = _simulated(cfg, held, design, unreadable=-1)
+    _read, readings = set_calibration.read_observations(held.posterior, made, batch_frames=3000)
+    assert [(reading.row, reading.slot) for reading in readings] == [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]
+
+
 @pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed"])
 def test_a_half_step_calibration_names_what_its_truths_drew_again_at_both_steps(cfg, held, monkeypatch, narrowed):
     """At half the step, what the truths drew again past the guard is counted under the name of what was drawn, and
@@ -839,8 +864,13 @@ def test_each_region_refusal_reaches_a_check_without_the_advice(cfg, held, monke
     fine-step guard), reaches a calibration, at the step and at half the step, re-filed under the posterior
     (``drawn_inside``) before anything is simulated: its reason kept, the posterior named, and its text ending on the
     round that draws a region that keeps more, without the advice to raise the level or narrow fewer directions, which
-    no check takes, and naming no flag."""
+    no check takes, and naming no flag. The trainer's refusal carries its reason apart from its advice, and the check
+    re-files the reason alone: advice of any words is left out."""
     dimension = len(cfg.params_dict) + len(cfg.rescale_params)
+    made = set_training.RegionRefusal("A reason.", "Its advice.", field="hpd_level")
+    assert isinstance(made, Refusal) and (str(made), made.reason, made.advice, made.field) == (
+        "A reason. Its advice.", "A reason.", "Its advice.", "hpd_level")
+    monkeypatch.setattr(set_training, "REGION_ADVICE", "Advice in other words.")
     real = set_calibration.row_draws
 
     def inside_a_region(*args, **kwargs):
@@ -870,8 +900,59 @@ def test_each_region_refusal_reaches_a_check_without_the_advice(cfg, held, monke
     assert said.startswith(_REGION_REFUSALS[refusal]), said
     assert "the posterior 'held'" in said, said
     assert "Raise the level" not in said and "narrow fewer directions" not in said, said
+    assert "Advice in other words." not in said and " The region is the one the posterior 'held'" in said, said
     assert said.endswith("draws one that keeps more."), said
     assert "--" not in said, said
+
+
+# ── a narrowed average ───────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_check_of_a_narrowed_average_draws_its_truths_inside_its_region(cfg, held, tmp_path):
+    """Two trainings of one narrowing round of the held posterior, narrowed in one region around an observation of two
+    spontaneous recordings of 1.5 s, each of its own seed and z-scoring, averaged: the narrowed average reads back with
+    the consent to read a narrowed posterior, holding the round's region, and a check of it draws its truths, at the
+    step and at half of it, inside that region at the round's design, where many of the prior's draws are not."""
+    store = ArtifactStore(tmp_path / "narrowed-average")
+    posterior, n = held.posterior, len(cfg.params_dict) + len(cfg.rescale_params)
+    draws = set_calibration.row_draws(cfg, posterior, held.prior)
+    with rng.seeded(4, _CPU):
+        latent = draws.latent.sample((20_000,)).double()
+    q = torch.quantile(((latent - posterior.theta_mean) / posterior.theta_std)[:, :2],
+                       torch.tensor([0.15, 0.85], dtype=torch.float64), dim=0)
+    region = set_rounds.SetRegion(axes=torch.eye(n, dtype=torch.float64), lo=q[0], hi=q[1],
+                                  theta_mean=posterior.theta_mean, theta_std=posterior.theta_std, level=0.999,
+                                  n_directions=2, parent=posterior.id, observation_digest="ab" * 8,
+                                  design=({"condition": None, "frames": 1500},) * 2,
+                                  prior_fingerprint=held.prior.fingerprint)
+    narrowing = set_training.Narrowing(region=region, designs=set_rounds.designs_at(region, posterior),
+                                       observation="20260101T000009",
+                                       record={"truth": None, "prior_kept": 0.5, "inside_guard": 1.0})
+    grid = design_draws.length_grid(held.experiment.family.length, held.experiment.frame_interval)
+    shape = set_training.encoder_shape(held.experiment, _GENERIC, learned=True, n_params=n)
+    for name, seed, shift in (("one", 6, 0.0), ("two", 7, 0.3)):
+        with rng.seeded(seed, _CPU):
+            encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+        encoder.seen_lo.fill_(-1e30)
+        encoder.seen_hi.fill_(1e30)
+        set_records.write_set_posterior(
+            store, cfg, prior=held.prior, experiment=held.experiment, chosen=_GENERIC, learned=True, grid=grid,
+            encoder=encoder, estimator=estimator, theta_mean=posterior.theta_mean + shift,
+            theta_std=posterior.theta_std * (1.0 + shift), spread=None,
+            training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name,
+            narrowing=narrowing)
+    set_average.average_sets(cfg, ["one", "two"], name="navg", store=store)
+    average = set_records.load_set_posterior(store, cfg, "navg", accept=Accept(truncated=True))
+    assert average.region.digest() == region.digest() and len(average.members) == 2
+    design = _design(held.experiment, (None, 1.5), (None, 1.5))
+    designs = set_calibration.design_of(cfg, average, design)
+    assert designs.frames.tolist() == [[1500, 1500]]
+    for divisor in (1, 2):
+        drawn = set_calibration.drawn_observations(cfg, average, held.prior, designs, count=64, name="calibration",
+                                                   seed=3, device=_CPU, step_divisor=divisor)
+        inside = region.contains(drawn.rows.theta.double() * average.theta_std + average.theta_mean)
+        assert bool(inside.all()), divisor
+        assert drawn.rows.designs.frames.tolist() == [[1500, 1500]] * 64
+    share = float(region.contains(latent).double().mean())
+    assert 0.1 < share < 0.7, share
 
 
 # ── the design ───────────────────────────────────────────────────────────────────────────────────────────────────────

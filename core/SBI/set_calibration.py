@@ -45,7 +45,9 @@ calibration's, the predictive check's, the step check's at both steps and the in
 Each such check's record names what it drew again for what was drawn (``redrawn_key``): ``time_scales_redrawn`` for an
 amortized posterior, ``rows_redrawn`` for a narrowed one. A region its truths cannot be drawn inside, which keeps none
 of the prior or too little inside the guard, is refused under the posterior (``drawn_inside``): it is the posterior's
-own, and a check takes no level that would draw another.
+own, and a check takes no level that would draw another, so the set trainer's reason is kept and its advice to the
+round (``set_training.RegionRefusal``) left out. A narrowed average, the trainings of one round averaged, is drawn
+inside its round's region as a narrowed posterior of one training is.
 
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
@@ -84,12 +86,13 @@ the observations are simulated at half the step and calibrated as above, beside 
 their calls, their keys and their starts are drawn once (``drawn_observations``), each time scale inside the fine-step
 guard read at half the step (a step divisor of ``HALF_STEP``), so that every truth runs at both steps; they are
 simulated at half the step and read, the processor's copy of that batch let go, then simulated at the step and read:
-the control. An observation is read when it is readable at both steps; one that is not at either is left out of both
-readings, and counted. Each reading is ranked as the calibration ranks, from the same seed, and judged against the same
-lines; each reading's in-distribution shares are those of its own finite recordings. The control is read because the
-guard at half the step is narrower than the training prior's, the guard at the step: it draws again more of the
-shortest time scales the training drew, so the truths are not quite the rows trained on, and a miss at half the step
-that the control does not share is the step's, where one it shares is not. The results are the reading at half the
+the control. An observation is read when it is readable at both steps; one unreadable at either step, or at both, is
+left out of both readings, and counted. Each reading is ranked as the calibration ranks, from the same seed, and judged
+against the same lines; each reading's in-distribution shares count the recordings finite at both steps alone, so
+that the two readings compare like with like. The control is read because the guard at half the step is narrower than
+the training prior's, the guard at the step: it draws again more of the shortest time scales the training drew, so the
+truths are not quite the rows trained on, and a miss at half the step that the control does not share is the step's,
+where one it shares is not. The results are the reading at half the
 step's, which decides whether the design passes, with its ``step_divisor``, ``HALF_STEP``, and the time scales drawn
 again past the guard at half the step (``time_scales_redrawn``) beside those of them the guard at the step would have
 drawn again too (``time_scales_redrawn_at_the_step``; for a narrowed posterior the rows, ``rows_redrawn`` and
@@ -282,14 +285,15 @@ def redrawn_key(posterior) -> str:
 
 @contextmanager
 def drawn_inside(posterior):
-    """The block's draws of a narrowed posterior's region: a refusal they make under the level, which no check takes,
-    made again under the posterior, whose region it is, with what draws a region that keeps more."""
+    """The block's draws of a narrowed posterior's region: a refusal of the region they make under the level
+    (``set_training.RegionRefusal``), which no check takes, made again under the posterior, whose region it is, its
+    reason kept and its advice to the round left out, with what draws a region that keeps more."""
     try:
         yield
     except Refusal as error:
-        if error.field != "hpd_level":
+        if error.field != "hpd_level" or not isinstance(error, set_training.RegionRefusal):
             raise
-        said = str(error).split(" Raise the level")[0]
+        said = error.reason
         raise Refusal(f"{said} The region is the one the posterior '{posterior.name or posterior.id}' was narrowed in: "
                       f"a round at a higher level, or along fewer directions, draws one that keeps more.",
                       field="posterior") from None
@@ -449,9 +453,10 @@ def _on(batch: SetBatch, device) -> SetBatch:
 @torch.no_grad()
 def read_observations(posterior, simulated: Simulated, *, batch_frames: int) -> tuple[torch.Tensor, list]:
     """The representation of each observation of ``simulated`` by the posterior's encoder, (rows, width) on its device,
-    read once, and each recording's in-distribution reading (``set_inference.in_distribution``), in the batch's order:
-    read in batches of at most ``batch_frames`` frames, a row at least (``set_training.split_batches``), each copied to
-    the encoder's device and let go once read."""
+    read once, and each recording's in-distribution reading (``set_inference.in_distribution``), in the batch's order,
+    its row the observation's among all of ``simulated``'s whatever batch it was read in: read in batches of at most
+    ``batch_frames`` frames, a row at least (``set_training.split_batches``), each copied to the encoder's device and
+    let go once read."""
     encoder = posterior.encoder
     device = hybrid.device_of(encoder)
     parts = set_training.split_batches(simulated.rows, batch_frames)
@@ -461,7 +466,8 @@ def read_observations(posterior, simulated: Simulated, *, batch_frames: int) -> 
         held = _on(batch, device)
         read, _readable = encoder(held, tags)
         representation.append(read)
-        readings.extend(set_inference.in_distribution(posterior, held, tags))
+        readings.extend(replace(reading, row=reading.row + start)
+                        for reading in set_inference.in_distribution(posterior, held, tags))
         del held, batch
         start += part.count
     return torch.cat(representation), readings
@@ -778,6 +784,11 @@ def calibrate_sets(cfg, posterior, design, *, observations: int = OBSERVATIONS, 
                                              batch_frames=batch_frames)
         readable = read[HALF_STEP][2] & read[1][2]
         rows, redrawn = observed.rows, observed.redrawn
+        # Each reading's in-distribution shares count the recordings finite at both steps alone, like with like.
+        finite = [{(one.row, one.slot) for one in readings if one.finite} for _read, readings, _at in read.values()]
+        both = finite[0] & finite[1]
+        read = {divisor: (representation, [one for one in readings if (one.row, one.slot) in both], at)
+                for divisor, (representation, readings, at) in read.items()}
     else:
         simulated = simulated_observations(cfg, posterior, prior, designs, count=count, name=CHECK, seed=seed,
                                            device=card)

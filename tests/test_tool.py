@@ -920,7 +920,9 @@ def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeyp
     one only when --accept-truncated is given; the prior by its reference, as a set training takes one; the observation
     read back by its reference. Without --seed a seed is drawn and handed on, and a resumed round's own is read from it.
     --hpd-level and --n-directions answer to --level and --directions too, the flags a refusal of the level or the count
-    names. A budget that is not minutes above 0 is refused in minutes, and nothing is loaded."""
+    names. An average for the parent is handed on as any parent is, the count of its trainings read from it and never
+    given, and the narrowed average's trainings are reported before it. A budget that is not minutes above 0 is refused
+    in minutes, and nothing is loaded."""
     from core.artifacts import Accept
     from core.SBI import set_fit_state, set_inference, set_records, set_rounds
     bounds, cell, root = tool_env
@@ -962,6 +964,25 @@ def test_every_sets_round_flag_reaches_round_sets_as_a_keyword(tool_env, monkeyp
     rounded.calls.clear()
     assert main(_sets_round_argv(bounds, "--level", "0.995", "--directions", "2")) == 0
     assert (rounded.calls[0][1]["hpd_level"], rounded.calls[0][1]["n_directions"]) == (0.995, 2)
+
+    # An average for the parent: its round is handed the same keywords, the count of trainings read from the parent and
+    # never handed on, and the narrowed average's trainings are reported before it.
+    averaged = SimpleNamespace(id="sp", members=(SimpleNamespace(id="m1"), SimpleNamespace(id="m2")))
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **kw: loads.append((ref, kw)) or averaged)
+    members = [_art(root / "one", "posterior"), _art(root / "two", "posterior")]
+    rounded.result = SimpleNamespace(kind="posterior", path=Path(root) / "posteriors" / "r__20260101T000002",
+                                     members=members)
+    rounded.calls.clear()
+    capsys.readouterr()
+    assert main(_sets_round_argv(bounds, "--seed", "5")) == 0
+    (_cfg_given, got, _prior, _observation), kw = rounded.calls[0]
+    assert got is averaged and set(kw) == {"seed", "device", "name", "note", "store"} and kw["seed"] == 5
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[prism] ")]
+    assert lines == [f"[prism] posterior {made.path.name}  {made.path}" for made in (*members, rounded.result)]
+    rounded.result = _art(root, "posterior")
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **kw: loads.append((ref, kw)) or parent)
 
     for bad in (["--call-frames", "4096"], ["--experiment", "development"], ["--accept-other-observation"],
                 ["--hpd"], []):

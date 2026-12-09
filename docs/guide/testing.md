@@ -130,9 +130,9 @@ and the session guards).
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
-    `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2 in
+    `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 3 in
     `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 201 in all, in twenty-two
+    ([The representation's card tests](#the-representations-card-tests)); 202 in all, in twenty-two
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -414,7 +414,7 @@ and the session guards).
   anything is written; the observation written under the name given for it, and a taken name refused
   under it before any recording is read. On the card, a posterior a tiny
   training wrote read back there and drawn from for two recordings, every sample inside the box.
-  `tests/test_set_calibration.py` (34 tests, 2 of them on the card): the calibration of a set
+  `tests/test_set_calibration.py` (36 tests, 2 of them on the card): the calibration of a set
   posterior at a design, which the command line's [sets sbc](command-line.md#sets-sbc) runs
   ([Calibration at a design, and the floor](science.md#calibration-at-a-design-and-the-floor)), for
   a set posterior of the typed 3D model's development family cut to recordings of 1 to 2 s, its
@@ -440,10 +440,15 @@ and the session guards).
   the step drawing its truths once inside the guard at half the step and simulating the same draws
   at half the step and then at the step, its control, both ranked on the same truths from one seed
   and read into one record that says so, an observation unreadable at either step left out of both
-  and counted, and what was drawn again counted at both steps; without it, a calibration as it
+  and counted, each reading's in-distribution shares counting the recordings finite at both steps
+  alone, each recording's reading naming its observation's row whatever batch read it, and what was
+  drawn again counted at both steps; without it, a calibration as it
   always was, bit for bit, its reading frozen from a call made before the half step was built; and
   each of the set trainer's three refusals of a narrowing round's region reaching a calibration, at
-  either step, under the posterior and without the advice to raise the level. On the card, a tiny
+  either step, under the posterior, its reason kept apart from the advice to raise the level, which
+  is left out whatever its words; and a narrowed average, two trainings of one round averaged,
+  drawing its truths inside the round's region at its design, at the step and at half of it. On the
+  card, a tiny
   training's posterior calibrated at a design of a spontaneous recording and a tone, its observations
   simulated twice from one seed to the same bits, and calibrated there at half the step.
   `tests/test_set_predictive.py` (20 tests, 1 of them on the card): the readable predictive check of
@@ -493,7 +498,7 @@ and the session guards).
   replaced changing only its own numbers where they are read. On the card, a tiny
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw.
-  `tests/test_set_rounds.py` (29 tests, 2 of them on the card): the narrowing round of a set
+  `tests/test_set_rounds.py` (35 tests, 3 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
   typed 3D model's development family cut to recordings of 1 to 2 s, its networks fresh: on the
@@ -517,8 +522,18 @@ and the session guards).
   at a design of a spontaneous recording and a tone of 1 s, and a round of two passes on it, every
   row it simulated at that design and, but for round-off at the region's edges, inside the region,
   its posterior read back narrowed and an inference run with it on the observation's own recordings;
-  and a round stopped after its first pass is saved, kept, and resumed in its region to its end.
-  `tests/test_set_average.py` (47 tests, 3 of them on the card): the averaged set posterior, which the
+  and a round stopped after its first pass is saved, kept, and resumed in its region to its end. A
+  round of an average, the trainer standing in: its region drawn once from the average's draws, in
+  the first member's coordinates, the average its parent; as many trainings as the average has
+  members trained in it in turn, each from its own seed under the round's name and its number, then
+  averaged into a narrowed average read back only with the consent; a round of it stopped in its
+  second training resumed from the kept training in the region its record holds, drawing none, to
+  the average, the seeds, names and places of a round never stopped, and refused another seed,
+  another name and a training finished before it narrowed in another region; a round of one
+  training as it always was; and a further round of a narrowed average around its own observation
+  alone. On the card, an average of two tiny trainings narrowed at a simulated observation, two
+  passes a member, into a narrowed average of two members, read back with the consent.
+  `tests/test_set_average.py` (71 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
   typed 3D model's development family cut to recordings of 1 to 2 s, their networks fresh, each of
@@ -530,9 +545,13 @@ and the session guards).
   chance within four binomial errors over 30,000 draws, the same seed the same draws; the density the
   members' densities averaged, worked by hand; the encoder joining the members' readings in their
   order; a recording outside when any member's reading says so; one member, more than eight, a member
-  named twice, one not there, a narrowed one, an average, and members of another experiment, other
-  statistic sets, another encoder or another prior, each refused under the posterior with nothing
-  written, and so are the use of each part of the input of an average and a narrowing round from one;
+  named twice (both references named), one not there, an average, and members of another experiment,
+  other statistic sets, another encoder or another prior, each refused under the posterior with
+  nothing written, and so is the use of each part of the input of an average; each refusal of
+  members not of one design, and each of an average's reading, standing alone by its own message; a
+  refused average saying nothing of its own; the trainings of one narrowing round, narrowed in one
+  region, averaged into a narrowed average, read only with the consent, and narrowed members of
+  different regions or observations, or narrowed beside amortized ones, refused from their records;
   an average whose member was changed or deleted refused naming it, and a member the store will not
   delete while an average names it; the command line's `sets average`, each refusal naming
   `--posterior`; and a posterior of one training read, drawn from and its density given bit for bit
@@ -546,14 +565,17 @@ and the session guards).
   stop during a training keeping it and those finished, a stop between two keeping the finished, and
   a failure while averaging carrying every training, continued after the last to the average alone;
   a kept training resumed to the average with the seeds and names of a run that never stopped,
-  refused with another count, seed or name, and when a training finished before it is gone or
-  unreadable; a continuation after the last finished training, and each of its refusals (not there,
+  refused with another count, seed or name, when a training finished before it is gone or
+  unreadable, and when the experiment was renamed or its file changed since, before anything is
+  trained; a continuation after the last finished training, and each of its refusals (not there,
   a training of its own, its average written, a training finished before it gone, a later one
   finished, the next kept, another count, seed, name, prior, experiment file, set, learned part, size
   or budget, beside a resume); a name left out left out again, continued or resumed, as a run never
   stopped leaves it out; and the averages begun and not written listed, the newest training of each,
-  none of an average written, one whose earlier training is gone or whose next is kept. On the card, two tiny trainings averaged, calibrated at a design of a
-  spontaneous recording and a tone, 8 observations of 50 draws, and checked by the predictive check,
+  none of an average written, one whose earlier training is gone or whose next is kept, nor a
+  training of a narrowing round of an average, which no continuation takes either. On the card, two
+  tiny trainings averaged, calibrated at a design of a spontaneous recording and a tone, 8
+  observations of 50 draws, and checked by the predictive check,
   2 observations, and by the step check, 8, each record's parent the average; two tiny trainings of
   one average stopped between the two and continued after the first on its own record to the
   average, the members, seeds and names of a run never stopped; and two tiny trainings
@@ -1070,7 +1092,7 @@ by the command line's [sets](command-line.md#sets) family alone, and by no contr
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 106 gpu-marked tests of their fifteen suites, the card test's own among them, which run
+tests are the 109 gpu-marked tests of their fifteen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the seventeen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
@@ -1190,7 +1212,7 @@ which they run on the card, run them alone, from the repository root:
   spontaneous recording of 1.5 s and a tone of 2 s, its observations read and left out making 8, and
   an input use of 64 held-out rows, each part replaced by its mean over 64 rows more, every part the
   encoder reads named in its order with a finite rise.
-- `tests/test_set_rounds.py`, 2: a tiny training's posterior, as above, a simulated observation at a
+- `tests/test_set_rounds.py`, 3: a tiny training's posterior, as above, a simulated observation at a
   design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
   rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the
   round simulated at that design and, of each call's rows, more than 99 % read back inside the region
@@ -1199,7 +1221,11 @@ which they run on the card, run them alone, from the repository root:
   inference with it on the observation's own recordings, the consent recorded; and the same round
   stopped like a Ctrl-C right after its first pass is saved, kept after one pass with its region, and
   resumed from the kept round, drawing no region, to its end, its record saying it was resumed after
-  two passes and the kept round let go.
+  two passes and the kept round let go. And an average of two tiny trainings from the seed 11, a
+  simulated observation at a design of a spontaneous recording and a tone of 1 s, and a round of it
+  from the seed 12, two passes a member: a narrowed average of two members, `r_1` and `r_2` from the
+  seeds 12 and 13, each narrowed in the one region drawn from the average, read back only with the
+  consent; the whole under 30 minutes.
 - `tests/test_set_average.py`, 3: two tiny trainings of the development family cut to recordings of
   1 to 2 s (a pass of 64 rows, a validation of 32, two passes), from two seeds, averaged and read
   back on the card, its batch the members' halved; a calibration of 8 observations of 50 draws, a
