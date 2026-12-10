@@ -81,8 +81,10 @@ _PER_LEAF = {
     # an average of set trainings: its members are named, once each, and nothing else is set but the consent to
     # average the narrowed trainings of a round
     "sets average": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior")},
+    # an inference from recordings, or from a cell simulated at a design, whose seed is drawn and recorded when not given
     "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
+                   **_none("--cell", "--design"), "--seed": (VALUE, None),
                    **_value("--n-samples"), **_none("--observation-name")},
     "sets sbc": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design"),
                  **_value("--observations", "--n-samples"), "--seed": (VALUE, None)},

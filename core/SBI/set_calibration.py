@@ -49,6 +49,19 @@ own, and a check takes no level that would draw another, so the set trainer's re
 round (``set_training.RegionRefusal``) left out. A narrowed average, the trainings of one round averaged, is drawn
 inside its round's region as a narrowed posterior of one training is.
 
+ONE OBSERVATION OF A GIVEN TRUTH (``truth_rows``, ``simulated_truth``). A cell simulated at a design
+(core/SBI/set_inference.py) is one observation of a truth given rather than drawn: the truth, in the box's order and
+the physical parameters, is one row at the design given, its simulator's parameters and its coordinates z-scored by
+the posterior's own mean and spread as the trainer puts a row. Its time scale is held to the fine-step guard the set
+trainer holds its rows to (``set_training.RowDraws.past_the_guard``), at the clock the set simulation call reads for
+the posterior's experiment on the box, and a truth past it is refused under the cell, naming its time scale, before
+anything is simulated: a given truth is not drawn again. The row is cut into calls as the posterior's training cut its
+validation, a pair of keys drawn for each call and then the seed of the starts' generator, all from the check's
+generator, as ``drawn_observations`` draws them, and simulated at the step as ``simulated_at`` simulates, torch's
+generators seeded from the check's seed for the simulation and left as they were. ``channel_recordings`` puts a
+simulated observation's recordings back in the channel's units, each its traces times its scale plus its offset, as
+the files an inference reads hold them.
+
 THE CALIBRATION (``calibrate_sets``). The observations are read by the posterior's encoder once each, in batches of the
 frames of a training batch its record holds (``read_observations``), each batch copied to the encoder's device and let
 go once read; each recording is read against what the posterior was trained on (``set_inference.in_distribution``), and
@@ -132,10 +145,10 @@ import torch
 
 from core import experiments, registry, rng
 from core.artifacts.store import check_if_name_taken, resolve_store
-from core.Helpers import file_manager
+from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
-from core.SBI import (design_draws, hybrid, pipeline, set_inference, set_records, set_rounds, set_training,
+from core.SBI import (design_draws, hybrid, pipeline, reparam, set_inference, set_records, set_rounds, set_training,
                       training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
@@ -441,6 +454,76 @@ def simulated_observations(cfg, posterior, prior, designs: Designs, *, count: in
     account): drawn (``drawn_observations``) and simulated at the step (``simulated_at``)."""
     drawn = drawn_observations(cfg, posterior, prior, designs, count=count, name=name, seed=seed, device=device)
     return simulated_at(cfg, posterior, drawn, device=device)
+
+
+# ── one observation of a given truth ─────────────────────────────────────────────────────────────────────────────────
+class _GuardAtTheClock(RowDraws):
+    """The set trainer's fine-step guard alone (``RowDraws.past_the_guard``), at the clock the trainer's draws read
+    (``RowDraws.for_experiment``, which hands it the frame interval in the cell's time unit and the fine step the set
+    simulation call reads for an experiment on a box). It draws no row, so it holds no prior and builds nothing else of
+    the trainer's draws: only the guard is read of it."""
+
+    def __init__(self, cfg, prior, family, grid, *, dt_exp: float, dt_nd_min: float, **_draws):
+        self.dt_exp, self.dt_nd_min = float(dt_exp), float(dt_nd_min)
+
+
+def truth_rows(cfg, posterior, designs: Designs, truth: torch.Tensor) -> Rows:
+    """The truth ``truth`` (the box's parameters in its order, physical) as one row for the set posterior ``posterior``
+    at ``designs`` (``design_of``'s, one row): its simulator's parameters (``set_training.to_typed``) and its
+    coordinates, through the posterior's log box, z-scored by its own mean and spread. Refused under the cell when its
+    time scale would take the design's longest recording past the fine-step guard (the module's account)."""
+    physical = torch.as_tensor(truth).detach().to("cpu", torch.float64).reshape(1, -1)
+    names = list(cfg.params_dict)
+    nd, rescale = set_training.to_typed(physical, names, registry.get(cfg.model).compiled.param_names)
+    column = int(cfg.rescale_idx["t_scale"])
+    longest = designs.frames.max(dim=1).values
+    guard = _GuardAtTheClock.for_experiment(cfg, None, posterior.experiment, (), log_params=(), model_names=())
+    if bool(guard.past_the_guard(rescale[:, column], longest).any()):
+        t_scale = float(physical[0, len(names) + column])
+        raise Refusal(f"The cell's time scale, t_scale = {t_scale:g} {units.cell_unit('s', cfg.units_dict)}, would take "
+                      f"the design's longest recording, of {int(longest.max()):,} frames, past the simulator's "
+                      f"fine-step guard, which the set trainer holds every row to: at this frame interval a recording "
+                      f"that long runs inside it only at a longer time scale. Shorten the design's recordings.",
+                      field="cell")
+    transform = reparam.build_inferred_bijection(cfg, log_params=list(posterior.manifest.body["transform"]["log_params"]))
+    moved = physical.to(device=reparam.transform_device(transform), dtype=cfg.hw.dtype)
+    latent = transform.inv(moved).detach().to("cpu", torch.float64)
+    theta = ((latent - posterior.theta_mean) / posterior.theta_std).to(torch.float32)
+    return Rows(theta=theta, nd=nd, rescale=rescale, designs=designs)
+
+
+@torch.no_grad()
+def simulated_truth(cfg, posterior, designs: Designs, truth: torch.Tensor, *, name: str, seed: int,
+                    device) -> Simulated:
+    """One observation of the truth ``truth`` (the box's parameters in its order, physical) for the set posterior
+    ``posterior``, simulated at ``designs`` (``design_of``'s) on the card ``device`` (the module's account of one
+    observation of a given truth): its row (``truth_rows``, which refuses a truth past the fine-step guard under the
+    cell before anything is simulated), its calls' keys and the seed of its starts' generator drawn from the check
+    ``name``'s generator at the seed ``seed``, simulated with torch's generators seeded from the check's seed and left as
+    they were. The same truth, check and seed simulated again give the same bits."""
+    rows = truth_rows(cfg, posterior, designs, truth)
+    generator = check_generator(name, seed)
+    training = posterior.manifest.body["training"]
+    calls = set_training.split_calls(rows, int(training["call_frames"]), int(training["batch_frames"]))
+    keys = [training_rows.pass_keys(generator) for _call in calls]
+    word = int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64))
+    drawn = Drawn(rows=rows, calls=tuple(calls), keys=tuple(keys), word=word, redrawn=0, past_at_the_step=0)
+    with rng.seeded(check_seed(name, seed), torch.device(device)):
+        return simulated_at(cfg, posterior, drawn, device=device)
+
+
+def channel_recordings(batch: SetBatch, row: int = 0) -> list:
+    """The recordings of the row ``row`` of the simulated ``batch``, in its slots' order, each put back in the channel's
+    units (its traces times its scale plus its offset), float64 on the processor, with whether it is finite: the
+    simulation's reduction found it so and every frame is a finite number."""
+    held = {}
+    for group in batch.groups:
+        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        for at, slot, trace, finite in zip(group.row.tolist(), group.slot.tolist(), raw.to("cpu"),
+                                           group.finite.tolist()):
+            if at == row:
+                held[slot] = (trace, bool(finite) and bool(torch.isfinite(trace).all()))
+    return [held[slot] for slot in sorted(held)]
 
 
 # ── the reading and the draws ────────────────────────────────────────────────────────────────────────────────────────

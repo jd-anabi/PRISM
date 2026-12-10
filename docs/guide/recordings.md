@@ -1098,6 +1098,31 @@ experiment's own recordings are one of its family's designs
 ([The reader's rules](#the-readers-rules)), so the reader refuses any of the three that the
 development family could not draw.
 
+### The bench experiment
+
+Bench recordings given as a table, each row a file, its frames, the tones it was driven by (none
+for a spontaneous recording) and its frame interval, are an experiment of their own:
+`core.experiments.bench_experiment` makes it, for the experiment a set posterior was trained for,
+and `write_bench_experiment` writes it as `<name>.json` in the model's
+`Resources/Models/<model>/experiments/bench/` folder (`core.config.bench_experiments_folder`), so
+that a listing of the model's own experiments holds none of them. It holds the training's model,
+channel, frame interval and family, so that its recordings are read against the family the
+posterior was trained on, and its recordings are the rows, in their order, each of the length its
+frames take at the training's frame interval. Each distinct drive is one condition, every tone a
+sine on the family's one entry point at its amplitude, frequency and phase, with no offset, named
+`tone_<hz>` for one tone and `tones_<hz>_<hz>` for several, the frequencies from the lowest, each
+written in its shortest form with its point written `p` (31.64 Hz is `tone_31p64`); a second drive
+of the same frequencies is named with `_v2`, a third with `_v3`.
+
+A row at another frame interval than the training's is refused, naming the row by its place, from
+1, and its file: the training read its recordings at that frame interval alone. So is a row of fewer
+than 2 frames or of a number of frames that is not whole, and a driven row when the family drives
+other than one entry point. The writer takes its name from the observation the recordings are
+written under: the same text already in its file, with LF line ends or with CRLF, is reused and
+nothing is written; another text there is refused under the observation's name, and the file left
+as it was. A length the family does not draw is refused by the writer, as the reader would refuse
+it. No front end writes one yet; the [sets](command-line.md#sets) family reads one as `bench/NAME`.
+
 ### Drawing designs from a family
 
 The designs a training draws from an experiment's family are drawn by `core.SBI.design_draws`, which

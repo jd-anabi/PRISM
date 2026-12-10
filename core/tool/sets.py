@@ -5,8 +5,9 @@ conditions.
 given ``--trainings``, several in turn, each from its own seed, and averages them (core/SBI/set_average.py);
 ``average`` averages several set trainings of one design into one posterior that draws from each in turn, written as a
 posterior of its own (core/SBI/set_average.py), ``--posterior`` given once a member, the first's coordinates the
-average's; ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none
-(core/SBI/set_inference.py); ``sbc`` calibrates one at a design, the recordings an experiment gives, on observations
+average's; ``infer`` draws from one given bench recordings, each under one of the experiment's conditions or under none,
+or given a cell's values simulated at a design (core/SBI/set_inference.py), ``--experiment`` with ``--recording`` and
+``--cell`` with ``--design`` one or the other; ``sbc`` calibrates one at a design, the recordings an experiment gives, on observations
 simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws against an observation by statistics a person
 can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
 ``--observation`` one or the other, and ``--observations`` and ``--no-references`` a usage error beside
@@ -23,9 +24,11 @@ argparse error rather than a setting silently ignored; every parser of the famil
 so a prefix of a longer option is no option.
 
 THE EXPERIMENT is named by its name: the file of that name, with ``.json``, in the model's folder of experiments, read
-when the handler runs. A name with a folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``
-name one the same way; a design file the reader refuses is refused under the design, since there it is the design that
-is at fault.
+when the handler runs; or by the bench folder's name, a slash and its name (a backslash read as the slash), the file of
+that name in the model's folder of bench experiments inside it (``config.bench_experiments_folder``). A name with any
+other folder in it is a usage error. ``sbc``'s, ``ppc``'s and ``step``'s ``--design``, and ``infer``'s beside
+``--cell``, name one the same way; a design file the reader refuses is refused under the design, since there it is the
+design that is at fault.
 
 THE FLAGS. Every flag is one keyword of its stage, given only when the flag is, so that each default stays with the
 stage that owns it. Three are not handed on as typed. ``--budget-minutes`` is given in minutes, and the handler hands
@@ -53,7 +56,11 @@ given, and nothing otherwise.
 ``--n-directions`` answer to ``--level`` and ``--directions`` too, the flags a refusal of the level or the count names.
 ``timing``'s flags are ``train``'s but ``--resume-fit``, ``--trainings`` and ``--continue-after``, since it times one
 training and resumes nothing, and are handed on as ``train``'s are. ``infer``'s ``--observation-name`` is the name its
-observation is written under, handed on only when given.
+observation is written under, handed on only when given. ``infer``'s two forms are one or the other: recordings
+(``--experiment`` and ``--recording``, ``--frame-interval`` theirs) or a cell simulated at a design (``--cell``, its
+file handed on as typed, and ``--design``, ``--seed`` its simulation's, handed on only when given, so that the stage
+draws one and records it); both, neither, a flag of one form without its other, ``--seed`` beside recordings and
+``--frame-interval`` beside a cell are usage errors, and the cell's form is handed the configuration's device.
 
 THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``, ``step``,
 ``input-use`` and ``round``, consents to reading a narrowed posterior, and on ``average`` to averaging the narrowed
@@ -190,11 +197,16 @@ def _value_flag(p, leaf, *flags, help, **kw):
 
 # ── what a flag gives ────────────────────────────────────────────────────────────────────────────────────────────────
 def _experiment_name(name: str, flag: str = "--experiment", example: str = "development") -> str:
-    """``flag``'s name of an experiment; a usage error for a name that is empty or holds a folder."""
-    if not name or Path(name).name != name or name in (".", ".."):
+    """``flag``'s name of an experiment: its name, or the bench folder's name, a slash and its name, for one of the
+    model's bench experiments (a backslash read as the slash), given back with the slash; a usage error for a name that
+    is empty or holds any other folder."""
+    from core.experiments import BENCH_FOLDER
+    folder, slash, stem = str(name or "").replace("\\", "/").rpartition("/")
+    if (slash and folder != BENCH_FOLDER) or not stem or stem in (".", "..") or Path(stem).name != stem:
         raise UsageError(f"{flag} {name!r}: name an experiment of the model's by its name, the name of its file "
-                         f"in the model's folder of experiments without .json, with no folder: {example}, say.")
-    return name
+                         f"in the model's folder of experiments without .json, with no folder but {BENCH_FOLDER}/ for "
+                         f"a bench experiment: {example}, or {BENCH_FOLDER}/bench_1, say.")
+    return f"{BENCH_FOLDER}/{stem}" if slash else stem
 
 
 def _chosen_sets(specs) -> "tuple | None":
@@ -247,8 +259,12 @@ def _config(args):
 
 
 def _experiment(cfg, name: str):
+    """The experiment ``name`` (``_experiment_name``'s) of the configuration's model: in its folder of experiments, or
+    in its folder of bench experiments for a name below it."""
     from core import config, experiments
-    return experiments.read_experiment(config.experiments_folder(cfg.model) / f"{name}.json")
+    folder, _slash, stem = name.rpartition("/")
+    found = config.bench_experiments_folder(cfg.model) if folder else config.experiments_folder(cfg.model)
+    return experiments.read_experiment(found / f"{stem}.json")
 
 
 def _design(cfg, name: str):
@@ -357,7 +373,39 @@ def _average(args, store) -> int:
     return 0
 
 
+def _cell_form(args) -> bool:
+    """Whether ``infer`` simulates a cell at a design (``--cell``, ``--design``) rather than reading recordings
+    (``--experiment``, ``--recording``); a usage error for both forms or neither, a flag of one form without its other,
+    and ``--seed`` beside recordings or ``--frame-interval`` beside a cell."""
+    cell = args.cell is not None or args.design is not None
+    recorded = args.experiment is not None or bool(args.recordings)
+    if cell and recorded:
+        raise UsageError("--cell and --design simulate a cell at a design, and --experiment and --recording read "
+                         "recordings: give one or the other.")
+    if not cell and not recorded:
+        raise UsageError("give --experiment and --recording to read recordings, or --cell and --design to simulate a "
+                         "cell at a design.")
+    if cell:
+        if args.cell is None:
+            raise UsageError("--design names the design a cell is simulated at: give the cell's file with --cell.")
+        if args.design is None:
+            raise UsageError("--cell is simulated at a design: name it with --design.")
+        if args.frame_interval is not None:
+            raise UsageError("--frame-interval is the frame interval of recordings given: a cell is simulated at its "
+                             "design's own.")
+        return True
+    if args.experiment is None:
+        raise UsageError("--recording is read under an experiment: name it with --experiment.")
+    if not args.recordings:
+        raise UsageError("--experiment names the experiment recordings were made under: give each with --recording.")
+    if args.seed is not None:
+        raise UsageError("--seed seeds a cell's simulation: it means nothing beside recordings.")
+    return False
+
+
 def _infer(args, store) -> int:
+    if _cell_form(args):
+        return _infer_cell(args, store)
     name = _experiment_name(args.experiment)
     given = _given_recordings(args.recordings)
     from core.SBI import set_inference, set_records
@@ -368,6 +416,24 @@ def _infer(args, store) -> int:
     inference = set_inference.infer_sets(cfg, posterior, experiment, given, name=args.name, note=args.note,
                                          store=store, **knobs(args, "n_samples", "frame_interval", "observation_name"),
                                          **_accepted(args))
+    return _inference_reported(store, inference)
+
+
+def _infer_cell(args, store) -> int:
+    name = _experiment_name(args.design, "--design", "bench")
+    from core.SBI import set_inference, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
+    design = _design(cfg, name)
+    inference = set_inference.infer_cell_sets(cfg, posterior, design, args.cell, device=str(cfg.hw.device),
+                                              name=args.name, note=args.note, store=store,
+                                              **knobs(args, "seed", "n_samples", "observation_name"),
+                                              **_accepted(args))
+    return _inference_reported(store, inference)
+
+
+def _inference_reported(store, inference) -> int:
+    """The observation an inference wrote reported, then the inference."""
     observation = inference.manifest.parents.get("observation")
     if observation:
         report(SimpleNamespace(kind="observation", path=store.path("observation", observation)))
@@ -578,34 +644,27 @@ def _simulated_recordings(cfg, posterior, prior, design, *, seed: int, device: s
     inference reads, one ``.npy`` of float64 a recording: each as an inference is given it (``GivenRecording``), and
     the frames written, in the design's order. A recording that is not finite is refused here, by its number: the
     inference would refuse its file."""
-    import numpy as np
-    import torch
     from core.SBI import set_calibration, set_inference
     designs = set_calibration.design_of(cfg, posterior, design)
     simulated = set_calibration.simulated_observations(cfg, posterior, prior, designs, count=1, name="smoke",
                                                        seed=seed, device=device)
-    traces = {}
-    for group in simulated.batch.groups:
-        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
-        for slot, trace, finite in zip(group.slot.tolist(), raw, group.finite.tolist()):
-            traces[slot] = (trace, bool(finite) and bool(torch.isfinite(trace).all()))
     recordings, written = [], []
-    for slot, recording in enumerate(design.recordings):
-        trace, finite = traces[slot]
+    for slot, (recording, (trace, finite)) in enumerate(zip(design.recordings,
+                                                            set_calibration.channel_recordings(simulated.batch))):
         if not finite:
             raise RuntimeError(f"recording {slot + 1} of the observation simulated at the design '{design.name}' is not "
                                f"finite, so no inference could read its file; another seed draws another truth.")
-        frames = trace.numpy().astype(np.float64)
-        path = folder / f"recording-{slot + 1}.npy"
-        np.save(path, frames)
+        path = folder / set_inference.recording_file_name(slot + 1)
+        path.write_bytes(set_inference.recording_file(trace))
         recordings.append(set_inference.GivenRecording(str(path), recording.condition, design.frame_interval))
-        written.append(torch.from_numpy(frames))
+        written.append(trace)
     return recordings, written
 
 
 # ── the parsers ──────────────────────────────────────────────────────────────────────────────────────────────────────
-_EXPERIMENT_HELP = ("the experiment the recordings are made under, by its name: its file in the model's folder of "
-                    "experiments, without .json")
+#: How a flag names an experiment's file, in the model's folder of experiments or in its folder of bench experiments.
+_NAMED = "its file in the model's folder of experiments, without .json, or bench/ and its name for a bench experiment"
+_EXPERIMENT_HELP = f"the experiment the recordings are made under, by its name: {_NAMED}"
 
 
 def _accept_flags(p, *, other_observation: bool) -> None:
@@ -713,21 +772,30 @@ def _register_smoke(modes) -> None:
 
 
 def _register_infer(modes) -> None:
-    text = "draw a set posterior's samples given bench recordings made under an experiment's conditions"
+    text = ("draw a set posterior's samples given bench recordings made under an experiment's conditions, or given a "
+            "cell simulated at a design")
     infer = modes.add_parser("infer", help=text, description=text, allow_abbrev=False)
     add_config_flags(infer, chi=False)
     add_name_flags(infer)
     infer.add_argument("--posterior", required=True, metavar="REF",
                        help="the set posterior to draw from: its name, or its id")
-    infer.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
-    infer.add_argument("--recording", dest="recordings", action="append", required=True,
+    infer.add_argument("--experiment", default=None, metavar="NAME",
+                       help=_EXPERIMENT_HELP + "; with --recording, and not with --cell")
+    infer.add_argument("--recording", dest="recordings", action="append", default=None,
                        metavar="PATH=CONDITION[@S]",
                        help="a recording: its file (.npy, or .csv whose last column is read), = and the experiment's "
                             "condition it was recorded under (spontaneous for none, so no condition of the "
                             "experiment's may be named spontaneous), and @ and the seconds between its frames; give "
-                            "it once a recording")
+                            "it once a recording, with --experiment")
     _value_flag(infer, _INFER, "--frame-interval", type=float, default=None, metavar="S",
                 help="the seconds between the frames of each recording that gives none after @")
+    infer.add_argument("--cell", default=None, metavar="PATH",
+                       help="a cell file whose values are simulated at --design, on the card, in place of recordings")
+    infer.add_argument("--design", default=None, metavar="NAME",
+                       help="the experiment whose recordings the cell is simulated at, by its name, as --experiment "
+                            "names one; with --cell")
+    _value_flag(infer, _INFER, "--seed", type=int, default=None, metavar="N",
+                help="the seed the cell's simulation draws its keys and its starts from; with --cell")
     _value_flag(infer, _INFER, "--n-samples", type=int, default=None, metavar="N",
                 help="the samples drawn from the posterior")
     _value_flag(infer, _INFER, "--observation-name", default=None, metavar="TEXT",
@@ -744,8 +812,7 @@ def _register_sbc(modes) -> None:
     sbc.add_argument("--posterior", required=True, metavar="REF",
                      help="the set posterior to calibrate: its name, or its id")
     sbc.add_argument("--design", required=True, metavar="NAME",
-                     help="the experiment whose recordings are the design, by its name: its file in the model's "
-                          "folder of experiments, without .json")
+                     help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
     _value_flag(sbc, _SBC, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design, their truths drawn from the posterior's prior")
     _value_flag(sbc, _SBC, "--n-samples", type=int, default=None, metavar="N",
@@ -770,8 +837,8 @@ def _register_ppc(modes) -> None:
                      help="the set posterior to check: its name, or its id")
     read = ppc.add_mutually_exclusive_group(required=True)
     read.add_argument("--design", default=None, metavar="NAME",
-                      help="the experiment whose recordings are the design, by its name: its file in the model's "
-                           "folder of experiments, without .json; observations are simulated there")
+                      help=f"the experiment whose recordings are the design, by its name: {_NAMED}; observations "
+                           "are simulated there")
     read.add_argument("--observation", default=None, metavar="REF",
                       help="one observation an inference from sets of recordings wrote: its name, or its id")
     _value_flag(ppc, _PPC, "--observations", type=int, default=None, metavar="N",
@@ -796,8 +863,7 @@ def _register_step(modes) -> None:
     step.add_argument("--posterior", required=True, metavar="REF",
                       help="the set posterior to check: its name, or its id")
     step.add_argument("--design", required=True, metavar="NAME",
-                      help="the experiment whose recordings are the design, by its name: its file in the model's "
-                           "folder of experiments, without .json")
+                      help=f"the experiment whose recordings are the design, by its name: {_NAMED}")
     _value_flag(step, _STEP, "--observations", type=int, default=None, metavar="N",
                 help="the observations simulated at the design at both steps, their truths drawn from the "
                      "posterior's prior")

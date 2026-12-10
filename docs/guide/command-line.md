@@ -660,7 +660,7 @@ conditions or under none ([The experiment file](recordings.md#the-experiment-fil
 a set posterior on a prior, over the recordings the experiment's family draws, or several in turn,
 each from its own seed, and averages them; `average` averages
 several such trainings of one design into one posterior that draws from each in turn; `infer` draws
-from one given bench recordings; `sbc` calibrates one at a design, the recordings an experiment
+from one given bench recordings, or given a cell simulated at a design; `sbc` calibrates one at a design, the recordings an experiment
 gives, on observations simulated there; `ppc` checks one's draws against observations by statistics a person
 can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
 observations simulated at half the step as it reads them at the step, at a design; `input-use`
@@ -670,9 +670,12 @@ does, on rows drawn from its prior inside a region along its own principal axes,
 observation's design; `timing` times a short training, its preparation, one pass and that pass's
 validation, and estimates the training's length up to its cap, keeping no training; and `smoke`
 runs the whole route end to end at small sizes on the card, as [smoke](#smoke) runs today's.
-`train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`
-and `step` their design (`--design NAME`): the file `NAME.json` in the model's `experiments/`
-folder, read when the command runs. The ten build their
+`train`, `timing` and `infer` name the experiment by its name (`--experiment NAME`), and `sbc`, `ppc`,
+`step` and `infer` beside `--cell` their design (`--design NAME`): the file `NAME.json` in the model's
+`experiments/` folder, read when the command runs; or `bench/NAME` (`bench\NAME` alike), the file
+`NAME.json` in its `experiments/bench/` folder, where a bench experiment written from a table of bench
+recordings stands ([The bench experiment](recordings.md#the-bench-experiment)). A name with any other
+folder in it is a usage error. The ten build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -853,15 +856,24 @@ made under one of the experiment's conditions or under none. The recordings are 
 one set: a group of each length, each recording reduced at its own frame interval, with its
 condition's drive at its own frame times, as a training reduces the recordings it simulates.
 
+Or, given a cell file and a design (`--cell` and `--design`, in place of `--experiment` and
+`--recording`), draws them given the cell's values simulated once at the recordings the design
+gives, on the card (`core.SBI.set_inference.infer_cell_sets`): the recordings are put back in the
+channel's units, written as files of the observation's record, and read and drawn from as recordings
+given are, so an inference given those files reads what this one read.
+
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
 - `--name NAME` — names the inference only; see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to draw from, by name or id, one `sets train` wrote over this bounds file.
-- `--experiment NAME` — required: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
-- `--recording PATH=CONDITION[@S]` — required, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
+- `--experiment NAME` — with `--recording`: the experiment the recordings were made under, by its name; it must record the channel and the frame interval the posterior was trained on.
+- `--recording PATH=CONDITION[@S]` — with `--experiment`, once a recording: its file (a `.npy` of one dimension, or a `.csv` whose last column is read, in the channel's own unit), then `=` and the experiment's condition it was made under (`spontaneous` for none, so an experiment holding a condition of that name is refused: rename it in the experiment's file), then `@` and the seconds between its frames. The condition is read after the last `=`, and the frame interval after the `@` that follows it, so a file's name may hold either.
 - `--frame-interval S` — the seconds between the frames of every recording that gives none after `@`, handed to the inference as its own and checked as a recording's is, its refusal ending `(--frame-interval)` (default none: each recording gives its own after @).
+- `--cell PATH` — with `--design`: the cell file whose values are simulated, as [infer](#infer)'s `--cell` reads one; every parameter of the bounds file must be among them, inside its box, and a value the bounds file does not declare is warned about and left out.
+- `--design NAME` — with `--cell`: the experiment whose recordings the cell is simulated at, by its name, as `sets sbc` reads one.
+- `--seed N` — with `--cell`: the seed the cell's simulation draws its keys and its starts from; without it the stage draws one and records it, so the run is not reproduced from its command line alone (default none: one is drawn and recorded).
 - `--n-samples N` — the samples drawn from the posterior (default 1000).
 - `--observation-name TEXT` — the name the observation of the recordings is written under; without it, it is unnamed.
 - `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
@@ -880,7 +892,12 @@ warned about on stderr, by its number and its file, naming what flags it, each n
 full range the training read among them, and the inference still runs
 ([What an inference warns of](recordings.md#what-an-inference-warns-of)). With a narrowed posterior,
 `results.accepted` lists the consents it was read under: `truncated`, and `other_observation` when
-the recordings are not the observation its region was drawn around, which is warned about.
+the recordings are not the observation its region was drawn around, which is warned about. Given a
+cell, the observation's source is of kind `simulated` and holds the truth (`params`, `rescale`), the
+cell's file and its hash (`cell`), the design's name and the hash of its text (`design`) and the
+seed (`seed`); its recordings are files of its record, `recording-1.npy` and on, each a `.npy` of one
+dimension in the channel's unit, named with its hash in the source; and the inference's summary
+holds each parameter's `truth` beside its quantiles, printed beside them.
 
 **Refuses**, before any recording is reduced: a posterior that is not there, is not a set
 posterior, does not match `--bounds`, or was written in an older record format, without the range
@@ -909,8 +926,22 @@ whatever is given, naming the recording `(--recording)`; and recordings that are
 its region was drawn around, by their digest, without `--accept-other-observation`
 `(--accept-other-observation)`.
 
-**Usage errors**: an `--experiment` with a folder in it, and a `--recording` with no `=`, no file
-or no condition, or with an `@` and no number after it.
+Given a cell, it **refuses** before anything is simulated: the posterior and `--n-samples` as above;
+a device that is not the card, or no card `(--device)`; a `--seed` out of range `(--seed)`; a
+taken name, and an `--observation-name` as above; a cell file that is not there or cannot be read,
+whose values miss a parameter of the bounds file or lie off its box `(--cell)`; a design file that is
+not there or that the reader refuses, and a design the posterior cannot read, as `sets sbc` refuses
+one, a narrowed posterior's reading any design but its round's `(--design)`; and a cell whose time scale would take the design's longest recording past the
+simulator's fine-step guard, which the set trainer holds every row to `(--cell)`. Once simulated,
+before anything is read or written: a recording that is not finite `(--cell)`; and with a narrowed
+posterior, a cell's recordings that are not the observation its region was drawn around, by their
+digest, without `--accept-other-observation` `(--accept-other-observation)`. Once reduced, before anything is drawn or written, a recording that
+reduces to numbers that are not all finite `(--cell)`.
+
+**Usage errors**: an `--experiment` or a `--design` with a folder in it other than `bench`, and a
+`--recording` with no `=`, no file or no condition, or with an `@` and no number after it; both
+forms (`--cell` or `--design` beside `--experiment` or `--recording`), neither, a flag of one form
+without its other, `--seed` beside recordings and `--frame-interval` beside a cell.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 

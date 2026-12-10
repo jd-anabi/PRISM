@@ -554,3 +554,144 @@ def test_reading_an_experiment_imports_no_torch():
              "sys.exit(repr(bad) if bad else 0)")
     result = subprocess.run([sys.executable, "-c", probe], cwd=str(REPO), capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
+
+
+# ── the bench experiment, from a table of recordings ─────────────────────────────────────────────────────────────────
+def _development():
+    from core import config
+    return read_experiment(config.experiments_folder("HairBundleGatingSpring3D") / "development.json")
+
+
+def _bench_rows():
+    """A table of four bench recordings at frames of 1 ms: a spontaneous one of 10 s, two at a tone of 31.64 Hz of 2 pN
+    on F, of 10 s and 5 s, and one of 8 s at two tones, 100 Hz of 1 pN at a phase of 0.5 rad and 10 Hz of 3 pN."""
+    from core.experiments import BenchRecording, Tone
+    return [BenchRecording("quiet.npy", 10_000, (), 0.001),
+            BenchRecording("a.npy", 10_000, (Tone(31.64, 2e-12),), 0.001),
+            BenchRecording("b.npy", 5_000, (Tone(31.64, 2e-12),), 0.001),
+            BenchRecording("c.npy", 8_000, (Tone(100.0, 1e-12, 0.5), Tone(10.0, 3e-12)), 0.001)]
+
+
+def test_a_bench_experiment_is_written_from_a_table_in_canonical_form(tmp_path):
+    """A table of bench recordings is an experiment of its own: one condition a distinct drive, each tone a ``sin`` on
+    the family's entry point, its offset 0, named ``tone_<hz>`` for one tone and ``tones_<hz>_<hz>`` for several, the
+    frequencies from the lowest, a point written p; two recordings at one drive share its condition and a spontaneous
+    one has none; each length the recording's frames times the training's frame interval. A second drive of the same
+    frequencies is named apart. Written, it is its file's canonical text, and reads back equal."""
+    from core.experiments import BenchRecording, Tone, bench_experiment, write_bench_experiment
+    trained_for = _development()
+    experiment = bench_experiment("bench_1", trained_for=trained_for, recordings=_bench_rows())
+    tone = Condition("tone_31p64", (ComponentSpec("sin", "F", {"amp": 2e-12, "freq": 31.64, "phase": 0.0,
+                                                               "offset": 0.0}, 1),))
+    two = Condition("tones_10_100", (ComponentSpec("sin", "F", {"amp": 3e-12, "freq": 10.0, "phase": 0.0, "offset": 0.0},
+                                                   1),
+                                     ComponentSpec("sin", "F", {"amp": 1e-12, "freq": 100.0, "phase": 0.5,
+                                                                "offset": 0.0}, 1)))
+    assert experiment.conditions == (tone, two)
+    assert experiment.recordings == (Recording(None, 10.0), Recording("tone_31p64", 10.0),
+                                     Recording("tone_31p64", 5.0), Recording("tones_10_100", 8.0))
+    assert (experiment.name, experiment.model) == ("bench_1", trained_for.model)
+    path = write_bench_experiment(experiment, tmp_path / "bench")
+    assert path == tmp_path / "bench" / "bench_1.json"
+    assert path.read_bytes().decode("utf-8") == experiment_text(experiment)
+    assert read_experiment(path) == experiment
+    louder = bench_experiment("bench_2", trained_for=trained_for,
+                              recordings=[*_bench_rows(), BenchRecording("d.npy", 2_000, (Tone(31.64, 4e-12),), 0.001)])
+    assert [condition.name for condition in louder.conditions] == ["tone_31p64", "tones_10_100", "tone_31p64_v2"]
+    assert louder.recordings[-1] == Recording("tone_31p64_v2", 2.0)
+    assert read_experiment(write_bench_experiment(louder, tmp_path / "bench")) == louder
+
+
+def test_the_same_bench_experiment_is_reused_and_another_of_its_name_refused(tmp_path):
+    """Written again, the same experiment finds its own text there, with LF line ends or every one a CRLF, and is reused:
+    nothing is written. Another experiment of the same name is refused under the observation's name, whose name it
+    takes, the file left as it was."""
+    from core.experiments import BenchRecording, bench_experiment, write_bench_experiment
+    experiment = bench_experiment("bench_1", trained_for=_development(), recordings=_bench_rows())
+    folder = tmp_path / "bench"
+    path = write_bench_experiment(experiment, folder)
+    written = path.read_bytes()
+    stamp = path.stat().st_mtime_ns
+    assert write_bench_experiment(experiment, folder) == path
+    assert path.read_bytes() == written and path.stat().st_mtime_ns == stamp
+    path.write_bytes(written.replace(b"\n", b"\r\n"))
+    crlf = path.read_bytes()
+    assert write_bench_experiment(experiment, folder) == path and path.read_bytes() == crlf
+    other = bench_experiment("bench_1", trained_for=_development(),
+                             recordings=[BenchRecording("quiet.npy", 2_000, (), 0.001)])
+    with pytest.raises(Refusal) as refused:
+        write_bench_experiment(other, folder)
+    assert refused.value.field == "observation_name" and "'bench_1'" in str(refused.value), str(refused.value)
+    assert path.read_bytes() == crlf
+    assert sorted(one.name for one in folder.iterdir()) == ["bench_1.json"]
+
+
+def test_a_bench_experiment_holds_the_trainings_channel_interval_and_family():
+    """A bench experiment records the channel the training recorded, at its frame interval, and its family is the
+    training's, so that a design of it is checked against the family the posterior was trained on; its tones are on
+    the family's entry point. The training's own conditions and recordings are not carried."""
+    from core.experiments import BenchRecording, Tone, bench_experiment
+    development = _development()
+    trained_for = replace(development, name="trained", channels=(Channel("x", "x", "x_scale", 0.0, 0.5),),
+                          family=replace(development.family, entry_points=("F",), length=Box(1.0, 20.0, "log")))
+    experiment = bench_experiment("bench_3", trained_for=trained_for,
+                                  recordings=[BenchRecording("a.npy", 15_000, (Tone(31.64, 2e-12),), 0.001)])
+    assert experiment.channels == trained_for.channels
+    assert experiment.frame_interval == trained_for.frame_interval == 0.001
+    assert experiment.family == trained_for.family
+    assert [component.entry_point for condition in experiment.conditions for component in condition.components] == ["F"]
+    assert experiment.recordings == (Recording("tone_31p64", 15.0),)
+    assert experiment.about and experiment.about != development.about
+    experiment_text(experiment)
+
+
+def test_the_bench_folder_is_not_a_family_of_the_models_top_folder(tmp_path, monkeypatch):
+    """The bench experiments stand in the ``bench`` folder inside the model's folder of experiments: a listing of the
+    model's experiments, which reads that folder alone and not the folders inside it, holds none of them. A bench
+    experiment written there reads back, its folder not taken for a model's."""
+    from core import config
+    from core.experiments import BENCH_FOLDER, bench_experiment, write_bench_experiment
+    development = _development()
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path)
+    model = "HairBundleGatingSpring3D"
+    assert config.bench_experiments_folder(model) == config.experiments_folder(model) / BENCH_FOLDER
+    assert BENCH_FOLDER == "bench"
+    top = config.experiments_folder(model)
+    top.mkdir(parents=True)
+    (top / "development.json").write_bytes(experiment_text(development).encode("utf-8"))
+    experiment = bench_experiment("bench_1", trained_for=development, recordings=_bench_rows())
+    path = write_bench_experiment(experiment, config.bench_experiments_folder(model))
+    assert path.parent == top / "bench" and read_experiment(path) == experiment
+    assert sorted(one.name for one in top.glob("*.json")) == ["development.json"]
+
+
+def test_a_bench_row_at_another_frame_interval_is_refused_naming_its_place(tmp_path):
+    """The training read its recordings at its own frame interval, so a row of the table at another is refused under
+    the recordings, naming the row by its place, from 1, and its file, with both intervals; nothing is written. A row
+    at the training's interval up to its last bits is taken. So are a row of fewer than two frames, and a row of
+    tones on a family that drives no entry point, each refused naming its place."""
+    from core.experiments import BenchRecording, Tone, bench_experiment
+    trained_for = _development()
+    rows = _bench_rows()
+    rows[1] = replace(rows[1], frame_interval=0.002)
+    with pytest.raises(Refusal) as refused:
+        bench_experiment("bench_1", trained_for=trained_for, recordings=rows)
+    said = str(refused.value)
+    assert refused.value.field == "recordings" and "Recording 2 ('a.npy')" in said, said
+    assert "0.002" in said and "0.001" in said, said
+    rows[1] = replace(rows[1], frame_interval=0.001 * (1 + 1e-12))
+    assert bench_experiment("bench_1", trained_for=trained_for, recordings=rows).recordings[1].length == 10.0
+    for bad, place in (([BenchRecording("q.npy", 1, (), 0.001)], "Recording 1 ('q.npy')"),
+                       ([BenchRecording("q.npy", 100, (), 0.001), BenchRecording("t.npy", 100.5, (), 0.001)],
+                        "Recording 2 ('t.npy')")):
+        with pytest.raises(Refusal) as refused:
+            bench_experiment("bench_1", trained_for=trained_for, recordings=bad)
+        assert refused.value.field == "recordings" and place in str(refused.value), str(refused.value)
+    quiet = replace(trained_for, family=replace(trained_for.family, entry_points=(), kinds={}, boxes={},
+                                                conditions=(0, 0)))
+    with pytest.raises(Refusal) as refused:
+        bench_experiment("bench_1", trained_for=quiet,
+                         recordings=[BenchRecording("q.npy", 2_000, (), 0.001),
+                                     BenchRecording("t.npy", 2_000, (Tone(31.64, 2e-12),), 0.001)])
+    assert refused.value.field == "recordings" and "Recording 2 ('t.npy')" in str(refused.value), str(refused.value)
+    assert list(tmp_path.iterdir()) == []

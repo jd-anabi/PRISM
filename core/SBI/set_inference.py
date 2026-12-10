@@ -73,6 +73,22 @@ recordings). An observation simulated from a known truth (``write_set_observatio
 source, of kind ``"simulated"``, its non-dimensional parameters under ``params`` and its dimensional ones under
 ``rescale``; a bench observation's source is of kind ``"experimental"``.
 
+A CELL SIMULATED AT A DESIGN (``infer_cell_sets``). A cell file's values, read as today's inference reads a cell
+(``cli.load_and_validate_gt``) and checked against the box, under the cell, are one truth, simulated once at the
+recordings a design gives (``set_calibration.design_of``, every refusal of it under the design), on the card, as one
+observation of a given truth (``set_calibration.simulated_truth``, its time scale held to the fine-step guard under the
+cell, its keys and its starts drawn from the generator of the check ``CELL_CHECK`` at the seed given or drawn and
+recorded). Its recordings, put back in the channel's units (``set_calibration.channel_recordings``), are recordings as
+an inference is given them, at the design's frame interval, each named by its file in the observation's record,
+``recording-<k>.npy`` (``recording_file_name``), the file an inference reads (``recording_file``): a recording that is
+not finite is refused under the cell. They are then read and drawn from as an inference reads and draws from its
+recordings, a recording that reduces to numbers not all finite refused under the cell, and written as an inference
+writes them: the observation's record holds each recording's file beside its recordings, its source of kind
+``"simulated"`` holds the truth (``params``, ``rescale``), the cell's file and its hash (``cell``), the design's name
+and the hash of its text (``design``) and the seed (``seed``); the inference's results hold each parameter's truth
+(``truth``) beside its quantiles. A narrowed posterior reads it as it reads recordings, its design under the design.
+The observation's recordings are the inference's own, so an inference given its files reads what this one read.
+
 A NARROWED POSTERIOR'S READING (``narrowed_reading``). A posterior a narrowing round trained (core/SBI/set_rounds.py)
 was trained inside a region drawn around one observation, at that observation's design. Recordings of another design
 (another count of recordings, or a recording under another condition, its components set otherwise among them, or of
@@ -83,25 +99,29 @@ consent recorded. The inference's results then hold, under ``accepted``, the con
 that one after them; an amortized posterior's results hold no ``accepted``.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets infer``
-(core/tool/sets.py) reaches this module, ``sets sbc`` through the calibration's checks of a design and its reading of
-the observations it simulates, and ``sets ppc`` through those and the observation read back; the window does not yet.
+(core/tool/sets.py) reaches this module, its recordings and its cell at a design, ``sets sbc`` through the
+calibration's checks of a design and its reading of the observations it simulates, and ``sets ppc`` through those and
+the observation read back; the window does not yet.
 """
 from __future__ import annotations
 
 import functools
 import hashlib
+import io
 import json
 import logging
 import math
 import numbers
 import pickle
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import numpy as np
 import torch
 
-from core import drives, experiments, registry
+from core import config, drives, experiments, registry, rng
 from core.artifacts import provenance
 from core.artifacts.store import Loaded, StoreError, check_if_name_taken, resolve_store
 from core.Helpers import file_manager, units
@@ -122,6 +142,8 @@ N_SAMPLES = 1000
 INTERVAL_TOLERANCE = 0.01
 #: The observation's file of recordings.
 RECORDINGS_FILE = "recordings.pt"
+#: The check a cell simulated at a design draws its keys and its starts as (``set_calibration.check_seed``).
+CELL_CHECK = "simulated cell"
 #: The quantiles each parameter's summary reads.
 _QUANTILES = (0.05, 0.5, 0.95)
 
@@ -653,30 +675,57 @@ def condition_record(condition) -> "dict | None":
                             "sign": int(component.sign)} for component in condition.components]}
 
 
+def recording_file_name(number: int) -> str:
+    """The name of the file of a simulated cell's recording ``number``, from 1, in its observation's record."""
+    return f"recording-{int(number)}.npy"
+
+
+def recording_file(trace: torch.Tensor) -> bytes:
+    """The recording ``trace`` as the file an inference reads: a ``.npy`` of one dimension, float64, in the channel's
+    units."""
+    held = io.BytesIO()
+    np.save(held, trace.detach().to("cpu", torch.float64).reshape(-1).numpy())
+    return held.getvalue()
+
+
 def write_set_observation(store, cfg, experiment, observed: Sequence[Observed], *, width: int,
                           truth: "torch.Tensor | None" = None, name: str = "",
-                          if_name_taken: str = "refuse") -> str:
+                          if_name_taken: str = "refuse", own_files: bool = False, cell: "dict | None" = None,
+                          design: "dict | None" = None, seed: "int | None" = None) -> str:
     """Write the observation of the recordings ``observed`` (``checked``'s, or recordings simulated as they would be),
     made under ``experiment``, read into a representation of ``width``, to ``store`` (the module's account), under
     ``name`` (unnamed when blank; ``if_name_taken`` says what is done with a name another observation holds); with
     ``truth``, the parameters they were simulated from in the box's order, its source is ``"simulated"`` and holds
-    them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. Returns
-    its id."""
+    them, its non-dimensional parameters under ``params`` and its dimensional ones under ``rescale``, by name. With
+    ``own_files``, each recording is a file of the record too, ``recording_file_name``'s, holding ``recording_file``'s
+    bytes, and its source names that file and its hash; ``cell``, ``design`` and ``seed``, what a cell simulated at a
+    design was simulated from (the cell's file and its hash, the design's name and the hash of its text, the seed),
+    are held in the source under those keys when given. Returns its id."""
     traces = [one.trace for one in observed]
     digest = recordings_digest(traces)
     (channel,) = experiment.channels
+    files = ([(recording_file_name(number), recording_file(one.trace)) for number, one in enumerate(observed, start=1)]
+             if own_files else [])
+    references = ([{"path": file_name, "sha256": hashlib.sha256(data).hexdigest()} for file_name, data in files]
+                  if own_files else [one.file for one in observed])
     source = {"kind": "experimental" if truth is None else "simulated", "experiment": experiment.name,
-              "recordings": [{"path": one.file["path"], "sha256": one.file["sha256"],
+              "recordings": [{"path": reference["path"], "sha256": reference["sha256"],
                               "condition": condition_record(one.condition), "channel": channel.name,
                               "frame_interval": float(one.given.frame_interval), "frames": one.frames,
-                              "length": one.length} for one in observed]}
+                              "length": one.length} for one, reference in zip(observed, references)]}
     if truth is not None:
         values = [float(value) for value in truth.detach().to("cpu", torch.float64).reshape(-1).tolist()]
         names = list(cfg.params_dict)
         source["params"] = dict(zip(names, values[:len(names)]))
         source["rescale"] = dict(zip(list(cfg.rescale_params), values[len(names):]))
+    for key, value in (("cell", cell), ("design", design), ("seed", None if seed is None else int(seed))):
+        if value is not None:
+            source[key] = value
     with store.create("observation", cfg, name=name, if_name_taken=if_name_taken) as w:
         file_manager.atomic_torch_save({"recordings": traces}, w.payload(RECORDINGS_FILE))
+        # Each file is a payload of the record, which is whole only once its manifest, written last, is there.
+        for file_name, data in files:
+            w.payload(file_name).write_bytes(data)
         w.fingerprints["x_obs"] = digest
         w.body = {
             "mode": "sets",
@@ -819,8 +868,66 @@ def _described(summary: list[dict]) -> str:
     names = [entry["name"] + (" (assumed input)" if entry["assumed"] else "") for entry in summary]
     width = max((len(name) for name in names), default=0)
     rows = [f"  {name:<{width}s}  {shown(entry['q05'])} / {shown(entry['median'])} / {shown(entry['q95'])}"
+            + (f"  (truth {shown(entry['truth'])})" if "truth" in entry else "")
             for name, entry in zip(names, summary)]
     return "\n".join(["[sets] posterior summary (5 % / median / 95 %):", *rows])
+
+
+def _drawn(cfg, posterior, experiment, observed: Sequence[Observed], n: int,
+           truth: "torch.Tensor | None" = None) -> tuple:
+    """The recordings ``observed`` reduced (``observed_batch``), read (``read``) and drawn from ``n`` times
+    (``draws``): the samples, each parameter's summary, its truth beside it when ``truth`` is given, logged, and each
+    recording's in-distribution reading."""
+    batch, tags = observed_batch(cfg, posterior, experiment, observed)
+    representation, readings = read(posterior, batch, tags, observed)
+    samples = draws(cfg, posterior, representation, n)
+    keys = list(cfg.params_dict) + list(cfg.rescale_params)
+    summary = _summary(samples, keys, cfg.assumed_params)
+    if truth is not None:
+        for entry, value in zip(summary, truth.detach().to("cpu", torch.float64).reshape(-1).tolist()):
+            entry["truth"] = float(value)
+    log.info(_described(summary))
+    return samples, summary, readings
+
+
+def _inference_written(store, cfg, posterior, experiment, observed: Sequence[Observed], drawn: tuple, n: int,
+                       accepted, *, name: str, note: str, observation_name: str, if_name_taken: str,
+                       **observation) -> object:
+    """The observation of the recordings ``observed`` written (``write_set_observation``, given ``observation``'s
+    keywords), a name taken meanwhile under the observation's name, and then the inference of ``drawn`` (``_drawn``'s)
+    written, each record only once it is whole; the inference read back."""
+    samples, summary, readings = drawn
+    digest = recordings_digest([one.trace for one in observed])
+    try:
+        written = write_set_observation(store, cfg, experiment, observed, width=posterior.encoder.width,
+                                        name=observation_name, if_name_taken=if_name_taken, **observation)
+    except Refusal as error:
+        if error.field != "name":
+            raise
+        raise Refusal(str(error), field="observation_name") from None
+    results = {"posterior_summary": summary, "n_samples": n, "recordings": readings,
+               "in_distribution_checked": posterior.spread is not None}
+    if accepted is not None:
+        results["accepted"] = accepted
+    with store.create("inference", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
+        file_manager.atomic_torch_save(samples, w.payload("samples.pt"))
+        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+        w.parents = {"posterior": posterior.id, "observation": written}
+        w.fingerprints["x_obs"] = digest
+        w.config.update({"n_samples": n})
+        w.body = {"results": results}
+    return store.load_inference(w.id)
+
+
+def _free_names(store, name: str, observation_name: str, if_name_taken: str) -> None:
+    """Refuse the inference's name taken, under the name; the observation's taken or no name, under the observation's
+    name; and an ``if_name_taken`` that is neither answer."""
+    store.assert_name_free("inference", name)
+    try:
+        store.assert_name_free("observation", observation_name)
+    except Refusal as error:
+        raise Refusal(str(error), field="observation_name") from None
+    check_if_name_taken(if_name_taken)
 
 
 @public_entry
@@ -846,47 +953,125 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
     store = resolve_store(store)
     n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
-    store.assert_name_free("inference", name)
-    try:
-        store.assert_name_free("observation", observation_name)
-    except Refusal as error:
-        raise Refusal(str(error), field="observation_name") from None
-    check_if_name_taken(if_name_taken)
+    _free_names(store, name, observation_name, if_name_taken)
     observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval)
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
                                 recordings_digest([one.trace for one in observed]), accept, design_field="recordings")
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
              f"'{_posterior_label(posterior)}', {n:,} samples to draw.")
+    _say_recordings(observed)
+    drawn = _drawn(cfg, posterior, experiment, observed, n)
+    return _inference_written(store, cfg, posterior, experiment, observed, drawn, n, accepted, name=name, note=note,
+                              observation_name=observation_name, if_name_taken=if_name_taken)
+
+
+def _say_recordings(observed: Sequence[Observed]) -> None:
     for one in observed:
         under = "spontaneous" if one.condition is None else f"under the condition {one.condition.name!r}"
         log.info(f"[sets] {one.label}: {under}, {one.frames:,} frames of {float(one.given.frame_interval):g} s "
                  f"({one.length:.6g} s).")
-    batch, tags = observed_batch(cfg, posterior, experiment, observed)
-    representation, readings = read(posterior, batch, tags, observed)
-    samples = draws(cfg, posterior, representation, n)
-    keys = list(cfg.params_dict) + list(cfg.rescale_params)
-    summary = _summary(samples, keys, cfg.assumed_params)
-    log.info(_described(summary))
-    digest = recordings_digest([one.trace for one in observed])
+
+
+def _cell_truth(cfg, cell) -> tuple:
+    """The values of the cell file ``cell`` for the box's parameters, in its order, float64, read into ``cfg`` as
+    today's inference reads a cell (``cli.load_and_validate_gt``), and the file's reference; refused under the cell for
+    a file that is not there or cannot be read, and for values that miss a parameter of the box or lie off it. A value
+    the box does not declare is warned about and left out."""
+    from core import cli
     try:
-        observation = write_set_observation(store, cfg, experiment, observed, width=posterior.encoder.width,
-                                            name=observation_name, if_name_taken=if_name_taken)
+        ignored = cli.load_and_validate_gt(cfg, cell)
+    except Refusal:
+        raise
+    except (OSError, ValueError, UnicodeError) as error:
+        raise Refusal(f"The cell file '{cell}' could not be read: {str(error).rstrip('.')}.", field="cell") from None
+    if ignored:
+        log.warning(f"[sets] the bounds file does not declare {', '.join(ignored)}; those values of the cell were left "
+                    f"out.")
+    return (torch.tensor(cfg.ground_truth, dtype=torch.float64),
+            provenance.file_ref(cell, relative_to=config.RESOURCES_ROOT))
+
+
+def _cell_recordings(design, recorded: Sequence, cell) -> list[Observed]:
+    """The recordings of a cell simulated at ``design`` (``set_calibration.channel_recordings``' of its observation),
+    each as an inference is given it, at the design's frame interval and named by its file in the observation's record,
+    in the design's order; refused under the cell for one that is not finite."""
+    conditions = {condition.name: condition for condition in design.conditions}
+    interval = float(design.frame_interval)
+    observed = []
+    for number, (recording, (trace, finite)) in enumerate(zip(design.recordings, recorded), start=1):
+        given = GivenRecording(recording_file_name(number), recording.condition, interval)
+        label = _label(number, given)
+        if not finite:
+            raise Refusal(f"{label} of the cell '{cell}' simulated at the design '{design.name}' is not finite: the "
+                          f"simulation of the cell's values left the finite numbers, so no posterior can read it.",
+                          field="cell")
+        frames = int(trace.numel())
+        observed.append(Observed(given=given, label=label, trace=trace,
+                                 condition=None if recording.condition is None else conditions[recording.condition],
+                                 frames=frames, length=frames * interval,
+                                 file={"path": given.path, "sha256": hashlib.sha256(recording_file(trace)).hexdigest()}))
+    return observed
+
+
+@public_entry
+def infer_cell_sets(cfg, posterior, design, cell, *, seed: "int | None" = None, n_samples: "int | None" = None,
+                    observation_name: str = "", name: str = "", note: str = "", device="cuda", store=None,
+                    if_name_taken: str = "refuse", accept=None):
+    """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the cell file ``cell``'s values simulated
+    at the design the experiment ``design`` gives, on the card ``device`` (the module's account of a cell simulated at
+    a design), from the seed ``seed`` (one drawn and recorded when None): ``n_samples`` samples (``N_SAMPLES`` when
+    None). The observation, its truth, its cell, its design and its seed in its source and its recordings files of its
+    record, is written to ``store`` (the process's store when None) under ``observation_name`` (unnamed when blank),
+    and then the inference under ``name``, with ``note``, each holding each parameter's truth beside its quantiles, as
+    ``infer_sets`` writes them; returns the inference read back. A narrowed posterior's reading as ``infer_sets``'
+    (``narrowed_reading``), its design under the design and ``accept`` the consent to read another observation.
+
+    Refused before anything is simulated: a number of samples below 1, under the number of samples; a device that is not
+    a card, under the device; a seed out of its range; a name that is taken; an observation's name that is taken or no
+    name, under the observation's name; a cell file that is not there or cannot be read, whose values miss a parameter
+    of the box or lie off it, under the cell; a design the posterior cannot read (``set_calibration.design_of``), or
+    that cannot be written as its file, under the design, and a model that is not one of one's own, under the model; a
+    cell whose time scale takes the design's longest recording past the fine-step guard, under the cell; and no card
+    available, under the device. Refused once simulated, before anything is read or written: a recording that is not
+    finite, under the cell; and, for a narrowed posterior, recordings of another digest than its region's observation
+    without the consent to read another observation, under that consent. Refused once reduced, before anything is
+    drawn or written: a recording that reduces to numbers that are not all finite, under the cell."""
+    from core.SBI import set_calibration        # which imports this module
+    store = resolve_store(store)
+    n = require_at_least("n_samples", N_SAMPLES if n_samples is None else n_samples, 1)
+    card = torch.device(device)
+    if card.type != "cuda":
+        raise Refusal(f"A cell is simulated at a design on the card alone; got the device {device!r}.", field="device")
+    drawn_seed = seed is None
+    seed = rng.require_seed(random.randrange(2 ** 31) if drawn_seed else seed)
+    _free_names(store, name, observation_name, if_name_taken)
+    truth, cell_file = _cell_truth(cfg, cell)
+    designs = set_calibration.design_of(cfg, posterior, design)
+    design_record = {"name": design.name, "sha256": set_calibration.design_digest(design)}
+    set_calibration.truth_rows(cfg, posterior, designs, truth)
+    if not torch.cuda.is_available():
+        raise Refusal("No card is available to this process, and a cell is simulated at a design on the card.",
+                      field="device")
+    log.info(f"[sets] the cell '{Path(cell).name}' simulated at the design '{design.name}', seed {seed}"
+             + (" (drawn)" if drawn_seed else "") + f", and read with the posterior '{_posterior_label(posterior)}', "
+             f"{n:,} samples to draw.")
+    simulated = set_calibration.simulated_truth(cfg, posterior, designs, truth, name=CELL_CHECK, seed=seed,
+                                                device=card)
+    observed = _cell_recordings(design, set_calibration.channel_recordings(simulated.batch), cell)
+    del simulated
+    accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
+                                recordings_digest([one.trace for one in observed]), accept, design_field="design")
+    _say_recordings(observed)
+    try:
+        drawn = _drawn(cfg, posterior, design, observed, n, truth=truth)
     except Refusal as error:
-        if error.field != "name":
+        if error.field != "recording":
             raise
-        raise Refusal(str(error), field="observation_name") from None
-    results = {"posterior_summary": summary, "n_samples": n, "recordings": readings,
-               "in_distribution_checked": posterior.spread is not None}
-    if accepted is not None:
-        results["accepted"] = accepted
-    with store.create("inference", cfg, name=name, note=note, if_name_taken=if_name_taken) as w:
-        file_manager.atomic_torch_save(samples, w.payload("samples.pt"))
-        file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
-        w.parents = {"posterior": posterior.id, "observation": observation}
-        w.fingerprints["x_obs"] = digest
-        w.config.update({"n_samples": n})
-        w.body = {"results": results}
-    return store.load_inference(w.id)
+        raise Refusal(f"The cell '{cell}' simulated at the design '{design.name}' gives a recording the posterior "
+                      f"cannot read: {error}", field="cell") from None
+    return _inference_written(store, cfg, posterior, design, observed, drawn, n, accepted, name=name, note=note,
+                              observation_name=observation_name, if_name_taken=if_name_taken, truth=truth,
+                              own_files=True, cell=cell_file, design=design_record, seed=seed)
 
 
 # ── the observation read back ────────────────────────────────────────────────────────────────────────────────────────

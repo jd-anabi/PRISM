@@ -60,9 +60,12 @@ when it holds nothing but a docstring.
   recording of its condition, a growing exponential within e^50, the stated design inside its
   family) and leaves what the model can take to the recordings path
   ([An experiment's recordings](#an-experiments-recordings)). The writer reads its own text back
-  before returning it. It imports the standard library and `core.refusals` only, so an experiment
-  can be read before torch is imported; of the front ends, only the command line's
-  [sets](command-line.md#sets) family reads one, and the window does not yet
+  before returning it. A table of bench recordings is an experiment of its own (`bench_experiment`,
+  `Tone`, `BenchRecording`), written in the model's `experiments/bench/` folder
+  (`write_bench_experiment`), the same text there reused and another refused
+  ([The bench experiment](recordings.md#the-bench-experiment)). It imports the standard library and
+  `core.refusals` only, so an experiment can be read before torch is imported; of the front ends,
+  only the command line's [sets](command-line.md#sets) family reads one, and the window does not yet
   ([The experiment file](recordings.md#the-experiment-file)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
@@ -254,7 +257,10 @@ when it holds nothing but a docstring.
   (`read`; its three parts, the element's distance, the excursion and the numbers past the range
   the training read, `in_distribution`, `Reading`, `PastRange`) and drawn from (`draws`); the
   observation, of the mode `"sets"`, under the name given for it, and the inference
-  written as records. Of the front ends, only the command line's
+  written as records. A cell's values simulated once at a design, on the card (`infer_cell_sets`,
+  through `core.SBI.set_calibration.simulated_truth`), are read and drawn from as recordings given
+  are, its recordings written as `.npy` files of the observation's record and its truth, its cell,
+  its design and its seed in its source. Of the front ends, only the command line's
   [sets infer](command-line.md#sets-infer) reaches it.
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,

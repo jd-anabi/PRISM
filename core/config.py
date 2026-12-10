@@ -215,6 +215,13 @@ def experiments_folder(model) -> Path:
     return model_folder(model) / "experiments"
 
 
+def bench_experiments_folder(model) -> Path:
+    """The folder of ``model``'s bench experiments, each written from a table of bench recordings
+    (``experiments.bench_experiment``): inside its folder of experiments, named as ``experiments.BENCH_FOLDER``
+    names it, so that a listing of that folder's own files reads none of them."""
+    return experiments_folder(model) / "bench"
+
+
 def model_file(name) -> Path:
     """The model file of the model of one's own ``name``: in its folder, named for the model in capitals."""
     return model_folder(name) / f"{str(name).upper()}.json"

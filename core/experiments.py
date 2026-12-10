@@ -46,6 +46,26 @@ experiment's numbers that are constants of ``core/config.py`` are literals here,
 ``experiment_text`` is the inverse: canonical JSON, two-space indent, the keys in the order above, one line end at the
 end. It reads its own text back before it returns it, so that reader and writer cannot drift, and what could not be
 read back as it was given is an ``ExperimentRefusal`` and not a file.
+
+THE BENCH EXPERIMENT (``bench_experiment``, ``write_bench_experiment``). Bench recordings given as a table, each row a
+file, its frames, the tones it was driven by (none for a spontaneous recording) and its frame interval, are an
+experiment of their own, written in the ``BENCH_FOLDER`` inside the model's folder of experiments
+(``config.bench_experiments_folder``), so that a listing of the folder's own files, the model's experiments, holds none
+of them. It is made for the experiment ``trained_for`` a posterior was trained for, and holds that experiment's model,
+channels, frame interval and family, so that its recordings are checked against the family the posterior was trained
+on; its own recordings are the rows, in their order, each of the length its frames take at the training's frame
+interval. A row's frame interval is the training's, which read its recordings at that interval alone; a row at
+another, or of fewer than ``FEWEST_FRAMES`` frames or a number of frames that is not whole, or of tones on a family
+that drives other than one entry point, is refused under the recordings, naming the row by its place, from 1, and its
+file. Each distinct drive, its tones taken from the lowest frequency, is one condition, every tone a ``sin`` on the
+family's entry point at its amplitude, frequency and phase, its offset 0: named ``tone_<hz>`` for one tone and
+``tones_<hz>_<hz>`` for several, each frequency written in its shortest form with its point written ``p`` (31.64 Hz is
+``31p64``), and a second drive of the same frequencies given ``_v2``, a third ``_v3``. The writer writes the
+experiment's canonical text as ``<name>.json``, its name the observation's the recordings are written under: the same
+text there already, with LF line ends or with every one a CRLF, is reused and nothing is written; another text there
+is refused under the observation's name, the file left as it was; a name that cannot be a file's is refused under it
+too. What the reader would refuse of the experiment, as a length its family does not draw, is refused by the writer
+under the experiment.
 """
 import difflib
 import json
@@ -84,6 +104,8 @@ GROWTH_LIMIT = 50.0
 #: least ``FEWEST_FRAMES``.
 FRAME_TOLERANCE = 1e-9
 FEWEST_FRAMES = 2
+#: The folder, inside a model's folder of experiments, of its bench experiments (the module's account).
+BENCH_FOLDER = "bench"
 
 _SIGN = "sign"
 # The keys of each part, in the order the writer writes them, and those a file may leave out.
@@ -208,6 +230,26 @@ class Experiment:
 
 
 @dataclass(frozen=True)
+class Tone:
+    """One tone of a bench recording's drive: its ``frequency`` in hertz, its ``amplitude`` in the entry point's unit
+    (newtons for a force) and its ``phase`` in radians."""
+    frequency: float
+    amplitude: float
+    phase: float = 0.0
+
+
+@dataclass(frozen=True)
+class BenchRecording:
+    """One row of a table of bench recordings: ``path``, its file; ``frames``, its number of frames; ``tones``, each
+    ``Tone`` it was driven by, none for a spontaneous recording; and ``frame_interval``, the seconds between its
+    frames."""
+    path: str
+    frames: int
+    tones: tuple
+    frame_interval: float
+
+
+@dataclass(frozen=True)
 class ExperimentProblem:
     """One thing wrong: its place in the file (``channels[0].noise``; None when the whole file is at fault) and the
     sentence, which opens with that place."""
@@ -280,6 +322,125 @@ def default_experiment(model: str, first_variable: str) -> Experiment:
         family=Family(spontaneous=(1, DEFAULT_MOST_RECORDINGS), conditions=(0, 0), repeats=(1, 1), components=(1, 1),
                       recordings=(1, DEFAULT_MOST_RECORDINGS), kinds={}, entry_points=(), boxes={},
                       length=Box(SHORTEST_LENGTH_S, LONGEST_LENGTH_S, "log"), keep={first_variable: 1.0}))
+
+
+# ── the bench experiment ─────────────────────────────────────────────────────────────────────────────────────────────
+#: The characters no file's name holds on any system the software runs on.
+_NOT_IN_A_FILE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _hz(frequency: float) -> str:
+    """A frequency as a condition's name writes it: its shortest form, a whole number without its point, the point
+    written p and an exponent's sign m or nothing."""
+    text = repr(float(frequency))
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text.replace(".", "p").replace("-", "m").replace("+", "")
+
+
+def bench_experiment(name: str, *, trained_for: Experiment, recordings) -> Experiment:
+    """The experiment named ``name`` of a table of bench ``recordings`` (each a ``BenchRecording``), for a posterior
+    trained for the experiment ``trained_for`` (the module's account of the bench experiment): its model, channels,
+    frame interval and family ``trained_for``'s, one condition each distinct drive, and its recordings the rows, in their
+    order, each its drive's condition (None for a spontaneous one) at the length its frames take at the training's
+    frame interval. Refused under the recordings: no row, and a row at another frame interval than the training's, of a
+    number of frames that is not whole or fewer than ``FEWEST_FRAMES``, of a tone whose numbers are not finite or whose
+    frequency is not above 0, or of tones on a family that drives other than one entry point, each naming the row by
+    its place, from 1, and its file."""
+    rows, family, interval = list(recordings), trained_for.family, trained_for.frame_interval
+    if not rows:
+        raise Refusal("A bench experiment is written from at least one recording; none was given.", field="recordings")
+    drives: dict = {}
+    taken: set = set()
+    written = []
+    for number, row in enumerate(rows, start=1):
+        label = f"Recording {number} ('{row.path}')"
+        if not _is_number(row.frame_interval) or abs(row.frame_interval - interval) > FRAME_TOLERANCE * interval:
+            raise Refusal(f"{label} is at a frame interval of {_said(row.frame_interval)} s, and the experiment "
+                          f"'{trained_for.name}' the posterior was trained for records at {interval:g} s: its training "
+                          f"read recordings at that frame interval alone.", field="recordings")
+        frames = _whole(row.frames)
+        if frames is None or frames < FEWEST_FRAMES:
+            raise Refusal(f"{label} holds {_said(row.frames)} frames, and a recording holds a whole number of frames, "
+                          f"at least {FEWEST_FRAMES}.", field="recordings")
+        tones = tuple(row.tones)
+        if not tones:
+            written.append(Recording(None, frames * interval))
+            continue
+        if len(family.entry_points) != 1:
+            held = "no entry point" if not family.entry_points else f"{len(family.entry_points)} entry points"
+            raise Refusal(f"{label} was driven by {len(tones)} tone{'' if len(tones) == 1 else 's'}, and the family of "
+                          f"the experiment '{trained_for.name}' the posterior was trained for drives {held}: a bench "
+                          f"recording's tones are on the family's one entry point.", field="recordings")
+        for tone in tones:
+            numbers = (tone.frequency, tone.amplitude, tone.phase)
+            if not all(_is_number(value) for value in numbers) or not tone.frequency > 0:
+                raise Refusal(f"{label} was driven by a tone of {_said(tone.frequency)} Hz, an amplitude of "
+                              f"{_said(tone.amplitude)} and a phase of {_said(tone.phase)} rad: each a finite number, "
+                              f"the frequency above 0.", field="recordings")
+        drive = tuple(sorted((float(tone.frequency), float(tone.amplitude), float(tone.phase)) for tone in tones))
+        if drive not in drives:
+            base = (f"tone_{_hz(drive[0][0])}" if len(drive) == 1
+                    else "tones_" + "_".join(_hz(frequency) for frequency, _amplitude, _phase in drive))
+            named, count = base, 1
+            while named in taken:
+                count += 1
+                named = f"{base}_v{count}"
+            taken.add(named)
+            (entry,) = family.entry_points
+            drives[drive] = Condition(named, tuple(
+                ComponentSpec("sin", entry, {"amp": amplitude, "freq": frequency, "phase": phase, "offset": 0.0}, 1)
+                for frequency, amplitude, phase in drive))
+        written.append(Recording(drives[drive].name, frames * interval))
+    return Experiment(name=name, model=trained_for.model,
+                      about=(f"Bench recordings written from a table of {len(rows)}, for the experiment "
+                             f"'{trained_for.name}' a posterior was trained for: its channel, frame interval and "
+                             f"family."),
+                      frame_interval=interval, channels=trained_for.channels, conditions=tuple(drives.values()),
+                      recordings=tuple(written), family=family)
+
+
+def write_bench_experiment(experiment: Experiment, folder) -> Path:
+    """``experiment`` (``bench_experiment``'s) written in ``folder`` as ``<name>.json``, its canonical text
+    (``experiment_text``), the folder made when it is not there, and its path: the same text there already, with LF line
+    ends or with every one a CRLF, is reused and nothing is written. Refused under the observation's name, whose name a
+    bench experiment takes: a name that cannot be a file's, and another text there, the file left as it was; what the
+    reader would refuse of the experiment, under the experiment. The file is written beside itself and moved into place,
+    so that it is never seen half-written."""
+    name = experiment.name
+    if (not isinstance(name, str) or not name or name in (".", "..") or name != name.rstrip(" .")
+            or _NOT_IN_A_FILE_NAME.search(name)):
+        raise Refusal(f"A bench experiment is written as a file named for its observation, and {name!r} cannot name a "
+                      f"file: name the observation with no folder and none of the characters <>:\"/\\|?*.",
+                      field="observation_name")
+    text = experiment_text(experiment)
+    data = text.encode("utf-8")
+    path = Path(folder) / f"{name}.json"
+    try:
+        held = path.read_bytes()
+    except FileNotFoundError:
+        held = None
+    if held is not None:
+        if held in (data, text.replace("\n", "\r\n").encode("utf-8")):
+            return path
+        raise Refusal(f"A bench experiment named '{name}' is already written, at '{path}', and holds another "
+                      f"experiment: a bench experiment takes its observation's name, so name the observation otherwise, "
+                      f"or remove that file.", field="observation_name")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    beside = path.with_name(path.name + ".tmp")
+    try:
+        with open(beside, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(beside, path)
+    except BaseException:
+        try:
+            beside.unlink()
+        except OSError:
+            pass
+        raise
+    return path
 
 
 # ── the reading ──────────────────────────────────────────────────────────────────────────────────────────────────────

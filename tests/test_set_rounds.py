@@ -57,7 +57,7 @@ import pytest
 import torch
 
 from core import cli, config, registry, rng
-from core.artifacts import Accept, ArtifactStore
+from core.artifacts import Accept, ArtifactStore, provenance
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
 from core.SBI import (design_draws, fit_state, hybrid, reparam, set_average, set_calibration, set_checks,
@@ -566,6 +566,42 @@ def test_a_round_reports_whether_the_truth_lies_inside_each_direction(cfg, held,
     set_rounds.round_sets(cfg, held.parent, held.prior, held.observation, n_directions=2, seed=3, store=held.store)
     assert handed[0]["narrowing"].record["truth"] is None
     assert [record for record in caplog.records if record.levelno >= logging.WARNING] == []
+
+
+def test_a_round_reports_whether_a_simulated_cells_truth_lies_inside_its_region(cfg, held, monkeypatch):
+    """An observation of a cell simulated at a design, written as the cell's inference writes it (its recordings files
+    of its own record, its source holding the cell's file, the design and the seed beside the truth), is read back as a
+    simulated one, and a round on it records where its truth lies along each direction narrowed: inside the region
+    drawn around it."""
+    observed = set_inference.checked(cfg, held.parent, held.experiment, held.given)
+    truth = torch.tensor([value for value, _ in cfg.params_dict.values()]
+                         + [value for value, _ in cfg.rescale_params.values()], dtype=torch.float64)
+    cell = provenance.file_ref(config.cells_folder(_NAME) / "master_entrained.txt", relative_to=config.RESOURCES_ROOT)
+    design = {"name": held.experiment.name, "sha256": set_calibration.design_digest(held.experiment)}
+    written = set_inference.write_set_observation(held.store, cfg, held.experiment, observed,
+                                                  width=held.parent.encoder.width, truth=truth, own_files=True,
+                                                  cell=cell, design=design, seed=9)
+    observation = set_inference.load_set_observation(held.store, cfg, written)
+    source = observation.manifest.body["source"]
+    assert (source["kind"], source["cell"], source["design"], source["seed"]) == ("simulated", cell, design, 9)
+    assert [one["path"] for one in source["recordings"]] == ["recording-1.npy", "recording-2.npy"]
+    for number, recording in enumerate(observation.recordings, start=1):
+        assert torch.equal(torch.from_numpy(np.load(observation.path / f"recording-{number}.npy")), recording.trace)
+    log_params = list(held.parent.manifest.body["transform"]["log_params"])
+    latent = reparam.build_inferred_bijection(cfg, log_params=log_params).inv(truth.to(torch.float32)[None]).double()
+    u = ((latent - held.parent.theta_mean) / held.parent.theta_std)[0]
+    region = _region(cfg, parent=held.parent, digest=observation.digest, design=_slots(observation),
+                     lo=[float(u[0]) - 1.0, float(u[1]) - 1.0], hi=[float(u[0]) + 1.0, float(u[1]) + 1.0],
+                     fingerprint=held.prior.fingerprint)
+    handed = []
+    monkeypatch.setattr(set_rounds, "region_of", lambda *a, **k: region)
+    monkeypatch.setattr(set_training, "trained_posterior",
+                        lambda *a, **k: handed.append(k) or SimpleNamespace(id="round"))
+    set_rounds.round_sets(cfg, held.parent, held.prior, observation, n_directions=2, seed=3, store=held.store)
+    truth_record = handed[0]["narrowing"].record["truth"]
+    assert [(entry["direction"], entry["inside"]) for entry in truth_record] == [(0, True), (1, True)]
+    for entry in truth_record:
+        assert entry["value"] == pytest.approx(float(u[entry["direction"]]), abs=1e-4)
 
 
 # ── the checks of a narrowed posterior ───────────────────────────────────────────────────────────────────────────────

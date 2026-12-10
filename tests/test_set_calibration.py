@@ -49,8 +49,8 @@ from core import cli, config, experiments, registry, rng
 from core.artifacts import Accept, ArtifactStore
 from core.experiments import Box, ComponentSpec, Condition, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_records, set_rounds, set_simulation,
-                      set_training, statistic_sets, training_rows)
+from core.SBI import (design_draws, hybrid, reparam, set_average, set_calibration, set_records, set_rounds,
+                      set_simulation, set_training, statistic_sets, training_rows)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from tests._fixtures import _prior_artifact
@@ -993,6 +993,70 @@ def test_a_design_outside_the_posteriors_family_is_refused_by_field(cfg, held, c
     assert "'design'" in message, message
     if named is not None:
         assert named in message, message
+
+
+# ── one observation of a given truth ─────────────────────────────────────────────────────────────────────────────────
+def test_a_given_truth_is_simulated_from_the_checks_generator_inside_the_trainers_guard(cfg, held, monkeypatch):
+    """One observation of a given truth (``simulated_truth``): the truth, in the box's order and the physical
+    parameters, put in the simulator's parameters and the posterior's z-scored coordinates as the trainer puts a row,
+    at the design given; cut into calls as the posterior's training cut its validation, each call's keys and then the
+    seed of the starts' generator drawn from the check's generator, as a calibration draws them, nothing drawn again;
+    simulated with torch's generators seeded from the check's seed and left as they were. Its time scale is held to
+    the set trainer's fine-step guard at the clock the set simulation call reads: across the box's time scales, with the
+    guard brought down so that some are past it, a truth is refused under the cell exactly where the trainer's draws
+    would draw its time scale again."""
+    from core.Solvers import fused
+    design = _design(held.experiment, (None, 1.5), ("tone", 2.0))
+    designs = set_calibration.design_of(cfg, held.posterior, design)
+    truth = torch.tensor([value for value, _ in cfg.params_dict.values()]
+                         + [value for value, _ in cfg.rescale_params.values()], dtype=torch.float64)
+    handed = []
+
+    def simulated_at(_cfg, posterior, drawn, *, device, step_divisor=1):
+        handed.append((posterior, drawn, device, step_divisor, torch.rand(1)))
+        return "simulated"
+
+    monkeypatch.setattr(set_calibration, "simulated_at", simulated_at)
+    before = torch.get_rng_state()
+    assert set_calibration.simulated_truth(cfg, held.posterior, designs, truth, name="cell", seed=7,
+                                           device=_CPU) == "simulated"
+    assert torch.equal(torch.get_rng_state(), before)
+    ((posterior, drawn, device, divisor, drew),) = handed
+    assert posterior is held.posterior and (device, divisor) == (_CPU, 1)
+    with rng.seeded(set_calibration.check_seed("cell", 7), _CPU):
+        assert torch.equal(drew, torch.rand(1)), "simulated with torch's generators seeded from the check's seed"
+    generator = set_calibration.check_generator("cell", 7)
+    keys = training_rows.pass_keys(generator)
+    word = int(torch.randint(0, 2 ** 32, (1,), generator=generator, dtype=torch.int64))
+    assert (drawn.keys, drawn.word, len(drawn.calls)) == ((keys,), word, 1)
+    assert (drawn.redrawn, drawn.past_at_the_step) == (0, 0)
+    nd, rescale = set_training.to_typed(truth[None], list(cfg.params_dict),
+                                        registry.get(cfg.model).compiled.param_names)
+    assert torch.equal(drawn.rows.nd, nd) and torch.equal(drawn.rows.rescale, rescale)
+    assert torch.equal(drawn.calls[0].nd, nd) and torch.equal(drawn.rows.designs.frames, designs.frames)
+    transform = reparam.build_inferred_bijection(cfg, log_params=list(
+        held.posterior.manifest.body["transform"]["log_params"]))
+    latent = transform.inv(truth.to(torch.float32)[None]).double()
+    assert torch.allclose(drawn.rows.theta.double(), (latent - held.posterior.theta_mean) / held.posterior.theta_std,
+                          atol=1e-5)
+
+    monkeypatch.setattr(fused, "MAX_FINE_STEPS", 20 * 1999)
+    draws = set_calibration.row_draws(cfg, held.posterior, held.prior)
+    column = len(cfg.params_dict) + cfg.rescale_idx["t_scale"]
+    longest = designs.frames.max(dim=1).values
+    verdicts = []
+    for t_scale in torch.linspace(1.0, 40.0, 40, dtype=torch.float64).tolist():
+        moved = truth.clone()
+        moved[column] = t_scale
+        past = bool(draws.past_the_guard(torch.tensor([t_scale]), longest).any())
+        try:
+            set_calibration.truth_rows(cfg, held.posterior, designs, moved)
+        except Refusal as error:
+            assert error.field == "cell" and past, (t_scale, str(error))
+        else:
+            assert not past, t_scale
+        verdicts.append(past)
+    assert any(verdicts) and not all(verdicts), verdicts
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

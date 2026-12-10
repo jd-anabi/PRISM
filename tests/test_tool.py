@@ -666,6 +666,107 @@ def test_every_sets_infer_flag_reaches_infer_sets_as_a_keyword(tool_env, monkeyp
         assert inferred.calls == [] and loads == [] and "--recording" in capsys.readouterr().err, bad
 
 
+def _sets_cell_argv(bounds, *more):
+    return ["sets", "infer", *_cfg(bounds), "--posterior", "sp", "--cell", "c.txt", "--design", "bench", *more]
+
+
+def _held_cell_inference(root, monkeypatch):
+    """``sets infer``'s two stages recorded, its posterior and its experiment stood in: the loads, the files read, the
+    recorders of the inference from recordings and of the cell's, and the experiment read."""
+    from core import experiments
+    from core.SBI import set_inference, set_records
+    held = SimpleNamespace(name="bench", conditions=(SimpleNamespace(name="tone"),))
+    loads, read = [], []
+    monkeypatch.setattr(set_records, "load_set_posterior", lambda store, cfg, ref, **kw: loads.append(ref) or "POST")
+    monkeypatch.setattr(experiments, "read_experiment", lambda path: read.append(Path(path)) or held)
+    made = SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
+                           manifest=SimpleNamespace(parents={"observation": "20260101T000001"}))
+    from core.artifacts.store import ArtifactStore
+    found = ArtifactStore.path
+    monkeypatch.setattr(ArtifactStore, "path", lambda self, kind, ref: (
+        Path(root) / "observations" / f"rec__{ref}" if (kind, ref) == ("observation", "20260101T000001")
+        else found(self, kind, ref)))
+    recorded, cell = _Rec(made), _Rec(made)
+    monkeypatch.setattr(set_inference, "infer_sets", recorded)
+    monkeypatch.setattr(set_inference, "infer_cell_sets", cell)
+    return SimpleNamespace(loads=loads, read=read, recorded=recorded, cell=cell, held=held)
+
+
+def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """``sets infer --cell FILE --design NAME`` simulates the cell at the design: the cell's file as typed and the
+    design read by its name from the model's folder of experiments reach ``infer_cell_sets``, with the configuration's
+    device; --seed, --n-samples and --observation-name are each one keyword, given only when the flag is, so that a
+    seed not given is drawn and recorded by the stage. The observation it writes is reported before the inference, and
+    the inference from recordings is not called."""
+    bounds, cell, root = tool_env
+    held = _held_cell_inference(root, monkeypatch)
+    capsys.readouterr()
+    assert main(_sets_cell_argv(bounds, "--seed", "4", "--n-samples", "50", "--name", "i1", "--note", "n",
+                                "--observation-name", "o1")) == 0
+    assert held.loads == ["sp"] and held.recorded.calls == []
+    (cfg, posterior, design, typed), kw = held.cell.calls[0]
+    assert (posterior, design, typed) == ("POST", held.held, "c.txt")
+    assert held.read == [config.experiments_folder(cfg.model) / "bench.json"]
+    assert set(kw) == {"seed", "n_samples", "observation_name", "device", "name", "note", "store"}, sorted(kw)
+    assert (kw["seed"], kw["n_samples"], kw["observation_name"]) == (4, 50, "o1")
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "i1", "n")
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[prism] ")]
+    assert [line.split()[1] for line in lines] == ["observation", "inference"], lines
+    held.cell.calls.clear()
+    assert main(_sets_cell_argv(bounds)) == 0
+    assert set(held.cell.calls[0][1]) == {"device", "name", "note", "store"}
+
+
+def test_a_cell_and_recordings_are_one_or_the_other(tool_env, monkeypatch, capsys):
+    """``sets infer`` reads recordings (``--experiment`` and ``--recording``) or simulates a cell at a design (``--cell``
+    and ``--design``), one or the other: both, neither, or one flag of a form without the other is a usage error, and
+    so is a flag of one form beside the other's (--seed, which seeds the cell's simulation, beside recordings, and
+    --frame-interval, the recordings' own, beside a cell). Nothing is loaded and no stage is called."""
+    bounds, cell, root = tool_env
+    held = _held_cell_inference(root, monkeypatch)
+    base = ["sets", "infer", *_cfg(bounds), "--posterior", "sp"]
+    recordings, simulated = ["--experiment", "development", "--recording", "a.npy=tone@0.001"], ["--cell", "c.txt",
+                                                                                                 "--design", "bench"]
+    for bad, named in (([*recordings, *simulated], "--cell"), ([], "--cell"), (["--cell", "c.txt"], "--design"),
+                       (["--design", "bench"], "--cell"), (["--experiment", "development"], "--recording"),
+                       (["--recording", "a.npy=tone@0.001"], "--experiment"),
+                       ([*recordings, "--seed", "3"], "--seed"), ([*simulated, "--frame-interval", "0.001"],
+                                                                  "--frame-interval")):
+        capsys.readouterr()
+        assert main([*base, *bad]) == 2, bad
+        err = capsys.readouterr().err
+        assert named in err, (bad, err)
+        assert held.loads == [] and held.recorded.calls == [] and held.cell.calls == [], bad
+
+
+def test_an_experiment_is_named_in_the_bench_folder_alone(tool_env, monkeypatch, capsys):
+    """An experiment and a design are named by their names in the model's folder of experiments, or, written ``bench/``
+    and a name, in the folder of bench experiments inside it (a backslash read as the slash), and in no other folder:
+    any other folder, a bench folder with no name or with a folder below it, is a usage error, and nothing is
+    loaded."""
+    bounds, cell, root = tool_env
+    held = _held_cell_inference(root, monkeypatch)
+    for typed in ("bench/bench_1", "bench\\bench_1"):
+        held.read.clear()
+        assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", "--experiment", typed, "--recording",
+                     "a.npy=tone@0.001"]) == 0, typed
+        cfg = held.recorded.calls[-1][0][0]
+        assert held.read == [config.bench_experiments_folder(cfg.model) / "bench_1.json"], typed
+        held.read.clear()
+        assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", "--cell", "c.txt", "--design", typed]) == 0
+        assert held.read == [config.bench_experiments_folder(cfg.model) / "bench_1.json"], typed
+    held.read.clear()
+    assert main(_sets_cell_argv(bounds)) == 0
+    assert held.read == [config.experiments_folder(cfg.model) / "bench.json"], "the shipped bench design, by its name"
+    for bad in ("other/bench_1", "bench/", "bench/a/b", "../bench/bench_1", "/bench_1", "bench/..", "Bench/x/../y"):
+        for flags in (["--experiment", bad, "--recording", "a.npy=tone@0.001"], ["--cell", "c.txt", "--design", bad]):
+            held.loads.clear()
+            capsys.readouterr()
+            assert main(["sets", "infer", *_cfg(bounds), "--posterior", "sp", *flags]) == 2, (bad, flags)
+            named = "--design" if "--design" in flags else "--experiment"
+            assert held.loads == [] and f"{named} {bad!r}" in capsys.readouterr().err, (bad, flags)
+
+
 def test_the_sets_help_gives_the_built_in_sizes():
     """The help of ``sets train``, ``sets round`` and ``sets timing`` gives the sizes a training opens at: a pass of
     32,768 rows, a validation of 4,096 and a budget of 360 minutes, the set trainer's own; ``sets train``'s count of
@@ -1232,9 +1333,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     step, input_use, rounds = modes["step"], modes["input-use"], modes["round"]
     timing, smoke, average = modes["timing"], modes["smoke"], modes["average"]
     for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing, smoke):
-        for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--cell", "--t-obs", "--num-runs",
+        for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--t-obs", "--num-runs",
                      "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
+    assert [name for name, mode in modes.items() if "--cell" in mode._option_string_actions] == ["infer"]
     for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing):
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
         assert mode.get_default("temp_store_root") is None
@@ -1262,10 +1364,12 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
         assert flag in rounds._option_string_actions, flag
     for flag in ("--posterior", "--recording", "--frame-interval", "--n-samples"):
         assert flag not in train._option_string_actions, flag
-    for flag in ("--prior", "--set", "--no-learned", "--seed", "--budget-minutes", "--pass-rows", "--resume-fit"):
+    for flag in ("--prior", "--set", "--no-learned", "--budget-minutes", "--pass-rows", "--resume-fit"):
         assert flag not in infer._option_string_actions, flag
+    assert {"--cell", "--design", "--seed"} <= set(infer._option_string_actions)
     for flag in ("--design", "--observations"):
-        assert flag not in train._option_string_actions and flag not in infer._option_string_actions, flag
+        assert flag not in train._option_string_actions, flag
+    assert "--observations" not in infer._option_string_actions
     for flag in ("--prior", "--experiment", "--recording", "--frame-interval", "--set", "--no-learned",
                  "--budget-minutes", "--pass-rows", "--validation-rows", "--batch-frames", "--call-frames",
                  "--max-passes", "--resume-fit"):

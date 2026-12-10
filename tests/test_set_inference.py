@@ -983,6 +983,177 @@ def test_a_narrowed_set_posterior_never_reads_another_design(cfg, held, tmp_path
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── a cell simulated at a design ─────────────────────────────────────────────────────────────────────────────────────
+#: The tier-1 spontaneous cell's values on this box: its non-dimensional parameters, and its dimensional ones with the
+#: entrained cell's force scale, which the box holds and the tier-1 cell does not.
+_TIER1 = {"k": 0.8, "n": 50.0, "beta": 14.1, "f_max": 1.32, "s": 0.95, "lam": 3.57, "temp": 1.5, "tau": 0.027,
+          "tau_c": 0.268, "delta_E": 10.0}
+_TIER1_RESCALE = {"x_scale": 62.14, "t_scale": 3.73, "f_scale": 10.0}
+
+
+def _cell(folder: Path, name: str = "tier1", **changed) -> Path:
+    """A cell file of the tier-1 cell's values, written as ``name``.txt in ``folder``: each of ``changed`` given its
+    value, a value of None left out of the file."""
+    values = {**_TIER1, **_TIER1_RESCALE, **changed}
+
+    def lines(names):
+        return [f"{key} = {values[key]!r}" for key in names if values[key] is not None]
+    text = ["# Non-dimensional Initial Conditions", "x_init = -0.11", "xa_init = -1.32", "c_init = 0.5", "",
+            "# Non-dimensional Parameters", *lines(_TIER1), "", "# Dimensional Parameters", *lines(_TIER1_RESCALE), "",
+            "# Forcing Parameters", "amp = 0", "freq = 0", "phase = 0", "offset = 0"]
+    path = folder / f"{name}.txt"
+    path.write_text("\n".join(text) + "\n", encoding="utf-8")
+    return path
+
+
+def _design(experiment, *recordings):
+    """A design of ``experiment``'s: its recordings ``recordings``, each its condition's name (None for a spontaneous
+    one) and its length in seconds, its conditions those of the experiment's its recordings name."""
+    from core.experiments import Recording
+    named = {condition for condition, _length in recordings}
+    return replace(experiment, name="design",
+                   conditions=tuple(condition for condition in experiment.conditions if condition.name in named),
+                   recordings=tuple(Recording(condition, length) for condition, length in recordings))
+
+
+@pytest.fixture(scope="module")
+def simulating(cfg, held):
+    """A set posterior as ``held``'s, its training block holding the frames of a batch and of a call, as the trainer
+    writes them, so that observations can be simulated for it."""
+    grid = design_draws.length_grid(held.experiment.family.length, held.experiment.frame_interval)
+    posterior = set_records.write_set_posterior(
+        held.store, cfg, prior=held.store.load_prior(cfg, "p"), experiment=held.experiment, chosen=_GENERIC,
+        learned=True, grid=grid, encoder=held.posterior.encoder, estimator=held.posterior.estimator,
+        theta_mean=held.posterior.theta_mean, theta_std=held.posterior.theta_std, spread=held.posterior.spread,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19},
+        name="simulating")
+    return SimpleNamespace(store=held.store, posterior=posterior, experiment=held.experiment)
+
+
+class _Simulated(Exception):
+    """An observation was simulated."""
+
+
+def _nothing_simulated(monkeypatch):
+    from core.SBI import set_calibration
+
+    def simulated(*_args, **_kwargs):
+        raise _Simulated
+
+    monkeypatch.setattr(set_calibration, "SetSimulator", simulated)
+    monkeypatch.setattr(set_calibration, "simulated_at", simulated)
+
+
+def test_a_cell_off_the_box_or_a_design_outside_the_family_is_refused_before_anything_is_simulated(
+        cfg, simulating, store, tmp_path, monkeypatch):
+    """A cell simulated at a design is refused before anything is simulated or written: a cell file that is not there,
+    one with a value off the box, naming it, and one missing a value of the box, each under the cell; a design whose
+    recording is longer than the family's, or under a condition the family could not draw, under the design, naming
+    the recording; a device that is not a card under the device; a seed out of its range under the seed; and a number
+    of samples below 1 under it."""
+    _nothing_simulated(monkeypatch)
+    experiment = simulating.experiment
+    design = _design(experiment, (None, 1.5), ("tone", 2.0))
+    (tone,) = experiment.conditions
+    loud = replace(tone, components=(replace(tone.components[0], settings={**tone.components[0].settings,
+                                                                           "amp": 1e-10}),))
+    cases = ((dict(cell=str(tmp_path / "none.txt")), "cell", "none.txt"),
+             (dict(cell=str(_cell(tmp_path, "off", k=10.0))), "cell", "k=10.0"),
+             (dict(cell=str(_cell(tmp_path, "short", f_scale=None))), "cell", "f_scale"),
+             (dict(design=_design(experiment, (None, 1.5), (None, 5.0))), "design", "Recording 2"),
+             (dict(design=replace(design, conditions=(loud,))), "design", "Recording 2"),
+             (dict(device="cpu"), "device", "'cpu'"),
+             (dict(seed=-1), "seed", "-1"),
+             (dict(n_samples=0), "n_samples", "0"))
+    for changed, field, said in cases:
+        given = {"cell": str(_cell(tmp_path)), "design": design, **changed}
+        with pytest.raises(Refusal) as refused:
+            set_inference.infer_cell_sets(cfg, simulating.posterior, given.pop("design"), given.pop("cell"),
+                                          **{"n_samples": 4, **given}, store=store)
+        assert refused.value.field == field and said in str(refused.value), (field, str(refused.value))
+    assert store.list("observation") == [] and store.list("inference") == []
+
+
+def test_a_cells_time_scale_past_the_guard_is_refused(cfg, simulating, store, tmp_path, monkeypatch):
+    """A cell whose time scale would take the design's longest recording past the simulator's fine-step guard is
+    refused under the cell, naming its time scale, before anything is simulated or written: the guard the set trainer
+    holds its rows to, at the clock the set simulation call reads. With the guard brought down so that a recording of
+    2 s at the box's shortest time scale is past it and one at the tier-1 cell's is not, the first is refused and the
+    second is taken."""
+    from core.SBI import set_calibration
+    from core.Solvers import fused
+    _nothing_simulated(monkeypatch)
+    monkeypatch.setattr(fused, "MAX_FINE_STEPS", 20 * 1999)
+    design = _design(simulating.experiment, (None, 1.5), ("tone", 2.0))
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_cell_sets(cfg, simulating.posterior, design, str(_cell(tmp_path, "fast", t_scale=1.0)),
+                                      n_samples=4, store=store)
+    said = str(refused.value)
+    assert refused.value.field == "cell" and "t_scale" in said and "2,000 frames" in said, said
+    assert store.list("observation") == [] and store.list("inference") == []
+    designs = set_calibration.design_of(cfg, simulating.posterior, design)
+    truth = torch.tensor([*_TIER1.values(), *_TIER1_RESCALE.values()], dtype=torch.float64)
+    rows = set_calibration.truth_rows(cfg, simulating.posterior, designs, truth)
+    assert float(rows.rescale[0, cfg.rescale_idx["t_scale"]]) == pytest.approx(3.73)
+    with pytest.raises(Refusal) as refused:
+        set_calibration.truth_rows(cfg, simulating.posterior, designs, torch.cat([truth[:-3], truth.new_tensor(
+            [62.14, 1.0, 10.0])]))
+    assert refused.value.field == "cell"
+
+
+@pytest.mark.gpu
+def test_a_cell_simulated_at_a_design_is_written_with_its_truth_and_read_as_files_are(cfg, store, tmp_path):
+    """A tiny training's posterior read back on the card, and the tier-1 cell's values simulated at a design of a
+    spontaneous recording of 1.5 s and a tone of 2 s: the observation's source is simulated, holds each value of the cell
+    by its name, the cell's file and its hash, the design's name and the hash of its text, and the seed; its
+    recordings, in the channel's units, are files of its own record beside its recordings, each named and hashed in its
+    source, and read back as its recordings. Drawn from under one seed of torch's, the cell's inference gives the same
+    summary as an inference on those files under it, each parameter's truth beside its range; the same seed simulates
+    the same recordings again."""
+    from core.SBI import set_calibration
+    experiment = _experiment(noise=0.5)
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    trained = set_training.train_sets(cfg, prior, experiment, seed=11, pass_rows=64, validation_rows=32, max_passes=2,
+                                      batch_frames=2 ** 17, call_frames=2 ** 19, store=store)
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(store, card, trained.id)
+    cell = _cell(tmp_path)
+    design = _design(experiment, (None, 1.5), ("tone", 2.0))
+    gpu = torch.device("cuda")
+    with rng.seeded(21, gpu):
+        inference = set_inference.infer_cell_sets(card, posterior, design, str(cell), seed=7, n_samples=64,
+                                                  observation_name="cell_1", store=store)
+    observation = store.get("observation", "cell_1")
+    assert inference.manifest.parents["observation"] == observation.id
+    source = observation.body["source"]
+    assert source["kind"] == "simulated" and source["params"] == _TIER1 and source["rescale"] == _TIER1_RESCALE
+    assert Path(source["cell"]["path"]).name == cell.name
+    assert source["cell"]["sha256"] == hashlib.sha256(cell.read_bytes()).hexdigest()
+    assert source["design"] == {"name": "design", "sha256": set_calibration.design_digest(design)}
+    assert source["seed"] == 7
+    folder = store.path("observation", observation.id)
+    files = [folder / f"recording-{number}.npy" for number in (1, 2)]
+    assert [one["path"] for one in source["recordings"]] == ["recording-1.npy", "recording-2.npy"]
+    assert [one["sha256"] for one in source["recordings"]] == [hashlib.sha256(one.read_bytes()).hexdigest()
+                                                                for one in files]
+    assert (folder / set_inference.RECORDINGS_FILE).is_file()
+    loaded = set_inference.load_set_observation(store, card, "cell_1")
+    assert [one.frames for one in loaded.recordings] == [1500, 2000]
+    for path, recording in zip(files, loaded.recordings):
+        assert torch.equal(torch.from_numpy(np.load(path)), recording.trace)
+    given = [GivenRecording(str(files[0]), None, _INTERVAL), GivenRecording(str(files[1]), "tone", _INTERVAL)]
+    with rng.seeded(21, gpu):
+        again = set_inference.infer_sets(card, posterior, design, given, n_samples=64, store=store)
+    summary = inference.results["posterior_summary"]
+    assert [entry["truth"] for entry in summary] == [*_TIER1.values(), *_TIER1_RESCALE.values()]
+    assert [{key: value for key, value in entry.items() if key != "truth"} for entry in summary] == \
+        again.results["posterior_summary"]
+    assert torch.equal(torch.load(inference.samples_path, weights_only=False),
+                       torch.load(again.samples_path, weights_only=False))
+    repeated = set_inference.infer_cell_sets(card, posterior, design, str(cell), seed=7, n_samples=4, store=store)
+    assert store.get("observation", repeated.manifest.parents["observation"]).body["x_obs_digest"] == loaded.digest
+
+
 @pytest.mark.gpu
 def test_a_tiny_inference_runs_on_the_card(cfg, store, tmp_path):
     """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
