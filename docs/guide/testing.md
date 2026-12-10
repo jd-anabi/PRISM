@@ -769,7 +769,9 @@ and the session guards).
     module alone, so the tool's other modules are not counted through the package); the two calls,
     the set trainer and the inference are the files that import `core.SBI.recordings`, and the set
     trainer is the one file that imports the trainer's call, so of the front ends only the command
-    line's `sets` family reaches the fused simulator, and no file of the window
+    line's `sets` family runs the fused simulator, and the window's files that reach `core.drives`
+    enter its path through `core/SBI/set_records.py` alone, which the Prior step imports as its build
+    or its load of the prior a set training draws from runs
     ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
@@ -1137,7 +1139,9 @@ posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_checks.py`, its pass rule, `core/SBI/set_pass_rule.py`, its narrowing round,
 `core/SBI/set_rounds.py`, and the averaged set posterior, `core/SBI/set_average.py`, are reached, of
 the front ends,
-by the command line's [sets](command-line.md#sets) family alone, and by no control of the window
+by the command line's [sets](command-line.md#sets) family, and of the window's controls by step 2's
+build and load alone, which call the set records' `twin_config` and `load_training_prior` for a model
+trained on sets of recordings and run nothing on the card but the prior stage's own screen
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),

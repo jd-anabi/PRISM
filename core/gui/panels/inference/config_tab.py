@@ -1322,7 +1322,7 @@ class ConfigPanel(StepPage):
         try:
             model = self.model_combo.currentText()
             self._shown_plan = plans.read_checked(plans.plan_path(folder, name),
-                                                  bounds_folder=config.bounds_folder(model),
+                                                  bounds_folder=config.bounds_folder(set_models.bounds_model(model)),
                                                   experiments_folder=config.experiments_folder(model))
         except engine_plans.PlanRefusal as refused:
             self._shown_plan = refused
@@ -1475,15 +1475,16 @@ class ConfigPanel(StepPage):
         return said if said.startswith(label) else f"{label}: {said}"
 
     def _bounds_of_another_model(self) -> bool:
-        """Whether step 2's list selects a file in another model's folder than the model shown: the list holds the files
-        of the model applied, or Nadrowski's while nothing is applied. A plan's file that waits is the file of the model
-        it was filled for, which another model may stand on the form beside."""
+        """Whether step 2's list selects a file in another folder than the one the model shown is configured from (its
+        own, or its twin's for a model whose prior its twin's stability screen screens): the list holds the files of
+        that folder for the model applied, or Nadrowski's while nothing is applied. A plan's file that waits is the file
+        of the model it was filled for, which another model may stand on the form beside."""
         prior = getattr(self._screen, "prior_panel", None)
         if prior is None:
             return False
         if prior.waiting_file() is not None:
             return prior.waiting_model() != self.model_combo.currentText()
-        shown = config.bounds_folder(self.model_combo.currentText())
+        shown = config.bounds_folder(set_models.bounds_model(self.model_combo.currentText()))
         return bool(prior.bounds_picker.key()) and Path(prior.bounds_picker.base_path) != Path(shown)
 
     def _fill_pressed(self) -> None:
@@ -1555,7 +1556,7 @@ class ConfigPanel(StepPage):
                                                          for said in wrong))
             text = engine_plans.plan_text(values, "", remarks)
             model = self.model_combo.currentText()
-            checked = plans.window_problems(values, bounds_folder=config.bounds_folder(model),
+            checked = plans.window_problems(values, bounds_folder=config.bounds_folder(set_models.bounds_model(model)),
                                             experiments_folder=config.experiments_folder(model))
             if checked:
                 raise engine_plans.PlanRefusal("", tuple(checked))

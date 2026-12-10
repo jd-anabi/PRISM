@@ -405,8 +405,8 @@ def test_what_a_page_this_window_no_longer_has_wrote_is_read_by_nothing_and_left
 def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch, typed_listed):
     """What the window writes of steps 1 to 3 into the settings file, each key at its moment and at no other: the model
     and the experiment for training as step 1 is applied, and of a draft of today's design that a chain applies only
-    the plan last used; the bounds file, the model it came into use with and the prior as a
-    prior's run returns it; the batches and the simulations per batch as a training starts, as the text of their boxes;
+    the plan last used; the bounds file and the prior of a draft of the new design as a prior's run returns it, and of
+    a draft of today's design neither; the batches and the simulations per batch as a training starts, as the text of their boxes;
     the posterior as a training's run returns it; the mode, the cell file with its model or the recordings, and the
     driven recordings as an inference starts; the observation as an inference's run returns it; the observation, the
     batches and the simulations per batch as a narrowing
@@ -420,6 +420,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import settings as st
     from core.gui.run.controller import controller
+    from core.SBI import set_records
     from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact, build_run_host, build_window, write_observation
     from tests._runs import Clock, StandIn, at, controller_on, running, turn_until
     app = qt_app()
@@ -450,21 +451,32 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         first.foot.main_button.click()
         assert at_the_moment() == ["inference_sets/experiment", "inference_sets/model", *typed]
         assert [st.settings().value(key) for key in typed] == ["", ""], "a plan was remembered with none in use"
+        prior_page.show_view("build")
+        prior_page.bounds_picker.restore_key("master.txt")
+        prior_page.names.name.setText("twins_prior")
+        prior_page.read_facts()
+        built = StandIn(word="Prior build")
+        monkeypatch.setattr(orchestrator, "build_prior", built)
+        monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: SimpleNamespace(
+            kind="prior", id=ref, name="twins_prior", manifest=None))
+        prior_page.main_pressed()
+        assert built.started.wait(5) and at_the_moment() == [], "a prior's build wrote as it started"
+        built.release(SimpleNamespace(kind="prior", id="20261008T120000", name="twins_prior", manifest=None))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == ["inference_sets/bounds", "inference_sets/prior", *typed]
+        assert st.settings().value("inference_sets/prior") == "20261008T120000"
         assert first.apply_quietly("NADROWSKI", {})
         assert at_the_moment() == plans, "a draft of today's design wrote more than the plan last used"
         prior_page.show_view("build")
         prior_page.bounds_picker.restore_key("master.txt")
         prior_page.names.name.setText("retrain_prior")
         prior_page.read_facts()
-        built = StandIn(word="Prior build")
-        monkeypatch.setattr(orchestrator, "build_prior", built)
         prior_page.main_pressed()
         assert built.started.wait(5) and at_the_moment() == [], "a prior's build wrote as it started"
         made = _prior_artifact(default_store(), _nad_cfg(), name="retrain_prior").id
         built.release(default_store().load_prior(_nad_cfg(), made))
         turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert at_the_moment() == ["inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior",
-                                   *plans]
+        assert at_the_moment() == plans, "a draft of today's design remembered the prior's picks"
         with running(build_run_host()):
             page.names.name.setText("refused_while_live")
             page.main_pressed()                      # another run is live: nothing starts, and nothing is written
@@ -992,30 +1004,36 @@ def test_the_config_tab_science_knobs_open_at_config_and_are_not_written(typed_l
         "inference_sets/experiment", "inference_sets/model"]
 
 
-def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypatch):
-    """The bounds file and the prior are remembered as they come into use, when a run returns its prior, and at no other
-    moment: not as they are chosen, not as a run starts, not at closing. Limits typed by hand leave the bounds file
-    remembered as it was."""
+def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypatch, typed_listed):
+    """The bounds file and the prior of a draft of the new design are remembered as they come into use, when a run
+    returns its prior, and at no other moment: not as they are chosen, not as a run starts, not at closing. Limits typed
+    by hand leave the bounds file remembered as it was. A draft of today's design, which a chain of loads applies,
+    remembers neither, and nothing writes the keys an older build's Prior step wrote."""
     from types import SimpleNamespace
     from core import orchestrator
     from core.config import bounds_folder
     from core.gui import settings as st
-    from core.gui.remembered import BOUNDS_KEY, PRIOR_KEY
+    from core.gui.remembered import SETS_BOUNDS_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
-    from tests._fixtures import qt_app
+    from core.SBI import set_records
+    from tests._fixtures import install_draft, qt_app, sets_draft, todays_draft
     from tests._runs import Clock, StandIn, at, controller_on, turn_until
     app = qt_app()
     controller_on(tmp_path, Clock(at(8, 12, 4)))
     screen = build_inference()
-    assert screen.config_panel.apply_quietly("NADROWSKI", {})
+    install_draft(screen, sets_draft())
     page = screen.prior_panel
     stand_in = StandIn(word="Prior build")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+    monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: SimpleNamespace(
+        kind="prior", id=ref, name="", manifest=None))
+    older = ("inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior")
 
     def remembered():
         qs = st.settings()
         qs.sync()
-        return qs.value(BOUNDS_KEY), qs.value(PRIOR_KEY)
+        assert [qs.value(key) for key in older] == [None] * 3, "an older build's key of the Prior step was written"
+        return qs.value(SETS_BOUNDS_KEY), qs.value(SETS_PRIOR_KEY)
 
     page.bounds_picker.restore_key("master_tier1.txt")
     page.names.name.setText("retrain_prior")
@@ -1041,24 +1059,37 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     page.save_settings(out)
     out.sync()
     assert remembered() == ("master_tier1.txt", "20261008T130000")
+    install_draft(screen, todays_draft())
+    page.typed_tick.setChecked(False)
+    page.bounds_picker.restore_key("master.txt")
+    page.names.name.setText("retrain_prior_3")
+    page.read_facts()
+    page.main_pressed()
+    assert stand_in.started.wait(5)
+    stand_in.release(SimpleNamespace(kind="prior", id="20261008T140000", name="retrain_prior_3", manifest=None))
+    turn_until(app, lambda: not controller().is_live(), 10.0)
+    assert screen.session.inf_prior.id == "20261008T140000"
+    assert remembered() == ("master_tier1.txt", "20261008T130000"), "a draft of today's design remembered its picks"
 
 
-def test_the_saved_prior_of_last_time_is_put_back_at_launch(store):
-    """The prior that came into use last is selected in the saved list at the next launch, marked kept from last time
-    until it is touched, and never loaded; one no longer saved selects nothing and is marked nothing."""
+def test_the_saved_prior_of_last_time_is_put_back_at_launch(store, typed_listed):
+    """The prior that came into use last with a draft of the new design is selected in the saved list at the next
+    launch, marked kept from last time until it is touched, and never loaded; one no longer saved selects nothing and is
+    marked nothing; and the one an older build's Prior step remembered is put back by nothing."""
     from core.gui import settings as st
-    from core.gui.remembered import PRIOR_KEY
-    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app, todays_draft
+    from core.gui.remembered import SETS_PRIOR_KEY
+    from tests._fixtures import _prior_artifact, qt_app, sets_draft, typed_cfg
     qt_app()
-    made = _prior_artifact(store, _nad_cfg(), name="last_time").id
-    _prior_artifact(store, _nad_cfg(), name="another")
-    for remembered, selected, origin in ((made, made, "kept from last time"), ("gone_since", "", "")):
+    made = _prior_artifact(store, typed_cfg(), name="last_time").id
+    older = _prior_artifact(store, typed_cfg(), name="another").id
+    for remembered, selected, origin in ((made, made, "kept from last time"), ("gone_since", "", ""), ("", "", "")):
         qs = st.settings()
-        qs.setValue(PRIOR_KEY, remembered)
+        qs.setValue(SETS_PRIOR_KEY, remembered)
+        qs.setValue("inference_prior/prior", older)
         qs.sync()
         screen = build_inference()
         page = screen.prior_panel
-        screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
+        screen.new_draft(sets_draft())  # step 1 applied
         page.show_view("saved")
         page.redraw()
         assert page.prior_picker.key() == selected and screen.session.inf_prior is None, remembered
@@ -1130,14 +1161,15 @@ _PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a m
 def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, monkeypatch, typed_listed):
     """What was in use last time, each left out when it can no longer be found as it was used: the model, while a
     training on sets of recordings trains it, else nothing at all; the experiment, while the model's folder of
-    experiments holds it at its top; the bounds file, while the model's folder lists it by exactly that name; the
-    prior, while the bounds file stands and its record, made on that very file for the model or for the built-in model
+    experiments holds it at its top; the bounds file, while the folder of bounds files the model is configured from,
+    its twin's, lists it by exactly that name; the prior, while the bounds file stands and its record, made on that very
+    file for the model or for the built-in model
     it shares its parameters with, can be read; the posterior, while the prior and the experiment stand and its record
     is a training on sets of recordings of the model from that prior for that experiment; the observation, while the
     posterior stands and its record is one of sets of recordings of the model over the prior's parameters; the plan,
     while its file is there, found without regard to case and named as the folder lists it, and has no problem. Each is
-    read from the model's own places: its folders of experiments and bounds files, its records and its folder of
-    plans."""
+    read from the model's own places: its folder of experiments, the folder of bounds files it is configured from, its
+    records and its folder of plans."""
     from core import config
     from core.gui import remembered
     from tests._fixtures import (TYPED_MODEL, _nad_cfg, _posterior_artifact, _prior_artifact, set_posterior_record,
@@ -1345,7 +1377,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     for old in ("hpd", "n_dirs"):
         qs.setValue(f"inference_tsnpe/{old}", "0.5")
     qs.setValue("inference_prior/bounds_source", "direct")
-    qs.setValue("inference_prior/bounds", "stale_bounds.txt")
+    qs.setValue("inference_sets/bounds", "stale_bounds.txt")
     qs.setValue("inference_posterior/num_runs", "1234")
     qs.setValue("inference_tsnpe/num_runs", "4321")
     # the recording lengths of an older Inference page, one per form, and its drive amplitude: blank at every launch

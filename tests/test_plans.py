@@ -1329,7 +1329,8 @@ def test_a_fill_starts_nothing_applies_nothing_and_replaces_no_session(tmp_path,
     from core.gui.session import SbiSession
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
-    cfg = SimpleNamespace(model=OWN, sources={"bounds": str(bounds_folder(OWN) / "master.txt")},
+    # configured as the typed model is, on its twin's bounds file
+    cfg = SimpleNamespace(model=OWN, sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
                           params_dict={}, rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
                           check_unit_consistency=lambda: [])
     prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior", manifest=None)
@@ -1683,9 +1684,9 @@ def test_a_plans_bounds_file_waits_until_its_model_is_applied(tmp_path, monkeypa
 
 def test_step_two_names_the_file_its_build_reads_while_a_plans_file_waits(tmp_path, monkeypatch, store):
     """While a plan's bounds file waits for the model it was filled for, step 2's "Before you start" and its plan line
-    name the file the build reads, the one the list selects in the folder of the model applied, with that folder, as a
-    departure from the plan's; the row still says its value came from the plan; and the press builds on the file
-    selected."""
+    name the file the build reads, the one the list selects in the folder the model applied is configured from (the
+    typed model's twin's), with that folder, as a departure from the plan's; the row still says its value came from the
+    plan; and the press builds on the file selected."""
     hopf_listed(monkeypatch)
     from core import orchestrator
     from core.gui.run.controller import controller
@@ -1704,7 +1705,7 @@ def test_step_two_names_the_file_its_build_reads_while_a_plans_file_waits(tmp_pa
     prior.show_view("build")
     prior.read_facts()
     assert _plan_fact(prior) == ("Information. Plan hopf_bounds, with 1 change: Bounds file master.txt in "
-                                 "hairbundlegatingspring3d (plan cell.txt).")
+                                 "nadrowski (plan cell.txt).")      # the folder the typed model is configured from
     assert _said(prior.plan_line) == "Plan: hopf_bounds, 1 change"
     assert _origins(screen)[("prior", "bounds")] == "from plan hopf_bounds"
     stand_in = StandIn(word="Prior build")
@@ -1720,8 +1721,9 @@ def test_step_two_names_the_file_its_build_reads_while_a_plans_file_waits(tmp_pa
 
 def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp_path, monkeypatch, store):
     """Two models' folders each hold a bounds file of one name. With one model applied and that file selected, a plan of
-    the other model naming its own file of that name is filled: the file the build reads is the applied model's, named
-    with its folder, so "Before you start" and the plan line count it as a change, and the press builds on it."""
+    the other model naming its own file of that name is filled: the file the build reads is the one of the folder the
+    applied model is configured from (the typed model's twin's), named with its folder, so "Before you start" and the
+    plan line count it as a change, and the press builds on it."""
     hopf_listed(monkeypatch)
     import shutil
     from core import config, orchestrator
@@ -1730,7 +1732,8 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     from tests._runs import StandIn, turn_until
     app = qt_app()
     _bounds_of_your_own(tmp_path, monkeypatch)
-    shutil.copy(config.bounds_folder(OWN) / "master.txt", config.bounds_folder("HOPF") / "master.txt")
+    twins = config.bounds_folder("NADROWSKI")             # the folder the typed model is configured from
+    shutil.copy(twins / "master.txt", config.bounds_folder("HOPF") / "master.txt")
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _beside(folder, "HOPF").mkdir(parents=True)
     _plan(_beside(folder, "HOPF"), "# Prior\nbounds = master.txt\n", "same_name")
@@ -1744,7 +1747,7 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     prior.show_view("build")
     prior.read_facts()
     assert _plan_fact(prior) == ("Information. Plan same_name, with 1 change: Bounds file master.txt in "
-                                 "hairbundlegatingspring3d (plan master.txt).")
+                                 "nadrowski (plan master.txt).")
     assert _said(prior.plan_line) == "Plan: same_name, 1 change"
     assert _origins(screen)[("prior", "bounds")] == "from plan same_name"
     stand_in = StandIn(word="Prior build")
@@ -1755,7 +1758,7 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     built = stand_in.calls[-1][0][0]
     stand_in.fail(RuntimeError("ended by the test"))
     turn_until(app, lambda: not controller().is_live(), 10.0)
-    assert Path(built.sources["bounds"]).parent == config.bounds_folder(OWN), built.sources
+    assert Path(built.sources["bounds"]).parent == twins, built.sources
 
 
 def test_limits_typed_take_the_place_of_a_waiting_file(tmp_path, monkeypatch, store):
@@ -1796,16 +1799,19 @@ def test_a_waiting_file_is_found_in_the_folder_of_the_model_applied(tmp_path, mo
 def test_a_waiting_file_goes_with_the_model_it_was_filled_for(tmp_path, monkeypatch, store):
     """Another model chosen on step 1's form lets nothing go: the plan in use and its waiting bounds file stand, the
     file said under the list. Applied, that model lets both go: the line under the list goes, and the model has its own
-    file back, kept from last time, with nothing said of the plan's."""
+    file back, kept from last time, with nothing said of the plan's. The file was remembered with the model applied
+    last, which step 1 opens on, and the plan is filled with the typed model chosen in its place."""
     hopf_listed(monkeypatch)
     from core.gui import settings
-    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY
+    from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY
     qs = settings.settings()
-    qs.setValue(BOUNDS_KEY, "cell.txt")
-    qs.setValue(BOUNDS_MODEL_KEY, "HOPF")
+    qs.setValue(SETS_BOUNDS_KEY, "cell.txt")
+    qs.setValue(SETS_MODEL_KEY, "HOPF")
     qs.sync()
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
+    assert page.model_combo.currentText() == "HOPF"
+    page.model_combo.setCurrentText(OWN)
     _press_fill(page, monkeypatch, answer="Fill the forms")
     before = (prior._pending, _said(prior.waiting_line), prior.waiting_line.isHidden())
     page.model_combo.setCurrentText("HOPF")
@@ -1821,15 +1827,16 @@ def test_a_waiting_file_goes_with_the_model_it_was_filled_for(tmp_path, monkeypa
 
 
 def test_a_plans_bounds_file_gone_by_the_apply_is_said_in_the_plans_words(tmp_path, monkeypatch, store):
-    """A plan's bounds file that is no longer in its model's folder when step 1 applies that model, removed since the
-    fill, is said in the plan's own words, never as the file used last time, and the list does not select it."""
+    """A plan's bounds file that is no longer in the folder its model is configured from (the typed model's twin's)
+    when step 1 applies that model, removed since the fill, is said in the plan's own words, never as the file used
+    last time, and the list does not select it."""
     from core import config
     _bounds_of_your_own(tmp_path, monkeypatch)
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
     _press_fill(page, monkeypatch, answer="Fill the forms")
     assert prior._pending == "master_tier1.txt"
-    (config.bounds_folder(OWN) / "master_tier1.txt").unlink()
+    (config.bounds_folder("NADROWSKI") / "master_tier1.txt").unlink()
     page.foot.main_button.click()
     assert prior.bounds_picker.key() != "master_tier1.txt" and not prior.gone_line.isHidden()
     assert _said(prior.gone_line) == "The plan's bounds file, master_tier1.txt, is not in this model's bounds folder."
@@ -2901,8 +2908,9 @@ def test_a_name_in_two_other_cases_is_said_not_to_be_there(tmp_path, monkeypatch
 
 def test_the_save_refuses_what_its_own_window_would_refuse(tmp_path, monkeypatch, store):
     """Before it writes, the save holds what it would write to the window's two checks against the model shown: typed
-    units that do not resolve, and a bounds file not in the model's bounds folder (a plan's file removed since its
-    fill), are told in the save's refusal with the checks' own sentences, and nothing is written."""
+    units that do not resolve, and a bounds file not in the folder the model is configured from (the typed model's
+    twin's; a plan's file removed since its fill), are told in the save's refusal with the checks' own sentences, and
+    nothing is written."""
     from core import config
     from tests._dialogs import all_asked, answer_in_turn
     _bounds_of_your_own(tmp_path, monkeypatch)
@@ -2917,7 +2925,7 @@ def test_the_save_refuses_what_its_own_window_would_refuse(tmp_path, monkeypatch
     page.units_choice.setCurrentIndex(page.units_choice.findData(None))
     _press_fill(page, monkeypatch, answer="Fill the forms")
     assert screen.prior_panel.waiting_file() == "master_tier1.txt"
-    (config.bounds_folder(OWN) / "master_tier1.txt").unlink()
+    (config.bounds_folder("NADROWSKI") / "master_tier1.txt").unlink()
     answer_in_turn(monkeypatch, ("Save", "zz_saved"))
     page.save_button.click()
     told = all_asked()[-1]

@@ -517,20 +517,25 @@ class InferenceScreen(QWidget):
 
     def take_prior(self, cfg, loaded) -> None:
         """A prior has come back from its run, made on ``cfg``, the very configuration the Prior step handed the run:
-        what depended on the prior held is let go, the two come into use together, the bounds file, with the model it
-        came into use with, and the prior are remembered as the picks last in use, and the gates and the states are
-        worked out once. Called while the run is still live, so it writes the session and nothing else reads: the Prior
-        step reads its lists again when the run has ended."""
+        what depended on the prior held is let go, the two come into use together, the bounds file and the prior are
+        remembered as the picks last in use of the new design, a draft that trains for an experiment (a draft of today's
+        design, which a chain of loads applies, remembers neither, as it remembers no model), and the gates and the
+        states are worked out once. Called while the run is still live, so it writes the session and nothing else reads:
+        the Prior step reads its lists again when the run has ended."""
         session = self.session
         session.reset_downstream("prior")
         session.inf_prior = loaded
         self._fan_out(cfg)
-        key = bounds_in_use(cfg)
-        picks = [(remembered.PRIOR_KEY, getattr(loaded, "id", None))]
-        if key:
-            picks[:0] = [(remembered.BOUNDS_KEY, key), (remembered.BOUNDS_MODEL_KEY, getattr(cfg, "model", None))]
+        draft = getattr(session, "draft", None)
+        experiment = getattr(draft, "experiment", None)
+        picks = []
+        if isinstance(experiment, str) and experiment:
+            key = bounds_in_use(cfg)
+            picks = [(remembered.SETS_PRIOR_KEY, getattr(loaded, "id", None))]
+            if key:
+                picks[:0] = [(remembered.SETS_BOUNDS_KEY, key)]
         remembered.put_many([(name, value) for name, value in picks if isinstance(value, str) and value]
-                            + self.last_used(getattr(getattr(session, "draft", None), "model", None)))
+                            + self.last_used(getattr(draft, "model", None)))
         self.refresh_gates()
 
     def take_posterior(self, loaded) -> None:

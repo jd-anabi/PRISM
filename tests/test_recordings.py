@@ -1554,9 +1554,12 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     use core/SBI/set_checks.py, the narrowing round core/SBI/set_rounds.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with, through
     it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
-    which takes the tool's entry from the package; no file of the window is among them. A module taken from a package
-    names that module alone, so the tool's other modules, which take their siblings from the package, are not counted
-    through it, and one that imported the drives' path itself would be. The two
+    which takes the tool's entry from the package. Of the window's files, those that reach core.drives enter its path
+    through core/SBI/set_records.py alone, which the Prior step imports as its build or its load of the prior a
+    training on sets of recordings draws from runs, and which reads no drive for either; the rest of the window reaches
+    it through that step. A module taken from a package names that module alone, so the tool's other modules, which
+    take their siblings from the package, are not counted through it, and one that imported the drives' path itself
+    would be. The two
     calls, the set trainer, which reads a family's settling as they do, and the inference are the files that import
     core.SBI.recordings, and the set trainer, the calibration and the predictive check, which draw their keys as the
     trainer's call does, are the three files that import the trainer's call, however the import is written."""
@@ -1571,6 +1574,11 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
             break
         reach |= more
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
+    window = [name for name in reach_the_drives if name.startswith("core/gui/")]
+    entered = sorted({module for name in window for module in imported[name] & reach
+                      if not module.startswith("core.gui")})
+    assert "core/gui/panels/inference/prior_tab.py" in window and entered == ["core.SBI.set_records"], (window, entered)
+    reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)
     want = ["core/SBI/design_draws.py", "core/SBI/recordings.py", "core/SBI/set_average.py",

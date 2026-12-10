@@ -1663,9 +1663,10 @@ def install_draft(screen, draft) -> None:
 
 
 def typed_cfg(bounds: str = "master.txt"):
-    """A real SimConfig of the typed model, as a draft of it builds one on its bounds file ``bounds``, CPU device."""
+    """A real SimConfig of the typed model, as a draft of it builds one on the bounds file ``bounds`` of its twin's, the
+    Nadrowski model's, folder (the one the Prior step lists for it), CPU device."""
     from core import config
-    return sets_draft().make_config(str(config.bounds_folder(TYPED_MODEL) / bounds), hw=config.cpu_device())
+    return sets_draft().make_config(str(config.bounds_folder("NADROWSKI") / bounds), hw=config.cpu_device())
 
 
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",

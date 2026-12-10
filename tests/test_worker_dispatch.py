@@ -491,10 +491,12 @@ def test_inference_config_restore_with_a_stale_model_does_not_desync_the_bounds_
     """A corrupt/version-skewed .ini with an unknown model must not leave the (Prior-tab) bounds picker
     pointing at a nonexistent folder while the Config combo shows a real default. The picker is repointed
     when the model is APPLIED, so drive that path. Step 1 lists the models a training on sets of recordings
-    trains, the typed model while the models of one's own are registered."""
+    trains, the typed model while the models of one's own are registered; it is configured from its twin's folder of
+    bounds files."""
     from core import config
     from core.gui import remembered
     from core.gui import settings as st
+    from core.SBI import set_models
     from tests._fixtures import TYPED_MODEL, models_of_your_own
 
     qt_app()
@@ -508,7 +510,8 @@ def test_inference_config_restore_with_a_stale_model_does_not_desync_the_bounds_
         assert model == TYPED_MODEL, model
         screen.config_panel._build_config()                 # apply -> new_draft -> repoint the picker
         picker = screen.prior_panel.bounds_picker
-        assert picker.base_path == config.bounds_folder(model)
+        assert picker.base_path == config.bounds_folder(set_models.bounds_model(model)) == config.bounds_folder(
+            "NADROWSKI")
         assert picker.combo.count() > 0, "the bounds picker was left empty by a stale model"
 
 # ── error dialogs ────────────────────────────────────────────────────────────────────────────────

@@ -472,6 +472,18 @@ What the window remembers, and why, is in
   cells or bounds for another parameter set. Guard: `InferPanel.read_disk` repoints the cell picker
   (and `ValidatePanel` those of the checks), and `PriorPanel.on_draft_set` the bounds picker. Pinned by
   `tests/test_nav_and_gating.py::test_inference_pickers_repoint_from_draft_and_config`.
+- **A model trained on sets of recordings is configured on its twin's bounds files.** The prior such
+  a training draws from is made for the built-in model it shares its parameters with, today
+  Nadrowski for the typed 3D model, and the built-in's stability screen takes the parameters by their
+  place in its own order. The typed model's own bounds files list the same parameters in another
+  order, and the prior stage, handed the twin over one of them, refuses nothing: it screens every
+  candidate with the parameters in the wrong places. Guard: step 2 lists the twin's files
+  (`prior_tab.bounds_folder_of`), and `ConfigDraft.make_config` refuses any other file under the
+  bounds. Pinned by
+  `tests/test_set_training.py::test_the_twins_screen_takes_the_parameters_by_their_place_in_its_own_order`
+  and `tests/test_applied_and_pending.py::test_the_draft_builds_the_typed_models_configuration`. The
+  command line's `prior` refuses nothing of the kind: given the built-in model over the typed model's
+  own file it screens with the parameters in the wrong places, and a set training takes that prior.
 - **Hand entry edits numbers, never the schema.** Parameter names and order belong to the model and
   bind by position. Guard: the grids always load from the selected file
   (`core.gui.widgets.param_grid`) and are never persisted.

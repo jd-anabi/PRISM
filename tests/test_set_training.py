@@ -1507,6 +1507,98 @@ def test_a_prior_made_for_another_model_over_another_box_is_refused_naming_what_
     assert refused.value.field == "prior" and said in str(refused.value), str(refused.value)
 
 
+# ── the twin's prior, screened by the twin's stability screen ────────────────────────────────────────────────────────
+#: The parameters the twin's model takes, in the order its simulator hands them over, by the names its bounds files
+#: give them.
+_TWINS_ORDER = ("k", "lam", "f_max", "tau", "tau_c", "s", "delta_E", "beta", "n", "temp")
+
+
+def _typed_over(path):
+    """The typed 3D model's configuration over the bounds file at ``path``, on the processor."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
+    return cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME), str(path), hw=config.cpu_device())
+
+
+def _screened(monkeypatch, store, cfg, name: str):
+    """The twin's prior over ``cfg``'s box, built by the prior stage on ``set_records.twin_config(cfg)``, screened by the
+    twin's own stability screen at the shared fixture's small sizes on the processor; and, by the name the twin's bounds
+    files give each parameter it takes, the least and the most it was handed while it screened."""
+    from matplotlib import pyplot as plt
+    from core import orchestrator
+    from core.Models import nadrowski_model
+    from tests._fixtures import _tiny_nadrowski_gen_prior
+    seen = defaultdict(list)
+    kept = nadrowski_model.NadrowskiModel.__init__
+
+    def handed(self, *args, **kwargs):
+        for named, value in zip(_TWINS_ORDER, args):
+            seen[named].append((float(value.min()), float(value.max())))
+        kept(self, *args, **kwargs)
+
+    monkeypatch.setattr(nadrowski_model.NadrowskiModel, "__init__", handed)
+    monkeypatch.setattr(orchestrator.pipeline, "gen_prior", _tiny_nadrowski_gen_prior)
+    made = orchestrator.build_prior(set_records.twin_config(cfg), None, True, name=name, store=store,
+                                    fig_sink=lambda _title, fig: plt.close(fig), num_iterations=1, stability_units=25)
+    assert sorted(seen) == sorted(_TWINS_ORDER), sorted(seen)
+    return made, {named: (min(lo for lo, _ in held), max(hi for _, hi in held)) for named, held in seen.items()}
+
+
+def test_the_twins_configuration_is_the_twin_over_the_configurations_box(models):
+    """The configuration the twin's prior is built on: the twin's model over the box of the configuration handed, its
+    three sections in their order, with the same units, device and files named, so that the prior records the bounds
+    file it was cut from; the configuration handed is left as it was. A model with no twin is refused under the
+    model."""
+    cfg = _typed_over(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
+    before = (cfg.model, list(cfg.params_dict), dict(cfg.sources))
+    twin = set_records.twin_config(cfg)
+    assert twin.model == "NADROWSKI" and twin.labels == config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
+    assert (list(twin.params_dict.items()), list(twin.rescale_params.items()), list(twin.force_params_dict.items())) == (
+        list(cfg.params_dict.items()), list(cfg.rescale_params.items()), list(cfg.force_params_dict.items()))
+    assert (twin.units_dict, twin.hw, twin.sources) == (cfg.units_dict, cfg.hw, cfg.sources)
+    assert twin.chi_mode is False
+    assert (cfg.model, list(cfg.params_dict), dict(cfg.sources)) == before
+    with pytest.raises(Refusal) as refused:
+        set_records.twin_config(twin)
+    assert refused.value.field == "model" and "NADROWSKI" in str(refused.value), str(refused.value)
+
+
+def test_the_twins_screen_takes_the_parameters_by_their_place_in_its_own_order(models, store, monkeypatch):
+    """Why the typed model is configured over its twin's bounds files: the twin's stability screen hands its model the
+    box's columns by their place, so over a box in the twin's own order each parameter it takes is screened within its
+    own limits, and over the typed model's own file, which lists the same parameters in another order, the screen's
+    ``lam`` is handed the number of channels, far above the limits of ``lam``. The prior stage refuses neither."""
+    over_its_own = _typed_over(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
+    _made, seen = _screened(monkeypatch, store, over_its_own, "twin_in_its_order")
+    for named in _TWINS_ORDER:
+        lo, hi = over_its_own.params_dict[named][1]
+        assert lo - 1e-6 <= seen[named][0] and seen[named][1] <= hi + 1e-6, (named, seen[named], (lo, hi))
+    typed_order = _typed_over(config.bounds_folder(_NAME) / "master_tier1.txt")
+    assert list(typed_order.params_dict) != list(_TWINS_ORDER)
+    assert sorted(typed_order.params_dict) == sorted(_TWINS_ORDER)
+    _made, seen = _screened(monkeypatch, store, typed_order, "twin_in_another_order")
+    assert seen["lam"][1] > typed_order.params_dict["lam"][1][1], seen["lam"]
+
+
+def test_the_twins_prior_over_the_twins_tier_1_box_is_taken_by_the_typed_models_set_training(models, store,
+                                                                                            monkeypatch):
+    """The prior the window builds for a set training of the typed model: the prior stage, run for the twin over the
+    twin's tier-1 file, screens it with the twin's own stability screen, and the set training of the typed model over
+    that file takes it, its parameters in that file's order, its record naming the model it was made for and the file
+    it was cut from."""
+    path = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
+    cfg = _typed_over(path)
+    made, _seen = _screened(monkeypatch, store, cfg, "the_twins_prior")
+    loaded = set_records.load_training_prior(store, cfg, made.id)
+    assert loaded.id == made.id and loaded.manifest.config["model"] == "NADROWSKI"
+    named = [line.split(" in ")[0].strip() for line in path.read_text(encoding="utf-8").splitlines()
+             if " in (" in line and not line.lstrip().startswith("#")]
+    keys = list(cfg.params_dict) + list(cfg.rescale_params)
+    assert loaded.manifest.config["param_keys"] == keys == [name for name in named if name in keys]
+    assert list(cfg.params_dict) == list(_TWINS_ORDER)
+    assert Path(loaded.manifest.inputs["bounds"]["path"]).as_posix().endswith("nadrowski/bounds/master_tier1.txt"), (
+        loaded.manifest.inputs)
+
+
 def test_the_identity_and_the_posteriors_record_name_the_model_the_prior_was_made_for(cfg, store):
     experiment = _experiment()
     made = _prior_artifact(store, _twin(cfg), name="twin")

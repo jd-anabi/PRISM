@@ -93,6 +93,31 @@ def test_a_prior_of_another_model_blocks_and_says_which():
     assert reason_beside(facts, live=False, nothing_to_apply=False) == "Cannot start: this prior is for another model."
 
 
+#: What "Before you start" says of a prior of a model trained on sets of recordings.
+SCREENED = ("info", "The prior is screened by the Nadrowski model's stability screen, which shares this model's "
+                    "parameters, until PRISM screens with the model's own simulator.")
+
+
+def test_before_you_start_says_the_prior_is_screened_by_the_twin():
+    """For a model trained on sets of recordings, whose prior its twin's stability screen screens, a build says so; a
+    saved prior made for the twin is no prior of another model: it loads, and says so too, beside what its file and its
+    sets say; one made for the model itself loads and says nothing of the twin; one made for any other model still
+    blocks. A model with no twin says nothing of one."""
+    typed = dict(model="HAIRBUNDLEGATINGSPRING3D", twin="NADROWSKI")
+    built = prior_facts(**BUILD, **typed)
+    assert SCREENED in _said(built) and not any(fact.blocks for fact in built)
+    twins = prior_facts(**{**SAVED, **typed, "record_model": "NADROWSKI"}, sets_of_prior=[])
+    assert _said(twins) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED,
+                            ("info", "No saved simulation set was made with this prior.")]
+    assert not any(fact.blocks for fact in twins)
+    own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"})
+    assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected.")]
+    other = prior_facts(**{**SAVED, **typed, "record_model": "BP"})
+    assert _said(other) == [("err", "This prior was made for the model BP.")]
+    assert SCREENED not in _said(prior_facts(**BUILD, model="NADROWSKI"))
+    assert SCREENED not in _said(prior_facts(**SAVED))
+
+
 # ── the build view ──
 @pytest.mark.parametrize("steps, sentence", [
     (None, "Tests 102,400 candidates (50 rounds of 2,048), then walks outward until 175,000 stable sets are collected."),
@@ -176,6 +201,13 @@ def test_what_a_bounds_file_is_is_said_in_one_line(mode, reads):
         + ("It has a forcing section. " if mode == "forced" else "It has no forcing section. ")
         + f"With the kind of observation applied in step 1, a posterior trained on it reads: {reads}.")
     assert bounds_words(["k"], ["x_scale"], True, "forced").startswith("2 parameters: 1 of the model (k) and 1 scale (")
+
+
+def test_a_bounds_file_of_a_draft_that_trains_for_an_experiment_says_nothing_of_what_a_posterior_reads():
+    """A draft that trains for an experiment reads what the experiment records, whatever kind of observation the file
+    declares, so the line under the list says no kind of observation."""
+    assert bounds_words(["k", "lam"], ["x_scale", "t_scale", "T"], True, None) == (
+        "5 parameters: 2 of the model (k, lam) and 3 scales (x_scale, t_scale, T). It has a forcing section.")
 
 
 def test_a_bounds_file_with_no_scale_names_none():

@@ -645,7 +645,7 @@ def test_config_units_control_declares_units_and_validates_them(typed_listed):
     draft = screen.session.draft
     assert draft is not None and draft.units_override == ("nm", "s", "pN", "Hz")
 
-    bounds = bounds_folder(TYPED_MODEL) / "master.txt"
+    bounds = bounds_folder("NADROWSKI") / "master.txt"      # the typed model is configured on its twin's files
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert (cfg.time_unit, cfg.freq_unit) == ("s", "Hz")
@@ -1674,17 +1674,18 @@ def test_the_prior_page_opens_on_the_saved_view_when_a_prior_exists(store, tmp_p
 
 
 def test_a_remembered_file_gone_shows_no_selection_and_says_so(store, typed_listed):
-    """The bounds file that came into use last is put back as the choice of its model's folder once step 1 applies that
-    model, said to be kept from last time; one no longer in the folder is selected not at all, never the first file, and
-    the page says it has gone. Another model applied says nothing of it."""
+    """The bounds file that came into use last is put back as the choice of the folder its model is configured from
+    (the typed model's twin's) once step 1 applies that model, said to be kept from last time; one no longer in the
+    folder is selected not at all, never the first file, and the page says it has gone. Another model applied says
+    nothing of it."""
     from core.gui import settings as st
-    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY
+    from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY
     from tests._fixtures import TYPED_MODEL, qt_app
     qt_app()
     qs = st.settings()
     for key, (model, bounds) in enumerate(((TYPED_MODEL, "master_tier1.txt"), (TYPED_MODEL, "gone_since.txt"))):
-        qs.setValue(BOUNDS_MODEL_KEY, model)
-        qs.setValue(BOUNDS_KEY, bounds)
+        qs.setValue(SETS_MODEL_KEY, model)
+        qs.setValue(SETS_BOUNDS_KEY, bounds)
         qs.sync()
         screen = build_inference()
         page = screen.prior_panel
@@ -1776,8 +1777,8 @@ def test_a_bounds_file_waiting_is_no_file_selected_for_a_saved_prior(store):
     assert page.waiting_file() == "master_tier1.txt" and page.bounds_picker.key() == ""
     facts = said(page)
     assert facts[0][0] == "lock" and not compares(facts), facts
-    remembered.put_many([(remembered.SETS_MODEL_KEY, "NADROWSKI"), (remembered.BOUNDS_KEY, "master_tier1.txt"),
-                         (remembered.BOUNDS_MODEL_KEY, "NADROWSKI"), (remembered.PRIOR_KEY, saved)])
+    remembered.put_many([(remembered.SETS_MODEL_KEY, "NADROWSKI"), (remembered.SETS_BOUNDS_KEY, "master_tier1.txt"),
+                         (remembered.SETS_PRIOR_KEY, saved)])
     page = build_inference().prior_panel
     page.show_view("saved")
     page.prior_picker.refresh()

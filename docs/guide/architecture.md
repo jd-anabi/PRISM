@@ -229,7 +229,8 @@ when it holds nothing but a docstring.
 - `set_records.py`: a set posterior's record, a `posterior` of the mode `"sets"`
   (`write_set_posterior`), read back with its checks (`load_set_posterior`, `LoadedSetPosterior`);
   the prior a set training draws from, one made for another model taken over the same box
-  (`load_training_prior`); the networks built in their recorded shapes (`build_networks`); and the
+  (`load_training_prior`), and that model's configuration over the box (`twin_config`), which the
+  window's Prior step builds such a prior on; the networks built in their recorded shapes (`build_networks`); and the
   element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
   `fit_element_spread`). A record that averages several trainings it hands to `set_average.py`.
@@ -240,7 +241,9 @@ when it holds nothing but a docstring.
   experiments. It reads the registry and the folders' listings only, and its head imports the
   standard library alone (the registry and the configuration, which import torch, are imported as
   it is called), so the window's step 1, its Prior step and its remembered selections list the
-  models without the set trainer, its records or the fused simulator.
+  models without the set trainer, its records or the fused simulator; and the model whose folder of
+  bounds files such a model is configured from (`bounds_model`), its twin's, whose stability screen
+  takes the box's columns by their place in the twin's own order, which the twin's files keep.
 - `set_average.py`: an averaged set posterior (`average_sets`), several set trainings of one design
   written as one `posterior` record of the mode `"sets"` that names them as its parents, `member_1`
   to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
@@ -473,7 +476,10 @@ when it holds nothing but a docstring.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
   (the model's file, units typed, or a units file of any folder) and the plan row.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds
-  the configuration as it reads and dispatches `build_prior`.
+  the configuration as it reads and dispatches `build_prior`; for a model trained on sets of recordings
+  it lists the twin's bounds files, builds the twin's prior on `set_records.twin_config` and reads the
+  prior in use, built or saved, by `set_records.load_training_prior`, importing the set path only as
+  such a build or load runs.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
   posterior): the training's form and its reading of the saved simulation sets, the question before
   simulating from zero, the list of kept trainings, and the load of a posterior.
@@ -1617,8 +1623,10 @@ from a package names that module alone, so the tool's other modules, which take 
 the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator, and no file of the
-window is among them.
+trainer's call; so no file under `core/` but these imports the fused simulator. The window's files
+that reach `core.drives` enter its path through `core/SBI/set_records.py` alone, which the Prior step
+imports as its build or its load of the prior a set training draws from runs, and which reads no drive
+for either; the rest of the window reaches it through that step.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there
@@ -2337,7 +2345,10 @@ argument, and the store's records are the only files it writes.
   the same box, as the typed 3D model takes the one made for the built-in Nadrowski model, whose
   parameters it shares ([sets](command-line.md#sets) gives the route). A prior made for the
   configuration's model is loaded by today's loader. One made for another is loaded by the same
-  loader against a configuration of its own model over this box, which refuses it when its
+  loader against a configuration of its own model over this box (`set_records.twin_config`, on which
+  the window's Prior step builds the twin's prior: the twin's stability screen takes the box's columns
+  by their place in its own order, so the box lists the parameters in the twin's order, as the twin's
+  bounds files do, and the window configures the typed 3D model on those files alone), which refuses it when its
   non-dimensional parameters, their order, their ends or its log mask are not the box's, and then
   refused unless its record's parameters, in their order, its dimensional parameters' ends and its
   log box are the configuration's; each refusal is under the prior and names what differs. Today's

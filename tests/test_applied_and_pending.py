@@ -141,6 +141,22 @@ def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
     assert proc.returncode == 0, proc.stderr
 
 
+def test_the_prior_step_and_homes_picks_load_the_set_path_only_as_a_build_or_a_load_runs():
+    """The Prior step's page and the picks Home reads of last time, imported, load neither the set path's records, its
+    trainer nor the fused simulator: the Prior step imports the records only as its build or its load of the prior a set
+    training draws from runs. A fresh interpreter tells the truth, since a pytest process has them loaded already."""
+    import os
+    import subprocess
+    import sys
+    code = ("import sys, core.gui.remembered, core.gui.panels.inference.prior_tab; "
+            "loaded = [name for name in ('core.SBI.set_records', 'core.SBI.set_training', 'core.Solvers.fused') "
+            "if name in sys.modules]; assert not loaded, loaded")
+    proc = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]),
+                          capture_output=True, text=True, timeout=180,
+                          env={**os.environ, "KMP_DUPLICATE_LIB_OK": "TRUE", "QT_QPA_PLATFORM": "offscreen"})
+    assert proc.returncode == 0, proc.stderr
+
+
 def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     """With no model a training on sets of recordings trains, the list is empty, the rows of the new design stand out
     of sight, and the step says why under its foot and beside its greyed button; a press applies nothing."""
@@ -323,23 +339,40 @@ def test_a_stale_key_of_an_older_build_restores_nothing():
 
 
 def test_the_draft_builds_the_typed_models_configuration():
-    """A draft of the typed model builds its configuration on a bounds file of the model's own: that model, the
-    parameters inferred in the file's order, with today's kind of observation and rotation off; and reads its
-    experiment from the top of the model's folder of experiments."""
+    """A draft of the typed model builds its configuration on a bounds file of its twin's, the Nadrowski model's, whose
+    stability screen screens its prior and takes the parameters by their place in its own order: that model, the
+    parameters inferred in the twin's file's order, with today's kind of observation and rotation off; and reads its
+    experiment from the top of the model's folder of experiments. A file of the model's own folder, which lists the same
+    parameters in another order, is refused under the bounds, saying why; limits typed by hand are the draft's to
+    build on, as the list of the twin's files gives them."""
     from core import config
     from core.gui.session import HYBRID
+    from core.refusals import Refusal
     from tests._fixtures import sets_draft
     draft = sets_draft()
     assert (draft.experiment, draft.sets, draft.learned, draft.chi_mode, draft.reparam_rotate) == (
         "development", HYBRID, True, False, False)
-    path = config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"
+    path = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
     cfg = draft.make_config(str(path))
     named = [line.split(" in ")[0].strip() for line in path.read_text(encoding="utf-8").splitlines() if " in (" in line]
     assert cfg.model == TYPED_MODEL and cfg.params_dict
     assert list(cfg.params_dict) == [name for name in named if name in cfg.params_dict]
+    assert list(cfg.params_dict) == ["k", "lam", "f_max", "tau", "tau_c", "s", "delta_E", "beta", "n", "temp"]
+    assert cfg.sources["bounds"] == str(path)
     assert cfg.chi_mode is False and cfg.reparam_rotate is False
     read = draft.read_experiment()
     assert (read.name, read.model) == ("development", TYPED_MODEL)
+    own = config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"
+    with pytest.raises(Refusal) as refused:
+        draft.make_config(str(own))
+    assert refused.value.field == "bounds", refused.value
+    assert str(refused.value) == (
+        f"{TYPED_MODEL} is configured on one of the Nadrowski model's bounds files: that model's stability screen, "
+        f"which screens this model's prior, takes the parameters by their place in its own order, which its files keep "
+        f"and this model's own do not. {own} is not one of them.")
+    typed = draft.make_config(bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict))
+    assert (typed.model, list(typed.params_dict), typed.sources.get("bounds")) == (TYPED_MODEL, list(cfg.params_dict),
+                                                                                  None)
 
 
 def test_a_model_of_todays_design_a_chain_applies_stands_in_the_list_while_it_is_held():
@@ -825,13 +858,15 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     alphabet, the
     fold's summary naming it, the row changed against the model's file applied, and nothing applied. Applied, the draft
     holds the file, "In use" names it, a plan would hold its units as words, the run's history its path, the settings
-    file nothing, and the configuration made from it on the model's bounds file reads the file, its units and its bytes.
-    A second file chosen takes the first one's place, one third choice in the list, changed against the first."""
+    file nothing, and the configuration made from it on a bounds file of the folder the model is configured from (the
+    typed model's twin's) reads the file, its units and its bytes. A second file chosen takes the first one's place,
+    one third choice in the list, changed against the first."""
     import hashlib
     from PySide6.QtCore import Qt
     from core import config
     from core.artifacts.identity import _units_sha256
     from core.gui import settings
+    from core.SBI import set_models
     from tests._dialogs import answer_chooser
     rig = _units_file(tmp_path / "rig", "rig units.txt", b"# Units\nHz nm pN s\n")
     bench = _units_file(tmp_path / "bench", "bench units.txt", b"# Units\r\nnm ms pN kHz\r\n# the bench's own\r\n")
@@ -857,7 +892,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     assert sorted(page.plan_read(True)["units"].split()) == ["Hz", "nm", "pN", "s"]
     assert screen.posterior_panel.settings_entry()["options"]["units_override"] == str(rig)
     assert sorted(settings.settings().allKeys()) == remembered, "a file chosen, or its folder, was remembered"
-    folder = config.bounds_folder(model)
+    folder = config.bounds_folder(set_models.bounds_model(model))
     bounds_file = folder / (bounds or sorted(path.name for path in folder.glob("*.txt"))[0])
     cfg = draft.make_config(str(bounds_file), hw=config.cpu_device())
     assert (cfg.sources["units"], sorted(cfg.units_dict)) == (str(rig), ["Hz", "nm", "pN", "s"])
@@ -1589,6 +1624,153 @@ def test_another_prior_asks_before_it_releases_a_posterior(build, tmp_path, monk
         stand_in.release(SimpleNamespace(kind="prior", id="p_new", name="", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert screen.session.posterior is None
+
+
+# ── the second step on the new design: the prior its twin's stability screen screens ──
+#: The line under the list of bounds files of a draft of the typed model, and what "Before you start" says of its prior.
+TWINS_FILES = ("The Nadrowski model's bounds files: its stability screen, which screens this model's prior, takes the "
+               "parameters by their place in its own order, which its files keep and this model's own files do not.")
+SCREENED = ("info", "Information. The prior is screened by the Nadrowski model's stability screen, which shares this "
+                    "model's parameters, until PRISM screens with the model's own simulator.")
+
+
+def _facts(page) -> list:
+    """What a step's "Before you start" says, each row's kind and its words."""
+    return [(row.kind, row.sentence.plain_text()) for row in page.foot.facts.rows()]
+
+
+@contextlib.contextmanager
+def _second_step_of_the_typed_model(tmp_path, monkeypatch, view: str = "build"):
+    """The second step in a whole window in sight, off the screen, on the test's own clock and its own store: a draft of
+    the typed model held, its configurations made for the processor, the twin's tier-1 file selected and ``view``
+    shown: (window, screen, page)."""
+    from core import cli, config
+    from core.artifacts import ArtifactStore, use_store
+    from tests._fixtures import install_draft, sets_draft
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    with use_store(ArtifactStore(tmp_path / "Artifacts")):
+        window, screen, _first = _shown_first_step(tmp_path)
+        install_draft(screen, sets_draft())
+        window.go_to("inference", "prior")
+        page = screen.prior_panel
+        page.show_view(view)
+        page.bounds_picker.restore_key("master_tier1.txt")
+        page.read_facts()
+        yield window, screen, page
+
+
+def test_step_two_offers_the_twins_tier_1_file_for_the_typed_model_and_says_why():
+    """The twin's stability screen takes the parameters by their place in its own order, which the typed model's own
+    files do not keep, so a draft of the typed model is configured on the twin's bounds files: step 2's list stands in
+    the twin's folder, its tier-1 file among them, the line under the list says why, and the configuration a press
+    would hand the run is the typed model's on that file, in its order. A draft of a model with no twin lists its own
+    folder and says nothing of a twin."""
+    from core import config
+    from tests._fixtures import install_draft, sets_draft, todays_draft
+    screen, _first = _first_step()
+    page = screen.prior_panel
+    install_draft(screen, sets_draft())
+    twins = config.bounds_folder("NADROWSKI")
+    combo = page.bounds_picker.combo
+    assert Path(page.bounds_picker.base_path) == twins
+    assert "master_tier1.txt" in [combo.itemData(at) for at in range(combo.count())]
+    assert (page.twin_line.plain_text(), page.twin_line.isHidden()) == (TWINS_FILES, False)
+    page.show_view("build")
+    page.bounds_picker.restore_key("master_tier1.txt")
+    page.read_facts()
+    cfg = page._candidate
+    assert (cfg.model, cfg.sources["bounds"]) == (TYPED_MODEL, str(twins / "master_tier1.txt"))
+    assert list(cfg.params_dict) == ["k", "lam", "f_max", "tau", "tau_c", "s", "delta_E", "beta", "n", "temp"]
+    assert page.file_line.plain_text() == (
+        "13 parameters: 10 of the model (k, lam, f_max, tau, tau_c, s, delta_E, beta, n, temp) and 3 scales (x_scale, "
+        "t_scale, T). It has a forcing section.")
+    install_draft(screen, todays_draft("HOPF"))
+    assert Path(page.bounds_picker.base_path) == config.bounds_folder("HOPF") and page.twin_line.isHidden()
+
+
+def test_build_runs_the_twins_screen_and_the_prior_in_use_is_the_typed_models(tmp_path, monkeypatch):
+    """A build of a draft of the typed model runs the prior stage for the twin, the Nadrowski model, over the box of the
+    file selected, so that the twin's stability screen screens it: the run is handed the twin's configuration over that
+    box, which names that file. The prior it makes comes into use read as the typed model's set training takes it, with
+    the typed model's configuration the press built; the bounds file and the prior are remembered as the new design's;
+    and "Before you start" says the prior is screened by the twin, before the build and of the prior made."""
+    from core import config, orchestrator
+    from core.artifacts import default_store
+    from core.gui import remembered, settings
+    from core.gui.run.controller import controller
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact
+    from tests._runs import StandIn, turn_until
+    app = qt_app()
+    with _second_step_of_the_typed_model(tmp_path, monkeypatch) as (window, screen, page):
+        candidate = page._candidate
+        assert candidate is not None and candidate.model == TYPED_MODEL
+        assert SCREENED in _facts(page), _facts(page)
+        page.names.name.setText("twins_prior")
+        page.read_facts()
+        stand_in = StandIn(word="Prior build")
+        monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+        read, kept = [], set_records.load_training_prior
+        monkeypatch.setattr(set_records, "load_training_prior",
+                            lambda store, cfg, ref: (read.append((cfg, ref)), kept(store, cfg, ref))[1])
+        page._main_clicked()
+        assert controller().is_live() and stand_in.started.wait(5), page.foot.reason.text()
+        (twin, ref, build), kwargs = stand_in.calls[-1]
+        assert (twin.model, ref, build) == ("NADROWSKI", None, True)
+        assert (list(twin.params_dict.items()), list(twin.rescale_params.items()), twin.sources["bounds"]) == (
+            list(candidate.params_dict.items()), list(candidate.rescale_params.items()),
+            str(config.bounds_folder("NADROWSKI") / "master_tier1.txt"))
+        assert (kwargs["name"], kwargs["if_name_taken"]) == ("twins_prior", "unnamed")
+        assert page.run_spec(orchestrator.build_prior, twin, None, True, name="twins_prior").word == "Prior build"
+        made = _prior_artifact(default_store(), twin, name="twins_prior").id
+        stand_in.release(default_store().load_prior(twin, made))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert read == [(candidate, made)], read
+        session = screen.session
+        assert session.cfg is candidate and session.inf_prior.id == made
+        assert session.inf_prior.manifest.config["model"] == "NADROWSKI"
+        qs = settings.settings()
+        assert (qs.value(remembered.SETS_BOUNDS_KEY), qs.value(remembered.SETS_PRIOR_KEY)) == ("master_tier1.txt", made)
+        page.show_view("saved")
+        page.read_facts()
+        said = _facts(page)
+        assert page.prior_picker.key() == made and SCREENED in said, said
+        assert not any(kind == "err" for kind, _ in said), said
+
+
+def test_a_saved_prior_over_the_same_box_loads_whichever_model_it_was_made_for(tmp_path, monkeypatch):
+    """A draft of the typed model loads a saved prior over the box of the file selected whether it was made for the
+    twin, as the window's build makes one, or for the model itself: either loads as the typed model's set training takes
+    it, in a load that keeps no file, and comes into use with the typed model's configuration. One made for any other
+    model blocks, saying which."""
+    from core.artifacts import default_store
+    from core.gui.run.controller import controller
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact
+    from tests._runs import turn_until
+    app = qt_app()
+    with _second_step_of_the_typed_model(tmp_path, monkeypatch, view="saved") as (window, screen, page):
+        candidate, store = page._candidate, default_store()
+        twin = set_records.twin_config(candidate)
+        twins = _prior_artifact(store, twin, name="twins").id
+        own = _prior_artifact(store, candidate, name="own").id
+        hopfs = _prior_artifact(store, twin, name="hopfs", model="HOPF").id
+        spec = page.run_spec(set_records.load_training_prior, store, candidate, twins)
+        assert (spec.word, spec.loads_only, spec.keeps_files) == ("Prior load", True, False)
+        for ref, made_for in ((twins, "NADROWSKI"), (own, TYPED_MODEL)):
+            page.prior_picker.refresh()
+            page.prior_picker.restore_key(ref)
+            page.read_facts()
+            assert page.foot.main_button.isEnabled(), _facts(page)
+            page._main_clicked()
+            assert controller().is_live(), page.foot.reason.text()
+            turn_until(app, lambda: not controller().is_live(), 10.0)
+            held = screen.session
+            assert (held.cfg, held.inf_prior.id, held.inf_prior.manifest.config["model"]) == (candidate, ref, made_for)
+        page.prior_picker.restore_key(hopfs)
+        page.read_facts()
+        assert ("err", "Error. This prior was made for the model Hopf.") in _facts(page), _facts(page)
+        assert not page.foot.main_button.isEnabled()
 
 
 @contextlib.contextmanager
@@ -2343,12 +2525,13 @@ def test_the_page_shown_again_during_a_run_reads_neither_list_until_it_ends(tmp_
 
 @pytest.mark.parametrize("then", ["another model applied", "a prior built for it on limits typed by hand"])
 def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_with(then, tmp_path, monkeypatch):
-    """The bounds file is remembered with the model it came into use with. Another model applied after it, or a prior
-    built for that model on limits typed by hand, which leave the file remembered as it was, change nothing of it: that
-    model says nothing of the file, at the next launch either, and the model the file came into use with gives it back,
-    in this session and kept from last time at the next."""
+    """The bounds file a draft of today's design, as a chain applies one, came into use on is held in this session with
+    the model it came into use with. Another model applied after it, or a prior built for that model on limits typed by
+    hand, change nothing of it: that model says nothing of the file, and the model the file came into use with gives it
+    back. Nothing of it is written, neither under the keys of the new design nor under those an older build's Prior
+    step wrote, so at the next launch neither model has it back."""
     from core.gui import settings as st
-    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, SETS_MODEL_KEY
+    from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
     from tests._look_helpers import _settle
     from tests._runs import turn_until
@@ -2383,16 +2566,15 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
             turn_until(app, lambda: not controller().is_live(), 10.0)
         qs = st.settings()
         qs.sync()
-        assert (qs.value(SETS_MODEL_KEY), qs.value(BOUNDS_KEY), qs.value(BOUNDS_MODEL_KEY)) == (
-            None, "master.txt", "NADROWSKI"), "a draft of today's design wrote the model of the new design"
+        assert [qs.value(key) for key in (SETS_MODEL_KEY, SETS_BOUNDS_KEY, SETS_PRIOR_KEY, "inference_prior/bounds",
+                                          "inference_prior/bounds_model", "inference_prior/prior")] == [None] * 6, (
+            "a draft of today's design wrote what the Prior step remembers")
     again = build_inference()
     later = again.prior_panel
-    assert again.config_panel.apply_quietly("HOPF", {})
-    assert later.bounds_picker.key() == "" and later.gone_line.isHidden()
-    assert later.form.rows["bounds"].origin.text() == ""
-    assert again.config_panel.apply_quietly("NADROWSKI", {})
-    assert later.bounds_picker.key() == "master.txt" and later.gone_line.isHidden()
-    assert later.form.rows["bounds"].origin.text() == "kept from last time"
+    for model in ("HOPF", "NADROWSKI"):
+        assert again.config_panel.apply_quietly(model, {})
+        assert later.bounds_picker.key() == "" and later.gone_line.isHidden(), model
+        assert later.form.rows["bounds"].origin.text() == "", model
 
 
 def test_the_configuration_in_use_says_its_units_and_its_force_scale(tmp_path, monkeypatch):

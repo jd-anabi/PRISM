@@ -7,7 +7,9 @@ and that folder's listing is read.
 
 THE TWINS (``TWINS``, ``twin_of``). The built-in model each such model shares its parameters with, by engine name: a set
 training draws from the prior made for that model over the same box, screened by that model's stability screen
-(``core.SBI.set_records.load_training_prior``).
+(``core.SBI.set_records.load_training_prior``). That screen takes the box's columns by their place in the twin's own
+order, so such a model is configured over a bounds file of its twin's folder (``bounds_model``), whose files keep that
+order.
 
 Its head imports the standard library alone: ``core.config`` and ``core.registry``, the two modules it reads, import
 torch, so they are imported inside ``trainable_models`` as it is called, and importing this module loads no torch.
@@ -24,6 +26,13 @@ TWINS = {"HAIRBUNDLEGATINGSPRING3D": "NADROWSKI"}
 def twin_of(model) -> "str | None":
     """The built-in model ``model`` shares its parameters with (``TWINS``), or None for a model that has none."""
     return TWINS.get(str(model).upper()) if isinstance(model, str) else None
+
+
+def bounds_model(model) -> "str | None":
+    """The model whose folder of bounds files a configuration of ``model`` is built from: its twin's (``twin_of``), whose
+    stability screen screens its prior and hands its model the box's columns by their place in the twin's own order, so
+    that the box, the prior and every posterior list the parameters in that order; else ``model``'s own."""
+    return twin_of(model) or model
 
 
 def trainable_models() -> tuple[str, ...]:

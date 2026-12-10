@@ -218,8 +218,9 @@ hidden_features = 256          # Network width
   file at the top of the model's folder of experiments, without `.json`; `sets` is written as the
   command line's `--set` is, one after another with a space between (`generic` for the generic
   numbers whole, `generic=spectrum,peak` for some of their groups, `generic features` for both sets,
-  `none` for the learned part alone); `bounds` is the name of a file in the model's bounds folder (a
-  sub-folder is written with a forward slash); `units` is the units' words; a whole-number setting is
+  `none` for the learned part alone); `bounds` is the name of a file in the folder of bounds files the
+  model is configured from, for the typed 3D model its twin's, Nadrowski's (a sub-folder is written
+  with a forward slash); `units` is the units' words; a whole-number setting is
   digits alone (10000, never 10000.0 or 1e4), and a number takes a point as its decimal mark,
   whatever Windows' number format is (0.0005, or 5e-4). A value
   that breaks the setting's own rule is refused with that rule's sentence.
@@ -236,7 +237,7 @@ hidden_features = 256          # Network width
   train` knobs), or is no setting of the inference steps. A plan that holds `sets = none` with
   `learned = off` reads nothing and is refused.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
-  in the model's bounds folder, with the same capitals, that the experiment is at the top of the
+  in the folder of bounds files the model is configured from, with the same capitals, that the experiment is at the top of the
   model's folder of experiments, that the statistic sets name what a set holds, and that the units
   resolve.
 
@@ -845,7 +846,10 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `nm ms pN kHz`.
   Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
   typed model's parameter order and every other section as the built-in's; the units file is the
-  built-in's. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
+  built-in's. The window's step 2, Prior, lists the built-in's bounds files for it instead, and says
+  why: the prior a training of it draws from is made for the built-in and screened by the built-in's
+  stability screen, which takes the parameters by their place in the built-in's order, which the
+  built-in's files keep and these do not. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
   acceptance experiment, the development experiment and three designs of the development family
   ([The shipped experiments](#the-shipped-experiments)).
 - **It computes what the built-in computes.** At points drawn across the master box its drift, its

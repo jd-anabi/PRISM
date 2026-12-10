@@ -337,6 +337,9 @@ NONE_SAVED_BLOCKS = "no prior is saved yet"
 PRIOR_BLOCKS = "the prior cannot be read"
 OTHER_MODEL_TEXT = "This prior was made for the model {}."
 OTHER_MODEL_BLOCKS = "this prior is for another model"
+#: A model whose prior its twin's stability screen screens, the built-in model it shares its parameters with.
+TWIN_SCREEN_TEXT = ("The prior is screened by the {} model's stability screen, which shares this model's parameters, "
+                    "until PRISM screens with the model's own simulator.")
 TYPED_BY_HAND = "limits typed by hand"
 SAME_FILE_TEXT = "Built on {}, the bounds file selected."
 OTHER_FILE_TEXT = "Built on {}; the bounds file selected is {}."
@@ -404,17 +407,19 @@ def build_words(took) -> str:
     return f"{BUILD_WORDS} ({about_words(seconds)})" if seconds is not None else BUILD_WORDS
 
 
-def bounds_words(params: Sequence[str], scales: Sequence[str], forcing: bool, mode: str) -> str:
+def bounds_words(params: Sequence[str], scales: Sequence[str], forcing: bool, mode: "str | None") -> str:
     """What a bounds file is, under its list: its parameters, the model's and the scales, named in the file's order;
     whether it has a forcing section; and how a posterior trained on it reads, by ``mode``, the kind of observation of a
-    configuration made from it. A file with no scale names none."""
+    configuration made from it, said only for a ``mode``: a draft that trains for an experiment reads what the
+    experiment records, not what the file declares, and hands None. A file with no scale names none."""
     scale = "scale" if len(scales) == 1 else "scales"
     if scales:
         named = PARAMETERS_TEXT.format(len(params) + len(scales), len(params), ", ".join(params), len(scales), scale,
                                        ", ".join(scales))
     else:
         named = MODEL_ONLY_TEXT.format(len(params), ", ".join(params))
-    return " ".join((named, FORCING_TEXT if forcing else NO_FORCING_TEXT, READS_TEXT.format(READS.get(mode, mode))))
+    reads = () if mode is None else (READS_TEXT.format(READS.get(mode, mode)),)
+    return " ".join((named, FORCING_TEXT if forcing else NO_FORCING_TEXT, *reads))
 
 
 def saved_prior_words(made: str, model: str, parameters: int, built_on: "str | None") -> str:
@@ -467,7 +472,8 @@ def _length_fact(took) -> Fact:
 
 def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bounds_blocks: str = BOUNDS_BLOCKS,
                 prior_error: str = "", prior_blocks: str = PRIOR_BLOCKS, record_model: "str | None" = None,
-                model: "str | None" = None, built_on: "str | None" = None, selected: str = "", edited: bool = False,
+                model: "str | None" = None, twin: "str | None" = None, built_on: "str | None" = None,
+                selected: str = "", edited: bool = False,
                 same_box: bool = True, sets_of_prior: "Sequence[int] | None" = None, rounds: "int | None" = None,
                 batch: "int | None" = None, stable: "int | None" = None, steps: "int | None" = None, took=None,
                 sets_for_model: int = 0, attention: Sequence[str] = (), others_pending: Sequence[str] = (),
@@ -475,7 +481,9 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the second step, in the order of its table, those that block first. ``view`` is "saved" or
     "build". ``needs``: no model is applied, so nothing can be made. ``bounds_error`` and ``prior_error`` say why the
-    bounds file or the saved prior chosen cannot be used, each with the words beside the button. A saved prior:
+    bounds file or the saved prior chosen cannot be used, each with the words beside the button. ``twin``, the built-in
+    model whose stability screen screens the prior of ``model``, for a model trained on sets of recordings, said in a
+    build and of a saved prior made for it, which is then no prior of another model. A saved prior:
     ``record_model``, the model its record was made for, against ``model``, the one applied; ``built_on``, the bounds
     file it was built on (None for limits typed by hand), against ``selected``, the file the list selects, "" for none,
     with ``edited`` (the same file, edited since) and ``same_box`` (its parameters and their limits are the selected
@@ -490,17 +498,22 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
     facts = [Fact("lock", NEEDS_A_MODEL, NEEDS_A_MODEL_BLOCKS)] if needs else []
     if bounds_error:
         facts.append(Fact("err", bounds_error, bounds_blocks))
+    screened = Fact("info", TWIN_SCREEN_TEXT.format(model_label(twin))) if twin is not None else None
     if view == "saved":
         if prior_error:
             facts.append(Fact("err", prior_error, prior_blocks))
-        elif record_model is not None and model is not None and record_model != model:
+        elif record_model is not None and model is not None and record_model not in (model, twin):
             facts.append(Fact("err", OTHER_MODEL_TEXT.format(model_label(record_model)), OTHER_MODEL_BLOCKS))
         else:
             if record_model is not None and not bounds_error and selected:
                 facts.append(_bounds_fact(built_on, selected, edited, same_box))
+            if screened is not None and record_model == twin:
+                facts.append(screened)
             if sets_of_prior is not None:
                 facts.append(_sets_fact(sets_of_prior))
     else:
+        if screened is not None:
+            facts.append(screened)
         if None not in (rounds, batch, stable):
             facts.append(Fact("info", COST_TEXT.format(rounds * batch, rounds, batch,
                                                        STEPS_TEXT.format(steps) if steps else "", stable)))

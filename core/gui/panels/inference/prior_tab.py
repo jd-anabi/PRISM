@@ -17,8 +17,19 @@ record's facts and the candidate are read again once the run has ended.
 
 A plan's bounds file is selected by its fill when the model on step 1's form is the one applied; else it waits, and the
 model step 1 applies next has it selected by name in that model's folder.
+
+A MODEL TRAINED ON SETS OF RECORDINGS (``core.SBI.set_models``) has its prior screened by its twin's stability screen,
+the built-in model it shares its parameters with, until PRISM screens with the model's own simulator. That screen hands
+its model the box's columns by their place in the twin's own order, so the list stands in the twin's folder of bounds
+files, whose files keep that order, and says why under itself; a build runs the prior stage for the twin over the box
+of the file selected (``set_records.twin_config``), and the prior it makes, like a saved one, made for the twin or for
+the model, comes into use read as the model's set training takes it (``set_records.load_training_prior``). The set path
+is imported only as such a build or load runs. The bounds file and the prior that came into use are remembered for the
+new design, a draft that trains for an experiment; a draft of today's design, which a chain of loads applies,
+remembers neither.
 """
 import math
+import sys
 from datetime import datetime
 from pathlib import Path, PurePath
 from types import SimpleNamespace
@@ -28,13 +39,15 @@ from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 from core import config, orchestrator
 from core.artifacts import default_store
 from core.artifacts.provenance import file_ref
+from core.artifacts.store import StoreError
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
-from core.SBI import training_checkpoint
+from core.SBI import set_models, training_checkpoint
 
 from ... import plans, record_words, settings, style, texts
+from ...chain import model_label
 from ...reported import reported
-from ...remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, PRIOR_KEY, SETS_MODEL_KEY
+from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
 from ...run.controller import controller
 from ...run.model import RunSpec
@@ -76,6 +89,11 @@ GO_TO_TRAINING = "Go to Training"
 KEPT = "kept from last time"
 UNITS = "model time units"
 SAVED_WITHOUT_NAME = "It was saved without its name: '{}' was taken while the run was going."
+#: Under the list of a model whose prior its twin's stability screen screens: why the list holds the twin's files.
+TWIN_FILES_TEXT = ("The {} model's bounds files: its stability screen, which screens this model's prior, takes the "
+                   "parameters by their place in its own order, which its files keep and this model's own files do not.")
+#: After a build for a model trained on sets of recordings whose prior its training cannot take, the record saved.
+NOT_TAKEN_TEXT = "The prior was saved, but a training on sets of recordings of this model cannot take it: {}"
 _FORCE_SCALE_WHY = ("reads a spontaneous recording only, where no drive acts: f_scale cannot change what is observed, "
                     "so its estimate will be the prior's. Choose a bounds file with neither a forcing section nor "
                     "f_scale for a spontaneous recording.")
@@ -120,15 +138,22 @@ def _rule_words(minimum) -> str:
     return "greater than 0" if minimum is None else f"at least {minimum}"
 
 
+def bounds_folder_of(model) -> Path:
+    """The folder of bounds files the list stands in for ``model`` and a configuration of it is built from: its twin's
+    for a model whose prior its twin's stability screen screens (``set_models.bounds_model``), else its own."""
+    return config.bounds_folder(set_models.bounds_model(model))
+
+
 def bounds_in_use(cfg) -> "str | None":
-    """The bounds file a configuration was built on, as the list names it: its path under the model's own folder of
-    bounds files; "" for limits typed by hand; None for no configuration."""
+    """The bounds file a configuration was built on, as the list names it: its path under the folder of bounds files the
+    model's configuration is built from (``bounds_folder_of``); "" for limits typed by hand; None for no
+    configuration."""
     if cfg is None:
         return None
     path = (getattr(cfg, "sources", None) or {}).get("bounds")
     if not path:
         return ""
-    folder = config.bounds_folder(getattr(cfg, "model", ""))
+    folder = bounds_folder_of(getattr(cfg, "model", ""))
     try:
         return str(PurePath(Path(path).resolve().relative_to(folder.resolve())))
     except (ValueError, OSError):
@@ -141,9 +166,8 @@ def _named(key: str) -> str:
 
 
 def _opening_model() -> str:
-    """The model whose folder the list of bounds files shows until step 1 applies one: the model step 1 opens on, the
-    first a training on sets of recordings trains, else Nadrowski."""
-    from core.SBI import set_models
+    """The model whose folder the list of bounds files shows until step 1 applies one (``bounds_folder_of``): the model
+    step 1 opens on, the first a training on sets of recordings trains, else Nadrowski."""
     listed = set_models.trainable_models()
     return listed[0] if listed else "NADROWSKI"
 
@@ -268,6 +292,8 @@ class PriorPanel(StepPage):
         self._dispatched_key = None              # what that candidate was built from: a file by when it was written
         self._held_at = (None, None)             # the configuration in use and when its bounds file was written then
         self._made = None                        # the prior a run of this page returned, until the run has ended
+        self._for_a_set_training = False         # the run in hand builds the twin's prior for a set training
+        self._not_taken = ""                     # why the prior that run made cannot be taken, until the run has ended
         self._bounds_pick = ("", "")             # the model and the bounds file that came into use last
         self._kept_pick = None                   # the same, as the settings file gave it, until a model is applied
         self._grid_from = None                   # the bounds file the limits typed by hand were loaded from
@@ -277,8 +303,9 @@ class PriorPanel(StepPage):
         self.switch_button = QPushButton()
         self.switch_button.clicked.connect(self._switch)
         self.head.add_action(self.switch_button)
-        self.bounds_picker = ArtifactPicker(config.bounds_folder(_opening_model()), parent=self,
-                                            keeps_selection=True, hint=CHOOSE_BOUNDS)
+        opening = _opening_model()
+        self.bounds_picker = ArtifactPicker(bounds_folder_of(opening), parent=self, keeps_selection=True,
+                                            hint=CHOOSE_BOUNDS)
         self.prior_picker = StorePicker("prior", parent=self, keeps_selection=True, hint=CHOOSE_PRIOR)
         self.typed_tick = QCheckBox()
         self.bounds_grid = BoundsGrid(scrolls=False)
@@ -288,6 +315,8 @@ class PriorPanel(StepPage):
         self.bounds_picker.combo.currentIndexChanged.connect(self._bounds_chosen)
         self.typed_tick.toggled.connect(self._typed_toggled)
         form.add("bounds", self.bounds_picker.combo, help_text=HELP["bounds_source"])
+        self.twin_line = form.add_sentence("", under="bounds")
+        self._say_the_twin(opening)
         self.gone_line = form.add_sentence("", under="bounds")
         self.gone_line.setVisible(False)
         self.waiting_line = form.add_sentence("", under="bounds")
@@ -326,6 +355,24 @@ class PriorPanel(StepPage):
     # ── what the step holds ──
     def _draft(self):
         return getattr(getattr(self._screen, "session", None), "draft", None)
+
+    def _twin(self) -> "str | None":
+        """The built-in model whose stability screen screens the prior of the model applied, for a model trained on sets
+        of recordings; None for any other, and with nothing applied."""
+        return set_models.twin_of(getattr(self._draft(), "model", None))
+
+    def _of_the_new_design(self) -> bool:
+        """Whether the draft applied trains for an experiment, as step 1's form applies it; a draft of today's design,
+        which a chain of loads applies, names none."""
+        experiment = getattr(self._draft(), "experiment", "")
+        return isinstance(experiment, str) and bool(experiment)
+
+    def _say_the_twin(self, model) -> None:
+        """Under the list, for a model whose prior its twin's stability screen screens, why the list holds the twin's
+        bounds files; nothing for any other model."""
+        twin = set_models.twin_of(model)
+        self.twin_line.set_text(TWIN_FILES_TEXT.format(model_label(twin)) if twin else "")
+        self.twin_line.setVisible(twin is not None)
 
     def _held(self) -> tuple:
         """The configuration and the prior the step holds, or ``(None, None)``: the one is held only with the other."""
@@ -441,7 +488,7 @@ class PriorPanel(StepPage):
         on step 1's form: with nothing applied the list stands in Nadrowski's."""
         shown = getattr(getattr(self._screen, "config_panel", None), "model_combo", None)
         model = self._pending_model or (shown.currentText() if shown is not None else None)
-        return model is not None and Path(self.bounds_picker.base_path) == config.bounds_folder(model)
+        return model is not None and Path(self.bounds_picker.base_path) == bounds_folder_of(model)
 
     def bounds_built(self):
         """The bounds a build reads now: the limits typed by hand, the file the list selects by its name with forward
@@ -537,7 +584,7 @@ class PriorPanel(StepPage):
         return prior_facts(
             view=self.view, needs=self._draft() is None, bounds_error=bounds_error, bounds_blocks=bounds_blocks,
             prior_error=prior_error, prior_blocks=prior_blocks, record_model=read.get("record_model"),
-            model=getattr(self._draft(), "model", None), built_on=read.get("built_on"),
+            model=getattr(self._draft(), "model", None), twin=self._twin(), built_on=read.get("built_on"),
             selected=_named(self.bounds_picker.key()),
             edited=read.get("edited", False),
             same_box=read.get("same_box", True), sets_of_prior=read.get("sets_of_prior"),
@@ -690,13 +737,15 @@ class PriorPanel(StepPage):
             return f"{type(error).__name__}: {error}"
 
     def _say_the_file(self) -> None:
-        """What the bounds file is, under its list, from the candidate built on it."""
+        """What the bounds file is, under its list, from the candidate built on it: with what a posterior trained on it
+        reads for a draft of today's design alone, for a draft that trains for an experiment reads what the experiment
+        records."""
         cfg = self._candidate
         words = ""
         if cfg is not None and not self._typed():
             try:
                 words = bounds_words(list(cfg.params_dict), list(cfg.rescale_params), bool(cfg.has_forcing),
-                                     cfg.observation_mode)
+                                     None if self._of_the_new_design() else cfg.observation_mode)
             except Exception:                # noqa: BLE001 -- a configuration that cannot say what it is
                 words = ""
         self.file_line.set_text(words)
@@ -847,13 +896,15 @@ class PriorPanel(StepPage):
         self._a_stop_joined()
 
     def on_draft_set(self, draft) -> None:
-        """Step 1 applied: the list of bounds files points at the model's own folder, its selection kept where that
-        folder holds it, else the file that came into use last for this model, which is said when it has gone; a plan's
-        bounds file that waits, which waits only for the model it was filled for, is selected by its name in that folder
-        before either, and said in the plan's words when it is not there; for another model it is let go, unsaid; the
-        limits typed by hand follow."""
+        """Step 1 applied: the list of bounds files points at the folder a configuration of the model is built from (its
+        own, or its twin's for a model whose prior its twin's stability screen screens, said under the list), its
+        selection kept where that folder holds it, else the file that came into use last for this model, which is said
+        when it has gone; a plan's bounds file that waits, which waits only for the model it was filled for, is selected
+        by its name in that folder before either, and said in the plan's words when it is not there; for another model
+        it is let go, unsaid; the limits typed by hand follow."""
         model = getattr(draft, "model", None)
-        folder = config.bounds_folder(model or "nadrowski")
+        folder = bounds_folder_of(model) if model else config.bounds_folder("nadrowski")
+        self._say_the_twin(model)
         pending = self._pending if self._pending_model == model else None
         self._stop_waiting()
         key = self.bounds_picker.key() if Path(folder) == Path(self.bounds_picker.base_path) else ""
@@ -975,17 +1026,39 @@ class PriorPanel(StepPage):
             except Refusal as refused:
                 self._refusal(refused)
                 return
-            args, kwargs = (candidate, None, True), dict(name=self._names.name_value(), note=self._names.note_value(),
-                                                         if_name_taken="unnamed", **knobs)
+            kwargs = dict(name=self._names.name_value(), note=self._names.note_value(), if_name_taken="unnamed", **knobs)
         else:
             key = self.prior_picker.key()
             if not key:
                 return
-            args, kwargs = (candidate, key, False), {}
         if not self._release_asked(build):
             return
         self._dispatched, self._dispatched_key = candidate, self._candidate_key
-        self.dispatch(orchestrator.build_prior, *args, provide_fig_sink=True, on_result=self._on_prior, **kwargs)
+        if build:
+            self._dispatch_build(candidate, kwargs)
+        else:
+            self._dispatch_load(candidate, key)
+
+    def _dispatch_build(self, cfg, kwargs: dict) -> bool:
+        """The build on ``cfg``: for a model whose prior its twin's stability screen screens, the prior stage run for the
+        twin over ``cfg``'s box, its prior read back as the model's set training takes it when it returns; else on
+        ``cfg`` itself. True when its run was started."""
+        self._for_a_set_training = self._twin() is not None
+        if self._for_a_set_training:
+            from core.SBI import set_records
+            cfg = set_records.twin_config(cfg)
+        return self.dispatch(orchestrator.build_prior, cfg, None, True, provide_fig_sink=True, on_result=self._on_prior,
+                             **kwargs)
+
+    def _dispatch_load(self, cfg, ref: str) -> bool:
+        """The load of the saved prior ``ref`` with ``cfg``: for a model whose prior its twin's stability screen screens,
+        as the model's set training takes it, made for the twin or for the model; else as the prior stage loads it.
+        True when its run was started."""
+        self._for_a_set_training = False
+        if self._twin() is not None:
+            from core.SBI import set_records
+            return self.dispatch(set_records.load_training_prior, default_store(), cfg, ref, on_result=self._on_prior)
+        return self.dispatch(orchestrator.build_prior, cfg, ref, False, provide_fig_sink=True, on_result=self._on_prior)
 
     def load_record(self, ref: str, candidate=None) -> bool:
         """Load the saved prior ``ref`` as "Load this prior" does, with the bounds file selected, for a caller that
@@ -1008,14 +1081,18 @@ class PriorPanel(StepPage):
             if self.prior_picker.key() != ref or not self.foot.main_button.isEnabled() or cfg is None:
                 return False
             self._dispatched, self._dispatched_key = cfg, self._candidate_key if candidate is None else None
-            return self.dispatch(orchestrator.build_prior, cfg, ref, False, provide_fig_sink=True,
-                                 on_result=self._on_prior)
+            return self._dispatch_load(cfg, ref)
         finally:
             self._standing = None
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
         """The prior's build, which writes a prior; or its load, which writes nothing, keeps no file and stops
-        without a question (its third argument says which, as the stage reads it)."""
+        without a question: the prior stage's third argument says which, as the stage reads it, and the load a set
+        training's prior is read by is a load."""
+        held = sys.modules.get("core.SBI.set_records")
+        if held is not None and fn is getattr(held, "load_training_prior", None):
+            return RunSpec("Prior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
+                           stop_asks=False)
         if fn is not orchestrator.build_prior:
             return super().run_spec(fn, *args, **kwargs)
         if args[2]:
@@ -1026,7 +1103,16 @@ class PriorPanel(StepPage):
 
     def _on_prior(self, payload) -> None:
         """The run returned its prior, while it is still live: the prior and the candidate it was made on come into
-        use, and nothing is read until the run has ended."""
+        use, and nothing is read until the run has ended. A build for a model trained on sets of recordings returns the
+        prior it made for the twin, which comes into use read as the model's set training takes it; one that training
+        cannot take stays saved, not in use, and why is said when the run has ended."""
+        if self._for_a_set_training:
+            from core.SBI import set_records
+            try:
+                payload = set_records.load_training_prior(default_store(), self._dispatched, getattr(payload, "id", ""))
+            except (Refusal, StoreError) as refused:
+                self._not_taken = str(refused)
+                return
         self._made = payload
         self._screen.take_prior(self._dispatched, payload)
 
@@ -1035,6 +1121,9 @@ class PriorPanel(StepPage):
         bounds file remembered as the last in use, and after a build the name and the note emptied, with a word when
         the record came back under another name. Then the reading."""
         made, self._made = self._made, None
+        not_taken, self._not_taken, self._for_a_set_training = self._not_taken, "", False
+        if not_taken:
+            self.in_use.say(Fact("err", NOT_TAKEN_TEXT.format(not_taken)))
         if made is not None:
             cfg, built = self._dispatched, self._dispatched_key
             self._held_at = (cfg, built[3] if built and built[0] == "file" else None)
@@ -1065,12 +1154,12 @@ class PriorPanel(StepPage):
 
     # ── what is remembered ──
     def restore_settings(self, qs) -> None:
-        """The bounds file and the prior that came into use last, put back as choices, never applied, and marked kept
-        from last time until they are touched. The bounds file waits for step 1 to apply the model it came into use
-        with, whose folder holds it; a file no longer there is said. A file remembered with no model, as an older PRISM
-        wrote it, waits for the model step 1 applied last."""
-        model = settings.get_str(qs, BOUNDS_MODEL_KEY, "") or settings.get_str(qs, SETS_MODEL_KEY, "")
-        self._bounds_pick = self._kept_pick = (model, settings.get_str(qs, BOUNDS_KEY, ""))
-        prior = settings.get_str(qs, PRIOR_KEY, "")
+        """The bounds file and the prior that came into use last with a draft of the new design, put back as choices,
+        never applied, and marked kept from last time until they are touched. The bounds file waits for step 1 to apply
+        the model applied last, whose folder of bounds files holds it; a file no longer there is said. What today's
+        design remembered, as an older PRISM wrote it, is read by nothing."""
+        model = settings.get_str(qs, SETS_MODEL_KEY, "")
+        self._bounds_pick = self._kept_pick = (model, settings.get_str(qs, SETS_BOUNDS_KEY, ""))
+        prior = settings.get_str(qs, SETS_PRIOR_KEY, "")
         self.prior_picker.restore_key(prior)
         self.form.rows["prior"].kept = bool(prior) and self.prior_picker.key() == prior

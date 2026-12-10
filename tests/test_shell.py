@@ -7709,12 +7709,13 @@ def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path, t
 def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False, **changed):
     """What a launch before this one left, for Home to read as this one opens: a prior retrain_prior made for Nadrowski
     on master.txt and a posterior zz_trained of today's design trained with it, which a Resume and a Continue of a run
-    of today's design load; a prior typed_prior of the typed model on its own master.txt, which today's Prior step
-    loads, and a posterior zz_sets of a training on sets of recordings of the typed model from that prior for the
-    experiment development, which "Continue with these" loads; each posterior from a narrowing round when ``narrowed``
-    says so; all in the test's store. Remembered as in use last time: the typed model, that experiment, master.txt,
-    typed_prior and zz_sets, as "Continue with these" reads them, and master.txt, retrain_prior and zz_trained as the
-    Prior and Training steps of today's design put them back; and, with ``plan``, the plan zz_last holding that text in
+    of today's design load; a prior typed_prior of the typed model on the master.txt of its twin's folder, the one the
+    Prior step lists for it, which that step loads, and a posterior zz_sets of a training on sets of recordings of the
+    typed model from that prior for the experiment development, which "Continue with these" loads; each posterior from
+    a narrowing round when ``narrowed`` says so; all in the test's store. Remembered as in use last time: the typed
+    model, that experiment, master.txt, typed_prior and zz_sets, as "Continue with these" reads them and the Prior step
+    puts the two first back, and zz_trained as the Training step of today's design puts it back; and, with ``plan``,
+    the plan zz_last holding that text in
     the test's own folder of plans of the typed model, remembered as last used with it. ``changed`` writes keys of the
     settings file otherwise (None leaves one out). The records' ids (``prior`` and ``posterior`` today's,
     ``sets_prior`` and ``sets_posterior`` the typed model's), the typed model's folder of plans, Nadrowski's
@@ -7747,9 +7748,7 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False,
         (folder / "zz_last.txt").write_bytes(plan.encode("utf-8"))
     written = {remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: USUAL_EXPERIMENT,
                remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: sets_prior,
-               remembered.SETS_POSTERIOR_KEY: sets_posterior,
-               remembered.BOUNDS_KEY: "master.txt", remembered.BOUNDS_MODEL_KEY: "NADROWSKI",
-               remembered.PRIOR_KEY: prior, remembered.POSTERIOR_KEY: posterior,
+               remembered.SETS_POSTERIOR_KEY: sets_posterior, remembered.POSTERIOR_KEY: posterior,
                remembered.LAST_USED_KEY.format(TYPED_MODEL.lower()): "zz_last" if plan is not None else None}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
@@ -7761,14 +7760,17 @@ def _the_loads(monkeypatch, store, held, *, release=True, sets=False):
     """The stages of a prior's load and a posterior's load replaced by stand-in runs, each released with the record of
     last time as it would come back, unless ``release`` is False: the test then ends each (``_records_of`` gives
     them). Today's retrain_prior and zz_trained, or with ``sets`` typed_prior and zz_sets, which "Continue with these"
-    loads. (prior's, posterior's)."""
+    loads. The prior's stand-in takes the place of the prior stage and of the load a set training's prior is read by,
+    which the chain of the typed model, a model trained on sets of recordings, runs. (prior's, posterior's)."""
     from core import orchestrator
+    from core.SBI import set_records
     prior, posterior = StandIn(word="Prior load"), StandIn(word="Posterior load")
     if release:
         made, trained = _records_of(store, held, sets=sets)
         prior.release(made)
         posterior.release(trained)
     monkeypatch.setattr(orchestrator, "build_prior", prior)
+    monkeypatch.setattr(set_records, "load_training_prior", prior)
     monkeypatch.setattr(orchestrator, "build_posterior", posterior)
     return prior, posterior
 
@@ -8098,7 +8100,7 @@ def test_nothing_is_loaded_before_the_press(store, tmp_path, monkeypatch, typed_
     prior = inference.prior_panel
     assert prior.in_use.line.text() == "In use: nothing yet."
     assert (inference.session.draft, inference.session.inf_prior, inference.session.posterior) == (None, None, None)
-    assert inference.plan_source is None and prior.prior_picker.key() == held.prior
+    assert inference.plan_source is None and prior.prior_picker.key() == held.sets_prior
     window.go_to("home")
     assert home.next_button.text() == "&Continue with these"
     assert (chains, started) == ([], []), "something was loaded or started before the press"
@@ -8115,8 +8117,7 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     from tests._fixtures import TYPED_MODEL
     folder = TYPED_MODEL.lower()
     held = _a_launch_before(store, tmp_path, monkeypatch, **{
-        remembered.EXPERIMENT_KEY: "development", remembered.BOUNDS_MODEL_KEY: None,
-        remembered.LAST_USED_KEY.format(folder): "zz_stale"})
+        remembered.EXPERIMENT_KEY: "development", remembered.LAST_USED_KEY.format(folder): "zz_stale"})
     prior_load, posterior_load = _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     assert home._next_sentence.plain_text() == f"{_LAST_TIME}{_UNTIL_PRESSED}"
@@ -8126,8 +8127,8 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     assert (session.draft.model, session.draft.experiment) == (TYPED_MODEL, "development")
     assert session.inf_prior.id == held.sets_prior and session.posterior.id == held.sets_posterior
     assert Path(session.cfg.sources["bounds"]).name == "master.txt" and session.cfg.model == TYPED_MODEL
-    (cfg, ref, build), _kwargs = prior_load.calls[0]
-    assert (cfg is session.cfg, ref, build, len(prior_load.calls)) == (True, held.sets_prior, False, 1)
+    (read_from, cfg, ref), _kwargs = prior_load.calls[0]
+    assert (read_from is store, cfg is session.cfg, ref, len(prior_load.calls)) == (True, True, held.sets_prior, 1)
     (cfg, prior, ref, train), kwargs = posterior_load.calls[0]
     assert (cfg is session.cfg, prior is session.inf_prior, ref, train) == (True, True, held.sets_posterior, False)
     assert len(posterior_load.calls) == 1
@@ -8142,12 +8143,13 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
         "No plan", "", "Return the forms to the usual values")
     qs = settings.settings()
     assert {key: settings.get_str(qs, key, "") for key in (
-        remembered.SETS_MODEL_KEY, remembered.EXPERIMENT_KEY, remembered.BOUNDS_KEY, remembered.BOUNDS_MODEL_KEY,
-        remembered.PRIOR_KEY, remembered.POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder))} == {
+        remembered.SETS_MODEL_KEY, remembered.EXPERIMENT_KEY, remembered.SETS_BOUNDS_KEY, remembered.SETS_PRIOR_KEY,
+        remembered.POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder), "inference_prior/bounds",
+        "inference_prior/bounds_model", "inference_prior/prior")} == {
         remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: "development",
-        remembered.BOUNDS_KEY: "master.txt", remembered.BOUNDS_MODEL_KEY: TYPED_MODEL,
-        remembered.PRIOR_KEY: held.sets_prior, remembered.POSTERIOR_KEY: held.sets_posterior,
-        remembered.LAST_USED_KEY.format(folder): ""}
+        remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: held.sets_prior,
+        remembered.POSTERIOR_KEY: held.sets_posterior, remembered.LAST_USED_KEY.format(folder): "",
+        "inference_prior/bounds": "", "inference_prior/bounds_model": "", "inference_prior/prior": ""}
 
 
 def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkeypatch, typed_listed):
@@ -8194,6 +8196,41 @@ def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkey
     store.delete("posterior", held.sets_posterior, force=True)
     picks = remembered.remembered_picks(store=store)
     assert (picks.prior, picks.posterior, picks.observation) == (held.sets_prior, None, None), picks
+
+
+def test_continue_with_these_takes_the_prior_the_twins_screen_made(store, tmp_path, monkeypatch, typed_listed):
+    """The prior of last time made as the Prior step builds one for the typed model, by the prior stage run for its twin
+    over the box of the twin's file, is no prior of another model: Home names it, and the one press goes through step 2,
+    which loads it as the typed model's set training takes it, and on to the posterior trained from it."""
+    from matplotlib import pyplot as plt
+    from core import cli, config, orchestrator
+    from core.gui import remembered
+    from core.SBI import set_records
+    from tests._fixtures import _tiny_nadrowski_gen_prior, set_posterior_record, typed_cfg
+    monkeypatch.setattr(orchestrator.pipeline, "gen_prior", _tiny_nadrowski_gen_prior)
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    typed = typed_cfg()
+    twins = orchestrator.build_prior(set_records.twin_config(typed), None, True, name="twins_prior", store=store,
+                                     fig_sink=lambda _title, fig: plt.close(fig), num_iterations=1,
+                                     stability_units=25).id
+    trained = set_posterior_record(store, typed, prior=twins, name="zz_twins", prior_model="NADROWSKI").id
+    held = _a_launch_before(store, tmp_path, monkeypatch, **{remembered.SETS_PRIOR_KEY: twins,
+                                                             remembered.SETS_POSTERIOR_KEY: trained})
+    assert remembered.remembered_picks(store=store).prior == twins
+    posterior_load = StandIn(word="Posterior load")
+    posterior_load.release(SimpleNamespace(kind="posterior", id=trained, name="zz_twins",
+                                           manifest=store.get("posterior", trained),
+                                           posterior=SimpleNamespace(truncation=None)))
+    monkeypatch.setattr(orchestrator, "build_posterior", posterior_load)
+    window, home = _home_of_last_time(tmp_path)
+    assert "twins_prior" in home._next_sentence.plain_text(), home._next_sentence.plain_text()
+    _press_continue(window, home)
+    inference = window.part("inference")
+    session = inference.session
+    assert inference.loads.why == "", inference.loads.why
+    assert (session.inf_prior.id, session.inf_prior.manifest.config["model"]) == (twins, "NADROWSKI")
+    assert session.cfg.model == "HAIRBUNDLEGATINGSPRING3D" and session.posterior.id == trained
+    assert held.sets_prior != twins
 
 
 @pytest.mark.parametrize("plan", [None, _ZZ_LAST], ids=["no plan", "a plan"])

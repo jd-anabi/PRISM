@@ -28,16 +28,14 @@ log = logging.getLogger(__name__)
 SETS_MODEL_KEY = "inference_sets/model"
 EXPERIMENT_KEY = "inference_sets/experiment"
 #: What Home's "Continue with these" loads of a training on sets of recordings, each written by the press that brings
-#: it into use: the bounds file, the saved prior, the saved posterior and the observation.
+#: it into use: the bounds file, the saved prior, the saved posterior and the observation. The bounds file and the prior
+#: are put back as the Prior step's choices at the next launch too, the file in the folder of bounds files the model
+#: step 1 applied last is configured from. An older build's keys of the Prior step, under ``inference_prior/``, are
+#: read by nothing.
 SETS_BOUNDS_KEY = "inference_sets/bounds"
 SETS_PRIOR_KEY = "inference_sets/prior"
 SETS_POSTERIOR_KEY = "inference_sets/posterior"
 SETS_OBSERVATION_KEY = "inference_sets/observation"
-#: The bounds file and the prior of the prior that came into use last, put back as choices at the next launch, and the
-#: model the bounds file came into use with, whose folder holds it.
-BOUNDS_KEY = "inference_prior/bounds"
-BOUNDS_MODEL_KEY = "inference_prior/bounds_model"
-PRIOR_KEY = "inference_prior/prior"
 #: The posterior that came into use last, written as it comes into use and put back as the choice of the Training
 #: page's list of saved posteriors at the next launch; and the batches and the simulations per batch of the training
 #: started last, written as the text of their boxes once its run has been started.
@@ -166,13 +164,14 @@ def last_plan(model: str, name: str, *, plans_folder=None):
     plans under ``plans_folder`` (the window's folder of plans unless one is handed), found without regard to case and
     named as the folder lists it: None when there is no name, or the plan is gone or has problems."""
     from core import plans as engine_plans
+    from core.SBI import set_models
     from . import plans
     folder = plans.model_folder(plans.PLAN_FOLDER if plans_folder is None else plans_folder, model)
     path = plans.taken(folder, name) if name else None
     if path is None:
         return None
     try:
-        return plans.read_checked(path, bounds_folder=config.bounds_folder(model),
+        return plans.read_checked(path, bounds_folder=config.bounds_folder(set_models.bounds_model(model)),
                                   experiments_folder=config.experiments_folder(model))
     except engine_plans.PlanRefusal:
         return None
@@ -182,7 +181,8 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     """What was in use last time, read from the settings file, for Home to name and one press to apply and load: the
     model step 1 applied last, while a training on sets of recordings trains it (``set_models.trainable_models``; else
     nothing at all); the experiment applied with it, while the model's folder of experiments holds it at its top; the
-    bounds file last in use, while that model's folder lists it by exactly that name; the prior last in use, while the
+    bounds file last in use, while the folder of bounds files that model is configured from (its twin's, whose
+    stability screen screens its prior) lists it by exactly that name; the prior last in use, while the
     bounds file stands and its record, which can be read, was made on that very file, for the model or for the built-in
     model it shares its parameters with; the posterior last in use, while the prior and the experiment stand and its
     record, which can be read, is a training on sets of recordings of the model from that prior and for that
@@ -202,7 +202,7 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     experiment = named if named and named in experiment_names(config.experiments_folder(model)) else None
     bounds = prior = posterior = None
     prior_words = posterior_words = ""
-    key, folder = settings.get_str(qs, SETS_BOUNDS_KEY, ""), config.bounds_folder(model)
+    key, folder = settings.get_str(qs, SETS_BOUNDS_KEY, ""), config.bounds_folder(set_models.bounds_model(model))
     if key and Path(folder).is_dir() and key in file_manager.list_dir(str(folder)):
         bounds = key
     ident = settings.get_str(qs, SETS_PRIOR_KEY, "")

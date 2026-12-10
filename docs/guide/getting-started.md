@@ -173,7 +173,11 @@ NAME" after a Continue).
    file ([Run plans](recordings.md#run-plans)).
 2. **Prior.** Choose a bounds file, give the prior a Name, and press **Build a new prior**, which
    runs the stability sweep and fits the prior. **Use a saved prior instead…** switches the page to
-   its list of saved priors, and **Load this prior** loads the one you chose.
+   its list of saved priors, and **Load this prior** loads the one you chose. For the typed 3D model
+   the list holds the built-in Nadrowski model's bounds files, and the line under it says why: the
+   prior is made for Nadrowski, which shares the model's parameters, and screened by Nadrowski's
+   stability screen, which takes the parameters in Nadrowski's order, until PRISM screens with the
+   model's own simulator; **Before you start** says so too.
 3. **Training.** Set the training budget (Batches, Simulations per batch, and the network's width and
    depth), give the posterior a Name, and press **Start training**. **Use a saved posterior
    instead…** switches the page to the saved posteriors, and **Load this posterior** loads one. A
