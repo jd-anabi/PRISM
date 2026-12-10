@@ -14,12 +14,17 @@ On the processor:
       drawn once, the guard read at half the step, and simulated at half the step and at the step; an observation none
       of whose recordings is finite at either step is left out and counted, and so is a log density that is not
       finite; the record holds what the module names, in its results;
+    * the use of each part of the input, its rows and networks standing in: each part's mean, its loss as read and
+      each part's rise; of an average, each member read on the same held-out and stand-in rows, drawn and simulated
+      once, with its own means, its truths in its own coordinates, and its loss and rises recorded by its place and
+      its id; of one training, the record it always held, which reads as the first member of an average reads;
     * each check refuses before anything is drawn: too few observations or rows, each with its own default, a device
       that is not a card, a seed out of range and a design outside the posterior's family;
     * a set posterior that chooses one set twice is written and read back, its two choices two parts named apart, each
       replaced changing only its own numbers where they are read.
 On the card: a tiny step check and input use of the fresh posterior, 8 observations at a design of a spontaneous
-recording and a tone, and 64 rows of each draw.
+recording and a tone, and 64 rows of each draw; and a tiny input use of an average of it and a second training, 64 rows
+of each draw read by each member.
 
 Everything is written to the suites' temp store or a store of the module's own; the models are registered from their
 files and taken out again.
@@ -39,7 +44,8 @@ from core import cli, config, experiments, registry, rng
 from core.artifacts import ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import design_draws, hybrid, set_calibration, set_checks, set_records, set_training, statistic_sets
+from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_checks, set_records, set_training,
+                      statistic_sets)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from tests._fixtures import _prior_artifact
@@ -294,21 +300,26 @@ def test_a_step_check_names_what_its_truths_drew_again(cfg, held, monkeypatch, n
 
 class _Encoder:
     """An encoder standing in on the processor, of two parts, ``a`` of two numbers and ``b`` of one: each batch's sums
-    of each part as ``sums`` holds them, the stand-in rows' in turn; a row's representation its batch's value, plus the
-    sum of a part's mean where that part is replaced; and the rows read as the batch says."""
+    of each part as ``sums`` holds them, the stand-in rows' in turn (``a`` reading 3 and 3 over them, ``b`` nothing,
+    when none are given); a row's representation its batch's value, plus the sum of a part's mean where that part is
+    replaced; and the rows read as the batch says. ``summed`` and ``read`` hold the batches it was handed, in their
+    order."""
     parts = {"a": (2,), "b": (1,)}
 
-    def __init__(self):
-        self.sums = [{"a": (torch.tensor([2.0, 4.0]), torch.tensor([1.0, 2.0])),
-                      "b": (torch.tensor([0.0]), torch.tensor([0.0]))},
-                     {"a": (torch.tensor([4.0, 2.0]), torch.tensor([1.0, 0.0])),
-                      "b": (torch.tensor([0.0]), torch.tensor([0.0]))}]
-        self.replaced = []
+    def __init__(self, sums=None):
+        self.sums = list(sums) if sums is not None else [
+            {"a": (torch.tensor([2.0, 4.0]), torch.tensor([1.0, 2.0])),
+             "b": (torch.tensor([0.0]), torch.tensor([0.0]))},
+            {"a": (torch.tensor([4.0, 2.0]), torch.tensor([1.0, 0.0])),
+             "b": (torch.tensor([0.0]), torch.tensor([0.0]))}]
+        self.replaced, self.summed, self.read = [], [], []
 
     def part_sums(self, batch, tags):
+        self.summed.append(batch)
         return self.sums.pop(0)
 
     def __call__(self, batch, tags, replaced=None):
+        self.read.append(batch)
         (group,) = batch.groups
         value = group.offset.double()[:, None]
         if replaced:
@@ -319,10 +330,14 @@ class _Encoder:
 
 
 class _Estimator:
-    """A flow standing in: a row's loss its representation's one number."""
+    """A flow standing in: a row's loss its representation's one number, plus, with ``theta``, its truth's first
+    coordinate as the flow is handed it."""
+
+    def __init__(self, theta: bool = False):
+        self.theta = theta
 
     def loss(self, theta, condition):
-        return condition[:, 0]
+        return condition[:, 0] + theta[:, 0] if self.theta else condition[:, 0]
 
 
 def _rows(values, read, finite) -> tuple:
@@ -350,6 +365,23 @@ def test_the_input_use_reads_each_parts_rise_over_the_rows_read(cfg, held, monke
     encoder = _Encoder()
     posterior = replace(_narrowed_alike(held.posterior) if narrowed else held.posterior, encoder=encoder,
                         estimator=_Estimator())
+    results, drawn = _input_use(cfg, held, monkeypatch, posterior)
+    assert drawn == 2, "the held-out rows and the stand-in rows, each drawn once"
+    assert [(part, mean.tolist()) for part, mean in encoder.replaced] == [("a", [3.0, 3.0]), ("b", [0.0])]
+    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
+    assert results["rows"] == {"drawn": 4, "read": 3, "left_out": 1, key: {"held_out": 7, "stand_in": 9}}
+    assert results["recordings_not_finite"] == {"held_out": 1, "stand_in": 0}
+    assert results["loss"] == 1.5
+    assert results["parts"] == [{"part": "a", "rise": 6.0, "standard_error": 0.0, "rows": 2, "left_out": 1},
+                                {"part": "b", "rise": 0.0, "standard_error": 0.0, "rows": 2, "left_out": 1}]
+    assert results.get("accepted") == (["truncated"] if narrowed else None)
+
+
+def _input_use(cfg, held, monkeypatch, posterior) -> tuple[dict, int]:
+    """``input_use_sets`` of ``posterior`` on rows standing in on the processor, its simulation and its device standing
+    in too: one batch of four held-out rows (two the encoder reads, one it does not, and one read whose recording is
+    not finite), drawn first, and two batches of two stand-in rows, drawn second, seed 5. Its results, and how many
+    draws of rows it made."""
     held_out = SimpleNamespace(redrawn=7, batches=[_rows([1.0, 2.0, 99.0, math.nan], [True, True, False, True],
                                                          [True, True, True, False])])
     stand_in = SimpleNamespace(redrawn=9, batches=[_rows([0.0, 0.0], [True, True], [True, True])] * 2)
@@ -364,14 +396,79 @@ def test_the_input_use_reads_each_parts_rise_over_the_rows_read(cfg, held, monke
     monkeypatch.setattr(set_checks.hybrid, "device_of", lambda module: _CPU)
     monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
     results = set_checks.input_use_sets(cfg, posterior, rows=4, seed=5, store=held.store).results
-    assert [(part, mean.tolist()) for part, mean in encoder.replaced] == [("a", [3.0, 3.0]), ("b", [0.0])]
-    key = "rows_redrawn" if narrowed else "time_scales_redrawn"
-    assert results["rows"] == {"drawn": 4, "read": 3, "left_out": 1, key: {"held_out": 7, "stand_in": 9}}
+    return results, 2 - len(validations)
+
+
+#: The stand-in sums of the second member of an average: ``a`` reads 10 over 2 and nothing in its second column, ``b``
+#: 1 and then 3, once each.
+_SECOND_SUMS = ({"a": (torch.tensor([10.0, 0.0]), torch.tensor([2.0, 0.0])),
+                 "b": (torch.tensor([1.0]), torch.tensor([1.0]))},
+                {"a": (torch.tensor([0.0, 0.0]), torch.tensor([0.0, 0.0])),
+                 "b": (torch.tensor([3.0]), torch.tensor([1.0]))})
+
+
+def _member(posterior, ref: str, encoder, mean: float, std: float):
+    """``posterior`` read as a member of an average, by the id ``ref``: its encoder ``encoder`` and a flow standing in
+    that reads its truths, z-scored by ``mean`` and ``std`` in each of the stand-in rows' three coordinates."""
+    return replace(posterior, id=ref, name=f"member {ref[-1]}", encoder=encoder, estimator=_Estimator(theta=True),
+                   theta_mean=torch.full((3,), mean, dtype=torch.float64),
+                   theta_std=torch.full((3,), std, dtype=torch.float64))
+
+
+def _averaged_alike(posterior, members):
+    """``posterior`` read as an average of ``members``, in their order, the first's coordinates its own; its own
+    encoder and flow, which join its members', are no part of what an input use reads."""
+    return replace(posterior, members=tuple(members), encoder=SimpleNamespace(), estimator=SimpleNamespace(),
+                   theta_mean=members[0].theta_mean, theta_std=members[0].theta_std)
+
+
+def test_input_use_of_an_average_reports_each_member(cfg, held, monkeypatch):
+    """An average of two trainings is checked on each member in one run, on the same held-out and stand-in rows, drawn
+    once and simulated once, every batch read by each member in turn: each member's means are its own sums over the
+    stand-in rows (the second's ``a`` reads 5 and nothing, its ``b`` 2); each reads the rows' truths in its own
+    coordinates, the first's the average's own and the second's z-scored by its own mean and spread, so that its loss
+    as read is its own, a half lower; and each part's rise is read on each member's own losses. The record holds each
+    member by its place, from 1, and its id, with its loss and its parts' rises, and no loss or parts of the average's
+    own; its rows and the recordings not finite are counted once."""
+    first, second = _Encoder(), _Encoder(sums=_SECOND_SUMS)
+    members = (_member(held.posterior, "20260102T000001", first, 0.0, 1.0),
+               _member(held.posterior, "20260102T000002", second, 1.0, 2.0))
+    results, drawn = _input_use(cfg, held, monkeypatch, _averaged_alike(held.posterior, members))
+    assert drawn == 2, "the held-out rows and the stand-in rows, each drawn once for every member"
+    assert [len(encoder.summed) for encoder in (first, second)] == [2, 2]
+    assert all(one is other for one, other in zip(first.summed, second.summed)), "the same stand-in batches"
+    assert len(first.read) == len(second.read) == 3 and all(
+        one is other for one, other in zip(first.read, second.read)), "the same held-out batch, as read and replaced"
+    assert [(part, mean.tolist()) for part, mean in first.replaced] == [("a", [3.0, 3.0]), ("b", [0.0])]
+    assert [(part, mean.tolist()) for part, mean in second.replaced] == [("a", [5.0, 0.0]), ("b", [2.0])]
+    assert set(results) == {"mode", "what", "seed", "rows", "recordings_not_finite", "members"}, sorted(results)
+    assert results["rows"] == {"drawn": 4, "read": 3, "left_out": 1, "time_scales_redrawn": {"held_out": 7,
+                                                                                             "stand_in": 9}}
     assert results["recordings_not_finite"] == {"held_out": 1, "stand_in": 0}
-    assert results["loss"] == 1.5
-    assert results["parts"] == [{"part": "a", "rise": 6.0, "standard_error": 0.0, "rows": 2, "left_out": 1},
-                                {"part": "b", "rise": 0.0, "standard_error": 0.0, "rows": 2, "left_out": 1}]
-    assert results.get("accepted") == (["truncated"] if narrowed else None)
+    assert results["members"] == [
+        {"member": 1, "posterior": "20260102T000001", "loss": 1.5,
+         "parts": [{"part": "a", "rise": 6.0, "standard_error": 0.0, "rows": 2, "left_out": 1},
+                   {"part": "b", "rise": 0.0, "standard_error": 0.0, "rows": 2, "left_out": 1}]},
+        {"member": 2, "posterior": "20260102T000002", "loss": 1.0,
+         "parts": [{"part": "a", "rise": 5.0, "standard_error": 0.0, "rows": 2, "left_out": 1},
+                   {"part": "b", "rise": 2.0, "standard_error": 0.0, "rows": 2, "left_out": 1}]}]
+    json.dumps(results, allow_nan=False)
+
+
+def test_input_use_of_one_training_is_todays(cfg, held, monkeypatch):
+    """A posterior of one training is checked as it always was: its record holds its loss and each part's rise, and
+    nothing of members, the very keys it always held. It reads the rows as the first member of an average of it and
+    another training reads them, the first member's coordinates being the average's own: the same loss and the same
+    rises, bit for bit."""
+    one = _member(held.posterior, "20260102T000001", _Encoder(), 0.0, 1.0)
+    alone, _drawn = _input_use(cfg, held, monkeypatch, one)
+    assert set(alone) == {"mode", "what", "seed", "rows", "recordings_not_finite", "loss", "parts"}, sorted(alone)
+    other = _member(held.posterior, "20260102T000002", _Encoder(sums=_SECOND_SUMS), 1.0, 2.0)
+    averaged, _drawn = _input_use(cfg, held, monkeypatch,
+                                  _averaged_alike(held.posterior, (replace(one, encoder=_Encoder()), other)))
+    (first, _second) = averaged["members"]
+    assert (first["loss"], first["parts"]) == (alone["loss"], alone["parts"])
+    assert (averaged["rows"], averaged["recordings_not_finite"]) == (alone["rows"], alone["recordings_not_finite"])
 
 
 def test_the_checks_refuse_before_anything_is_drawn(cfg, held, monkeypatch):
@@ -488,3 +585,44 @@ def test_a_tiny_step_check_and_input_use_run_on_the_card(held):
         assert entry["rows"] + entry["left_out"] == results["rows"]["read"], entry
         assert math.isfinite(entry["rise"]) and entry["standard_error"] >= 0.0, entry
     json.dumps([stepped.results, used.results], allow_nan=False)
+
+
+@pytest.mark.gpu
+def test_a_tiny_input_use_of_an_average_runs_on_the_card(cfg, held):
+    """The fresh posterior and a second training of its design, its networks drawn from another seed and z-scored by
+    a mean and a spread of its own, averaged, the average read back on the card: the use of each part of the input over
+    64 held-out rows, each part replaced by its mean over 64 rows more, read by each member on the same rows. The
+    record names each member by its place and its id, in the average's order, each with a finite loss and every part
+    its encoder reads, in its order, each rise finite, its standard error and the rows it is read over."""
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    experiment = held.experiment
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    shape = set_training.encoder_shape(experiment, _GENERIC, learned=True, n_params=n_params)
+    with rng.seeded(6, _CPU):
+        encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    second = set_records.write_set_posterior(
+        held.store, cfg, prior=held.prior, experiment=experiment, chosen=_GENERIC, learned=True, grid=grid,
+        encoder=encoder, estimator=estimator, theta_mean=torch.linspace(0.4, -0.3, n_params, dtype=torch.float64),
+        theta_std=torch.linspace(1.8, 0.6, n_params, dtype=torch.float64), spread=None,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19},
+        name="held-second")
+    average = set_average.average_sets(cfg, [held.posterior.id, second.id], name="held-pair", store=held.store)
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(held.store, card, average.id)
+    assert [member.id for member in posterior.members] == [held.posterior.id, second.id]
+    used = set_checks.input_use_sets(card, posterior, rows=64, seed=3, store=held.store)
+    results = used.results
+    assert (used.diagnostic, used.variant, results["what"]) == ("sets", "input use", "set input use")
+    assert "loss" not in results and "parts" not in results
+    assert results["rows"]["drawn"] == 64 and results["rows"]["read"] + results["rows"]["left_out"] == 64
+    assert [(entry["member"], entry["posterior"]) for entry in results["members"]] == [
+        (1, held.posterior.id), (2, second.id)]
+    for entry, member in zip(results["members"], posterior.members):
+        assert math.isfinite(entry["loss"]), entry
+        assert [part["part"] for part in entry["parts"]] == list(member.encoder.parts)
+        for part in entry["parts"]:
+            assert part["rows"] + part["left_out"] == results["rows"]["read"], part
+            assert math.isfinite(part["rise"]) and part["standard_error"] >= 0.0, part
+    json.dumps(results, allow_nan=False)

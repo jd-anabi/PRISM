@@ -65,7 +65,13 @@ _PARENT_KEYS = {"prior": ("prior",), "simulation": ("simulation",),
                 # none of them can be deleted under it.
                 "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, 9))),
                 "observation": ("observation",),
-                "calibration": (), "inference": (), "diagnostic": (),
+                # The pass rule of a set posterior names the calibration and the predictive check it read at each
+                # design, its check and its design joined by an underscore (core/SBI/set_pass_rule.py's
+                # ``parent_key``), so that neither can be deleted under it: its three designs and a narrowed
+                # posterior's round's.
+                "calibration": tuple(f"{check}_{design}" for design in ("spontaneous-pair", "bench", "largest", "round")
+                                     for check in ("calibration", "predictive")),
+                "inference": (), "diagnostic": (),
                 # Nothing names a kept training. It names what it trains on and from -- its prior,
                 # its simulation cache, and for a narrowing round its observation and parent
                 # posterior -- through the keys above, so none of them can be deleted under it.

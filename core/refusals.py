@@ -176,6 +176,9 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # the readable predictive check of a set posterior (core/SBI/set_predictive.py): the posterior draws an observation
     # takes, whose default is a rule of its tests and not a constant
     Field("draws", "the number of posterior draws an observation", "a hundred times its tests, three a recording"),
+    # the pass rule of a set posterior (core/SBI/set_pass_rule.py): the observations each of its predictive checks
+    # simulates, its calibrations' observations and draws being the calibration's own keys
+    Field("predictive_observations", "the number of observations each predictive check simulates", "100"),
     # the model builder. Window-only settings: core/tool/fields.py maps each to None.
     Field("param_value", "the parameter's value", None),
     Field("param_min", "the parameter's lower bound", None),

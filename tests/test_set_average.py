@@ -427,9 +427,10 @@ def test_every_refusal_is_under_the_posterior_and_writes_nothing(cfg, held, monk
     """One member; more than eight; a member named twice, by its name and its id, both references named; one not
     there; a narrowed member beside an amortized one and an averaged one, each refused from its record before any
     member's files are read, and so is a count past eight; members of another experiment, of other statistic sets, of
-    another encoder (one that reads no learned part), and of another prior; and the use of each part of the input of an
-    average. Each a refusal under the posterior, and nothing written. (A narrowing round of an average, refused
-    before, now trains a narrowed training for each member: core/SBI/set_rounds.py.)"""
+    another encoder (one that reads no learned part), and of another prior. Each a refusal under the posterior, and
+    nothing written. (A narrowing round of an average, refused before, now trains a narrowed training for each member,
+    core/SBI/set_rounds.py; and the use of each part of the input of an average, refused before, now reads each
+    member, tests/test_set_checks.py.)"""
     store, prior, experiment = held.store, held.prior, held.experiment
     n = _params(cfg)
     region = set_rounds.SetRegion(
@@ -470,7 +471,6 @@ def test_every_refusal_is_under_the_posterior_and_writes_nothing(cfg, held, monk
     refused(lambda: average(["a", "fewer"]), "'fewer'", "statistic sets")
     refused(lambda: average(["a", "unlearned"]), "'unlearned'", "learned part")
     refused(lambda: average(["a", "elsewhere"]), "'elsewhere'", "prior")
-    refused(lambda: set_checks.input_use_sets(cfg, held.avg, seed=1, store=store), "'avg'", "input")
 
 
 def test_an_average_whose_member_was_changed_or_deleted_is_refused_naming_it(cfg, tmp_path):

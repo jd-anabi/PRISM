@@ -63,8 +63,8 @@ the point put in its own coordinates, with the change of coordinates' factor:
 ``log p = logsumexp_k(log p_k(z_k) + sum(log(std_1 / std_k))) - log K``, ``z_k = (z * std_1 + mean_1 - mean_k) /
 std_k``, combined in float64.
 
-WHAT AN AVERAGE IS NOT READ BY. The use of each part of an average's input is refused (core/SBI/set_checks.py): it
-measures what one network reads, and each member's own input use stands. A narrowing round of an average draws its
+WHAT AN AVERAGE IS READ BY MEMBER. The use of each part of an average's input (core/SBI/set_checks.py) measures what
+one network reads, so it is read on each member in turn, on the same rows. A narrowing round of an average draws its
 region from the average's draws and trains a narrowed training for each member (core/SBI/set_rounds.py).
 
 THE AVERAGED TRAINING (``train_averaged_sets``). One training is the set trainer's own (``set_training.train_sets``),

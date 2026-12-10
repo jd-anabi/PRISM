@@ -205,9 +205,9 @@ round, whatever is given.
 
 - `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `validate`, `infer`,
   `tsnpe`, `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
-  that load one of today's posteriors, by `sets infer`, `sets sbc`, `sets ppc`, `sets step`,
-  `sets input-use` and `sets round`, the modes that load a set posterior, and by `sets average`, to
-  average the narrowed trainings of one narrowing round.
+  that load one of today's posteriors, by `sets infer`, `sets sbc`, `sets ppc`, `sets pass-rule`,
+  `sets step`, `sets input-use` and `sets round`, the modes that load a set posterior, and by
+  `sets average`, to average the narrowed trainings of one narrowing round.
 - `--accept-other-observation` — `infer`, `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
@@ -316,6 +316,10 @@ Two more are set rather than read as settings:
     the same command starts it again;
   - `sets ppc`: the predictive check writes its record only once it is whole, so nothing was kept,
     and the same command starts it again;
+  - `sets pass-rule`: each check's record is written as the check finishes, and the rule's own only
+    once every design is checked, so the checks it finished are kept and its own record is not:
+    `artifacts list calibration` shows them, newest first; the same command runs the rule again,
+    every check with it;
   - `sets step` and `sets input-use`: each check writes its record only once it is whole, so nothing
     was kept, and the same command starts it again;
   - `sets timing`: it keeps no training and writes its record only once it is whole, so nothing was
@@ -662,7 +666,9 @@ each from its own seed, and averages them; `average` averages
 several such trainings of one design into one posterior that draws from each in turn; `infer` draws
 from one given bench recordings, or given a cell simulated at a design; `sbc` calibrates one at a design, the recordings an experiment
 gives, on observations simulated there; `ppc` checks one's draws against observations by statistics a person
-can read, at a design or on one observation `infer` wrote; `step` checks whether one reads
+can read, at a design or on one observation `infer` wrote; `pass-rule` judges one by the pass rule, a
+calibration and a predictive check at each of its designs and the floor at the spontaneous pair;
+`step` checks whether one reads
 observations simulated at half the step as it reads them at the step, at a design; `input-use`
 reads how far one's loss rises when each part of the input its encoder reads is replaced by its
 mean; `round` narrows one at an observation `infer` wrote, training a posterior as `train`
@@ -675,7 +681,7 @@ runs the whole route end to end at small sizes on the card, as [smoke](#smoke) r
 `experiments/` folder, read when the command runs; or `bench/NAME` (`bench\NAME` alike), the file
 `NAME.json` in its `experiments/bench/` folder, where a bench experiment written from a table of bench
 recordings stands ([The bench experiment](recordings.md#the-bench-experiment)). A name with any other
-folder in it is a usage error. The ten build their
+folder in it is a usage error. The eleven build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
 mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
 
@@ -823,9 +829,10 @@ member's encoder. Its parents are the prior and the members, `member_1` to `memb
 so `artifacts rm` refuses to remove a member while an average names it. It holds no file of its own:
 the members' networks are read from their own records. It prints a `[sets]` line naming the members,
 one giving the sizes, then `[prism] posterior <name>__<id>  <path>`. The average is read by name or
-id wherever a set posterior is: `sets infer`, `sets sbc`, `sets ppc` and `sets step` take it as
-`--posterior`. `sets input-use` refuses it, since the use of each part of the input measures what one
-network reads; each member is checked on its own. `sets round` narrows it into as many narrowed
+id wherever a set posterior is: `sets infer`, `sets sbc`, `sets ppc`, `sets pass-rule` and
+`sets step` take it as `--posterior`. `sets input-use` reads it member by member, since the use of each
+part of the input measures what one network reads: each member on the same rows, its loss and its
+rises recorded by its place and its id. `sets round` narrows it into as many narrowed
 trainings as it has members, averaged. An average whose member was removed by hand, or whose
 member's file of states changed, is refused when it is read, naming the member.
 
@@ -1058,7 +1065,8 @@ simulated, read and left out (one none of whose recordings is finite is left out
 design with what their truths drew again past the guard (`time_scales_redrawn`, or `rows_redrawn`
 for a narrowed posterior); for
 each observation read, its p-values by recording and statistic, the draws each test read and left
-out (a draw any of whose numbers is not finite is left out of its test and counted) and whether it
+out (a draw any of whose numbers is not finite is left out of its test and counted, among the draws
+the test went through to read its full count) and whether it
 can still flag (`reachable`; None for a test not judged), its draws simulated, drawn again and left
 out past the simulator's fine-step guard, the draws drawn again in place of those its tests lost
 (`drawn_again`), its smallest p-value, that times its tests and whether it is flagged; the flagged
@@ -1071,7 +1079,8 @@ no draw draws nothing more. A test still short after the rounds is warned of, by
 recording and statistic, since one over its draws read and one, times the tests, may no longer fall
 under 0.01.
 The figures, PNG files of the record, show the draws' 5 to 95 % band and their median against the
-observed, one a statistic, a panel a recording, for the first observation read and the most flagged.
+observed, one a statistic, a panel a recording, for the first observation read and the most flagged,
+each recording's band read over the draws its tests read.
 Each observation's verdict, the time spent drawing, simulating and reading, the flagged count and the
 references are logged as `[sets]` lines. With a narrowed posterior, the observations at a design are
 simulated from truths drawn inside its region at its round's design, and `results.accepted` lists the
@@ -1101,6 +1110,66 @@ one `(--posterior)`.
 
 **Usage errors**: neither `--design` nor `--observation`, or both; a `--design` with a folder in it;
 and `--observations` or `--no-references` beside `--observation`.
+
+**Exit codes** as in [Exit codes](#exit-codes).
+
+### sets pass-rule
+
+Judges a set posterior by the pass rule (`core.SBI.set_pass_rule.pass_rule_sets`): at each of its
+designs a calibration, as `sets sbc` makes one, and a predictive check at the design, as `sets ppc`
+makes one, each written as its own record; and, at the spontaneous pair, the floor. An amortized
+posterior's designs are the experiments `spontaneous-pair`, `bench` and `largest` of the model's
+`experiments/` folder, in that order; a narrowed posterior's is its round's alone, read from its
+region. A design passes when its calibration's coverage holds, its predictive check passes and,
+where the floor is judged, the floor's reading is at or under 0.69; the rule passes when every
+design does, and is stated only when every design of the posterior was checked
+([The pass rule](science.md#the-pass-rule)). It runs on the card alone.
+
+- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
+- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
+- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags); the checks simulate on the card, so `cpu` is refused (default auto).
+- `--name NAME` — see [Naming flags](#naming-flags); the rule's record's name, the checks' records written unnamed.
+- `--note TEXT` — see [Naming flags](#naming-flags); every record the rule writes carries it.
+- `--posterior REF` — required: the set posterior to judge, by name or id, one `sets train` or `sets average` wrote over this bounds file.
+- `--design NAME` — one of the rule's designs, `spontaneous-pair`, `bench` or `largest`, judged alone, the rule's verdict left unstated; refused for a narrowed posterior (default every design of the posterior, a narrowed one's round's alone).
+- `--observations N` — the observations each calibration simulates, their truths drawn from the posterior's prior (default 1000).
+- `--n-samples N` — the samples each calibration draws from the posterior for each observation (default 1000).
+- `--predictive-observations N` — the observations each predictive check simulates (default 100).
+- `--seed N` — the seed every check draws from, each from its own streams; without it the rule draws one, records it and hands it to every check (default none: one is drawn and recorded).
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
+
+The three sizes default to the checks' own full sizes; a rule read at a smaller one is recorded as
+not full size (`results.full_size` false), a reading and not a verdict to act on.
+
+**Writes**, design by design, a calibration's record and a predictive check's, each of the kind
+`calibration`, unnamed, as `sets sbc` and `sets ppc` write theirs; then the rule's, of the kind
+`diagnostic`, its parents the posterior, the prior it was trained from and every check's record,
+each under its check and its design joined by an underscore (`calibration_bench`,
+`predictive_bench`), so that `artifacts rm` refuses to remove a check the rule names. It prints a
+`[prism] calibration <name>__<id>  <path>` line for each check, in their order, then
+`[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its `variant`
+`pass rule`; its settings hold the designs checked, the three sizes and the seed; its results, in
+the manifest and in `results.json`, hold `mode` `sets` and `what` `set pass rule`, `full_size`, the
+seed and, for each design in its order, its name and the hash of its file, its two records' ids,
+whether its coverage holds, its parameter of least coverage at 0.95 with its line, its floor (the
+reading, the temperature's apart, whether it is judged, the bar and whether it holds; not judged
+but at the spontaneous pair on a box whose parameters but T are tier-1's twelve, and never for a
+narrowed posterior), its predictive check's flagged and read observations and whether it passes, and
+whether the design passes; then `passes`, None when a design was named alone. Each design's verdict
+and the rule's are logged as `[sets]` lines. With a narrowed posterior, `results.accepted` lists
+`truncated`.
+
+**Refuses**, before either check runs: a posterior that is not there, is not a set posterior or
+does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
+`(--accept-truncated)`; an `--observations`, `--n-samples` or `--predictive-observations` below 1,
+each under its own flag; a device that is not the card `(--device)`; a `--seed` out of range
+`(--seed)`; a taken name; a `--design` that is none of the rule's, any `--design` for a narrowed
+posterior, a design file that is not there or that the experiment's reader refuses, and a design
+the posterior cannot be checked at, as `sets sbc` refuses one `(--design)`; a model that is not one
+of one's own `(--model)`; a prior the posterior was trained from that cannot be read
+`(--posterior)`; and no card available to the process `(--device)`. As each check's truths are
+drawn, a narrowed posterior's region they cannot be drawn inside, as `sets sbc` refuses one
+`(--posterior)`.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -1173,8 +1242,9 @@ held-out rows of the posterior's family are drawn and simulated on the card as t
 training draws and simulates its validation, and as many more standing in for the training's, over
 whose recordings each part's mean is taken; each held-out row is read as it is and with each part in
 turn replaced by its mean where it is read ([The use of each part of the
-input](science.md#the-use-of-each-part-of-the-input)). The rises are reported, not judged. It runs on
-the card alone.
+input](science.md#the-use-of-each-part-of-the-input)). The rises are reported, not judged. An
+averaged posterior ([sets average](#sets-average)) is read member by member on the same rows, each
+member with its own means and its truths in its own coordinates. It runs on the card alone.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -1194,8 +1264,10 @@ out (one none of whose recordings is finite is left out and counted), with the t
 again past the guard in each draw (`time_scales_redrawn`, or the rows, `rows_redrawn`, for a
 narrowed posterior); the recordings not finite in each draw; the held-out loss as read;
 and, for each part in the encoder's order, its rise, its standard error, the rows it is read over and
-those left out (a row either of whose losses is not finite). Each part's rise is logged as a `[sets]`
-line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
+those left out (a row either of whose losses is not finite). For an average, the loss and the parts
+stand instead under `members`, one entry a member in the average's order, its place (from 1), its
+id, its loss as read and its parts' rises, the rows read those the first member's encoder reads.
+Each part's rise is logged as a `[sets]` line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
 `results.accepted` lists `truncated`.
 
 **Refuses**, before anything is simulated: a posterior that is not there, is not a set posterior or

@@ -17,7 +17,9 @@ On the processor:
     * a draw a test loses is drawn again after the main draws, so that a test of 600 draws that lost one can flag its
       observation again; a check that loses none asks for its main draws alone and judges as it always did; a test
       still short after the rounds of drawing again is recorded, test by test, as one that cannot flag, warned of,
-      and counted beside the flagged;
+      and counted beside the flagged; each test's draws left out are those not finite among the draws it went
+      through to read its full count, and a figure's band is read over the draws its recording's tests read, a draw
+      drawn again after them read by neither, no p-value changing;
     * the tests are three a recording, 6, 12 and 96 at the three shipped designs, and fewer draws than a hundred times
       the tests are refused under the draws before anything is simulated, as are the observations, the device, the
       seed and a check given neither a design nor an observation, or both;
@@ -524,6 +526,94 @@ def test_a_check_that_loses_no_draw_judges_as_it_did(monkeypatch):
             assert entry["p_values"][slot][k] == alone.p and entry["left_out"][slot][k] == alone.left_out == 0
             assert entry["read"][slot][k] == alone.read == 600
     assert (entry["draws"], entry["drawn_again"], entry["flagged"]) == (600, 0, True)
+
+
+class _LosesLate(_Draws):
+    """The draws standing in, as ``_Draws`` with ``lose`` ``"first"``, but for the draws drawn again after the main
+    draws: their second recording's are not finite, every number of them."""
+
+    def statistics(self, representation, count=None):
+        drawn = super().statistics(representation, count)
+        if count is not None:
+            for kind in set_predictive.STATISTICS:
+                drawn.statistics[1][kind][:] = math.nan
+        return drawn
+
+
+def _kept(drawer):
+    """Each call's draws ``drawer`` makes, kept as it makes them."""
+    kept = []
+    statistics = drawer.statistics
+
+    def held(representation, count=None):
+        drawn = statistics(representation, count)
+        kept.append(drawn)
+        return drawn
+
+    drawer.statistics = held
+    return kept
+
+
+def _first_finite(rows: torch.Tensor, count: int) -> torch.Tensor:
+    return rows[torch.isfinite(rows).all(dim=1)][:count]
+
+
+def test_the_figures_band_reads_the_draws_a_test_read(monkeypatch):
+    """An observation whose first recording loses a draw of its main 600, drawn again after them, so that its second
+    recording holds 601 finite draws, of which each of its tests reads the first 600. The band a figure shows of each
+    recording, its 5, 50 and 95 % quantiles of each number, is read over the draws that recording's tests read: the
+    first 600 finite draws, in the order drawn, not the 601. No p-value changes."""
+    drawer = _drawer("first", monkeypatch)
+    kept = _kept(drawer)
+    observed = _peaked()
+    judging = set_predictive._Judging(drawer, 6)
+    entry = judging.one(1, observed, torch.zeros((1, 3)))
+    assert drawer.asked == [600, 1] and entry["read"] == [[600] * 3] * 2
+    differs = False
+    for slot in range(2):
+        for k, kind in enumerate(set_predictive.STATISTICS):
+            rows = torch.cat([drawn.statistics[slot][kind] for drawn in kept])
+            assert rows.shape[0] == 601
+            read = _first_finite(rows, 600)
+            q = torch.tensor(set_predictive._BAND, dtype=rows.dtype)
+            band = judging.shown[1]["band"][slot][kind]
+            assert torch.equal(band, torch.quantile(read, q, dim=0).to(torch.float32)), (slot, kind)
+            every = torch.quantile(_first_finite(rows, 601), q, dim=0).to(torch.float32)
+            differs = differs or (slot == 1 and not torch.equal(band, every))
+            assert entry["p_values"][slot][k] == set_predictive.judged(observed[slot][kind], read).p, (slot, kind)
+    assert differs, "the second recording's band over all 601 draws would be another"
+
+
+def test_left_out_counts_the_draws_a_test_read(monkeypatch):
+    """A test reading the first ``count`` finite draws counts as left out the draws that are not finite among those it
+    went through to find them, not one drawn after them. Alone: of ten draws, the third and the ninth not finite, a
+    test of five reads the first, second, fourth, fifth and sixth and leaves out one; of eight, nine or none given,
+    all eight finite and both. In a check: the first recording loses a draw of its main 600 and a draw is drawn again,
+    which the second recording does not read and loses: its tests left out none. No p-value changes."""
+    generator = torch.Generator().manual_seed(9)
+    rows = _exchangeable(generator, 11)
+    observed, drawn = rows[0], rows[1:].clone()
+    drawn[2, 0] = math.nan
+    drawn[8, 1] = math.inf
+    finite = torch.isfinite(drawn).all(dim=1)
+    for most, read, left_out in ((5, 5, 1), (9, 8, 2), (None, 8, 2), (8, 8, 2), (6, 6, 1), (7, 7, 1)):
+        judged = set_predictive.judged(observed, drawn, most=most)
+        assert (judged.read, judged.left_out) == (read, left_out), (most, judged)
+        alone = set_predictive.judged(observed, drawn[finite][:read])
+        assert judged.p == alone.p, most
+    monkeypatch.setattr(_Draws, "lose", "first")
+    designs = SimpleNamespace(frames=torch.tensor([[2000, 2000]]))
+    drawer = _LosesLate(None, None, None, designs, count=600, seed=4, device=_CPU)
+    kept = _kept(drawer)
+    observed = _peaked()
+    entry = set_predictive._Judging(drawer, 6).one(1, observed, torch.zeros((1, 3)))
+    assert drawer.asked == [600, 1]
+    assert entry["read"] == [[600] * 3] * 2 and entry["left_out"] == [[1, 1, 1], [0, 0, 0]], entry["left_out"]
+    for slot in range(2):
+        for k, kind in enumerate(set_predictive.STATISTICS):
+            every = torch.cat([drawn.statistics[slot][kind] for drawn in kept])
+            assert entry["p_values"][slot][k] == set_predictive.judged(observed[slot][kind],
+                                                                       _first_finite(every, 600)).p, (slot, kind)
 
 
 def test_a_test_still_short_after_the_rounds_is_recorded_and_warned(cfg, held, monkeypatch, caplog):

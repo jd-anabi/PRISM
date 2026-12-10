@@ -1898,7 +1898,7 @@ given, and is one row of that family's designs; the experiment's own family bloc
   apart. The bar a set posterior's reading is held to is the hybrid representation's from one
   spontaneous recording of 10 s, 0.69 of the prior's spread over those twelve: a set posterior given
   two such recordings is to narrow at least as far. The check reports the reading and holds it to no
-  bar itself.
+  bar itself; the pass rule holds it to the bar ([The pass rule](#the-pass-rule)).
 - **Its own streams.** Each check draws from a seed of its own: 16 hexadecimal digits of the sha256
   of the check's name and the seed given, modulo 2^63, never the seed itself, from which a training
   of that seed draws its rows, nor the seed its validation's generator is salted to, so that a check
@@ -1960,8 +1960,9 @@ calibration simulates its own, or on one recorded observation an inference wrote
   parameters, and at worst falls under a level about twice as often as the level. Meng proved that
   bound for a discrepancy fixed before the draws; here each discrepancy's reference is pooled over the
   observation's own draws, so the bound is an approximation, not a guarantee. A draw any of
-  whose numbers is not finite is left out of the test, its reference and its p-value, and counted;
-  an observed statistic that is not finite is judged by no p-value.
+  whose numbers is not finite is left out of the test, its reference and its p-value, and counted
+  among the draws the test went through to read its full count, not after them; an observed
+  statistic that is not finite is judged by no p-value.
 - **The correction.** An observation is judged by three tests a recording, 6 for a pair of
   recordings, 12 for a bench of four and 96 for 32, and flagged when its smallest p-value times its
   tests lies under 0.01: Bonferroni's correction, so that an observation exchangeable with its
@@ -2067,6 +2068,13 @@ leans on each is read by replacing it, alone, by its mean, and measuring how far
   its standard error over the rows. A row none of whose recordings is finite is left out of every
   reading, and a row either of whose losses is not finite out of that part's rise, each counted.
 
+- **An average.** An averaged set posterior ([An averaged set posterior](#an-averaged-set-posterior))
+  is read member by member, since the rise measures what one network reads: the rows are drawn and
+  simulated once, and each batch is read by each member in turn, its means its own over the stand-in
+  rows and the held-out truths put in its own coordinates, z-scored by its own mean and spread as its
+  flow was trained (the first member's are the average's own). Each member's loss and rises are
+  recorded by its place and its id; a posterior of one training's record is as it always was.
+
 The rises are reported, not judged: a part whose rise is near 0 is one the posterior reads little of,
 not one it should not read. `tests/test_set_encoder.py` pins the replacement, each part changing only
 what reads it and entering where it is read; `tests/test_set_checks.py` pins a tiny input use on the
@@ -2170,9 +2178,9 @@ never stopped.
   observation, and is averaged only with the other trainings of its narrowing round, each narrowed in
   the same region, into a narrowed average, and only with the consent to read a narrowed posterior,
   which the average's record names; an average is refused as a member.
-- **What it is not read by.** The use of each part of the input
+- **What it is read by member.** The use of each part of the input
   ([The use of each part of the input](#the-use-of-each-part-of-the-input)) measures what one network
-  reads: it refuses an average, and each member is checked on its own. A narrowing round
+  reads, so it reads an average member by member, on the same rows. A narrowing round
   ([Narrowing a set posterior](#narrowing-a-set-posterior)) of an average draws its region from the
   average's draws and trains a narrowed training for each member in it, averaged.
 - **The floor still binds.** An average's spread along each parameter is at least its members' spread
@@ -2188,6 +2196,42 @@ names, lines, stops, resumes and continuations with the trainer standing in, and
 average of two tiny trainings calibrated and checked by the predictive check and the step check, and
 an average of two tiny trainings stopped after the second's first saved pass and resumed to the
 average.
+
+## The pass rule
+
+A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; the command line's
+[sets pass-rule](command-line.md#sets-pass-rule)), read from the checks above at fixed designs.
+
+- **The designs.** An amortized posterior is checked at three experiments of the model's
+  `experiments/` folder, in this order: `spontaneous-pair`, two spontaneous recordings of 10 s;
+  `bench`, the typical bench design, two spontaneous recordings and two driven at a tone; and
+  `largest`, the largest design of the development family, 32 recordings. A narrowed posterior is
+  checked at its round's design alone, read from its region
+  ([Narrowing a set posterior](#narrowing-a-set-posterior)).
+- **A design's verdict.** At each design, a calibration
+  ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and a
+  predictive check ([The readable predictive check](#the-readable-predictive-check)), each written as
+  its own record from the rule's seed. The design passes when the calibration's coverage holds, every
+  parameter at every level, the predictive check passes, and, where the floor is judged, it holds.
+- **The floor.** Judged at the spontaneous pair alone, on a box whose parameters but T are tier-1's
+  twelve, for an amortized posterior: its reading is to be at or under 0.69, the hybrid
+  representation's narrowing over those twelve from one spontaneous recording of 10 s, since two
+  such recordings are to narrow at least as far. No bar was measured at the driven designs, nor on
+  another box, so there the reading is reported and not judged; a narrowed posterior's narrowing is
+  read against its region's spread, not the prior's, so its floor is reported and not judged either.
+- **The rule.** It passes when every design passes, and is stated only when every design of the
+  posterior was checked in its record: a design checked alone is judged, and the rule left
+  unstated.
+- **The sizes.** The checks' own full sizes: 1,000 observations of 1,000 draws for each calibration
+  and 100 observations for each predictive check. A rule read smaller is recorded as not full size:
+  its lines are wider and its predictive share is read over fewer observations, so it is a reading,
+  not a verdict to act on. The predictive check is not a sharp test: a design that passes it is one
+  whose readable statistics the posterior's draws reproduce, no more.
+
+`tests/test_set_pass_rule.py` pins each design's verdict with the two checks standing in, the floor's
+bar and where it is judged, the rule stated only when every design ran, the sizes, a narrowed
+posterior's round's design, the records and their parents, every refusal before any check runs, and
+a tiny pass rule on the card.
 
 ## Open questions
 

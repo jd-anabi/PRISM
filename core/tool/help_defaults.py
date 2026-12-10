@@ -91,6 +91,10 @@ _PER_LEAF = {
     "sets ppc": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design", "--observation"),
                  "--observations": (VALUE, "100"),
                  "--draws": (BEHAVIOUR, "a hundred times the tests, three a recording"), "--seed": (VALUE, None)},
+    # the pass rule: its sizes the checks' full sizes, which the registry states, and every design without --design
+    "sets pass-rule": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior"),
+                       "--design": (BEHAVIOUR, "every design of the posterior, a narrowed one's round's alone"),
+                       **_value("--observations", "--n-samples", "--predictive-observations"), "--seed": (VALUE, None)},
     "sets step": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design"),
                   "--observations": (VALUE, "2000"), "--seed": (VALUE, None)},
     "sets input-use": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior"),

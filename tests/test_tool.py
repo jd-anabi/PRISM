@@ -943,6 +943,71 @@ def test_every_sets_ppc_flag_reaches_predictive_check_sets_as_a_keyword(tool_env
         assert "--design" in err or "--observation" in err, (bad, err)
 
 
+def _sets_pass_rule_argv(bounds, *more):
+    return ["sets", "pass-rule", *_cfg(bounds), "--posterior", "sp", *more]
+
+
+def test_every_sets_pass_rule_flag_reaches_pass_rule_sets_as_a_keyword(tool_env, monkeypatch, capsys):
+    """Every flag of ``sets pass-rule`` is one keyword of the pass rule, given only when the flag is, so that each
+    default stays with the rule: without --design none is handed on, and the rule checks every design of the
+    posterior; --design is handed on as typed, the rule itself refusing a name that is no design of its own, under the
+    design; without --seed none is handed on. The posterior is loaded by its reference, with the consent to read a
+    narrowed posterior when --accept-truncated is given, a consent the rule is not handed. Every record the rule wrote
+    is reported, each design's calibration and then its predictive check, and the rule's own last."""
+    from core.artifacts import Accept, ArtifactStore
+    from core.refusals import Refusal
+    from core.SBI import set_pass_rule, set_records
+    from tests._fixtures import write_calibration
+    bounds, cell, root = tool_env
+    store = ArtifactStore(root)
+    calibration, predictive = (write_calibration(store, None, posterior="20260101T000000", prior="20260101T000001")
+                               for _ in range(2))
+    posterior = SimpleNamespace(id="sp")
+    loads = []
+    monkeypatch.setattr(set_records, "load_set_posterior",
+                        lambda store, cfg, ref, **kw: loads.append((ref, kw)) or posterior)
+    rule = SimpleNamespace(kind="diagnostic", path=Path(root) / "diagnostics" / "rule__20260101T000002",
+                           results={"designs": [{"name": "bench", "calibration": calibration,
+                                                 "predictive": predictive}]})
+    ruled = _Rec(rule)
+    monkeypatch.setattr(set_pass_rule, "pass_rule_sets", ruled)
+
+    capsys.readouterr()
+    assert main(_sets_pass_rule_argv(bounds, "--design", "bench", "--observations", "8", "--n-samples", "50",
+                                     "--predictive-observations", "2", "--seed", "3", "--name", "r1", "--note",
+                                     "n")) == 0
+    assert loads == [("sp", {})]
+    (cfg, got), kw = ruled.calls[0]
+    assert got is posterior
+    assert set(kw) == {"design", "observations", "n_samples", "predictive_observations", "seed", "device", "name",
+                       "note", "store"}
+    assert (kw["design"], kw["observations"], kw["n_samples"], kw["predictive_observations"], kw["seed"]) == (
+        "bench", 8, 50, 2, 3)
+    assert (kw["device"], kw["name"], kw["note"]) == ("cpu", "r1", "n")
+    reported = [tuple(line.split()[1:3]) for line in capsys.readouterr().out.splitlines()
+                if line.startswith("[prism] ")]
+    assert reported == [("calibration", store.path("calibration", calibration).name),
+                        ("calibration", store.path("calibration", predictive).name),
+                        ("diagnostic", "rule__20260101T000002")], reported
+
+    ruled.calls.clear()
+    loads.clear()
+    assert main(_sets_pass_rule_argv(bounds, "--accept-truncated")) == 0
+    assert loads == [("sp", {"accept": Accept(truncated=True)})]
+    assert set(ruled.calls[0][1]) == {"device", "name", "note", "store"}, "nothing not given is handed on"
+
+    def refused(cfg, posterior, **kw):
+        raise Refusal(f"The pass rule is judged at the designs {', '.join(set_pass_rule.DESIGNS)}; got "
+                      f"{kw['design']!r}.", field="design")
+
+    monkeypatch.setattr(set_pass_rule, "pass_rule_sets", refused)
+    capsys.readouterr()
+    assert main(_sets_pass_rule_argv(bounds, "--design", "development")) == 1
+    err = capsys.readouterr().err
+    refusal = _refused_lines(err)
+    assert len(refusal) == 1 and refusal[0].endswith("(--design)"), err
+
+
 def test_every_sets_step_and_input_use_flag_reaches_its_function_as_a_keyword(tool_env, monkeypatch, capsys):
     """Every flag of ``sets step`` is one keyword of the step check and every flag of ``sets input-use`` one of the
     input use, given only when the flag is, so that each default stays with its check: without --seed none is handed
@@ -1207,7 +1272,7 @@ def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_e
     ``--accept-other-observation``."""
     from core import experiments
     from core.artifacts import Accept
-    from core.SBI import set_calibration, set_checks, set_inference, set_predictive, set_records
+    from core.SBI import set_calibration, set_checks, set_inference, set_pass_rule, set_predictive, set_records
     bounds, cell, root = tool_env
     posterior = SimpleNamespace(id="sp")
     held = SimpleNamespace(name="development", conditions=(SimpleNamespace(name="tone"),))
@@ -1219,17 +1284,20 @@ def test_the_sets_consents_reach_the_loader_and_the_stage_only_when_given(tool_e
     inferred = _Rec(SimpleNamespace(kind="inference", path=Path(root) / "inferences" / "rec__20260101T000000",
                                     manifest=SimpleNamespace(parents={})))
     stages = {"infer": inferred, "sbc": _Rec(_art(root, "calibration")), "ppc": _Rec(_art(root, "calibration")),
-              "step": _Rec(_art(root, "diagnostic")), "input-use": _Rec(_art(root, "diagnostic"))}
+              "step": _Rec(_art(root, "diagnostic")), "input-use": _Rec(_art(root, "diagnostic")),
+              "pass-rule": _Rec(SimpleNamespace(**vars(_art(root, "diagnostic")), results={"designs": []}))}
     monkeypatch.setattr(set_inference, "infer_sets", stages["infer"])
     monkeypatch.setattr(set_calibration, "calibrate_sets", stages["sbc"])
     monkeypatch.setattr(set_predictive, "predictive_check_sets", stages["ppc"])
     monkeypatch.setattr(set_checks, "step_check_sets", stages["step"])
     monkeypatch.setattr(set_checks, "input_use_sets", stages["input-use"])
+    monkeypatch.setattr(set_pass_rule, "pass_rule_sets", stages["pass-rule"])
     argv = {"infer": _sets_infer_argv(bounds, "--recording", "a.npy=tone@0.001"),
             "sbc": _sets_sbc_argv(bounds),
             "ppc": _sets_ppc_argv(bounds, "--observation", "ob"),
             "step": ["sets", "step", *_cfg(bounds), "--posterior", "sp", "--design", "spontaneous-pair"],
-            "input-use": ["sets", "input-use", *_cfg(bounds), "--posterior", "sp"]}
+            "input-use": ["sets", "input-use", *_cfg(bounds), "--posterior", "sp"],
+            "pass-rule": _sets_pass_rule_argv(bounds)}
     for mode, args in argv.items():
         reads = mode in ("infer", "ppc")
         for given, accept in (((), None), (("--accept-truncated",), Accept(truncated=True)),
@@ -1304,7 +1372,8 @@ def test_a_sets_train_budget_that_is_not_minutes_above_0_is_refused_in_minutes(t
 
 
 def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_path):
-    """The family's ten modes, train, average, infer, sbc, ppc, step, input-use, round, timing and smoke, take none of
+    """The family's eleven modes, train, average, infer, sbc, ppc, pass-rule, step, input-use, round, timing and smoke,
+    take none of
     today's chi or cache flags and none of each other's; the consent to read a narrowed posterior is taken by every mode
     that loads one to read it, and the consent to read another observation by the two that read recorded recordings
     alone; the average, which refuses a narrowed member whatever is given, takes neither, and takes its members, the
@@ -1315,9 +1384,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     ``sets`` names its modes. Ctrl-C gets each mode's own note: a set training and a narrowing round name their kept
     training, and a set training the continuation of an average stopped between two of its trainings, an inference names the observation a stop between its two records leaves, and how to remove it, an
     average, a calibration, a predictive check, a step check, an input use and a timing say that they keep nothing
-    until they are whole, and the card test that what its finished stages wrote stays in its store and nothing resumes
-    it. ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch long
-    ago."""
+    until they are whole, the pass rule that the checks it finished are kept and its own record is written only once
+    every design is checked, and the card test that what its finished stages wrote stays in its store and nothing
+    resumes it. ``--help`` costs no torch import, checked in a FRESH interpreter because this process imported torch
+    long ago."""
     import subprocess
     import sys
 
@@ -1326,23 +1396,29 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     p = build_parser().subcommands["sets"]
     modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
              for name, sub in a.choices.items()}
-    assert set(modes) == {"train", "average", "infer", "sbc", "ppc", "step", "input-use", "round", "timing",
-                          "smoke"}, sorted(modes)
+    assert set(modes) == {"train", "average", "infer", "sbc", "ppc", "pass-rule", "step", "input-use", "round",
+                          "timing", "smoke"}, sorted(modes)
     assert p.allow_abbrev is False and all(mode.allow_abbrev is False for mode in modes.values())
     train, infer, sbc, ppc = modes["train"], modes["infer"], modes["sbc"], modes["ppc"]
     step, input_use, rounds = modes["step"], modes["input-use"], modes["round"]
-    timing, smoke, average = modes["timing"], modes["smoke"], modes["average"]
-    for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing, smoke):
+    timing, smoke, average, pass_rule = modes["timing"], modes["smoke"], modes["average"], modes["pass-rule"]
+    for mode in (train, average, infer, sbc, ppc, pass_rule, step, input_use, rounds, timing, smoke):
         for flag in ("--chi", "--no-chi", "--chi-k", "--resume", "--new-run", "--t-obs", "--num-runs",
                      "--checkpoint-every"):
             assert flag not in mode._option_string_actions, flag
     assert [name for name, mode in modes.items() if "--cell" in mode._option_string_actions] == ["infer"]
-    for mode in (train, average, infer, sbc, ppc, step, input_use, rounds, timing):
+    for mode in (train, average, infer, sbc, ppc, pass_rule, step, input_use, rounds, timing):
         assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
         assert mode.get_default("temp_store_root") is None
     assert set(average._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
                                                    "--note", "--posterior", "--accept-truncated"}
     assert average._option_string_actions["--posterior"].required
+    assert set(pass_rule._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
+                                                     "--note", "--posterior", "--design", "--observations",
+                                                     "--n-samples", "--predictive-observations", "--seed",
+                                                     "--accept-truncated"}
+    assert pass_rule._option_string_actions["--posterior"].required
+    assert not pass_rule._option_string_actions["--design"].required
     assert set(timing._option_string_actions) == set(train._option_string_actions) - {"--resume-fit", "--trainings",
                                                                                        "--continue-after"}
     assert {"--trainings", "--continue-after"} <= set(train._option_string_actions)
@@ -1351,7 +1427,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert smoke.get_default("temp_store_root") is True and smoke.get_default("seed") == 0
     assert "--accept-truncated" not in train._option_string_actions
     assert all("--accept-truncated" in mode._option_string_actions
-               for mode in (infer, sbc, ppc, step, input_use, rounds, average))
+               for mode in (infer, sbc, ppc, pass_rule, step, input_use, rounds, average))
     assert {"--resume-fit", "--continue-after"} <= set(rounds._option_string_actions)
     assert [mode for mode in modes if "--accept-other-observation" in modes[mode]._option_string_actions] == [
         "infer", "ppc"]
@@ -1401,10 +1477,11 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     assert timing.get_default("interrupt_note") == tool_sets.TIMING_INTERRUPT_NOTE
     assert smoke.get_default("interrupt_note") == tool_sets.SMOKE_INTERRUPT_NOTE
     assert average.get_default("interrupt_note") == tool_sets.AVERAGE_INTERRUPT_NOTE
+    assert pass_rule.get_default("interrupt_note") == tool_sets.PASS_RULE_INTERRUPT_NOTE
 
     capsys.readouterr()
     assert main(["sets"]) == 2
-    assert "{train,average,infer,sbc,ppc,step,input-use,round,timing,smoke}" in capsys.readouterr().err, \
+    assert "{train,average,infer,sbc,ppc,pass-rule,step,input-use,round,timing,smoke}" in capsys.readouterr().err, \
         "a bare sets names its modes"
     assert main(_sets_train_argv(bounds, "--pass", "64")) == 2, "a prefix of --pass-rows is not --pass-rows"
     assert main(_sets_infer_argv(bounds, "--recording", "a.npy=tone", "--frame", "0.001")) == 2
@@ -1441,6 +1518,10 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
     err = capsys.readouterr().err
     assert err.startswith("prism sets: interrupted: " + tool_sets.INPUT_USE_INTERRUPT_NOTE), err
     assert "--resume" not in err, err
+    assert main(_sets_pass_rule_argv(bounds)) == 130
+    err = capsys.readouterr().err
+    assert err.startswith("prism sets: interrupted: " + tool_sets.PASS_RULE_INTERRUPT_NOTE), err
+    assert "--resume" not in err, err
     monkeypatch.setattr("core.SBI.set_average.average_sets", _interrupted)
     assert main(["sets", "average", *_cfg(bounds), "--posterior", "sp", "--posterior", "sq"]) == 130
     err = capsys.readouterr().err
@@ -1466,18 +1547,19 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
              "      main(['sets', 'sbc', '--help']), main(['sets', 'ppc', '--help']), main(['sets', 'step', '--help']),\n"
              "      main(['sets', 'input-use', '--help']), main(['sets', 'round', '--help']),\n"
              "      main(['sets', 'timing', '--help']), main(['sets', 'smoke', '--help']),\n"
-             "      main(['sets', 'average', '--help'])]\n"
+             "      main(['sets', 'average', '--help']), main(['sets', 'pass-rule', '--help'])]\n"
              "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0] * 11 and not bad else repr((rc, bad[:3])))\n")
+             "sys.exit(0 if rc == [0] * 12 and not bad else repr((rc, bad[:3])))\n")
     r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert ("--budget-minutes" in r.stdout and "--recording" in r.stdout
-            and "{train,average,infer,sbc,ppc,step,input-use,round,timing,smoke}" in r.stdout), r.stdout
+            and "{train,average,infer,sbc,ppc,pass-rule,step,input-use,round,timing,smoke}" in r.stdout), r.stdout
     assert "give it once a member" in " ".join(r.stdout.split()), r.stdout
     assert "--store-root PATH" in r.stdout, r.stdout
     assert "--hpd-level X" in r.stdout and "(default 0.999)" in r.stdout and "--accept-truncated" in r.stdout, r.stdout
     assert "--observations" in r.stdout and "--design" in r.stdout, r.stdout
+    assert "--predictive-observations N" in r.stdout, r.stdout
     assert "--observation REF" in r.stdout and "--draws" in r.stdout and "--no-references" in r.stdout, r.stdout
     said = " ".join(r.stdout.split())
     assert "--rows N" in said and "(default 2000)" in said and "(default 8192)" in said, r.stdout

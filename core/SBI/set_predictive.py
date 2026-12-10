@@ -37,8 +37,10 @@ or above uniform, exactly. A correct posterior's own observation is not exchange
 given it: its p-value is a posterior predictive p-value (Meng, 1994), conservative in typical cases, lying nearer the
 middle or 1 the more the statistics inform the parameters, and at worst under a level about twice as often as the
 level. That bound is Meng's for a discrepancy fixed before the draws; here each discrepancy's reference is pooled over
-the observation's own draws, so the bound is read as an approximation, not a guarantee. A draw any of whose numbers is not finite is left out of the reference and the p-value, and counted (and made
-up, as THE DRAWS says); an observed statistic that is not finite is judged by no p-value.
+the observation's own draws, so the bound is read as an approximation, not a guarantee. A draw any of whose numbers is
+not finite is left out of the reference and the p-value, and counted (and made up, as THE DRAWS says): a test counts
+as left out the draws not finite among those it went through to read its full count, not one drawn after them, which
+it never read; an observed statistic that is not finite is judged by no p-value.
 
 THE CORRECTION (``count_tests``, ``flagged``). An observation is judged by three tests a recording, and flagged when its
 smallest p-value times its tests lies under ``LEVEL`` (Bonferroni's correction: an observation exchangeable with its
@@ -63,11 +65,11 @@ the redraws counted, and the rest left out and counted. A draw a test loses, lef
 not finite, is made up (``topped_up``): after the observation's main draws, in rounds, each of as many draws as the test
 lacking most lacks, drawn, simulated and read as the main draws are, from the same generators, at the same design,
 until every test whose observed statistic is finite reads the check's full count of finite draws (its ``draws``) or
-``TOP_UP_ROUNDS`` rounds were drawn; each test then reads its first full count of finite draws in the order drawn. A check that loses no draw asks for
-its main draws alone and judges exactly what it judged before the rounds were made, bit for bit; one that loses draws
-draws its next observation's from where its rounds left the generators. The references' observations are topped up
-alike. The draws are simulated at the observation's own design, by
-the set simulation call built for the posterior's experiment reading no statistic set, in calls cut as the posterior's
+``TOP_UP_ROUNDS`` rounds were drawn; each test then reads its first full count of finite draws in the order drawn. A
+check that loses no draw asks for its main draws alone and judges exactly what it judged before the rounds were made,
+bit for bit; one that loses draws draws its next observation's from where its rounds left the generators. The
+references' observations are topped up alike. The draws are simulated at the observation's own design, by the set
+simulation call built for the posterior's experiment reading no statistic set, in calls cut as the posterior's
 training cut its own (``set_training.split_calls``), each call under a pair of keys from the draws' own generator
 (``set_calibration.check_generator`` of ``DRAWS``), the starts from a numpy generator seeded from it, the card's
 cached memory let go before each call; each call's recordings are read by the readable statistics on the card before
@@ -110,10 +112,12 @@ and whether it can still flag (None for a test not judged), the draws simulated,
 guard, the draws drawn again in place of those lost (``drawn_again``), its smallest p-value, that times its tests and
 whether it is flagged; the flagged count, the count of observations holding a test that cannot flag
 (``unreachable``), and whether the design passes; each reference's observations, those read, flagged and holding a
-test that cannot flag, and their share; and which observations the figures show. The figures, PNG files of the record, show the draws' 5 to 95 %
-band and their median against the observed, a figure a statistic and a panel a recording, for the first observation
-read and the most flagged, the one of smallest corrected p-value. A narrowed posterior's results hold, under
-``accepted``, the consents it was read under, and the consent to read another observation after them when it was used.
+test that cannot flag, and their share; and which observations the figures show. The figures, PNG files of the
+record, show the draws' 5 to 95 % band and their median against the observed, a figure a statistic and a panel a
+recording, for the first observation read and the most flagged, the one of smallest corrected p-value; a recording's
+band is read over the draws its tests read, its first full count of finite draws, not a draw drawn after them. A
+narrowed posterior's results hold, under ``accepted``, the consents it was read under, and the consent to read another
+observation after them when it was used.
 ``results.json`` is a copy of the results to read. A seed of None draws one and records it.
 
 Every knob is an argument; the store's record is the only file written. The command line's ``sets ppc``
@@ -341,16 +345,37 @@ class Judged:
 @torch.no_grad()
 def judged(observed: torch.Tensor, drawn: torch.Tensor, most: "int | None" = None) -> Judged:
     """One test of ``observed`` (k,) against ``drawn`` (N, k), a draw not finite left out and counted (the module's
-    account); given ``most``, the first ``most`` finite draws alone are read, in their order."""
+    account); given ``most``, the first ``most`` finite draws alone are read, in their order, and the draws left out are
+    those not finite among the draws gone through to read them (``_reach``), not one after them."""
     finite = torch.isfinite(drawn).all(dim=1)
-    kept = drawn[finite]
-    if most is not None:
-        kept = kept[:int(most)]
-    read, left_out = int(kept.shape[0]), int((~finite).sum())
+    span = _reach(finite, most)
+    kept = drawn[finite][:span.finite]
+    read, left_out = int(kept.shape[0]), int((~finite[:span.drawn]).sum())
     if read == 0 or not bool(torch.isfinite(observed).all()):
         return Judged(p=None, read=read, left_out=left_out)
     d_observed, d_drawn = discrepancy(observed.to(kept.device), kept)
     return Judged(p=p_value(d_observed, d_drawn), read=read, left_out=left_out)
+
+
+@dataclass(frozen=True)
+class _Span:
+    """How far a test reads into its draws: ``drawn``, the draws it goes through, in their order, and ``finite``, the
+    finite draws among them it reads."""
+    drawn: int
+    finite: int
+
+
+def _reach(finite: torch.Tensor, most: "int | None") -> _Span:
+    """How far a test reading at most ``most`` of the finite draws ``finite`` (N,) marks goes, in their order: through
+    every draw when ``most`` is None or fewer are finite, else through the ``most``-th finite one; none when ``most``
+    is 0 or fewer."""
+    total, count = int(finite.shape[0]), int(finite.sum())
+    if most is None or count < int(most):
+        return _Span(drawn=total, finite=count)
+    if int(most) <= 0:
+        return _Span(drawn=0, finite=0)
+    last = int(torch.nonzero(finite).flatten()[int(most) - 1])
+    return _Span(drawn=last + 1, finite=int(most))
 
 
 def flagged(p_values, tests: int) -> bool:
@@ -507,10 +532,12 @@ def _prior(store, cfg, posterior):
                       f"{str(error).rstrip('.')}.", field="posterior") from None
 
 
-def _band(drawn: torch.Tensor) -> torch.Tensor:
-    """The draws' 5 %, 50 % and 95 % quantiles of each number, over the draws all of whose numbers are finite, (3, k)
-    float32 on the processor; NaN with none."""
-    kept = drawn[torch.isfinite(drawn).all(dim=1)]
+def _band(drawn: torch.Tensor, most: "int | None" = None) -> torch.Tensor:
+    """The draws' 5 %, 50 % and 95 % quantiles of each number, over the draws all of whose numbers are finite, the first
+    ``most`` of them in their order when it is given (those a test reads), (3, k) float32 on the processor; NaN with
+    none."""
+    finite = torch.isfinite(drawn).all(dim=1)
+    kept = drawn[finite][:_reach(finite, most).finite]
     width = int(drawn.shape[1])
     if kept.shape[0] == 0 or width == 0:
         return torch.full((3, width), math.nan, dtype=torch.float32)
@@ -520,10 +547,11 @@ def _band(drawn: torch.Tensor) -> torch.Tensor:
                      dim=1).to("cpu", torch.float32)
 
 
-def _shown(observed: list, drawn: Drawn) -> dict:
-    """What a figure of an observation shows: each slot's observed statistics and its draws' band, on the processor."""
+def _shown(observed: list, drawn: Drawn, count: "int | None" = None) -> dict:
+    """What a figure of an observation shows: each slot's observed statistics and its draws' band, over the draws its
+    tests read (the first ``count`` finite draws, when it is given), on the processor."""
     return {"observed": [{kind: one[kind].to("cpu") for kind in STATISTICS} for one in observed],
-            "band": [{kind: _band(theirs[kind]) for kind in STATISTICS} for theirs in drawn.statistics]}
+            "band": [{kind: _band(theirs[kind], count) for kind in STATISTICS} for theirs in drawn.statistics]}
 
 
 def _short(observed: list, drawn: Drawn, count: int) -> int:
@@ -610,13 +638,13 @@ class _Judging:
     def one(self, number: int, observed: list, representation: torch.Tensor) -> dict:
         entry, drawn = self.judged(number, observed, representation)
         if not self.entries:
-            self.shown[number] = _shown(observed, drawn)
+            self.shown[number] = _shown(observed, drawn, int(self.drawer.count))
             self.most = entry
         elif entry["corrected"] is not None and (self.most["corrected"] is None
                                                  or entry["corrected"] < self.most["corrected"]):
             if self.most["observation"] != self.entries[0]["observation"]:
                 self.shown.pop(self.most["observation"], None)
-            self.shown[number] = _shown(observed, drawn)
+            self.shown[number] = _shown(observed, drawn, int(self.drawer.count))
             self.most = entry
         self.entries.append(entry)
         del drawn

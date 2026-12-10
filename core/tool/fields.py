@@ -131,6 +131,8 @@ FLAG: dict[str, str | None] = {
     "observations": "--observations",
     # the readable predictive check of a set posterior: the posterior draws each observation takes
     "draws": "--draws",
+    # the pass rule of a set posterior: the observations each of its predictive checks simulates
+    "predictive_observations": "--predictive-observations",
     # the diagnostics' knobs
     "repeats": "--repeats",
     "n_points": "--n-points",

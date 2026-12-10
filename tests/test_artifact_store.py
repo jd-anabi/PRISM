@@ -5049,6 +5049,42 @@ def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
                                                              references=False, seed=1, store=_EntryStore(case))
 
 
+def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
+    """The pass rule of a set posterior's leg. It hands its working config to its check of each design before either
+    check runs, so the seam is there, as the calibration's is; for "success" the design's file, its digest, the card's
+    presence, the prior's loading and the two checks stand in too, each check giving back a record of the shape it
+    writes, and the rule's record is written to the store's stand-in. Its own pre-spend refusal is a number of
+    observations below 1."""
+    from core import experiments
+    from core.SBI import set_calibration, set_pass_rule, set_predictive
+
+    cfg = _nad_cfg()
+
+    def _design(c, *a, **k):
+        _leak(c)
+        if case == "boom":
+            _raise_injected()
+        return "DESIGNS"
+
+    calibration = SimpleNamespace(id="calibration", results={
+        "passes": True, "parameters": [{"name": "k", "coverage": [{"level": 0.95, "coverage": 1.0, "line": 0.9}]}],
+        "floor": {"parameters": ["k"], "spread": 0.5, "temperature": None}})
+    predictive = SimpleNamespace(id="predictive", results={"passes": True, "flagged": 0, "observations": {"read": 2}})
+    monkeypatch.setattr(set_pass_rule.experiments, "read_experiment",
+                        lambda path: experiments.default_experiment(cfg.model, "x"))
+    monkeypatch.setattr(set_calibration, "design_of", _design)
+    monkeypatch.setattr(set_calibration, "design_digest", lambda experiment: "digest")
+    monkeypatch.setattr(set_pass_rule.set_records, "load_training_prior", lambda store, c, ref: SimpleNamespace(id=ref))
+    monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_calibration, "calibrate_sets", lambda *a, **k: calibration)
+    monkeypatch.setattr(set_predictive, "predictive_check_sets", lambda *a, **k: predictive)
+    posterior = SimpleNamespace(id="posterior", name="", manifest=SimpleNamespace(parents={"prior": "prior"}))
+    observations = 0 if case == "refusal" else 2
+    return cfg, lambda: set_pass_rule.pass_rule_sets(cfg, posterior, design="bench", observations=observations,
+                                                     n_samples=4, predictive_observations=2, seed=1,
+                                                     store=_EntryStore(case))
+
+
 def _leg_step_check_sets(case, monkeypatch, tmp_path):
     """The step check of a set posterior's leg. It hands its working config to its check of the design before anything
     else, so the seam is there, as the calibration's is; for "success" the card's presence, the prior's loading, the
@@ -5231,6 +5267,7 @@ _UNTOUCHED_LEGS = {
     "infer_cell_sets": _leg_infer_cell_sets,
     "calibrate_sets": _leg_calibrate_sets,
     "predictive_check_sets": _leg_predictive_check_sets,
+    "pass_rule_sets": _leg_pass_rule_sets,
     "step_check_sets": _leg_step_check_sets,
     "input_use_sets": _leg_input_use_sets,
     "round_sets": _leg_round_sets,
@@ -5270,6 +5307,7 @@ _REFUSAL_FIELDS = {
     "infer_cell_sets": "n_samples",
     "calibrate_sets": "observations",
     "predictive_check_sets": "observations",
+    "pass_rule_sets": "observations",
     "step_check_sets": "observations",
     "input_use_sets": "rows",
     "round_sets": "hpd_level",                       # a level that is not between 0 and 1
@@ -5286,9 +5324,10 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     core/SBI/set_training.py, the inference from sets of recordings and from a cell simulated at a design,
     core/SBI/set_inference.py, the calibration of a set posterior at a design,
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
-    core/SBI/set_predictive.py, the step check and the use of each part of the input of a set posterior,
-    core/SBI/set_checks.py, the narrowing round of a set posterior, core/SBI/set_rounds.py, and the average of set
-    posteriors and the averaged training, core/SBI/set_average.py. Read off the source
+    core/SBI/set_predictive.py, the pass rule of a set posterior, core/SBI/set_pass_rule.py, the step check and
+    the use of each part of the input of a set posterior, core/SBI/set_checks.py, the narrowing round of a set
+    posterior, core/SBI/set_rounds.py, and the average of set posteriors and the averaged training,
+    core/SBI/set_average.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5325,6 +5364,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     want |= {("core/SBI/set_calibration.py", "calibrate_sets")}
     # The readable predictive check judges a set posterior's draws against observations by statistics a person reads.
     want |= {("core/SBI/set_predictive.py", "predictive_check_sets")}
+    # The pass rule judges a set posterior by a calibration and a predictive check at each of its designs, each written
+    # as its own record, and the floor at the spontaneous pair.
+    want |= {("core/SBI/set_pass_rule.py", "pass_rule_sets")}
     # The step check compares a set posterior's readings at the step and at half of it, and the input use how far its
     # loss rises when each part of its input is replaced by its mean.
     want |= {("core/SBI/set_checks.py", n) for n in ("step_check_sets", "input_use_sets")}

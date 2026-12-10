@@ -28,8 +28,8 @@ On its half, a tenth of the pairs (``HELD_OUT``, one at least) is held out and t
 Linear(64, 64), ReLU, Linear(64, 1), on the representations standardised by the fitted ones' mean and standard
 deviation (a deviation of 0 read as 1), trained by Adam at ``LEARNING_RATE`` on the logistic loss in batches of
 ``BATCH`` drawn afresh each epoch, its held-out loss read after each epoch: it stops when that loss has not improved for
-``PATIENCE`` epochs, or after ``MOST_EPOCHS``, and the weights of its best epoch are kept. A representation is said to be
-at half the step when its logit is above 0. Its accuracy, the share of the scored representations told right, is past
+``PATIENCE`` epochs, or after ``MOST_EPOCHS``, and the weights of its best epoch are kept. A representation is said to
+be at half the step when its logit is above 0. Its accuracy, the share of the scored representations told right, is past
 chance when it exceeds ``0.5 + ERRORS * sqrt(0.25 / scored)``. It runs on the processor, its draws and its first
 weights from its own seed (``set_calibration.check_seed`` of ``"step classifier"``), torch's processor generator left
 as it was.
@@ -47,8 +47,13 @@ held at 0. Then each held-out row is read as it is and with each part in turn re
 read each time. For each part: the rise of the held-out loss, the mean over the rows of the loss with the part replaced
 less the loss as it is, and its standard error over the rows (``paired_difference``), a row either of whose losses is
 not finite left out and counted. A row none of whose recordings is finite is left out of every reading, and counted.
-The rises are reported, not judged. An averaged posterior (core/SBI/set_average.py) is refused, under the posterior,
-before anything is drawn: the input use measures what one network reads, and each member's own stands. The step check
+The rises are reported, not judged. An averaged posterior (core/SBI/set_average.py) is read member by member, since
+the input use measures what one network reads: the rows are drawn and simulated once, and each batch is read by each
+member in turn, its means its own sums over the stand-in rows, the held-out rows' truths put in its own coordinates
+(z-scored by its own mean and spread, as its flow was trained; the first member's are the average's own), and its
+loss and its rises read on its own losses. The record of one training holds its loss and its parts' rises; an
+average's holds, under ``members``, each member's place (from 1), its id, its loss and its parts' rises, in the
+average's order, and no loss of its own; the rows read are those the first member's encoder reads. The step check
 reads an average as it reads any set posterior.
 
 THE RECORDS. Kind ``diagnostic``, its parents the posterior and the prior it was trained from. The store fixes a
@@ -75,6 +80,7 @@ import json
 import logging
 import math
 import random
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -392,26 +398,82 @@ def _batches(simulator: SetSimulator, validation):
         del call
 
 
+@dataclass(frozen=True)
+class _Reader:
+    """One network that reads the rows of an input use: its encoder and its flow, its place in an average (0 for one
+    training), and its mean and spread, the coordinates its flow takes truths in; ``own`` puts truths of the posterior's
+    coordinates in its own (the first member's, and one training's, are the posterior's own, left as they are)."""
+    encoder: object
+    estimator: object
+    place: int
+    theta_mean: "torch.Tensor | None" = None
+    theta_std: "torch.Tensor | None" = None
+    posterior_mean: "torch.Tensor | None" = None
+    posterior_std: "torch.Tensor | None" = None
+
+    def own(self, theta: torch.Tensor) -> torch.Tensor:
+        if self.place == 0:
+            return theta
+        device = theta.device
+        mean_1, std_1 = (torch.as_tensor(v, dtype=torch.float64).to(device) for v in (self.posterior_mean,
+                                                                                     self.posterior_std))
+        mean_k, std_k = (torch.as_tensor(v, dtype=torch.float64).to(device) for v in (self.theta_mean, self.theta_std))
+        return ((theta.to(torch.float64) * std_1 + mean_1 - mean_k) / std_k).to(theta.dtype)
+
+
+def _readers(posterior) -> list:
+    """The networks that read an input use's rows: one training's, or each member's of an average, in its order."""
+    members = getattr(posterior, "members", ())
+    if not members:
+        return [_Reader(posterior.encoder, posterior.estimator, 0)]
+    return [_Reader(member.encoder, member.estimator, k, member.theta_mean, member.theta_std, posterior.theta_mean,
+                    posterior.theta_std) for k, member in enumerate(members)]
+
+
+class _OnDevice:
+    """A batch and its tags moved once to each device a reader reads on, and read from there by every reader."""
+
+    def __init__(self, batch: SetBatch, part_rows, family):
+        self.batch, self.part_rows, self.family, self.held = batch, part_rows, family, {}
+
+    def on(self, device) -> tuple:
+        key = str(device)
+        if key not in self.held:
+            self.held[key] = (_moved(self.batch, device),
+                              design_draws.tag_features(self.part_rows.designs, self.family).to(device))
+        return self.held[key]
+
+
+def _rises(as_read: torch.Tensor, joined: dict, parts: list, said: str) -> tuple:
+    """The loss as read, over its finite rows, and each part's rise over ``as_read``, logged with ``said`` before each
+    part's name."""
+    finite = torch.isfinite(as_read)
+    loss = float(as_read[finite].mean()) if bool(finite.any()) else None
+    entries = []
+    for part in parts:
+        rise = paired_difference(as_read, joined[part])
+        entries.append({"part": part, "rise": rise["mean"], "standard_error": rise["standard_error"],
+                        "rows": rise["observations"], "left_out": rise["left_out"]})
+        if rise["mean"] is not None:
+            error = "-" if rise["standard_error"] is None else f"{rise['standard_error']:.4f}"
+            log.info(f"[sets] {said}{part}: the held-out loss rises by {rise['mean']:+.4f} (standard error {error}) "
+                     f"with it replaced by its mean.")
+    return loss, entries
+
+
 @public_entry
 def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = None, device="cuda", name: str = "",
                    note: str = "", store=None, if_name_taken: str = "refuse"):
     """The use of each part of the input by the set posterior ``posterior`` (a ``LoadedSetPosterior``) (the module's
-    account): ``rows`` held-out rows of its family and ``rows`` more standing in for the training's, simulated on the
-    card ``device`` from the seed ``seed`` (one drawn and recorded when None). The record is written to ``store`` (the
-    process's store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another
-    diagnostic takes meanwhile), and read back.
+    account), by each member of an average in turn: ``rows`` held-out rows of its family and ``rows`` more standing in
+    for the training's, simulated on the card ``device`` from the seed ``seed`` (one drawn and recorded when None). The
+    record is written to ``store`` (the process's store when None) under ``name``, with ``note`` (``if_name_taken``
+    says what is done with a name another diagnostic takes meanwhile), and read back.
 
-    Refused before anything is drawn: an averaged posterior (core/SBI/set_average.py), under the posterior, since the
-    input use measures what one network reads (each member's own stands); fewer than ``FEWEST_ROWS`` rows, under the
-    rows; a device that is not a card, under the device; a seed out of its range; a name that is taken; a prior the
-    posterior was trained from that cannot be read, under the posterior; and no card available, under the device."""
+    Refused before anything is drawn: fewer than ``FEWEST_ROWS`` rows, under the rows; a device that is not a card,
+    under the device; a seed out of its range; a name that is taken; a prior the posterior was trained from that cannot
+    be read, under the posterior; and no card available, under the device."""
     store = resolve_store(store)
-    members = getattr(posterior, "members", ())
-    if members:
-        label = posterior.name or posterior.id
-        raise Refusal(f"Posterior '{label}' is an average of {len(members)} trainings, and the use of each part of the "
-                      f"input measures what one network reads: check each member's input use instead.",
-                      field="posterior")
     count = _at_least("rows", rows, FEWEST_ROWS, ROWS)
     card = _card(device, "An input use")
     drawn_seed = seed is None
@@ -421,11 +483,13 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     prior = _prior(store, cfg, posterior)
     _card_there("an input use")
     label = posterior.name or posterior.id
-    encoder, estimator = posterior.encoder, posterior.estimator
-    parts = list(encoder.parts)
-    log.info(f"[sets] the use of each part of the input by the posterior '{label}': {count:,} held-out rows, each of "
-             f"{len(parts)} parts replaced by its mean over {count:,} rows more, seed {seed}"
-             + (" (drawn)." if drawn_seed else "."))
+    readers = _readers(posterior)
+    averaged = bool(getattr(posterior, "members", ()))
+    parts = [list(reader.encoder.parts) for reader in readers]
+    log.info(f"[sets] the use of each part of the input by the posterior '{label}'"
+             + (f", by each of its {len(readers)} members" if averaged else "")
+             + f": {count:,} held-out rows, each of {len(parts[0])} parts replaced by its mean over {count:,} rows "
+             f"more, seed {seed}" + (" (drawn)." if drawn_seed else "."))
     training = posterior.manifest.body["training"]
     call_frames, batch_frames = int(training["call_frames"]), int(training["batch_frames"])
     draws = set_calibration.row_draws(cfg, posterior, prior)
@@ -436,58 +500,66 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     simulator = SetSimulator(registry.get(cfg.model), posterior.experiment, rescale_idx=cfg.rescale_idx,
                              tokens=cfg.units_dict, t_scale_hi=cfg.t_scale_bounds[1], chosen=posterior.sets,
                              device=card)
-    device_read = hybrid.device_of(encoder)
-    losses = {part: [] for part in ["as read"] + parts}
+    devices = [hybrid.device_of(reader.encoder) for reader in readers]
+    losses = [{part: [] for part in ["as read"] + mine} for mine in parts]
     lost = {"held_out": 0, "stand_in": 0}
     try:
         with torch.no_grad():
-            sums = None
+            sums = [None] * len(readers)
             for part_rows, batch in _batches(simulator, stand_in):
-                tags = design_draws.tag_features(part_rows.designs, posterior.family).to(device_read)
-                got = encoder.part_sums(_moved(batch, device_read), tags)
-                sums = got if sums is None else {part: (sums[part][0] + total, sums[part][1] + counted)
-                                                 for part, (total, counted) in got.items()}
+                moved = _OnDevice(batch, part_rows, posterior.family)
+                for k, (reader, device_read) in enumerate(zip(readers, devices)):
+                    got = reader.encoder.part_sums(*moved.on(device_read))
+                    sums[k] = got if sums[k] is None else {part: (sums[k][part][0] + total, sums[k][part][1] + counted)
+                                                           for part, (total, counted) in got.items()}
                 lost["stand_in"] += _not_finite(batch)
-                del batch
-            means = {part: torch.where(counted > 0, total / counted.clamp(min=1), 0.0).to(torch.float32)
-                     for part, (total, counted) in (sums or {}).items()}
+                del batch, moved
+            means = [{part: torch.where(counted > 0, total / counted.clamp(min=1), 0.0).to(torch.float32)
+                      for part, (total, counted) in (summed or {}).items()} for summed in sums]
             for part_rows, batch in _batches(simulator, held_out):
-                moved = _moved(batch, device_read)
-                tags = design_draws.tag_features(part_rows.designs, posterior.family).to(device_read)
-                representation, some = encoder(moved, tags)
+                moved = _OnDevice(batch, part_rows, posterior.family)
+                for k, (reader, device_read) in enumerate(zip(readers, devices)):
+                    on, tags = moved.on(device_read)
+                    representation, some = reader.encoder(on, tags)
+                    if int(some.sum()):
+                        theta = reader.own(part_rows.theta.to(device_read)[some])
+                        losses[k]["as read"].append(reader.estimator.loss(theta, representation[some])
+                                                    .to("cpu", torch.float64))
+                        for part in parts[k]:
+                            replaced, _some = reader.encoder(on, tags, replaced={part: means[k][part]})
+                            losses[k][part].append(reader.estimator.loss(theta, replaced[some])
+                                                   .to("cpu", torch.float64))
+                    del representation
                 lost["held_out"] += _not_finite(batch)
-                if int(some.sum()):
-                    theta = part_rows.theta.to(device_read)[some]
-                    losses["as read"].append(estimator.loss(theta, representation[some]).to("cpu", torch.float64))
-                    for part in parts:
-                        replaced, _some = encoder(moved, tags, replaced={part: means[part]})
-                        losses[part].append(estimator.loss(theta, replaced[some]).to("cpu", torch.float64))
-                del batch, moved, representation
+                del batch, moved
     finally:
         simulator.statistics.drop()
-    joined = {part: torch.cat(held) if held else torch.empty(0, dtype=torch.float64) for part, held in losses.items()}
-    as_read = joined["as read"]
-    n_read = int(as_read.numel())
-    finite = torch.isfinite(as_read)
-    loss = float(as_read[finite].mean()) if bool(finite.any()) else None
-    entries = []
-    for part in parts:
-        rise = paired_difference(as_read, joined[part])
-        entries.append({"part": part, "rise": rise["mean"], "standard_error": rise["standard_error"],
-                        "rows": rise["observations"], "left_out": rise["left_out"]})
-        if rise["mean"] is not None:
-            error = "-" if rise["standard_error"] is None else f"{rise['standard_error']:.4f}"
-            log.info(f"[sets] {part}: the held-out loss rises by {rise['mean']:+.4f} (standard error {error}) with it "
-                     f"replaced by its mean.")
+    read = []
+    for k, (reader, mine) in enumerate(zip(readers, losses)):
+        joined = {part: torch.cat(held) if held else torch.empty(0, dtype=torch.float64) for part, held in mine.items()}
+        said = f"member {k + 1}, " if averaged else ""
+        loss, entries = _rises(joined["as read"], joined, parts[k], said)
+        read.append((int(joined["as read"].numel()), loss, entries))
+    n_read, loss, _entries = read[0]
     log.info(f"[sets] {n_read:,} of the {count:,} held-out rows read"
              + (f"; {count - n_read:,} left out, none of their recordings finite." if count > n_read else "")
-             + ("" if loss is None else f"; their loss as read {loss:.4f}."))
+             + ("" if averaged or loss is None else f"; their loss as read {loss:.4f}."))
+    if averaged:
+        for k, (_n, member_loss, _entries) in enumerate(read):
+            if member_loss is not None:
+                log.info(f"[sets] member {k + 1}: the held-out loss as read {member_loss:.4f}.")
     settings = {"rows": count, "seed": seed}
-    results = _plain({"mode": "sets", "what": "set input use", "seed": seed,
-                      "rows": {"drawn": count, "read": n_read, "left_out": count - n_read,
-                               set_calibration.redrawn_key(posterior): {"held_out": int(held_out.redrawn),
-                                                                        "stand_in": int(stand_in.redrawn)}},
-                      "recordings_not_finite": lost, "loss": loss, "parts": entries})
+    results = {"mode": "sets", "what": "set input use", "seed": seed,
+               "rows": {"drawn": count, "read": n_read, "left_out": count - n_read,
+                        set_calibration.redrawn_key(posterior): {"held_out": int(held_out.redrawn),
+                                                                 "stand_in": int(stand_in.redrawn)}},
+               "recordings_not_finite": lost}
+    if averaged:
+        results["members"] = [{"member": k + 1, "posterior": member.id, "loss": member_loss, "parts": entries}
+                              for k, (member, (_n, member_loss, entries)) in enumerate(zip(posterior.members, read))]
+    else:
+        results.update(loss=loss, parts=read[0][2])
+    results = _plain(results)
     if set_inference.narrowed_region(posterior) is not None:
         results["accepted"] = set_inference.accepted_of(posterior)
     return _written(store, cfg, posterior, prior, variant="input use", settings=settings, results=results, name=name,

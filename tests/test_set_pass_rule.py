@@ -1,0 +1,461 @@
+"""The pass rule of a set posterior (core/SBI/set_pass_rule.py): at each of its designs a calibration and a readable
+predictive check, each writing its own record, and, at the spontaneous pair on a box of tier-1's twelve parameters, the
+floor; read into one record of kind diagnostic that names each check's record.
+
+WHAT THESE LOCK DOWN.
+On the processor, the two checks standing in, each writing its record as the check writes its own:
+    * a design passes only when its calibration's coverage holds and its predictive check passes, the four combinations
+      each read, and the least coverage at 0.95 is the parameter's of least coverage there, with its line;
+    * the floor is judged at the spontaneous pair alone, on a box of tier-1's twelve parameters (in any order, the
+      temperature reported apart and no part of them) of an amortized posterior: a reading at the bar holds, one past
+      it does not, and the bar is the module's named constant; at the bench design, or on a box lacking one of the
+      twelve, it is reported and not judged;
+    * the whole rule is stated only when every design of the posterior ran in the record: its three designs, in their
+      order, for an amortized posterior; a design named alone is judged and the rule left unstated;
+    * a rule read at any size smaller than its own is not full size, and its sizes are the checks' own full sizes;
+    * a narrowed posterior is judged at its round's design alone, built from its region's recordings, and any design
+      named for it is refused under the design before anything is checked;
+    * each check writes its record, unnamed, in the order calibration then predictive check, design by design, all from
+      one seed; the rule's record names the posterior, its prior and every check's record as its parents, under keys
+      the store knows, so that no check it names is deleted under it; every refusal comes before any check runs.
+On the card: a tiny pass rule of a fresh posterior at the spontaneous pair, 8 observations of 50 draws each and 2
+predictive observations.
+
+Everything is written to a store of the module's own; the models are registered from their files and taken out again.
+"""
+import itertools
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from core import cli, config, experiments, registry, rng
+from core.artifacts import ArtifactStore
+from core.artifacts.store import _PARENT_KEYS, StoreError
+from core.experiments import read_experiment
+from core.Helpers import file_manager
+from core.refusals import Refusal
+from core.SBI import (design_draws, set_calibration, set_inference, set_pass_rule, set_predictive, set_records,
+                      set_training, statistic_sets)
+from core.SBI.set_encoder import flags_of
+from tests._fixtures import _prior_artifact
+
+_NAME = "HAIRBUNDLEGATINGSPRING3D"
+_TWIN = "NADROWSKI"
+_CPU = torch.device("cpu")
+_GENERIC = (statistic_sets.choose("generic"),)
+
+
+# ── the model, its box, the experiment and the posterior ─────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+def models():
+    """Every model of one's own registered from its file, the typed 3D model among them; the models this registered are
+    taken out again when the module ends."""
+    before = set(registry.user_model_names())
+    registry.load_user_models()
+    try:
+        assert _NAME in set(registry.user_model_names()), registry.load_errors
+        yield
+    finally:
+        for name in set(registry.user_model_names()) - before:
+            registry.unregister(name)
+
+
+def _config(device: str):
+    """The typed 3D model over the built-in Nadrowski model's tier-1 box, the twelve parameters and the temperature T,
+    on ``device``."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
+    hw = config.DeviceConfig(device=torch.device(device), dtype=torch.float32, batch_size=8)
+    return cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME),
+                               str(config.bounds_folder(_TWIN) / "master_tier1.txt"), hw=hw)
+
+
+@pytest.fixture(scope="module")
+def cfg(models):
+    return _config("cpu")
+
+
+@pytest.fixture(scope="module")
+def held(cfg, tmp_path_factory):
+    """A set posterior of the shipped development family, recordings of 1 to 10 s, reading the generic set without the
+    learned part, its networks fresh, written with its prior in a store of its own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-pass-rule"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
+    grid = design_draws.length_grid(experiment.family.length, experiment.frame_interval)
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    shape = set_training.encoder_shape(experiment, _GENERIC, learned=False, n_params=n_params)
+    with rng.seeded(5, _CPU):
+        encoder, estimator = set_records.build_networks(shape, flags_of(_GENERIC), _CPU)
+    encoder.seen_lo.fill_(-1e30)
+    encoder.seen_hi.fill_(1e30)
+    posterior = set_records.write_set_posterior(
+        store, cfg, prior=prior, experiment=experiment, chosen=_GENERIC, learned=False, grid=grid, encoder=encoder,
+        estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
+        theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name="held")
+    return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
+
+
+def _narrowed_alike(held):
+    """The held posterior read as a narrowed one whose round was trained at a spontaneous recording of 1,000 frames and
+    one of 10,000 under the experiment's tone: a region holding that design alone, nothing else of it read where it
+    stands in, read under the consent to read a narrowed posterior."""
+    (tone,) = held.experiment.conditions
+    region = SimpleNamespace(design=({"condition": None, "frames": 1000},
+                                     {"condition": set_inference.condition_record(tone), "frames": 10000}))
+    return replace(held.posterior, region=region, accepted=["truncated"])
+
+
+# ── the two checks standing in ───────────────────────────────────────────────────────────────────────────────────────
+class _Checks:
+    """The calibration and the predictive check standing in on the processor, each writing its record, unnamed, as the
+    check writes its own. ``failing`` names, design by design, a parameter whose every rank is 0, so that its coverage
+    does not hold (every other's rank lies at the middle of its draws, which covers at every level); ``predictive``
+    says, design by design, whether the predictive check passes (every observation flagged when not); ``spread`` the
+    floor's reading at each design (0.5 for one not named) and ``names`` the parameters the calibration reads (the
+    box's, in its order, when None). ``calls`` holds each call in its order: the check, the design and its keywords."""
+
+    def __init__(self, held, *, failing=None, predictive=None, spread=None, names=None):
+        self.held = held
+        self.failing, self.predictive, self.spread = dict(failing or {}), dict(predictive or {}), dict(spread or {})
+        self.names = names
+        self.calls = []
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(set_calibration, "calibrate_sets", self.calibrate)
+        monkeypatch.setattr(set_predictive, "predictive_check_sets", self.check)
+        monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: True)
+        return self
+
+    def calibrate(self, cfg, posterior, design, **kwargs):
+        self.calls.append(("calibration", design, dict(kwargs)))
+        observations, n_samples, seed = kwargs["observations"], kwargs["n_samples"], kwargs["seed"]
+        names = list(self.names or (list(cfg.params_dict) + list(cfg.rescale_params)))
+        ranks = torch.full((observations, len(names)), n_samples // 2, dtype=torch.int64)
+        failing = self.failing.get(design.name)
+        if failing is not None:
+            ranks[:, names.index(failing)] = 0
+        spreads = torch.full((observations, len(names)), 0.5, dtype=torch.float64)
+        results = {"mode": "sets", "check": "calibration",
+                   "design": {"name": design.name, "sha256": set_calibration.design_digest(design)}, "seed": seed,
+                   **set_calibration.calibration_results(names, ranks, spreads, n_samples=n_samples,
+                                                         simulated=observations, redrawn=0,
+                                                         redrawn_as=set_calibration.redrawn_key(posterior)),
+                   "in_distribution": set_calibration.in_distribution_shares([], posterior.spread is not None)}
+        results["floor"]["spread"] = self.spread.get(design.name, 0.5)
+        if set_inference.narrowed_region(posterior) is not None:
+            results["accepted"] = set_inference.accepted_of(posterior)
+        store = kwargs["store"]
+        with store.create("calibration", cfg, note=kwargs.get("note", "")) as w:
+            file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+            w.parents = {"posterior": posterior.id, "prior": self.held.prior.id}
+            w.config.update({"observations": observations, "n_samples": n_samples, "seed": seed})
+            w.body = {"results": results}
+        return store.load_calibration(w.id)
+
+    def check(self, cfg, posterior, **kwargs):
+        design = kwargs["design"]
+        self.calls.append(("predictive", design, dict(kwargs)))
+        observations, seed = kwargs["observations"], kwargs["seed"]
+        passing = self.predictive.get(design.name, True)
+        recordings = len(design.recordings)
+        tests = set_predictive.count_tests(recordings)
+        draws = set_predictive.DRAWS_A_TEST * tests
+        p = 0.5 if passing else 1 / (draws + 1)
+        entries = [{"observation": number, "p_values": [[p] * 3] * recordings, "left_out": [[0] * 3] * recordings,
+                    "read": [[draws] * 3] * recordings, "reachable": [[True] * 3] * recordings, "draws": draws,
+                    "redrawn": 0, "past_the_guard": 0, "drawn_again": 0, "smallest": p, "corrected": p * tests,
+                    "flagged": not passing} for number in range(1, observations + 1)]
+        flagged = 0 if passing else observations
+        results = {"mode": "sets", "check": "predictive",
+                   "design": {"name": design.name, "sha256": set_calibration.design_digest(design)},
+                   "observation": None, "seed": seed, "draws": draws, "tests": tests, "level": set_predictive.LEVEL,
+                   "statistics": {"names": list(set_predictive.STATISTICS),
+                                  "spectrum_run": set_predictive.SPECTRUM_RUN,
+                                  "amplitude_bins": set_predictive.AMPLITUDE_BINS,
+                                  "increment_bins": set_predictive.INCREMENT_BINS, "span": set_predictive.SPAN,
+                                  "lags": list(set_predictive.LAGS)},
+                   "observations": {"simulated": observations, "read": observations, "left_out": 0,
+                                    set_calibration.redrawn_key(posterior): 0},
+                   "per_observation": entries, "flagged": flagged, "unreachable": 0,
+                   "passes": flagged <= set_predictive.PASS_SHARE * observations, "references": None,
+                   "figures": {"first": 1, "most_flagged": 1}}
+        if set_inference.narrowed_region(posterior) is not None:
+            results["accepted"] = set_inference.accepted_of(posterior)
+        store = kwargs["store"]
+        with store.create("calibration", cfg, note=kwargs.get("note", "")) as w:
+            file_manager.atomic_write_text(w.payload("results.json"), json.dumps(results, indent=2, allow_nan=False))
+            w.parents = {"posterior": posterior.id, "prior": self.held.prior.id}
+            w.config.update({"observations": observations, "draws": draws, "seed": seed, "references": True})
+            w.body = {"results": results}
+        return store.load_calibration(w.id)
+
+
+_SMALL = {"observations": 8, "n_samples": 50, "predictive_observations": 2, "seed": 3}
+
+
+def _entry(rule, name: str) -> dict:
+    (entry,) = [entry for entry in rule.results["designs"] if entry["name"] == name]
+    return entry
+
+
+# ── a design's verdict ───────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_design_passes_only_when_its_calibration_and_its_predictive_check_pass(cfg, held, monkeypatch):
+    """At the bench design, where the floor is not judged, each of the four combinations of a calibration whose coverage
+    holds or not and a predictive check that passes or not: the design passes only when both do. The least coverage at
+    0.95 is the parameter's of least coverage there, with its line: ``lam``'s, whose every rank is 0, when its coverage
+    does not hold. A design named alone leaves the whole rule unstated."""
+    for coverage, predictive in itertools.product((True, False), repeat=2):
+        checks = _Checks(held, failing={} if coverage else {"bench": "lam"},
+                         predictive={"bench": predictive}).install(monkeypatch)
+        rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", store=held.store, **_SMALL)
+        (entry,) = rule.results["designs"]
+        assert entry["name"] == "bench" and [call[0] for call in checks.calls] == ["calibration", "predictive"]
+        assert (entry["coverage_holds"], entry["predictive_passes"]) == (coverage, predictive)
+        assert entry["passes"] == (coverage and predictive), (coverage, predictive)
+        assert entry["flagged"] == (0 if predictive else 2) and entry["predictive_read"] == 2
+        assert entry["floor"]["judged"] is False and entry["floor"]["holds"] is None
+        least = entry["least_coverage"]
+        calibration = held.store.load_calibration(entry["calibration"]).results
+        at = {parameter["name"]: next(one for one in parameter["coverage"] if one["level"] == 0.95)
+              for parameter in calibration["parameters"]}
+        if coverage:
+            first = next(iter(at))
+            assert (least["parameter"], least["coverage"]) == (first, 1.0), least
+        else:
+            assert (least["parameter"], least["coverage"]) == ("lam", 0.0), least
+        assert least["level"] == 0.95 and least["line"] == at[least["parameter"]]["line"]
+        assert rule.results["passes"] is None
+
+
+def test_the_floor_is_judged_at_two_recordings_on_a_tier_1_box_alone(cfg, held, monkeypatch):
+    """The floor is judged at the spontaneous pair on a box of tier-1's twelve parameters, here with the temperature T
+    beside them, reported apart and no part of the twelve: a reading of 0.69 holds and the design passes; 0.6901 does
+    not, and the design fails though both checks pass. The twelve in another order, without T, are judged too, the
+    temperature None. At the bench design the floor is reported, not judged, whatever its reading, and so it is on a
+    box lacking ``lam``. The bar is the module's named constant: raised, the reading past the old bar holds."""
+    assert (set_pass_rule.FLOOR_DESIGN, set_pass_rule.FLOOR_BAR) == ("spontaneous-pair", 0.69)
+    assert len(set_pass_rule.TIER_1) == len(set(set_pass_rule.TIER_1)) == 12 and "T" not in set_pass_rule.TIER_1
+    assert set(set_pass_rule.TIER_1) | {"T"} == set(cfg.params_dict) | set(cfg.rescale_params)
+    twelve = list(reversed(set_pass_rule.TIER_1))
+    no_lam = [name for name in cfg.params_dict if name != "lam"] + list(cfg.rescale_params)
+    for design, names, spread, judged, holds, temperature in (
+            ("spontaneous-pair", None, 0.69, True, True, 0.5),
+            ("spontaneous-pair", None, 0.6901, True, False, 0.5),
+            ("spontaneous-pair", twelve, 0.69, True, True, None),
+            ("bench", None, 0.9, False, None, 0.5),
+            ("spontaneous-pair", no_lam, 0.9, False, None, 0.5)):
+        _Checks(held, spread={design: spread}, names=names).install(monkeypatch)
+        rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design=design, store=held.store, **_SMALL)
+        (entry,) = rule.results["designs"]
+        floor = entry["floor"]
+        assert (floor["spread"], floor["judged"], floor["holds"]) == (spread, judged, holds), (design, names, floor)
+        assert floor["bar"] == set_pass_rule.FLOOR_BAR and floor["temperature"] == temperature, floor
+        assert entry["coverage_holds"] and entry["predictive_passes"]
+        assert entry["passes"] == (holds is not False), (design, spread)
+    monkeypatch.setattr(set_pass_rule, "FLOOR_BAR", 0.7)
+    _Checks(held, spread={"spontaneous-pair": 0.6901}).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="spontaneous-pair", store=held.store, **_SMALL)
+    floor = _entry(rule, "spontaneous-pair")["floor"]
+    assert (floor["bar"], floor["holds"]) == (0.7, True)
+
+
+def test_the_whole_rule_is_stated_only_when_every_design_ran(cfg, held, monkeypatch):
+    """With no design named, an amortized posterior is checked at the three designs, in their order, and the rule
+    passes when every design does, failing when one does not (the largest design's predictive check failing here); a
+    design named alone is checked alone, and the rule is left unstated, None, though that design passes. A name that is
+    no design of the rule's is refused under the design before anything is checked."""
+    checks = _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
+    assert [entry["name"] for entry in rule.results["designs"]] == list(set_pass_rule.DESIGNS)
+    assert [(check, design.name) for check, design, _kwargs in checks.calls] == [
+        (check, name) for name in set_pass_rule.DESIGNS for check in ("calibration", "predictive")]
+    assert all(entry["passes"] for entry in rule.results["designs"]) and rule.results["passes"] is True
+    _Checks(held, predictive={"largest": False}).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, store=held.store, **_SMALL)
+    assert [entry["passes"] for entry in rule.results["designs"]] == [True, True, False]
+    assert rule.results["passes"] is False
+    _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="spontaneous-pair", store=held.store, **_SMALL)
+    assert [entry["name"] for entry in rule.results["designs"]] == ["spontaneous-pair"]
+    assert _entry(rule, "spontaneous-pair")["passes"] is True and rule.results["passes"] is None
+    checks = _Checks(held).install(monkeypatch)
+    before = len(held.store.list("calibration")), len(held.store.list("diagnostic"))
+    for name in ("development", "bench/bench_1", ""):
+        with pytest.raises(Refusal) as refused:
+            set_pass_rule.pass_rule_sets(cfg, held.posterior, design=name, store=held.store, **_SMALL)
+        assert refused.value.field == "design", (name, refused.value.field, str(refused.value))
+        assert all(one in str(refused.value) for one in set_pass_rule.DESIGNS), str(refused.value)
+    assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
+
+
+def test_a_rule_read_at_smaller_sizes_is_not_full_size(cfg, held, monkeypatch):
+    """The rule's sizes are the checks' own full sizes, 1,000 observations of 1,000 draws for the calibration and 100
+    observations for the predictive check, its defaults, handed to each check as they are: read at them, the record is
+    full size; read with any one of them smaller, it is not."""
+    assert (set_pass_rule.CALIBRATION_OBSERVATIONS, set_pass_rule.CALIBRATION_DRAWS,
+            set_pass_rule.PREDICTIVE_OBSERVATIONS) == (set_calibration.OBSERVATIONS, set_calibration.N_SAMPLES,
+                                                       set_predictive.OBSERVATIONS) == (1000, 1000, 100)
+    import inspect
+    defaults = {name: parameter.default
+                for name, parameter in inspect.signature(set_pass_rule.pass_rule_sets).parameters.items()}
+    assert (defaults["observations"], defaults["n_samples"], defaults["predictive_observations"], defaults["design"],
+            defaults["seed"], defaults["device"]) == (1000, 1000, 100, None, None, "cuda")
+    checks = _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", seed=3, store=held.store)
+    assert rule.results["full_size"] is True
+    (_c, _d, calibration), (_p, _e, predictive) = checks.calls
+    assert (calibration["observations"], calibration["n_samples"], predictive["observations"]) == (1000, 1000, 100)
+    for smaller in ({"observations": 999}, {"n_samples": 50}, {"predictive_observations": 2}):
+        _Checks(held).install(monkeypatch)
+        rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", seed=3, store=held.store, **smaller)
+        assert rule.results["full_size"] is False, smaller
+        assert {key: rule.settings[key] for key in smaller} == smaller
+
+
+def test_a_narrowed_posterior_is_judged_at_its_rounds_design_alone(cfg, held, monkeypatch):
+    """A narrowed posterior, its round trained at a spontaneous recording of 1 s and a tone of 10 s, is checked with no
+    design named at that design alone, built from its region: the experiment's own, named for the round, its
+    recordings the region's in their order and its conditions those they are under. The rule is stated by that design
+    alone, the floor reported and not judged, and the record holds the consent the posterior was read under. Any design
+    named for it, a design of the rule's among them, is refused under the design before anything is checked."""
+    posterior = _narrowed_alike(held)
+    checks = _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, posterior, store=held.store, **_SMALL)
+    (entry,) = rule.results["designs"]
+    assert entry["name"] == set_pass_rule.ROUND == "round"
+    designs = {design.name for _check, design, _kwargs in checks.calls}
+    assert designs == {"round"} and [call[0] for call in checks.calls] == ["calibration", "predictive"]
+    (_check, design, _kwargs) = checks.calls[0]
+    assert [(recording.condition, recording.length) for recording in design.recordings] == [(None, 1.0),
+                                                                                            ("tone", 10.0)]
+    assert design.conditions == held.experiment.conditions and design.frame_interval == held.experiment.frame_interval
+    assert entry["floor"]["judged"] is False and entry["floor"]["holds"] is None
+    assert entry["passes"] is True and rule.results["passes"] is True
+    assert rule.results["accepted"] == ["truncated"]
+    checks = _Checks(held).install(monkeypatch)
+    before = len(held.store.list("calibration")), len(held.store.list("diagnostic"))
+    for name in set_pass_rule.DESIGNS + ("round",):
+        with pytest.raises(Refusal) as refused:
+            set_pass_rule.pass_rule_sets(cfg, posterior, design=name, store=held.store, **_SMALL)
+        assert refused.value.field == "design" and "narrowed" in str(refused.value), str(refused.value)
+    assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
+
+
+def test_each_check_writes_its_record_and_the_rule_names_them(cfg, held, monkeypatch):
+    """With no design named, six check records are written, unnamed, a calibration and then a predictive check at each
+    design, every check handed the same seed, the card and the rule's note; then the rule's record, of kind diagnostic,
+    its body the four parts the store fixes, ``sets`` and ``pass rule``, its settings copied into its configuration, its
+    results the rule's alone with a copy in results.json. Its parents are the posterior, the prior and each check's
+    record, under keys the store knows as a calibration's: the store refuses to delete a check the rule names. A seed
+    of None is drawn once, recorded, and handed to every check."""
+    before = {kind: len(held.store.list(kind)) for kind in ("calibration", "diagnostic")}
+    checks = _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, name="the-rule", note="by hand", store=held.store,
+                                        **_SMALL)
+    assert {kind: len(held.store.list(kind)) - before[kind] for kind in before} == {"calibration": 6, "diagnostic": 1}
+    for check, design, kwargs in checks.calls:
+        assert (kwargs["seed"], kwargs["device"], kwargs["note"], kwargs.get("name", "")) == (3, "cuda", "by hand", "")
+        assert kwargs["store"] is held.store
+    manifest = rule.manifest
+    assert (manifest.kind, manifest.name, manifest.note) == ("diagnostic", "the-rule", "by hand")
+    assert set(manifest.body) == {"diagnostic", "variant", "settings", "results"}
+    assert (rule.diagnostic, rule.variant) == ("sets", "pass rule")
+    assert rule.settings == {"designs": list(set_pass_rule.DESIGNS), "observations": 8, "n_samples": 50,
+                             "predictive_observations": 2, "seed": 3}
+    assert {key: manifest.config[key] for key in rule.settings} == rule.settings
+    results = rule.results
+    assert json.loads((rule.path / "results.json").read_text(encoding="utf-8")) == results
+    assert set(results) == {"mode", "what", "full_size", "seed", "designs", "passes"}
+    assert (results["mode"], results["what"], results["full_size"], results["seed"]) == ("sets", "set pass rule",
+                                                                                         False, 3)
+    parents = {"posterior": held.posterior.id, "prior": held.prior.id}
+    for entry in results["designs"]:
+        calibration = held.store.load_calibration(entry["calibration"])
+        predictive = held.store.load_calibration(entry["predictive"])
+        assert (calibration.results["check"], predictive.results["check"]) == ("calibration", "predictive")
+        assert calibration.results["design"] == predictive.results["design"] == {"name": entry["name"],
+                                                                                 "sha256": entry["sha256"]}
+        assert calibration.name == predictive.name == ""
+        parents[set_pass_rule.parent_key("calibration", entry["name"])] = calibration.id
+        parents[set_pass_rule.parent_key("predictive", entry["name"])] = predictive.id
+    assert manifest.parents == parents
+    assert set(parents) - {"posterior", "prior"} <= set(_PARENT_KEYS["calibration"])
+    assert {set_pass_rule.parent_key(check, name) for check in set_pass_rule.CHECKS
+            for name in set_pass_rule.DESIGNS + (set_pass_rule.ROUND,)} == set(_PARENT_KEYS["calibration"])
+    first = results["designs"][0]
+    with pytest.raises(StoreError):
+        held.store.delete("calibration", first["calibration"])
+    assert held.store.load_calibration(first["calibration"]).id == first["calibration"]
+    json.dumps(results, allow_nan=False)
+    checks = _Checks(held).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", observations=8, n_samples=50,
+                                        predictive_observations=2, store=held.store)
+    seeds = {kwargs["seed"] for _check, _design, kwargs in checks.calls}
+    assert seeds == {rule.results["seed"]} == {rule.settings["seed"]} and isinstance(rule.results["seed"], int)
+
+
+def test_every_refusal_is_made_before_anything_is_checked(cfg, held, monkeypatch):
+    """Too few observations, draws or predictive observations, each under its own key; a device that is not a card; a
+    seed out of range; a name that is taken; a design the posterior cannot be checked at; a prior that cannot be read,
+    under the posterior; and no card: each refused before either check runs or anything is written."""
+    checks = _Checks(held).install(monkeypatch)
+    taken = set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", name="taken", store=held.store,
+                                         **_SMALL)
+    checks.calls.clear()
+    before = len(held.store.list("calibration")), len(held.store.list("diagnostic"))
+    unreadable = replace(held.posterior, manifest=replace(held.posterior.manifest,
+                                                          parents={**held.posterior.manifest.parents,
+                                                                   "prior": "nowhere"}))
+    shorter = replace(held.posterior, family=replace(held.posterior.family, length=experiments.Box(1.0, 2.0, "log")))
+    for knobs, posterior, field in ((dict(observations=0), held.posterior, "observations"),
+                                    (dict(n_samples=0), held.posterior, "n_samples"),
+                                    (dict(predictive_observations=0), held.posterior, "predictive_observations"),
+                                    (dict(device="cpu"), held.posterior, "device"),
+                                    (dict(seed=-1), held.posterior, "seed"),
+                                    (dict(name=taken.name), held.posterior, "name"),
+                                    ({}, shorter, "design"),
+                                    ({}, unreadable, "posterior")):
+        given = {**_SMALL, "design": "bench", **knobs}
+        with pytest.raises(Refusal) as refused:
+            set_pass_rule.pass_rule_sets(cfg, posterior, store=held.store, **given)
+        assert refused.value.field == field, (knobs, refused.value.field, str(refused.value))
+    monkeypatch.setattr(set_pass_rule.torch.cuda, "is_available", lambda: False)
+    with pytest.raises(Refusal) as refused:
+        set_pass_rule.pass_rule_sets(cfg, held.posterior, design="bench", store=held.store, **_SMALL)
+    assert refused.value.field == "device"
+    assert checks.calls == [] and (len(held.store.list("calibration")), len(held.store.list("diagnostic"))) == before
+
+
+# ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.gpu
+def test_a_tiny_pass_rule_runs_on_the_card(held):
+    """The fresh posterior read back on the card and judged at the spontaneous pair alone: 8 observations of 50 draws
+    each for the calibration, 2 for the predictive check. Each check writes its record, and the rule's names them; the
+    floor is judged on the tier-1 box, the design's verdict is its checks' and the floor's, the rule is left unstated,
+    and the record is not full size."""
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(held.store, card, held.posterior.id)
+    rule = set_pass_rule.pass_rule_sets(card, posterior, design="spontaneous-pair", observations=8, n_samples=50,
+                                        predictive_observations=2, seed=3, store=held.store)
+    results = rule.results
+    assert (rule.diagnostic, rule.variant, results["what"]) == ("sets", "pass rule", "set pass rule")
+    assert results["full_size"] is False and results["passes"] is None and results["seed"] == 3
+    (entry,) = results["designs"]
+    calibration = held.store.load_calibration(entry["calibration"]).results
+    predictive = held.store.load_calibration(entry["predictive"]).results
+    assert (calibration["observations"]["simulated"], calibration["n_samples"]) == (8, 50)
+    assert predictive["observations"]["simulated"] == 2 and predictive["seed"] == calibration["seed"] == 3
+    assert entry["coverage_holds"] == calibration["passes"] and entry["predictive_passes"] == predictive["passes"]
+    assert entry["flagged"] == predictive["flagged"]
+    floor = entry["floor"]
+    assert floor["judged"] is True and floor["spread"] == calibration["floor"]["spread"]
+    assert floor["holds"] == (floor["spread"] is not None and floor["spread"] <= set_pass_rule.FLOOR_BAR)
+    assert entry["passes"] == (entry["coverage_holds"] and entry["predictive_passes"] and floor["holds"])
+    assert rule.manifest.parents == {"posterior": posterior.id, "prior": held.prior.id,
+                                     "calibration_spontaneous-pair": entry["calibration"],
+                                     "predictive_spontaneous-pair": entry["predictive"]}
+    json.dumps(results, allow_nan=False)

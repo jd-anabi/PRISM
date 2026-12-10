@@ -100,8 +100,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
         "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
         # the count of trainings an averaged training trains in turn and averages
         "trainings"),
-    "it is a setting of a check on sets of recordings, which no step of the window runs yet": ("observations",
-                                                                                                "draws"),
+    "it is a setting of a check on sets of recordings, which no step of the window runs yet": (
+        "observations", "draws",
+        # the observations each predictive check of the pass rule simulates
+        "predictive_observations"),
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder

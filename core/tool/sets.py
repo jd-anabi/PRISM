@@ -11,7 +11,9 @@ or given a cell's values simulated at a design (core/SBI/set_inference.py), ``--
 simulated there (core/SBI/set_calibration.py); ``ppc`` checks one's draws against an observation by statistics a person
 can read, at a design or on one observation an inference wrote (core/SBI/set_predictive.py), ``--design`` and
 ``--observation`` one or the other, and ``--observations`` and ``--no-references`` a usage error beside
-``--observation``; ``step`` checks whether one reads observations simulated at half the step as it reads them at the
+``--observation``; ``pass-rule`` judges one by the pass rule, a calibration and a predictive check at each of its
+designs and the floor at the spontaneous pair, each check's record written and the rule's naming them, reported in
+that order (core/SBI/set_pass_rule.py); ``step`` checks whether one reads observations simulated at half the step as it reads them at the
 step, at a design, and ``input-use`` how far its loss rises when each part of the input its encoder reads is replaced by
 its mean (core/SBI/set_checks.py); ``round`` narrows one at an observation an inference wrote, training a posterior
 on rows drawn from the prior inside a region along the posterior's own principal axes, at the observation's design,
@@ -47,8 +49,9 @@ after the ``@`` that follows it, so a file's name may hold either. ``--frame-int
 the frame interval of each recording that gives none after ``@``, checked by the inference under a key of its own; a
 recording given none by either the inference refuses. Since ``spontaneous`` stands for no condition, an experiment
 holding a condition of that name is refused under the experiment, once it is read and before any recording is.
-``sbc``'s, ``ppc``'s, ``step``'s and ``input-use``'s ``--seed``, when not given, is not handed on: the check draws one
-and records it.
+``sbc``'s, ``ppc``'s, ``pass-rule``'s, ``step``'s and ``input-use``'s ``--seed``, when not given, is not handed on: the
+check draws one and records it. ``pass-rule``'s ``--design`` is handed on as typed, a name of the rule's own designs,
+and when not given nothing is: the rule checks every design of the posterior.
 ``ppc``'s ``--no-references`` hands on ``references=False`` when given, and nothing otherwise; ``sbc``'s
 ``--half-step`` hands on ``half_step=True``, a calibration at half the step beside its control at the step, when
 given, and nothing otherwise.
@@ -62,8 +65,8 @@ file handed on as typed, and ``--design``, ``--seed`` its simulation's, handed o
 draws one and records it); both, neither, a flag of one form without its other, ``--seed`` beside recordings and
 ``--frame-interval`` beside a cell are usage errors, and the cell's form is handed the configuration's device.
 
-THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``, ``step``,
-``input-use`` and ``round``, consents to reading a narrowed posterior, and on ``average`` to averaging the narrowed
+THE CONSENTS. ``--accept-truncated``, on every mode that loads a set posterior, ``infer``, ``sbc``, ``ppc``,
+``pass-rule``, ``step``, ``input-use`` and ``round``, consents to reading a narrowed posterior, and on ``average`` to averaging the narrowed
 trainings of one narrowing round into a narrowed average, whose record names it; ``--accept-other-observation``, on
 the two modes that read recorded recordings, ``infer`` and ``ppc``, consents to a narrowed posterior's reading
 recordings other than the observation its region was drawn around. When either is given, the loader is handed
@@ -127,6 +130,11 @@ SBC_INTERRUPT_NOTE = ("a calibration of a set posterior writes its record only o
 #: What Ctrl-C leaves behind in a predictive check: nothing, since its record is written only once it is whole.
 PPC_INTERRUPT_NOTE = ("a predictive check of a set posterior writes its record only once it is whole, so nothing was "
                       "kept; the same command starts it again.")
+#: What Ctrl-C leaves behind in the pass rule: the checks it finished, each its own record; its own record none.
+PASS_RULE_INTERRUPT_NOTE = ("the pass rule of a set posterior writes each check's record as the check finishes and its "
+                            "own record only once every design is checked, so the checks it finished are kept and the "
+                            "rule's record is not: python -m core artifacts list calibration shows them, newest first. "
+                            "The same command runs the rule again, every check with it.")
 #: What Ctrl-C leaves behind in a step check: nothing, since its record is written only once it is whole.
 STEP_INTERRUPT_NOTE = ("a step check of a set posterior writes its record only once it is whole, so nothing was kept; "
                        "the same command starts it again.")
@@ -158,6 +166,7 @@ _TRAIN = "sets train"
 _INFER = "sets infer"
 _SBC = "sets sbc"
 _PPC = "sets ppc"
+_PASS_RULE = "sets pass-rule"
 _STEP = "sets step"
 _INPUT_USE = "sets input-use"
 _ROUND = "sets round"
@@ -476,6 +485,20 @@ def _ppc(args, store) -> int:
     check = set_predictive.predictive_check_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name,
                                                  note=args.note, store=store, **given)
     report(check)
+    return 0
+
+
+def _pass_rule(args, store) -> int:
+    from core.SBI import set_pass_rule, set_records
+    cfg = _config(args)
+    posterior = set_records.load_set_posterior(store, cfg, args.posterior, **_accepted(args))
+    rule = set_pass_rule.pass_rule_sets(cfg, posterior, device=str(cfg.hw.device), name=args.name, note=args.note,
+                                        store=store, **knobs(args, "design", "observations", "n_samples",
+                                                             "predictive_observations", "seed"))
+    for entry in rule.results["designs"]:
+        report(*(SimpleNamespace(kind="calibration", path=store.path("calibration", entry[check]))
+                 for check in ("calibration", "predictive")))
+    report(rule)
     return 0
 
 
@@ -854,6 +877,29 @@ def _register_ppc(modes) -> None:
     ppc.set_defaults(handler=_ppc, chi_mode=False, chi_n_freqs=None, interrupt_note=PPC_INTERRUPT_NOTE)
 
 
+def _register_pass_rule(modes) -> None:
+    text = ("judge a set posterior by the pass rule: a calibration and a predictive check at each of its designs, and "
+            "the floor at the spontaneous pair")
+    rule = modes.add_parser("pass-rule", help=text, description=text, allow_abbrev=False)
+    add_config_flags(rule, chi=False)
+    add_name_flags(rule)
+    rule.add_argument("--posterior", required=True, metavar="REF",
+                      help="the set posterior to judge: its name, or its id")
+    _value_flag(rule, _PASS_RULE, "--design", default=None, metavar="NAME",
+                help="one of the rule's designs, spontaneous-pair, bench or largest, judged alone, the rule's verdict "
+                     "left unstated")
+    _value_flag(rule, _PASS_RULE, "--observations", type=int, default=None, metavar="N",
+                help="the observations each calibration simulates, their truths drawn from the posterior's prior")
+    _value_flag(rule, _PASS_RULE, "--n-samples", type=int, default=None, metavar="N",
+                help="the samples each calibration draws from the posterior for each observation")
+    _value_flag(rule, _PASS_RULE, "--predictive-observations", type=int, default=None, metavar="N",
+                help="the observations each predictive check simulates")
+    _value_flag(rule, _PASS_RULE, "--seed", type=int, default=None, metavar="N",
+                help="the seed every check draws from")
+    _accept_flags(rule, other_observation=False)
+    rule.set_defaults(handler=_pass_rule, chi_mode=False, chi_n_freqs=None, interrupt_note=PASS_RULE_INTERRUPT_NOTE)
+
+
 def _register_step(modes) -> None:
     text = ("check whether a set posterior reads observations simulated at half the step as it reads them at the step, "
             "at a design, the recordings an experiment gives")
@@ -944,6 +990,7 @@ def register(sub) -> dict:
     _register_infer(modes)
     _register_sbc(modes)
     _register_ppc(modes)
+    _register_pass_rule(modes)
     _register_step(modes)
     _register_input_use(modes)
     _register_round(modes)
