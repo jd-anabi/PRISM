@@ -7,7 +7,7 @@ rules, which the line under each field reads as it is typed; asks before it lets
 and replaces the session with one that holds the new draft. Every row picks what the step holds, so a choice that
 differs from it reads "Changed, not applied" under its field, and in the rail.
 
-The models listed are those a training on sets of recordings trains (``set_records.trainable_models``), read when the
+The models listed are those a training on sets of recordings trains (``set_models.trainable_models``), read when the
 page is built, at its readings and when a model of one's own is saved or deleted; the built-in models are trained by
 today's design, from the command line, and a line under the list says so. The experiment for training is one of the
 files at the top of the model's folder of experiments, read with the model and at the page's readings, opening on
@@ -45,14 +45,14 @@ from core import plans as engine_plans
 from core.config import VALID_MODELS
 from core.Helpers import file_manager
 from core.refusals import Refusal
-from core.SBI import set_records, statistic_sets
+from core.SBI import set_models, statistic_sets
 
 from ... import chain, design, fields, plans, settings, style, texts
 from ...file_chooser import choose_file
 from ...remembered import EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_MODEL_KEY, experiment_names
 from ...reported import reported
 from ...run.controller import controller
-from ...session import HYBRID, ConfigDraft
+from ...session import HYBRID, ConfigDraft, todays_rotation
 from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, Fact, SelectionRow, family_words, held_value, model_facts,
                            model_in_use, resumed_words, sets_words, units_words)
 from ...widgets import labeled_inputs
@@ -553,7 +553,7 @@ class ConfigPanel(StepPage):
         self._hint = ""                      # the plan last used with the model shown, beside the list
         self._gone = None                    # the plan the list showed until its file went, "No plan" shown since
         self._unlisted = False               # the list was set back to "No plan" by a change of model, not by a choice
-        self._trainable = set_records.trainable_models()
+        self._trainable = set_models.trainable_models()
         self._applying = None                # the model of today's design a chain is applying, listed while it does
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
@@ -716,7 +716,7 @@ class ConfigPanel(StepPage):
     def list_models(self) -> None:
         """The models the new design trains, read again, and listed with the model of today's design the step holds;
         the selection stands while it is listed, and else the first is chosen and heard as a change of model."""
-        self._trainable = set_records.trainable_models()
+        self._trainable = set_models.trainable_models()
         self.form.rows["model"].set_usual(self._trainable[0] if self._trainable else None)
         self._relist()
 
@@ -1103,7 +1103,7 @@ class ConfigPanel(StepPage):
         return ConfigDraft(model=model, experiment="", units_override=values["units"], chi_mode=chi,
                            chi_k_pad=int(given("chi_k_pad", config.CHI_K_PAD)) if chi else None,
                            chi_max_cycles=float(given("chi_max_cycles", config.CHI_MAX_CYCLES)) if chi else None,
-                           reparam_rotate=bool(given("reparam_rotate", config.REPARAM_ROTATE)))
+                           reparam_rotate=todays_rotation(options.get("reparam_rotate")))
 
     def apply_quietly(self, model: str, options: dict, *, fill=None) -> bool:
         """Apply ``model`` with ``options`` as "Apply model and options" does, asking nothing, for a caller that asked

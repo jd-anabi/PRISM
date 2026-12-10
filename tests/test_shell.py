@@ -32,6 +32,7 @@ from tests._runs import (BUDGET as _BUDGET, ROTATED as _ROTATED, ROTATING as _RO
                          training_spec as _training_spec, turn_until, writing as _writing)
 from tests._window_helpers import (given as _given, in_front as _in_front, press as _press, session as _session,
                                    shown_off_screen as _shown_off_screen)
+from tests._fixtures import hopf_listed
 
 HEAD = ("Home", "What to do next, where your work stands, and what each part is for.")
 FIRST_HEAD = ("What do you want to do?",
@@ -3678,8 +3679,8 @@ def test_no_line_of_a_step_that_wraps_is_drawn_shorter_than_its_words():
         found = {}
         for session in ("empty", "configuration"):
             if session == "configuration":
-                inference.config_panel.model_combo.setCurrentText("NADROWSKI")
-                inference.config_panel.foot.main_button.click()    # the first step's own button: a model
+                from tests._fixtures import todays_draft
+                inference.new_draft(todays_draft())         # step 1 applied as a chain of today's design applies it
                 bounds = config.bounds_folder("nadrowski") / "master.txt"
                 install_config(inference, inference.session.draft.make_config(bounds_path=str(bounds)))
             for step, page in pages:
@@ -4424,7 +4425,7 @@ def test_a_part_built_later_reads_the_appearance_and_the_models_in_force(monkeyp
     they are when it is built: Settings marks the appearance in force, and a panel lists the models in force, step 1
     those a training on sets of recordings trains."""
     from core.config import VALID_MODELS
-    from core.SBI import set_records
+    from core.SBI import set_models
     qt_app()
     window = build_window()
     window.set_appearance_mode("dark")
@@ -4432,7 +4433,7 @@ def test_a_part_built_later_reads_the_appearance_and_the_models_in_force(monkeyp
     window.go_to("settings")
     assert window.part("settings")._radios["dark"].isChecked(), "Settings built later shows another appearance"
     VALID_MODELS.append("DUFFING")                                 # a model of your own, saved
-    monkeypatch.setattr(set_records, "trainable_models", lambda: ("DUFFING",))
+    monkeypatch.setattr(set_models, "trainable_models", lambda: ("DUFFING",))
     try:
         window._on_user_models_changed("DUFFING")
         assert "inference" not in window.built_parts()
@@ -7703,13 +7704,6 @@ def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path, t
 
 
 # ══ a chain of loads in the whole window ══
-@pytest.fixture
-def typed_listed():
-    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
-    model and Home reads what a training of it left; taken out again as the test ends."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
 
 
 def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False, **changed):
@@ -7787,19 +7781,6 @@ def _records_of(store, held, *, sets=False):
                             manifest=store.get("prior", prior)),
             SimpleNamespace(kind="posterior", id=posterior, name="zz_sets" if sets else "zz_trained",
                             manifest=store.get("posterior", posterior), posterior=SimpleNamespace(truncation=None)))
-
-
-def _hopf_listed(monkeypatch) -> None:
-    """Hopf listed on step 1 after the typed model, as a second model a training on sets of recordings trains, reading
-    the typed model's experiments: so that a test can choose another model on the form. Bound before the window is
-    built."""
-    from core import config
-    from core.SBI import set_records
-    from tests._fixtures import TYPED_MODEL
-    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF"))
-    own = config.experiments_folder
-    monkeypatch.setattr(config, "experiments_folder", lambda model: own(TYPED_MODEL if str(model).upper() == "HOPF"
-                                                                        else model))
 
 
 def _home_of_last_time(tmp_path):
@@ -8261,7 +8242,7 @@ def test_the_plans_values_its_waiting_bounds_file_and_its_line_survive_the_press
     no prior is loaded."""
     from core.gui import remembered
     from tests._fixtures import TYPED_MODEL
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST, **{remembered.SETS_BOUNDS_KEY: bounds})
     prior_load, _posterior_load = _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
@@ -8309,7 +8290,7 @@ def test_one_press_with_another_model_last_time_fills_its_own_plan(store, tmp_pa
     from core.gui import plans as window_plans
     from core.gui import remembered
     from tests._fixtures import _nad_cfg, _prior_artifact
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     _prior_artifact(store, _nad_cfg(), name="zz_made")
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
@@ -10810,7 +10791,7 @@ def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan
     press puts the typed model on the form, whose list shows "No plan", and asks first, naming the model and the
     plan."""
     from core.gui import plans as window_plans
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     held = _a_launch_before(store, tmp_path, monkeypatch)
     _the_loads(monkeypatch, store, held, sets=True)
     hopf = window_plans.model_folder(held.root, "HOPF")

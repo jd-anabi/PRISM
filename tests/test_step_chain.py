@@ -1448,10 +1448,10 @@ def test_steps_four_to_six_keep_the_chains_words_for_a_model_inference_cannot_ta
     """With no model on step 1's list, as when no model a training on sets of recordings trains is there, nothing is
     applied: step 1 still reads "Now: choose a model" in the rail, the reason it cannot be applied stands beside its
     own button, and steps 4 to 6 read the chain's own words, before and after the checks are read."""
-    from core.SBI import set_records
+    from core.SBI import set_models
     from tests._fixtures import build_window, qt_app
     qt_app()
-    monkeypatch.setattr(set_records, "trainable_models", lambda: ())
+    monkeypatch.setattr(set_models, "trainable_models", lambda: ())
     window = build_window()
     inference = window.part("inference")
     first = inference.config_panel

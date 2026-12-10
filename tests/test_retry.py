@@ -1805,6 +1805,39 @@ def test_a_kept_training_is_rebuilt_as_its_set_was_made(case, store, monkeypatch
     assert resume_draft(kept).units_override == (units if isinstance(units, str) else tuple(units) if units else None)
 
 
+def test_a_kept_training_whose_record_holds_no_rotation_resumes_with_the_usual_one(store):
+    """A kept training of today's design whose record holds no rotation, as a record an older build kept may, resumes
+    with core/config.py's rotation, as it was trained, whichever way its draft is made: from its record for its Resume
+    and its configuration rebuilt, or applied by its chain on step 1, which hands the record's value as it stands. The
+    two agree."""
+    from pathlib import Path
+    from core import cli, config, registry
+    from core.artifacts import write_fit_manifest
+    from core.artifacts.manifest import config_from_cfg
+    from core.SBI import fit_state
+    from core.gui.panels.inference.resume import resume_config, resume_draft
+    from tests._fixtures import _fit_body, build_inference
+    model = "NADROWSKI"
+    labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(model)], registry.state_dep_drift(model)
+    cfg = cli.make_sim_config(model, labels, drift, str(config.bounds_folder(model) / "master.txt"),
+                              hw=config.cpu_device())
+    block = {**config_from_cfg(cfg), "num_runs": 4, "run_size": cfg.hw.batch_size, "run_size_cap": 0}
+    del block["reparam_rotate"]
+    path = store.new_fit_dir()
+    path.mkdir(parents=True)
+    write_fit_manifest(path, body=_fit_body(), cfg=cfg, config=block, parents={"prior": "p", "simulation": "s"},
+                       hw=cfg.hw)
+    kept = next(row for row in fit_state.kept_fits(store) if Path(row.path) == path)
+    assert "reparam_rotate" not in kept.config
+    usual = bool(config.REPARAM_ROTATE)
+    assert (resume_draft(kept).reparam_rotate, resume_config(kept).reparam_rotate) == (usual, usual)
+    qt_app()
+    screen = build_inference()
+    assert screen.config_panel.apply_quietly(model, {"chi_mode": False,
+                                                     "reparam_rotate": kept.config.get("reparam_rotate")}) is True
+    assert screen.session.draft.reparam_rotate == resume_draft(kept).reparam_rotate == usual
+
+
 def test_the_reopening_page_says_what_home_will_offer(tmp_path, store):
     """A narrowing round that only reopening PRISM can help says what the reopened window will offer, its own step's
     "Resume" and Home leading there, and shows no command line: its run's page holds no command and no stop of the Tab

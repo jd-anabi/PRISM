@@ -18,6 +18,11 @@ import pytest
 from core import plans
 from core.plans import ALLOWED, CLASSES, HEADINGS, PlanRefusal, plan_text, read_plan
 from core.refusals import (FIELDS, Refusal, _what, require_at_least, require_between, require_positive)
+from tests._fixtures import hopf_listed
+
+#: Every test lists the typed model on step 1, as the window does once the models of one's own are
+#: registered.
+pytestmark = pytest.mark.usefixtures("typed_listed")
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -813,26 +818,6 @@ OWN = "HAIRBUNDLEGATINGSPRING3D"
 OWN_KEY = OWN.lower()
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _the_typed_model_listed():
-    """Every model of one's own registered for the module's tests, the typed model among them, and taken out again."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
-
-
-def _hopf_listed(monkeypatch) -> None:
-    """Hopf listed on step 1 after the typed model, as a second model a training on sets of recordings trains, its
-    experiments the typed model's: so that a test can choose another model on the form. Bound before the window is
-    built."""
-    from core import config
-    from core.SBI import set_records
-    monkeypatch.setattr(set_records, "trainable_models", lambda: (OWN, "HOPF"))
-    own = config.experiments_folder
-    monkeypatch.setattr(config, "experiments_folder",
-                        lambda model: own(OWN if str(model).upper() == "HOPF" else model))
-
-
 ABOUT_RETRAIN = "The larger network on the temperature box."
 RETRAIN = f"""# About this plan
 {ABOUT_RETRAIN}
@@ -1218,7 +1203,7 @@ def test_the_picker_opens_on_no_plan_and_says_what_was_last_used(tmp_path, monke
     from tests._look_helpers import _settle
     from tests._window_helpers import shown_off_screen
     used = datetime(2026, 10, 5, 14, 2).astimezone()
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     plans_of = _the_plans(tmp_path, monkeypatch, {"retrain": RETRAIN})
 
     def opened(remembered):
@@ -1668,7 +1653,7 @@ def test_a_plans_bounds_file_waits_until_its_model_is_applied(tmp_path, monkeypa
     of another model's folder: it waits, the limits typed by hand no longer read, and when step 1 applies the model the
     plan was filled for, the file is selected by its name in that model's folder. A file chosen in the list takes its
     place."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import choose
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
@@ -1701,7 +1686,7 @@ def test_step_two_names_the_file_its_build_reads_while_a_plans_file_waits(tmp_pa
     name the file the build reads, the one the list selects in the folder of the model applied, with that folder, as a
     departure from the plan's; the row still says its value came from the plan; and the press builds on the file
     selected."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from core import orchestrator
     from core.gui.run.controller import controller
     from tests._fixtures import qt_app
@@ -1737,7 +1722,7 @@ def test_a_waiting_file_is_a_departure_though_the_file_selected_has_its_name(tmp
     """Two models' folders each hold a bounds file of one name. With one model applied and that file selected, a plan of
     the other model naming its own file of that name is filled: the file the build reads is the applied model's, named
     with its folder, so "Before you start" and the plan line count it as a change, and the press builds on it."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     import shutil
     from core import config, orchestrator
     from core.gui.run.controller import controller
@@ -1792,7 +1777,7 @@ def test_limits_typed_take_the_place_of_a_waiting_file(tmp_path, monkeypatch, st
 def test_a_waiting_file_is_found_in_the_folder_of_the_model_applied(tmp_path, monkeypatch, store):
     """A plan of another model than the one applied, filled with its model on the form, waits: its file is not looked
     for in the folder the list shows. Step 1 applying that model selects the file in that model's own folder."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import choose
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _a_plan_of_hopf(folder)
@@ -1812,7 +1797,7 @@ def test_a_waiting_file_goes_with_the_model_it_was_filled_for(tmp_path, monkeypa
     """Another model chosen on step 1's form lets nothing go: the plan in use and its waiting bounds file stand, the
     file said under the list. Applied, that model lets both go: the line under the list goes, and the model has its own
     file back, kept from last time, with nothing said of the plan's."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from core.gui import settings
     from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY
     qs = settings.settings()
@@ -1890,7 +1875,7 @@ def test_another_model_on_the_form_and_back_keeps_the_plan_in_use(tmp_path, monk
     is not of. Chosen back, the list stands on the plan in use again at its next reading, with no line under it in the
     meantime, and nothing is lost: the plan line, the origins, the plan a training's history keeps and the plan last
     used."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     hopf = _beside(folder, "HOPF")
     hopf.mkdir(parents=True)
@@ -1918,7 +1903,7 @@ def test_step_one_applied_with_another_model_lets_the_plan_and_its_waiting_file_
     """The plan in use, and a plan's bounds file that waits, are let go only when step 1 is applied with another model
     than the plan's: the plan line then reads "No plan", the history keeps none, and the model applied has its own
     bounds file. Applied with the plan's own model, both stay."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import choose
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     prior = screen.prior_panel
@@ -1954,7 +1939,7 @@ def test_a_waiting_file_is_selected_only_for_the_model_it_was_filled_for(then, t
     file of Nadrowski's into a plan of Hopf; then the usual values, or a plan of Hopf that names no bounds file, take
     the plan's place, and the file goes with its plan. Applied with Hopf, then or at once, step 2 selects no file of
     that name in Hopf's folder, though one stands there, and says nothing of the plan's file."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     import shutil
     from core import config
     from tests._dialogs import all_asked, choose, forget_asked
@@ -2773,7 +2758,7 @@ def test_a_field_that_does_not_read_is_said_as_such_in_a_view_that_hides_it(tmp_
 def test_with_nothing_applied_the_saves_sentence_names_no_model_applied(tmp_path, monkeypatch, store):
     """With nothing applied, step 2's list stands on Nadrowski's folder: a file chosen there and another model shown,
     the save writes no bounds file and says why without naming a model applied."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     hopf = _a_plan_of_hopf(folder).parent
@@ -2872,7 +2857,7 @@ def test_a_plans_bounds_file_waiting_in_the_folder_the_list_stands_in_is_no_chan
 def test_with_no_file_selected_the_save_says_nothing_of_the_bounds_list(tmp_path, monkeypatch, store):
     """With another model shown than the one applied and no file selected in step 2's list, the save has no bounds file
     to leave out, and says nothing of the list."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _a_plan_of_hopf(folder)
@@ -2890,7 +2875,7 @@ def test_with_no_file_selected_the_save_says_nothing_of_the_bounds_list(tmp_path
 def test_a_gone_plan_is_not_chosen_again_in_another_models_list(tmp_path, monkeypatch, store):
     """The plan in use's file removed and another model chosen on step 1's form: a plan of that model of the same name
     is not chosen in its list unasked, and the plan in use, the other model's, stays until step 1 is applied."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
     hopf = _beside(folder, "HOPF")
@@ -2943,7 +2928,7 @@ def test_the_save_refuses_what_its_own_window_would_refuse(tmp_path, monkeypatch
 def test_a_save_with_another_model_shown_writes_no_file_of_the_model_applied(tmp_path, monkeypatch, store):
     """While the model shown on step 1 is not the one applied, step 2's list holds the applied model's files: the save
     writes no bounds file from it, and its dialog says why. A plan's file of the model shown, waiting, is written."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     hopf = _a_plan_of_hopf(folder).parent
@@ -3129,7 +3114,7 @@ def test_a_trainings_start_writes_the_keys_of_the_model_held(tmp_path, monkeypat
     """A training's start writes the plan last used with the model step 1 holds, never the model the form shows: with
     another model shown, the plan in use stands and is written with the model held, and the shown model's hint is left
     as it was."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     from core.gui import settings
     from core.gui.remembered import LAST_USED_KEY
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})

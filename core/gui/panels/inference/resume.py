@@ -12,7 +12,7 @@ from core import config
 
 from ... import continuing
 from ...run import history
-from ...session import ConfigDraft
+from ...session import ConfigDraft, todays_rotation
 
 #: What stops a Resume before anything is read, each a sentence.
 BOUNDS_GONE_TEXT = "The bounds file {} is no longer there."
@@ -226,7 +226,7 @@ def resume_draft(kept) -> ConfigDraft:
     return ConfigDraft(model=model, experiment="", units_override=override, chi_mode=chi,
                        chi_k_pad=record.get("chi_k_pad") if chi else None,
                        chi_max_cycles=record.get("chi_max_cycles") if chi else None,
-                       reparam_rotate=bool(record.get("reparam_rotate")))
+                       reparam_rotate=todays_rotation(record.get("reparam_rotate")))
 
 
 def resume_config(kept):

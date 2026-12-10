@@ -1620,6 +1620,23 @@ def models_of_your_own():
         for name in set(registry.user_model_names()) - before:
             registry.unregister(name)
 
+def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
+    """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
+    recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
+    With ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before
+    the window is built, on the list the window reads (``core.SBI.set_models.trainable_models``)."""
+    from core import config
+    from core.Helpers import file_manager
+    from core.SBI import set_models
+    monkeypatch.setattr(set_models, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder",
+                        lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
+    if units:
+        kept = file_manager.parse_units_file
+        monkeypatch.setattr(file_manager, "parse_units_file",
+                            lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
+
 
 def sets_draft(model: str = TYPED_MODEL, experiment: str = USUAL_EXPERIMENT, **over):
     """A draft of step 1 as "Apply model and options" makes one: ``model`` trained for ``experiment``, read by the hybrid

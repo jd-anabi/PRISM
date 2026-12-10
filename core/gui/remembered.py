@@ -180,7 +180,7 @@ def last_plan(model: str, name: str, *, plans_folder=None):
 
 def remembered_picks(*, store, plans_folder=None) -> Picks:
     """What was in use last time, read from the settings file, for Home to name and one press to apply and load: the
-    model step 1 applied last, while a training on sets of recordings trains it (``set_records.trainable_models``; else
+    model step 1 applied last, while a training on sets of recordings trains it (``set_models.trainable_models``; else
     nothing at all); the experiment applied with it, while the model's folder of experiments holds it at its top; the
     bounds file last in use, while that model's folder lists it by exactly that name; the prior last in use, while the
     bounds file stands and its record, which can be read, was made on that very file, for the model or for the built-in
@@ -192,11 +192,11 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     first step are read by nothing. Nothing is written, and nothing is read but the settings file, the model's folders
     of experiments and bounds files, three records' manifests and one plan file."""
     from core.Helpers import file_manager
-    from core.SBI import set_records
+    from core.SBI import set_models
     from .panels.inference.prior_tab import recorded_file
     qs = settings.settings()
     model = settings.get_str(qs, SETS_MODEL_KEY, "")
-    if model not in set_records.trainable_models():
+    if model not in set_models.trainable_models():
         return Picks()
     named = settings.get_str(qs, EXPERIMENT_KEY, "")
     experiment = named if named and named in experiment_names(config.experiments_folder(model)) else None
@@ -208,7 +208,7 @@ def remembered_picks(*, store, plans_folder=None) -> Picks:
     ident = settings.get_str(qs, SETS_PRIOR_KEY, "")
     manifest = _manifest(store, "prior", ident) if bounds and ident else None
     param_keys = None
-    if (manifest is not None and (manifest.config or {}).get("model") in (model, set_records.twin_of(model))
+    if (manifest is not None and (manifest.config or {}).get("model") in (model, set_models.twin_of(model))
             and recorded_file((manifest.inputs or {}).get("bounds")) == PurePath(bounds).as_posix()):
         prior, prior_words = ident, _words_of("prior", manifest)
         param_keys = (manifest.config or {}).get("param_keys")

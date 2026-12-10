@@ -33,7 +33,7 @@ from core.gui.widgets.labeled_inputs import COMMA_SENTENCE, FloatField, IntField
 from core.gui.widgets.message_row import MessageRow
 from tests._dialogs import all_asked, asked
 from tests._fixtures import (TWO_LINES, build_part, build_run_host, build_step_page, build_window, out_of_memory,
-                             qt_app, readings_of_a_run, the_most_rows_in_error)
+                             qt_app, readings_of_a_run, the_most_rows_in_error, todays_draft)
 from tests._look_helpers import _gone, _settle, _the_look, text_size
 from tests._runs import Clock, StandIn, a_worker_that_cannot_be_made, at, controller_on, start_run, turn_until
 from tests._window_helpers import in_front, shown_off_screen
@@ -52,15 +52,6 @@ EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_
 OPENED = {ValidatePanel: lambda page: page.open_check("calibration")}
 #: A record's name of the length the store lets stand, which no line of an origin holds at the window's least width.
 LONG_NAME = "retrain_narrowing_round_of_the_second_of_november"
-
-
-@pytest.fixture
-def typed_listed():
-    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
-    model and opens on it; taken out again as the test ends."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
 
 
 @pytest.fixture(autouse=True)
@@ -3940,11 +3931,11 @@ def test_the_widest_model_name_a_person_can_save_fits_the_first_step_at_the_leas
     viewport at the window's least size with the fold open, for the body never scrolls sideways."""
     from core import config, registry
     from core.Helpers import model_store
-    from core.SBI import set_records
+    from core.SBI import set_models
     from tests._fixtures import TYPED_MODEL
     name = "W" * 24
     assert model_store.NAME_RE.match(name) and not model_store.NAME_RE.match(name + "W"), "the longest name moved"
-    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, name))
+    monkeypatch.setattr(set_models, "trainable_models", lambda: (TYPED_MODEL, name))
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder", lambda model: own(TYPED_MODEL if model == name else model))
     registry.register(registry.ModelSpec(name, ["a"], is_user_model=True, n_vars=1))
@@ -3987,7 +3978,7 @@ def test_the_longest_file_name_fits_the_second_step_at_the_least_size(factor, tm
         design.set_room((3400, 1380))
         window.setMinimumSize(1, 1)
         inference = window.part("inference")
-        inference.config_panel.foot.main_button.click()
+        inference.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
         page = inference.prior_panel
         (tmp_path / name).write_text((Path(page.bounds_picker.base_path) / "master.txt").read_text(encoding="utf-8"),
                                      encoding="utf-8")
@@ -4909,7 +4900,7 @@ def test_the_training_buttons_stand_inside_the_smallest_window_with_real_metrics
             window.show()
             window.go_to("inference", "model")
             screen = window.part("inference")
-            screen.config_panel.foot.main_button.click()
+            screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
             screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub())
             screen.refresh_gates()
             window.go_to("inference", "training")

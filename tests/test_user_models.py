@@ -2575,9 +2575,9 @@ def test_combo_refresh_preserves_picker_selections(monkeypatch):
     selection did not change (the hook resets the panel's pickers to their first entry); a DELETED
     selected model falls back to the first model step 1 lists and re-fires it. Step 1 lists the models a training on
     sets of recordings trains, read again at each save or delete."""
-    from core.SBI import set_records
+    from core.SBI import set_models
     trainable = ["HAIRBUNDLEGATINGSPRING3D"]
-    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
+    monkeypatch.setattr(set_models, "trainable_models", lambda: tuple(trainable))
     qt_app()
     window = build_window()
     first = window.part("inference").config_panel

@@ -1137,8 +1137,7 @@ posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_checks.py`, its pass rule, `core/SBI/set_pass_rule.py`, its narrowing round,
 `core/SBI/set_rounds.py`, and the averaged set posterior, `core/SBI/set_average.py`, are reached, of
 the front ends,
-by the command line's [sets](command-line.md#sets) family alone, and by no control of the window but
-step 1's list of models, which reads `core.SBI.set_records.trainable_models` and runs nothing
+by the command line's [sets](command-line.md#sets) family alone, and by no control of the window
 ([The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),

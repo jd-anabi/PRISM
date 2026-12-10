@@ -1,0 +1,48 @@
+"""The models a training on sets of recordings trains, read by the window's first step to list them.
+
+THE MODELS (``trainable_models``). A registered model of one's own that runs at its entry points (compiled, with at
+least one non-dimensional parameter), shares its parameters with a built-in model (``twin_of``) and holds at least one
+experiment file at the top of its folder of experiments (``core.config.experiments_folder``). Nothing but the registry
+and that folder's listing is read.
+
+THE TWINS (``TWINS``, ``twin_of``). The built-in model each such model shares its parameters with, by engine name: a set
+training draws from the prior made for that model over the same box, screened by that model's stability screen
+(``core.SBI.set_records.load_training_prior``).
+
+Its head imports the standard library alone: ``core.config`` and ``core.registry``, the two modules it reads, import
+torch, so they are imported inside ``trainable_models`` as it is called, and importing this module loads no torch.
+Nothing here imports the set trainer, its records or the fused simulator, so the window's first step, its Prior step and
+its remembered selections list the models without them; ``core.SBI.set_records`` takes the three names from here, for
+the set path.
+"""
+from __future__ import annotations
+
+#: The built-in model each model of one's own a set training trains shares its parameters with, by engine name.
+TWINS = {"HAIRBUNDLEGATINGSPRING3D": "NADROWSKI"}
+
+
+def twin_of(model) -> "str | None":
+    """The built-in model ``model`` shares its parameters with (``TWINS``), or None for a model that has none."""
+    return TWINS.get(str(model).upper()) if isinstance(model, str) else None
+
+
+def trainable_models() -> tuple[str, ...]:
+    """The models a set training trains, in the registry's order: each registered model of one's own that runs at its
+    entry points (compiled, with at least one non-dimensional parameter), has a twin (``twin_of``) and holds at least one
+    experiment file at the top of its folder of experiments (``config.experiments_folder``). Reads the registry and the
+    folders' listings, nothing else."""
+    from core import config, registry
+    found = []
+    for name in registry.user_model_names():
+        spec = registry.get(name)
+        compiled = getattr(spec, "compiled", None)
+        if compiled is None or len(getattr(compiled, "param_names", ())) < 1 or twin_of(name) is None:
+            continue
+        folder = config.experiments_folder(name)
+        try:
+            held = folder.is_dir() and any(path.is_file() and path.suffix == ".json" for path in folder.iterdir())
+        except OSError:                      # a folder that cannot be listed holds no experiment to train for
+            held = False
+        if held:
+            found.append(name)
+    return tuple(found)

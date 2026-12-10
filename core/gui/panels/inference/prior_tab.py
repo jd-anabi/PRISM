@@ -143,8 +143,8 @@ def _named(key: str) -> str:
 def _opening_model() -> str:
     """The model whose folder the list of bounds files shows until step 1 applies one: the model step 1 opens on, the
     first a training on sets of recordings trains, else Nadrowski."""
-    from core.SBI import set_records
-    listed = set_records.trainable_models()
+    from core.SBI import set_models
+    listed = set_models.trainable_models()
     return listed[0] if listed else "NADROWSKI"
 
 

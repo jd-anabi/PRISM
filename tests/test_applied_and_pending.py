@@ -13,8 +13,12 @@ from core.gui import chain, record_words
 from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
-from tests._fixtures import TYPED_MODEL, build_inference, build_window, qt_app
+from tests._fixtures import TYPED_MODEL, build_inference, build_window, hopf_listed, qt_app
 from tests._window_helpers import _apply, _line, _pick, _units_file
+
+#: Every test lists the typed model on step 1, as the window does once the models of one's own are
+#: registered.
+pytestmark = pytest.mark.usefixtures("typed_listed")
 
 #: The pages of Parameter inference built on the step page, by their files beside it.
 REBUILT = ("config_tab.py", "prior_tab.py", "posterior_tab.py", "validate_tab.py", "infer_tab.py", "tsnpe_tab.py")
@@ -62,32 +66,6 @@ def _remember(**values) -> None:
     qs.sync()
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _the_typed_model_listed():
-    """Every model of one's own registered for the module's tests, the typed model among them, so that step 1 lists
-    the typed model and opens on it; taken out again."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
-
-
-def _hopf_listed(monkeypatch, *more) -> None:
-    """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
-    recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
-    Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the window is
-    built."""
-    from core import config
-    from core.Helpers import file_manager
-    from core.SBI import set_records
-    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
-    own = config.experiments_folder
-    monkeypatch.setattr(config, "experiments_folder",
-                        lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
-    kept = file_manager.parse_units_file
-    monkeypatch.setattr(file_manager, "parse_units_file",
-                        lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
-
-
 def _features(page, ticked: bool = True) -> None:
     """Today's hand-made features ticked, or not, among the statistic sets."""
     page.sets_choice.features_box.setChecked(ticked)
@@ -127,10 +105,10 @@ def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
     on that model, and the line under it says it is the only one and that the built-in models are trained by today's
     design, from the command line."""
     from core import registry
-    from core.SBI import set_records
+    from core.SBI import set_models
     assert {"SHM", "SHM2", TYPED_MODEL} <= set(registry.user_model_names())
-    assert set_records.trainable_models() == (TYPED_MODEL,)
-    assert (set_records.twin_of(TYPED_MODEL), set_records.twin_of("SHM"), set_records.twin_of(None)) == (
+    assert set_models.trainable_models() == (TYPED_MODEL,)
+    assert (set_models.twin_of(TYPED_MODEL), set_models.twin_of("SHM"), set_models.twin_of(None)) == (
         "NADROWSKI", None, None)
     _screen, page = _first_step()
     combo = page.model_combo
@@ -141,11 +119,33 @@ def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
         "command line, until they are removed.")
 
 
+def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
+    """The list's module imports no torch, and listing the models loads neither the set trainer, its records nor the
+    fused simulator: the window's first step, its Prior step and its remembered selections read it at their opening. A
+    fresh interpreter tells the truth, since a pytest process has torch loaded already. The set path takes the same
+    names from it."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    from core.SBI import set_models, set_records
+    assert (set_records.trainable_models, set_records.twin_of, set_records.TWINS) == (
+        set_models.trainable_models, set_models.twin_of, set_models.TWINS)
+    code = ("import sys, core.SBI.set_models as listed; assert 'torch' not in sys.modules, 'the import loaded torch'; "
+            "listed.trainable_models(); "
+            "loaded = [name for name in ('core.SBI.set_records', 'core.SBI.set_training', 'core.Solvers.fused') "
+            "if name in sys.modules]; assert not loaded, loaded")
+    proc = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]),
+                          capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "KMP_DUPLICATE_LIB_OK": "TRUE"})
+    assert proc.returncode == 0, proc.stderr
+
+
 def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     """With no model a training on sets of recordings trains, the list is empty, the rows of the new design stand out
     of sight, and the step says why under its foot and beside its greyed button; a press applies nothing."""
-    from core.SBI import set_records
-    monkeypatch.setattr(set_records, "trainable_models", lambda: ())
+    from core.SBI import set_models
+    monkeypatch.setattr(set_models, "trainable_models", lambda: ())
     screen, page = _first_step()
     assert page.model_combo.count() == 0
     assert not page.form.rows["experiment"].is_shown() and not page.form.rows["sets"].is_shown()
@@ -419,7 +419,7 @@ def test_a_changed_choice_reads_changed_not_applied_and_names_what_is_in_use():
 def test_each_row_names_what_is_in_use_in_its_own_words(key, change, words, monkeypatch):
     """Every row of the step is a selection row, and the line under each says the value held, as that row would show
     it: a row read from another row's value, or a value said in another row's words, is seen here."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     screen, page = _first_step()
     _apply(page)
     change(page)
@@ -431,7 +431,7 @@ def test_each_row_names_what_is_in_use_in_its_own_words(key, change, words, monk
 
 def test_the_units_held_are_said_as_the_model_held_declares_them(monkeypatch):
     """The units held from the model's file are those of the model held, not of the model chosen since."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     _screen, page = _first_step()
     _apply(page)
     _pick(page.model_combo, "HOPF")
@@ -507,7 +507,7 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     """The units file is read as its model is chosen, so a file written since says its new units; drawing the page,
     whatever it says of the units, reads it no more."""
     from core.Helpers import file_manager
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     declared, reads = ["kHz ms nm pN"], []
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: (reads.append(path), declared[0].split())[1])
     _screen, page = _first_step()
@@ -547,7 +547,7 @@ def test_a_held_model_whose_units_file_cannot_be_read_is_named_by_its_file(monke
 def test_nothing_reads_changed_while_nothing_is_in_use(monkeypatch):
     """Before anything is applied every row may differ from the usual and none reads changed: there is nothing to differ
     from."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     screen, page = _first_step()
     _pick(page.model_combo, "HOPF")
     _pick(page.experiment_choice, "largest")
@@ -751,7 +751,7 @@ def test_units_filled_from_a_file_follow_the_model_until_they_are_typed(monkeypa
     """Typed here, the box still holds what the model's units file filled it with until a person types: a model chosen
     then fills it from its own file, so that the units of the model before it are never applied as typed for this one.
     Once typed, no model chosen writes over them."""
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     _screen, page = _first_step()
     _pick(page.units_choice, "typed")
     assert page.units_text.text() == "kHz ms nm pN"
@@ -789,7 +789,7 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     from tests._runs import running
     models = tmp_path / "inputs" / "Models"
     shutil.copytree(config.model_folder("HOPF"), models / "hopf")    # Hopf's folder alone: the typed model's is not
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     _screen, page = _first_step()
     _apply(page)
     page.form.fold.set_open(True)
@@ -835,7 +835,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     from tests._dialogs import answer_chooser
     rig = _units_file(tmp_path / "rig", "rig units.txt", b"# Units\nHz nm pN s\n")
     bench = _units_file(tmp_path / "bench", "bench units.txt", b"# Units\r\nnm ms pN kHz\r\n# the bench's own\r\n")
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     screen, page = _first_step()
     _pick(page.model_combo, model)
     _apply(page)
@@ -1036,7 +1036,7 @@ def test_a_refused_start_gives_way_to_a_change_not_applied_where_a_refused_units
 
 
 def test_a_change_of_model_leaves_a_refused_units_files_sentence_until_the_row_is_edited(tmp_path, monkeypatch):
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch, units=True)
     """A model chosen fills the box of typed units from its units file; while the units row is not on "Typed here" that
     box is out of sight and what fills it is no edit of the row, so a refused units file's sentence stays under the row,
     an error until the page reads again and a warning after. While units are typed and still as a file filled them, the
@@ -1216,9 +1216,9 @@ def test_a_remembered_model_taken_from_the_list_is_no_longer_said_to_be_kept(mon
     """A model of your own put back from last time and then deleted: the list falls to the first model it lists, which
     nobody kept."""
     from core import config, registry
-    from core.SBI import set_records
+    from core.SBI import set_models
     trainable = [TYPED_MODEL]
-    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
+    monkeypatch.setattr(set_models, "trainable_models", lambda: tuple(trainable))
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder",
                         lambda model: own(TYPED_MODEL if model == "UMTESTKEPT" else model))

@@ -53,6 +53,15 @@ class ConfigDraft:
         return experiments.read_experiment(config.experiments_folder(self.model) / f"{self.experiment}.json")
 
 
+def todays_rotation(value) -> bool:
+    """The rotation a run of today's design was made with, from the value its record holds: that value, or
+    core/config.py's when the record holds none (an older build's record may not), as the configuration's builder
+    reads a rotation it is not handed. Both drafts of today's design read it: the one a Resume makes from its record
+    and the one step 1 applies for a chain."""
+    from core import config                  # here, not at the head: this module loads no torch
+    return bool(config.REPARAM_ROTATE if value is None else value)
+
+
 @dataclass
 class SbiSession:
     draft: Any = None               # ConfigDraft from step 1, Model and options (model + units + knobs)

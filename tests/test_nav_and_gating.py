@@ -40,17 +40,10 @@ import contextlib                                                  # noqa: E402
 import functools                                                   # noqa: E402
 import pytest                                                      # noqa: E402
 from PySide6.QtCore import Qt as _Qt                              # noqa: E402
+from tests._fixtures import hopf_listed                           # noqa: E402
 
 _USER_ROLE = _Qt.UserRole
 
-
-@pytest.fixture
-def typed_listed():
-    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
-    model and opens on it; taken out again as the test ends."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
 
 # the stub the pages read the prior from, named "" unless a test names it: the shared one is named "retrain_prior"
 _prior_stub = functools.partial(prior_stub, name="")
@@ -2722,7 +2715,7 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
     from core.gui import fields as gui_fields
     from core.gui.session import SbiSession
     from core.refusals import FIELDS, Refusal
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact, build_window, qt_app
+    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact, build_window, qt_app, todays_draft
     from tests._runs import StandIn, turn_until
     from tests._dialogs import all_asked, choose
     from core.gui.run.controller import controller
@@ -2733,7 +2726,7 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
         window = build_window()
         screen = window.part("inference")
         window.go_to("inference", "model")
-        screen.config_panel.foot.main_button.click()
+        screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
         cfg = _nad_cfg()
         prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
         count = len(cfg.params_dict) + len(cfg.rescale_params)
@@ -3206,7 +3199,7 @@ def test_the_run_status_is_published_last_after_every_lock_is_final():
                     ("ended", ("inference", "infer"), False, [True])], seen
 
 
-def test_the_config_tab_says_what_the_session_holds():
+def test_the_config_tab_says_what_the_session_holds(typed_listed):
     """What applying would let go of. ONE describer, ``InferenceScreen.session_contents()``, answers it: the records
     held, in the steps' order, each by the label the rail gives it, in plain phrases with no code's names in them; and
     the first step's question quotes them.
@@ -3539,25 +3532,12 @@ def test_the_main_window_handles_its_events_in_python_and_changes_nothing():
     assert answers == [True, False]
 
 
-def _hopf_listed(monkeypatch, *more) -> None:
-    """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
-    recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
-    Bound before the window is built."""
-    from core import config
-    from core.SBI import set_records
-    from tests._fixtures import TYPED_MODEL
-    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
-    own = config.experiments_folder
-    monkeypatch.setattr(config, "experiments_folder",
-                        lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
-
-
 def test_the_model_list_shows_the_models_names_and_speaks_the_engines(monkeypatch, typed_listed):
     """Step 1's list of models shows each model by the name the window gives it and is read and set by the engine's
     names, as every list of models in the window is; it is as wide as its longest name, its own chevron beside it."""
     from PySide6.QtGui import QFontMetrics
     from tests._fixtures import TYPED_MODEL, qt_app
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     qt_app()
     screen = build_inference()
     combo = screen.config_panel.model_combo
@@ -3578,10 +3558,10 @@ def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch, typed_listed):
     own name, and the selection stands; one deleted while it is chosen falls to the first model listed, and the page
     hears it as a change of model: its units line follows."""
     from core import registry
-    from core.SBI import set_records
+    from core.SBI import set_models
     from tests._fixtures import TYPED_MODEL, qt_app
     trainable = [TYPED_MODEL]
-    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
+    monkeypatch.setattr(set_models, "trainable_models", lambda: tuple(trainable))
     qt_app()
     window = build_window()
     page = window.part("inference").config_panel
@@ -3615,7 +3595,7 @@ def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
     kept = file_manager.parse_units_file
     monkeypatch.setattr(file_manager, "parse_units_file",
                         lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     qt_app()
     page = build_inference().config_panel
     page.model_combo.setCurrentText("HOPF")
@@ -3629,7 +3609,7 @@ def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
     assert page.units_text.text() == "nm ms pN Hz"
     registry.register(registry.ModelSpec("UMTESTTYPED", ["a"], is_user_model=True, n_vars=1))
     try:
-        _hopf_listed(monkeypatch, "UMTESTTYPED")
+        hopf_listed(monkeypatch, "UMTESTTYPED")
         window = build_window()
         own = window.part("inference").config_panel
         own.model_combo.setCurrentText("UMTESTTYPED")
@@ -3638,7 +3618,7 @@ def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
         own.units_text.setText("nm ms pN Hz")
     finally:
         registry.unregister("UMTESTTYPED")
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     window._on_user_models_changed()
     assert own.model_combo.currentText() == TYPED_MODEL and own.units_text.text() == "nm ms pN Hz"
 
@@ -3648,7 +3628,7 @@ def test_the_units_line_is_sorted_and_names_the_file(monkeypatch, typed_listed):
     and the file by its path in the resources folder; a model with no units file says so."""
     from core.Helpers import file_manager
     from tests._fixtures import TYPED_MODEL, qt_app
-    _hopf_listed(monkeypatch)
+    hopf_listed(monkeypatch)
     qt_app()
     page = build_inference().config_panel
     assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hairbundlegatingspring3d/units.txt"

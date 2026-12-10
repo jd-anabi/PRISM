@@ -34,14 +34,6 @@ import contextlib                                                  # noqa: E402
 import pytest                                                      # noqa: E402
 
 
-@pytest.fixture
-def typed_listed():
-    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
-    model and opens on it; taken out again as the test ends."""
-    from tests._fixtures import models_of_your_own
-    with models_of_your_own():
-        yield
-
 def test_missing_picker_key_restores_to_default_not_blank():
     """A saved selection whose file is gone must leave the picker at its default, never blank it via
     setCurrentIndex(-1)."""
@@ -1056,7 +1048,7 @@ def test_the_saved_prior_of_last_time_is_put_back_at_launch(store):
     until it is touched, and never loaded; one no longer saved selects nothing and is marked nothing."""
     from core.gui import settings as st
     from core.gui.remembered import PRIOR_KEY
-    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app
+    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app, todays_draft
     qt_app()
     made = _prior_artifact(store, _nad_cfg(), name="last_time").id
     _prior_artifact(store, _nad_cfg(), name="another")
@@ -1066,7 +1058,7 @@ def test_the_saved_prior_of_last_time_is_put_back_at_launch(store):
         qs.sync()
         screen = build_inference()
         page = screen.prior_panel
-        screen.config_panel.foot.main_button.click()
+        screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
         page.show_view("saved")
         page.redraw()
         assert page.prior_picker.key() == selected and screen.session.inf_prior is None, remembered

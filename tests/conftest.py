@@ -145,6 +145,15 @@ def store(tmp_path):
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as s:
         yield s
 
+@pytest.fixture
+def typed_listed():
+    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
+    model and opens on it whatever an earlier test left registered; those it registered are taken out again as the test
+    ends. A test that reads or presses step 1 asks for it, or installs a draft of its own."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
+
 
 @pytest.fixture(scope="module")
 def tiny_run(tmp_path_factory):
