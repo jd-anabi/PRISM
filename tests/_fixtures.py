@@ -1599,6 +1599,71 @@ def install_config(screen, cfg) -> None:
     screen.refresh_gates()
 
 
+#: The model of one's own a training on sets of recordings trains, the one step 1 lists while the models of one's own are
+#: registered, and the experiment its list opens on.
+TYPED_MODEL = "HAIRBUNDLEGATINGSPRING3D"
+USUAL_EXPERIMENT = "development"
+
+
+@contextmanager
+def models_of_your_own():
+    """Every model of one's own registered from its file for the block, the typed model among them, as the window and
+    the command line register them as they start; those this registered are taken out again as the block ends, however
+    it ends. Step 1 lists the typed model only while it is registered."""
+    from core import registry
+    before = set(registry.user_model_names())
+    registry.load_user_models()
+    try:
+        assert TYPED_MODEL in registry.user_model_names(), registry.load_errors
+        yield
+    finally:
+        for name in set(registry.user_model_names()) - before:
+            registry.unregister(name)
+
+
+def sets_draft(model: str = TYPED_MODEL, experiment: str = USUAL_EXPERIMENT, **over):
+    """A draft of step 1 as "Apply model and options" makes one: ``model`` trained for ``experiment``, read by the hybrid
+    (the generic numbers whole and the learned part) with the model's own units, unless ``over`` says otherwise."""
+    from core.gui.session import ConfigDraft
+    return ConfigDraft(model=model, experiment=experiment, **over)
+
+
+def todays_draft(model: str = "NADROWSKI", **over):
+    """A draft of step 1 of today's design, as a chain of loads that resumes or continues a run of it applies one:
+    ``model``, no experiment, the kind of observation the bounds file sets and no rotation, unless ``over`` says
+    otherwise (``chi_mode``, ``chi_k_pad``, ``chi_max_cycles``, ``reparam_rotate``, ``units_override``)."""
+    from core.gui.session import ConfigDraft
+    return ConfigDraft(model=model, experiment="", **over)
+
+
+def install_draft(screen, draft) -> None:
+    """A draft of step 1 held IN PLACE by the session of the inference screen ``screen``, as a test sets one: the Prior
+    step told of it, then the gates and the steps' states worked out again. Nothing is remembered and nothing held is
+    let go, as applying the step would."""
+    screen.session.draft = draft
+    screen.prior_panel.on_draft_set(draft)
+    screen.refresh_gates()
+
+
+def typed_cfg(bounds: str = "master.txt"):
+    """A real SimConfig of the typed model, as a draft of it builds one on its bounds file ``bounds``, CPU device."""
+    from core import config
+    return sets_draft().make_config(str(config.bounds_folder(TYPED_MODEL) / bounds), hw=config.cpu_device())
+
+
+def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
+                         prior_model: "str | None" = None, **shape):
+    """A posterior record of a training on sets of recordings in ``store``, of ``cfg``'s model, trained from the prior
+    ``prior`` (its id) for the experiment ``experiment``: its body's mode ``sets`` and its conditioning's prior and
+    experiment as the set path writes them, the prior's model ``prior_model`` (``cfg``'s when None); a stand-in payload,
+    for what reads its manifest alone, of the shape ``shape`` names as ``_posterior_artifact`` takes it (``amortized``
+    and ``region`` for a narrowed one)."""
+    return _posterior_artifact(store, cfg, name=name, parents={"prior": prior}, **shape, over={
+        ("mode",): "sets",
+        ("conditioning",): {"prior": {"id": prior, "model": prior_model or cfg.model},
+                            "experiment": {"name": experiment}, "sets": [{"name": "generic"}], "learned": True}})
+
+
 # The class of a bare run host, made the first time one is asked for (``run_host_class``).
 _RUN_HOST: list = []
 

@@ -6064,11 +6064,11 @@ def test_a_page_hands_its_run_plain_settings(tmp_path, monkeypatch):
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui.run.controller import RunController
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_inference, qt_app
+    from tests._fixtures import _nad_cfg, _prior_artifact, build_inference, qt_app, todays_draft
     qt_app()
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         screen = build_inference()
-        screen.config_panel.foot.main_button.click()
+        screen.new_draft(todays_draft())              # as a chain of today's design applies step 1
         cfg = _nad_cfg()
         prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)

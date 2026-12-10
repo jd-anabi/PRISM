@@ -65,8 +65,9 @@ when it holds nothing but a docstring.
   (`write_bench_experiment`), the same text there reused and another refused
   ([The bench experiment](recordings.md#the-bench-experiment)). It imports the standard library and
   `core.refusals` only, so an experiment can be read before torch is imported; of the front ends,
-  only the command line's [sets](command-line.md#sets) family reads one, and the window does not yet
-  ([The experiment file](recordings.md#the-experiment-file)).
+  the command line's [sets](command-line.md#sets) family reads one, and the window's step 1 lists
+  the experiments at the top of the model's folder and reads them, to say the family of the one
+  chosen ([The experiment file](recordings.md#the-experiment-file)).
 - `runs.py`: the run boundary: `public_entry`, the per-run buffer that becomes `log.txt`, and the
   deferred-cancel sections; sets the `core` logger's level once, at import.
 - `refusals.py`: `Refusal`, `PreflightWarning`, the field registry (`FIELDS`) and the rules that
@@ -232,6 +233,10 @@ when it holds nothing but a docstring.
   element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
   `fit_element_spread`). A record that averages several trainings it hands to `set_average.py`.
+  It also says which models a set training trains (`trainable_models`): each registered model of
+  your own that runs at its entry points, shares its parameters with a built-in model (`twin_of`,
+  the typed 3D model's with Nadrowski's) and holds an experiment at the top of its folder of
+  experiments; the window's step 1 lists them, reading the registry and the folders' listings only.
 - `set_average.py`: an averaged set posterior (`average_sets`), several set trainings of one design
   written as one `posterior` record of the mode `"sets"` that names them as its parents, `member_1`
   to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
@@ -1608,8 +1613,10 @@ from a package names that module alone, so the tool's other modules, which take 
 the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator, and no file of the
-window is among them.
+trainer's call; so no file under `core/` but these and the window's imports the fused simulator.
+The window's files that reach `core.drives` enter its path through `core/SBI/set_records.py` alone:
+step 1, the Prior step and the remembered selections read it for the models a training on sets of
+recordings trains (`trainable_models`), and run nothing of it.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there

@@ -159,9 +159,9 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Five ship, all in the typed 3D model's folder; of the front ends, only the command line's
-[sets](command-line.md#sets) family reads one, and the window does not yet
-([The experiment file](#the-experiment-file)).
+drives. Five ship, all in the typed 3D model's folder; of the front ends, the command line's
+[sets](command-line.md#sets) family reads one, and the window's step 1 lists them and reads them, to
+say the family of the one chosen ([The experiment file](#the-experiment-file)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
 `cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells, and an experiment that
@@ -195,7 +195,8 @@ setting line is a remark and is never read:
 The temperature box at the larger network.
 
 # Model and options
-chi_mode = on                  # Kind of observation: Frequency response
+experiment = development       # Experiment for training
+sets = generic=spectrum,peak   # Statistic sets
 
 # Prior
 bounds = master_tier1.txt      # Bounds file
@@ -212,8 +213,12 @@ hidden_features = 256          # Network width
   into the calibration's form on Checks, Inference into its posterior draws, Narrowing round into the
   round's form. **Save as a plan…** writes the settings of every step, with no description, so saving
   over a plan that holds one drops it, after asking.
-- **Values.** A setting the file does not hold means the built-in value. `chi_mode` and
-  `reparam_rotate` take `on` or `off`; `bounds` is the name of a file in the model's bounds folder (a
+- **Values.** A setting the file does not hold means the built-in value. A switch, such as `learned`
+  (whether the learned part is read), takes `on` or `off`; `experiment` is the name of an experiment
+  file at the top of the model's folder of experiments, without `.json`; `sets` is written as the
+  command line's `--set` is, one after another with a space between (`generic` for the generic
+  numbers whole, `generic=spectrum,peak` for some of their groups, `generic features` for both sets,
+  `none` for the learned part alone); `bounds` is the name of a file in the model's bounds folder (a
   sub-folder is written with a forward slash); `units` is the units' words; a whole-number setting is
   digits alone (10000, never 10000.0 or 1e4), and a number takes a point as its decimal mark,
   whatever Windows' number format is (0.0005, or 5e-4). A value
@@ -225,12 +230,15 @@ hidden_features = 256          # Network width
   a plan with any problem is refused whole. A setting no plan can hold is refused with the reason: it
   is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
   run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
-  setting, is the folder the plan stands in (the model), is the experiment file, which is chosen
-  with the model and which a plan does not set yet, is a setting of a training on sets of recordings,
-  which no step of the window runs yet (the `sets train` knobs), or is no setting of the inference
-  steps.
+  setting, is the folder the plan stands in (the model), is a setting of today's design, which the window no
+  longer trains (the kind of observation, the driven recordings' settings and the rotation), is a
+  setting of a training on sets of recordings, which no step of the window runs yet (the other `sets
+  train` knobs), or is no setting of the inference steps. A plan that holds `sets = none` with
+  `learned = off` reads nothing and is refused.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
-  in the model's bounds folder, with the same capitals, and that the units resolve.
+  in the model's bounds folder, with the same capitals, that the experiment is at the top of the
+  model's folder of experiments, that the statistic sets name what a set holds, and that the units
+  resolve.
 
 In the window, step 1's **Plan** row lists the model's plans, opens on "No plan" at every launch
 (the plan last used with the model, and when, is remembered only as a hint beside the list), shows a plan's description and what it
@@ -291,8 +299,8 @@ prints `inputs.bounds` and `config.mode`.
   recording with the drive at the top of its cycle
   ([Recording files and drive frequencies](#recording-files-and-drive-frequencies)).
 
-In the window, step 1's "Kind of observation" list is the chi switch ("Frequency response" is chi
-mode) and step 2's Bounds file list chooses the bounds file. Step 5, Inference, has two modes, "A
+In the window, step 1 lists no model of today's design, so the chi switch is the command line's
+`--chi` alone, and step 2's Bounds file list chooses the bounds file. Step 5, Inference, has two modes, "A
 simulated cell" and "Your own recordings", and the second shows the form the posterior in use reads,
 with a sentence saying which kind that is; with no posterior in use it says so and shows no form.
 For a spontaneous posterior it asks for the **Spontaneous recording** alone. For a forced one it
@@ -869,10 +877,13 @@ designs a training draws its recordings from. Each experiment is one JSON file,
 `Resources/Models/<model>/experiments/<name>.json`, in its model's folder
 (`core.config.experiments_folder`), and is named by its file's stem.
 `core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
-standard library alone. Of the front ends, only the command line's [sets](command-line.md#sets)
-family reads an experiment, named by its name with `--experiment`, to train a set posterior on its
-family or to infer from bench recordings made under its conditions; the window does not yet, and a
-run plan cannot name one. The test suites read the shipped experiments, simulate their recordings
+standard library alone. Of the front ends, the command line's [sets](command-line.md#sets) family
+reads an experiment, named by its name with `--experiment`, to train a set posterior on its family
+or to infer from bench recordings made under its conditions; the window's step 1 lists the
+experiments at the top of the model's folder (a bench experiment, in the folder `bench/` inside it,
+is not listed) and reads them, to say the family of the one chosen in one line, and a run plan
+names one under its first heading (`experiment = development`); no step of the window trains or
+infers on one yet. The test suites read the shipped experiments, simulate their recordings
 ([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
 their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
 

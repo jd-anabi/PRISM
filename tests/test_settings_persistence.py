@@ -33,6 +33,15 @@ from tests._fixtures import (build_inference, build_part, build_run_host, code_o
 import contextlib                                                  # noqa: E402
 import pytest                                                      # noqa: E402
 
+
+@pytest.fixture
+def typed_listed():
+    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
+    model and opens on it; taken out again as the test ends."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
+
 def test_missing_picker_key_restores_to_default_not_blank():
     """A saved selection whose file is gone must leave the picker at its default, never blank it via
     setCurrentIndex(-1)."""
@@ -401,9 +410,10 @@ def test_what_a_page_this_window_no_longer_has_wrote_is_read_by_nothing_and_left
     assert {key: after.value(key) for key in old} == old, "a removed page's key was deleted or changed"
 
 
-def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch):
+def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch, typed_listed):
     """What the window writes of steps 1 to 3 into the settings file, each key at its moment and at no other: the model
-    and the kind of observation as step 1 is applied; the bounds file, the model it came into use with and the prior as a
+    and the experiment for training as step 1 is applied, and of a draft of today's design that a chain applies only
+    the plan last used; the bounds file, the model it came into use with and the prior as a
     prior's run returns it; the batches and the simulations per batch as a training starts, as the text of their boxes;
     the posterior as a training's run returns it; the mode, the cell file with its model or the recordings, and the
     driven recordings as an inference starts; the observation as an inference's run returns it; the observation, the
@@ -418,7 +428,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import settings as st
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_run_host, build_window, write_observation
+    from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact, build_run_host, build_window, write_observation
     from tests._runs import Clock, StandIn, at, controller_on, running, turn_until
     app = qt_app()
     written = []
@@ -432,6 +442,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         return moment
 
     plans = ["plans/last_used/nadrowski", "plans/last_used_at/nadrowski"]
+    typed = [f"plans/last_used/{TYPED_MODEL.lower()}", f"plans/last_used_at/{TYPED_MODEL.lower()}"]
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         controller_on(tmp_path, Clock(at(8, 12, 4)))
         window = build_window()
@@ -439,13 +450,16 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
             window.part(part)
         screen = window.part("inference")
         first, prior_page, page = screen.config_panel, screen.prior_panel, screen.posterior_panel
-        first.kind_choice.setCurrentIndex(first.kind_choice.findData(False))
+        first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("largest"))
+        first.sets_choice.features_box.setChecked(True)
         assert at_the_moment() == [], "a choice of step 1 was written"
         first.fill_button.click()
         assert at_the_moment() == [], "a fill was written"
         first.foot.main_button.click()
-        assert at_the_moment() == ["inference_config/chi_mode", "inference_config/model", *plans]
-        assert [st.settings().value(key) for key in plans] == ["", ""], "a plan was remembered with none in use"
+        assert at_the_moment() == ["inference_sets/experiment", "inference_sets/model", *typed]
+        assert [st.settings().value(key) for key in typed] == ["", ""], "a plan was remembered with none in use"
+        assert first.apply_quietly("NADROWSKI", {})
+        assert at_the_moment() == plans, "a draft of today's design wrote more than the plan last used"
         prior_page.show_view("build")
         prior_page.bounds_picker.restore_key("master.txt")
         prior_page.names.name.setText("retrain_prior")
@@ -921,12 +935,13 @@ def test_int_field_value_or_none_tells_a_blank_from_a_zero():
     assert f.value() == 0, "value() still reads a blank as 0 for its remaining callers"
 
 
-def test_the_config_tab_science_knobs_open_at_config_and_are_not_written():
-    """On Model and options the driven recordings' count, slots and lock-in limit open at config.py's values on EVERY
-    launch, the drive amplitude and band are text, never a field, and the rotation and the units choice open at their
-    usual values. Only the model and the kind of observation are remembered, and only when they are applied: nothing is
-    written at closing, and a key an older build left -- the units choice, the typed units, the rotation, every science
-    key -- is neither read nor written again.
+def test_the_config_tab_science_knobs_open_at_config_and_are_not_written(typed_listed):
+    """On Model and options the statistic sets open at the hybrid, the generic numbers whole and the learned part, and
+    the units choice at its usual value, on EVERY launch; no field of the frequency response, of its drive or of the
+    rotation stands there. Only the model and the experiment for training are remembered, and only when they are
+    applied: nothing is written at closing, and every key an older build left of the first step -- its model, its kind
+    of observation, the units choice, the typed units, the rotation, every science key -- is neither read nor written
+    again.
 
     The seed-then-restore pattern is what trained the 2026-08-19 retrain on the retired band: the tab seeded the boxes
     from config.CHI_* and then restored whatever the last session had saved, so a value written before config.py changed
@@ -935,11 +950,11 @@ def test_the_config_tab_science_knobs_open_at_config_and_are_not_written():
     from core import config
     from core.gui import settings as st
     from core.gui.panels import inference_tabs as it
-    from tests._fixtures import qt_app
+    from core.gui.session import HYBRID
+    from tests._fixtures import TYPED_MODEL, qt_app
 
     qt_app()
-    want = {"chi_n_freqs": config.CHI_N_FREQS, "chi_k_pad": config.CHI_K_PAD, "chi_max_cycles": config.CHI_MAX_CYCLES,
-            "reparam_rotate": config.REPARAM_ROTATE, "units": "file"}
+    want = {"sets": (HYBRID, True), "units": "file"}
 
     def shown(panel):
         return {key: panel.form.rows[key].value() for key in want}
@@ -947,39 +962,42 @@ def test_the_config_tab_science_knobs_open_at_config_and_are_not_written():
     # (a) an empty file: the autouse settings fixture points at a fresh path for this test
     fresh = build_part(it.ConfigPanel, screen=None)
     assert shown(fresh) == want, shown(fresh)
-    for key in ("chi_f0", "chi_freq_bounds"):
-        assert fresh.form.rows[key].widget is None, f"{key} is a field"
-    assert (fresh.model_combo.currentText(), fresh.kind_choice.currentData()) == ("NADROWSKI", False)
+    assert not {"chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "chi_f0", "chi_freq_bounds",
+                "reparam_rotate"} & set(fresh.form.rows), sorted(fresh.form.rows)
+    assert (fresh.model_combo.currentText(), fresh.experiment_choice.currentData()) == (TYPED_MODEL, "development")
 
     # (b) a file holding every old key, each one step from the default, beside the two selections
     stale = {"chi_k": str(config.CHI_N_FREQS + 1), "chi_k_pad": str(config.CHI_K_PAD - 1),
              "chi_f0": str(config.CHI_F0 / 2), "chi_lo": str(config.CHI_FREQ_BOUNDS[0] / 3),
              "chi_hi": str(config.CHI_FREQ_BOUNDS[1] * 3), "chi_max_cycles": str(config.CHI_MAX_CYCLES + 5),
-             "units_mode": "direct", "units_text": "nm s pN Hz", "reparam_rotate": str(not config.REPARAM_ROTATE)}
+             "units_mode": "direct", "units_text": "nm s pN Hz", "reparam_rotate": str(not config.REPARAM_ROTATE),
+             "chi_mode": "1", "model": "HOPF"}
     qs = st.settings()
     qs.beginGroup("inference_config")
     for key, value in stale.items():
         qs.setValue(key, value)
-    qs.setValue("chi_mode", "1")
-    qs.setValue("model", "HOPF")
     qs.endGroup()
+    qs.setValue("inference_sets/model", TYPED_MODEL)
+    qs.setValue("inference_sets/experiment", "largest")
     qs.setValue("layout/ConfigPanel/splitter", "stale")
     qs.sync()
     relaunched = build_part(it.ConfigPanel, screen=None)
     assert shown(relaunched) == want, shown(relaunched)
-    assert relaunched.kind_choice.currentData() is True, "the kind of observation is a selection: remembered"
-    assert relaunched.model_combo.currentText() == "HOPF", "the model is a selection: remembered"
+    assert relaunched.experiment_choice.currentData() == "largest", "the experiment is a selection: remembered"
+    assert relaunched.model_combo.currentText() == TYPED_MODEL, "an older build's model was read"
 
     # (c) nothing is written at closing, and the old keys stay as they were, unread and unwritten
-    relaunched.form.rows["chi_n_freqs"].widget.setText("3")
+    relaunched.sets_choice.features_box.setChecked(True)
     relaunched.save_settings(qs)
     qs.sync()
     again = st.settings()
     again.beginGroup("inference_config")
     held = {key: again.value(key) for key in again.childKeys()}
     again.endGroup()
-    assert held == {**stale, "chi_mode": "1", "model": "HOPF"}, held
+    assert held == stale, held
     assert again.value("layout/ConfigPanel/splitter") == "stale"
+    assert sorted(key for key in again.allKeys() if key.startswith("inference_sets/")) == [
+        "inference_sets/experiment", "inference_sets/model"]
 
 
 def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypatch):
@@ -997,7 +1015,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     app = qt_app()
     controller_on(tmp_path, Clock(at(8, 12, 4)))
     screen = build_inference()
-    screen.config_panel.foot.main_button.click()
+    assert screen.config_panel.apply_quietly("NADROWSKI", {})
     page = screen.prior_panel
     stand_in = StandIn(word="Prior build")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
@@ -1056,30 +1074,37 @@ def test_the_saved_prior_of_last_time_is_put_back_at_launch(store):
 
 
 # ── what was in use last time, as Home reads it ──
-#: The plan a launch before this one used last with Nadrowski, its bounds file another than the prior's.
+#: The plan a launch before this one used last with the typed model, its bounds file another than the prior's.
 _LAST_PLAN = "# Prior\nbounds = master_tier1.txt\n\n# Training\nnum_runs = 7000\n"
 
 
 def _last_time(store, tmp_path, monkeypatch, **changed) -> dict:
-    """What a launch before this one left: an unnamed prior made for Nadrowski on master.txt, a posterior named
-    zz_retrain trained with it, a plan zz_last in the test's own folder of plans, each remembered as in use last time
-    with the kind the bounds file sets. ``changed`` names keys of the settings file to write otherwise (None leaves one
-    out). The records, the plans folder and what was written, by key."""
+    """What a launch before this one left, as a training on sets of recordings leaves it: an unnamed prior made for
+    Nadrowski, the built-in model the typed model shares its parameters with, on master.txt over the typed model's
+    parameters; a posterior zz_retrain of a training on sets of recordings of the typed model from it, for the
+    experiment development; an observation zz_cell of sets of recordings of the typed model; a plan zz_last in the
+    test's own folder of plans of the typed model; each remembered as in use last time. ``changed`` names keys of the
+    settings file to write otherwise (None leaves one out). The records, the plans folder and what was written, by
+    key."""
     from core.gui import plans as window_plans
     from core.gui import remembered
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact
-    cfg = _nad_cfg()
-    prior = _prior_artifact(store, cfg, name="").id
-    posterior = _posterior_artifact(store, cfg, name="zz_retrain", parents={"prior": prior}).id
+    from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _prior_artifact, set_posterior_record, typed_cfg,
+                                 write_observation)
+    cfg = typed_cfg()
+    prior = _prior_artifact(store, cfg, name="", model="NADROWSKI").id
+    posterior = set_posterior_record(store, cfg, prior=prior, name="zz_retrain", prior_model="NADROWSKI").id
+    observation = write_observation(store, cfg, name="zz_cell", mode="sets")
     plans = tmp_path / "plans"
-    window_plans.model_folder(plans, "NADROWSKI").mkdir(parents=True)
-    (window_plans.model_folder(plans, "NADROWSKI") / "zz_last.txt").write_bytes(_LAST_PLAN.encode("utf-8"))
-    written = {remembered.MODEL_KEY: "NADROWSKI", remembered.KIND_KEY: "false", remembered.BOUNDS_KEY: "master.txt",
-               remembered.BOUNDS_MODEL_KEY: "NADROWSKI", remembered.PRIOR_KEY: prior,
-               remembered.POSTERIOR_KEY: posterior, remembered.LAST_USED_KEY.format("nadrowski"): "zz_last"}
+    window_plans.model_folder(plans, TYPED_MODEL).mkdir(parents=True)
+    (window_plans.model_folder(plans, TYPED_MODEL) / "zz_last.txt").write_bytes(_LAST_PLAN.encode("utf-8"))
+    written = {remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: USUAL_EXPERIMENT,
+               remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: prior,
+               remembered.SETS_POSTERIOR_KEY: posterior, remembered.SETS_OBSERVATION_KEY: observation,
+               remembered.LAST_USED_KEY.format(TYPED_MODEL.lower()): "zz_last"}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
-    return {"prior": prior, "posterior": posterior, "plans": plans, "written": written}
+    return {"prior": prior, "posterior": posterior, "observation": observation, "plans": plans, "cfg": cfg,
+            "written": written}
 
 
 def _plans_of(held, model) -> Path:
@@ -1099,104 +1124,79 @@ def _phrase(store, kind, ident) -> str:
     return f"the unnamed {kind}, {design.date_text(datetime.fromisoformat(manifest.created).astimezone())}"
 
 
-_PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a model inference cannot take",
-                "no model", "the bounds file gone", "the bounds file renamed in case alone",
-                "the bounds file of another model", "the bounds file remembered with no model", "the prior deleted",
-                "a prior made on another bounds file", "a prior made for another model", "a posterior of another prior",
-                "a posterior that names no prior, with no prior",
-                "a posterior of another kind", "the frequency response with a posterior of it",
-                "a posterior of other slots", "a posterior of another lock-in limit",
-                "the plan's slots with a posterior of them", "a kind not read",
-                "the plan gone", "the plan with a problem", "the plan the window's checks refuse",
-                "the plan under another spelling", "the plan of another model", "Hopf, from its own places"]
+_PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a model of today's design", "no model",
+                "the experiment gone", "the bounds file gone", "the bounds file renamed in case alone",
+                "the prior deleted", "a prior made on another bounds file", "a prior made for another model",
+                "a posterior of another prior", "a posterior of today's design",
+                "a posterior for another experiment", "a posterior of another model", "the observation deleted",
+                "an observation of today's design", "an observation of another model", "the plan gone",
+                "the plan with a problem", "the plan the window's checks refuse", "the plan under another spelling",
+                "the plan of another model"]
 
 
 @pytest.mark.parametrize("case", _PICKS_CASES)
-def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, monkeypatch):
-    """What was in use last time, each left out when it can no longer be found as it was used: the model, while the
-    list of models holds it and parameter inference can take it, else nothing at all; the bounds file, while its model
-    is the model's and the model's folder lists it by exactly that name; the prior, while the bounds file stands and
-    its record, made for the model on that very file, can be read; the posterior, while the prior stands and its record
-    names that prior and is of the kind of observation, and, of the frequency response, was trained with the slots and
-    the lock-in limit the press applies, the plan's where it holds them; the plan, while its file is there, found
-    without regard to case and named as the folder lists it, and has no problem. Each is read from the model's own
-    places: its folder of bounds files, its records and its folder of plans. Records and the plan differ from what a
-    session would hold."""
-    from core import config, registry
+def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, monkeypatch, typed_listed):
+    """What was in use last time, each left out when it can no longer be found as it was used: the model, while a
+    training on sets of recordings trains it, else nothing at all; the experiment, while the model's folder of
+    experiments holds it at its top; the bounds file, while the model's folder lists it by exactly that name; the
+    prior, while the bounds file stands and its record, made on that very file for the model or for the built-in model
+    it shares its parameters with, can be read; the posterior, while the prior and the experiment stand and its record
+    is a training on sets of recordings of the model from that prior for that experiment; the observation, while the
+    posterior stands and its record is one of sets of recordings of the model over the prior's parameters; the plan,
+    while its file is there, found without regard to case and named as the folder lists it, and has no problem. Each is
+    read from the model's own places: its folders of experiments and bounds files, its records and its folder of
+    plans."""
+    from core import config
     from core.gui import remembered
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact
-    changed, plans_written = {}, {}
+    from tests._fixtures import (TYPED_MODEL, _nad_cfg, _posterior_artifact, _prior_artifact, set_posterior_record,
+                                 typed_cfg, write_observation)
+    changed = {}
     if case == "a model of your own whose file was deleted":
-        changed[remembered.MODEL_KEY] = "OWN_GONE"
-    elif case == "a model inference cannot take":
-        monkeypatch.setattr(config, "VALID_MODELS", [*config.VALID_MODELS, "OWN_FORCED"])
-        monkeypatch.setattr(registry, "is_user_model", lambda name: name == "OWN_FORCED")
-        monkeypatch.setattr(registry, "is_sbi_user_model", lambda name: False)
-        changed[remembered.MODEL_KEY] = "OWN_FORCED"
+        changed[remembered.SETS_MODEL_KEY] = "OWN_GONE"
+    elif case == "a model of today's design":
+        changed[remembered.SETS_MODEL_KEY] = "NADROWSKI"
     elif case == "no model":
-        changed[remembered.MODEL_KEY] = None
+        changed[remembered.SETS_MODEL_KEY] = None
+    elif case == "the experiment gone":
+        changed[remembered.EXPERIMENT_KEY] = "zz_gone"
     elif case == "the bounds file gone":
-        changed[remembered.BOUNDS_KEY] = "zz_gone.txt"
+        changed[remembered.SETS_BOUNDS_KEY] = "zz_gone.txt"
     elif case == "the bounds file renamed in case alone":
-        changed[remembered.BOUNDS_KEY] = "MASTER.TXT"
-    elif case == "the bounds file of another model":
-        changed[remembered.BOUNDS_MODEL_KEY] = "HOPF"
-    elif case == "the bounds file remembered with no model":
-        changed[remembered.BOUNDS_MODEL_KEY] = None
+        changed[remembered.SETS_BOUNDS_KEY] = "MASTER.TXT"
     elif case == "the prior deleted":
-        changed[remembered.PRIOR_KEY] = "20200101T000000"
-    elif case == "a posterior of another kind":
-        changed[remembered.KIND_KEY] = "true"
-    elif case == "a kind not read":
-        changed[remembered.KIND_KEY] = "maybe"
+        changed[remembered.SETS_PRIOR_KEY] = "20200101T000000"
+    elif case == "the observation deleted":
+        changed[remembered.SETS_OBSERVATION_KEY] = "20200101T000000"
     elif case == "the plan gone":
-        changed[remembered.LAST_USED_KEY.format("nadrowski")] = "zz_gone"
+        changed[remembered.LAST_USED_KEY.format(TYPED_MODEL.lower())] = "zz_gone"
     elif case == "the plan of another model":
-        changed[remembered.LAST_USED_KEY.format("nadrowski")] = "zz_hopf"
+        changed[remembered.LAST_USED_KEY.format(TYPED_MODEL.lower())] = "zz_hopf"
     held = _last_time(store, tmp_path, monkeypatch, **changed)
-    folder = _plans_of(held, "NADROWSKI")
+    folder, cfg = _plans_of(held, TYPED_MODEL), held["cfg"]
     if case == "a prior made on another bounds file":
-        tier1 = _nad_cfg()
-        tier1.sources = {**tier1.sources, "bounds": str(config.bounds_folder("nadrowski") / "master_tier1.txt")}
-        other = _prior_artifact(store, tier1, name="zz_tier1").id
-        remembered.put(remembered.PRIOR_KEY, other)
+        other = _prior_artifact(store, typed_cfg("master_tier1.txt"), name="zz_tier1", model="NADROWSKI").id
+        remembered.put(remembered.SETS_PRIOR_KEY, other)
     elif case == "a prior made for another model":
-        other = _prior_artifact(store, _nad_cfg(), name="zz_hopf", model="HOPF").id
-        remembered.put(remembered.PRIOR_KEY, other)
+        other = _prior_artifact(store, cfg, name="zz_hopf", model="HOPF").id
+        remembered.put(remembered.SETS_PRIOR_KEY, other)
     elif case == "a posterior of another prior":
-        other = _posterior_artifact(store, _nad_cfg(), name="zz_other", parents={"prior": "20200101T000000"}).id
-        remembered.put(remembered.POSTERIOR_KEY, other)
-    elif case == "a posterior that names no prior, with no prior":
-        import json
-        written = store.path("posterior", held["posterior"]) / "manifest.json"
-        manifest = json.loads(written.read_text(encoding="utf-8"))
-        manifest["parents"] = {}
-        written.write_text(json.dumps(manifest), encoding="utf-8")
-        remembered.put(remembered.PRIOR_KEY, "")
-    elif case in ("the frequency response with a posterior of it", "a posterior of other slots",
-                  "a posterior of another lock-in limit", "the plan's slots with a posterior of them"):
-        slots = {"a posterior of other slots": 16, "the plan's slots with a posterior of them": 14}.get(case,
-                                                                                                       config.CHI_K_PAD)
-        ceiling = 25.0 if case == "a posterior of another lock-in limit" else config.CHI_MAX_CYCLES
-        chi = _posterior_artifact(store, _nad_cfg(), name="zz_chi", parents={"prior": held["prior"]},
-                                  over={("mode",): "chi", ("conditioning", "chi_k_pad"): slots,
-                                        ("conditioning", "chi_max_cycles"): ceiling}).id
-        remembered.put_many([(remembered.KIND_KEY, "true"), (remembered.POSTERIOR_KEY, chi)])
-        held["posterior"] = chi
-        if case == "the plan's slots with a posterior of them":
-            (folder / "zz_last.txt").write_bytes(f"# Model and options\nchi_mode = on\nchi_k_pad = 14\n\n"
-                                                 f"{_LAST_PLAN}".encode("utf-8"))
-    elif case == "Hopf, from its own places":
-        hopf = _nad_cfg()
-        hopf.sources = {**hopf.sources, "bounds": str(config.bounds_folder("hopf") / "cell.txt")}
-        held["prior"] = _prior_artifact(store, hopf, name="", model="HOPF").id
-        held["posterior"] = _posterior_artifact(store, hopf, name="zz_hopf", parents={"prior": held["prior"]}).id
-        _plans_of(held, "HOPF").mkdir(parents=True)
-        (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
-        remembered.put_many([(remembered.MODEL_KEY, "HOPF"), (remembered.BOUNDS_KEY, "cell.txt"),
-                             (remembered.BOUNDS_MODEL_KEY, "HOPF"), (remembered.PRIOR_KEY, held["prior"]),
-                             (remembered.POSTERIOR_KEY, held["posterior"]),
-                             (remembered.LAST_USED_KEY.format("hopf"), "zz_hopf")])
+        other = set_posterior_record(store, cfg, prior="20200101T000000", name="zz_other").id
+        remembered.put(remembered.SETS_POSTERIOR_KEY, other)
+    elif case == "a posterior of today's design":
+        other = _posterior_artifact(store, cfg, name="zz_today", parents={"prior": held["prior"]}).id
+        remembered.put(remembered.SETS_POSTERIOR_KEY, other)
+    elif case == "a posterior for another experiment":
+        other = set_posterior_record(store, cfg, prior=held["prior"], experiment="largest", name="zz_largest").id
+        remembered.put(remembered.SETS_POSTERIOR_KEY, other)
+    elif case == "a posterior of another model":
+        other = set_posterior_record(store, _nad_cfg(), prior=held["prior"], name="zz_nadrowski").id
+        remembered.put(remembered.SETS_POSTERIOR_KEY, other)
+    elif case == "an observation of today's design":
+        other = write_observation(store, cfg, name="zz_today")
+        remembered.put(remembered.SETS_OBSERVATION_KEY, other)
+    elif case == "an observation of another model":
+        other = write_observation(store, _nad_cfg(), name="zz_nadrowski", mode="sets")
+        remembered.put(remembered.SETS_OBSERVATION_KEY, other)
     elif case == "the plan with a problem":
         (folder / "zz_last.txt").write_bytes(b"# Training\nnum_runs = many\n")
     elif case == "the plan the window's checks refuse":
@@ -1207,92 +1207,61 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
         _plans_of(held, "HOPF").mkdir(parents=True)
         (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
     found = remembered.remembered_picks(store=store, plans_folder=held["plans"])
-    prior, posterior = held["prior"], held["posterior"]
-    whole = remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior, "zz_last",
-                             _phrase(store, "prior", prior), _phrase(store, "posterior", posterior))
+    prior, posterior, observation = held["prior"], held["posterior"], held["observation"]
+    words = {"prior_words": _phrase(store, "prior", prior)}
+    whole = remembered.Picks(TYPED_MODEL, "development", "master.txt", prior, posterior, "zz_last",
+                             _phrase(store, "prior", prior), "the posterior zz_retrain", observation,
+                             "the observation zz_cell")
+    up_to_the_posterior = remembered.Picks(TYPED_MODEL, "development", "master.txt", prior, posterior, "zz_last",
+                                           _phrase(store, "prior", prior), "the posterior zz_retrain")
+    up_to_the_prior = remembered.Picks(TYPED_MODEL, "development", "master.txt", prior, plan="zz_last", **words)
+    up_to_the_bounds = remembered.Picks(TYPED_MODEL, "development", "master.txt", plan="zz_last")
     expected = {
         "everything": whole,
         "a model of your own whose file was deleted": remembered.Picks(),
-        "a model inference cannot take": remembered.Picks(),
+        "a model of today's design": remembered.Picks(),
         "no model": remembered.Picks(),
-        "the bounds file gone": remembered.Picks("NADROWSKI", False, plan="zz_last"),
-        "the bounds file renamed in case alone": remembered.Picks("NADROWSKI", False, plan="zz_last"),
-        "the bounds file of another model": remembered.Picks("NADROWSKI", False, plan="zz_last"),
-        "the bounds file remembered with no model": whole,
-        "the prior deleted": remembered.Picks("NADROWSKI", False, "master.txt", plan="zz_last"),
-        "a prior made on another bounds file": remembered.Picks("NADROWSKI", False, "master.txt", plan="zz_last"),
-        "a prior made for another model": remembered.Picks("NADROWSKI", False, "master.txt", plan="zz_last"),
-        "a posterior of another prior": remembered.Picks("NADROWSKI", False, "master.txt", prior, plan="zz_last",
-                                                         prior_words=_phrase(store, "prior", prior)),
-        "a posterior that names no prior, with no prior": remembered.Picks("NADROWSKI", False, "master.txt",
-                                                                           plan="zz_last"),
-        "a posterior of another kind": remembered.Picks("NADROWSKI", True, "master.txt", prior, plan="zz_last",
-                                                        prior_words=_phrase(store, "prior", prior)),
-        "the frequency response with a posterior of it": remembered.Picks(
-            "NADROWSKI", True, "master.txt", prior, posterior, "zz_last", _phrase(store, "prior", prior),
-            "the posterior zz_chi"),
-        "a posterior of other slots": remembered.Picks("NADROWSKI", True, "master.txt", prior, plan="zz_last",
-                                                       prior_words=_phrase(store, "prior", prior)),
-        "a posterior of another lock-in limit": remembered.Picks("NADROWSKI", True, "master.txt", prior, plan="zz_last",
-                                                                 prior_words=_phrase(store, "prior", prior)),
-        "the plan's slots with a posterior of them": remembered.Picks(
-            "NADROWSKI", True, "master.txt", prior, posterior, "zz_last", _phrase(store, "prior", prior),
-            "the posterior zz_chi"),
-        "a kind not read": remembered.Picks("NADROWSKI", None, "master.txt", prior, posterior, "zz_last",
-                                            _phrase(store, "prior", prior), "the posterior zz_retrain"),
-        "the plan gone": remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior, None,
-                                          _phrase(store, "prior", prior), "the posterior zz_retrain"),
-        "the plan with a problem": remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior, None,
-                                                    _phrase(store, "prior", prior), "the posterior zz_retrain"),
-        "the plan the window's checks refuse": remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior,
-                                                                None, _phrase(store, "prior", prior),
-                                                                "the posterior zz_retrain"),
-        "the plan under another spelling": remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior,
-                                                            "ZZ_Last", _phrase(store, "prior", prior),
-                                                            "the posterior zz_retrain"),
-        "the plan of another model": remembered.Picks("NADROWSKI", False, "master.txt", prior, posterior, None,
-                                                      _phrase(store, "prior", prior), "the posterior zz_retrain"),
-        "Hopf, from its own places": remembered.Picks("HOPF", False, "cell.txt", prior, posterior, "zz_hopf",
-                                                      _phrase(store, "prior", prior), "the posterior zz_hopf"),
+        "the experiment gone": remembered.Picks(TYPED_MODEL, None, "master.txt", prior, plan="zz_last", **words),
+        "the bounds file gone": remembered.Picks(TYPED_MODEL, "development", plan="zz_last"),
+        "the bounds file renamed in case alone": remembered.Picks(TYPED_MODEL, "development", plan="zz_last"),
+        "the prior deleted": up_to_the_bounds,
+        "a prior made on another bounds file": up_to_the_bounds,
+        "a prior made for another model": up_to_the_bounds,
+        "a posterior of another prior": up_to_the_prior,
+        "a posterior of today's design": up_to_the_prior,
+        "a posterior for another experiment": up_to_the_prior,
+        "a posterior of another model": up_to_the_prior,
+        "the observation deleted": up_to_the_posterior,
+        "an observation of today's design": up_to_the_posterior,
+        "an observation of another model": up_to_the_posterior,
+        "the plan gone": remembered.Picks(**{**vars(whole), "plan": None}),
+        "the plan with a problem": remembered.Picks(**{**vars(whole), "plan": None}),
+        "the plan the window's checks refuse": remembered.Picks(**{**vars(whole), "plan": None}),
+        "the plan under another spelling": remembered.Picks(**{**vars(whole), "plan": "ZZ_Last"}),
+        "the plan of another model": remembered.Picks(**{**vars(whole), "plan": None}),
     }[case]
     assert found == expected, (case, found)
     assert whole.prior_words.startswith("the unnamed prior, "), "the prior of last time has a name"
 
 
-def test_a_picks_reading_writes_nothing(store, tmp_path, monkeypatch):
+def test_a_picks_reading_writes_nothing(store, tmp_path, monkeypatch, typed_listed):
     """Reading what was in use last time, however often and whatever it finds, writes nothing: the settings file's
     bytes and the moment it was last written are as they were, and no key is set."""
     import os
     from PySide6.QtCore import QSettings
     from core.gui import remembered, settings
-    held = _last_time(store, tmp_path, monkeypatch, **{remembered.KIND_KEY: "maybe"})
+    from tests._fixtures import TYPED_MODEL
+    held = _last_time(store, tmp_path, monkeypatch, **{remembered.EXPERIMENT_KEY: "maybe"})
     path = Path(settings.settings().fileName())
     before = (path.read_bytes(), os.stat(path).st_mtime_ns)
     written = []
     kept = QSettings.setValue
     monkeypatch.setattr(QSettings, "setValue", lambda qs, key, value: (written.append(key), kept(qs, key, value))[1])
     for _ in range(3):
-        assert remembered.remembered_picks(store=store, plans_folder=held["plans"]).model == "NADROWSKI"
-    (_plans_of(held, "NADROWSKI") / "zz_last.txt").unlink()
+        assert remembered.remembered_picks(store=store, plans_folder=held["plans"]).model == TYPED_MODEL
+    (_plans_of(held, TYPED_MODEL) / "zz_last.txt").unlink()
     assert remembered.remembered_picks(store=store, plans_folder=held["plans"]).plan is None
     assert (path.read_bytes(), os.stat(path).st_mtime_ns) == before and written == []
-
-
-def test_the_picks_read_step_ones_heading_where_the_plans_name_it(monkeypatch):
-    """A posterior of the frequency response is held to the slots and the lock-in limit of the plan last used under the
-    heading the window's table of plans gives step 1, read from that table and written nowhere else: renamed there, the
-    plan's values under the new heading are the ones compared."""
-    from types import SimpleNamespace
-    from core import config
-    from core.gui import plans, remembered
-    monkeypatch.setitem(plans.HEADING_OF, "model", "Step one")
-    slots, ceiling = config.CHI_K_PAD + 3, config.CHI_MAX_CYCLES + 2.0
-    manifest = SimpleNamespace(body={"mode": "chi", "conditioning": {"chi_k_pad": slots, "chi_max_cycles": ceiling}})
-    renamed = SimpleNamespace(values={("Step one", "chi_k_pad"): slots, ("Step one", "chi_max_cycles"): ceiling})
-    old = SimpleNamespace(values={("Model and options", "chi_k_pad"): slots,
-                                  ("Model and options", "chi_max_cycles"): ceiling})
-    assert remembered._conditioned_as_applied(manifest, renamed) is True
-    assert remembered._conditioned_as_applied(manifest, old) is False
 
 
 def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
@@ -1546,9 +1515,7 @@ def test_get_bool_falls_back_on_an_unparseable_value():
     remembered boolean with a True default that is the Fisher rotation silently OFF (the old Config tab's
     reparam_rotate, config.REPARAM_ROTATE). get_int already fell back to its default on text it
     cannot parse; get_bool now does the same."""
-    from core import config
     from core.gui import settings as st
-    from core.gui.panels import inference_tabs as it
     from tests._fixtures import qt_app
 
     qt_app()
@@ -1566,11 +1533,3 @@ def test_get_bool_falls_back_on_an_unparseable_value():
             assert st.get_bool(fresh, f"flags/{key}", default) is False, (key, default)
         for key in ("blank", "maybe", "two", "missing"):
             assert st.get_bool(fresh, f"flags/{key}", default) is default, (key, default)
-
-    # On screen: a corrupt kind of observation opens at the usual one, and is not said to be kept from last time.
-    qs.setValue("inference_config/chi_mode", "maybe")
-    qs.sync()
-    panel = build_part(it.ConfigPanel, screen=None)
-    assert panel.kind_choice.currentData() is False and panel.form.rows["chi_mode"].kept is False, (
-        "a corrupt kind of observation did not open at the usual one")
-    assert panel.rot_choice.currentData() == config.REPARAM_ROTATE

@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplicat
                                QPlainTextEdit, QPushButton, QTabBar, QTextEdit, QToolButton, QWidget)
 
 from core.artifacts import KIND_DIRS, StoreError, default_store
-from core.config import VALID_MODELS
 
 from . import chain, continuing, design, keys, one_instance, record_words, remembered, settings, style, this_computer
 from .panels.run_host import RunHost
@@ -488,26 +487,13 @@ class MainWindow(QMainWindow):
         self._refresh_model_combos()
 
     def _refresh_model_combos(self):
-        """Reload every panel's model combo from the live VALID_MODELS list, keeping the selection
-        (falling back to NADROWSKI if the previous selection was deleted). The panel's model-changed
-        hook is re-fired ONLY when the selection actually changed: the hooks refresh cell/bounds
-        pickers (which resets them to their first entry), so firing on a mere item-list update would
-        silently discard the user's picker selections app-wide on every model save/delete. A part not
-        built yet lists the models as they are when it is built."""
+        """Every built panel that lists models lists them again (``list_models``), keeping its selection while it is
+        still listed; the panel hears a change of model only when its selection had to move. A part not built yet lists
+        the models as they are when it is built."""
         for panel in self._all_panels():
-            combo = getattr(panel, "model_combo", None)
-            if combo is None:
-                continue
-            current = combo.currentText()
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItems(VALID_MODELS)
-            combo.setCurrentText(current if current in VALID_MODELS else "NADROWSKI")
-            combo.blockSignals(False)
-            if combo.currentText() != current:
-                handler = getattr(panel, "_on_model_changed", None)
-                if handler is not None:
-                    handler(combo.currentText())
+            listed = getattr(panel, "list_models", None)
+            if callable(listed):
+                listed()
 
     def _store_changed(self):
         """The records screen changed the store: every picker lists it again, then the gates and the steps'

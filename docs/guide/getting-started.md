@@ -85,9 +85,9 @@ PRISM keeps its inputs apart from the records its runs generate.
   under which drives) and, for a user-defined model, its definition, `<NAME>.json`, named for the
   model in capitals. A model's `plans/` does not exist until its first plan is saved from the
   window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
-  acceptance experiment, its development experiment and three designs of the development family,
-  and of the front ends only the command line's [sets](command-line.md#sets) family reads an
-  experiment, by its name; the window does not yet.
+  acceptance experiment, its development experiment and three designs of the development family;
+  the command line's [sets](command-line.md#sets) family reads an experiment by its name, and the
+  window's step 1 lists them and reads them, to say the family of the one chosen.
   Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
   rest of the inputs: commit a plan you saved before a long run, or every record the run writes is
   stamped as made from a changed tree. The window's model
@@ -146,7 +146,7 @@ needs before it can start.
 
 **Home.** Home's heading says the next step and its button goes there. PRISM starts every launch
 with nothing loaded. When a model was in use last time and nothing is loaded yet, Home's button reads
-**Continue with these** and its sentence lists what that is: the model, the kind of observation, the
+**Continue with these** and its sentence lists what that is: the model, the experiment for training, the
 bounds file, the prior, the posterior, the observation and the plan last used, each only while it can
 still be found as it was used. One press applies step 1, then loads the prior, the posterior and the
 observation one after another, each once the one before has returned its record; nothing is loaded
@@ -164,9 +164,12 @@ page's last reading). Under each setting a small word says where its value came 
 changed from the usual, kept from last time, "from plan NAME", or changed from the plan ("from run
 NAME" after a Continue).
 
-1. **Model and options.** Choose the model, the kind of observation ("Frequency response" is chi
-   mode) and the units, then press **Apply model and options**. Applying while records are in use asks
-   first, because it starts a new session. The **Plan** row fills every step's settings from a plan
+1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
+   press **Apply model and options**. The list holds the models a training on sets of recordings
+   trains; the built-in models are trained by today's design, from the command line. Under "Rarely
+   changed" stand what each recording is read by (the statistic sets and the learned part, the two
+   together at every launch) and the units. Applying while records are in use asks first, because it
+   starts a new session. The **Plan** row fills every step's settings from a plan
    file ([Run plans](recordings.md#run-plans)).
 2. **Prior.** Choose a bounds file, give the prior a Name, and press **Build a new prior**, which
    runs the stability sweep and fits the prior. **Use a saved prior instead…** switches the page to

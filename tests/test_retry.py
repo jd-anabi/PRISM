@@ -1032,7 +1032,7 @@ def test_continue_and_resume_start_nothing_once_the_page_holds_another_model_or_
     failed.fail(OSError(28, "No space left on device"))
     _ended(app, held)
     assert view.continue_button.isVisibleTo(view), "the continued run's page does not offer to continue it"
-    screen.new_draft(ConfigDraft(model="NADROWSKI", labels=[], state_dep_drift=False))     # a model applied again
+    screen.new_draft(ConfigDraft(model="NADROWSKI", experiment=""))     # a model applied again
     view.continue_button.click()
     assert (held.is_live(), len(failed.calls), view.notice.text(), view.continue_button.isVisibleTo(view)) == (
         False, 2, _CHANGED, False), "a continue ran in a session that holds another model"

@@ -218,13 +218,14 @@ posterior. Pinned by
 spend.** A remembered preference is harmless; a remembered measurement definition outlives the change
 to `core/config.py` that retired it, which once cost a multi-day run
 ([What the window remembers](window.md#what-the-window-remembers)). So the inference steps remember
-selections (the model and the kind of observation, the bounds file, the pickers of saved records, the
-cell file with its model, the mode, the recording paths and the driven recordings' files and
+selections (the model and the experiment for training, the bounds file, the pickers of saved records,
+the cell file with its model, the mode, the recording paths and the driven recordings' files and
 frequencies, the training budget and the narrowing round's) and no science setting: every science
-setting opens at `core/config.py` on every launch, the recording length and the drive amplitude open
-blank at every launch, a plan fills a form only when asked and only its name and time are remembered,
-as a hint, a consent is answered by the session that runs, and the band and drive are read-only
-displays. `_assert_chi_config_is_deliberate`
+setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic numbers
+whole and the learned part), the recording length and the drive amplitude open blank at every
+launch, a plan fills a form only when asked and only its name and time are remembered, as a hint, a
+consent is answered by the session that runs, and step 1 no longer shows the band and drive,
+which stay fixed in `core/config.py`. `_assert_chi_config_is_deliberate`
 compares them with `core/config.py`, not with another record, before the first simulation. A setting
 persisted in future that defines the measurement needs the same comparison. Pinned by
 `tests/test_settings_persistence.py::test_science_knobs_open_at_config_and_are_not_written`,

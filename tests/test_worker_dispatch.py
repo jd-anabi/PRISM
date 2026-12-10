@@ -490,24 +490,26 @@ def test_cancel_is_not_consumed_by_a_non_worker_thread():
 def test_inference_config_restore_with_a_stale_model_does_not_desync_the_bounds_picker():
     """A corrupt/version-skewed .ini with an unknown model must not leave the (Prior-tab) bounds picker
     pointing at a nonexistent folder while the Config combo shows a real default. The picker is repointed
-    when the model is APPLIED, so drive that path."""
+    when the model is APPLIED, so drive that path. Step 1 lists the models a training on sets of recordings
+    trains, the typed model while the models of one's own are registered."""
     from core import config
+    from core.gui import remembered
     from core.gui import settings as st
+    from tests._fixtures import TYPED_MODEL, models_of_your_own
 
     qt_app()
     qs = st.settings()
-    qs.beginGroup("inference_config")
-    qs.setValue("model", "NOT_A_REAL_MODEL")
-    qs.endGroup()
+    qs.setValue(remembered.SETS_MODEL_KEY, "NOT_A_REAL_MODEL")
     qs.sync()
 
-    screen = build_inference()
-    model = screen.config_panel.model_combo.currentText()
-    assert model in ("BP", "NADROWSKI", "HOPF"), model
-    screen.config_panel._build_config()                 # apply -> new_draft -> repoint the picker
-    picker = screen.prior_panel.bounds_picker
-    assert picker.base_path == config.bounds_folder(model)
-    assert picker.combo.count() > 0, "the bounds picker was left empty by a stale model"
+    with models_of_your_own():
+        screen = build_inference()
+        model = screen.config_panel.model_combo.currentData()
+        assert model == TYPED_MODEL, model
+        screen.config_panel._build_config()                 # apply -> new_draft -> repoint the picker
+        picker = screen.prior_panel.bounds_picker
+        assert picker.base_path == config.bounds_folder(model)
+        assert picker.combo.count() > 0, "the bounds picker was left empty by a stale model"
 
 # ── error dialogs ────────────────────────────────────────────────────────────────────────────────
 def test_on_error_puts_the_traceback_in_details_not_the_body():

@@ -21,9 +21,10 @@ Three shapes of entry:
   control in Records, whose list and Note box are not form rows, or a plan, whose file is what is
   corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
   as a box's sentence does.
-* ``None`` for a key the window has no control for: the device, which the window never exposes, the experiment
-  file, which no control chooses yet, the settings of the checks that no check's form offers, and the settings of
-  training and inferring on sets of recordings, which only the command line runs yet.
+* ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
+  checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
+  observation, its driven recordings and the rotation), and the settings of training and inferring on sets of
+  recordings that only the command line runs yet.
 
 Two settings stand only on the Training page, for its own run: the resume policy and the expected epochs; with no
 step named, no box is named for them (``ON_TRAINING_ALONE``).
@@ -134,19 +135,19 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "drive_frequency": ("infer", _drive("freq")),
     "drive_phase": ("infer", _drive("phase")),
     "chi_f0_si": ("infer", "Drive amplitude"),
-    # the kind of observation, its driven recordings, and the rotation
-    "chi_mode": ("model", "Kind of observation"),
-    "chi_n_freqs": ("model", "Driven recordings per observation"),
-    "chi_k_pad": ("model", "Slots for driven recordings"),
-    "chi_max_cycles": ("model", "Lock-in limit"),
+    # the kind of observation, its driven recordings, and the rotation: settings of today's design, which the window no
+    # longer trains
+    "chi_mode": None, "chi_n_freqs": None, "chi_k_pad": None, "chi_max_cycles": None, "reparam_rotate": None,
     "chi_f0": _FIXED,
     "chi_freq_bounds": _FIXED,
-    "reparam_rotate": ("model", "Rotation"),
     # a run plan: the thing to correct is the file, so the sentence names no box
     "plan": "Correct the file, then choose the plan again.",
     "expected_epochs": ("training", "Expected epochs (for the time estimate only)"),
-    # an experiment file, which no control of the window chooses yet
-    "experiment": None,
+    # the experiment a posterior is trained for, and what each recording is read by: the statistic sets and the learned
+    # part, chosen in one row
+    "experiment": ("model", "Experiment for training"),
+    "sets": ("model", "Statistic sets"),
+    "learned": ("model", "Statistic sets"),
     # the random seed of a check's run; the probe checks refuse theirs under a key of their own, under the same label,
     # and no check's form holds both
     "seed": ("checks", "Seed"),
@@ -185,7 +186,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
     # training, inferring on and checking sets of recordings, which only the command line runs yet
     "pass_rows": None, "validation_rows": None, "batch_frames": None, "call_frames": None, "max_passes": None,
-    "wall_s": None, "sets": None, "learned": None, "trainings": None, "continue_after": None, "recording": None,
+    "wall_s": None, "trainings": None, "continue_after": None, "recording": None,
     "recording_condition": None, "recordings": None, "recording_length": None, "recording_interval": None,
     "frame_interval": None, "design": None, "observations": None, "draws": None, "predictive_observations": None,
 }
@@ -229,10 +230,10 @@ IDENTITY_ROWS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("prior_fingerprint",), "Prior", "prior"),
     (("param_keys", "nd_lows", "nd_highs", "rescale_lows", "rescale_highs"), "Bounds file", "prior"),
     (("spontaneous_only",), "Bounds file: forcing section", "prior"),
-    (("chi_mode", "mode"), "Kind of observation", "model"),
-    (("chi_k_pad",), "Slots for driven recordings", "model"),
-    (("chi_max_cycles",), "Lock-in limit", "model"),
-    (("reparam_rotate",), "Rotation", "model"),
+    (("chi_mode", "mode"), "Kind of observation", ""),
+    (("chi_k_pad",), "Slots for driven recordings", ""),
+    (("chi_max_cycles",), "Lock-in limit", ""),
+    (("reparam_rotate",), "Rotation", ""),
     (("units_sha256", "dt_exp", "t_min_exp", "t_max_exp"), "Units", "model"),
     (("t_scale_bounds", "dt_nd_min", "n_grid", "steady_idx"), "Time grid", "prior"),
     (("log_params",), "Parameters on a logarithmic range", ""),

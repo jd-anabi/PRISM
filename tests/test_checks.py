@@ -1086,7 +1086,7 @@ def _checks_page(tmp_path, *, chi=True, prior=True, posterior=True, records=None
                  model="NADROWSKI", **made):
     """The Checks page in a whole window, in sight off the screen at ``size`` when ``shown``, on the test's own clock and
     store: the configuration of the master bounds file, with the frequency response or without it (``chi``), the first
-    step applied with it, a real prior of it in use with ``prior`` and with ``posterior`` a stand-in posterior trained on
+    step holding it as a chain of loads of a run of today's design applies it, a real prior of it in use with ``prior`` and with ``posterior`` a stand-in posterior trained on
     it that says what the checks read of it (``_held_posterior``'s keywords in ``made``), the records ``records`` writes
     first (handed the store, the configuration, the prior's id and the posterior's), and the page read:
     (window, screen, page, store)."""
@@ -1109,9 +1109,8 @@ def _checks_page(tmp_path, *, chi=True, prior=True, posterior=True, records=None
         loaded = _held_posterior(tmp_path, prior=held, **made) if prior and posterior else None
         if records is not None:
             records(store, cfg, getattr(held, "id", None), getattr(loaded, "id", None))
-        first = screen.config_panel
-        first.kind_choice.setCurrentIndex(first.kind_choice.findData(chi))
-        first.foot.main_button.click()               # step 1 applied by its own button, so that it holds what it shows
+        # step 1 applied as a chain of loads applies a run of today's design, so that it holds what it shows
+        assert screen.config_panel.apply_quietly("NADROWSKI", {"chi_mode": chi})
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=held, posterior=loaded)
         screen.prior_panel.bounds_picker.restore_key("master.txt")
         screen.refresh_gates()
@@ -3453,7 +3452,7 @@ def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before
     from core.gui.session import ConfigDraft
     handed = []
     monkeypatch.setattr(cli, "make_sim_config", lambda *args, **kwargs: handed.append(kwargs.get("hw", "none")))
-    draft = ConfigDraft(model="NADROWSKI", labels=["x"], state_dep_drift=False)
+    draft = ConfigDraft(model="NADROWSKI", experiment="")
     draft.make_config("bounds.txt")
     draft.make_config(bounds_dicts=({}, {}, {}))
     draft.make_config("bounds.txt", hw="the card")

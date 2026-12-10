@@ -207,9 +207,7 @@ def round_problems(kept, *, device, store) -> tuple[str, ...]:
 def resume_draft(kept) -> ConfigDraft:
     """The draft of step 1 the kept training was made with, from its record alone: its model, its units (the model's
     file, another file by its path, or the units typed when its record names no file), its kind of observation, its
-    slots and its lock-in limit, its rotation, and the number of frequencies at its built-in, which enters no
-    identity."""
-    from core import registry
+    slots and its lock-in limit and its rotation; a training of today's design, so the draft names no experiment."""
     from core.cli import resolve_units_file
     record = getattr(kept, "config", None) or {}
     model = record["model"]
@@ -225,12 +223,10 @@ def resume_draft(kept) -> ConfigDraft:
         override = None if own else str(units_file[0])
     else:
         override = tuple(str(unit) for unit in units) if isinstance(units, list) else None
-    return ConfigDraft(model=model, labels=config.VALID_LABELS[config.VALID_MODELS.index(model)],
-                       state_dep_drift=registry.state_dep_drift(model), units_override=override,
-                       chi_mode=chi, chi_n_freqs=None, chi_f0=None, chi_freq_bounds=None,
+    return ConfigDraft(model=model, experiment="", units_override=override, chi_mode=chi,
                        chi_k_pad=record.get("chi_k_pad") if chi else None,
                        chi_max_cycles=record.get("chi_max_cycles") if chi else None,
-                       reparam_rotate=record.get("reparam_rotate"))
+                       reparam_rotate=bool(record.get("reparam_rotate")))
 
 
 def resume_config(kept):
@@ -238,9 +234,10 @@ def resume_config(kept):
     the limits its record holds when they were typed by hand, on the device and at the precision it was made on, its
     batch as wide as the simulations per batch its set was made with, so that "Automatic" resolves as it did."""
     import torch
-    from core import cli
+    from core import cli, registry
     record = getattr(kept, "config", None) or {}
     draft = resume_draft(kept)
+    labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(draft.model)], registry.state_dep_drift(draft.model)
     device = torch.device(record.get("device") or "cpu")
     dtype = getattr(torch, str(record.get("dtype") or "torch.float32").replace("torch.", ""))
     width = record.get("run_size")
@@ -248,18 +245,18 @@ def resume_config(kept):
         width = config.detect_device().batch_size if device.type != "cpu" else config.cpu_device().batch_size
     hw = config.DeviceConfig(device=device, dtype=dtype, batch_size=width)
     bounds = _input(kept, "bounds")
-    common = dict(units_override=draft.units_override, chi_mode=draft.chi_mode, chi_n_freqs=draft.chi_n_freqs,
+    common = dict(units_override=draft.units_override, chi_mode=draft.chi_mode, chi_n_freqs=None,
                   chi_f0=None, chi_freq_bounds=None, chi_k_pad=draft.chi_k_pad, chi_max_cycles=draft.chi_max_cycles,
                   reparam_rotate=draft.reparam_rotate, hw=hw)
     if bounds is not None:
-        return cli.make_sim_config(draft.model, draft.labels, draft.state_dep_drift, str(bounds[0]), **common)
+        return cli.make_sim_config(draft.model, labels, drift, str(bounds[0]), **common)
     keys = list(record.get("param_keys") or [])
     lows = list(record.get("nd_lows") or []) + list(record.get("rescale_lows") or [])
     highs = list(record.get("nd_highs") or []) + list(record.get("rescale_highs") or [])
     count = len(record.get("nd_lows") or [])
     params = {name: (None, (lo, hi)) for name, lo, hi in zip(keys[:count], lows[:count], highs[:count])}
     rescale = {name: (None, (lo, hi)) for name, lo, hi in zip(keys[count:], lows[count:], highs[count:])}
-    return cli.make_sim_config(draft.model, draft.labels, draft.state_dep_drift, bounds_dicts=(params, rescale, {}),
+    return cli.make_sim_config(draft.model, labels, drift, bounds_dicts=(params, rescale, {}),
                                **common)
 
 

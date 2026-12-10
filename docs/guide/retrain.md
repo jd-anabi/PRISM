@@ -11,6 +11,10 @@ step (1 to 6), the field and the button. The few things the window cannot do are
 reasoning behind each setting is in [The science behind the settings](science.md), and every field
 of the window has its help beside it.
 
+Step 1 of the window no longer lists Nadrowski or offers the kind of observation: it lists the models
+a training on sets of recordings trains. The forms below, step 1's above all, are the window's as it
+was before; a training of today's design cannot be started from step 1 as they say.
+
 ## Decisions
 
 Each decision, with its reason.

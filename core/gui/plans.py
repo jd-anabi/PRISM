@@ -1,4 +1,4 @@
-"""Plans in the window: a model's plans listed, one read with the two checks its reader cannot make, one saved, the
+"""Plans in the window: a model's plans listed, one read with the checks its reader cannot make, one saved, the
 forms of every step filled from one, where each field's value came from, and what "Before you start" says of the plan
 in use.
 
@@ -74,6 +74,8 @@ NOT_IN_FOLDER_TEXT = "The bounds file {} is not in this model's bounds folder."
 OTHER_CASE_TEXT = ("The bounds file {} is not in this model's bounds folder; {} is. A plan names its file with the "
                    "same capitals.")
 UNITS_TEXT = "The units are not usable: {}"
+NO_EXPERIMENT_TEXT = "The experiment {} is not at the top of this model's folder of experiments."
+SETS_TEXT = "The statistic sets cannot be read: {}."
 #: What the plan line under each heading says.
 NO_PLAN = "No plan"
 PLAN_LINE = "Plan: {}"
@@ -214,15 +216,23 @@ def _in_another_case(name: str, folder) -> "str | None":
     return found[0] if len(found) == 1 else None
 
 
-def window_problems(values: dict, *, bounds_folder) -> list:
-    """The two checks that take more than a plan's text, on its ``values``: its bounds file stands in
-    ``bounds_folder``, the model's own, and its units resolve. Each problem in the reader's form, in that order."""
+def window_problems(values: dict, *, bounds_folder, experiments_folder=None) -> list:
+    """The checks that take more than a plan's text, on its ``values``: its bounds file stands in ``bounds_folder``,
+    the model's own; its experiment stands at the top of ``experiments_folder``, the model's own; its units resolve;
+    and each statistic set it names is a set the window knows, holding the groups and numbers named. Each problem in
+    the reader's form, in that order. With no ``experiments_folder``, an experiment is not looked for."""
+    from .remembered import experiment_names
     problems = []
     bounds = values.get(("Prior", "bounds"))
     if bounds is not None and bounds_key(bounds, bounds_folder) is None:
         other = _in_another_case(bounds, bounds_folder)
         said = NOT_IN_FOLDER_TEXT.format(bounds) if other is None else OTHER_CASE_TEXT.format(bounds, other)
         problems.append(engine_plans.PlanProblem(None, "Prior", "bounds", said))
+    experiment = values.get(("Model and options", "experiment"))
+    if experiment is not None and experiments_folder is not None and experiment not in experiment_names(
+            experiments_folder):
+        problems.append(engine_plans.PlanProblem(None, "Model and options", "experiment",
+                                                 NO_EXPERIMENT_TEXT.format(experiment)))
     units = values.get(("Model and options", "units"))
     if units is not None:
         try:
@@ -232,16 +242,26 @@ def window_problems(values: dict, *, bounds_folder) -> list:
                                                      UNITS_TEXT.format(refused.message)))
         except Exception as error:           # noqa: BLE001 -- what a units library raises on a word it cannot read
             problems.append(engine_plans.PlanProblem(None, "Model and options", "units", UNITS_TEXT.format(error)))
+    sets = values.get(("Model and options", "sets"))
+    if sets is not None:
+        from core.SBI import statistic_sets
+        try:
+            for name, only in engine_plans.read_sets(sets):
+                statistic_sets.choose(name, only)
+        except (Refusal, ValueError) as error:
+            said = getattr(error, "message", None) or str(error)
+            problems.append(engine_plans.PlanProblem(None, "Model and options", "sets",
+                                                     SETS_TEXT.format(said.rstrip("."))))
     return problems
 
 
-def read_checked(path, *, bounds_folder) -> engine_plans.Plan:
-    """The plan at ``path``, read whole by the engine's reader, then held to the window's two checks
-    (``window_problems``). A ``PlanRefusal``, its field ``plan``, for every problem at once: the reader's, or else the
-    window's, in one list in the reader's form."""
+def read_checked(path, *, bounds_folder, experiments_folder=None) -> engine_plans.Plan:
+    """The plan at ``path``, read whole by the engine's reader, then held to the window's checks (``window_problems``).
+    A ``PlanRefusal``, its field ``plan``, for every problem at once: the reader's, or else the window's, in one list in
+    the reader's form."""
     path = Path(path)
     plan = engine_plans.read_plan(path)
-    problems = window_problems(plan.values, bounds_folder=bounds_folder)
+    problems = window_problems(plan.values, bounds_folder=bounds_folder, experiments_folder=experiments_folder)
     if problems:
         raise _refused(path, problems)
     return plan

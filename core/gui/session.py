@@ -3,39 +3,54 @@ GUI can drive the pipeline one stage at a time (build prior -> train posterior -
 from dataclasses import dataclass
 from typing import Any
 
+#: The statistic sets a draft reads unless it is told otherwise, beside the learned part: the generic set, whole. With
+#: the learned part, the hybrid.
+HYBRID = (("generic", None),)
+
 
 @dataclass
 class ConfigDraft:
     """The MODEL-level choices made in step 1, Model and options, before a bounds file exists.
 
     A SimConfig cannot be built without bounds -- the bounds file is what declares which parameters are
-    inferred, in what order, and over what range (and hence the observation mode). So step 1 records
-    intent here, and the Prior step turns it into a SimConfig once a bounds file is chosen.
+    inferred, in what order, and over what range. So step 1 records intent here, and the Prior step turns it
+    into a SimConfig once a bounds file is chosen.
+
+    ``experiment`` is the experiment the posterior is trained for, by its file's stem in the model's folder of
+    experiments; ``sets`` the statistic sets read, each a set's name and the numbers or groups chosen from it
+    (None for the whole set); ``learned`` whether the learned part is read. The last four are a run of today's
+    design: only a chain that resumes or continues one sets them (the kind of observation, its slots and its
+    lock-in limit, and the rotation); a draft the form makes holds them off.
     """
     model: str
-    labels: Any
-    state_dep_drift: bool
+    experiment: str = ""
+    sets: tuple = HYBRID
+    learned: bool = True
     units_override: Any = None          # units file path / token tuple; None => the per-model default
     chi_mode: bool = False
-    chi_n_freqs: Any = None
-    chi_f0: Any = None
-    chi_freq_bounds: Any = None
     chi_k_pad: Any = None               # probe-slot capacity; frozen into any posterior trained with it
     chi_max_cycles: Any = None          # lock-in duration ceiling; also frozen into the artifact
-    reparam_rotate: Any = None
+    reparam_rotate: bool = False
 
     def make_config(self, bounds_path: str = None, *, bounds_dicts=None, hw=None):
-        """Turn this draft + a bounds source into a SimConfig (the Prior step's first act).
+        """Turn this draft + a bounds source into a SimConfig (the Prior step's first act), with the model's own
+        labels and its noise's dependence on the state, as the registry holds them.
 
         Pass either a bounds FILE path or hand-entered ``bounds_dicts`` -- exactly one. ``hw``, the device the
         configuration is made for, None for the one this computer offers, as with no ``hw`` at all."""
-        from core import cli
+        from core import cli, registry
+        spec = registry.get(self.model)
+        labels = list(spec.labels) if spec is not None else []
         return cli.make_sim_config(
-            self.model, self.labels, self.state_dep_drift, bounds_path, bounds_dicts=bounds_dicts,
-            units_override=self.units_override, chi_mode=self.chi_mode,
-            chi_n_freqs=self.chi_n_freqs, chi_f0=self.chi_f0,
-            chi_freq_bounds=self.chi_freq_bounds, chi_k_pad=self.chi_k_pad,
-            chi_max_cycles=self.chi_max_cycles, reparam_rotate=self.reparam_rotate, hw=hw)
+            self.model, labels, registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
+            units_override=self.units_override, chi_mode=bool(self.chi_mode), chi_k_pad=self.chi_k_pad,
+            chi_max_cycles=self.chi_max_cycles, reparam_rotate=bool(self.reparam_rotate), hw=hw)
+
+    def read_experiment(self):
+        """The experiment the draft trains for, read from its file at the top of the model's folder of experiments: an
+        ``ExperimentRefusal``, under the experiment, for a file that cannot be read or holds a problem."""
+        from core import config, experiments
+        return experiments.read_experiment(config.experiments_folder(self.model) / f"{self.experiment}.json")
 
 
 @dataclass

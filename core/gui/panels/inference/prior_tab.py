@@ -34,7 +34,7 @@ from core.SBI import training_checkpoint
 
 from ... import plans, record_words, settings, style, texts
 from ...reported import reported
-from ...remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, MODEL_KEY, PRIOR_KEY
+from ...remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, PRIOR_KEY, SETS_MODEL_KEY
 from ...run import history
 from ...run.controller import controller
 from ...run.model import RunSpec
@@ -138,6 +138,14 @@ def bounds_in_use(cfg) -> "str | None":
 def _named(key: str) -> str:
     """A bounds file's key as a person reads it: with forward slashes."""
     return key.replace("\\", "/")
+
+
+def _opening_model() -> str:
+    """The model whose folder the list of bounds files shows until step 1 applies one: the model step 1 opens on, the
+    first a training on sets of recordings trains, else Nadrowski."""
+    from core.SBI import set_records
+    listed = set_records.trainable_models()
+    return listed[0] if listed else "NADROWSKI"
 
 
 def recorded_file(bounds) -> "str | None":
@@ -269,8 +277,8 @@ class PriorPanel(StepPage):
         self.switch_button = QPushButton()
         self.switch_button.clicked.connect(self._switch)
         self.head.add_action(self.switch_button)
-        self.bounds_picker = ArtifactPicker(config.bounds_folder("NADROWSKI"), parent=self, keeps_selection=True,
-                                            hint=CHOOSE_BOUNDS)
+        self.bounds_picker = ArtifactPicker(config.bounds_folder(_opening_model()), parent=self,
+                                            keeps_selection=True, hint=CHOOSE_BOUNDS)
         self.prior_picker = StorePicker("prior", parent=self, keeps_selection=True, hint=CHOOSE_PRIOR)
         self.typed_tick = QCheckBox()
         self.bounds_grid = BoundsGrid(scrolls=False)
@@ -1061,7 +1069,7 @@ class PriorPanel(StepPage):
         from last time until they are touched. The bounds file waits for step 1 to apply the model it came into use
         with, whose folder holds it; a file no longer there is said. A file remembered with no model, as an older PRISM
         wrote it, waits for the model step 1 applied last."""
-        model = settings.get_str(qs, BOUNDS_MODEL_KEY, "") or settings.get_str(qs, MODEL_KEY, "")
+        model = settings.get_str(qs, BOUNDS_MODEL_KEY, "") or settings.get_str(qs, SETS_MODEL_KEY, "")
         self._bounds_pick = self._kept_pick = (model, settings.get_str(qs, BOUNDS_KEY, ""))
         prior = settings.get_str(qs, PRIOR_KEY, "")
         self.prior_picker.restore_key(prior)

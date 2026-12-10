@@ -98,6 +98,9 @@ class StepPage(RunHost, QWidget):
     #: Whether the page has anything saved to read, asked at every drawing: a page answers False, or a property of its
     #: own when what it holds decides that, and its foot leaves out the line of when it read and "Check again".
     reads_the_disk = True
+    #: The row a refusal stands under, by the refusal's field, where it is not the row of the field's own key: a page
+    #: whose one row holds two settings names the other here.
+    ROW_OF: dict = {}
 
     def __init__(self, screen, title: str, sentence: str, *, step: str, parent=None):
         super().__init__(parent)
@@ -699,7 +702,8 @@ class StepPage(RunHost, QWidget):
 
     def _refusal(self, exc) -> None:
         """A refusal is told in the shared question, with where to fix it. When it closes, the row of the refused field
-        keeps the sentence and takes the keyboard; a refusal with no row on this page stands first among the facts."""
+        (``ROW_OF``'s, where a page names one for the field) keeps the sentence and takes the keyboard; a refusal with
+        no row on this page stands first among the facts."""
         fix = fields.fix_sentence(exc.field, here=self.step)
         said = exc.message
         names = self.names
@@ -709,7 +713,7 @@ class StepPage(RunHost, QWidget):
         elif names is not None and names.other is not None and exc.field == names.other.key and names.other_value():
             said = name_words(names.other.kind, names.other_value())
         ask(self, REFUSAL_TITLE, said, OK_TEXT, beneath=fix or None)
-        row = self.form.rows.get(exc.field)
+        row = self.form.rows.get(self.ROW_OF.get(exc.field, exc.field))
         if row is None or row.widget is None or not row.is_shown():
             self.say_at_the_head(refused_facts((f"{said} {fix}".rstrip(),))[0])
             return

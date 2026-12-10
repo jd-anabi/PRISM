@@ -28,9 +28,8 @@ _IN_HAND = ("model", "prior", "training", "checks", "infer")
 # the built-in models, as the window names them; a model of your own keeps the name it was stored under
 _MODEL_NAMES = {"NADROWSKI": "Nadrowski", "HOPF": "Hopf", "BP": "BP"}
 
-# the kind of observation applied, as Home's sentence of what was in use last time says it, and its last words
-_FREQUENCY_RESPONSE = "the frequency response as the kind of observation"
-_SET_BY_THE_FILE = "the kind of observation set by the bounds file"
+# the experiment applied, as Home's sentence of what was in use last time says it, and its last words
+_EXPERIMENT = "the experiment {}"
 _NOTHING_UNTIL_PRESSED = "Nothing is loaded until you press the button."
 
 
@@ -378,13 +377,13 @@ def _offered(offer) -> Next:
 
 def last_time_sentence(picks) -> str:
     """What was in use last time, in one sentence, by the names the window shows, exactly what one press applies and
-    loads: the model, the kind of observation the press applies with it, the bounds file, the prior, the posterior, the
-    observation and the plan, each left out when ``picks`` holds none (read by its attributes: ``model``, ``chi_mode``,
-    ``bounds``, ``prior`` with ``prior_words``, ``posterior`` with ``posterior_words``, ``observation`` with
-    ``observation_words``, ``plan``). A kind that could not be read is
-    applied as the bounds file's, and named so."""
-    said = [f"the model {model_label(picks.model)}",
-            _FREQUENCY_RESPONSE if getattr(picks, "chi_mode", None) is True else _SET_BY_THE_FILE]
+    loads: the model, the experiment the press applies with it, the bounds file, the prior, the posterior, the
+    observation and the plan, each left out when ``picks`` holds none (read by its attributes: ``model``,
+    ``experiment``, ``bounds``, ``prior`` with ``prior_words``, ``posterior`` with ``posterior_words``, ``observation``
+    with ``observation_words``, ``plan``)."""
+    said = [f"the model {model_label(picks.model)}"]
+    if getattr(picks, "experiment", None):
+        said.append(_EXPERIMENT.format(picks.experiment))
     bounds = getattr(picks, "bounds", None)
     if bounds:
         said.append("the bounds file " + str(bounds).replace("\\", "/"))

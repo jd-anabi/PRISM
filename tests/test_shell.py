@@ -4418,11 +4418,13 @@ def test_home_reads_an_empty_session_before_parameter_inference_is_built(tmp_pat
         assert [rail.row(step.key).accessibleName() for step in keys.STEPS] == [state.spoken for state in empty]
 
 
-def test_a_part_built_later_reads_the_appearance_and_the_models_in_force():
+def test_a_part_built_later_reads_the_appearance_and_the_models_in_force(monkeypatch):
     """A change of appearance is shown on Settings once it is built, and a model of your own saved or deleted has
     the lists of models of the panels built judged again; a part not built yet is told neither, and reads both as
-    they are when it is built: Settings marks the appearance in force, and a panel lists the models in force."""
+    they are when it is built: Settings marks the appearance in force, and a panel lists the models in force, step 1
+    those a training on sets of recordings trains."""
     from core.config import VALID_MODELS
+    from core.SBI import set_records
     qt_app()
     window = build_window()
     window.set_appearance_mode("dark")
@@ -4430,12 +4432,13 @@ def test_a_part_built_later_reads_the_appearance_and_the_models_in_force():
     window.go_to("settings")
     assert window.part("settings")._radios["dark"].isChecked(), "Settings built later shows another appearance"
     VALID_MODELS.append("DUFFING")                                 # a model of your own, saved
+    monkeypatch.setattr(set_records, "trainable_models", lambda: ("DUFFING",))
     try:
         window._on_user_models_changed("DUFFING")
         assert "inference" not in window.built_parts()
         window.go_to("inference", "model")
         listed = window.part("inference").config_panel.model_combo
-        assert "DUFFING" in [listed.itemText(n) for n in range(listed.count())], (
+        assert [listed.itemData(n) for n in range(listed.count())] == ["DUFFING"], (
             "a part built later lists old models")
     finally:
         VALID_MODELS.remove("DUFFING")
@@ -7681,7 +7684,7 @@ def test_a_start_taken_back_leaves_what_a_page_said_as_it_was(tmp_path):
     assert before[0] != NOT_READ_YET_TEXT
 
 
-def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path):
+def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path, typed_listed):
     """A box left blank is said under it as ever during a run, for that reads nothing, and a line that says the problem
     is no line a run keeps."""
     from core.gui.fields import label
@@ -7700,57 +7703,103 @@ def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path):
 
 
 # ══ a chain of loads in the whole window ══
-def _a_launch_before(store, tmp_path, monkeypatch, *, kind=False, plan=None, narrowed=False, **changed):
+@pytest.fixture
+def typed_listed():
+    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
+    model and Home reads what a training of it left; taken out again as the test ends."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
+
+
+def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False, **changed):
     """What a launch before this one left, for Home to read as this one opens: a prior retrain_prior made for Nadrowski
-    on master.txt and a posterior zz_trained trained with it, of the frequency response when ``kind`` says so, from a
-    narrowing round when ``narrowed`` does, both in the test's store; each remembered as in use last time with that
-    kind; and, with ``plan``, the plan zz_last holding that text in the test's own folder of plans, remembered as last
-    used. ``changed`` writes keys of the settings file otherwise (None leaves one out). The records' ids, the model's
-    folder of plans and the test's own folder of plans it stands in."""
+    on master.txt and a posterior zz_trained of today's design trained with it, which a Resume and a Continue of a run
+    of today's design load; a prior typed_prior of the typed model on its own master.txt, which today's Prior step
+    loads, and a posterior zz_sets of a training on sets of recordings of the typed model from that prior for the
+    experiment development, which "Continue with these" loads; each posterior from a narrowing round when ``narrowed``
+    says so; all in the test's store. Remembered as in use last time: the typed model, that experiment, master.txt,
+    typed_prior and zz_sets, as "Continue with these" reads them, and master.txt, retrain_prior and zz_trained as the
+    Prior and Training steps of today's design put them back; and, with ``plan``, the plan zz_last holding that text in
+    the test's own folder of plans of the typed model, remembered as last used with it. ``changed`` writes keys of the
+    settings file otherwise (None leaves one out). The records' ids (``prior`` and ``posterior`` today's,
+    ``sets_prior`` and ``sets_posterior`` the typed model's), the typed model's folder of plans, Nadrowski's
+    (``nadrowski_folder``), and the test's own folder of plans they stand in."""
     from core.gui import plans as window_plans
     from core.gui import remembered
     from core.SBI import reparam, truncate
     from core.SBI.training_checkpoint import bijection_probe
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact
-    cfg = _nad_cfg()
-    prior = _prior_artifact(store, cfg, name="retrain_prior").id
-    region = None
-    if narrowed:
+    from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _nad_cfg, _posterior_artifact, _prior_artifact,
+                                 set_posterior_record, typed_cfg)
+
+    def narrowing(cfg) -> dict:
+        if not narrowed:
+            return {}
         count = len(cfg.params_dict) + len(cfg.rescale_params)
         probe = bijection_probe(reparam.build_inferred_bijection(cfg, log_params=[]), count)
-        region = truncate.TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=count, V=None, probe=probe,
-                                           x_obs_digest="d" * 16)
-    posterior = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}, amortized=not narrowed,
-                                    region=region, over={("mode",): "chi"} if kind else None).id
+        return {"amortized": False, "region": truncate.TruncationRegion(
+            [0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=count, V=None, probe=probe, x_obs_digest="d" * 16)}
+
+    cfg, typed = _nad_cfg(), typed_cfg()
+    prior = _prior_artifact(store, cfg, name="retrain_prior").id
+    posterior = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}, **narrowing(cfg)).id
+    sets_prior = _prior_artifact(store, typed, name="typed_prior").id
+    sets_posterior = set_posterior_record(store, typed, prior=sets_prior, name="zz_sets", **narrowing(typed)).id
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
-    folder = window_plans.model_folder(root, "NADROWSKI")
+    folder = window_plans.model_folder(root, TYPED_MODEL)
     if plan is not None:
         folder.mkdir(parents=True)
         (folder / "zz_last.txt").write_bytes(plan.encode("utf-8"))
-    written = {remembered.MODEL_KEY: "NADROWSKI", remembered.KIND_KEY: "true" if kind else "false",
+    written = {remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: USUAL_EXPERIMENT,
+               remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: sets_prior,
+               remembered.SETS_POSTERIOR_KEY: sets_posterior,
                remembered.BOUNDS_KEY: "master.txt", remembered.BOUNDS_MODEL_KEY: "NADROWSKI",
                remembered.PRIOR_KEY: prior, remembered.POSTERIOR_KEY: posterior,
-               remembered.LAST_USED_KEY.format("nadrowski"): "zz_last" if plan is not None else None}
+               remembered.LAST_USED_KEY.format(TYPED_MODEL.lower()): "zz_last" if plan is not None else None}
     written.update(changed)
     remembered.put_many([(key, value) for key, value in written.items() if value is not None])
-    return SimpleNamespace(prior=prior, posterior=posterior, folder=folder, root=root)
+    return SimpleNamespace(prior=prior, posterior=posterior, sets_prior=sets_prior, sets_posterior=sets_posterior,
+                           folder=folder, nadrowski_folder=window_plans.model_folder(root, "NADROWSKI"), root=root)
 
 
-def _the_loads(monkeypatch, store, held, *, release=True):
+def _the_loads(monkeypatch, store, held, *, release=True, sets=False):
     """The stages of a prior's load and a posterior's load replaced by stand-in runs, each released with the record of
-    last time as it would come back, unless ``release`` is False: the test then ends each. (prior's, posterior's)."""
+    last time as it would come back, unless ``release`` is False: the test then ends each (``_records_of`` gives
+    them). Today's retrain_prior and zz_trained, or with ``sets`` typed_prior and zz_sets, which "Continue with these"
+    loads. (prior's, posterior's)."""
     from core import orchestrator
     prior, posterior = StandIn(word="Prior load"), StandIn(word="Posterior load")
     if release:
-        prior.release(SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior",
-                                      manifest=store.get("prior", held.prior)))
-        posterior.release(SimpleNamespace(kind="posterior", id=held.posterior, name="zz_trained",
-                                          manifest=store.get("posterior", held.posterior),
-                                          posterior=SimpleNamespace(truncation=None)))
+        made, trained = _records_of(store, held, sets=sets)
+        prior.release(made)
+        posterior.release(trained)
     monkeypatch.setattr(orchestrator, "build_prior", prior)
     monkeypatch.setattr(orchestrator, "build_posterior", posterior)
     return prior, posterior
+
+
+def _records_of(store, held, *, sets=False):
+    """The prior and the posterior of last time as their loads give them back: today's retrain_prior and zz_trained,
+    or with ``sets`` typed_prior and zz_sets."""
+    prior, posterior = (held.sets_prior, held.sets_posterior) if sets else (held.prior, held.posterior)
+    return (SimpleNamespace(kind="prior", id=prior, name="typed_prior" if sets else "retrain_prior",
+                            manifest=store.get("prior", prior)),
+            SimpleNamespace(kind="posterior", id=posterior, name="zz_sets" if sets else "zz_trained",
+                            manifest=store.get("posterior", posterior), posterior=SimpleNamespace(truncation=None)))
+
+
+def _hopf_listed(monkeypatch) -> None:
+    """Hopf listed on step 1 after the typed model, as a second model a training on sets of recordings trains, reading
+    the typed model's experiments: so that a test can choose another model on the form. Bound before the window is
+    built."""
+    from core import config
+    from core.SBI import set_records
+    from tests._fixtures import TYPED_MODEL
+    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF"))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder", lambda model: own(TYPED_MODEL if str(model).upper() == "HOPF"
+                                                                        else model))
 
 
 def _home_of_last_time(tmp_path):
@@ -7761,7 +7810,7 @@ def _home_of_last_time(tmp_path):
     return window, window.part("home")
 
 
-def test_one_chain_of_loads_goes_at_a_time(store, tmp_path, monkeypatch):
+def test_one_chain_of_loads_goes_at_a_time(store, tmp_path, monkeypatch, typed_listed):
     """A chain asked for while another goes starts nothing, applies nothing and says its link did not start; the chain
     that goes goes on to its end."""
     from core.gui.load_chain import NOT_STARTED
@@ -7794,7 +7843,7 @@ def test_one_chain_of_loads_goes_at_a_time(store, tmp_path, monkeypatch):
     assert going.why == "" and inference.session.posterior.id == held.posterior
 
 
-def test_one_chain_of_loads_goes_at_a_time_between_two_loads(store, tmp_path, monkeypatch):
+def test_one_chain_of_loads_goes_at_a_time_between_two_loads(store, tmp_path, monkeypatch, typed_listed):
     """A second chain asked for while the first waits a turn between its two loads, no run live: it starts nothing and
     applies nothing, and the first goes on to load its posterior."""
     from core.gui.load_chain import NOT_STARTED
@@ -7824,7 +7873,7 @@ def test_one_chain_of_loads_goes_at_a_time_between_two_loads(store, tmp_path, mo
     assert inference.session.draft.model == "NADROWSKI" and inference.session.posterior.id == held.posterior
 
 
-def test_the_window_closed_between_two_loads_starts_no_later_load(store, tmp_path, monkeypatch):
+def test_the_window_closed_between_two_loads_starts_no_later_load(store, tmp_path, monkeypatch, typed_listed):
     """The window closed while the chain waits a turn for its next load, the prior's having ended: the chain ends there
     and says so once, and no load starts on a window that has closed."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
@@ -7852,7 +7901,7 @@ def test_the_window_closed_between_two_loads_starts_no_later_load(store, tmp_pat
     assert not controller().is_live() and posterior_load.calls == [], "a load started on a window that had closed"
 
 
-def test_windows_end_of_a_session_between_two_loads_starts_no_later_load(store, tmp_path, monkeypatch):
+def test_windows_end_of_a_session_between_two_loads_starts_no_later_load(store, tmp_path, monkeypatch, typed_listed):
     """Windows says the session will end while the chain waits a turn for its next load, the prior's having ended: the
     chain ends there and says so once, and no load starts on a window Windows is ending."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
@@ -7880,7 +7929,7 @@ def test_windows_end_of_a_session_between_two_loads_starts_no_later_load(store, 
     assert not controller().is_live() and posterior_load.calls == [], "a load started on a window Windows was ending"
 
 
-def test_a_close_while_a_links_question_stands_ends_the_chain_once(store, tmp_path, monkeypatch):
+def test_a_close_while_a_links_question_stands_ends_the_chain_once(store, tmp_path, monkeypatch, typed_listed):
     """The window closed while the question of a posterior from a narrowing round stands, inside its link, and the
     question then answered "Cancel": the chain ends once, by the close, and says so once."""
     from core.gui.load_chain import CLOSED
@@ -7903,7 +7952,7 @@ def test_a_close_while_a_links_question_stands_ends_the_chain_once(store, tmp_pa
     assert (closed, heard, loads.why, posterior_load.calls) == ([True], [CLOSED], CLOSED, []), heard
 
 
-def test_a_chain_loads_no_posterior_without_its_prior(store, tmp_path, monkeypatch):
+def test_a_chain_loads_no_posterior_without_its_prior(store, tmp_path, monkeypatch, typed_listed):
     """A chain handed a posterior and no prior applies step 1 and loads nothing: a posterior is loaded only once the prior
     it was trained with has come back, and the Training step is left as it was."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
@@ -7917,18 +7966,19 @@ def test_a_chain_loads_no_posterior_without_its_prior(store, tmp_path, monkeypat
     assert inference.session.draft.model == "NADROWSKI" and inference.posterior_panel.view == "training"
 
 
-def test_a_chain_asked_for_during_another_run_applies_nothing(store, tmp_path, monkeypatch):
+def test_a_chain_asked_for_during_another_run_applies_nothing(store, tmp_path, monkeypatch, typed_listed):
     """A chain asked for while a run of another page is live applies nothing, selects no bounds file and loads nothing:
     the session and the forms of steps 1 and 2 are as they were, and the chain says its link did not start."""
     from core.gui.load_chain import NOT_STARTED
     from core.gui.panels.inference_tabs import InferPanel
+    from tests._fixtures import TYPED_MODEL
     held = _a_launch_before(store, tmp_path, monkeypatch)
     prior_load, posterior_load = _the_loads(monkeypatch, store, held)
     window, _home = _home_of_last_time(tmp_path)
     app = qt_app()
     inference = window.part("inference")
     first = inference.config_panel
-    first.model_combo.setCurrentText("HOPF")
+    first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("largest"))
     bounds = inference.prior_panel.bounds_picker
     bounds.refresh()
     bounds.restore_key("master_tier1.txt")
@@ -7939,12 +7989,12 @@ def test_a_chain_asked_for_during_another_run_applies_nothing(store, tmp_path, m
         loads.stopped.connect(heard.append)
         turn_until(app, lambda: bool(heard))
         assert heard == [NOT_STARTED] and inference.session is session and session.draft is None
-        assert (first.model_combo.currentText(), first.form.rows["chi_mode"].value()) == ("HOPF", False)
+        assert (first.model_combo.currentText(), first.experiment_choice.currentData()) == (TYPED_MODEL, "largest")
         assert bounds.key() == "master_tier1.txt", bounds.key()
     assert (prior_load.calls, posterior_load.calls) == ([], [])
 
 
-def test_the_press_during_a_run_reads_nothing_and_changes_nothing(store, tmp_path, monkeypatch):
+def test_the_press_during_a_run_reads_nothing_and_changes_nothing(store, tmp_path, monkeypatch, typed_listed):
     """What was in use last time, asked to be applied and loaded while a run of another page is live: nothing is read,
     neither the plan nor its folder, nothing on the forms changes, no plan comes into use, and the chain handed back
     stops at once, its link not started."""
@@ -7976,28 +8026,29 @@ def test_the_press_during_a_run_reads_nothing_and_changes_nothing(store, tmp_pat
     assert (prior_load.calls, posterior_load.calls) == ([], [])
 
 
-def test_step_one_applied_by_code_refuses_what_its_press_refuses(store, tmp_path, monkeypatch):
-    """Step 1 applied by code, asking nothing: a model the list does not hold, and one parameter inference cannot take,
-    answer False and apply nothing, the form's model as it was; a value the rules refuse is told as the press tells
-    it, and nothing is applied; a units file that cannot be read is told by its name, and nothing is applied. An
-    observation handed with no posterior to load before it is no link of the chain: its load follows the
-    posterior's."""
+def test_step_one_applied_by_code_refuses_what_its_press_refuses(store, tmp_path, monkeypatch, typed_listed):
+    """Step 1 applied by code, asking nothing: a model the list does not hold, and one neither the new design trains
+    nor today's design was made with, answer False and apply nothing, the form's model as it was; a choice the rules
+    refuse is told as the press tells it, and nothing is applied; a units file that cannot be read is told by its name,
+    and nothing is applied. An observation handed with no posterior to load before it is no link of the chain: its load
+    follows the posterior's."""
+    from core.gui import fields
+    from core.gui.panels.inference.config_tab import NOTHING_TO_READ_TEXT
     from tests._dialogs import all_asked, forget_asked
+    from tests._fixtures import TYPED_MODEL
     _a_launch_before(store, tmp_path, monkeypatch)
     window, _home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     first = inference.config_panel
     forget_asked()
-    assert first.apply_quietly("NADROWSKI", {"chi_mode": True, "chi_k_pad": 1}) is False
+    assert first.apply_quietly(TYPED_MODEL, {"sets": (), "learned": False}) is False
     assert [(one.title, one.sentence, one.beneath) for one in all_asked()] == [(
-        "Check your inputs", "Slots for driven recordings must be at least 2; got 1 (default 12).",
-        "Set it in 'Slots for driven recordings' on this page.")], all_asked()
+        "Check your inputs", NOTHING_TO_READ_TEXT, fields.fix_sentence("learned", here="model"))], all_asked()
     assert inference.session.draft is None
-    first.model_combo.setCurrentText("HOPF")
+    first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("largest"))
     assert first.apply_quietly("OWN_GONE", {"chi_mode": False}) is False
-    monkeypatch.setattr(first, "_unusable", lambda model: "cannot be inferred" if model == "NADROWSKI" else "")
-    assert first.apply_quietly("NADROWSKI", {"chi_mode": False}) is False
-    assert (first.model_combo.currentText(), inference.session.draft) == ("HOPF", None)
+    assert (first.model_combo.currentText(), first.experiment_choice.currentData(), inference.session.draft) == (
+        TYPED_MODEL, "largest", None)
     forget_asked()
     gone = tmp_path / "units of a rig since moved.txt"
     assert first.apply_quietly("HOPF", {"chi_mode": False, "units_override": str(gone)}) is False
@@ -8019,12 +8070,13 @@ def test_a_press_by_code_with_no_model_of_last_time_builds_nothing(store, tmp_pa
 
 # ══ Home: what was in use last time ══
 #: Home's sentence for what ``_a_launch_before`` leaves, without the plan, and its last words.
-_LAST_TIME = ("Last time: the model Nadrowski, the kind of observation set by the bounds file, the bounds file master.txt, "
-              "the prior retrain_prior, the posterior zz_trained")
+_LAST_TIME = ("Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, "
+              "the prior typed_prior, the posterior zz_sets")
 _UNTIL_PRESSED = ". Nothing is loaded until you press the button."
-#: A plan last used with Nadrowski: the frequency response with settings of its own, the rotation off, another bounds
-#: file than the one in use last time, and a setting of each later step that differs from its usual value.
-_ZZ_LAST = ("# Model and options\nchi_mode = on\nchi_n_freqs = 5\nreparam_rotate = off\nunits = kHz ms nm pN\n\n"
+#: A plan last used with the typed model: the hand-made features beside the generic numbers, no learned part, units
+#: typed, another bounds file than the one in use last time, and a setting of each later step that differs from its
+#: usual value.
+_ZZ_LAST = ("# Model and options\nsets = generic features\nlearned = off\nunits = nm ms pN kHz\n\n"
             "# Prior\nbounds = master_tier1.txt\nnum_iterations = 40\n\n"
             "# Training\nnum_runs = 7000\nhidden_features = 192\n")
 
@@ -8044,7 +8096,7 @@ def _press_continue(window, home) -> None:
         turn_until(app, lambda: bool(done))
 
 
-def test_nothing_is_loaded_before_the_press(store, tmp_path, monkeypatch):
+def test_nothing_is_loaded_before_the_press(store, tmp_path, monkeypatch, typed_listed):
     """A launch with what was in use last time remembered: Home names it and offers one press, and nothing is applied,
     loaded or started before that press. The launch asks the card nothing and starts no program; Parameter inference,
     opened, holds nothing, "Prior" reading "In use: nothing yet."; and Home, opened again, offers the same."""
@@ -8071,30 +8123,32 @@ def test_nothing_is_loaded_before_the_press(store, tmp_path, monkeypatch):
     assert (chains, started) == ([], []), "something was loaded or started before the press"
 
 
-def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store, tmp_path, monkeypatch):
-    """One press applies step 1 with the model and the kind of last time, selects the bounds file, and loads the prior
-    and then the posterior, each by its own step's load: the configuration in use is the one the Prior step built on
-    the bounds file, the prior and the posterior the records of last time. A load writes no history, leaves nothing to
-    acknowledge, and Home shows the real next step. What comes into use is remembered as it comes, as the press writes
-    it, over what was written otherwise before. With no plan, step 1's list of plans shows none."""
+def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store, tmp_path, monkeypatch, typed_listed):
+    """One press applies step 1 with the model and the experiment of last time, selects the bounds file, and loads the
+    prior and then the posterior, each by its own step's load: the configuration in use is the one the Prior step built
+    on the bounds file, the prior and the posterior the records of last time. A load writes no history, leaves nothing
+    to acknowledge, and Home shows the real next step. What comes into use is remembered as it comes, as the press
+    writes it, over what was written otherwise before. With no plan, step 1's list of plans shows none."""
     from pathlib import Path
     from core.gui import remembered, settings
+    from tests._fixtures import TYPED_MODEL
+    folder = TYPED_MODEL.lower()
     held = _a_launch_before(store, tmp_path, monkeypatch, **{
-        remembered.KIND_KEY: "0", remembered.BOUNDS_MODEL_KEY: None,
-        remembered.LAST_USED_KEY.format("nadrowski"): "zz_stale"})
-    prior_load, posterior_load = _the_loads(monkeypatch, store, held)
+        remembered.EXPERIMENT_KEY: "development", remembered.BOUNDS_MODEL_KEY: None,
+        remembered.LAST_USED_KEY.format(folder): "zz_stale"})
+    prior_load, posterior_load = _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     assert home._next_sentence.plain_text() == f"{_LAST_TIME}{_UNTIL_PRESSED}"
     _press_continue(window, home)
     inference = window.part("inference")
     session = inference.session
-    assert (session.draft.model, session.draft.chi_mode) == ("NADROWSKI", False)
-    assert session.inf_prior.id == held.prior and session.posterior.id == held.posterior
-    assert Path(session.cfg.sources["bounds"]).name == "master.txt" and session.cfg.model == "NADROWSKI"
+    assert (session.draft.model, session.draft.experiment) == (TYPED_MODEL, "development")
+    assert session.inf_prior.id == held.sets_prior and session.posterior.id == held.sets_posterior
+    assert Path(session.cfg.sources["bounds"]).name == "master.txt" and session.cfg.model == TYPED_MODEL
     (cfg, ref, build), _kwargs = prior_load.calls[0]
-    assert (cfg is session.cfg, ref, build, len(prior_load.calls)) == (True, held.prior, False, 1)
+    assert (cfg is session.cfg, ref, build, len(prior_load.calls)) == (True, held.sets_prior, False, 1)
     (cfg, prior, ref, train), kwargs = posterior_load.calls[0]
-    assert (cfg is session.cfg, prior is session.inf_prior, ref, train) == (True, True, held.posterior, False)
+    assert (cfg is session.cfg, prior is session.inf_prior, ref, train) == (True, True, held.sets_posterior, False)
     assert len(posterior_load.calls) == 1
     status = controller().status
     assert (status.live, status.unacknowledged_end, status.state) == (False, False, "idle"), status
@@ -8106,30 +8160,30 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     assert (first.plan_choice.currentText(), first.form.rows["plan"].line.words, first.fill_button.text()) == (
         "No plan", "", "Return the forms to the usual values")
     qs = settings.settings()
-    assert {key: settings.get_str(qs, key, "").lower() if key == remembered.KIND_KEY else settings.get_str(qs, key, "")
-            for key in (
-        remembered.MODEL_KEY, remembered.KIND_KEY, remembered.BOUNDS_KEY, remembered.BOUNDS_MODEL_KEY,
-        remembered.PRIOR_KEY, remembered.POSTERIOR_KEY, remembered.LAST_USED_KEY.format("nadrowski"))} == {
-        remembered.MODEL_KEY: "NADROWSKI", remembered.KIND_KEY: "false", remembered.BOUNDS_KEY: "master.txt",
-        remembered.BOUNDS_MODEL_KEY: "NADROWSKI", remembered.PRIOR_KEY: held.prior,
-        remembered.POSTERIOR_KEY: held.posterior, remembered.LAST_USED_KEY.format("nadrowski"): ""}
+    assert {key: settings.get_str(qs, key, "") for key in (
+        remembered.SETS_MODEL_KEY, remembered.EXPERIMENT_KEY, remembered.BOUNDS_KEY, remembered.BOUNDS_MODEL_KEY,
+        remembered.PRIOR_KEY, remembered.POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder))} == {
+        remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: "development",
+        remembered.BOUNDS_KEY: "master.txt", remembered.BOUNDS_MODEL_KEY: TYPED_MODEL,
+        remembered.PRIOR_KEY: held.sets_prior, remembered.POSTERIOR_KEY: held.sets_posterior,
+        remembered.LAST_USED_KEY.format(folder): ""}
 
 
-def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkeypatch):
+def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkeypatch, typed_listed):
     """The observation that came into use last time, while the posterior of last time stands, is named last in Home's
     sentence, and the one press loads it after the posterior, as the chain's third link: the narrowing round's own load
     of it on the configuration in use, a run that only loads and writes no history, which puts it in use. One its load
-    would refuse is not named, and nothing loads it: of another kind of observation than the one applied, recorded for
-    another model, or over the parameters in another order; nor one with no posterior of last time standing."""
+    would refuse is not named, and nothing loads it: one of today's design, recorded for another model, or over the
+    parameters in another order; nor one with no posterior of last time standing."""
     import json
     from core.artifacts import ArtifactStore
     from core.artifacts.store import MANIFEST
     from core.gui import remembered
     from core.gui.panels.inference.tsnpe_tab import TSNPEPanel
-    from tests._fixtures import _nad_cfg, write_observation
-    observed = write_observation(store, _nad_cfg(), name="cell_b", mode="spontaneous")
-    held = _a_launch_before(store, tmp_path, monkeypatch, **{remembered.OBSERVATION_KEY: observed})
-    _the_loads(monkeypatch, store, held)
+    from tests._fixtures import typed_cfg, write_observation
+    observed = write_observation(store, typed_cfg(), name="cell_b", mode="sets")
+    held = _a_launch_before(store, tmp_path, monkeypatch, **{remembered.SETS_OBSERVATION_KEY: observed})
+    _the_loads(monkeypatch, store, held, sets=True)
     loaded = []
     monkeypatch.setattr(ArtifactStore, "load_observation", lambda _store, cfg, ref: loaded.append((cfg, ref)) or (
         SimpleNamespace(kind="observation", id=ref, name="cell_b", manifest=None)))
@@ -8142,63 +8196,54 @@ def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkey
     spec = TSNPEPanel.run_spec(inference.tsnpe_panel, ArtifactStore.load_observation, store, None, observed)
     assert (spec.word, spec.loads_only, spec.keeps_files) == ("Observation load", True, False)
     assert not (tmp_path / "runs").exists() or list((tmp_path / "runs").iterdir()) == [], "a load wrote a history"
-    other = write_observation(store, _nad_cfg(chi_mode=True), name="cell_c", mode="chi")
-    remembered.put(remembered.OBSERVATION_KEY, other)
+    other = write_observation(store, typed_cfg(), name="cell_c", mode="spontaneous")
+    remembered.put(remembered.SETS_OBSERVATION_KEY, other)
     assert remembered.remembered_picks(store=store).observation is None
     for name, change in (("cell_d", lambda config: config.update(model="HOPF")),
                          ("cell_e", lambda config: config.update(param_keys=config["param_keys"][::-1]))):
-        ident = write_observation(store, _nad_cfg(), name=name, mode="spontaneous")
+        ident = write_observation(store, typed_cfg(), name=name, mode="sets")
         path = store.path("observation", ident) / MANIFEST
         manifest = json.loads(path.read_text(encoding="utf-8"))
         change(manifest["config"])
         path.write_bytes(json.dumps(manifest).encode("utf-8"))
-        remembered.put(remembered.OBSERVATION_KEY, ident)
+        remembered.put(remembered.SETS_OBSERVATION_KEY, ident)
         assert remembered.remembered_picks(store=store).observation is None, name
-    remembered.put(remembered.OBSERVATION_KEY, observed)
+    remembered.put(remembered.SETS_OBSERVATION_KEY, observed)
     assert remembered.remembered_picks(store=store).observation == observed
-    store.delete("posterior", held.posterior, force=True)
+    store.delete("posterior", held.sets_posterior, force=True)
     picks = remembered.remembered_picks(store=store)
-    assert (picks.prior, picks.posterior, picks.observation) == (held.prior, None, None), picks
+    assert (picks.prior, picks.posterior, picks.observation) == (held.sets_prior, None, None), picks
 
 
-@pytest.mark.parametrize("kind, plan", [(True, None), (True, _ZZ_LAST), (False, _ZZ_LAST)],
-                         ids=["no plan", "a plan of the same kind", "a plan of another kind"])
-def test_the_remembered_kind_is_passed_and_every_other_option_is_usual_or_the_plans(kind, plan, store, tmp_path,
-                                                                                    monkeypatch):
-    """Step 1 is applied with the kind of observation of last time, and every other setting at its usual value, or at the
-    plan's when a plan was last used, whatever step 1's form held before the press: a plan's own kind gives way to the
-    kind remembered, and reads as changed from the plan. The plan's other steps are filled, but for the batches, which
-    were remembered and are kept."""
-    from core import config
+@pytest.mark.parametrize("plan", [None, _ZZ_LAST], ids=["no plan", "a plan"])
+def test_the_remembered_experiment_is_passed_and_every_other_option_is_usual_or_the_plans(plan, store, tmp_path,
+                                                                                          monkeypatch, typed_listed):
+    """Step 1 is applied with the experiment of last time, and every other setting at its usual value, or at the plan's
+    when a plan was last used, whatever step 1's form held before the press. The plan's other steps are filled, but for
+    the batches, which were remembered and are kept."""
     from core.gui import remembered
-    held = _a_launch_before(store, tmp_path, monkeypatch, kind=kind, plan=plan,
-                            **{remembered.NUM_RUNS_KEY: "6000"})
-    _the_loads(monkeypatch, store, held)
+    from core.gui.session import HYBRID
+    held = _a_launch_before(store, tmp_path, monkeypatch, plan=plan, **{remembered.NUM_RUNS_KEY: "6000"})
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     first = inference.config_panel
-    rows = first.form.rows
-    rows["chi_n_freqs"].set_value(11)
-    rows["chi_k_pad"].set_value(14)
-    rows["reparam_rotate"].set_value(not config.REPARAM_ROTATE)
+    first.experiment_choice.setCurrentIndex(first.experiment_choice.findData("largest"))
+    first.sets_choice.features_box.setChecked(True)
+    first.sets_choice.learned_box.setChecked(False)
     first.units_choice.setCurrentIndex(first.units_choice.findData("typed"))
     first.units_text.setText("kHz ms nm pN")
     choose(monkeypatch, words="Continue with these")
     _press_continue(window, home)
     assert [one.title for one in all_asked()] == ["Continue with these?"], all_asked()
     draft = inference.session.draft
-    assert (draft.chi_mode, draft.units_override) == (kind, None if plan is None else ("kHz", "ms", "nm", "pN"))
-    if kind:
-        assert (draft.chi_k_pad, draft.chi_max_cycles) == (config.CHI_K_PAD, config.CHI_MAX_CYCLES)
+    assert draft.experiment == "development"
     if plan is None:
-        assert (draft.chi_n_freqs, draft.reparam_rotate, inference.plan_source) == (
-            config.CHI_N_FREQS, bool(config.REPARAM_ROTATE), None)
+        assert (draft.sets, draft.learned, draft.units_override, inference.plan_source) == (HYBRID, True, None, None)
         assert inference.posterior_panel.form.rows["num_runs"].value() == 6000
         return
-    assert (draft.chi_n_freqs, draft.reparam_rotate, inference.plan_source.name) == (
-        5 if kind else None, False, "zz_last")
-    kind_origin = rows["chi_mode"].origin.text().replace("\u200b", "")
-    assert kind_origin == ("from plan zz_last" if kind else "changed from the plan"), kind_origin
+    assert (draft.sets, draft.learned, draft.units_override, inference.plan_source.name) == (
+        (("generic", None), ("features", None)), False, ("nm", "ms", "pN", "kHz"), "zz_last")
     assert inference.prior_panel.form.rows["num_iterations"].value() == 40
     training = inference.posterior_panel.form.rows
     assert (training["num_runs"].value(), training["hidden_features"].value()) == (6000, 192)
@@ -8206,46 +8251,49 @@ def test_the_remembered_kind_is_passed_and_every_other_option_is_usual_or_the_pl
 
 
 @pytest.mark.parametrize("bounds", ["master.txt", None], ids=["a bounds file of last time", "none"])
-def test_the_plans_values_its_waiting_bounds_file_and_its_line_survive_the_press(bounds, store, tmp_path, monkeypatch):
+def test_the_plans_values_its_waiting_bounds_file_and_its_line_survive_the_press(bounds, store, tmp_path, monkeypatch,
+                                                                                 typed_listed):
     """Step 1's form shows another model than last time's as the press comes: the model of last time is put on the form
     first, which lets any plan in use go, and only then is the plan filled, so that its values, its bounds file and its
     line stand after the press, the form shows the model applied with nothing to apply, and step 1's list of plans
     stands on the plan as a fill from it leaves it. The bounds file of last time is selected over the plan's, which
     reads as changed from the plan; with none of last time, the plan's own file is selected once step 1 is applied, and
-    no prior is loaded. The kind of last time, not the plan's, is one change from the plan on each step's line."""
+    no prior is loaded."""
     from core.gui import remembered
-    held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST, **{remembered.BOUNDS_KEY: bounds})
-    prior_load, _posterior_load = _the_loads(monkeypatch, store, held)
+    from tests._fixtures import TYPED_MODEL
+    _hopf_listed(monkeypatch)
+    held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST, **{remembered.SETS_BOUNDS_KEY: bounds})
+    prior_load, _posterior_load = _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     inference.config_panel.model_combo.setCurrentText("HOPF")
     choose(monkeypatch, words="Continue with these")
     _press_continue(window, home)
-    assert all_asked()[-1].items[0] == "Model: Hopf becomes Nadrowski", all_asked()[-1].items
+    assert all_asked()[-1].items[0] == f"Model: Hopf becomes {TYPED_MODEL}", all_asked()[-1].items
     prior = inference.prior_panel
-    assert inference.plan_source.name == "zz_last" and inference.session.draft.model == "NADROWSKI"
+    assert inference.plan_source.name == "zz_last" and inference.session.draft.model == TYPED_MODEL
     assert inference.prior_panel.form.rows["num_iterations"].value() == 40
     origin = prior.form.rows["bounds"].origin.text().replace("\u200b", "")
     if bounds is None:
         assert (prior.bounds_picker.key(), origin, prior_load.calls) == ("master_tier1.txt", "from plan zz_last", [])
-        assert prior.plan_line.text().replace("\u200b", "") == "Plan: zz_last, 1 change"
+        assert prior.plan_line.text().replace("\u200b", "") == "Plan: zz_last"
     else:
         assert (prior.bounds_picker.key(), origin) == ("master.txt", "changed from the plan"), origin
-        assert prior.plan_line.text().replace("\u200b", "") == "Plan: zz_last, 2 changes"
-    assert inference.config_panel.plan_line.text().replace("\u200b", "") == "Plan: zz_last, 1 change"
+        assert prior.plan_line.text().replace("\u200b", "") == "Plan: zz_last, 1 change"
+    assert inference.config_panel.plan_line.text().replace("\u200b", "") == "Plan: zz_last"
     first = inference.config_panel
-    assert (first.model_combo.currentText(), first.nothing_to_apply()) == ("NADROWSKI", True)
+    assert (first.model_combo.currentText(), first.nothing_to_apply()) == (TYPED_MODEL, True)
     assert (first.plan_choice.currentData(), first.form.rows["plan"].line.words, first.fill_button.text()) == (
         "zz_last", "", "Fill the forms from this plan")
 
 
 def test_the_plan_in_use_after_the_press_holds_its_files_hash_and_the_moment_of_the_fill(store, tmp_path,
-                                                                                         monkeypatch):
+                                                                                         monkeypatch, typed_listed):
     """The press fills the plan last used: the plan in use holds that file's own hash, as the press read it, and the
     moment of the fill on the window's clock, as a fill from step 1's button does."""
     import hashlib
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     _press_continue(window, home)
     source = window.part("inference").plan_source
@@ -8253,25 +8301,27 @@ def test_the_plan_in_use_after_the_press_holds_its_files_hash_and_the_moment_of_
         "zz_last", hashlib.sha256(_ZZ_LAST.encode("utf-8")).hexdigest(), controller().now()), source
 
 
-def test_one_press_with_hopf_last_time_fills_hopfs_own_plan(store, tmp_path, monkeypatch):
-    """Hopf in use last time, with the plan last used with it, which names a bounds file of Hopf's own: the press reads
-    that plan from Hopf's own folder of plans, checked against Hopf's own folder of bounds files, and fills it, step 2's
-    list on that file, and applies step 1 with Hopf."""
+def test_one_press_with_another_model_last_time_fills_its_own_plan(store, tmp_path, monkeypatch, typed_listed):
+    """Hopf in use last time, listed as a model a training on sets of recordings trains, with the plan last used with
+    it, which names a bounds file of Hopf's own: the press reads that plan from Hopf's own folder of plans, checked
+    against Hopf's own folder of bounds files, and fills it, step 2's list on that file, and applies step 1 with
+    Hopf."""
     from core.gui import plans as window_plans
     from core.gui import remembered
     from tests._fixtures import _nad_cfg, _prior_artifact
+    _hopf_listed(monkeypatch)
     _prior_artifact(store, _nad_cfg(), name="zz_made")
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
     folder = window_plans.model_folder(root, "HOPF")
     folder.mkdir(parents=True)
     (folder / "zz_hopf.txt").write_bytes(b"# Prior\nbounds = cell.txt\n# Training\nnum_runs = 7000\n")
-    remembered.put_many([(remembered.MODEL_KEY, "HOPF"), (remembered.KIND_KEY, "false"),
+    remembered.put_many([(remembered.SETS_MODEL_KEY, "HOPF"), (remembered.EXPERIMENT_KEY, "development"),
                          (remembered.LAST_USED_KEY.format("hopf"), "zz_hopf")])
     window, home = _home_of_last_time(tmp_path)
     assert home._next_sentence.plain_text() == (
-        "Last time: the model Hopf, the kind of observation set by the bounds file, the plan zz_hopf. Nothing is "
-        "loaded until you press the button.")
+        "Last time: the model Hopf, the experiment development, the plan zz_hopf. Nothing is loaded until you press "
+        "the button.")
     _press_continue(window, home)
     inference = window.part("inference")
     assert (inference.session.draft.model, inference.plan_source.name) == ("HOPF", "zz_hopf")
@@ -8280,13 +8330,15 @@ def test_one_press_with_hopf_last_time_fills_hopfs_own_plan(store, tmp_path, mon
 
 
 @pytest.mark.parametrize("failing", ["prior", "posterior"])
-def test_a_load_that_fails_ends_the_chain_and_that_step_is_homes_next(failing, store, tmp_path, monkeypatch):
+def test_a_load_that_fails_ends_the_chain_and_that_step_is_homes_next(failing, store, tmp_path, monkeypatch,
+                                                                      typed_listed):
     """A load that fails ends the chain: what came before stays in use, the failure is told in the shared question, a
     load leaves nothing to acknowledge, and Home's next step is the step whose load failed."""
     from tests._dialogs import all_asked, forget_asked
+    from tests._fixtures import TYPED_MODEL
     held = _a_launch_before(store, tmp_path, monkeypatch)
     prior_load, posterior_load = _the_loads(monkeypatch, store, held, release=False)
-    loaded = SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior", manifest=store.get("prior", held.prior))
+    loaded, _trained = _records_of(store, held, sets=True)
     if failing == "prior":
         prior_load.fail(OSError("prior.pt cannot be read"))
     else:
@@ -8296,24 +8348,25 @@ def test_a_load_that_fails_ends_the_chain_and_that_step_is_homes_next(failing, s
     forget_asked()
     _press_continue(window, home)
     session = window.part("inference").session
-    assert session.draft.model == "NADROWSKI" and session.posterior is None
+    assert session.draft.model == TYPED_MODEL and session.posterior is None
     assert [(one.title, one.sentence) for one in all_asked()] == [("Error", f"{failing}.pt cannot be read")]
     assert not controller().status.unacknowledged_end
     if failing == "prior":
         assert session.inf_prior is None and posterior_load.calls == []
         assert home.next_heading.label.text() == "Next: build or load a prior"
     else:
-        assert session.inf_prior.id == held.prior
+        assert session.inf_prior.id == held.sets_prior
         assert home.next_heading.label.text() == "Next: start a training"
 
 
 @pytest.mark.parametrize("when", ["before Home reads", "between Home's reading and the press"])
 @pytest.mark.parametrize("cause", ["gone", "a problem"])
-def test_a_plan_gone_or_with_problems_is_left_out_and_the_press_goes_on(cause, when, store, tmp_path, monkeypatch):
+def test_a_plan_gone_or_with_problems_is_left_out_and_the_press_goes_on(cause, when, store, tmp_path, monkeypatch,
+                                                                        typed_listed):
     """A plan whose file is gone, or has a problem, when Home reads is not named; one that goes, or breaks, between Home's
     reading and the press is read again at the press: either way it is not filled, and the rest goes on."""
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     plan = held.folder / "zz_last.txt"
 
     def spoil() -> None:
@@ -8331,19 +8384,19 @@ def test_a_plan_gone_or_with_problems_is_left_out_and_the_press_goes_on(cause, w
         spoil()
     _press_continue(window, home)
     inference = window.part("inference")
-    assert inference.plan_source is None and inference.session.posterior.id == held.posterior
+    assert inference.plan_source is None and inference.session.posterior.id == held.sets_posterior
     assert inference.prior_panel.form.rows["num_iterations"].value() != 40
     assert home.next_heading.label.text() == "Next: check the posterior"
 
 
-def test_the_person_stays_on_home_through_the_first_press(store, tmp_path, monkeypatch):
+def test_the_person_stays_on_home_through_the_first_press(store, tmp_path, monkeypatch, typed_listed):
     """The first press builds Parameter inference with Home in sight, under the wait cursor, which is gone once the press
     returns; Home stays in sight through every load, the keyboard on its main button, the rail's foot saying each
     load, once a load; and the first opening of Parameter inference afterwards opens at the step in hand."""
     from PySide6.QtCore import Qt
     from core.gui.screens.inference_screen import InferenceScreen
     held = _a_launch_before(store, tmp_path, monkeypatch)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     home.next_button.setFocus(Qt.TabFocusReason)
     under, places, feet = [], [], []
@@ -8369,7 +8422,7 @@ def test_the_person_stays_on_home_through_the_first_press(store, tmp_path, monke
     assert window.current_place() == ("inference", "checks")
 
 
-def test_a_double_click_on_continue_with_these_does_what_one_click_does(store, tmp_path, monkeypatch):
+def test_a_double_click_on_continue_with_these_does_what_one_click_does(store, tmp_path, monkeypatch, typed_listed):
     """A double-click on "Continue with these", as Windows sends one (a press, a release, then a double-click and a
     release), presses it once: its second click does not press the button Home has drawn again by then, "Go to the
     run" while the prior loads, and the person stays on Home while the chain goes. A click made after it presses that
@@ -8397,17 +8450,15 @@ def test_a_double_click_on_continue_with_these_does_what_one_click_does(store, t
         ("home", None), "&Go to the run", True)
     mouse(QEvent.MouseButtonPress, QEvent.MouseButtonRelease)
     assert window.current_place() == ("inference", "prior")
-    prior_load.release(SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior",
-                                       manifest=store.get("prior", held.prior)))
+    made, trained = _records_of(store, held, sets=True)
+    prior_load.release(made)
     turn_until(app, posterior_load.started.is_set)
-    posterior_load.release(SimpleNamespace(kind="posterior", id=held.posterior, name="zz_trained",
-                                           manifest=store.get("posterior", held.posterior),
-                                           posterior=SimpleNamespace(truncation=None)))
+    posterior_load.release(trained)
     turn_until(app, lambda: not inference.loads.is_going() and not controller().is_live())
     assert (inference.loads.why, len(prior_load.calls), len(posterior_load.calls)) == ("", 1, 1)
 
 
-def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monkeypatch):
+def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monkeypatch, typed_listed):
     """Home reads what was in use last time once, as it is built, and again only after a run has ended, as it is opened
     with no run live, when the store changes, and when a chain of loads has ended: never at a change of the run's
     status, and not when it is opened during a run, which keeps the last reading and reads no plan and no record's
@@ -8420,7 +8471,7 @@ def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monk
     from tests._fixtures import readings_of_a_run
     app = qt_app()
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=_ZZ_LAST)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     _a_kept_training(store, held, set_whole=False)            # in the store, offered by no button
     reads, real = [], remembered.remembered_picks
     monkeypatch.setattr(remembered, "remembered_picks",
@@ -8453,7 +8504,7 @@ def test_home_reads_the_picks_once_until_something_changes(store, tmp_path, monk
 
 @pytest.mark.parametrize("why", ["the prior deleted since Home read", "the posterior deleted during the prior's load",
                                  "a narrowed posterior answered Cancel", "a narrowed posterior answered Load"])
-def test_a_link_that_does_not_start_leaves_home_on_its_step(why, store, tmp_path, monkeypatch):
+def test_a_link_that_does_not_start_leaves_home_on_its_step(why, store, tmp_path, monkeypatch, typed_listed):
     """A load that starts no run ends the chain, and what came before stays: a prior deleted since Home read it is no
     longer in the Prior step's list; a posterior deleted while the prior loads is no longer in the Training step's; a
     posterior from a narrowing round asks its question over Home, inside its link, and "Cancel" starts nothing. Home's
@@ -8461,21 +8512,23 @@ def test_a_link_that_does_not_start_leaves_home_on_its_step(why, store, tmp_path
     from tests._dialogs import all_asked, choose, forget_asked
     narrowed = why.startswith("a narrowed")
     held = _a_launch_before(store, tmp_path, monkeypatch, narrowed=narrowed)
-    prior_load, posterior_load = _the_loads(monkeypatch, store, held, release=why != "the posterior deleted during "
-                                                                                  "the prior's load")
+    prior_load, posterior_load = _the_loads(monkeypatch, store, held, sets=True,
+                                            release=why != "the posterior deleted during the prior's load")
     window, home = _home_of_last_time(tmp_path)
     forget_asked()
     if why == "the prior deleted since Home read":
-        store.delete("prior", held.prior, force=True)
+        for ident in (held.sets_prior, held.prior):
+            store.delete("prior", ident, force=True)
     elif why == "a narrowed posterior answered Load":
         choose(monkeypatch, words="Load this posterior")
     app = qt_app()
     if why == "the posterior deleted during the prior's load":
         home.next_button.click()
         turn_until(app, prior_load.started.is_set)
-        store.delete("posterior", held.posterior)
-        prior_load.release(SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior",
-                                           manifest=store.get("prior", held.prior)))
+        made = _records_of(store, held, sets=True)[0]
+        for ident in (held.sets_posterior, held.posterior):
+            store.delete("posterior", ident)
+        prior_load.release(made)
         inference = window.part("inference")
         turn_until(app, lambda: not inference.loads.is_going() and not controller().is_live())
         window.go_to("inference", "infer")
@@ -8494,10 +8547,10 @@ def test_a_link_that_does_not_start_leaves_home_on_its_step(why, store, tmp_path
         assert "Error. No prior is saved yet: build one with 'Build a new prior instead…'." in said(
             inference.prior_panel), said(inference.prior_panel)
     elif why == "a narrowed posterior answered Load":
-        assert session.posterior.id == held.posterior
+        assert session.posterior.id == held.sets_posterior
         assert all_asked()[-1].title == "Load a posterior from a narrowing round?"
     else:
-        assert session.inf_prior.id == held.prior and session.posterior is None and posterior_load.calls == []
+        assert session.inf_prior.id == held.sets_prior and session.posterior is None and posterior_load.calls == []
         assert heading == "Next: start a training", heading
         if why == "the posterior deleted during the prior's load":
             assert ("Error. No posterior is saved yet: start a training with 'Set up a training instead…'." in
@@ -8507,7 +8560,7 @@ def test_a_link_that_does_not_start_leaves_home_on_its_step(why, store, tmp_path
 
 
 @pytest.mark.parametrize("plan", [None, _ZZ_LAST], ids=["no plan", "a plan"])
-def test_what_was_typed_before_the_press_is_what_the_press_sets(plan, store, tmp_path, monkeypatch):
+def test_what_was_typed_before_the_press_is_what_the_press_sets(plan, store, tmp_path, monkeypatch, typed_listed):
     """The press asks first, naming each value a person typed on the forms before it and did not apply that it would
     set to another; answered, what was typed is set as the press sets it: on step 1 every setting is put back to its
     usual value, or the plan's; on steps 2 and 3, with a plan, every setting the plan holds takes its value and every
@@ -8515,11 +8568,11 @@ def test_what_was_typed_before_the_press_is_what_the_press_sets(plan, store, tmp
     value put back from last time and not touched since is kept, with a plan or without, and is not named."""
     from core.gui import remembered
     held = _a_launch_before(store, tmp_path, monkeypatch, plan=plan, **{remembered.NUM_RUNS_KEY: "6000"})
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     first, prior, training = inference.config_panel, inference.prior_panel, inference.posterior_panel
-    first.form.rows["reparam_rotate"].set_value(False)
+    first.sets_choice.features_box.setChecked(True)
     prior.form.rows["num_iterations"].set_value(45)
     usual_sets = prior.form.rows["max_sets"].usual()
     prior.form.rows["max_sets"].set_value(usual_sets - 25000)
@@ -8528,21 +8581,23 @@ def test_what_was_typed_before_the_press_is_what_the_press_sets(plan, store, tmp
     _press_continue(window, home)
     named = all_asked()[-1].items
     if plan is None:
-        assert named == ("Rotation: off becomes on",), named
+        assert named == ("Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+                         "numbers",), named
     else:                                               # the network width typed is its usual value: no choice
         assert named == ("Sweep rounds: 45 becomes 40", f"Stable sets to collect: {usual_sets - 25000:,} becomes "
                          f"{usual_sets:,}"), named
-    typed = (inference.session.draft.reparam_rotate, prior.form.rows["num_iterations"].value(),
+    draft = inference.session.draft
+    typed = ((draft.sets, draft.learned), prior.form.rows["num_iterations"].value(),
              prior.form.rows["max_sets"].value(), training.form.rows["hidden_features"].value(),
              training.form.rows["num_runs"].value())
     if plan is None:
-        from core import config
-        assert typed == (bool(config.REPARAM_ROTATE), 45, usual_sets - 25000, 128, 6000), typed
+        from core.gui.session import HYBRID
+        assert typed == ((HYBRID, True), 45, usual_sets - 25000, 128, 6000), typed
     else:
-        assert typed == (False, 40, usual_sets, 192, 6000), typed
+        assert typed == (((("generic", None), ("features", None)), False), 40, usual_sets, 192, 6000), typed
 
 
-def test_an_error_inside_the_press_goes_where_every_error_goes(store, tmp_path, monkeypatch):
+def test_an_error_inside_the_press_goes_where_every_error_goes(store, tmp_path, monkeypatch, typed_listed):
     """An error raised inside the press goes to the program's last resort, as every error does, and the wait cursor goes
     with the press."""
     import sys
@@ -8561,12 +8616,12 @@ def test_an_error_inside_the_press_goes_where_every_error_goes(store, tmp_path, 
     assert QApplication.overrideCursor() is None and not controller().is_live()
 
 
-def test_the_first_time_page_stands_before_what_was_in_use_last_time(store, tmp_path, monkeypatch):
+def test_the_first_time_page_stands_before_what_was_in_use_last_time(store, tmp_path, monkeypatch, typed_listed):
     """A model applied last time and nothing made since, no record and no run: Home opens on its first-time page, its four
     choices, and offers no "Continue with these"; with one record made, it offers it."""
     from core.gui import remembered
-    from tests._fixtures import _nad_cfg, _prior_artifact
-    remembered.put_many([(remembered.MODEL_KEY, "NADROWSKI"), (remembered.KIND_KEY, "true")])
+    from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact
+    remembered.put_many([(remembered.SETS_MODEL_KEY, TYPED_MODEL), (remembered.EXPERIMENT_KEY, "largest")])
     window, home = _home_of_last_time(tmp_path)
     assert home.is_first_time() and not home._next_block.isVisibleTo(home)
     _prior_artifact(store, _nad_cfg(), name="zz_made")
@@ -8574,8 +8629,8 @@ def test_the_first_time_page_stands_before_what_was_in_use_last_time(store, tmp_
     window.go_to("home")
     assert not home.is_first_time() and home.next_button.text() == "&Continue with these"
     assert home._next_sentence.plain_text() == (
-        "Last time: the model Nadrowski, the frequency response as the kind of observation. Nothing is loaded until you "
-        "press the button.")
+        "Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment largest. Nothing is loaded until you press the "
+        "button.")
 
 
 # ── after a reopening: Continue and Resume ──
@@ -8661,7 +8716,7 @@ def _row_of(page, kept):
     return next(parts for offer, parts in page._kept_rows if offer.kept == kept)
 
 
-def test_home_offers_continue_from_batch_n_in_a_fresh_window(store, tmp_path, monkeypatch):
+def test_home_offers_continue_from_batch_n_in_a_fresh_window(store, tmp_path, monkeypatch, typed_listed):
     """A training that failed with its simulation set unfinished, after a reopening: Home's next step is to continue
     it from the batch its set holds, named in the button, and the rail's Training row says the batch; while nobody has
     seen how it ended, the same button stands under its end's sentence with "See what happened" beside it, which opens
@@ -8686,7 +8741,7 @@ def test_home_offers_continue_from_batch_n_in_a_fresh_window(store, tmp_path, mo
     assert window.current_place() == ("inference", "training") and not controller().status.unacknowledged_end
 
 
-def test_older_files_are_read_as_holding_no_settings(store, tmp_path, monkeypatch):
+def test_older_files_are_read_as_holding_no_settings(store, tmp_path, monkeypatch, typed_listed):
     """A failed training whose history holds no settings, as one written before they were kept: Home says how it ended
     and offers to see it, with no link beside; once seen, Home's next step is the ordinary one, and the rail's Training
     row says nothing of its batches."""
@@ -8701,7 +8756,8 @@ def test_older_files_are_read_as_holding_no_settings(store, tmp_path, monkeypatc
     assert "Unfinished" not in window.shell.rail.row("training").accessibleName()
 
 
-def test_the_page_it_opens_has_name_and_note_blank_and_the_earlier_name_as_a_hint(store, tmp_path, monkeypatch):
+def test_the_page_it_opens_has_name_and_note_blank_and_the_earlier_name_as_a_hint(store, tmp_path, monkeypatch,
+                                                                                  typed_listed):
     """"Continue from batch N" pressed after a reopening: step 1 applied with the run's model and options, its bounds
     file selected and its prior loaded by step 2's own load, then the Training step shown with the values the run was
     started with (a value its history holds as text stays text, and the field's own rule says so), "Only continue"
@@ -8736,7 +8792,7 @@ def test_the_page_it_opens_has_name_and_note_blank_and_the_earlier_name_as_a_hin
     assert all_asked() == [], "the Continue asked a question with nothing held"
 
 
-def test_continue_passes_the_must_continue_policy_and_asks_no_consent(store, tmp_path, monkeypatch):
+def test_continue_passes_the_must_continue_policy_and_asks_no_consent(store, tmp_path, monkeypatch, typed_listed):
     """Once the forms are filled, the Training page's button says "Continue from batch 236" at the batches its reading
     finds (the choice of "Only continue" and an unfinished set of these settings), and its press, with a name typed,
     hands the stage "Only continue" and no consent to start a new set, and asks nothing."""
@@ -8791,7 +8847,7 @@ def _a_failed_round(store, tmp_path, held, observed, *, batches=236, directions=
                          settings=given)
 
 
-def test_continue_fills_the_rounds_form_and_passes_the_must_continue_policy(store, tmp_path, monkeypatch):
+def test_continue_fills_the_rounds_form_and_passes_the_must_continue_policy(store, tmp_path, monkeypatch, typed_listed):
     """A narrowing round that failed with its set unfinished, after a reopening: Home offers "Continue from batch 236";
     the press applies step 1, loads the prior, the posterior it narrows and its observation, and, once step 1 stands,
     fills the round's form from its history through the plan's fill, under the round's own heading: its fit's
@@ -8847,7 +8903,8 @@ def test_continue_fills_the_rounds_form_and_passes_the_must_continue_policy(stor
     assert all_asked() == [], "the press asked a question"
 
 
-def test_a_rounds_history_that_names_no_directions_leaves_the_form_as_it_stands(store, tmp_path, monkeypatch):
+def test_a_rounds_history_that_names_no_directions_leaves_the_form_as_it_stands(store, tmp_path, monkeypatch,
+                                                                                typed_listed):
     """A narrowing round's history that holds no number of directions, as the history of every resumed round holds
     none (a kept round's record keeps its region, never the number of directions it was asked for): Home's "Continue
     from batch 236" fills the round's form from it as from any other, its level and its fit's settings, and leaves
@@ -8981,7 +9038,7 @@ def test_continue_from_batch_n_is_let_go_once_what_the_round_continues_has_chang
 
 
 @pytest.mark.parametrize("which", ["training", "narrowing round"])
-def test_a_continue_fills_only_the_forms_its_run_reads(which, store, tmp_path, monkeypatch):
+def test_a_continue_fills_only_the_forms_its_run_reads(which, store, tmp_path, monkeypatch, typed_listed):
     """"Continue from batch N" fills, from its run's history, only the forms of what that run reads: Training's the
     model's, the prior's and its own; a narrowing round's the model's, the prior's and the round's. Every other step's
     form is left as it is: a value remembered from last time stands, and so does one typed in this launch."""
@@ -9019,7 +9076,8 @@ def test_a_continue_fills_only_the_forms_its_run_reads(which, store, tmp_path, m
 
 
 @pytest.mark.parametrize("gone", ["the posterior it narrows", "its observation"])
-def test_a_rounds_continue_whose_records_are_gone_says_so_and_lets_nothing_go(gone, store, tmp_path, monkeypatch):
+def test_a_rounds_continue_whose_records_are_gone_says_so_and_lets_nothing_go(gone, store, tmp_path, monkeypatch,
+                                                                              typed_listed):
     """A narrowing round's "Continue from batch 236" whose posterior it narrows, or whose observation, is no longer in
     Records: said under the Narrowing round step's heading, the step shown with its form, and nothing is asked,
     applied, loaded or let go."""
@@ -9052,7 +9110,8 @@ def test_a_rounds_continue_whose_records_are_gone_says_so_and_lets_nothing_go(go
 @pytest.mark.parametrize("cause", ["bounds edited", "bounds gone", "bounds renamed in its capitals", "units gone",
                                    "units changed", "typed limits with a forcing section", "prior deleted",
                                    "card gone", "a library changed", "model gone", "a bounds line its reader refuses"])
-def test_a_kept_training_whose_files_have_moved_says_why_before_anything_is_read(cause, store, tmp_path, monkeypatch):
+def test_a_kept_training_whose_files_have_moved_says_why_before_anything_is_read(cause, store, tmp_path, monkeypatch,
+                                                                                 typed_listed):
     """A kept training whose world has moved since it was kept, after a reopening, each cause alone: its Resume says
     why on its row, in words, and nothing is read, applied, loaded or started, and the store is as it was; nothing
     raises. What is said is the cause's sentence and nothing more. A library changed is the record's own reason, said
@@ -9147,7 +9206,7 @@ def test_a_kept_training_whose_files_have_moved_says_why_before_anything_is_read
     assert {kind: sorted(s.id for s in store.list(kind)) for kind in kinds} == records, "the store changed"
 
 
-def test_a_torn_kept_training_is_refused_and_offers_delete(store, tmp_path, monkeypatch):
+def test_a_torn_kept_training_is_refused_and_offers_delete(store, tmp_path, monkeypatch, typed_listed):
     """A kept training the listing finds resumable whose saved passes cannot be read: its Resume is refused by the
     stage before anything is spent, the refusal is said on its row with "Delete" beside it and no Resume, and "Delete",
     asked first with "Keep it" preselected, removes the record and the list is read again."""
@@ -9178,7 +9237,7 @@ def test_a_torn_kept_training_is_refused_and_offers_delete(store, tmp_path, monk
     assert [k for k in store.list("fit") if k.id == kept] == [] and not page.kept_block.isVisibleTo(page)
 
 
-def test_resume_sends_only_the_kept_training_and_rebuilds_from_its_record(store, tmp_path, monkeypatch):
+def test_resume_sends_only_the_kept_training_and_rebuilds_from_its_record(store, tmp_path, monkeypatch, typed_listed):
     """A Resume, with step 1's form on Hopf and the Training page's settings at other values:
     step 1 applied with the record's model and options, its prior loaded on the configuration its record rebuilds, and
     the stage handed the four arguments with the kept training named and nothing else of a form; the run is named and
@@ -9208,7 +9267,7 @@ def test_resume_sends_only_the_kept_training_and_rebuilds_from_its_record(store,
         "hidden_features"] == 8
 
 
-def test_a_kept_training_with_no_name_asks_for_one_at_resume(store, tmp_path, monkeypatch):
+def test_a_kept_training_with_no_name_asks_for_one_at_resume(store, tmp_path, monkeypatch, typed_listed):
     """A kept training with no name asks for one at its Resume; the name typed is handed to the stage, and the Resume's
     history keeps it; "Cancel" starts nothing."""
     from tests._fixtures import asked, choose
@@ -9230,7 +9289,8 @@ def test_a_kept_training_with_no_name_asks_for_one_at_resume(store, tmp_path, mo
     assert controller().model.spec.settings["name"] == "retrain_9", "the Resume's history names no name"
 
 
-def test_a_kept_training_whose_name_is_taken_since_asks_for_another_at_resume(store, tmp_path, monkeypatch):
+def test_a_kept_training_whose_name_is_taken_since_asks_for_another_at_resume(store, tmp_path, monkeypatch,
+                                                                              typed_listed):
     """A kept training whose name another posterior has taken since asks for another at its Resume, saying why, before
     anything is let go or loaded: the stage would refuse the taken name at its entry, and its sentence names the field
     of a new training. "Cancel" starts nothing; the name typed is handed to the stage, and the Resume's history keeps
@@ -9255,7 +9315,7 @@ def test_a_kept_training_whose_name_is_taken_since_asks_for_another_at_resume(st
     assert controller().model.spec.settings["name"] == "retrain_9", "the Resume's history names the name taken"
 
 
-def test_resume_asks_before_it_lets_go_of_what_is_held(store, tmp_path, monkeypatch):
+def test_resume_asks_before_it_lets_go_of_what_is_held(store, tmp_path, monkeypatch, typed_listed):
     """A Resume while the session holds a prior asks first, "Keep this session" preselected, naming what it lets go:
     kept, nothing is applied or loaded; answered the other way, the kept training's model and prior come into use."""
     from tests._fixtures import asked, choose
@@ -9286,7 +9346,7 @@ def test_resume_asks_before_it_lets_go_of_what_is_held(store, tmp_path, monkeypa
     assert inference.session is not before and posterior_load.calls[-1][1]["resume_fit"] == kept
 
 
-def test_the_training_steps_list_reads_once_and_never_while_a_run_is_live(store, tmp_path, monkeypatch):
+def test_the_training_steps_list_reads_once_and_never_while_a_run_is_live(store, tmp_path, monkeypatch, typed_listed):
     """The kept trainings are read with the Training step's own readings (as it is shown and at "Check again"), never
     at the reading after the typing stops, and never while a run is live, whatever is opened or changed then; the run's
     end reads them."""
@@ -9317,7 +9377,7 @@ def test_the_training_steps_list_reads_once_and_never_while_a_run_is_live(store,
     assert len(reads) > first + 1, "the run's end did not read the kept trainings"
 
 
-def test_a_run_of_this_window_lists_as_running_and_offers_nothing(store, tmp_path, monkeypatch):
+def test_a_run_of_this_window_lists_as_running_and_offers_nothing(store, tmp_path, monkeypatch, typed_listed):
     """While a Resume's run trains a kept training, its row says a run of this window trains it and offers neither
     Resume nor Delete, and every other row's buttons are greyed."""
     from core import orchestrator
@@ -9343,7 +9403,8 @@ def test_a_run_of_this_window_lists_as_running_and_offers_nothing(store, tmp_pat
     turn_until(app, lambda: not controller().is_live())
 
 
-def test_the_past_view_offers_what_the_run_can_do_and_discard_deletes_the_kept_training(store, tmp_path, monkeypatch):
+def test_the_past_view_offers_what_the_run_can_do_and_discard_deletes_the_kept_training(store, tmp_path, monkeypatch,
+                                                                                        typed_listed):
     """The page of a training that failed in its fit, opened from "Last runs" after a reopening, offers "Resume the
     training" and "Discard": "Discard" deletes the training it kept, and Home offers it no more; the page of a training
     to continue offers "Continue from batch N", whose press is Home's."""
@@ -9376,7 +9437,8 @@ def test_the_past_view_offers_what_the_run_can_do_and_discard_deletes_the_kept_t
     assert home.next_button.text() != "&Resume"
 
 
-def test_the_past_views_discard_asks_first_as_the_list_of_kept_trainings_asks(store, tmp_path, monkeypatch):
+def test_the_past_views_discard_asks_first_as_the_list_of_kept_trainings_asks(store, tmp_path, monkeypatch,
+                                                                              typed_listed):
     """"Discard" on the past view of a reopened training asks, before it deletes anything, the question the Training
     step's list of kept trainings asks before its Delete, in the same words: its title, the epochs it deletes, "Keep it"
     preselected and the other answer drawn as losing work. "Keep it" deletes nothing and leaves the offer as it stands;
@@ -9408,7 +9470,8 @@ def test_the_past_views_discard_asks_first_as_the_list_of_kept_trainings_asks(st
     assert store.list("fit") == [] and not past.resume_button.isVisibleTo(past), "Delete it deleted nothing"
 
 
-def test_a_page_never_offers_resume_where_the_record_says_it_cannot_be_resumed(store, tmp_path, monkeypatch):
+def test_a_page_never_offers_resume_where_the_record_says_it_cannot_be_resumed(store, tmp_path, monkeypatch,
+                                                                               typed_listed):
     """A kept training that cannot be resumed (its simulation set no longer whole) is offered nowhere: not on Home,
     not by a Resume on its row in the Training step's list, which says why, says nothing of what a resume does and
     keeps "Delete", and not on the past view of the run that kept it."""
@@ -9428,7 +9491,8 @@ def test_a_page_never_offers_resume_where_the_record_says_it_cannot_be_resumed(s
     assert not past.resume_button.isVisibleTo(past) and not past.discard_kept_button.isVisibleTo(past)
 
 
-def test_a_kept_training_whose_prior_is_gone_is_offered_nowhere_and_says_why(store, tmp_path, monkeypatch):
+def test_a_kept_training_whose_prior_is_gone_is_offered_nowhere_and_says_why(store, tmp_path, monkeypatch,
+                                                                             typed_listed):
     """A kept training whose prior is no longer in Records, after a reopening, a run's history naming it: Home offers
     no Resume; its row in the Training step's list offers none and says why before any press, in the words its Resume's
     refusal says, says nothing of what a resume does, and keeps "Delete"; and the past view of the run that kept it
@@ -9485,7 +9549,8 @@ def _the_then_above_the_now(past, then: str, now: str) -> None:
         "the notice does not stand under the run's sentence")
 
 
-def test_a_kept_training_another_program_writes_reaches_home_at_its_next_opening(store, tmp_path, monkeypatch):
+def test_a_kept_training_another_program_writes_reaches_home_at_its_next_opening(store, tmp_path, monkeypatch,
+                                                                                 typed_listed):
     """A kept training written while the window is open, by another program (the command-line tool's training stopped
     at a pass), is offered by Home at its next opening, and by the Training step at its next reading; nothing watches
     the store's folder in between."""
@@ -9512,7 +9577,7 @@ def _set_of(tmp_path, batches, *, complete=False):
     return folder
 
 
-def test_home_presses_the_pages_own_offer_for_a_training_of_this_launch(store, tmp_path, monkeypatch):
+def test_home_presses_the_pages_own_offer_for_a_training_of_this_launch(store, tmp_path, monkeypatch, typed_listed):
     """A training of this launch that fails with batches saved, a posterior held: Home's "Continue from batch N" opens
     the run's page and presses its own button, which repeats the run's own call into the session as it stands, the
     one new argument the policy that must continue; no step is applied anew, the posterior held stays, and no name is
@@ -9560,7 +9625,7 @@ def test_home_presses_the_pages_own_offer_for_a_training_of_this_launch(store, t
     turn_until(app, lambda: not controller().is_live())
 
 
-def test_the_repeats_of_a_continue_after_a_reopening_send_its_own_call(store, tmp_path, monkeypatch):
+def test_the_repeats_of_a_continue_after_a_reopening_send_its_own_call(store, tmp_path, monkeypatch, typed_listed):
     """"Continue from batch N" after a reopening, a name typed: its call holds the policy that must continue, the name
     and no consent to a new set; when it fails with batches saved, the page's own "Continue from batch N" repeats that
     call, and a try after the graphics card ran out of memory repeats it again, each with the same keywords."""
@@ -9604,7 +9669,8 @@ def test_the_repeats_of_a_continue_after_a_reopening_send_its_own_call(store, tm
     turn_until(app, lambda: not controller().is_live())
 
 
-def test_a_resumes_repeat_keeps_the_kept_training_and_sends_nothing_of_the_forms(store, tmp_path, monkeypatch):
+def test_a_resumes_repeat_keeps_the_kept_training_and_sends_nothing_of_the_forms(store, tmp_path, monkeypatch,
+                                                                                 typed_listed):
     """A Resume that fails in its fit: the page's "Resume the training" repeats the Resume's own call, the kept training
     named and nothing of the forms, whatever they hold by then."""
     from core import orchestrator
@@ -9639,7 +9705,7 @@ def test_a_resumes_repeat_keeps_the_kept_training_and_sends_nothing_of_the_forms
 
 
 def test_a_resume_refused_before_anything_is_read_is_said_on_its_row_until_the_next_reading(store, tmp_path,
-                                                                                            monkeypatch):
+                                                                                            monkeypatch, typed_listed):
     """What stops a Resume before anything is read, and that the list's reading does not ask (here the graphics card it
     was trained on gone), is said on the kept training's row in the Training step's list, in place of its "Resume",
     with "Delete" kept beside it, until the list is next read, which asks again."""
@@ -9662,7 +9728,8 @@ def test_a_resume_refused_before_anything_is_read_is_said_on_its_row_until_the_n
         "what was said on the row outlived the list's next reading")
 
 
-def test_a_store_that_keeps_no_training_is_never_asked_for_its_kept_trainings(store, tmp_path, monkeypatch):
+def test_a_store_that_keeps_no_training_is_never_asked_for_its_kept_trainings(store, tmp_path, monkeypatch,
+                                                                              typed_listed):
     """With no kept training in the store, no reading asks for the kept trainings: the Training step shown and its
     "Check again", Home's opening, a store change and a run's end each list the kind and stop there."""
     from core.gui.panels.inference_tabs import InferPanel
@@ -9743,15 +9810,14 @@ def _put_back(case, store, tmp_path):
 
 
 def _on_the_steps(inference):
-    """What steps 1 and 2 show after a Resume or a Continue: the model, the kind, the slots and the lock-in limit of the
-    frequency response, the rotation, the units' choice and the units typed, or the item of a units file of its own,
-    and the bounds file step 2's list selects."""
-    step_one, rows = inference.config_panel, inference.config_panel.form.rows
-    chi = step_one.kind_choice.currentData() is True
+    """What steps 1 and 2 hold after a Resume or a Continue: the model shown, the kind, the slots and the lock-in limit
+    of the frequency response and the rotation the draft holds (which no row of step 1 shows), the units' choice and the
+    units typed, or the item of a units file of its own, and the bounds file step 2's list selects."""
+    step_one, draft = inference.config_panel, inference.session.draft
+    chi = draft.chi_mode is True
     units = step_one.units_choice.currentData()
-    return (step_one.model_combo.currentText(), step_one.kind_choice.currentData(),
-            rows["chi_k_pad"].value() if chi else None, rows["chi_max_cycles"].value() if chi else None,
-            step_one.rot_choice.currentData(), units,
+    return (step_one.model_combo.currentText(), draft.chi_mode, draft.chi_k_pad if chi else None,
+            draft.chi_max_cycles if chi else None, draft.reparam_rotate, units,
             step_one.units_text.text() if units == "typed" else step_one.units_choice.currentText() if units == "own"
             else "", inference.prior_panel.bounds_picker.key())
 
@@ -9770,7 +9836,7 @@ def _as_made(cfg, model, listed, units_words, units_file=None):
 
 @pytest.mark.parametrize("case", list(_PUT_BACK))
 def test_resume_puts_the_records_settings_on_the_steps_and_loads_its_prior_on_its_record(case, store, tmp_path,
-                                                                                         monkeypatch):
+                                                                                         monkeypatch, typed_listed):
     """A Resume after a reopening, the device check standing in for a graphics card, of a training kept on the
     processor: step 1 shows the record's model, kind, slots, lock-in limit and rotation, and its units as the record
     names them (the model's file; units typed; a units file of its own shown typed with its words, the step holding the
@@ -9859,7 +9925,7 @@ def test_resume_puts_the_records_settings_on_the_steps_and_loads_its_prior_on_it
 
 
 @pytest.mark.parametrize("case", list(_PUT_BACK)[:4])
-def test_continue_puts_the_runs_own_settings_on_the_steps(case, store, tmp_path, monkeypatch):
+def test_continue_puts_the_runs_own_settings_on_the_steps(case, store, tmp_path, monkeypatch, typed_listed):
     """"Continue from batch N" after a reopening, for a training of Nadrowski on master.txt, of Hopf's first file, of
     the tier-1 box with units typed, slots 14, lock-in 6.5 and the frequency response, and of a units file of its own:
     step 1 shows the run's model, kind, slots, lock-in limit, rotation and units (that file as the units row's third
@@ -9892,7 +9958,7 @@ def test_continue_puts_the_runs_own_settings_on_the_steps(case, store, tmp_path,
     assert loaded == made, {key: (made[key], loaded.get(key)) for key in made if made[key] != loaded.get(key)}
 
 
-def test_home_presses_the_pages_own_resume_for_a_training_of_this_launch(store, tmp_path, monkeypatch):
+def test_home_presses_the_pages_own_resume_for_a_training_of_this_launch(store, tmp_path, monkeypatch, typed_listed):
     """A training of this launch that fails in its fit, its set whole and its training kept, a posterior held: Home
     offers to resume it, not to fit again on the set its kept training trains on (the run's history names the set by
     its whole path), and its press opens the run's page and repeats the run's own call with the kept training named, no
@@ -9944,7 +10010,8 @@ def test_home_presses_the_pages_own_resume_for_a_training_of_this_launch(store, 
     turn_until(app, lambda: not controller().is_live())
 
 
-def test_a_whole_set_with_a_resumable_kept_training_on_it_is_resumed_not_fitted_again(store, tmp_path, monkeypatch):
+def test_a_whole_set_with_a_resumable_kept_training_on_it_is_resumed_not_fitted_again(store, tmp_path, monkeypatch,
+                                                                                      typed_listed):
     """After a reopening, a training that failed with its set whole, its history naming the set by its whole path as
     the run's own line does, and a kept training on that set saved before the run's end: Home offers to resume the kept
     training, and nothing offers "Fit again"."""
@@ -9960,7 +10027,7 @@ def test_a_whole_set_with_a_resumable_kept_training_on_it_is_resumed_not_fitted_
 
 
 def test_the_past_view_of_a_training_to_continue_offers_its_continue_and_a_finished_run_offers_nothing(
-        store, tmp_path, monkeypatch):
+        store, tmp_path, monkeypatch, typed_listed):
     """The page of a training to continue, opened from "Last runs" after a reopening, says "Continue from batch 236",
     and its press hands the window the offer to continue that run, as Home's button does; the page of an earlier run of
     the same records folder that finished offers nothing while that offer stands."""
@@ -9989,7 +10056,7 @@ def test_the_past_view_of_a_training_to_continue_offers_its_continue_and_a_finis
                                                            past.discard_kept_button)), "a finished run offers another's"
 
 
-def test_fit_again_on_the_saved_simulations_from_home_and_the_training_page(store, tmp_path, monkeypatch):
+def test_fit_again_on_the_saved_simulations_from_home_and_the_training_page(store, tmp_path, monkeypatch, typed_listed):
     """A training that failed with its simulation set whole and no kept training on it: Home's button reads "Fit again
     on the saved simulations"; its press fills the forms from the run with "Only continue" chosen, the Training page's
     button reads the same once its reading finds the set of these settings whole, and that press hands the stage the
@@ -10021,7 +10088,7 @@ def test_fit_again_on_the_saved_simulations_from_home_and_the_training_page(stor
     assert posterior_load.calls[-1][1]["resume"] == "require"
 
 
-def test_the_list_and_home_say_a_kept_training_in_whole_sentences(store, tmp_path, monkeypatch):
+def test_the_list_and_home_say_a_kept_training_in_whole_sentences(store, tmp_path, monkeypatch, typed_listed):
     """A kept training's row says its label and how it stopped, and its sentence names the prior it trains on, as Home's
     sentence of its Resume does; the Delete question counts the epochs it deletes, "1 epoch" for one, and none for a
     record that names no count; an unnamed prior is named as Records names it, by when it was made; Home's heading
@@ -10081,7 +10148,8 @@ def test_the_list_and_home_say_a_kept_training_in_whole_sentences(store, tmp_pat
         turn_until(qt_app(), lambda: QApplication.focusWidget() is page.help_button)
 
 
-def test_after_a_delete_the_keyboard_stands_where_the_row_stood_whatever_the_row_said(store, tmp_path, monkeypatch):
+def test_after_a_delete_the_keyboard_stands_where_the_row_stood_whatever_the_row_said(store, tmp_path, monkeypatch,
+                                                                                      typed_listed):
     """After a Delete the keyboard stands where the deleted row stood: on the first button of the row now in its place,
     its "Delete" when that row offers no Resume, though the row before offers one; with no row after it, on the first
     button of the row before; with none left, on the step's heading. A row that said why its Resume was refused is
@@ -10126,7 +10194,7 @@ def test_after_a_delete_the_keyboard_stands_where_the_row_stood_whatever_the_row
                 pytest.fail(f"after the Delete of {deleted} the keyboard is on {where()}")
 
 
-def test_fit_again_asks_with_its_own_words_before_it_lets_the_session_go(store, tmp_path, monkeypatch):
+def test_fit_again_asks_with_its_own_words_before_it_lets_the_session_go(store, tmp_path, monkeypatch, typed_listed):
     """"Fit again on the saved simulations" while the session holds a record asks first, the answer that lets it go
     saying "Fit again and start a new session"."""
     from core.gui import continuing
@@ -10148,7 +10216,8 @@ def test_fit_again_asks_with_its_own_words_before_it_lets_the_session_go(store, 
 
 
 def test_a_delete_the_store_refuses_and_a_kept_training_gone_since_the_list_are_said_on_the_row(store, tmp_path,
-                                                                                               monkeypatch):
+                                                                                               monkeypatch,
+                                                                                               typed_listed):
     """A Delete the store refuses is said on the kept training's row in the store's own words, the training kept; a
     Resume of a kept training deleted since the list was read is said on its row, and nothing is applied or loaded."""
     from core.artifacts import ArtifactStore
@@ -10180,7 +10249,8 @@ def test_a_delete_the_store_refuses_and_a_kept_training_gone_since_the_list_are_
     assert (prior_load.calls, posterior_load.calls, inference.session.draft) == ([], [], None)
 
 
-def test_the_name_asked_at_resume_is_checked_as_the_store_checks_a_posteriors_name(store, tmp_path, monkeypatch):
+def test_the_name_asked_at_resume_is_checked_as_the_store_checks_a_posteriors_name(store, tmp_path, monkeypatch,
+                                                                                   typed_listed):
     """The name a Resume asks for an unnamed kept training is checked as it is typed, by the store's own rule: one with
     a space, one shaped like a record's id and one a posterior holds each keep the question open with the reason in the
     window's words under the line and its "Resume" greyed, so the question is left as "Cancel" leaves it: nothing
@@ -10236,7 +10306,7 @@ def _lines_of(dialog_message, sentence) -> int:
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_name_this_training_keeps_the_room_of_the_stores_rule_from_the_moment_it_opens(factor, store, tmp_path,
-                                                                                      monkeypatch):
+                                                                                      monkeypatch, typed_listed):
     """In the program's own lettering the store's rule of a name takes more than one line in "Name this training", at
     both text sizes; the question holds the room of the taller of its two rules from the moment it opens, so a name of
     the wrong shape, one shaped like a record's id, a name another posterior holds and a free one each leave the
@@ -10274,7 +10344,8 @@ def test_name_this_training_keeps_the_room_of_the_stores_rule_from_the_moment_it
     assert len({(height, answers) for _wrong, height, answers in seen}) == 1, (factor, seen)
 
 
-def test_home_takes_the_reopenings_path_once_the_pages_call_can_no_longer_start(store, tmp_path, monkeypatch):
+def test_home_takes_the_reopenings_path_once_the_pages_call_can_no_longer_start(store, tmp_path, monkeypatch,
+                                                                                typed_listed):
     """A training of this launch that failed with batches saved, whose page offers "Continue from batch N": once step 1
     has been applied again, the page's own call can no longer start, the run is no longer offered as the page's, and
     Home's press takes the reopening's path at once, which shows the Training step's form in place of that run's
@@ -10285,7 +10356,7 @@ def test_home_takes_the_reopenings_path_once_the_pages_call_can_no_longer_start(
     window, home = _home_of_last_time(tmp_path)
     app = qt_app()
     inference = window.part("inference")
-    inference.continue_with(window._picks)
+    inference.load_chain("NADROWSKI", {"chi_mode": False}, "master.txt", held.prior, None)
     _settle(app, inference)
     reading = SimpleNamespace(checkpoint="new", batches_done=0, siblings="", sibling_diffs=(), cadence=50,
                               checkpoint_error=None, width=2048)
@@ -10320,7 +10391,7 @@ def test_home_takes_the_reopenings_path_once_the_pages_call_can_no_longer_start(
     assert (inference.loads.why, len(training.calls)) == ("", 1), inference.loads.why
 
 
-def test_a_past_view_offers_nothing_while_a_run_is_live(store, tmp_path, monkeypatch):
+def test_a_past_view_offers_nothing_while_a_run_is_live(store, tmp_path, monkeypatch, typed_listed):
     """While a run of another part is live, a past view opened offers nothing; one opened before it began hands the
     window nothing at its press and says a run is live, and its "Discard" deletes nothing and says the same."""
     from core.gui.panels.inference_tabs import InferPanel
@@ -10351,7 +10422,8 @@ def test_a_past_view_offers_nothing_while_a_run_is_live(store, tmp_path, monkeyp
     turn_until(qt_app(), lambda: not controller().is_live())
 
 
-def test_the_rail_keeps_a_kept_training_when_parameter_inference_opens_at_another_step(store, tmp_path, monkeypatch):
+def test_the_rail_keeps_a_kept_training_when_parameter_inference_opens_at_another_step(store, tmp_path, monkeypatch,
+                                                                                       typed_listed):
     """A kept training read by Home: Parameter inference opened first at step 1, from the rail, keeps the Training row's
     "Unfinished" from the window's reading, before the screen reads for itself."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
@@ -10588,7 +10660,7 @@ def test_a_kept_round_whose_records_are_gone_is_offered_nowhere_and_says_why(gon
 
 
 # ── Home's presses, the load view's order ──
-def test_the_load_view_lists_the_saved_posteriors_before_the_kept_trainings(store, tmp_path, monkeypatch):
+def test_the_load_view_lists_the_saved_posteriors_before_the_kept_trainings(store, tmp_path, monkeypatch, typed_listed):
     """The kept trainings stand under what the step holds while a training is set up, beside the choice to start one;
     in the load view, which is for the saved posteriors, they stand after them, on the page and in the Tab key's
     order."""
@@ -10623,7 +10695,8 @@ def test_the_load_view_lists_the_saved_posteriors_before_the_kept_trainings(stor
 
 
 @pytest.mark.parametrize("offered", ["continue", "resume", "a resume refused", "a resume of a training gone since"])
-def test_a_press_on_home_shows_the_steps_form_after_the_runs_page_was_seen(offered, store, tmp_path, monkeypatch):
+def test_a_press_on_home_shows_the_steps_form_after_the_runs_page_was_seen(offered, store, tmp_path, monkeypatch,
+                                                                           typed_listed):
     """"Continue from batch N", and "Resume", pressed on Home after that run's page was seen in the same launch: the
     Training step is shown with its form, not the page of the run that is over, which stays as it was behind "How the
     run went". So too for a Resume refused before anything is read, its prior deleted since, and for one whose kept
@@ -10660,15 +10733,15 @@ def test_a_press_on_home_shows_the_steps_form_after_the_runs_page_was_seen(offer
         assert _row_of(page, kept)["why"].text(), "the row says nothing of why"
 
 
-def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store, tmp_path, monkeypatch):
+def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store, tmp_path, monkeypatch, typed_listed):
     """"Continue with these" sets step 1's form to what was in use last time. A choice made there and not applied, that
-    it would set to another (the model, the kind, the rotation, the plan shown), is asked about first, each in a line,
-    "Keep what is there" preselected; kept, nothing is applied or loaded and the form is as it was; answered, the press
-    goes on. A value at its usual one, or put back from last time, is no choice of a person's: with only those, nothing
-    is asked."""
+    it would set to another (the model, the experiment, the statistic sets, the plan shown), is asked about first,
+    each in a line, "Keep what is there" preselected; kept, nothing is applied or loaded and the form is as it was;
+    answered, the press goes on. A value at its usual one, or put back from last time, is no choice of a person's:
+    with only those, nothing is asked."""
     from tests._dialogs import forget_asked
     held = _a_launch_before(store, tmp_path, monkeypatch, plan="# Training\nnum_runs = 9000\n")
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     (held.folder / "other.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
     window, home = _home_of_last_time(tmp_path)
     app = qt_app()
@@ -10678,12 +10751,10 @@ def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store
     step_one.plan_choice.showPopup()
     step_one.plan_choice.hidePopup()
     step_one.plan_choice.setCurrentIndex(step_one.plan_choice.findData("other"))
-    step_one.rot_choice.setCurrentIndex(step_one.rot_choice.findData(not step_one.rot_choice.currentData()))
-    step_one.kind_choice.setCurrentIndex(step_one.kind_choice.findData(True))
+    step_one.experiment_choice.setCurrentIndex(step_one.experiment_choice.findData("largest"))
+    step_one.sets_choice.features_box.setChecked(True)
     inference.posterior_panel.form.rows["num_runs"].set_value(9500)
     window.go_to("home")
-    rotated = "on" if step_one.rot_choice.currentData() else "off"
-    usual = "off" if rotated == "on" else "on"
     forget_asked()
     choose(monkeypatch, default=True)
     home.next_button.click()
@@ -10691,27 +10762,29 @@ def test_continue_with_these_asks_first_before_it_sets_choices_not_applied(store
     assert (question.title, question.sentence, set(question.answers), question.default) == (
         "Continue with these?", "This applies and loads what was in use last time. It sets these, which were chosen "
         "on the forms and not applied:", {"Keep what is there", "Continue with these"}, "Keep what is there"), question
-    assert question.items == ("Plan: other becomes zz_last", "Kind of observation: frequency response becomes set by "
-                              "the bounds file", f"Rotation: {rotated} becomes {usual}",
-                              "Batches: 9,500 becomes 9,000"), question.items
-    assert (inference.loads, inference.session.draft, step_one.kind_choice.currentData()) == (None, None, True), (
-        "kept, the press applied or loaded something")
+    assert question.items == ("Plan: other becomes zz_last", "Experiment for training: largest becomes development",
+                              "Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+                              "numbers", "Batches: 9,500 becomes 9,000"), (
+        question.items)
+    assert (inference.loads, inference.session.draft, step_one.experiment_choice.currentData()) == (
+        None, None, "largest"), "kept, the press applied or loaded something"
     forget_asked()
     choose(monkeypatch, words="Continue with these")
     home.next_button.click()
     _settle(app, inference)
     assert [one.title for one in all_asked()] == ["Continue with these?"]
-    assert inference.loads.why == "" and inference.session.draft.chi_mode is False
+    assert inference.loads.why == "" and inference.session.draft.experiment == "development"
     assert step_one.plan_choice.currentData() == "zz_last"
 
 
 @pytest.mark.parametrize("shown", ["nothing", "a plan shown in the list"])
-def test_continue_with_these_asks_nothing_with_nothing_chosen_on_the_forms(shown, store, tmp_path, monkeypatch):
+def test_continue_with_these_asks_nothing_with_nothing_chosen_on_the_forms(shown, store, tmp_path, monkeypatch,
+                                                                           typed_listed):
     """With every value at its usual one or put back from last time, "Continue with these" asks nothing; with no plan
     used last time, a plan of the model shown in step 1's list and not filled is left there by the press, and is not
     asked about either."""
-    held = _a_launch_before(store, tmp_path, monkeypatch, kind=True)
-    _the_loads(monkeypatch, store, held)
+    held = _a_launch_before(store, tmp_path, monkeypatch)
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     step_one = inference.config_panel
@@ -10731,12 +10804,15 @@ def test_continue_with_these_asks_nothing_with_nothing_chosen_on_the_forms(shown
         assert (step_one.plan_choice.currentData(), inference.plan_source) == ("other", None)
 
 
-def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan(store, tmp_path, monkeypatch):
+def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan(store, tmp_path, monkeypatch,
+                                                                                 typed_listed):
     """With no plan used last time, Hopf on step 1's form and a plan of Hopf shown in its list, neither applied: the
-    press puts Nadrowski on the form, whose list shows "No plan", and asks first, naming the model and the plan."""
+    press puts the typed model on the form, whose list shows "No plan", and asks first, naming the model and the
+    plan."""
     from core.gui import plans as window_plans
+    _hopf_listed(monkeypatch)
     held = _a_launch_before(store, tmp_path, monkeypatch)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     hopf = window_plans.model_folder(held.root, "HOPF")
     hopf.mkdir(parents=True)
     (hopf / "hopf_plan.txt").write_bytes(b"# Training\nnum_runs = 3000\n")
@@ -10749,20 +10825,21 @@ def test_continue_with_these_names_another_models_plan_shown_as_becoming_no_plan
     window.go_to("home")
     choose(monkeypatch, default=True)
     home.next_button.click()
-    assert asked().items == ("Model: Hopf becomes Nadrowski", "Plan: hopf_plan becomes No plan"), asked().items
+    assert asked().items == ("Model: Hopf becomes HAIRBUNDLEGATINGSPRING3D", "Plan: hopf_plan becomes No plan"), (
+        asked().items)
 
 
 def test_continue_with_these_names_what_a_plan_filled_now_when_no_plan_was_used_last_time(store, tmp_path,
-                                                                                          monkeypatch):
+                                                                                          monkeypatch, typed_listed):
     """With no plan used last time, a plan filled on the forms this launch and not applied: the press sets step 1 to
     what was in use last time, every setting the plan does not keep at its usual one, so it asks first, naming each
     setting of step 1 the plan filled that it resets. Answered, the plan stays in use and says where step 1 departs
     from it."""
     from tests._dialogs import forget_asked
     held = _a_launch_before(store, tmp_path, monkeypatch)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     held.folder.mkdir(parents=True)
-    (held.folder / "retrain.txt").write_bytes(b"# Model and options\nchi_mode = on\nreparam_rotate = off\n")
+    (held.folder / "retrain.txt").write_bytes(b"# Model and options\nexperiment = largest\nsets = generic features\n")
     window, home = _home_of_last_time(tmp_path)
     app = qt_app()
     inference = window.part("inference")
@@ -10773,34 +10850,37 @@ def test_continue_with_these_names_what_a_plan_filled_now_when_no_plan_was_used_
     step_one.plan_choice.setCurrentIndex(step_one.plan_choice.findData("retrain"))
     choose(monkeypatch, words="Fill the forms")
     step_one.fill_button.click()
-    assert (inference.plan_source.name, step_one.kind_choice.currentData(), step_one.rot_choice.currentData()) == (
-        "retrain", True, False)
+    assert (inference.plan_source.name, step_one.experiment_choice.currentData(), step_one.sets_choice.sets()) == (
+        "retrain", "largest", (("generic", None), ("features", None)))
     window.go_to("home")
     forget_asked()
     choose(monkeypatch, default=True)
     home.next_button.click()
-    assert asked().items == ("Kind of observation: frequency response becomes set by the bounds file",
-                             "Rotation: off becomes on"), asked().items
+    assert asked().items == ("Experiment for training: largest becomes development",
+                             "Statistic sets: the generic numbers and today's hand-made features becomes the generic "
+                             "numbers"), asked().items
     assert inference.loads is None, "kept, the press loaded something"
     forget_asked()
     choose(monkeypatch, words="Continue with these")
     home.next_button.click()
     _settle(app, inference)
     draft = inference.session.draft
-    assert (inference.loads.why, draft.chi_mode, draft.reparam_rotate, inference.plan_source.name) == (
-        "", False, True, "retrain"), inference.loads.why
+    from core.gui.session import HYBRID
+    assert (inference.loads.why, draft.experiment, draft.sets, inference.plan_source.name) == (
+        "", "development", HYBRID, "retrain"), inference.loads.why
     assert step_one.plan_line.text() == "Plan: retrain, 2 changes", step_one.plan_line.text()
 
 
-def test_continue_with_these_asks_its_question_under_the_pointer_not_the_wait_cursor(store, tmp_path, monkeypatch):
+def test_continue_with_these_asks_its_question_under_the_pointer_not_the_wait_cursor(store, tmp_path, monkeypatch,
+                                                                                     typed_listed):
     """"Continue with these" is pressed under the wait cursor, which stands while Parameter inference is built and
     step 1 applied; its question waits for a person, so the pointer over it is the arrow, and once it is answered no
     cursor of the press is left in force."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
-    _the_loads(monkeypatch, store, held)
+    _the_loads(monkeypatch, store, held, sets=True)
     window, home = _home_of_last_time(tmp_path)
     step_one = window.part("inference").config_panel
-    step_one.rot_choice.setCurrentIndex(step_one.rot_choice.findData(not step_one.rot_choice.currentData()))
+    step_one.experiment_choice.setCurrentIndex(step_one.experiment_choice.findData("largest"))
     window.go_to("home")
     seen = []
 
@@ -10819,7 +10899,7 @@ def test_continue_with_these_asks_its_question_under_the_pointer_not_the_wait_cu
 #: words, and what is done next that takes the sentence away (None: nothing more is done).
 _STOPS = {
     "Continue with these, its prior's load failing": (
-        "Continue with these", "the prior's load", "Prior: the prior retrain_prior was not loaded. Prior says why.",
+        "Continue with these", "the prior's load", "Prior: the prior typed_prior was not loaded. Prior says why.",
         "Home's button"),
     "Continue from batch 236, its prior's load failing": (
         "Continue from batch 236", "the prior's load", "Prior: the prior retrain_prior was not loaded. Prior says why.",
@@ -10831,7 +10911,7 @@ _STOPS = {
         "Continue from batch 236", "the units file", "Model and options: the model Nadrowski was not applied. Model "
         "and options says why.", None),
     "Continue with these, its posterior's load failing": (
-        "Continue with these", "the posterior's load", "Training: the posterior zz_trained was not loaded. Training "
+        "Continue with these", "the posterior's load", "Training: the posterior zz_sets was not loaded. Training "
         "says why.", None),
     "Continue with these, a prior step 2's list does not hold": (
         "Continue with these", "the prior's record", "Prior: the prior was not loaded. Prior says why.", None),
@@ -10840,7 +10920,7 @@ _STOPS = {
 
 @pytest.mark.parametrize("case", list(_STOPS))
 def test_a_chain_that_stops_says_where_under_the_heading_of_the_page_its_press_opened(case, store, tmp_path,
-                                                                                        monkeypatch):
+                                                                                        monkeypatch, typed_listed):
     """A chain of loads that stops before its end says so in one sentence under the heading of the page its press
     opened, read there as the press leaves it: Home for "Continue with these" and the Training step, its form in sight,
     for "Continue from batch N" and "Resume". It names the press, the step it stopped at (step 1, whose units file
@@ -10864,7 +10944,7 @@ def test_a_chain_that_stops_says_where_under_the_heading_of_the_page_its_press_o
     app = qt_app()
     if failing == "the prior's record":
         # Gone after Home read what was in use last time, and before step 2's list was first read.
-        store.delete("prior", held.prior, force=True)
+        store.delete("prior", held.sets_prior if press == "Continue with these" else held.prior, force=True)
     else:
         window.part("inference").read_offers()
         window.go_to("home")
@@ -10877,8 +10957,7 @@ def test_a_chain_that_stops_says_where_under_the_heading_of_the_page_its_press_o
         prior_load.fail(RuntimeError("the prior's file could not be read"))
     elif failing == "the posterior's load":
         turn_until(app, prior_load.started.is_set)
-        prior_load.release(SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior",
-                                           manifest=store.get("prior", held.prior)))
+        prior_load.release(_records_of(store, held, sets=press == "Continue with these")[0])
         turn_until(app, posterior_load.started.is_set)
         posterior_load.fail(RuntimeError("the posterior's file could not be read"))
     _settle(app, inference)
@@ -10918,8 +10997,9 @@ def test_a_chain_that_stops_says_where_under_the_heading_of_the_page_its_press_o
         assert inference.notice_on("home") == inference.notice_on("training") == "", (
             "a run did not take the sentence away")
     elif then == "step 1 applied":
+        from tests._fixtures import TYPED_MODEL
         step_one = inference.config_panel
-        step_one.rot_choice.setCurrentIndex(step_one.rot_choice.findData(not step_one.rot_choice.currentData()))
+        step_one.model_combo.setCurrentText(TYPED_MODEL)
         choose(monkeypatch, words="Apply and start a new session")
         step_one.foot.main_button.click()
         assert (inference.notice_on("training"), page.notice.isVisibleTo(page)) == ("", False), (
@@ -10927,7 +11007,8 @@ def test_a_chain_that_stops_says_where_under_the_heading_of_the_page_its_press_o
 
 
 @pytest.mark.parametrize("model", ["with a drive", "with no free parameter", "no longer listed"])
-def test_a_chain_stopped_at_a_model_step_one_cannot_take_says_why_itself(model, store, tmp_path, monkeypatch):
+def test_a_chain_stopped_at_a_model_step_one_cannot_take_says_why_itself(model, store, tmp_path, monkeypatch,
+                                                                         typed_listed):
     """"Continue from batch N" of a training whose model step 1 can no longer take: one of your own edited since to
     have a drive, or to have no free parameter, which parameter inference cannot use, or one no longer among the models.
     Step 1 never shows that model, so it cannot say why; the sentence under the Training step's heading says it in its
@@ -10964,7 +11045,8 @@ def test_a_chain_stopped_at_a_model_step_one_cannot_take_says_why_itself(model, 
 @pytest.mark.parametrize("gone", ["prior", "bounds file", "both"])
 @pytest.mark.parametrize("where", ["home", "past view"])
 def test_continue_from_batch_n_reads_its_prior_and_bounds_file_before_it_lets_anything_go(gone, where, store,
-                                                                                          tmp_path, monkeypatch):
+                                                                                          tmp_path, monkeypatch,
+                                                                                          typed_listed):
     """"Continue from batch N" reads the run's prior and bounds file before its question: one gone is said under the
     heading of the Training step, the step the press fills, and nothing is asked, applied, loaded or let go. Pressed on
     Home, the Training step is shown with its form in sight, also after the run's page was seen, and Home says nothing
@@ -11002,7 +11084,8 @@ def test_continue_from_batch_n_reads_its_prior_and_bounds_file_before_it_lets_an
 
 
 @pytest.mark.parametrize("again", ["on the run's page", "on Home"])
-def test_continue_pressed_again_says_nothing_of_what_the_first_press_found(again, store, tmp_path, monkeypatch):
+def test_continue_pressed_again_says_nothing_of_what_the_first_press_found(again, store, tmp_path, monkeypatch,
+                                                                           typed_listed):
     """"Continue from batch N" refused on the run's page, its bounds file gone; the file put back; Continue pressed
     again, on that page or on Home, which reads both, finds nothing gone, and is kept at its question: neither the run's
     page nor the Training step's heading says what the first press found any longer, and nothing is loaded."""
@@ -11040,7 +11123,7 @@ def test_continue_pressed_again_says_nothing_of_what_the_first_press_found(again
 
 @pytest.mark.parametrize("earlier", ["a chain's stop", "a past view's refusal"])
 def test_a_resume_refused_on_its_row_takes_away_the_sentence_an_earlier_press_left(earlier, store, tmp_path,
-                                                                                   monkeypatch):
+                                                                                   monkeypatch, typed_listed):
     """A Resume's chain stops at its prior's load and says so under the Training step's heading; or a past view's
     "Continue from batch N" finds its bounds file gone and says so on the view. The prior is then deleted, and Resume
     pressed on a kept training's row is refused before anything is read, on its row: the earlier sentence goes, from the
@@ -11079,7 +11162,8 @@ def test_a_resume_refused_on_its_row_takes_away_the_sentence_an_earlier_press_le
 
 
 def test_a_resumes_own_units_file_is_a_third_choice_and_its_device_is_said_until_a_step_is_applied(store, tmp_path,
-                                                                                                    monkeypatch):
+                                                                                                    monkeypatch,
+                                                                                                    typed_listed):
     """After the Resume of a training kept with a units file of its own, step 1's units row offers that file as a third
     choice, chosen, by its name, its units said under the row, with nothing to apply; another choice reads as changed
     and choosing the file again does not. Applied with the file chosen, the draft holds the file itself. Step 1's "In
@@ -11088,6 +11172,7 @@ def test_a_resumes_own_units_file_is_a_third_choice_and_its_device_is_said_until
     from core import config
     from core.Helpers import file_manager
     from core.gui.step_facts import units_words
+    from tests._fixtures import TYPED_MODEL
     held = _a_launch_before(store, tmp_path, monkeypatch)
     prior_load, posterior_load = _the_loads(monkeypatch, store, held, release=False)
     cfg, prior, model, listed, units, _typed = _put_back("a units file of its own", store, tmp_path)
@@ -11127,13 +11212,11 @@ def test_a_resumes_own_units_file_is_a_third_choice_and_its_device_is_said_until
     turn_until(app, lambda: not controller().is_live())
     assert inference.session.cfg is not None and resumed not in step_one.in_use_words()[1], (
         "the device was said after step 2 was applied again")
-    step_one.rot_choice.setCurrentIndex(step_one.rot_choice.findData(not step_one.rot_choice.currentData()))
+    step_one.model_combo.setCurrentText(TYPED_MODEL)
+    step_one.units_choice.setCurrentIndex(step_one.units_choice.findData("file"))
     choose(monkeypatch, words="Apply and start a new session")
     step_one.foot.main_button.click()
-    assert inference.session.draft.units_override == str(units)
-    step_one.units_choice.setCurrentIndex(step_one.units_choice.findData("file"))
-    step_one.foot.main_button.click()
-    assert inference.session.draft.units_override is None
+    assert (inference.session.draft.model, inference.session.draft.units_override) == (TYPED_MODEL, None)
     assert step_one.units_choice.findData("own") < 0, "the third choice stood with no units file of its own held"
 
 
@@ -11164,7 +11247,8 @@ def _resumed_with_units_of_its_own(store, tmp_path, monkeypatch, before=None):
     return window, inference, held, units, units_words(file_manager.parse_units_file(str(units)))
 
 
-def test_a_plan_saved_after_a_resume_holds_its_own_units_files_units_as_words(store, tmp_path, monkeypatch):
+def test_a_plan_saved_after_a_resume_holds_its_own_units_files_units_as_words(store, tmp_path, monkeypatch,
+                                                                             typed_listed):
     """After the Resume of a training kept with a units file of its own, a plan saved from step 1 holds that file's
     units in words, as a plan holds units, read back from the plan's file; that plan in use, the Training step reads
     step 1's units, the file's, as the plan's own: no departure."""
@@ -11175,7 +11259,7 @@ def test_a_plan_saved_after_a_resume_holds_its_own_units_files_units_as_words(st
     assert step_one.units_choice.currentData() == "own" and step_one.save_button.isEnabled()
     answer_in_turn(monkeypatch, ("Save", "rig_units"))
     step_one.save_button.click()
-    written = read_plan(held.folder / "rig_units.txt")
+    written = read_plan(held.nadrowski_folder / "rig_units.txt")
     saved = written.values.get(("Model and options", "units"))
     assert sorted(str(saved).split()) == sorted(words.split()), written.values
     assert inference.plan_source.name == "rig_units"
@@ -11186,21 +11270,22 @@ def test_a_plan_saved_after_a_resume_holds_its_own_units_files_units_as_words(st
 
 
 def test_a_units_file_of_its_own_stays_chosen_across_another_model_and_is_applied_with_it(store, tmp_path,
-                                                                                         monkeypatch):
+                                                                                         monkeypatch, typed_listed):
     """After the Resume of a training kept with a units file of its own, another model chosen on step 1's form leaves
     the units row's third choice chosen, as units typed stay, and the model chosen back finds it there with nothing to
-    apply; applied with Hopf, Hopf is handed the file. A units file whose units cannot be used is refused on the units
-    row, as units typed are, and nothing is applied."""
+    apply; applied with the typed model, the typed model is handed the file. A units file whose units cannot be used
+    is refused on the units row, as units typed are, and nothing is applied."""
+    from tests._fixtures import TYPED_MODEL
     window, inference, _held, units, _words = _resumed_with_units_of_its_own(store, tmp_path, monkeypatch)
     step_one = inference.config_panel
-    step_one.model_combo.setCurrentText("HOPF")
+    step_one.model_combo.setCurrentText(TYPED_MODEL)
     assert step_one.units_choice.currentData() == "own", step_one.units_choice.currentData()
     step_one.model_combo.setCurrentText("NADROWSKI")
     assert step_one.units_choice.currentData() == "own" and step_one.nothing_to_apply()
-    step_one.model_combo.setCurrentText("HOPF")
+    step_one.model_combo.setCurrentText(TYPED_MODEL)
     choose(monkeypatch, words="Apply and start a new session")
     step_one.foot.main_button.click()
-    assert (inference.session.draft.model, inference.session.draft.units_override) == ("HOPF", str(units))
+    assert (inference.session.draft.model, inference.session.draft.units_override) == (TYPED_MODEL, str(units))
     bad = tmp_path / "units of no use.txt"
     bad.write_bytes(b"# Units\nnm notaunit ms pN\n")
     draft = inference.session.draft
@@ -11211,7 +11296,8 @@ def test_a_units_file_of_its_own_stays_chosen_across_another_model_and_is_applie
         line.words)
 
 
-def test_a_units_file_chosen_after_a_resume_keeps_its_place_until_another_choice_is_made(store, tmp_path, monkeypatch):
+def test_a_units_file_chosen_after_a_resume_keeps_its_place_until_another_choice_is_made(store, tmp_path, monkeypatch,
+                                                                                         typed_listed):
     """After the Resume of a training kept with a units file of its own, another units file chosen takes its place as the
     units row's third choice, changed against the file the step holds; "Save as a plan…", after which every step is
     drawn again, leaves it chosen and writes its units as words. Units typed and the plan saved again, the step's own
@@ -11237,7 +11323,7 @@ def test_a_units_file_chosen_after_a_resume_keeps_its_place_until_another_choice
     assert inference.plan_source.name == "bench_units"
     assert (choice.currentData(), choice.currentText()) == ("own", "From the file units of the bench.txt"), (
         "a reading put the step's own file back in the place of the one chosen")
-    written = read_plan(held.folder / "bench_units.txt").values[("Model and options", "units")]
+    written = read_plan(held.nadrowski_folder / "bench_units.txt").values[("Model and options", "units")]
     assert sorted(str(written).split()) == ["Hz", "nm", "pN", "s"], written
     choice.setCurrentIndex(choice.findData("typed"))
     answer_in_turn(monkeypatch, ("Save", "typed_units"))
@@ -11246,7 +11332,8 @@ def test_a_units_file_chosen_after_a_resume_keeps_its_place_until_another_choice
     assert choice.itemText(choice.findData("own")) == "From the file units of the rig.txt"
 
 
-def test_a_resume_that_puts_its_units_file_where_one_stands_chosen_is_heard_by_the_row(store, tmp_path, monkeypatch):
+def test_a_resume_that_puts_its_units_file_where_one_stands_chosen_is_heard_by_the_row(store, tmp_path, monkeypatch,
+                                                                                       typed_listed):
     """A units file chosen and another refused on step 1, then the Resume of a training kept with a units file of its
     own: its file takes the chosen one's place, the list standing where it stood, and the row and the list hear it as a
     choice. The list's tip names the training's file, and the refused file's sentence is gone from under the row and
@@ -11356,7 +11443,8 @@ def test_a_long_named_units_file_keeps_step_one_within_its_view_at_the_least_siz
         assert button.mapTo(port, button.rect().topRight()).x() < port.width(), "the chooser's button is cut"
 
 
-def test_continue_from_batch_n_finds_another_models_prior_and_bounds_file_where_they_are(store, tmp_path, monkeypatch):
+def test_continue_from_batch_n_finds_another_models_prior_and_bounds_file_where_they_are(store, tmp_path, monkeypatch,
+                                                                                         typed_listed):
     """A training of Hopf continued after a reopening: its prior and its first bounds file are where that model's are,
     so nothing is said and the chain starts."""
     held = _a_launch_before(store, tmp_path, monkeypatch)
@@ -11373,7 +11461,8 @@ def test_continue_from_batch_n_finds_another_models_prior_and_bounds_file_where_
     _settle(qt_app(), inference)
 
 
-def test_the_screen_still_starts_from_the_windows_last_reading_of_the_offers(store, tmp_path, monkeypatch):
+def test_the_screen_still_starts_from_the_windows_last_reading_of_the_offers(store, tmp_path, monkeypatch,
+                                                                             typed_listed):
     """Parameter inference built after Home read what a reopened window offers starts from that reading: building it
     reads neither the offers nor the checks' records, it holds what the window read, and the rail's Training row says
     the kept training at once; the checks are then read at their first moment, never at the build."""

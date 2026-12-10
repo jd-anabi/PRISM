@@ -795,18 +795,18 @@ def test_plan_facts_read_the_form_of_their_own_step_and_what_the_others_hold():
 
 
 # ── the lead beside the button ──
-#: The blocks that neither waiting nor an edit on the page lifts: a model inference cannot take, a file or a record
-#: that cannot be read, a record made for another model, nothing to continue, a posterior trained without what a check
-#: reads, and a model, a kind of observation or a bounds file a check does not apply to.
-FINAL = ("this model cannot be used", "the bounds file cannot be read", "the prior cannot be read",
+#: The blocks that neither waiting nor an edit on the page lifts: a model inference cannot take, no model to train, a
+#: file or a record that cannot be read, a record made for another model, nothing to continue, a posterior trained
+#: without what a check reads, and a model, a kind of observation or a bounds file a check does not apply to.
+FINAL = ("this model cannot be used", "no model can be trained", "the bounds file cannot be read", "the prior cannot be read",
          "this prior is for another model", "there is nothing to continue", "the posterior cannot be read",
          "this posterior is for another model", "the posterior was trained without keeping its simulations",
          "the posterior was trained without the rotation", "it applies only with the frequency response",
          "it applies only to the Nadrowski model", "the bounds file has no forcing section",
          "it does not apply with the frequency response")
-#: The blocks a person lifts on the page: a field, a choice, a name, a step applied, a record chosen or made, a prior
-#: or a posterior loaded.
-YET = ("a setting cannot be used", "the limits typed cannot be used", "the last start was refused", "needs a model",
+#: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
+#: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded.
+YET = ("a setting cannot be used", "this model is trained by today's design", "the limits typed cannot be used", "the last start was refused", "needs a model",
        "no bounds file is chosen", "no saved prior is chosen", "no prior is saved yet", "needs a prior",
        "a saved simulation set would be continued", "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",

@@ -41,7 +41,7 @@ session holds what it needs, and hovering over a greyed tab says what is missing
 
 | tab | what it does | enabled when |
 |---|---|---|
-| Config | records the model-level choices (model, units, chi mode and its probe settings, the Fisher rotation) and applies them with **Apply model & options** | always |
+| Config | records the model-level choices (the model, the experiment its posterior is trained for, the statistic sets and the learned part, the units) and applies them with **Apply model and options** | always |
 | Prior | picks the bounds file, which builds the configuration and selects the observation mode, then builds or loads the prior with **Build / Load prior** | a model has been applied |
 | Posterior | trains or loads a posterior with **Train / Load posterior** | **Build / Load prior** has built the configuration; training also needs a loaded prior, loading a saved posterior does not |
 | Validate | calibrates the posterior with **Run calibration** | a posterior and the prior loaded on the Prior tab |
@@ -93,7 +93,7 @@ Only one run can be live in the whole window, because a run's output is captured
 ### The dialogs
 
 - **Applying a model to a session that holds work.** When the session holds a configuration, a
-  prior, a posterior or an observation, **Apply model & options** first asks "Start a new
+  prior, a posterior or an observation, **Apply model and options** first asks "Start a new
   session?", listing them. **Keep this session** is the default; **Apply and start a new session**
   releases them. Nothing is deleted either way: each stays on disk and can be picked again. The
   line under the button says the same before you press it.
@@ -159,15 +159,11 @@ simulation cache instead of resuming the old one.
 
 | tab | field | flag | argument | default | what it really changes |
 |---|---|---|---|---|---|
-| Config | Model | `--model` | `make_sim_config(model)` | window: NADROWSKI; tool: the model folder the bounds file is in, upper-cased | Which model's equations are simulated and inferred. Each press of **Apply model & options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
+| Config | Model | `--model` | `make_sim_config(model)` | window: the first model a training on sets of recordings trains, today HAIRBUNDLEGATINGSPRING3D, or the model applied last while it is still listed; tool: the model folder the bounds file is in, upper-cased | Which model's equations are simulated and inferred. Each press of **Apply model and options** starts a new session, even with the same model; when the session holds work it asks first ([the dialogs](#the-dialogs)). |
 | Config | Units | none: the tool always reads the model's units file | `make_sim_config(units_override=)` | the model's units file | Declares what the numbers in the bounds and cell files mean. It never converts them, so a change reinterprets the files rather than rescaling them. Part of the cache's identity. |
-| Config | Multi-frequency χ(ω) conditioning | `--chi` / `--no-chi` | `make_sim_config(chi_mode=)` | off | Chi mode: an observation is a passive recording plus single-tone driven recordings, and the network conditions on the χ(ω) curve they give. Training simulates 1 + K recordings per row where forced mode simulates 2, with K drawn for each batch from 2 to the probe slots, and a posterior loads only in the mode it was trained in. |
-| Config | χ probes per observation | `--chi-k` | `make_sim_config(chi_n_freqs=)` | 6 | The probes one observation is measured at: the number a simulated observation gets, the number the Fisher rotation is computed with, and the number of probe rows the Infer tab starts with. Training draws its own count for every batch, so a posterior accepts any count up to its slots. The Config tab accepts 2 up to the slots. |
-| Config | χ probe slots (capacity) | none: the tool takes `CHI_K_PAD` | `make_sim_config(chi_k_pad=)` | 12 | The network's probe capacity, frozen into every posterior trained with it; training draws from 2 up to this many probes per batch. Raising it later means retraining. It costs input columns only. Part of the cache's identity. |
-| Config | χ lock-in ceiling (cycles) | none: the tool takes `CHI_MAX_CYCLES` | `make_sim_config(chi_max_cycles=)` | 64.0 | The longest lock-in, in drive cycles, used for any one probe; a longer recording is truncated to it, not refused. A longer lock-in reads χ more reproducibly but is more selective in frequency, so it asks for the camera's frame interval to be exact ([Chi probe design](science.md#chi-probe-design)). It must exceed the 2-cycle floor below which a probe is masked. Part of the cache's identity. |
-| Config | χ drive F₀ (ND), read-only | none | none: `CHI_F0` | 0.15 | The non-dimensional drive amplitude of every probe, fixed by measurement and baked into every trained posterior. A display of `core/config.py`: no run can change it; the prior and training stages, `probes mask` and every posterior load refuse a configuration that disagrees with it (`core.SBI.run_guards._assert_chi_config_is_deliberate`), and loading refuses a chi posterior trained at another drive. |
-| Config | χ frequency range, read-only | none | none: `CHI_FREQ_BOUNDS` | 0.03 to 0.3 | The band the probes are log-spaced across, as multiples of each observation's own measured spontaneous peak Ω₀, so the probes follow the resonance wherever t_scale puts it. Fixed by measurement and guarded like the amplitude. |
-| Config | Decorrelating Fisher rotation | none: the tool takes `REPARAM_ROTATE` | `make_sim_config(reparam_rotate=)` | on | Rotates the flow's latent coordinates into the eigenbasis of a simulated Fisher matrix, so that strongly correlated parameters become axis-aligned. The rotation is orthogonal, so it adds and removes no information; computing it costs extra simulations before training. Part of the cache's identity. |
+| Config | Experiment for training | `sets train --experiment` | `train_sets(experiment)` | development | The experiment file, at the top of the model's folder of experiments, whose family of recordings the posterior is trained on; the step says that family in one line under the list. A file in a folder inside it, as the bench experiments are, is not listed. |
+| Config | Statistic sets, the learned part | `sets train --set`, `--no-learned` | `train_sets(sets=, learned=)` | the generic numbers whole and the learned part | What each recording is read by: the generic numbers, whole or one of their groups; the learned part, which reads each recording's frames and spectrogram; today's hand-made features. A choice that reads nothing is refused. It opens at its default at every launch. |
+| none | The kind of observation, the driven recordings' settings, the Fisher rotation | `--chi` / `--no-chi`, `--chi-k`; none for the slots, the lock-in ceiling and the rotation | `make_sim_config(chi_mode=, chi_n_freqs=, chi_k_pad=, chi_max_cycles=, reparam_rotate=)` | off; 6; 12; 64.0; on | Settings of today's design, which the window no longer trains: the step offers none of them. A Resume or a Continue of a run of today's design applies that run's own, and the step says the model it holds is that run's. The drive amplitude F₀ and the band stay fixed in `core/config.py` (`CHI_F0`, `CHI_FREQ_BOUNDS`). |
 | Config | VRAM ceiling per batch (GiB, 0 = off) | none: the `PRISM_VRAM_CEILING_GIB` environment variable | none: the field sets `core.config.SIM_VRAM_CEILING_GIB` | 0 (off) | A hard ceiling on the card memory one simulation batch may plan to hold. See below the table. |
 | Prior | Bounds | `--bounds` | `make_sim_config(bounds_file)`; with **Edit values**, `bounds_dicts=` | none | Which parameters are inferred, in what order and over what box, and so the observation mode. **Edit values** starts from the selected file and lets you change only the numbers. |
 | Prior | Prior | `--prior` on `train`; `prior` always builds | `build_prior(ref, build_new)` | a saved one when one is saved, else a new build | A saved prior to load, on the step's view "Use a saved prior", or a new one built, on its view "Build a new prior"; choosing a saved prior does nothing until the view's main button is pressed. |
@@ -304,7 +300,7 @@ an older build wrote and this one does not read is ignored, never restored.
 
 | screen or tab | kept from the last session | opens fresh on every launch |
 |---|---|---|
-| Config | the model; the units source and the typed units; the chi tick; the rotation tick | χ probes per observation, χ probe slots and χ lock-in ceiling, at `core/config.py`'s values; the VRAM ceiling; the drive amplitude and band, which are displays and are never stored |
+| Config | the model; the experiment for training | the statistic sets and the learned part; the units source and the typed units; the VRAM ceiling |
 | Prior | the Bounds and Prior pickers | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
 | Posterior | the Posterior picker; Batches; Max rows per batch | the four network boxes and the three Fisher boxes |
 | Validate | nothing | both boxes; the seed is drawn for each run |
@@ -314,7 +310,7 @@ an older build wrote and this one does not read is ignored, never restored.
 | the window | its size and position, the appearance | the screen: it always opens on Home |
 
 On the Parameter Inference tabs, then, the window remembers selections (the pickers, the model, the
-units, the chi and rotation ticks), the boxes that describe a recording, and the training budget;
+experiment for training), the boxes that describe a recording, and the training budget;
 every other setting opens at its default on every launch. The reasons, one per rule:
 
 - **A science setting on the inference tabs is never remembered**, because a remembered one
@@ -346,13 +342,12 @@ accepts every model.
 
 | part | built-in models | user models | on the command line |
 |---|---|---|---|
-| Parameter inference | all three | only one that declares no entry point and has at least one non-dimensional parameter (`core.registry.is_sbi_user_model`). A model with an entry point takes a drive, and a version-3 model's drive per variable is read as one, so the typed 3D model and every version-3 model with a drive are listed and refused. For a model it refuses, step 1, Model and options, says why under **Before you start** ("This model has external forcing, so parameter inference cannot use it.", or that the model has no free parameters to infer), and beside **Apply model and options** reads "Cannot start: this model cannot be used." | `prior`, `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes`, under the same rule, refused in `core.tool.config_args.make_cfg` with the field `model`; `probes drive` also needs a bounds file with a Forcing section ([probes drive](command-line.md#probes-drive)) |
+| Parameter inference | none on step 1's list, which says they are trained by today's design, from the command line; a Resume or a Continue of a run of today's design applies its model, which the list then holds while the step does | only one a training on sets of recordings trains (`core.SBI.set_records.trainable_models`): one that runs at its entry points, shares its parameters with a built-in model (today the typed 3D model, with Nadrowski) and has an experiment file at the top of its folder of experiments. With none, step 1 says so under **Before you start** and beside **Apply model and options** | `prior`, `train`, `validate`, `infer`, `tsnpe`, `smoke`, `sbc`, `identifiability`, `ablation` and `probes` take all three built-in models and a model of your own that declares no entry point and has at least one non-dimensional parameter (`core.registry.is_sbi_user_model`), refused in `core.tool.config_args.make_cfg` with the field `model`; `probes drive` also needs a bounds file with a Forcing section ([probes drive](command-line.md#probes-drive)) |
 | Records | all | all | `artifacts` |
 | Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 
 The model builder makes no model with a drive: it has no drive boxes, and a model it saves declares
 no entry point ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).
 
-The inference pipeline is tuned on the Nadrowski model. It runs the whole chain for an eligible user
-model too, but calibration is not pre-tuned for user models: validate such a posterior before you
-trust it. Step 1 says so under **Before you start** when such a model is chosen.
+Today's design was tuned on the Nadrowski model. Every model step 1 lists is a model of your own, and
+the calibration is not pre-tuned for one: validate such a posterior before you trust it.

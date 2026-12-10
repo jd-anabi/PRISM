@@ -43,6 +43,15 @@ from PySide6.QtCore import Qt as _Qt                              # noqa: E402
 
 _USER_ROLE = _Qt.UserRole
 
+
+@pytest.fixture
+def typed_listed():
+    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
+    model and opens on it; taken out again as the test ends."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
+
 # the stub the pages read the prior from, named "" unless a test names it: the shared one is named "retrain_prior"
 _prior_stub = functools.partial(prior_stub, name="")
 def _posterior_stub(id_="post1", name="", truncation=None, x_obs_digest=None):
@@ -365,7 +374,7 @@ def test_inference_pickers_repoint_from_draft_and_config():
     qt_app()
     inf = build_inference()
 
-    inf.new_draft(ConfigDraft(model="HOPF", labels=[], state_dep_drift=False))
+    inf.new_draft(ConfigDraft(model="HOPF", experiment=""))
     assert inf.prior_panel.bounds_picker.base_path == config.bounds_folder("HOPF")
     assert inf.session.cfg is None, "a draft alone must not produce a config"
 
@@ -621,15 +630,16 @@ def test_the_planner_fills_a_blank_frequency_box_and_never_a_typed_zero(tmp_path
     assert "Every driven recording needs its file and the frequency it was driven at." in said, said
 
 
-def test_config_units_control_declares_units_and_validates_them():
+def test_config_units_control_declares_units_and_validates_them(typed_listed):
     """Units DECLARE what the numbers in the files mean (never converting them). Typed units must reach
     the built config, and unusable tokens must be rejected when the model is applied -- not mid-run."""
     from core.config import bounds_folder
+    from tests._fixtures import TYPED_MODEL
 
     qt_app()
     screen = build_inference()
     cfgp = screen.config_panel
-    cfgp.model_combo.setCurrentText("NADROWSKI")
+    assert cfgp.model_combo.currentText() == TYPED_MODEL
     units = cfgp.units_choice
 
     units.setCurrentIndex(units.findData("file"))                    # the model's units file
@@ -642,7 +652,7 @@ def test_config_units_control_declares_units_and_validates_them():
     draft = screen.session.draft
     assert draft is not None and draft.units_override == ("nm", "s", "pN", "Hz")
 
-    bounds = bounds_folder("nadrowski") / "master.txt"
+    bounds = bounds_folder(TYPED_MODEL) / "master.txt"
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert (cfg.time_unit, cfg.freq_unit) == ("s", "Hz")
@@ -1351,13 +1361,11 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "drive_frequency": "Set it in the 'f (Hz)' box in step 5, Inference.",
         "drive_phase": "Set it in the 'φ (rad)' box in step 5, Inference.",
         "chi_f0_si": "Set it in the 'Drive amplitude' box in step 5, Inference.",
-        "chi_mode": "Set it in the 'Kind of observation' box in step 1, Model and options.",
-        "chi_n_freqs": "Set it in the 'Driven recordings per observation' box in step 1, Model and options.",
-        "chi_k_pad": "Set it in the 'Slots for driven recordings' box in step 1, Model and options.",
-        "chi_max_cycles": "Set it in the 'Lock-in limit' box in step 1, Model and options.",
         "chi_f0": "Fixed by measurement: it cannot be changed in the window.",
         "chi_freq_bounds": "Fixed by measurement: it cannot be changed in the window.",
-        "reparam_rotate": "Set it in the 'Rotation' box in step 1, Model and options.",
+        "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
+        "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
+        "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         # a part by its name alone
         "param_value": "Set it in the 'value' box in Your own models.",
         "param_min": "Set it in the 'min' box in Your own models.",
@@ -1381,14 +1389,14 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == {"resume", "expected_epochs"}
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
-        # the experiment file, which no control of the window chooses yet
-        "experiment",
+        # the kind of observation, its driven recordings and the rotation: settings of today's design, which the
+        # window no longer trains
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
         # the checks' settings no form offers: what decides a check's verdict
         "min_valid", "probe_multipliers", "probe_drives", "probe_cycle_caps", "cv_max", "phase_max", "snr_min",
         "sup_min", "band_peak_window", "free_min", "captured_max", "drive_peak_window", "clarity_min",
         # training, inferring on and checking sets of recordings, which only the command line runs yet
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
-        "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
+        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
         "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
@@ -1489,11 +1497,11 @@ def _settle(app):
         app.processEvents()
 
 
-def test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config():
+def test_the_chi_drive_and_band_stay_fixed_and_a_draft_of_todays_design_carries_config():
     """The χ drive amplitude and band are MEASUREMENTS (config.py's CHI_F0 and CHI_FREQ_BOUNDS), not per-run choices:
-    there is no chi override, so build_prior refuses any other value seconds after Apply, and a field that accepted one
-    only manufactured that refusal. They stand as text with no field, saying where they came from, and only for the
-    frequency response; the draft carries None for both, so make_sim_config takes config.py's values exactly as the
+    there is no chi override, so build_prior refuses any other value seconds after Apply. Step 1 shows neither, nor the
+    kind of observation, for the design it trains reads no frequency response; a draft of today's design that a chain
+    applies with the frequency response carries neither, so make_sim_config takes config.py's values exactly as the
     command-line tool does. The help and the config.py comment stop inviting the edit."""
     from pathlib import Path
     from core import config
@@ -1505,26 +1513,12 @@ def test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config():
     qt_app()
     screen = build_inference()
     cfgp = screen.config_panel
-    cfgp.model_combo.setCurrentText("NADROWSKI")
-    kinds = cfgp.kind_choice
-    kinds.setCurrentIndex(kinds.findData(True))
-    lo, hi = config.CHI_FREQ_BOUNDS
-    for key, said in (("chi_f0", f"Drive amplitude in training: {config.CHI_F0:g} (no unit)."),
-                      ("chi_freq_bounds", f"Frequency band in training: {lo:g} to {hi:g} times the cell's own frequency.")):
-        row = cfgp.form.rows[key]
-        assert row.widget is None and row.label_text() == said and row.origin.text() == "fixed by measurement", key
-        assert row.is_shown(), key
-    kinds.setCurrentIndex(kinds.findData(False))
-    assert not cfgp.form.rows["chi_f0"].is_shown(), "a value of the frequency response stood for the other kind"
-    kinds.setCurrentIndex(kinds.findData(True))
-
-    cfgp._build_config()
+    assert not {"chi_f0", "chi_freq_bounds", "chi_mode"} & set(cfgp.form.rows), sorted(cfgp.form.rows)
+    assert cfgp.apply_quietly("NADROWSKI", {"chi_mode": True})
     draft = screen.session.draft
     assert draft is not None and draft.chi_mode is True
-    assert draft.chi_f0 is None and draft.chi_freq_bounds is None, (draft.chi_f0, draft.chi_freq_bounds)
-    assert cfgp.in_use.sentence.plain_text().startswith(
-        f"Frequency response, {config.CHI_N_FREQS} driven recordings in {config.CHI_K_PAD} slots, lock-in limit "
-        f"{config.CHI_MAX_CYCLES:g} drive cycles.")
+    assert not hasattr(draft, "chi_f0") and not hasattr(draft, "chi_freq_bounds"), draft
+    assert cfgp.in_use.sentence.plain_text().startswith("Frequency response."), cfgp.in_use.sentence.plain_text()
 
     bounds = bounds_folder("nadrowski") / "master.txt"
     if bounds.exists():
@@ -1538,112 +1532,53 @@ def test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config():
     src = Path(config.__file__).read_text(encoding="utf-8")
     assert "TUNABLE per config in the Config tab" not in src, "config.py's CHI_F0 comment is stale"
 
-def test_the_config_tab_refuses_bad_boxes_at_the_click_and_dispatches_nothing():
-    """At Apply, every bad box is a Refusal naming its field, told through _refusal (the shared question),
-    and the session is left exactly as it was: no new draft, no re-gate. A BLANK box is refused,
-    never read as zero -- IntField.value() gave 0 for "" and the old chain refused it only because
-    0 < 2, while the pad was not checked here at all and surfaced one step later as "The
-    configuration could not be built." with a traceback. With the frequency response not chosen its three boxes are
-    not read (they are not on the page) and Apply goes through with None for them, so make_sim_config takes
-    config.py's values, as the tool does; the kind and the rotation travel as chosen."""
-    from core import config
-    from core.config import CHI_K_MAX
+def test_the_config_tab_refuses_bad_units_at_the_click_and_dispatches_nothing(typed_listed):
+    """At Apply, a bad box is a Refusal naming its field, told through _refusal (the shared question), and the session
+    is left exactly as it was: no new draft, no re-gate. Typed units left BLANK are refused, never read as the model's,
+    and units that do not parse are refused naming what was typed; neither names a box or a step. With the units from
+    the model's file Apply goes through, the experiment and the statistic sets as the form shows them."""
+    from core.gui.session import HYBRID
     from core.refusals import Refusal
-    from tests._fixtures import qt_app
+    from tests._fixtures import TYPED_MODEL, qt_app
 
     qt_app()
     screen = build_inference()
     cfgp = screen.config_panel
-    cfgp.model_combo.setCurrentText("NADROWSKI")
-    cfgp.units_choice.setCurrentIndex(cfgp.units_choice.findData("file"))
     refused, drafts = [], []
     cfgp._refusal = lambda exc: refused.append(exc)      # the shared question, recorded instead of shown
     screen.new_draft = lambda draft: drafts.append(draft)
-    rows = cfgp.form.rows
-    boxes = {"chi_k": rows["chi_n_freqs"].widget, "chi_pad": rows["chi_k_pad"].widget,
-             "chi_cycles": rows["chi_max_cycles"].widget}
 
-    def kind(chi):
-        cfgp.kind_choice.setCurrentIndex(cfgp.kind_choice.findData(chi))
-
-    def apply(**typed):
-        """Apply with the frequency response, every one of its boxes at config.py's value but those typed; the new
-        refusals."""
-        kind(True)
-        boxes["chi_k"].setText(str(config.CHI_N_FREQS))
-        boxes["chi_pad"].setText(str(config.CHI_K_PAD))
-        boxes["chi_cycles"].setText(str(config.CHI_MAX_CYCLES))
-        for name, text in typed.items():
-            boxes[name].setText(text)
+    def apply():
+        """Apply as the form stands; the new refusals."""
         before = len(refused)
         cfgp._build_config()
         return refused[before:]
 
-    cases = [
-        ({"chi_k": ""}, "chi_n_freqs", "is blank"),
-        ({"chi_k": "1"}, "chi_n_freqs", "at least 2"),
-        ({"chi_k": str(CHI_K_MAX + 1)}, "chi_n_freqs", f"at most {CHI_K_MAX}"),
-        ({"chi_k": "5", "chi_pad": "4"}, "chi_n_freqs", "slots"),
-        ({"chi_pad": ""}, "chi_k_pad", "is blank"),
-        ({"chi_pad": "1"}, "chi_k_pad", "at least 2"),
-        ({"chi_pad": str(CHI_K_MAX + 1)}, "chi_k_pad", f"at most {CHI_K_MAX}"),
-        ({"chi_cycles": ""}, "chi_max_cycles", "is blank"),
-        ({"chi_cycles": str(config.CHI_MIN_CYCLES)}, "chi_max_cycles",
-         f"greater than {config.CHI_MIN_CYCLES:g}"),
-    ]
-    for typed, field, needle in cases:
-        got = apply(**typed)
-        assert len(got) == 1 and isinstance(got[0], Refusal), (typed, got)
-        assert got[0].field == field and needle in str(got[0]), (typed, str(got[0]))
-        assert "(default " in str(got[0]), f"every message carries the default: {got[0]}"
-    assert drafts == [], "a refused Apply must not touch the session"
-
-    # Typed units: blank, then unusable. Both name "units"; neither names a box or a step.
     cfgp.units_choice.setCurrentIndex(cfgp.units_choice.findData("typed"))
     cfgp.units_text.setText("")
     got = apply()
-    assert len(got) == 1 and got[0].field == "units" and "blank" in str(got[0]), got
+    assert len(got) == 1 and isinstance(got[0], Refusal), got
+    assert got[0].field == "units" and "blank" in str(got[0]), got
     cfgp.units_text.setText("notaunit")
     got = apply()
     assert len(got) == 1 and got[0].field == "units" and "notaunit" in str(got[0]), got
-    assert drafts == []
+    assert drafts == [], "a refused Apply must not touch the session"
     cfgp.units_choice.setCurrentIndex(cfgp.units_choice.findData("file"))
-
-    # The other kind: the three boxes are not read. Blank them all and Apply goes through with None.
-    n_refused = len(refused)
-    kind(False)
-    for box in boxes.values():
-        box.setText("")
-    cfgp._build_config()
-    assert len(refused) == n_refused and len(drafts) == 1, (refused[n_refused:], drafts)
-    off = drafts[0]
-    assert off.chi_mode is False
-    assert off.chi_n_freqs is None and off.chi_k_pad is None and off.chi_max_cycles is None
-
-    # The happy path with the frequency response: the values travel typed, and the amplitude and band as None.
-    assert apply() == []
-    on = drafts[1]
-    assert (on.chi_n_freqs, on.chi_k_pad, on.chi_max_cycles) == (
-        config.CHI_N_FREQS, config.CHI_K_PAD, config.CHI_MAX_CYCLES)
-    assert isinstance(on.chi_n_freqs, int) and isinstance(on.chi_k_pad, int)
-    assert isinstance(on.chi_max_cycles, float)
-    assert on.chi_f0 is None and on.chi_freq_bounds is None
-    assert on.chi_mode is True and on.reparam_rotate is config.REPARAM_ROTATE
-
-    # The rotation travels as chosen.
-    cfgp.rot_choice.setCurrentIndex(cfgp.rot_choice.findData(not config.REPARAM_ROTATE))
-    assert apply() == [] and drafts[2].reparam_rotate is (not config.REPARAM_ROTATE)
+    assert apply() == [] and len(drafts) == 1, (refused, drafts)
+    draft = drafts[0]
+    assert (draft.model, draft.experiment, draft.sets, draft.learned, draft.units_override) == (
+        TYPED_MODEL, "development", HYBRID, True, None), draft
 
 
 def _prior_step(*, chi=False):
-    """The inference screen with its first step applied, Nadrowski with the kind of observation ``chi`` names, and its
-    second step, not shown: the build view, the master bounds file selected, a name typed and the facts read."""
+    """The inference screen with its first step applied, Nadrowski with the kind of observation ``chi`` names, as a
+    chain of today's design applies it, and its second step, not shown: the build view, the master bounds file
+    selected, a name typed and the facts read."""
     from tests._fixtures import qt_app
     qt_app()
     screen = build_inference()
     first = screen.config_panel
-    first.kind_choice.setCurrentIndex(first.kind_choice.findData(chi))
-    first.foot.main_button.click()
+    assert first.apply_quietly("NADROWSKI", {"chi_mode": chi})
     page = screen.prior_panel
     page.show_view("build")
     page.bounds_picker.restore_key("master.txt")
@@ -1745,17 +1680,17 @@ def test_the_prior_page_opens_on_the_saved_view_when_a_prior_exists(store, tmp_p
     assert shown(page, second) == "build", "a later show chose the view again"
 
 
-def test_a_remembered_file_gone_shows_no_selection_and_says_so(store):
+def test_a_remembered_file_gone_shows_no_selection_and_says_so(store, typed_listed):
     """The bounds file that came into use last is put back as the choice of its model's folder once step 1 applies that
     model, said to be kept from last time; one no longer in the folder is selected not at all, never the first file, and
     the page says it has gone. Another model applied says nothing of it."""
     from core.gui import settings as st
-    from core.gui.remembered import BOUNDS_KEY, MODEL_KEY
-    from tests._fixtures import qt_app
+    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY
+    from tests._fixtures import TYPED_MODEL, qt_app
     qt_app()
     qs = st.settings()
-    for key, (model, bounds) in enumerate((("NADROWSKI", "master_tier1.txt"), ("NADROWSKI", "gone_since.txt"))):
-        qs.setValue(MODEL_KEY, model)
+    for key, (model, bounds) in enumerate(((TYPED_MODEL, "master_tier1.txt"), (TYPED_MODEL, "gone_since.txt"))):
+        qs.setValue(BOUNDS_MODEL_KEY, model)
         qs.setValue(BOUNDS_KEY, bounds)
         qs.sync()
         screen = build_inference()
@@ -1773,9 +1708,7 @@ def test_a_remembered_file_gone_shows_no_selection_and_says_so(store):
             assert not page.foot.main_button.isEnabled()
             assert page.foot.reason.text().startswith("Cannot start yet: no bounds file is chosen")
             assert page.form.rows["bounds"].origin.text() == ""
-            first = screen.config_panel
-            first.model_combo.setCurrentText("HOPF")
-            first.foot.main_button.click()
+            assert screen.config_panel.apply_quietly("HOPF", {})
             assert page.gone_line.isHidden() and page.bounds_picker.key() == ""
 
 
@@ -1850,7 +1783,7 @@ def test_a_bounds_file_waiting_is_no_file_selected_for_a_saved_prior(store):
     assert page.waiting_file() == "master_tier1.txt" and page.bounds_picker.key() == ""
     facts = said(page)
     assert facts[0][0] == "lock" and not compares(facts), facts
-    remembered.put_many([(remembered.MODEL_KEY, "NADROWSKI"), (remembered.BOUNDS_KEY, "master_tier1.txt"),
+    remembered.put_many([(remembered.SETS_MODEL_KEY, "NADROWSKI"), (remembered.BOUNDS_KEY, "master_tier1.txt"),
                          (remembered.BOUNDS_MODEL_KEY, "NADROWSKI"), (remembered.PRIOR_KEY, saved)])
     page = build_inference().prior_panel
     page.show_view("saved")
@@ -1898,9 +1831,7 @@ def test_what_the_bounds_file_is_is_said_under_its_list(chi, name, reads, store)
     screen, page = _prior_step(chi=not chi)
     page.bounds_picker.restore_key(name)
     page.read_facts()
-    first = screen.config_panel
-    first.kind_choice.setCurrentIndex(first.kind_choice.findData(chi))
-    first.foot.main_button.click()
+    assert screen.config_panel.apply_quietly("NADROWSKI", {"chi_mode": chi})
     page.read_facts()
     said = page.file_line.plain_text()
     if name == "master.txt":
@@ -1999,8 +1930,7 @@ def test_typed_limits_survive_a_switch_and_go_with_another_file(store):
     assert page.bounds_grid._rows[("PARAM", "k")].hi.value_or_none() == 5.0
     assert ("RESCALE", "T") in page.bounds_grid._rows
     page.bounds_grid._rows[("PARAM", "k")].hi.setText("3")
-    screen.config_panel.rot_choice.setCurrentIndex(screen.config_panel.rot_choice.findData(False))
-    screen.config_panel.foot.main_button.click()
+    assert screen.config_panel.apply_quietly("NADROWSKI", {"reparam_rotate": True})
     assert page.bounds_grid._rows[("PARAM", "k")].hi.value_or_none() == 5.0
 
 
@@ -2761,12 +2691,12 @@ def _on_screen(page) -> list:
 def test_each_identity_row_names_the_step_where_its_settings_are_changed():
     """The step an identity row names, where a person changes its entries, is the step where the window's control for
     those settings stands in the table of controls (the first of its places); a row whose entries no person changes in
-    the window names none."""
+    the window names none: the kind of observation, its slots, its lock-in limit and the rotation, settings of
+    today's design, which the window no longer trains."""
     from core.gui import fields as gui_fields
     control_of = {"Batches": "num_runs", "Simulations per batch": "run_size_cap", "Prior": "prior",
                   "Bounds file": "bounds", "Bounds file: forcing section": "bounds", "Time grid": "bounds",
-                  "Kind of observation": "chi_mode", "Slots for driven recordings": "chi_k_pad",
-                  "Lock-in limit": "chi_max_cycles", "Rotation": "reparam_rotate", "Units": "units"}
+                  "Units": "units"}
     seen = set()
     for _keys, shown, step in gui_fields.IDENTITY_ROWS:
         if shown not in control_of:
@@ -3091,9 +3021,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "recording_forced": "Driven recording", "recording_probe": "Driven recordings",
         "n_samples": "Posterior draws", "observation_name": "Name of the observation",
         "drive_amplitude": "A (N)", "drive_frequency": "f (Hz)",
-        "drive_phase": "φ (rad)", "chi_f0_si": "Drive amplitude", "chi_mode": "Kind of observation",
-        "chi_n_freqs": "Driven recordings per observation", "chi_k_pad": "Slots for driven recordings",
-        "chi_max_cycles": "Lock-in limit", "reparam_rotate": "Rotation",
+        "drive_phase": "φ (rad)", "chi_f0_si": "Drive amplitude", "experiment": "Experiment for training",
+        "sets": "Statistic sets", "learned": "Statistic sets",
         "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
         "t_scale": "t_scale (s)",
         "num_posterior_samples": "Samples per dataset", "rows": "Simulations read", "n_sweep": "Points per sweep",
@@ -3323,7 +3252,7 @@ def test_the_config_tab_says_what_the_session_holds():
     assert inf.session_contents() == ["the unnamed record", "the unnamed record"], inf.session_contents()
 
 
-def test_apply_confirms_before_it_discards_the_session(monkeypatch):
+def test_apply_confirms_before_it_discards_the_session(monkeypatch, typed_listed):
     """The first step's question. Applying is the destructive one of the screen's two entry points, so it asks -- but
     ONLY when there is something to lose.
 
@@ -3337,9 +3266,7 @@ def test_apply_confirms_before_it_discards_the_session(monkeypatch):
     qt_app()
     inf = build_inference()
     cfgp = inf.config_panel
-    cfgp.model_combo.setCurrentText("NADROWSKI")
     cfgp.units_choice.setCurrentIndex(cfgp.units_choice.findData("file"))
-    cfgp.kind_choice.setCurrentIndex(cfgp.kind_choice.findData(False))
 
     # (a) a session holding no record: no question at all, and the session is replaced as before
     forget_asked()
@@ -3612,33 +3539,49 @@ def test_the_main_window_handles_its_events_in_python_and_changes_nothing():
     assert answers == [True, False]
 
 
-def test_the_model_list_shows_the_models_names_and_speaks_the_engines():
+def _hopf_listed(monkeypatch, *more) -> None:
+    """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
+    recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
+    Bound before the window is built."""
+    from core import config
+    from core.SBI import set_records
+    from tests._fixtures import TYPED_MODEL
+    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder",
+                        lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
+
+
+def test_the_model_list_shows_the_models_names_and_speaks_the_engines(monkeypatch, typed_listed):
     """Step 1's list of models shows each model by the name the window gives it and is read and set by the engine's
     names, as every list of models in the window is; it is as wide as its longest name, its own chevron beside it."""
     from PySide6.QtGui import QFontMetrics
-    from core.config import VALID_MODELS
-    from tests._fixtures import qt_app
+    from tests._fixtures import TYPED_MODEL, qt_app
+    _hopf_listed(monkeypatch)
     qt_app()
     screen = build_inference()
     combo = screen.config_panel.model_combo
-    shown = [combo.itemText(n) for n in range(combo.count())]
-    assert shown[:3] == ["BP", "Nadrowski", "Hopf"], shown
-    assert shown[3:] == list(VALID_MODELS[3:]), "a model of your own is not shown by the name it was stored under"
-    assert [combo.itemData(n) for n in range(combo.count())] == list(VALID_MODELS)
-    assert combo.currentText() == "NADROWSKI" and combo.itemText(combo.currentIndex()) == "Nadrowski"
+    assert [combo.itemText(n) for n in range(combo.count())] == [TYPED_MODEL, "Hopf"]
+    assert [combo.itemData(n) for n in range(combo.count())] == [TYPED_MODEL, "HOPF"]
+    assert combo.currentText() == TYPED_MODEL and combo.itemText(combo.currentIndex()) == TYPED_MODEL
     combo.setCurrentText("HOPF")
     assert combo.currentText() == "HOPF" and screen.config_panel.form.rows["model"].value() == "HOPF"
+    assert combo.itemText(combo.currentIndex()) == "Hopf"
     combo.setCurrentText("NOT_A_MODEL")
     assert combo.currentText() == "HOPF", "a name the list does not hold moved it"
     longest = max(QFontMetrics(combo.font()).horizontalAdvance(combo.itemText(n)) for n in range(combo.count()))
     assert combo.minimumSizeHint().width() > longest, (combo.minimumSizeHint().width(), longest)
 
 
-def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch):
-    """A model of your own saved joins the list through the window, by its own name, and the selection stands; one deleted
-    while it is chosen falls to Nadrowski, and the page hears it as a change of model: its units line follows."""
+def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch, typed_listed):
+    """A model of your own saved that a training on sets of recordings trains joins the list through the window, by its
+    own name, and the selection stands; one deleted while it is chosen falls to the first model listed, and the page
+    hears it as a change of model: its units line follows."""
     from core import registry
-    from tests._fixtures import qt_app
+    from core.SBI import set_records
+    from tests._fixtures import TYPED_MODEL, qt_app
+    trainable = [TYPED_MODEL]
+    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
     qt_app()
     window = build_window()
     page = window.part("inference").config_panel
@@ -3647,67 +3590,76 @@ def test_a_saved_model_reaches_the_rebuilt_list(monkeypatch):
     monkeypatch.setattr(page, "_on_model_changed", lambda model: (heard.append(model), real(model))[1])
     registry.register(registry.ModelSpec("UMTESTSTEP", ["a"], is_user_model=True, n_vars=1))
     try:
+        trainable.append("UMTESTSTEP")
         window._on_user_models_changed()
         combo = page.model_combo
         assert combo.findData("UMTESTSTEP") >= 0 and combo.itemText(combo.findData("UMTESTSTEP")) == "UMTESTSTEP"
-        assert heard == [] and combo.currentText() == "NADROWSKI", "a list read again moved a selection that stood"
+        assert heard == [] and combo.currentText() == TYPED_MODEL, "a list read again moved a selection that stood"
         combo.setCurrentText("UMTESTSTEP")
         heard.clear()
     finally:
         registry.unregister("UMTESTSTEP")
+        trainable.remove("UMTESTSTEP")
     window._on_user_models_changed()
-    assert page.model_combo.currentText() == "NADROWSKI" and heard == ["NADROWSKI"], heard
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/nadrowski/units.txt"
+    assert page.model_combo.currentText() == TYPED_MODEL and heard == [TYPED_MODEL], heard
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hairbundlegatingspring3d/units.txt"
 
 
-def test_typed_units_stand_through_a_change_of_model():
+def test_typed_units_stand_through_a_change_of_model(monkeypatch, typed_listed):
     """While the units come from the model's file, the box of typed units follows the model chosen, so that typing them
     starts from the file in use. Once they are typed here no change of model writes over them: not a model chosen and
-    chosen back, nor the list's fall to Nadrowski when a model of your own is deleted."""
+    chosen back, nor the list's fall to the first model listed when a model of your own is deleted."""
     from core import registry
-    from tests._fixtures import build_window, qt_app
+    from core.Helpers import file_manager
+    from tests._fixtures import TYPED_MODEL, build_window, qt_app
+    kept = file_manager.parse_units_file
+    monkeypatch.setattr(file_manager, "parse_units_file",
+                        lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
+    _hopf_listed(monkeypatch)
     qt_app()
     page = build_inference().config_panel
-    page.model_combo.setCurrentText("BP")
+    page.model_combo.setCurrentText("HOPF")
     assert page.units_text.text() == "ms nm"
-    page.model_combo.setCurrentText("NADROWSKI")
+    page.model_combo.setCurrentText(TYPED_MODEL)
     assert page.units_text.text() == "kHz ms nm pN"
     page.units_choice.setCurrentIndex(page.units_choice.findData("typed"))
     page.units_text.setText("nm ms pN Hz")
     page.model_combo.setCurrentText("HOPF")
-    page.model_combo.setCurrentText("NADROWSKI")
+    page.model_combo.setCurrentText(TYPED_MODEL)
     assert page.units_text.text() == "nm ms pN Hz"
     registry.register(registry.ModelSpec("UMTESTTYPED", ["a"], is_user_model=True, n_vars=1))
     try:
+        _hopf_listed(monkeypatch, "UMTESTTYPED")
         window = build_window()
         own = window.part("inference").config_panel
         own.model_combo.setCurrentText("UMTESTTYPED")
+        assert own.model_combo.currentText() == "UMTESTTYPED"
         own.units_choice.setCurrentIndex(own.units_choice.findData("typed"))
         own.units_text.setText("nm ms pN Hz")
     finally:
         registry.unregister("UMTESTTYPED")
+    _hopf_listed(monkeypatch)
     window._on_user_models_changed()
-    assert own.model_combo.currentText() == "NADROWSKI" and own.units_text.text() == "nm ms pN Hz"
+    assert own.model_combo.currentText() == TYPED_MODEL and own.units_text.text() == "nm ms pN Hz"
 
 
-def test_the_units_line_is_sorted_and_names_the_file(monkeypatch):
+def test_the_units_line_is_sorted_and_names_the_file(monkeypatch, typed_listed):
     """The line under "Units" names the model's units in the order of the alphabet, whatever order the file is read in,
     and the file by its path in the resources folder; a model with no units file says so."""
     from core.Helpers import file_manager
-    from tests._fixtures import qt_app
+    from tests._fixtures import TYPED_MODEL, qt_app
+    _hopf_listed(monkeypatch)
     qt_app()
     page = build_inference().config_panel
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/nadrowski/units.txt"
+    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hairbundlegatingspring3d/units.txt"
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: ("pN", "nm", "ms", "kHz"))
     page._units_read.clear()
     page.model_combo.setCurrentText("HOPF")
     assert page.units_line.plain_text() == "kHz ms nm pN, from Models/hopf/units.txt"
-    page.model_combo.setCurrentText("BP")
-    assert page.units_line.plain_text() == "kHz ms nm pN, from Models/bp/units.txt"
     page._units_read.clear()
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: ("ms", "nm"))
-    page.model_combo.setCurrentText("NADROWSKI")
-    assert page.units_line.plain_text() == "ms nm, from Models/nadrowski/units.txt"
+    page.model_combo.setCurrentText(TYPED_MODEL)
+    assert page.units_line.plain_text() == "ms nm, from Models/hairbundlegatingspring3d/units.txt"
     from core import cli
     from core.refusals import Refusal
 
@@ -3722,18 +3674,15 @@ def test_the_units_line_is_sorted_and_names_the_file(monkeypatch):
 
 @pytest.mark.parametrize("rotation", [True, False], ids=["on", "off"])
 @pytest.mark.parametrize("chi", [True, False], ids=["frequency response", "set by the bounds file"])
-def test_rotation_is_always_stated(rotation, chi):
-    """What step 1 holds says the rotation, on or off, whatever the kind of observation."""
-    from core import config
+def test_rotation_is_always_stated_for_a_run_of_todays_design(rotation, chi):
+    """What step 1 holds of a run of today's design, as a chain applies one, says the rotation, on or off, whatever the
+    kind of observation."""
     from tests._fixtures import qt_app
     qt_app()
     screen = build_inference()
     page = screen.config_panel
-    page.kind_choice.setCurrentIndex(page.kind_choice.findData(chi))
-    page.rot_choice.setCurrentIndex(page.rot_choice.findData(rotation))
-    page._build_config()
-    kind = (f"Frequency response, {config.CHI_N_FREQS} driven recordings in {config.CHI_K_PAD} slots, lock-in limit "
-            f"{config.CHI_MAX_CYCLES:g} drive cycles." if chi else "Set by the bounds file.")
+    assert page.apply_quietly("NADROWSKI", {"chi_mode": chi, "reparam_rotate": rotation})
+    kind = "Frequency response." if chi else "Set by the bounds file."
     assert page.in_use.line_text() == "In use: Nadrowski"
     assert page.in_use.sentence.plain_text() == (
         f"{kind} Rotation {'on' if rotation else 'off'}. Units kHz ms nm pN, from the model's file.")

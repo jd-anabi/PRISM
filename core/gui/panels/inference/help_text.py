@@ -5,10 +5,19 @@ listed in Help, through the inference_tabs module path."""
 
 # Help text shown by the "?" badge next to each option. Drafted from the code/science; user reviews.
 HELP = {
-    "model": "Which model to fit. NADROWSKI is the state-dependent-drift model the pipeline is tuned "
-             "for; HOPF and BP are alternatives. User-defined models are inferable too if they have no "
-             "forcing (spontaneous dynamics) and at least one parameter — but their calibration is not "
-             "pre-tuned, so validate SBC/TARP per model.",
+    "model": "Which model to train a posterior for. Listed are the models of your own a training on sets of "
+             "recordings trains: each drives the model at its entry points, shares its parameters with a built-in "
+             "model whose stability screen makes its prior, and has at least one experiment file in its folder. The "
+             "built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the command line.",
+    "experiment": "The experiment the posterior is trained for: a file at the top of the model's folder of "
+                  "experiments (Resources/Models/<model>/experiments). Its family is the range of designs a "
+                  "training draws its recordings from — how many, how long, spontaneous or driven, at which "
+                  "tones — and its frame interval the time between two frames. A posterior reads only "
+                  "recordings of a design its family holds.",
+    "sets": "What each recording is read by. The generic numbers are computed the same way for any model, "
+            "whole or by group; the learned part reads each recording's trace and spectrogram; today's "
+            "hand-made features are the numbers today's design reads. The hybrid, the generic numbers and "
+            "the learned part, is the default and opens at every launch. At least one must be read.",
     "bounds": "Parameter-bounds file (Resources/Models/<model>/bounds) defining the inference box: which "
               "parameters are inferred and the prior range of each.",
     "cell": "A cell file (Resources/Models/<model>/cells) whose parameter values are the ground truth — the "
@@ -103,42 +112,17 @@ HELP = {
               "values).",
     "forcing": "The value of this sinusoidal-drive parameter used in the forced recording, in the "
                "shown units.",
-    "chi_mode": "Multi-frequency susceptibility χ(ω). Instead of conditioning on ONE drive, each "
-                "observation is a passive recording plus K single-tone driven recordings, and the "
-                "conditioning carries the χ(ω) curve. A single passive trace sees only the PRODUCTS "
-                "D·A_nd and (λ/k)·τ. Measured against forced mode at the same recording length, "
-                "χ(ω) gives t_scale and λ markedly larger unique handles and f_scale a real one (λ "
-                "and f_scale through its phase, t_scale through its magnitude); κ and x_scale gain "
-                "little and stay aliased with each other. Each training row simulates "
-                "1 + K recordings where forced mode simulates 2, with K drawn per batch from 2 to the "
-                "probe slots. Training and inference must both use it.",
-    "chi_k": "How many drive frequencies THIS observation is measured at, and therefore how many "
-             "forced recordings an experiment must supply. More probes resolve the curve better but "
-             "cost linearly more simulation. It does NOT have to match the posterior: the network "
-             "conditions on a probe SET, so it accepts any count up to the slot capacity below.",
-    "chi_k_pad": "Probe SLOTS the network reserves — its capacity, not a probe count. Training draws "
-                 "probe counts from 2 up to this, so the encoder learns to handle any of them. It is "
-                 "FROZEN into every posterior trained with it (it fixes the input width), so raising "
-                 "it later means retraining; pick generously. Costs only input columns — the "
-                 "encoder's parameter count does not depend on it.",
     "chi_f0": "Non-dimensional drive amplitude for every χ probe, FIXED BY MEASUREMENT (config.CHI_F0: "
               "the largest amplitude that is still reproducible everywhere in the band while the "
               "bundle runs free -- the measurement record is the comment beside it in config.py). "
-              "Shown read-only: it is baked into every trained posterior's encoder, so a different "
-              "value means editing config.py deliberately, for every future run, and retraining.",
-    "chi_max_cycles": "Longest lock-in, in drive cycles, used for any one probe. A longer lock-in reads "
-                      "χ more reproducibly, but it is also more selective in frequency: a recording "
-                      "whose frame interval is off by 1 % reads about 0.45 of its |χ| over 64 cycles, "
-                      "so a long lock-in needs the camera's frame interval to be exact. Recordings "
-                      "longer than this are truncated, not rejected — the leading part is exactly what "
-                      "the network was trained on. Frozen into any posterior trained with it, so "
-                      "changing it means retraining.",
+              "It is baked into every trained posterior's encoder, so a different value means "
+              "editing config.py deliberately, for every future run, and retraining.",
     "chi_range": "The K probe frequencies are placed log-spaced across this band, as MULTIPLES of each "
                  "observation's own measured spontaneous peak Ω₀ — so the probes track the resonance "
                  "wherever t_scale puts it, instead of sitting at fixed absolute frequencies. The band "
-                 "is FIXED BY MEASUREMENT (config.CHI_FREQ_BOUNDS) and shown read-only: it fixes the "
-                 "encoder's frequency normalisation, so a different band means editing config.py "
-                 "deliberately, for every future run, and retraining.",
+                 "is FIXED BY MEASUREMENT (config.CHI_FREQ_BOUNDS): it fixes the encoder's frequency "
+                 "normalisation, so a different band means editing config.py deliberately, for every "
+                 "future run, and retraining.",
     "chi_f0_si": "The physical drive amplitude of the forced recordings, one value for every probe. "
                  "χ is the response over this drive, but an oscillating bundle does not respond "
                  "linearly to it, so the |χ| a recording gives depends on the amplitude too. Training "
@@ -158,13 +142,5 @@ HELP = {
                   "type them directly as space-separated tokens.",
     "units_text": "Space-separated unit tokens, one per physical dimension — e.g. “nm ms pN kHz”. Any "
                   "unit pint understands works; they are matched to quantities by DIMENSION, not order.",
-    "reparam_rotate": "Rotate the flow's latent coordinate into the simulation-Fisher eigenbasis, so a "
-                      "strongly correlated posterior (κ↔x_scale, λ↔t_scale) becomes axis-aligned and the "
-                      "flow can calibrate it. The rotation is orthogonal, so it adds and removes no "
-                      "information — off is exactly the plain pipeline. Cost: computing the rotation runs "
-                      "extra simulations at several operating points BEFORE training starts. Results so "
-                      "far have been a redistribution rather than a clean win, so it is worth comparing "
-                      "SBC with it on and off. Available in all three observation modes; under χ(ω) the "
-                      "Fisher is built over the χ features, which costs (K+1)/2× a forced-mode rotation.",
 }
 

@@ -2573,7 +2573,11 @@ def test_registry_load_collects_errors_without_raising(tmp_path, monkeypatch):
 def test_combo_refresh_preserves_picker_selections(monkeypatch):
     """A user-model save/delete must NOT re-fire a panel's model-changed hook when the panel's model
     selection did not change (the hook resets the panel's pickers to their first entry); a DELETED
-    selected model falls back to NADROWSKI and re-fires it."""
+    selected model falls back to the first model step 1 lists and re-fires it. Step 1 lists the models a training on
+    sets of recordings trains, read again at each save or delete."""
+    from core.SBI import set_records
+    trainable = ["HAIRBUNDLEGATINGSPRING3D"]
+    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
     qt_app()
     window = build_window()
     first = window.part("inference").config_panel
@@ -2581,15 +2585,17 @@ def test_combo_refresh_preserves_picker_selections(monkeypatch):
     monkeypatch.setattr(first, "_on_model_changed", lambda model: fired.append(model))
     registry.register(registry.ModelSpec("UMTESTCOMBO", ["a"], is_user_model=True, n_vars=1))
     try:
+        trainable.append("UMTESTCOMBO")
         window._on_user_models_changed()
-        listed = [first.model_combo.itemText(n) for n in range(first.model_combo.count())]
+        listed = [first.model_combo.itemData(n) for n in range(first.model_combo.count())]
         assert "UMTESTCOMBO" in listed and fired == [], fired   # unchanged model -> no hook, untouched pickers
         first.model_combo.setCurrentText("UMTESTCOMBO")
     finally:
         registry.unregister("UMTESTCOMBO")
+        trainable.remove("UMTESTCOMBO")
     del fired[:]
     window._on_user_models_changed()
-    assert first.model_combo.currentText() == "NADROWSKI" and fired == ["NADROWSKI"]
+    assert first.model_combo.currentText() == "HAIRBUNDLEGATINGSPRING3D" and fired == ["HAIRBUNDLEGATINGSPRING3D"]
     window.close()
 
 

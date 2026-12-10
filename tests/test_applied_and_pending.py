@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import pytest
 
 from core.gui import chain, record_words
-from core.gui.session import SbiSession
+from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
-from tests._fixtures import build_inference, build_window, qt_app
+from tests._fixtures import TYPED_MODEL, build_inference, build_window, qt_app
 from tests._window_helpers import _apply, _line, _pick, _units_file
 
 #: The pages of Parameter inference built on the step page, by their files beside it.
@@ -62,6 +62,37 @@ def _remember(**values) -> None:
     qs.sync()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _the_typed_model_listed():
+    """Every model of one's own registered for the module's tests, the typed model among them, so that step 1 lists
+    the typed model and opens on it; taken out again."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
+
+
+def _hopf_listed(monkeypatch, *more) -> None:
+    """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
+    recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
+    Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the window is
+    built."""
+    from core import config
+    from core.Helpers import file_manager
+    from core.SBI import set_records
+    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder",
+                        lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
+    kept = file_manager.parse_units_file
+    monkeypatch.setattr(file_manager, "parse_units_file",
+                        lambda path: ("ms", "nm") if "hopf" in str(path).lower() else kept(path))
+
+
+def _features(page, ticked: bool = True) -> None:
+    """Today's hand-made features ticked, or not, among the statistic sets."""
+    page.sets_choice.features_box.setChecked(ticked)
+
+
 # ── a row that picks what a step holds ──
 def test_a_selection_row_reads_changed_only_against_what_is_held():
     """``changed`` compares what the row shows with what the step holds, never while it holds nothing; a value no
@@ -89,88 +120,333 @@ def test_units_are_named_in_the_order_of_the_alphabet():
     assert units_words(()) == ""
 
 
+# ── the model, the experiment and the statistic sets ──
+def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
+    """The list holds the models a training on sets of recordings trains: of those that ship, the typed model alone,
+    never a built-in model nor a model of one's own that shares its parameters with none of them (SHM, SHM2). It opens
+    on that model, and the line under it says it is the only one and that the built-in models are trained by today's
+    design, from the command line."""
+    from core import registry
+    from core.SBI import set_records
+    assert {"SHM", "SHM2", TYPED_MODEL} <= set(registry.user_model_names())
+    assert set_records.trainable_models() == (TYPED_MODEL,)
+    assert (set_records.twin_of(TYPED_MODEL), set_records.twin_of("SHM"), set_records.twin_of(None)) == (
+        "NADROWSKI", None, None)
+    _screen, page = _first_step()
+    combo = page.model_combo
+    assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
+    assert combo.currentText() == page.form.rows["model"].usual() == TYPED_MODEL
+    assert page.models_line.plain_text() == (
+        "The only model listed. The built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the "
+        "command line, until they are removed.")
+
+
+def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
+    """With no model a training on sets of recordings trains, the list is empty, the rows of the new design stand out
+    of sight, and the step says why under its foot and beside its greyed button; a press applies nothing."""
+    from core.SBI import set_records
+    monkeypatch.setattr(set_records, "trainable_models", lambda: ())
+    screen, page = _first_step()
+    assert page.model_combo.count() == 0
+    assert not page.form.rows["experiment"].is_shown() and not page.form.rows["sets"].is_shown()
+    foot = page.foot
+    first = foot.facts.rows()[0]
+    assert (first.kind, first.sentence.plain_text()) == (
+        "err", "Error. No model can be trained here yet: a model of your own needs a built-in model it shares its "
+               "parameters with, and an experiment file at the top of its folder of experiments.")
+    assert not foot.main_button.isEnabled() and foot.reason.text() == "Cannot start: no model can be trained."
+    page._build_config()
+    assert screen.session.draft is None
+
+
+def test_the_experiment_picker_lists_the_top_of_the_models_folder_and_opens_on_development(tmp_path, monkeypatch):
+    """The experiments listed are the files at the top of the model's folder of experiments, the five that ship, in the
+    order of the alphabet, and never one of the folder of bench experiments inside it; the list opens on development
+    with nothing remembered, and on the experiment applied last, kept from last time with the model, while it is
+    there."""
+    import shutil
+    from core import config
+    from tests._fixtures import inputs_of_your_own
+    inputs_of_your_own(monkeypatch, tmp_path / "inputs")
+    bench = config.bench_experiments_folder(TYPED_MODEL)
+    bench.mkdir()
+    shutil.copyfile(config.experiments_folder(TYPED_MODEL) / "development.json", bench / "a_day_at_the_bench.json")
+    _screen, page = _first_step()
+    choice, rows = page.experiment_choice, page.form.rows
+    assert [choice.itemData(at) for at in range(choice.count())] == [
+        "acceptance", "bench", "development", "largest", "spontaneous-pair"]
+    assert choice.currentData() == "development" and rows["experiment"].origin.text() == "usual"
+    assert not rows["model"].kept and not rows["experiment"].kept
+    _remember(**{"inference_sets/model": TYPED_MODEL, "inference_sets/experiment": "largest"})
+    _screen, page = _first_step()
+    rows = page.form.rows
+    assert page.experiment_choice.currentData() == "largest"
+    assert rows["model"].origin.text() == rows["experiment"].origin.text() == "kept from last time"
+    _remember(**{"inference_sets/experiment": "a_day_at_the_bench"})
+    _screen, page = _first_step()
+    assert page.experiment_choice.currentData() == "development" and not page.form.rows["experiment"].kept
+
+
+def test_the_family_reads_in_one_line():
+    """The family an experiment draws from, said in one line under the list: development's, and acceptance's, whose
+    recordings run to a minute."""
+    from core import config, experiments
+    from core.gui.step_facts import family_words
+
+    def read(name):
+        return experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / f"{name}.json")
+
+    development, acceptance = read("development"), read("acceptance")
+    said = ("up to 32 recordings of 1 to 10 s, spontaneous and driven at one or two tones from 2.26 to 226 Hz, 1 ms "
+            "frames")
+    assert family_words(development.family, development.frame_interval) == said
+    assert family_words(acceptance.family, acceptance.frame_interval) == said.replace("1 to 10 s", "1 to 60 s")
+    _screen, page = _first_step()
+    assert page.family_line.plain_text() == f"The family that passed: {said}."
+    _pick(page.experiment_choice, "acceptance")
+    assert page.family_line.plain_text() == f"The family that passed: {said.replace('1 to 10 s', '1 to 60 s')}."
+
+
+def test_the_statistic_sets_open_at_the_hybrid_at_every_launch_and_are_never_remembered():
+    """What each recording is read by opens at the hybrid, the generic numbers whole and the learned part, today's
+    features not ticked, and says so; a choice of them applied is the draft's and is written nowhere, so the next launch
+    opens at the hybrid again."""
+    from core.gui import settings
+    from core.gui.session import HYBRID
+    screen, page = _first_step()
+    sets = page.sets_choice
+    assert sets.value_or_none() == (HYBRID, True) == page.form.rows["sets"].usual()
+    assert (sets.generic_box.isChecked(), sets.groups.currentData(), sets.learned_box.isChecked(),
+            sets.features_box.isChecked()) == (True, None, True, False)
+    assert page.form.rows["sets"].words() == "the generic numbers and the learned part"
+    sets.features_box.setChecked(True)
+    sets.groups.setCurrentIndex(sets.groups.findText("spectrum"))
+    sets.learned_box.setChecked(False)
+    _apply(page)
+    draft = screen.session.draft
+    assert (draft.sets, draft.learned) == ((("generic", ("spectrum",)), ("features", None)), False)
+    folder = TYPED_MODEL.lower()
+    assert sorted(settings.settings().allKeys()) == [
+        "inference_sets/experiment", "inference_sets/model", f"plans/last_used/{folder}",
+        f"plans/last_used_at/{folder}"]
+    _screen, page = _first_step()
+    assert page.sets_choice.value_or_none() == (HYBRID, True) and not page.form.rows["sets"].kept
+
+
+def test_a_choice_with_nothing_to_read_is_refused_by_the_statistic_sets(monkeypatch):
+    """Neither the learned part nor any statistic set ticked: the line under the statistic sets says it in the
+    trainer's own words, the press is greyed with it, and a press made all the same is refused under the learned part,
+    the field the trainer names, whose row is the statistic sets', and applies nothing."""
+    import inspect
+    from core.refusals import Refusal
+    from core.SBI import set_training
+    words = "A choice with nothing to read: neither the learned part nor any statistic set's numbers."
+    assert words in inspect.getsource(set_training.trained_posterior)
+    screen, page = _first_step()
+    sets = page.sets_choice
+    sets.generic_box.setChecked(False)
+    assert _line(page, "sets") == ("", "") and page.foot.main_button.isEnabled(), "the learned part alone was refused"
+    sets.learned_box.setChecked(False)
+    assert _line(page, "sets") == ("err", words)
+    assert not page.foot.main_button.isEnabled()
+    assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
+    with pytest.raises(Refusal) as refused:
+        page._read()
+    assert (refused.value.message, refused.value.field) == (words, "learned")
+    told = []
+    monkeypatch.setattr(type(page), "_refusal", lambda self, exc: told.append((exc.field, exc.message)))
+    page._build_config()
+    assert told == [("learned", words)] and screen.session.draft is None
+    sets.features_box.setChecked(True)
+    assert _line(page, "sets") == ("", "") and page.foot.main_button.isEnabled()
+
+
+def test_a_refusal_of_the_learned_part_stands_under_the_statistic_sets():
+    """A refusal under the learned part, as the trainer and a plan raise it, stands under the row of the statistic sets,
+    which holds it, and stops the start until the field is edited."""
+    from core.refusals import Refusal
+    _screen, page = _first_step()
+    assert page.ROW_OF == {"learned": "sets"}
+    words = "A choice with nothing to read: neither the learned part nor any statistic set's numbers."
+    page._refusal(Refusal(words, field="learned"))
+    assert _line(page, "sets") == ("err", words) and page.form.rows["sets"].refused() == words
+    assert page.foot.reason.text() == "Cannot start yet: the last start was refused."
+
+
+def test_applying_remembers_the_model_and_the_experiment_and_nothing_else(monkeypatch):
+    """The two keys are written when the step is applied, by the one writer, together, with the plan last used with the
+    model, blank with no plan in use; the statistic sets and the units are not; a draft of today's design, which names
+    no experiment, and a draft that is not the window's own write only the plan; and the step writes nothing as the
+    window closes."""
+    from core.gui import remembered, settings
+    from tests._fixtures import todays_draft
+    written = []
+    real = remembered.put_many
+    monkeypatch.setattr(remembered, "put_many", lambda pairs: (written.append(list(pairs)), real(pairs))[1])
+    screen, page = _first_step()
+    _pick(page.experiment_choice, "largest")
+    page.sets_choice.features_box.setChecked(True)
+    _pick(page.units_choice, "typed")
+    assert written == []
+    _apply(page)
+    folder = TYPED_MODEL.lower()
+    assert written == [[("inference_sets/model", TYPED_MODEL), ("inference_sets/experiment", "largest"),
+                        (f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]]
+    screen.new_draft(todays_draft(chi_mode=True))
+    screen.new_draft(SimpleNamespace(model=TYPED_MODEL, experiment=7))
+    assert written[1:] == [[("plans/last_used/nadrowski", ""), ("plans/last_used_at/nadrowski", "")],
+                           [(f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]], written
+    qs = settings.settings()
+    page.save_settings(qs)
+    qs.sync()
+    assert sorted(settings.settings().allKeys()) == sorted([
+        "inference_sets/experiment", "inference_sets/model", "plans/last_used/nadrowski", f"plans/last_used/{folder}",
+        "plans/last_used_at/nadrowski", f"plans/last_used_at/{folder}"])
+    assert settings.settings().value("inference_sets/experiment") == "largest"
+
+
+def test_a_stale_key_of_an_older_build_restores_nothing():
+    """The keys an older build wrote of the first step, its model and its kind of observation, are read by nothing: the
+    page opens on the typed model and development, as usual, nothing said to be kept, and Home finds nothing in use
+    last time."""
+    from core.artifacts import default_store
+    from core.gui import remembered
+    _remember(**{"inference_config/model": "NADROWSKI", "inference_config/chi_mode": "true"})
+    screen, page = _first_step()
+    rows = page.form.rows
+    assert (page.model_combo.currentText(), page.experiment_choice.currentData()) == (TYPED_MODEL, "development")
+    assert not rows["model"].kept and not rows["experiment"].kept
+    assert (rows["model"].origin.text(), rows["experiment"].origin.text()) == ("", "usual")
+    assert "chi_mode" not in rows and "reparam_rotate" not in rows
+    assert screen.session.draft is None
+    assert remembered.remembered_picks(store=default_store()) == remembered.Picks()
+
+
+def test_the_draft_builds_the_typed_models_configuration():
+    """A draft of the typed model builds its configuration on a bounds file of the model's own: that model, the
+    parameters inferred in the file's order, with today's kind of observation and rotation off; and reads its
+    experiment from the top of the model's folder of experiments."""
+    from core import config
+    from core.gui.session import HYBRID
+    from tests._fixtures import sets_draft
+    draft = sets_draft()
+    assert (draft.experiment, draft.sets, draft.learned, draft.chi_mode, draft.reparam_rotate) == (
+        "development", HYBRID, True, False, False)
+    path = config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"
+    cfg = draft.make_config(str(path))
+    named = [line.split(" in ")[0].strip() for line in path.read_text(encoding="utf-8").splitlines() if " in (" in line]
+    assert cfg.model == TYPED_MODEL and cfg.params_dict
+    assert list(cfg.params_dict) == [name for name in named if name in cfg.params_dict]
+    assert cfg.chi_mode is False and cfg.reparam_rotate is False
+    read = draft.read_experiment()
+    assert (read.name, read.model) == ("development", TYPED_MODEL)
+
+
+def test_a_model_of_todays_design_a_chain_applies_stands_in_the_list_while_it_is_held():
+    """A chain of loads that resumes or continues a run of today's design applies its model and its options, which no
+    row shows: the model stands in the list as one more entry, chosen, while the step holds it, the rows of the new
+    design out of sight, and the step says it is held from that run; its draft holds the run's options, each the chain
+    gives as None at core/config.py's value. A change shown while it is held cannot be applied, and says why. Applying
+    the typed model from the form takes the entry away."""
+    from core import config
+    screen, page = _first_step()
+    assert page.cannot_take("NADROWSKI") == "" and page.cannot_take("NOT_A_MODEL") == (
+        "the model NOT_A_MODEL is not among the models")
+    assert page.apply_quietly("NADROWSKI", {"chi_mode": True, "chi_k_pad": None, "chi_max_cycles": None,
+                                            "reparam_rotate": None, "units_override": None})
+    draft = screen.session.draft
+    assert (draft.model, draft.experiment, draft.chi_mode, draft.chi_k_pad, draft.chi_max_cycles,
+            draft.reparam_rotate) == ("NADROWSKI", "", True, config.CHI_K_PAD, config.CHI_MAX_CYCLES,
+                                      bool(config.REPARAM_ROTATE))
+    combo = page.model_combo
+    assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL, "NADROWSKI"]
+    assert combo.currentText() == "NADROWSKI"
+    assert not page.form.rows["experiment"].is_shown() and not page.form.rows["sets"].is_shown()
+    foot = page.foot
+    said = [(fact.kind, fact.sentence.plain_text()) for fact in foot.facts.rows()]
+    assert said[0] == ("info", "Information. Nadrowski is held from a run of today's design. Its kind of observation, "
+                               "slots, lock-in limit and rotation are that run's; choose a model listed for the new "
+                               "design to apply one."), said
+    assert not foot.main_button.isEnabled() and foot.reason.text() == "Nothing to apply: these choices are in use."
+    assert page.in_use.line_text() == "In use: Nadrowski"
+    _pick(page.units_choice, "typed")
+    first = foot.facts.rows()[0]
+    assert (first.kind, first.sentence.plain_text()) == (
+        "err", "Error. Nadrowski is trained by today's design, from the command line: choose a model listed for the "
+               "new design.")
+    assert not foot.main_button.isEnabled()
+    assert foot.reason.text() == "Cannot start yet: this model is trained by today's design."
+    _pick(page.units_choice, "file")
+    _pick(combo, TYPED_MODEL)
+    assert _line(page, "model") == ("warn", "Changed, not applied. In use: Nadrowski.")
+    _apply(page)
+    assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
+    assert screen.session.draft.experiment == "development" and screen.session.draft.chi_mode is False
+
+
 # ── "Changed, not applied" ──
 def test_a_changed_choice_reads_changed_not_applied_and_names_what_is_in_use():
-    """Applied, Nadrowski with the frequency response: the kind changed back reads under its field "Changed, not applied.
-    In use: Frequency response.", "In use" counts it, and the rail says it; a second choice changed counts two; each put
-    back, all of it goes. Applied with the other kind, choosing the frequency response changes one choice: its three
-    settings, held by no draft of that kind, are no change."""
+    """Applied, the typed model trained for development: the experiment changed reads under its field "Changed, not
+    applied. In use: development.", "In use" counts it, and the rail says it; a second choice changed, the statistic
+    sets, counts two; each put back, all of it goes."""
     screen, page = _first_step()
-    _pick(page.kind_choice, True)
     _apply(page)
-    assert screen.session.draft.chi_mode is True and screen.session.draft.model == "NADROWSKI"
-    assert _line(page, "chi_mode") == ("", "") and page.in_use.pending.isHidden()
-    _pick(page.kind_choice, False)
-    assert _line(page, "chi_mode") == ("warn", "Changed, not applied. In use: Frequency response.")
+    assert screen.session.draft.experiment == "development" and screen.session.draft.model == TYPED_MODEL
+    assert _line(page, "experiment") == ("", "") and page.in_use.pending.isHidden()
+    _pick(page.experiment_choice, "largest")
+    assert _line(page, "experiment") == ("warn", "Changed, not applied. In use: development.")
     assert page.in_use.pending.sentence.plain_text() == "Attention. 1 choice below is changed and not applied."
     state = screen.step_states()[0]
     assert (state.rail_words, state.pending) == ("Changed, not applied", True) and screen.pending() == {"model"}
-    _pick(page.rot_choice, False)
-    assert _line(page, "reparam_rotate") == ("warn", "Changed, not applied. In use: On.")
+    _features(page)
+    assert _line(page, "sets") == ("warn", "Changed, not applied. In use: the generic numbers and the learned part.")
     assert page.in_use.pending.sentence.plain_text() == "Attention. 2 choices below are changed and not applied."
-    _pick(page.rot_choice, True)
-    _pick(page.kind_choice, True)
-    assert _line(page, "chi_mode") == _line(page, "reparam_rotate") == ("", "")
+    _features(page, False)
+    _pick(page.experiment_choice, "development")
+    assert _line(page, "experiment") == _line(page, "sets") == ("", "")
     assert page.in_use.pending.isHidden() and screen.pending() == frozenset()
     state = screen.step_states()[0]
-    assert (state.rail_words, state.pending) == ("Done: Nadrowski", False)
-    _pick(page.kind_choice, False)
-    _apply(page)
-    _pick(page.kind_choice, True)
-    assert [row.key for row in page.selection_rows() if row.changed()] == ["chi_mode"]
+    assert (state.rail_words, state.pending) == (f"Done: {TYPED_MODEL}", False)
 
 
 @pytest.mark.parametrize("key, change, words", [
-    ("model", lambda page: _pick(page.model_combo, "HOPF"), "Nadrowski"),
-    ("chi_n_freqs", lambda page: page.form.rows["chi_n_freqs"].widget.setText("5"), "6"),
-    ("chi_k_pad", lambda page: page.form.rows["chi_k_pad"].widget.setText("11"), "12"),
-    ("chi_max_cycles", lambda page: page.form.rows["chi_max_cycles"].widget.setText("12.5"), "64 drive cycles"),
+    ("model", lambda page: _pick(page.model_combo, "HOPF"), TYPED_MODEL),
+    ("experiment", lambda page: _pick(page.experiment_choice, "acceptance"), "development"),
+    ("sets", lambda page: page.sets_choice.learned_box.setChecked(False),
+     "the generic numbers and the learned part"),
     ("units", lambda page: _pick(page.units_choice, "typed"), "kHz ms nm pN, from the model's file"),
-], ids=["model", "driven recordings", "slots", "lock-in limit", "units"])
-def test_each_row_names_what_is_in_use_in_its_own_words(key, change, words):
+], ids=["model", "experiment", "statistic sets", "units"])
+def test_each_row_names_what_is_in_use_in_its_own_words(key, change, words, monkeypatch):
     """Every row of the step is a selection row, and the line under each says the value held, as that row would show
     it: a row read from another row's value, or a value said in another row's words, is seen here."""
+    _hopf_listed(monkeypatch)
     screen, page = _first_step()
-    _pick(page.kind_choice, True)
     _apply(page)
     change(page)
     assert _line(page, key) == ("warn", f"Changed, not applied. In use: {words}.")
     others = [other for other in page.form.rows if other != key and _line(page, other) != ("", "")]
     assert others == [], others
-    assert [row.key for row in page.selection_rows()] == ["model", "chi_mode", "chi_n_freqs", "chi_k_pad",
-                                                          "chi_max_cycles", "reparam_rotate", "units"]
+    assert [row.key for row in page.selection_rows()] == ["model", "experiment", "sets", "units"]
 
 
-def test_the_units_held_are_said_as_the_model_held_declares_them():
+def test_the_units_held_are_said_as_the_model_held_declares_them(monkeypatch):
     """The units held from the model's file are those of the model held, not of the model chosen since."""
+    _hopf_listed(monkeypatch)
     _screen, page = _first_step()
     _apply(page)
-    _pick(page.model_combo, "BP")
+    _pick(page.model_combo, "HOPF")
+    assert page.units_text.text() == "ms nm"
     _pick(page.units_choice, "typed")
     assert _line(page, "units") == ("warn", "Changed, not applied. In use: kHz ms nm pN, from the model's file.")
 
 
-def test_the_driven_recordings_are_no_change_once_the_other_kind_is_chosen():
-    """Held as the frequency response with one of its settings changed, the step chosen back to the other kind counts
-    the kind alone: the settings of the frequency response, read only while it is chosen, are no change then."""
-    _screen, page = _first_step()
-    _pick(page.kind_choice, True)
-    _apply(page)
-    page.form.rows["chi_n_freqs"].widget.setText("5")
-    assert [row.key for row in page.selection_rows() if row.changed()] == ["chi_n_freqs"]
-    _pick(page.kind_choice, False)
-    assert [row.key for row in page.selection_rows() if row.changed()] == ["chi_mode"]
-    assert page.in_use.pending.sentence.plain_text() == "Attention. 1 choice below is changed and not applied."
-
-
-def test_a_draft_that_holds_no_rotation_is_no_change_of_rotation():
-    """A draft that holds no rotation, as a draft not made on this page may, leaves the rotation unchanged whichever is
+def test_a_draft_that_holds_no_statistic_sets_is_no_change_of_them():
+    """A draft that holds no statistic sets, as a draft not made on this page may, leaves them unchanged whichever are
     shown."""
-    from core.gui.session import ConfigDraft
-    screen, page = _first_step(SbiSession(draft=ConfigDraft(model="NADROWSKI", labels=[], state_dep_drift=False)))
-    for shown in (False, True):
-        _pick(page.rot_choice, shown)
-        assert screen.pending() == frozenset() and _line(page, "reparam_rotate") == ("", ""), shown
+    screen, page = _first_step(SbiSession(draft=SimpleNamespace(model=TYPED_MODEL, experiment="development")))
+    for shown in (True, False):
+        _features(page, shown)
+        assert screen.pending() == frozenset() and _line(page, "sets") == ("", ""), shown
 
 
 def test_under_units_stands_the_line_of_the_file_or_the_box_and_its_note():
@@ -210,28 +486,28 @@ def test_the_fold_counts_the_choices_changed_in_it_and_stays_as_it_was_left():
     usual, so that a shut fold says what "In use" counts below it; a choice changed among the main settings is not. The
     fold opens for no change: shut, it stays shut, and opened, it stays open."""
     _screen, page = _first_step()
-    fold, rows = page.form.fold, page.form.rows
-    _pick(page.kind_choice, True)
-    _pick(page.rot_choice, False)
+    fold = page.form.fold
+    _features(page)
     _apply(page)
-    assert fold.button.text() == "Rarely changed (5 settings, 1 not usual)"
-    rows["chi_n_freqs"].widget.setText("5")
-    assert fold.button.text() == "Rarely changed (5 settings, 2 not usual, 1 changed)"
-    _pick(page.rot_choice, True)
-    rows["chi_n_freqs"].widget.setText("6")
-    assert fold.button.text() == "Rarely changed (5 settings, 1 changed)" and not fold.is_open()
-    _pick(page.model_combo, "HOPF")
-    assert fold.button.text() == "Rarely changed (5 settings, 1 changed)"
+    assert fold.button.text() == "Rarely changed (2 settings, 1 not usual)"
+    _pick(page.units_choice, "typed")
+    assert fold.button.text() == "Rarely changed (2 settings, 2 not usual, 1 changed)"
+    _features(page, False)
+    _pick(page.units_choice, "file")
+    assert fold.button.text() == "Rarely changed (2 settings, 1 changed)" and not fold.is_open()
+    _pick(page.experiment_choice, "largest")
+    assert fold.button.text() == "Rarely changed (2 settings, 1 changed)"
     assert page.in_use.pending.sentence.plain_text() == "Attention. 2 choices below are changed and not applied."
     fold.set_open(True)
-    _pick(page.rot_choice, False)
-    assert fold.button.text() == "Rarely changed (5 settings, 1 not usual)" and fold.is_open()
+    _features(page)
+    assert fold.button.text() == "Rarely changed (2 settings, 1 not usual)" and fold.is_open()
 
 
 def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkeypatch):
     """The units file is read as its model is chosen, so a file written since says its new units; drawing the page,
     whatever it says of the units, reads it no more."""
     from core.Helpers import file_manager
+    _hopf_listed(monkeypatch)
     declared, reads = ["kHz ms nm pN"], []
     monkeypatch.setattr(file_manager, "parse_units_file", lambda path: (reads.append(path), declared[0].split())[1])
     _screen, page = _first_step()
@@ -243,7 +519,7 @@ def test_a_model_chosen_reads_its_units_file_again_and_a_drawing_does_not(monkey
     page.read_facts()
     assert len(reads) == read, "a drawing read the units file again"
     declared[0] = "s pN nm ms"
-    _pick(page.model_combo, "NADROWSKI")
+    _pick(page.model_combo, TYPED_MODEL)
     assert len(reads) == read + 1, "choosing a model read more than its own units file"
     page.refresh_local_gates()
     assert len(reads) == read + 1, "a drawing read the units file of the model held"
@@ -268,14 +544,14 @@ def test_a_held_model_whose_units_file_cannot_be_read_is_named_by_its_file(monke
     assert _line(page, "units") == ("warn", "Changed, not applied. In use: the model's units file.")
 
 
-def test_nothing_reads_changed_while_nothing_is_in_use():
+def test_nothing_reads_changed_while_nothing_is_in_use(monkeypatch):
     """Before anything is applied every row may differ from the usual and none reads changed: there is nothing to differ
     from."""
+    _hopf_listed(monkeypatch)
     screen, page = _first_step()
     _pick(page.model_combo, "HOPF")
-    _pick(page.kind_choice, True)
-    page.form.rows["chi_n_freqs"].widget.setText("4")
-    _pick(page.rot_choice, False)
+    _pick(page.experiment_choice, "largest")
+    _features(page)
     _pick(page.units_choice, "typed")
     assert [row.key for row in page.selection_rows() if row.changed()] == []
     assert all(_line(page, key)[0] != "warn" for key in page.form.rows) and page.in_use.pending.isHidden()
@@ -293,33 +569,8 @@ def test_the_apply_button_is_greyed_with_nothing_to_apply():
     assert not foot.main_button.isEnabled()
     assert foot.reason.text() == "Nothing to apply: these choices are in use." == foot.main_button.accessibleDescription()
     assert (page.next_button.text(), page.next_button.isHidden()) == ("Go to Prior", False)
-    _pick(page.rot_choice, False)
+    _features(page)
     assert foot.main_button.isEnabled() and foot.reason.text() == ""
-
-
-def test_a_model_inference_cannot_take_greys_apply_with_its_reason(monkeypatch):
-    """A model of your own with a drive, or with no free parameter, cannot be inferred: the button is greyed with the
-    reason, an "Error." stands first among the facts, and a press that reaches the page all the same applies nothing.
-    The rail still reads that a model is to be chosen."""
-    from core import registry
-    screen, page = _first_step()
-    for forced, words in ((True, "This model has external forcing, so parameter inference cannot use it."),
-                          (False, "This model has no free parameters to infer, so parameter inference cannot use it.")):
-        monkeypatch.setattr(registry, "is_user_model", lambda name: name == "HOPF")
-        monkeypatch.setattr(registry, "is_sbi_user_model", lambda name: False)
-        monkeypatch.setattr(registry, "user_model_has_forcing", lambda name, forced=forced: forced)
-        _pick(page.model_combo, "HOPF")
-        page.redraw()
-        foot = page.foot
-        assert not foot.main_button.isEnabled()
-        assert foot.reason.text() == "Cannot start: this model cannot be used."
-        first = foot.facts.rows()[0]
-        assert (first.kind, first.sentence.plain_text()) == ("err", f"Error. {words}")
-        page._build_config()
-        assert screen.session.draft is None and all_asked() == []
-        assert screen.step_states()[0].rail_words == "Now: choose a model"
-        _pick(page.model_combo, "NADROWSKI")
-        assert foot.main_button.isEnabled() and [row.sentence.plain_text() for row in foot.facts.rows()] == [NO_PLAN]
 
 
 # ── the question before records are let go ──
@@ -336,7 +587,7 @@ def test_the_keep_answer_changes_nothing_and_the_other_answer_replaces_the_sessi
                       posterior=SimpleNamespace(kind="posterior", name="retrain"))
     screen.session = held
     screen.refresh_gates()
-    _pick(page.rot_choice, False)
+    _features(page)
     forget_asked()
     _apply(page)
     question = asked()
@@ -344,15 +595,15 @@ def test_the_keep_answer_changes_nothing_and_the_other_answer_replaces_the_sessi
                                                                  "Keep this session")
     assert question.answers == ("Apply and start a new session", "Keep this session") and not question.loses_work
     assert question.sentence == ("Applying releases what this session holds: the prior retrain_prior; the posterior "
-                                 "retrain. A different model, units or kind of observation makes them invalid. Each "
-                                 "stays in Records and can be loaded again.")
-    assert screen.session is held and held.draft.reparam_rotate is True and held.inf_prior is not None
+                                 "retrain. A different model, experiment or units makes them invalid. Each stays in "
+                                 "Records and can be loaded again.")
+    assert screen.session is held and held.draft.sets == HYBRID and held.inf_prior is not None
     choose(monkeypatch, default=True)
     _apply(page)
     assert screen.session is held
     choose(monkeypatch, words="Apply and start a new session")
     _apply(page)
-    assert screen.session is not held and screen.session.draft.reparam_rotate is False
+    assert screen.session is not held and screen.session.draft.sets == (*HYBRID, ("features", None))
     assert (screen.session.cfg, screen.session.inf_prior, screen.session.posterior) == (None, None, None)
 
 
@@ -383,7 +634,7 @@ def test_a_step_changed_and_not_applied_is_not_the_step_in_hand():
     on from what is held; a step that holds nothing is never so passed over."""
     screen, page = _first_step()
     _apply(page)
-    _pick(page.kind_choice, True)
+    _pick(page.experiment_choice, "largest")
     states = screen.step_states()
     assert states[0].pending and chain.step_in_hand(states) == "prior"
     assert chain.next_step(screen.session, states).heading == "Next: build or load a prior"
@@ -399,13 +650,13 @@ def test_a_choice_changed_tells_the_rail_once_and_a_redraw_tells_it_nothing():
     _apply(page)
     heard = []
     screen.states_changed.connect(lambda states: heard.append(states[0].rail_words))
-    _pick(page.kind_choice, True)
-    _pick(page.rot_choice, False)
+    _pick(page.experiment_choice, "largest")
+    _features(page)
     page.redraw()
     page.refresh_local_gates()
-    _pick(page.rot_choice, True)
-    _pick(page.kind_choice, False)
-    assert heard == ["Changed, not applied", "Done: Nadrowski"], heard
+    _features(page, False)
+    _pick(page.experiment_choice, "development")
+    assert heard == ["Changed, not applied", f"Done: {TYPED_MODEL}"], heard
 
 
 def test_a_page_on_a_session_of_stand_ins_reads_unchanged_and_raises_nothing():
@@ -425,23 +676,8 @@ def test_a_page_on_a_session_of_stand_ins_reads_unchanged_and_raises_nothing():
 # ── the rules ──
 #: Each rule of the first step at both of its ends: what is typed, the row the line stands under and the line it says,
 #: or None where that end passes. A rule that reads one row's value for another's, or moves an end by one, is seen
-#: here.
+#: here. The statistic sets' rule, a choice with nothing to read, is the test of its own above.
 _RULE_ENDS = [
-    ({"chi_n_freqs": "1"}, "chi_n_freqs", "Driven recordings per observation must be at least 2."),
-    ({"chi_n_freqs": "2"}, None, None),
-    ({"chi_n_freqs": "25", "chi_k_pad": "24"}, "chi_n_freqs", "Driven recordings per observation must be at most 24."),
-    ({"chi_n_freqs": "24", "chi_k_pad": "24"}, None, None),
-    ({"chi_k_pad": "1", "chi_n_freqs": "2"}, "chi_k_pad", "Slots for driven recordings must be at least 2."),
-    ({"chi_k_pad": "2", "chi_n_freqs": "2"}, None, None),
-    ({"chi_k_pad": "25"}, "chi_k_pad", "Slots for driven recordings must be at most 24."),
-    ({"chi_n_freqs": "13"}, "chi_n_freqs",
-     "Driven recordings per observation must be at most the slots for driven recordings, 12."),
-    ({"chi_n_freqs": "12"}, None, None),
-    ({"chi_max_cycles": "2"}, "chi_max_cycles", "Lock-in limit must be greater than 2."),
-    ({"chi_max_cycles": "2.001"}, None, None),
-    ({"chi_max_cycles": "1e999"}, "chi_max_cycles", "Lock-in limit must be a finite number."),
-    ({"chi_n_freqs": ""}, "chi_n_freqs", "Driven recordings per observation is blank."),
-    ({"chi_max_cycles": "20,5"}, "chi_max_cycles", "Use a point as the decimal sign."),
     ({"units": ""}, "units", "Units typed here are blank."),
     ({"units": "nm notaunit"}, "units", "Units typed here cannot be used: "),
     ({"units": "nm ms pN kHz"}, None, None),
@@ -456,13 +692,9 @@ def test_each_rule_says_its_line_greys_apply_and_refuses_the_press_alike(typed, 
     refusal: the same words, with what was found and the usual value. Its other end says nothing and applies."""
     from core.refusals import Refusal
     screen, page = _first_step()
-    _pick(page.kind_choice, True)
     for name, text in typed.items():
-        if name == "units":
-            _pick(page.units_choice, "typed")
-            page.units_text.setText(text)
-        else:
-            page.form.rows[name].widget.setText(text)
+        _pick(page.units_choice, "typed")
+        page.units_text.setText(text)
     foot, refused = page.foot, []
     page._refusal = refused.append
     if key is None:
@@ -476,37 +708,12 @@ def test_each_rule_says_its_line_greys_apply_and_refuses_the_press_alike(typed, 
     assert [name for name, other in page.form.rows.items() if other.in_error()] == [key]
     assert not foot.main_button.isEnabled() and foot.reason.text() == "Cannot start yet: a setting cannot be used."
     facts = [(fact.kind, fact.sentence.plain_text()) for fact in foot.facts.rows()]
-    assert facts[0] == ("err", f"Error. {row.line.words}") and [kind for kind, _said in facts[1:]] == ["info"], facts
-    assert facts[1][1].startswith("Information. No plan.") and row.label_text() not in facts[1][1], (
+    assert facts[0] == ("err", f"Error. {row.line.words}") and {kind for kind, _said in facts[1:]} == {"info"}, facts
+    assert facts[-1][1].startswith("Information. No plan.") and row.label_text() not in facts[-1][1], (
         "a setting in error was said as a departure from the usual")
     page._build_config()
     assert screen.session.draft is None and len(refused) == 1 and isinstance(refused[0], Refusal)
     assert refused[0].field == key and refused[0].message.startswith(line.rstrip(".")), refused[0].message
-
-
-def test_a_rule_broken_in_a_field_off_the_page_stops_nothing():
-    """The frequency response's three settings are read only while it is chosen: what they hold under the other kind is
-    no fault, and applies as nothing."""
-    screen, page = _first_step()
-    _pick(page.kind_choice, True)
-    page.form.rows["chi_n_freqs"].widget.setText("1")
-    assert not page.foot.main_button.isEnabled()
-    _pick(page.kind_choice, False)
-    assert page.foot.main_button.isEnabled() and page.problems() == {}
-    _apply(page)
-    assert screen.session.draft.chi_n_freqs is None
-
-
-def test_a_change_of_kind_judges_the_driven_settings_at_once():
-    """A comma left in a setting of the frequency response while the other kind was chosen greys the button the moment
-    the frequency response is chosen, with no reading after it: the settings stand before the page judges them."""
-    _screen, page = _first_step()
-    page.form.rows["chi_max_cycles"].widget.setText("20,5")
-    assert page.foot.main_button.isEnabled()
-    _pick(page.kind_choice, True)
-    assert _line(page, "chi_max_cycles") == ("err", "Use a point as the decimal sign.")
-    assert not page.foot.main_button.isEnabled()
-    assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
 
 
 def test_typed_units_are_judged_as_they_are_typed(tmp_path):
@@ -540,17 +747,18 @@ def test_typed_units_in_error_outline_their_box():
     assert _line(page, "units")[0] == "warn" and page.units_text.property("state") == ""
 
 
-def test_units_filled_from_a_file_follow_the_model_until_they_are_typed():
+def test_units_filled_from_a_file_follow_the_model_until_they_are_typed(monkeypatch):
     """Typed here, the box still holds what the model's units file filled it with until a person types: a model chosen
     then fills it from its own file, so that the units of the model before it are never applied as typed for this one.
     Once typed, no model chosen writes over them."""
+    _hopf_listed(monkeypatch)
     _screen, page = _first_step()
     _pick(page.units_choice, "typed")
     assert page.units_text.text() == "kHz ms nm pN"
-    _pick(page.model_combo, "BP")
+    _pick(page.model_combo, "HOPF")
     assert page.units_text.text() == "ms nm"
     page.units_text.setText("nm")
-    _pick(page.model_combo, "HOPF")
+    _pick(page.model_combo, TYPED_MODEL)
     assert page.units_text.text() == "nm"
 
 
@@ -580,7 +788,8 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     from tests._dialogs import CHOOSER_CALLS, ChooserCall, answer_chooser
     from tests._runs import running
     models = tmp_path / "inputs" / "Models"
-    shutil.copytree(config.model_folder("HOPF"), models / "hopf")    # Hopf's folder alone: Nadrowski has none here
+    shutil.copytree(config.model_folder("HOPF"), models / "hopf")    # Hopf's folder alone: the typed model's is not
+    _hopf_listed(monkeypatch)
     _screen, page = _first_step()
     _apply(page)
     page.form.fold.set_open(True)
@@ -592,7 +801,7 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     monkeypatch.setattr(config, "RESOURCES_ROOT", models.parent)
     monkeypatch.setattr(config, "MODELS_PATH", models)
     answer_chooser(monkeypatch, "")
-    for model in ("HOPF", "NADROWSKI"):
+    for model in ("HOPF", TYPED_MODEL):
         _pick(page.model_combo, model)
         before = _units_row(page)
         button.click()
@@ -607,8 +816,8 @@ def test_choose_a_units_file_stands_under_the_units_row_and_opens_at_the_models_
     assert len(CHOOSER_CALLS) == 2, "a chooser opened while a run was live"
 
 
-@pytest.mark.parametrize("model, bounds", [("NADROWSKI", "master.txt"), ("NADROWSKI", "master_tier1.txt"),
-                                           ("HOPF", None)], ids=["Nadrowski", "the tier-1 box", "Hopf"])
+@pytest.mark.parametrize("model, bounds", [(TYPED_MODEL, "master.txt"), (TYPED_MODEL, "master_tier1.txt"),
+                                           ("HOPF", None)], ids=["the typed model", "the tier-1 box", "Hopf"])
 def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(model, bounds, tmp_path, monkeypatch):
     """A units file of a folder of its own, with units other than the model's, chosen: the units row's third choice,
     chosen, named by its file, its whole path, written as Windows writes it, its item's tip and what the draft will
@@ -620,12 +829,13 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     A second file chosen takes the first one's place, one third choice in the list, changed against the first."""
     import hashlib
     from PySide6.QtCore import Qt
-    from core import cli, config
+    from core import config
     from core.artifacts.identity import _units_sha256
     from core.gui import settings
     from tests._dialogs import answer_chooser
     rig = _units_file(tmp_path / "rig", "rig units.txt", b"# Units\nHz nm pN s\n")
     bench = _units_file(tmp_path / "bench", "bench units.txt", b"# Units\r\nnm ms pN kHz\r\n# the bench's own\r\n")
+    _hopf_listed(monkeypatch)
     screen, page = _first_step()
     _pick(page.model_combo, model)
     _apply(page)
@@ -649,8 +859,7 @@ def test_a_units_file_chosen_is_the_third_choice_and_what_is_applied_reads_it(mo
     assert sorted(settings.settings().allKeys()) == remembered, "a file chosen, or its folder, was remembered"
     folder = config.bounds_folder(model)
     bounds_file = folder / (bounds or sorted(path.name for path in folder.glob("*.txt"))[0])
-    cfg = cli.make_sim_config(draft.model, draft.labels, draft.state_dep_drift, str(bounds_file),
-                              units_override=draft.units_override, chi_mode=draft.chi_mode, hw=config.cpu_device())
+    cfg = draft.make_config(str(bounds_file), hw=config.cpu_device())
     assert (cfg.sources["units"], sorted(cfg.units_dict)) == (str(rig), ["Hz", "nm", "pN", "s"])
     assert _units_sha256(cfg) == hashlib.sha256(rig.read_bytes()).hexdigest()
     answer_chooser(monkeypatch, str(bench))
@@ -698,7 +907,7 @@ def test_a_units_file_the_row_cannot_take_changes_nothing_of_the_row_and_says_wh
     answer_chooser(monkeypatch, str(rig))
     page.choose_units_button.click()
     _apply(page)
-    _pick(page.rot_choice, False)
+    _features(page)
     items, choice, line, _own, _nothing, _enabled = before = _units_row(page)
     assert before[3:] == (("", ""), False, True), before
     answer_chooser(monkeypatch, str(chosen))
@@ -710,7 +919,7 @@ def test_a_units_file_the_row_cannot_take_changes_nothing_of_the_row_and_says_wh
     assert page.foot.reason.text() == "Cannot start yet: the units file chosen cannot be used."
     facts = [(fact.kind, fact.sentence.plain_text()) for fact in page.foot.facts.rows()]
     assert facts[0] == ("err", f"Error. {words}"), facts
-    _pick(page.kind_choice, True)                      # what cures it may stand in another row
+    _pick(page.experiment_choice, "largest")          # what cures it may stand in another row
     assert _line(page, "units") == ("err", words) and not page.foot.main_button.isEnabled()
     page.read_facts()
     got = (_line(page, "units"), page.foot.main_button.isEnabled(), page.foot.reason.text())
@@ -770,7 +979,7 @@ def test_a_refused_units_files_sentence_stands_over_a_change_not_applied_until_t
     facts = [(fact.kind, fact.sentence.plain_text()) for fact in page.foot.facts.rows()]
     assert facts[0] == ("err", f"Error. {words}") and not page.foot.main_button.isEnabled(), facts
     assert page.foot.reason.text() == "Cannot start yet: the units file chosen cannot be used."
-    _pick(page.rot_choice, not page.rot_choice.currentData())
+    _features(page, not page.sets_choice.features_box.isChecked())
     if reading == "the page's timer":
         page.read_timer.timeout.emit()
     else:
@@ -827,6 +1036,7 @@ def test_a_refused_start_gives_way_to_a_change_not_applied_where_a_refused_units
 
 
 def test_a_change_of_model_leaves_a_refused_units_files_sentence_until_the_row_is_edited(tmp_path, monkeypatch):
+    _hopf_listed(monkeypatch)
     """A model chosen fills the box of typed units from its units file; while the units row is not on "Typed here" that
     box is out of sight and what fills it is no edit of the row, so a refused units file's sentence stays under the row,
     an error until the page reads again and a warning after. While units are typed and still as a file filled them, the
@@ -844,8 +1054,8 @@ def test_a_change_of_model_leaves_a_refused_units_files_sentence_until_the_row_i
         words = _line(page, "units")[1]
         assert _line(page, "units")[0] == "err" and words.startswith("The file master copy.txt holds no units")
         before = page.units_text.text()
-        _pick(page.model_combo, "BP")
-        filled = page._units_of("BP")[0]
+        _pick(page.model_combo, "HOPF")
+        filled = page._units_of("HOPF")[0]
         assert filled != before, "the two models' units files say the same"
         if typed:
             assert page.units_text.text() == filled
@@ -869,7 +1079,7 @@ def test_choose_a_units_file_pressed_again_takes_away_what_it_said_of_the_file_i
     _screen, page = _first_step()
     _apply(page)
     page.form.fold.set_open(True)
-    _pick(page.rot_choice, False)
+    _features(page)
     before = _units_row(page)
     refused = ("err", "The file master copy.txt holds no units: a units file lists them under \"# Units\".")
     for read_since in (False, True):
@@ -954,143 +1164,77 @@ def test_a_refusal_whose_cure_is_in_another_field_stops_the_press_only_until_the
     saved; and the press asks the rules once more."""
     from core.refusals import Refusal
     window, screen, page = _shown_first_step(tmp_path)
-    _pick(page.kind_choice, True)
-    page._refusal(Refusal("The slots are refused.", field="chi_k_pad"))
-    row = page.form.rows["chi_k_pad"]
-    assert (row.line.kind, row.line.words) == ("err", "The slots are refused.")
+    page._refusal(Refusal("The experiment is refused.", field="experiment"))
+    row = page.form.rows["experiment"]
+    assert (row.line.kind, row.line.words) == ("err", "The experiment is refused.")
     assert not page.foot.main_button.isEnabled()
     assert page.foot.reason.text() == "Cannot start yet: the last start was refused."
-    page.form.rows["chi_n_freqs"].widget.setText("5")
-    assert not page.foot.main_button.isEnabled() and row.line.words == "The slots are refused."
+    _pick(page.units_choice, "typed")
+    page.units_text.setText("nm ms pN Hz")
+    assert not page.foot.main_button.isEnabled() and row.line.words == "The experiment is refused."
     assert page.read_timer.isActive(), "an edit on a page that reads nothing saved started no reading"
     page.read_timer.timeout.emit()
     page.read_timer.stop()
-    assert page.foot.main_button.isEnabled() and (row.line.kind, row.line.words) == ("warn", "The slots are refused.")
+    assert page.foot.main_button.isEnabled()
+    assert (row.line.kind, row.line.words) == ("warn", "The experiment is refused.")
     _apply(page)
-    assert screen.session.draft.chi_n_freqs == 5
-
-
-def test_a_comma_in_the_lock_in_limit_greys_apply_with_its_sentence_under_the_field(tmp_path):
-    """On the real page, with real keys: the comma is the field's own sentence, under the field and among the facts, and
-    the button is greyed until it goes."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
-    from tests._look_helpers import _settle
-    from tests._window_helpers import in_front
-    window, screen, page = _shown_first_step(tmp_path)
-    _pick(page.kind_choice, True)
-    page.form.fold.set_open(True)
-    field = page.form.rows["chi_max_cycles"].widget
-    with in_front(window):
-        field.setFocus(Qt.TabFocusReason)
-        field.selectAll()
-        QTest.keyClicks(field, "20,5")
-        QTest.keyClick(field, Qt.Key_Tab)
-        _settle()
-    assert _line(page, "chi_max_cycles") == ("err", "Use a point as the decimal sign.")
-    assert not page.foot.main_button.isEnabled()
-    assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
-    field.setText("20.5")
-    assert _line(page, "chi_max_cycles") == ("", "") and page.foot.main_button.isEnabled()
+    assert screen.session.draft.units_override == ("nm", "ms", "pN", "Hz")
 
 
 # ── what is remembered ──
-def test_the_model_and_the_kind_come_back_kept_from_last_time_until_touched():
+def test_the_model_and_the_experiment_come_back_kept_from_last_time_until_touched():
     """What was last applied is put back as a choice, each of the two rows saying it was kept from last time until it is
     touched, and nothing is applied: the step holds nothing. Applying keeps the word on what was not touched. Every
     other row a plan fills says it holds its usual value."""
-    _remember(**{"inference_config/model": "HOPF", "inference_config/chi_mode": "true"})
+    _remember(**{"inference_sets/model": TYPED_MODEL, "inference_sets/experiment": "largest"})
     screen, page = _first_step()
     rows = page.form.rows
-    assert (page.model_combo.currentText(), page.kind_choice.currentData()) == ("HOPF", True)
-    assert [key for key, row in rows.items() if row.origin.text()] == [
-        "model", "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "chi_f0", "chi_freq_bounds",
-        "reparam_rotate", "units"]
-    assert rows["model"].origin.text() == rows["chi_mode"].origin.text() == "kept from last time"
-    assert {rows[key].origin.text() for key in ("chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-                                                 "units")} == {"usual"}
+    assert (page.model_combo.currentText(), page.experiment_choice.currentData()) == (TYPED_MODEL, "largest")
+    assert [key for key, row in rows.items() if row.origin.text()] == ["model", "experiment", "sets", "units"]
+    assert rows["model"].origin.text() == rows["experiment"].origin.text() == "kept from last time"
+    assert {rows[key].origin.text() for key in ("sets", "units")} == {"usual"}
     assert screen.session.draft is None and page.in_use.line_text() == "In use: nothing yet."
-    assert page.in_use.sentence.plain_text() == "Choose the model and the kind of observation, then apply them."
-    _pick(page.model_combo, "NADROWSKI")
-    assert rows["model"].origin.text() == "" and rows["chi_mode"].origin.text() == "kept from last time"
+    assert page.in_use.sentence.plain_text() == "Choose the model and the experiment, then apply them."
     _apply(page)
-    assert rows["chi_mode"].origin.text() == "kept from last time" and rows["model"].origin.text() == ""
-    _pick(page.kind_choice, False)
-    _pick(page.kind_choice, True)
-    assert rows["chi_mode"].origin.text() == "changed from the usual", "a kind touched and put back is still kept"
+    assert rows["model"].origin.text() == rows["experiment"].origin.text() == "kept from last time"
+    _pick(page.experiment_choice, "development")
+    _pick(page.experiment_choice, "largest")
+    assert rows["experiment"].origin.text() == "changed from the usual", "an experiment touched and put back is kept"
+    assert rows["model"].origin.text() == "kept from last time"
 
 
-@pytest.mark.parametrize("written", ["false", "0"])
-def test_a_kind_of_the_bounds_file_comes_back_kept_from_last_time(written):
-    """The kind last applied as the bounds file's comes back however the settings file wrote it, and is said to be kept
-    from last time."""
-    _remember(**{"inference_config/chi_mode": written})
-    _screen, page = _first_step()
-    assert page.kind_choice.currentData() is False
-    assert page.form.rows["chi_mode"].origin.text() == "kept from last time"
-
-
-@pytest.mark.parametrize("model, kind", [("NOT_A_MODEL", "maybe"), ("", "")], ids=["stale", "blank"])
-def test_what_cannot_be_put_back_opens_as_usual_and_is_not_said_to_be_kept(model, kind):
-    _remember(**{"inference_config/model": model, "inference_config/chi_mode": kind})
+@pytest.mark.parametrize("model, experiment", [("NOT_A_MODEL", "maybe"), ("", "")], ids=["stale", "blank"])
+def test_what_cannot_be_put_back_opens_as_usual_and_is_not_said_to_be_kept(model, experiment):
+    _remember(**{"inference_sets/model": model, "inference_sets/experiment": experiment})
     _screen, page = _first_step()
     rows = page.form.rows
-    assert (page.model_combo.currentText(), page.kind_choice.currentData()) == ("NADROWSKI", False)
-    assert (rows["model"].origin.text(), rows["chi_mode"].origin.text()) == ("", "usual")
+    assert (page.model_combo.currentText(), page.experiment_choice.currentData()) == (TYPED_MODEL, "development")
+    assert (rows["model"].origin.text(), rows["experiment"].origin.text()) == ("", "usual")
 
 
-def test_a_remembered_model_taken_from_the_list_is_no_longer_said_to_be_kept(tmp_path):
-    """A model of your own put back from last time and then deleted: the list falls to Nadrowski, which nobody kept."""
-    from core import registry
+def test_a_remembered_model_taken_from_the_list_is_no_longer_said_to_be_kept(monkeypatch):
+    """A model of your own put back from last time and then deleted: the list falls to the first model it lists, which
+    nobody kept."""
+    from core import config, registry
+    from core.SBI import set_records
+    trainable = [TYPED_MODEL]
+    monkeypatch.setattr(set_records, "trainable_models", lambda: tuple(trainable))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder",
+                        lambda model: own(TYPED_MODEL if model == "UMTESTKEPT" else model))
     registry.register(registry.ModelSpec("UMTESTKEPT", ["a"], is_user_model=True, n_vars=1))
     try:
-        _remember(**{"inference_config/model": "UMTESTKEPT"})
+        trainable.append("UMTESTKEPT")
+        _remember(**{"inference_sets/model": "UMTESTKEPT"})
         window = build_window()
         page = window.part("inference").config_panel
+        assert page.model_combo.currentText() == "UMTESTKEPT"
         assert page.form.rows["model"].origin.text() == "kept from last time"
     finally:
         registry.unregister("UMTESTKEPT")
+        trainable.remove("UMTESTKEPT")
     window._on_user_models_changed()
-    assert page.model_combo.currentText() == "NADROWSKI" and page.form.rows["model"].origin.text() == ""
-
-
-def test_applying_remembers_the_model_and_the_kind_and_nothing_else(monkeypatch):
-    """The two keys are written when the step is applied, by the one writer, together, with the plan last used with the
-    model, blank with no plan in use; a draft that is not the window's own writes nothing it could not read back; and
-    the step writes nothing as the window closes."""
-    from core.gui import remembered, settings
-    written = []
-    real = remembered.put_many
-    monkeypatch.setattr(remembered, "put_many", lambda pairs: (written.append(list(pairs)), real(pairs))[1])
-    screen, page = _first_step()
-    _pick(page.model_combo, "HOPF")
-    _pick(page.kind_choice, True)
-    _pick(page.rot_choice, False)
-    assert written == []
-    _apply(page)
-    assert written == [[("inference_config/model", "HOPF"), ("inference_config/chi_mode", True),
-                        ("plans/last_used/hopf", ""), ("plans/last_used_at/hopf", "")]]
-    qs = settings.settings()
-    assert (qs.value("inference_config/model"), settings.get_bool(qs, "inference_config/chi_mode", False)) == (
-        "HOPF", True)
-    screen.new_draft(SimpleNamespace(model="BP", chi_mode="yes"))
-
-    class NoName:
-        """A model that is no string, as a draft that is not the window's own may hold: it says only its folder."""
-
-        def lower(self):
-            return "bp"
-
-    screen.new_draft(SimpleNamespace(model=NoName(), chi_mode=True))
-    assert written[1:] == [
-        [("inference_config/model", "BP"), ("plans/last_used/bp", ""), ("plans/last_used_at/bp", "")],
-        [("inference_config/chi_mode", True)]], written
-    page.save_settings(qs)
-    qs.sync()
-    again = settings.settings()
-    assert sorted(again.allKeys()) == ["inference_config/chi_mode", "inference_config/model", "plans/last_used/bp",
-                                       "plans/last_used/hopf", "plans/last_used_at/bp", "plans/last_used_at/hopf"]
-    assert settings.get_bool(again, "inference_config/chi_mode", False) is True
+    assert page.model_combo.currentText() == TYPED_MODEL and page.form.rows["model"].origin.text() == ""
 
 
 # ── the page ──
@@ -1126,29 +1270,6 @@ def test_a_rebuilt_page_keeps_no_message_box():
         named |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
         named |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names}
         assert not {"QMessageBox", "log_pane"} & named, name
-
-
-def test_a_model_of_your_own_says_its_checks_are_not_tuned(monkeypatch):
-    """A model of your own that parameter inference can take is told, before it is applied, that the checks are not tuned
-    for it, and where to read them; it blocks nothing. One inference cannot take says only why; a built-in model says
-    nothing."""
-    from core import registry
-    _screen, page = _first_step()
-    usable = [True]
-    monkeypatch.setattr(registry, "is_user_model", lambda name: name == "HOPF")
-    monkeypatch.setattr(registry, "is_sbi_user_model", lambda name: usable[0])
-    monkeypatch.setattr(registry, "user_model_has_forcing", lambda name: True)
-    _pick(page.model_combo, "HOPF")
-    rows = page.foot.facts.rows()
-    assert [(row.kind, row.sentence.plain_text()) for row in rows] == [
-        ("info", "Information. The checks are not tuned for a model of your own: read their results in step 4, Checks, "
-                 "before you rely on its posterior."), ("info", NO_PLAN)]
-    assert page.foot.main_button.isEnabled() and page.foot.reason.text() == ""
-    usable[0] = False
-    page.redraw()
-    assert [row.kind for row in page.foot.facts.rows()] == ["err", "info"]
-    _pick(page.model_combo, "NADROWSKI")
-    assert [row.sentence.plain_text() for row in page.foot.facts.rows()] == [NO_PLAN]
 
 
 @contextlib.contextmanager
@@ -1192,33 +1313,39 @@ def test_only_a_press_by_the_keyboard_hands_it_on_to_the_next_step(tmp_path, mon
             _arrive(widget, Qt.TabFocusReason)
             assert follower.target() is widget, "the ring is not where the keyboard was brought"
 
+        features = page.sets_choice.features_box
+
         def one_more_change():
-            _pick(page.rot_choice, not page.rot_choice.currentData())
+            features.setChecked(not features.isChecked())
             assert button.isEnabled()
+
+        def applied() -> bool:
+            """Whether the draft held reads today's hand-made features as the form shows them."""
+            return (("features", None) in screen.session.draft.sets) == features.isChecked()
 
         for key in (Qt.Key_Return, Qt.Key_Space):
             ring_on(button)
             QTest.keyClick(button, key)
             _settle()
-            assert screen.session.draft.reparam_rotate == page.rot_choice.currentData(), key
+            assert applied(), key
             assert QApplication.focusWidget() is page.next_button and follower.target() is page.next_button, key
             one_more_change()
         ring_on(page.model_combo)
         QTest.keyClick(page.model_combo, Qt.Key_A, Qt.AltModifier)
-        turn_until(QApplication.instance(), lambda: screen.session.draft.reparam_rotate == page.rot_choice.currentData())
+        turn_until(QApplication.instance(), applied)
         _settle()
         assert QApplication.focusWidget() is page.model_combo and follower.target() is page.model_combo
         one_more_change()
         ring_on(page.model_combo)
         QTest.mouseClick(button, Qt.LeftButton)
         _settle()
-        assert screen.session.draft.reparam_rotate == page.rot_choice.currentData()
+        assert applied()
         assert QApplication.focusWidget() is window.shell.rail.row("model") and follower.target() is None
         one_more_change()
         ring_on(button)
         QTest.mouseClick(button, Qt.LeftButton)
         _settle()
-        assert screen.session.draft.reparam_rotate == page.rot_choice.currentData()
+        assert applied()
         assert QApplication.focusWidget() is page.next_button and follower.target() is None
         one_more_change()
         screen.session = SbiSession(draft=screen.session.draft, cfg=object(),
@@ -1253,15 +1380,15 @@ def _held_records():
 @contextlib.contextmanager
 def _second_step(tmp_path, monkeypatch, *, held=True):
     """The second step in a whole window in sight, off the screen, on the test's own clock, its store the test's own:
-    the first step applied, Nadrowski with the bounds file's kind; with ``held``, a configuration, a prior, a posterior
-    and an observation held; the master bounds file selected, the build shown, a name and a note typed, and the
-    stage's build a stand-in run: (window, screen, page, the stand-in run)."""
+    the first step applied as a chain of today's design applies it, Nadrowski with the bounds file's kind; with
+    ``held``, a configuration, a prior, a posterior and an observation held; the master bounds file selected, the build
+    shown, a name and a note typed, and the stage's build a stand-in run: (window, screen, page, the stand-in run)."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, use_store
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {})
         if held:
             cfg, prior, posterior, observation = _held_records()
             screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
@@ -1482,7 +1609,7 @@ def _second_step_with_the_ring(tmp_path, monkeypatch):
         window.go_to("inference", "model")
         _settle()
         screen = window.part("inference")
-        _apply(screen.config_panel)
+        assert screen.config_panel.apply_quietly("NADROWSKI", {})
         cfg, prior, posterior, observation = _held_records()
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
                                     observation=observation)
@@ -1545,7 +1672,7 @@ def _third_step_with_the_ring(tmp_path, monkeypatch):
         window.go_to("inference", "model")
         _settle()
         screen = window.part("inference")
-        _apply(screen.config_panel)
+        assert screen.config_panel.apply_quietly("NADROWSKI", {})
         cfg = _nad_cfg()
         prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
@@ -1776,7 +1903,7 @@ def test_a_load_by_the_keyboard_hands_it_on_to_training_and_one_by_the_mouse_doe
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {})
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -1849,7 +1976,7 @@ def test_a_press_that_starts_nothing_hands_no_keyboard_to_a_later_load(tmp_path,
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {})
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -2221,7 +2348,7 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
     model says nothing of the file, at the next launch either, and the model the file came into use with gives it back,
     in this session and kept from last time at the next."""
     from core.gui import settings as st
-    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, MODEL_KEY
+    from core.gui.remembered import BOUNDS_KEY, BOUNDS_MODEL_KEY, SETS_MODEL_KEY
     from core.gui.run.controller import controller
     from tests._look_helpers import _settle
     from tests._runs import turn_until
@@ -2235,16 +2362,12 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
         turn_until(app, lambda: not controller().is_live(), 10.0)
         window.go_to("inference", "model")
         _settle()
-        first.model_combo.setCurrentText("HOPF")
-        choose(monkeypatch, words="Apply and start a new session")
-        _apply(first)
+        assert first.apply_quietly("HOPF", {})
         assert page.bounds_picker.key() == "" and page.gone_line.isHidden()
         if then == "another model applied":
-            first.model_combo.setCurrentText("NADROWSKI")
-            _apply(first)
+            assert first.apply_quietly("NADROWSKI", {})
             assert page.bounds_picker.key() == "master.txt", "the file a build came into use on was not given back"
-            first.model_combo.setCurrentText("HOPF")
-            _apply(first)
+            assert first.apply_quietly("HOPF", {})
         else:
             window.go_to("inference", "prior")
             _settle()
@@ -2260,16 +2383,14 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
             turn_until(app, lambda: not controller().is_live(), 10.0)
         qs = st.settings()
         qs.sync()
-        assert (qs.value(MODEL_KEY), qs.value(BOUNDS_KEY), qs.value(BOUNDS_MODEL_KEY)) == (
-            "HOPF", "master.txt", "NADROWSKI")
+        assert (qs.value(SETS_MODEL_KEY), qs.value(BOUNDS_KEY), qs.value(BOUNDS_MODEL_KEY)) == (
+            None, "master.txt", "NADROWSKI"), "a draft of today's design wrote the model of the new design"
     again = build_inference()
     later = again.prior_panel
-    again.config_panel.model_combo.setCurrentText("HOPF")
-    again.config_panel.foot.main_button.click()
+    assert again.config_panel.apply_quietly("HOPF", {})
     assert later.bounds_picker.key() == "" and later.gone_line.isHidden()
     assert later.form.rows["bounds"].origin.text() == ""
-    again.config_panel.model_combo.setCurrentText("NADROWSKI")
-    again.config_panel.foot.main_button.click()
+    assert again.config_panel.apply_quietly("NADROWSKI", {})
     assert later.bounds_picker.key() == "master.txt" and later.gone_line.isHidden()
     assert later.form.rows["bounds"].origin.text() == "kept from last time"
 
@@ -2315,7 +2436,7 @@ def test_the_prior_step_says_step_ones_changes_not_applied_and_never_its_own(tmp
             return [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "warn"]
 
         assert pending not in said() and screen.pending() == frozenset(), said()
-        screen.config_panel.model_combo.setCurrentText("HOPF")
+        screen.config_panel.model_combo.setCurrentText(TYPED_MODEL)
         assert screen.pending() == {"model"}, screen.pending()
         for view in ("build", "saved"):
             page.show_view(view)
@@ -2438,16 +2559,17 @@ def _held_posterior():
 @contextlib.contextmanager
 def _third_step(tmp_path, monkeypatch, *, held=True, name="retrain_2"):
     """The third step in a whole window in sight, off the screen, on the test's own clock, its store the test's own: the
-    first step applied, Nadrowski with the bounds file's kind; a real prior of the master bounds file in use, with its
-    configuration, the Prior page showing that file; with ``held``, a posterior and an observation held too; a name and
-    a note typed, the page read, and the stage's training a stand-in run: (window, screen, page, the stand-in run)."""
+    first step applied as a chain of today's design applies it, Nadrowski with the bounds file's kind; a real prior of
+    the master bounds file in use, with its configuration, the Prior page showing that file; with ``held``, a posterior
+    and an observation held too; a name and a note typed, the page read, and the stage's training a stand-in run:
+    (window, screen, page, the stand-in run)."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, default_store, use_store
     from tests._fixtures import _nad_cfg, _prior_artifact
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {})
         cfg = _nad_cfg()
         made = _prior_artifact(default_store(), cfg, name="retrain_prior").id
         prior = default_store().load_prior(cfg, made)
@@ -2765,8 +2887,7 @@ def test_before_you_start_reads_each_input_where_the_page_reads_it(tmp_path, mon
         assert said()[0].startswith("Information. Model Nadrowski; bounds file master.txt; "), said()[0]
         window.go_to("inference", "model")
         _settle()
-        kind = screen.config_panel.kind_choice
-        kind.setCurrentIndex(kind.findData(not kind.currentData()))
+        screen.config_panel.model_combo.setCurrentText(TYPED_MODEL)
         window.go_to("inference", "training")
         _settle()
         assert said()[-2:] == [
@@ -4648,17 +4769,19 @@ def test_a_bounds_file_in_a_subfolder_of_its_models_folder_is_selected_by_a_chai
     from core.gui import remembered
     from tests._fixtures import inputs_of_your_own
     inputs_of_your_own(monkeypatch, tmp_path / "inputs")
-    folder = config.bounds_folder("NADROWSKI")
-    (folder / "sub").mkdir()
-    shutil.copyfile(folder / "master.txt", folder / "sub" / "x.txt")
+    for model in ("NADROWSKI", TYPED_MODEL):
+        folder = config.bounds_folder(model)
+        (folder / "sub").mkdir()
+        shutil.copyfile(folder / "master.txt", folder / "sub" / "x.txt")
     screen = build_inference()
     beneath, selected = os.path.join("sub", "x.txt"), []
     for named in ("master.txt", "sub/x.txt", "master.txt", beneath, "master.txt"):
         screen.load_chain("NADROWSKI", {"chi_mode": False}, named, None)
         selected.append(screen.prior_panel.bounds_picker.key())
     forget_asked()
-    screen.continue_with(remembered.Picks(model="NADROWSKI", chi_mode=False, bounds=beneath))
-    selected.append(screen.prior_panel.bounds_picker.key())
+    home = build_inference()
+    home.continue_with(remembered.Picks(model=TYPED_MODEL, experiment="development", bounds=beneath))
+    selected.append(home.prior_panel.bounds_picker.key())
     assert (selected, all_asked()) == (["master.txt", beneath, "master.txt", beneath, "master.txt", beneath], []), (
         selected)
 
@@ -5107,7 +5230,7 @@ def _fifth_step(tmp_path, monkeypatch, *, chi=False, narrowed=False, own_prior=T
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {"chi_mode": chi})
         cfg = _nad_cfg(chi_mode=chi)
         prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
         around = _an_observation("cell_a") if narrowed else None
@@ -5699,7 +5822,7 @@ def _sixth_step(tmp_path, monkeypatch, *, narrowed=False, network=(256, 10), chi
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _apply(first)
+        assert first.apply_quietly("NADROWSKI", {"chi_mode": chi})
         cfg = _nad_cfg(chi_mode=True) if chi else _nad_cfg()
         prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
         made = {name: write_observation(default_store(), cfg, name=name, digest=mark * 16)

@@ -2,10 +2,10 @@
 
     Model and options -> Prior -> Training -> Checks -> Inference -> Narrowing round
 
-The first step records the MODEL-level choices (model, units, chi/rotation knobs) as a ConfigDraft. The Prior
-step picks the BOUNDS file and turns that draft into the SimConfig, because the bounds file is what declares
-which parameters are inferred, in what order and over what range -- a SimConfig cannot exist without it,
-and the choice of bounds is also what selects the observation mode (a Forcing section or not).
+The first step records the MODEL-level choices (the model, the experiment its posterior is trained for, the statistic
+sets and the learned part, the units) as a ConfigDraft. The Prior step picks the BOUNDS file and turns that draft into
+the SimConfig, because the bounds file is what declares which parameters are inferred, in what order and over what
+range -- a SimConfig cannot exist without it.
 
 The screen owns the session (the single source of truth); the steps read it through their ``_screen``
 back-reference and never cache it. No step is ever disabled: one that cannot start yet still opens and can be
@@ -168,9 +168,9 @@ class InferenceScreen(QWidget):
     """Parameter inference: its six steps as pages over one shared SbiSession.
 
     Drives the workflow from a model to a narrowing round and owns its gating: ``refresh_gates`` runs every
-    step's own gate after every run of a step, then the steps' states. Remembers the model and the kind of observation
-    when the first step is applied; every other step remembers its own picks as each comes into use, and nothing is
-    written at closing. ``states_changed`` carries the six steps' states each time they are worked out again.
+    step's own gate after every run of a step, then the steps' states. Remembers the model and the experiment for
+    training when the first step is applied with them; every other step remembers its own picks as each comes into
+    use, and nothing is written at closing. ``states_changed`` carries the six steps' states each time they are worked out again.
     ``pages`` holds the six steps in their order, its height following the step shown; ``show_step`` shows one
     (``show_page`` is the same) and ``current_step`` (or ``current_page``) names the one shown.
     """
@@ -490,21 +490,22 @@ class InferenceScreen(QWidget):
         drops is the session's HANDLES, and the artifacts stay on disk to be selected again. A
         configuration comes into use in place only with its prior, through ``take_prior``.
 
-        The model and the kind of observation applied are remembered here, in one write, as they come into use: the
-        next launch puts them back as choices. A value the settings file could not give back as it was written, from a
-        draft that is not the window's own, is not written. The sentence a press left goes: step 1 applied is the next
-        press, and a chain that applies it says where it stops after that.
+        The model and the experiment for training applied are remembered here, in one write, as they come into use:
+        the next launch puts them back as choices. A draft of today's design, which a chain of loads that resumes or
+        continues a run of it applies, names no experiment and writes neither. A value the settings file could not give
+        back as it was written, from a draft that is not the window's own, is not written. The sentence a press left
+        goes: step 1 applied is the next press, and a chain that applies it says where it stops after that.
         """
         self._notice = ("", "")                  # drawn with the gates, worked out again below
         self.session = SbiSession(draft=draft)
-        model, kind = getattr(draft, "model", None), getattr(draft, "chi_mode", None)
+        model, experiment = getattr(draft, "model", None), getattr(draft, "experiment", None)
         if self.plan_source is not None and model != self.plan_model:
             # Applied with another model than the one the forms were filled for: the plan in use goes. A model only
             # shown on the form lets nothing go. A plan's bounds file that waits is selected for its own model alone.
             self.plan_source, self.plan_model, self.plan_file = None, None, window_plans.UNREAD
         self.prior_panel.on_draft_set(draft)
-        picks = [(key, value) for key, value, fits in ((remembered.MODEL_KEY, model, isinstance(model, str)),
-                                                       (remembered.KIND_KEY, kind, isinstance(kind, bool))) if fits]
+        new = isinstance(model, str) and bool(model) and isinstance(experiment, str) and bool(experiment)
+        picks = [(remembered.SETS_MODEL_KEY, model), (remembered.EXPERIMENT_KEY, experiment)] if new else []
         picks += self.last_used(model)
         if picks:
             remembered.put_many(picks)
@@ -964,15 +965,15 @@ class InferenceScreen(QWidget):
     def continue_with(self, picks):
         """What was in use last time, applied and loaded as one press of Home's "Continue with these" asks: the plan
         last used, read and checked again now, filled into the forms once the model stands, keeping the values put back
-        from last time and asking nothing, the press being the person's own; step 1 applied with the model, the kind of
-        observation remembered and the plan's other settings of that step, every other at its usual value; then the
+        from last time and asking nothing, the press being the person's own; step 1 applied with the model, the
+        experiment remembered and the plan's other settings of that step, every other at its usual value; then the
         bounds file selected and the prior, the posterior and the observation loaded, each by its own step's load. A
-        plan gone, or with
-        problems, since Home read it is left out, and the rest goes on. The chain of loads is handed back. While a run
-        is live it reads nothing, neither the plan nor its folder, changes nothing, and hands back a chain that stops at
-        once. When it would set a choice made on the forms and not applied (step 1's model, kind, rotation, units or
-        plan shown, and each setting the plan fills on the other steps), it asks first, "Keep what is there"
-        preselected, as the plan's own fill does; kept, nothing is read further and None is handed back."""
+        plan gone, or with problems, since Home read it is left out, and the rest goes on. The chain of loads is handed
+        back. While a run is live it reads nothing, neither the plan nor its folder, changes nothing, and hands back a
+        chain that stops at once. When it would set a choice made on the forms and not applied (step 1's model,
+        experiment, statistic sets, units or plan shown, and each setting the plan fills on the other steps), it asks
+        first, "Keep what is there" preselected, as the plan's own fill does; kept, nothing is read further and None is
+        handed back."""
         if controller().is_live():
             return self.load_chain(picks.model, {}, None, None)
         plan = remembered.last_plan(picks.model, picks.plan, plans_folder=self.plans_folder) if picks.plan else None
@@ -985,7 +986,8 @@ class InferenceScreen(QWidget):
             def fill() -> None:
                 self.config_panel.fill_with(source, keep_remembered=True)
 
-        options["chi_mode"] = picks.chi_mode is True
+        if getattr(picks, "experiment", None):
+            options["experiment"] = picks.experiment
         if options.get("units_override") is not None:
             options["units_override"] = tuple(str(options["units_override"]).split())
         replaced = self._continuing_replaces(picks.model, options, source)
@@ -1001,8 +1003,8 @@ class InferenceScreen(QWidget):
         """What "Continue with these" would set that a person chose on the forms and did not apply, or that was put
         back and is not what the press puts in use: the model on step 1's form, each of step 1's settings, the plan
         shown in its list, and, with a plan, each setting of steps 2 and 3 the plan fills over what was typed, as
-        "Rotation: off becomes on". A value at its usual one, or put back from last time and kept by the press, is no
-        choice of a person's. With no plan last used, a value filled from the plan in use and not applied is one: the
+        "Batches: 9,500 becomes 10,000". A value at its usual one, or put back from last time and kept by the press, is
+        no choice of a person's. With no plan last used, a value filled from the plan in use and not applied is one: the
         press sets step 1 whatever that plan holds, and the plan stays in use."""
         page = self.config_panel
         found = []
@@ -1014,11 +1016,8 @@ class InferenceScreen(QWidget):
         if listed is not None and listed != after:
             found.append(REPLACED_TEXT.format(page.form.rows["plan"].label_text(), listed, after or NO_PLAN_WORDS))
         heading = window_plans.HEADING_OF["model"]
-        values = {(heading, name): value for name, value in (("chi_mode", options.get("chi_mode")),
-                                                             *((key, options.get(key)) for key in
-                                                               ("chi_n_freqs", "chi_k_pad", "chi_max_cycles",
-                                                                "reparam_rotate")))
-                  if value is not None}
+        values = {(heading, name): options.get(name) for name in ("experiment", "sets", "learned")
+                  if options.get(name) is not None}
         units = options.get("units_override")
         values[(heading, "units")] = " ".join(str(unit) for unit in units) if isinstance(units, (tuple, list)) else None
         if source is not None:

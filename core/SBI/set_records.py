@@ -56,8 +56,13 @@ recording's element vector: ``element_rows`` lays a batch's recordings out as ro
 element vector and its numbers, offset and log scale those the encoder read (a number its flag marks as unmeasured read
 at the scaling's mean, inside its range), and ``ElementReader`` is the network that reads the element vector back.
 
-Nothing here touches the card but what the configuration's device asks for; of the front ends, only the command line's
-``sets`` family (core/tool/sets.py) reaches this module, and the window does not yet.
+THE MODELS A SET TRAINING TRAINS (``trainable_models``, ``twin_of``). A model of one's own that runs at its entry points
+(at least one non-dimensional parameter), shares its parameters with a built-in model (``TWINS``: the prior is screened
+by that model's stability screen, as the prior above says) and holds at least one experiment file at the top of its
+folder of experiments. Neither reads more than the registry and that folder's listing.
+
+Nothing here touches the card but what the configuration's device asks for; of the front ends, the command line's
+``sets`` family (core/tool/sets.py) reaches this module, and the window's first step lists the models it trains.
 """
 from __future__ import annotations
 
@@ -68,7 +73,7 @@ from dataclasses import dataclass, field, replace
 import torch
 from torch import nn
 
-from core import cli, experiments, registry
+from core import cli, config, experiments, registry
 from core.artifacts import Accept, provenance
 from core.artifacts.store import Loaded, StoreError
 from core.Helpers import file_manager
@@ -78,6 +83,37 @@ from core.SBI.hybrid import Scaling, Spread
 from core.SBI.reduced import Reduced
 from core.SBI.set_encoder import SetEncoder, flags_of
 from core.Solvers import fused
+
+#: The built-in model each model of one's own a set training trains shares its parameters with, by engine name: its prior
+#: is the one made for that model over the same box (``load_training_prior``).
+TWINS = {"HAIRBUNDLEGATINGSPRING3D": "NADROWSKI"}
+
+
+def twin_of(model) -> "str | None":
+    """The built-in model ``model`` shares its parameters with (``TWINS``), or None for a model that has none."""
+    return TWINS.get(str(model).upper()) if isinstance(model, str) else None
+
+
+def trainable_models() -> tuple[str, ...]:
+    """The models a set training trains, in the registry's order: each registered model of one's own that runs at its
+    entry points (compiled, with at least one non-dimensional parameter), has a twin (``twin_of``) and holds at least one
+    experiment file at the top of its folder of experiments (``config.experiments_folder``). Reads the registry and the
+    folders' listings, nothing else."""
+    found = []
+    for name in registry.user_model_names():
+        spec = registry.get(name)
+        compiled = getattr(spec, "compiled", None)
+        if compiled is None or len(getattr(compiled, "param_names", ())) < 1 or twin_of(name) is None:
+            continue
+        folder = config.experiments_folder(name)
+        try:
+            held = folder.is_dir() and any(path.is_file() and path.suffix == ".json" for path in folder.iterdir())
+        except OSError:                      # a folder that cannot be listed holds no experiment to train for
+            held = False
+        if held:
+            found.append(name)
+    return tuple(found)
+
 
 #: The record's file of states, and its file of the experiment.
 PAYLOAD = "set_posterior.pt"

@@ -44,13 +44,23 @@ BLOCKS = "the name cannot be used"
 PAGES = {"the stand-in": None, "Model and options": ConfigPanel, "Prior": PriorPanel, "Training": PosteriorPanel,
          "Checks": ValidatePanel, "Inference": InferPanel, "Narrowing round": TSNPEPanel}
 #: A field of each page an edit is typed into, by the page's class: of a page that shows a form only for what it has
-#: open, the form of what ``OPENED`` opens on it.
-EDITED = {None: "num_runs", ConfigPanel: "chi_n_freqs", PriorPanel: "num_iterations", PosteriorPanel: "num_runs",
-          ValidatePanel: "n_cal", InferPanel: "t_obs", TSNPEPanel: "num_runs"}
+#: open, the form of what ``OPENED`` opens on it; of the first step, which has no field to type into, the edit itself.
+EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_box.setChecked(True),
+          PriorPanel: "num_iterations", PosteriorPanel: "num_runs", ValidatePanel: "n_cal", InferPanel: "t_obs",
+          TSNPEPanel: "num_runs"}
 #: What a page opens to show the form an edit is typed into: on the Checks list, the calibration's page.
 OPENED = {ValidatePanel: lambda page: page.open_check("calibration")}
 #: A record's name of the length the store lets stand, which no line of an origin holds at the window's least width.
 LONG_NAME = "retrain_narrowing_round_of_the_second_of_november"
+
+
+@pytest.fixture
+def typed_listed():
+    """Every model of one's own registered for the test, the typed model among them, so that step 1 lists the typed
+    model and opens on it; taken out again as the test ends."""
+    from tests._fixtures import models_of_your_own
+    with models_of_your_own():
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -432,9 +442,9 @@ def test_a_row_hides_whole_and_comes_back():
     showed comes back with it, a unit it never had not among that."""
     form = _the_form()
     field = IntField(6)
-    row = form.add("chi_n_freqs", field, "recordings")
-    other = form.add("chi_k_pad", IntField(12))
-    said = form.add_sentence("Slots: the most driven recordings one observation can hold.", under="chi_n_freqs")
+    row = form.add("n_cal", field, "datasets")
+    other = form.add("cal_n_scales", IntField(12))
+    said = form.add_sentence("Operating points: the scales the calibration is read at.", under="n_cal")
     row.set_line("warn", "Changed, not applied.")
     row.set_shown(False)
     assert all(part.isHidden() for part in (row.label, field, row.unit, row.origin, row.line, said))
@@ -514,7 +524,7 @@ def test_not_usual_is_judged_as_the_field_reads_never_as_it_is_typed():
     limit.widget.field.setText("300")
     assert not limit.at_usual() and form.fold.button.text().endswith("1 not usual)")
     whole = _the_form()
-    assert whole.add("chi_max_cycles", FloatField(20.0), usual=20).at_usual(), "20.0 is 20"
+    assert whole.add("walk_step", FloatField(20.0), usual=20).at_usual(), "20.0 is 20"
 
 
 def test_the_folds_sentence_names_those_not_usual_first():
@@ -617,8 +627,8 @@ def test_a_long_origin_wraps_and_stays_on_the_page(name, key, tmp_path):
 def test_a_row_off_the_page_reads_as_nothing_wrong():
     """A blank field a model does not use is no fault: a page need not remember to ask whether the row stands."""
     form = _the_form()
-    row = form.add("chi_n_freqs", IntField(None))
-    assert row.reading() == "Driven recordings per observation is blank."
+    row = form.add("n_cal", IntField(None))
+    assert row.reading() == "Test datasets is blank."
     row.set_shown(False)
     assert row.reading() is None
 
@@ -1597,7 +1607,8 @@ def test_a_reading_says_when_on_the_controllers_clock_and_a_run_changes_the_line
 
 @pytest.mark.parametrize("page_class", list(PAGES.values()), ids=list(PAGES))
 @pytest.mark.parametrize("left_for", ["the end", "the first opening"])
-def test_no_reading_happens_between_a_runs_start_and_its_end(left_for, page_class, tmp_path, monkeypatch):
+def test_no_reading_happens_between_a_runs_start_and_its_end(left_for, page_class, tmp_path, monkeypatch,
+                                                             typed_listed):
     """Nothing a page reads is read between a run's start and its end: a page opened during the run, an edit waiting as the
     run starts, the timer firing, "Check again" and the press each read nothing, and the run's end reads once on a page in
     sight, or at its next show on one that is not. Parameter inference's old pages have their own count."""
@@ -1612,7 +1623,8 @@ def test_no_reading_happens_between_a_runs_start_and_its_end(left_for, page_clas
                             lambda name=name, kept=kept: (counted.__setitem__(name, counted[name] + 1), kept())[1])
     readings = 0
     OPENED.get(page_class, lambda page: None)(page)
-    page.form.rows[EDITED[page_class]].widget.setText("7")
+    edit = EDITED[page_class]
+    edit(page) if callable(edit) else page.form.rows[edit].widget.setText("7")
     stand_in = StandIn(word="Other run")
     calls = readings_of_a_run(monkeypatch)
     start_run(runner, stand_in)
@@ -3472,9 +3484,11 @@ def test_the_tab_key_walks_a_step_in_the_order_it_is_read(size, tmp_path):
         assert QApplication.focusWidget() is window.shell.rail.row("training"), "the walk did not go on to the rail"
 
 
-def _driven(page) -> list:
-    """The fields of the first step's frequency response, in their order."""
-    return [page.form.rows[key].widget for key in ("chi_n_freqs", "chi_k_pad", "chi_max_cycles")]
+def _sets(page) -> list:
+    """The controls of the first step's statistic sets, in their order: the generic numbers, the list of their groups,
+    the learned part, the hand-made features."""
+    sets = page.sets_choice
+    return [sets.generic_box, sets.groups, sets.learned_box, sets.features_box]
 
 
 def _applied(page) -> None:
@@ -3569,7 +3583,8 @@ def _a_plan_shown(page) -> None:
     """The first step with a plan of its model shown in the list and nothing filled: the plans folder the window lists,
     with one plan in the model's folder."""
     from core.gui import plans
-    folder = plans.model_folder(page.window().part("inference").plans_folder, "nadrowski")
+    from tests._fixtures import TYPED_MODEL
+    folder = plans.model_folder(page.window().part("inference").plans_folder, TYPED_MODEL)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "walked.txt").write_text("# Training\nnum_runs = 7000\n", encoding="utf-8")
     page.plan_choice.showPopup()
@@ -3731,26 +3746,26 @@ WALKED_NARROWING = {
 #: is held to.
 WALKED = {
     "model": {
-        "set by the bounds file": (lambda page: None, lambda page: [page.help_button],
-                                   lambda page: [page.model_combo, page.plan_choice, page.fill_button,
-                                                 page.kind_choice],
-                                   lambda page: [page.rot_choice, page.units_choice, page.choose_units_button],
-                                   lambda page: [],
-                                   lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
-        "the frequency response, typed units, applied": (
-            lambda page: (page.kind_choice.setCurrentIndex(page.kind_choice.findData(True)),
+        "as it opens": (lambda page: None, lambda page: [page.help_button],
+                        lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button],
+                        lambda page: [*_sets(page), page.units_choice, page.choose_units_button],
+                        lambda page: [],
+                        lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
+        "the hand-made features, typed units, applied": (
+            lambda page: (page.sets_choice.features_box.setChecked(True),
                           page.units_choice.setCurrentIndex(page.units_choice.findData("typed")),
-                          page.units_text.setText("kHz ms nm pN"), page.foot.main_button.click()),
+                          page.units_text.setText("nm ms pN kHz"), page.foot.main_button.click()),
             lambda page: [page.help_button, page.next_button],
-            lambda page: [page.model_combo, page.plan_choice, page.fill_button, page.save_button, page.kind_choice],
-            lambda page: [*_driven(page), page.rot_choice, page.units_choice, page.units_text,
-                          page.choose_units_button], lambda page: [],
+            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.fill_button,
+                          page.save_button],
+            lambda page: [*_sets(page), page.units_choice, page.units_text, page.choose_units_button],
+            lambda page: [],
             lambda page, small: [*([page.foot.more] if small else [])]),
         "a plan shown, its folder there": (
             _a_plan_shown, lambda page: [page.help_button],
-            lambda page: [page.model_combo, page.plan_choice, page.holds_button, page.fill_button, page.open_button,
-                          page.kind_choice],
-            lambda page: [page.rot_choice, page.units_choice, page.choose_units_button], lambda page: [],
+            lambda page: [page.model_combo, page.experiment_choice, page.plan_choice, page.holds_button,
+                          page.fill_button, page.open_button],
+            lambda page: [*_sets(page), page.units_choice, page.choose_units_button], lambda page: [],
             lambda page, small: [*([page.foot.more] if small else []), page.foot.main_button]),
     },
     "prior": {
@@ -3826,7 +3841,8 @@ STAND_IN_WALKED = {
                                            for shape in shapes)])
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 @pytest.mark.parametrize("size", [(900, 600), (1300, 820)], ids=str)
-def test_tab_walks_the_page_in_view_at_every_size(size, factor, step, shape, fold_open, tmp_path, monkeypatch):
+def test_tab_walks_the_page_in_view_at_every_size(size, factor, step, shape, fold_open, tmp_path, monkeypatch,
+                                                  typed_listed):
     """From the step's row of the rail the Tab key goes into the page and, with real keys, walks it as it is read: the
     heading's button, then the way to the next step once there is one, then the first setting, before any button that
     starts or applies anything; every field in reading order, the fold and what it holds, a row the page shows only for
@@ -3917,14 +3933,20 @@ def test_the_walk_of_the_whole_list_run_alone_ends_its_process_cleanly(tmp_path)
 
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_widest_model_name_a_person_can_save_fits_the_first_step_at_the_least_size(factor, tmp_path):
+def test_the_widest_model_name_a_person_can_save_fits_the_first_step_at_the_least_size(factor, tmp_path,
+                                                                                         monkeypatch):
     """A model of your own is named in at most 24 letters and figures, and the list of models is as wide as its longest
-    item: the widest name, chosen, leaves the form inside its viewport at the window's least size with the fold open,
-    for the body never scrolls sideways."""
-    from core import registry
+    item: the widest name, listed as one a training on sets of recordings trains and chosen, leaves the form inside its
+    viewport at the window's least size with the fold open, for the body never scrolls sideways."""
+    from core import config, registry
     from core.Helpers import model_store
+    from core.SBI import set_records
+    from tests._fixtures import TYPED_MODEL
     name = "W" * 24
     assert model_store.NAME_RE.match(name) and not model_store.NAME_RE.match(name + "W"), "the longest name moved"
+    monkeypatch.setattr(set_records, "trainable_models", lambda: (TYPED_MODEL, name))
+    own = config.experiments_folder
+    monkeypatch.setattr(config, "experiments_folder", lambda model: own(TYPED_MODEL if model == name else model))
     registry.register(registry.ModelSpec(name, ["a"], is_user_model=True, n_vars=1))
     try:
         with text_size(factor), _the_look(False):
@@ -3935,7 +3957,8 @@ def test_the_widest_model_name_a_person_can_save_fits_the_first_step_at_the_leas
             window.setMinimumSize(1, 1)
             page = window.part("inference").config_panel
             page.model_combo.setCurrentText(name)
-            page.kind_choice.setCurrentIndex(page.kind_choice.findData(True))
+            assert page.model_combo.currentText() == name, "the widest name is not listed"
+            page.sets_choice.features_box.setChecked(True)
             page.form.fold.set_open(True)
             shown_off_screen(window, design.scaled(900), design.scaled(600))
             window.go_to("inference", "model")

@@ -181,16 +181,103 @@ def units_words(tokens: Iterable[str]) -> str:
     return " ".join(sorted((str(token) for token in tokens), key=lambda token: (token.casefold(), token)))
 
 
-#: The words beside the main button of the first step while the model chosen cannot be used.
+#: The words beside the main button of the first step while the model chosen cannot be used, and while its list holds
+#: no model at all, which nothing on the page lifts.
 UNUSABLE_BLOCKS = "this model cannot be used"
+NO_MODEL_BLOCKS = "no model can be trained"
+
+
+#: How a number of things a family draws is written in words, up to nine; from ten in figures.
+_NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+#: Each kind of drive component as the family's line names it, one and several.
+_KIND_WORDS = {"sin": ("tone", "tones"), "triangular": ("triangular wave", "triangular waves"),
+               "step": ("step", "steps"), "exponential": ("exponential", "exponentials")}
+#: The part of each statistic set a sentence names, by the set's name, and the learned part.
+SET_WORDS = {"generic": "the generic numbers", "features": "today's hand-made features"}
+LEARNED_WORDS = "the learned part"
+#: What the first step holds of an experiment, as "In use" says it.
+TRAINED_FOR_TEXT = "Trained for the experiment {}; each recording is read by {}."
+
+
+def _number_words(count: int) -> str:
+    return _NUMBER_WORDS[count] if 0 <= count < len(_NUMBER_WORDS) else f"{count:,}"
+
+
+def _span(lo, hi, unit: str = "") -> str:
+    """Two ends as the family's line says them: "1 to 10 s", or the one value when they are the same."""
+    said = f"{lo:g}" if lo == hi else f"{lo:g} to {hi:g}"
+    return f"{said} {unit}".rstrip()
+
+
+def _ends(box) -> "tuple | None":
+    """A box's two ends, a fixed value's twice; None for anything else."""
+    if hasattr(box, "lo") and hasattr(box, "hi"):
+        return box.lo, box.hi
+    if hasattr(box, "value"):
+        return box.value, box.value
+    return None
+
+
+def family_words(family, frame_interval: float) -> str:
+    """The designs a family draws, in one line, the frame interval being the experiment's: "up to 32 recordings of 1 to
+    10 s, spontaneous and driven at one or two tones from 2.26 to 226 Hz, 1 ms frames". The recordings in all, their
+    lengths, whether they are spontaneous, driven or both, the components of a drive in words and by their kind, the
+    frequencies a tone is drawn from, and the frames. Read from the family's fields alone."""
+    least, most = family.recordings
+    counted = f"up to {most:,}" if least <= 1 < most else _span(least, most)
+    many = "recording" if most == 1 else "recordings"
+    ends = _ends(family.length)
+    said = f"{counted} {many}" + (f" of {_span(*ends, 's')}" if ends is not None else "")
+    spontaneous, driven = family.spontaneous[1] > 0, family.conditions[1] > 0
+    if spontaneous and not driven:
+        said += ", spontaneous"
+    elif driven:
+        low, high = family.components
+        kinds = [kind for kind in family.kinds if kind in _KIND_WORDS]
+        nouns = _KIND_WORDS[kinds[0]] if len(kinds) == 1 else ("drive component", "drive components")
+        count = (_number_words(low) if low == high else
+                 f"{_number_words(low)} or {_number_words(high)}" if high == low + 1 else
+                 f"{_number_words(low)} to {_number_words(high)}")
+        said += f", {'spontaneous and driven' if spontaneous else 'driven'} at {count} {nouns[0 if high == 1 else 1]}"
+        frequency = _ends((family.boxes.get("sin") or family.boxes.get("triangular") or {}).get("freq"))
+        if frequency is not None:
+            said += f" from {_span(*frequency, 'Hz')}"
+    return f"{said}, {float(frame_interval) * 1000:g} ms frames"
+
+
+def sets_words(sets, learned: bool) -> str:
+    """What each recording is read by, as a sentence names it: "the generic numbers and the learned part"; a set read in
+    part by the groups or numbers chosen from it, "the generic numbers (spectrum and peak)"."""
+    named = []
+    for name, only in sets or ():
+        words = SET_WORDS.get(name, f"the {name} set")
+        named.append(f"{words} ({_joined(list(only))})" if only else words)
+    if learned:
+        named.append(LEARNED_WORDS)
+    return _joined(named) or "nothing"
+
+
+def _joined(words) -> str:
+    """Words joined as a sentence lists them: "a", "a and b", "a, b and c"."""
+    words = [str(word) for word in words]
+    return " and ".join(words) if len(words) < 3 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def model_in_use(draft, units_said: str) -> tuple[str, str]:
-    """What the first step holds, as "In use" says it: the model's name, and one sentence of the kind of observation,
-    the rotation and ``units_said``, the units and where they come from; ``("", "")`` while it holds nothing. Read
-    from the draft held, as a session's fields are read: what it does not say is left out."""
+    """What the first step holds, as "In use" says it: the model's name, and one sentence of the experiment it is
+    trained for and what each recording is read by, then ``units_said``, the units and where they come from; ``("",
+    "")`` while it holds nothing. A draft a chain of today's design put in use, which names no experiment, says the
+    kind of observation and the rotation in place of the experiment. Read from the draft held, as a session's fields
+    are read: what it does not say is left out."""
     if draft is None:
         return "", ""
+    experiment = getattr(draft, "experiment", "")
+    if isinstance(experiment, str) and experiment:
+        parts = [TRAINED_FOR_TEXT.format(experiment, sets_words(getattr(draft, "sets", ()),
+                                                                getattr(draft, "learned", False) is True))]
+        if units_said:
+            parts.append(f"Units {units_said}.")
+        return model_label(getattr(draft, "model", None)), " ".join(parts)
     parts = []
     numbers = [getattr(draft, name, None) for name in ("chi_n_freqs", "chi_k_pad", "chi_max_cycles")]
     if getattr(draft, "chi_mode", None) is True:
@@ -223,11 +310,12 @@ def resumed_words(device: "str | None", width: "int | None") -> str:
     return RESUMED_TEXT.format(DEVICE_WORDS[device], RESUMED_WIDTH.format(width) if width else "")
 
 
-def model_facts(*, usable_reason: str, field_facts: Sequence[Fact],
-                plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the first step: that the model chosen cannot be used, when ``usable_reason`` says why; then those of
-    its fields; then what the plan in use says. Those that block come first."""
-    lead = (Fact("err", usable_reason, UNUSABLE_BLOCKS),) if usable_reason else ()
+def model_facts(*, usable_reason: str, field_facts: Sequence[Fact], plan_lines: Sequence[Fact] = (),
+                usable_blocks: str = "") -> tuple[Fact, ...]:
+    """The facts of the first step: that the model chosen cannot be used, when ``usable_reason`` says why, with
+    ``usable_blocks`` beside the main button (that the model cannot be used, when it says nothing); then those of its
+    fields; then what the plan in use says. Those that block come first."""
+    lead = (Fact("err", usable_reason, usable_blocks or UNUSABLE_BLOCKS),) if usable_reason else ()
     return ordered((*lead, *field_facts, *plan_lines))
 
 
@@ -1315,7 +1403,7 @@ NOT_WITH_FREQUENCY_BLOCKS = "it does not apply with the frequency response"
 #: does not apply to. Every other block is lifted on the page (a field, a
 #: choice, a name, a step applied, a record chosen or made, a prior or a posterior loaded) and reads "Cannot start
 #: yet:".
-FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS, NOTHING_TO_CONTINUE_BLOCKS,
+FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, NO_MODEL_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS, NOTHING_TO_CONTINUE_BLOCKS,
                           POSTERIOR_BLOCKS, OTHER_MODEL_POSTERIOR_BLOCKS, NO_SIMULATIONS_KEPT_BLOCKS,
                           NO_ROTATION_BLOCKS, FREQUENCY_ONLY_BLOCKS, NADROWSKI_ONLY_BLOCKS, NO_FORCING_BLOCKS,
                           NOT_WITH_FREQUENCY_BLOCKS})

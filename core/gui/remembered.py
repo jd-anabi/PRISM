@@ -23,9 +23,16 @@ from . import settings
 
 log = logging.getLogger(__name__)
 
-#: The model and the kind of observation the first step applied last, put back as choices at the next launch.
-MODEL_KEY = "inference_config/model"
-KIND_KEY = "inference_config/chi_mode"
+#: The model and the experiment for training the first step applied last, put back as choices at the next launch. An
+#: older build's keys of the first step, under ``inference_config/``, are read by nothing.
+SETS_MODEL_KEY = "inference_sets/model"
+EXPERIMENT_KEY = "inference_sets/experiment"
+#: What Home's "Continue with these" loads of a training on sets of recordings, each written by the press that brings
+#: it into use: the bounds file, the saved prior, the saved posterior and the observation.
+SETS_BOUNDS_KEY = "inference_sets/bounds"
+SETS_PRIOR_KEY = "inference_sets/prior"
+SETS_POSTERIOR_KEY = "inference_sets/posterior"
+SETS_OBSERVATION_KEY = "inference_sets/observation"
 #: The bounds file and the prior of the prior that came into use last, put back as choices at the next launch, and the
 #: model the bounds file came into use with, whose folder holds it.
 BOUNDS_KEY = "inference_prior/bounds"
@@ -89,20 +96,16 @@ def put_many(pairs: Iterable[tuple[str, object]]) -> bool:
 
 
 # ── what was in use last time ──
-#: The kind of observation as the settings file holds it: the words a truth value is written as.
-_KINDS = {"1": True, "true": True, "0": False, "false": False}
-
-
 @dataclass(frozen=True)
 class Picks:
     """What was in use last time, each None when it can no longer be found as it was used: the model, by its engine
-    name; the kind of observation, True for the frequency response and False for the kind the bounds file sets, None
-    when the file holds no truth value; the bounds file, as step 2's list names it in the model's own folder; the saved
-    prior and the saved posterior, by their ids, each with the words a sentence names it by ("the prior retrain_prior",
-    "the unnamed posterior, 1 Oct 2026, 22:29"); the saved observation, by its id, with its words ("the observation
-    cell_b"); and the plan last used with the model, by its name as the folder of plans lists it."""
+    name; the experiment it was trained for, by its file's stem; the bounds file, as step 2's list names it in the
+    model's own folder; the saved prior and the saved posterior, by their ids, each with the words a sentence names it
+    by ("the prior retrain_prior", "the unnamed posterior, 1 Oct 2026, 22:29"); the saved observation, by its id, with
+    its words ("the observation cell_b"); and the plan last used with the model, by its name as the folder of plans
+    lists it."""
     model: "str | None" = None
-    chi_mode: "bool | None" = None
+    experiment: "str | None" = None
     bounds: "str | None" = None
     prior: "str | None" = None
     posterior: "str | None" = None
@@ -129,34 +132,33 @@ def _words_of(word: str, manifest) -> str:
     return record_words.phrase_of(word, SimpleNamespace(kind=manifest.kind, name=manifest.name, manifest=manifest))
 
 
-def _conditioned_as_applied(manifest, plan) -> bool:
-    """Whether a posterior's record holds the settings of step 1 its load compares with the configuration the press
-    makes: for the frequency response, the slots and the lock-in limit, as the press applies them, the plan's where
-    ``plan`` holds them, under the heading of step 1 as the plans' table names it, else the usual ones. A posterior of
-    the kind the bounds file sets holds none of them."""
-    from .plans import HEADING_OF
-    body = manifest.body or {}
-    if body.get("mode") != "chi":
-        return True
-    held, conditioning = getattr(plan, "values", None) or {}, body.get("conditioning") or {}
-    step_one = HEADING_OF["model"]
-    slots = held.get((step_one, "chi_k_pad"), config.CHI_K_PAD)
-    ceiling = held.get((step_one, "chi_max_cycles"), config.CHI_MAX_CYCLES)
+def experiment_names(folder) -> tuple[str, ...]:
+    """The experiments at the top of ``folder``, a model's folder of experiments, by their files' stems in the order of
+    the alphabet: its own ``.json`` files, none of a folder inside it (the bench experiments stand in one). Empty for a
+    folder that is not there or cannot be listed."""
+    folder = Path(folder)
     try:
-        return (int(conditioning.get("chi_k_pad")) == int(slots)
-                and abs(float(conditioning.get("chi_max_cycles")) - float(ceiling)) <= 1e-9)
-    except (TypeError, ValueError):
-        return False                         # a record that holds no number for either is no posterior of these
+        return tuple(sorted((path.stem for path in folder.iterdir() if path.is_file() and path.suffix == ".json"),
+                            key=lambda stem: (stem.casefold(), stem)))
+    except OSError:
+        return ()
 
 
-def _observation_loads(manifest, *, model: str, param_keys, kind) -> bool:
-    """Whether an observation's record passes what its load compares with the configuration the press makes, as far as
-    the records read say it: recorded for ``model``, over the parameters ``param_keys`` in their order (the prior's
-    picked, which the posterior picked was trained with), and of the kind of observation applied, the frequency
-    response (``kind`` True) or another."""
-    held, body = manifest.config or {}, manifest.body or {}
-    return (held.get("model") == model and list(held.get("param_keys") or []) == list(param_keys or [])
-            and (body.get("mode") == "chi") == (kind is True))
+def _trained_for(manifest, *, model: str, prior: str, experiment: str) -> bool:
+    """Whether a posterior's record is a training on sets of recordings of ``model``, from the prior ``prior`` and for
+    the experiment ``experiment``, as its load reads it."""
+    body = manifest.body or {}
+    named = ((body.get("conditioning") or {}).get("experiment") or {}).get("name")
+    return ((manifest.config or {}).get("model") == model and (manifest.parents or {}).get("prior") == prior
+            and body.get("mode") == "sets" and named == experiment)
+
+
+def _observation_of(manifest, *, model: str, param_keys) -> bool:
+    """Whether an observation's record is one of sets of recordings of ``model``, over the parameters ``param_keys`` in
+    their order (the prior's), as far as the records read say it."""
+    held = manifest.config or {}
+    return (held.get("model") == model and (manifest.body or {}).get("mode") == "sets"
+            and (param_keys is None or list(held.get("param_keys") or []) == list(param_keys)))
 
 
 def last_plan(model: str, name: str, *, plans_folder=None):
@@ -170,58 +172,56 @@ def last_plan(model: str, name: str, *, plans_folder=None):
     if path is None:
         return None
     try:
-        return plans.read_checked(path, bounds_folder=config.bounds_folder(model))
+        return plans.read_checked(path, bounds_folder=config.bounds_folder(model),
+                                  experiments_folder=config.experiments_folder(model))
     except engine_plans.PlanRefusal:
         return None
 
 
 def remembered_picks(*, store, plans_folder=None) -> Picks:
     """What was in use last time, read from the settings file, for Home to name and one press to apply and load: the
-    model step 1 applied last, while the list of models holds it and parameter inference can take it (else nothing at
-    all); the kind of observation applied with it; the bounds file of the prior that came into use last, while it came
-    into use with that model and that model's folder lists it by exactly that name; that prior, while the bounds file
-    stands and its record, made for that model on that very file, can be read; the posterior that came into use last,
-    while the prior stands and its record, which can be read, names that prior as the one it was trained with, is of the
-    kind of observation applied and, of the frequency response, was trained with the slots and the lock-in limit the
-    press applies (the plan's, else the usual ones), as its load compares them; the observation that came into use
-    last, while the posterior stands and its record, which can be read, would pass its load's comparison with the
-    configuration the press makes: recorded for that model, over the prior's parameters in their order, and of the kind
-    of observation applied; and the plan last used with the model, while its file is there and has no problem. A
-    bounds file remembered with no model, as an older PRISM wrote it, is the model's. Nothing is written, and nothing
-    is read but the settings file, the model's folder of bounds files, three records' manifests and one plan file."""
-    from core import registry
+    model step 1 applied last, while a training on sets of recordings trains it (``set_records.trainable_models``; else
+    nothing at all); the experiment applied with it, while the model's folder of experiments holds it at its top; the
+    bounds file last in use, while that model's folder lists it by exactly that name; the prior last in use, while the
+    bounds file stands and its record, which can be read, was made on that very file, for the model or for the built-in
+    model it shares its parameters with; the posterior last in use, while the prior and the experiment stand and its
+    record, which can be read, is a training on sets of recordings of the model from that prior and for that
+    experiment; the observation last in use, while the posterior stands and its record, which can be read, is one of
+    sets of recordings of the model over the prior's parameters in their order; and the plan last used with the model,
+    while its file is there and has no problem. A key nobody wrote yet reads as blank, and an older build's keys of the
+    first step are read by nothing. Nothing is written, and nothing is read but the settings file, the model's folders
+    of experiments and bounds files, three records' manifests and one plan file."""
     from core.Helpers import file_manager
+    from core.SBI import set_records
     from .panels.inference.prior_tab import recorded_file
     qs = settings.settings()
-    model = settings.get_str(qs, MODEL_KEY, "")
-    if model not in config.VALID_MODELS or (registry.is_user_model(model) and not registry.is_sbi_user_model(model)):
+    model = settings.get_str(qs, SETS_MODEL_KEY, "")
+    if model not in set_records.trainable_models():
         return Picks()
-    kind = _KINDS.get(str(qs.value(KIND_KEY, "")).strip().lower())
+    named = settings.get_str(qs, EXPERIMENT_KEY, "")
+    experiment = named if named and named in experiment_names(config.experiments_folder(model)) else None
     bounds = prior = posterior = None
     prior_words = posterior_words = ""
-    key, folder = settings.get_str(qs, BOUNDS_KEY, ""), config.bounds_folder(model)
-    if (key and (settings.get_str(qs, BOUNDS_MODEL_KEY, "") or model) == model and Path(folder).is_dir()
-            and key in file_manager.list_dir(str(folder))):
+    key, folder = settings.get_str(qs, SETS_BOUNDS_KEY, ""), config.bounds_folder(model)
+    if key and Path(folder).is_dir() and key in file_manager.list_dir(str(folder)):
         bounds = key
-    ident = settings.get_str(qs, PRIOR_KEY, "")
+    ident = settings.get_str(qs, SETS_PRIOR_KEY, "")
     manifest = _manifest(store, "prior", ident) if bounds and ident else None
     param_keys = None
-    if (manifest is not None and (manifest.config or {}).get("model") == model
+    if (manifest is not None and (manifest.config or {}).get("model") in (model, set_records.twin_of(model))
             and recorded_file((manifest.inputs or {}).get("bounds")) == PurePath(bounds).as_posix()):
         prior, prior_words = ident, _words_of("prior", manifest)
         param_keys = (manifest.config or {}).get("param_keys")
     used = last_plan(model, settings.get_str(qs, LAST_USED_KEY.format(model.lower()), "").strip(),
                      plans_folder=plans_folder)
-    ident = settings.get_str(qs, POSTERIOR_KEY, "")
-    manifest = _manifest(store, "posterior", ident) if prior and ident else None
-    if (manifest is not None and (manifest.parents or {}).get("prior") == prior
-            and ((manifest.body or {}).get("mode") == "chi") == (kind is True)
-            and _conditioned_as_applied(manifest, used)):
+    ident = settings.get_str(qs, SETS_POSTERIOR_KEY, "")
+    manifest = _manifest(store, "posterior", ident) if prior and experiment and ident else None
+    if manifest is not None and _trained_for(manifest, model=model, prior=prior, experiment=experiment):
         posterior, posterior_words = ident, _words_of("posterior", manifest)
     observation, observation_words = None, ""
-    ident = settings.get_str(qs, OBSERVATION_KEY, "")
+    ident = settings.get_str(qs, SETS_OBSERVATION_KEY, "")
     manifest = _manifest(store, "observation", ident) if posterior and ident else None
-    if manifest is not None and _observation_loads(manifest, model=model, param_keys=param_keys, kind=kind):
+    if manifest is not None and _observation_of(manifest, model=model, param_keys=param_keys):
         observation, observation_words = ident, _words_of("observation", manifest)
-    return Picks(model, kind, bounds, prior, posterior, None if used is None else used.name, prior_words,
+    return Picks(model, experiment, bounds, prior, posterior, None if used is None else used.name, prior_words,
                  posterior_words, observation, observation_words)

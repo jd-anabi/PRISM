@@ -9,7 +9,8 @@ follows white space and ``#`` on a setting line is a remark, never read:
     The temperature box at the larger network.
 
     # Model and options
-    chi_mode = on                  # Kind of observation: Frequency response
+    experiment = development       # Experiment for training
+    sets = generic=spectrum,peak   # Statistic sets
 
     # Prior
     bounds = master_tier1.txt      # Bounds file
@@ -32,9 +33,15 @@ the rule's own or this module's, never a traceback.
 
 STANDARD LIBRARY ONLY, like ``core/refusals.py``: the window reads a plan on its own thread, and the command
 line could read one before torch is imported. This module reads one file, no store and no ``core/config.py``,
-so the two limits that are constants there and the number form of ``core/Helpers/file_manager.py`` are
-literals here, held equal by tests/test_plans.py. Whether the bounds file exists and the units resolve takes
-more than this file, so the window checks that. No stage reads a plan.
+so the number form of ``core/Helpers/file_manager.py`` is a literal here, held equal by tests/test_plans.py.
+Whether the bounds file and the experiment exist, the units resolve and the statistic sets name what a set
+holds takes more than this file, so the window checks that. No stage reads a plan.
+
+THE STATISTIC SETS are written as the command line's ``--set`` is, one after another with a space between:
+``generic`` for the generic set whole, ``generic=spectrum,peak`` for its groups or numbers so named,
+``generic features`` for both sets, and ``none`` for no set at all, the learned part alone (``learned``, a
+switch, says whether the learned part is read). ``read_sets`` gives the sets of such a text as a draft holds
+them, and ``sets_text`` writes them back.
 
 ``plan_text`` is the inverse as pure text, and reads its own text back before it returns it, so reader and
 writer cannot drift. The window does the writing and the asking.
@@ -46,16 +53,13 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 
-from core.refusals import (FIELDS, Refusal, _what, default_clause, default_text, require_at_least,
-                           require_between, require_finite, require_positive)
+from core.refusals import FIELDS, Refusal, _what, require_at_least, require_between, require_positive
 
 # The number form of the cell and bounds files, read with float(): the decimal mark is a point whatever
 # Windows' number format is.
 NUMBER_FORM = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
-# The two limits no registry rule holds: the most probe slots a network may have, and the cycles below which
-# a probe is masked, which a lock-in ceiling must clear.
-CHI_K_MAX = 24
-CHI_MIN_CYCLES = 2
+# The statistic sets' word for no set at all.
+NO_SETS = "none"
 
 HEADINGS: tuple[str, ...] = ("About this plan", "Model and options", "Prior", "Training", "Calibration",
                              "Inference", "Narrowing round")
@@ -67,7 +71,7 @@ _FIT = ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learni
 # Which names each heading holds, in the order a plan is written. Training and the narrowing round share
 # names, which is why a plan's values are keyed by heading and name.
 ALLOWED: dict[str, tuple[str, ...]] = {
-    _OPTIONS: ("chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "units"),
+    _OPTIONS: ("experiment", "sets", "learned", "units"),
     "Prior": ("bounds", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
               "min_cluster_size", "min_samples"),
     "Training": (*_FIT, "fisher_m", "fisher_dz", "fisher_points", "expected_epochs"),
@@ -93,11 +97,14 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "recording_interval", "frame_interval",
                                     # the finished training of an average an averaged training, or a round of an
                                     # average, continues after
-                                    "continue_after"),
+                                    "continue_after",
+                                    # the design a simulated cell is simulated at
+                                    "design"),
     "it is the folder the plan stands in": ("model",),
-    "an experiment is chosen with the model, which a plan does not set yet": ("experiment", "design"),
+    "it is a setting of today's design, which the window no longer trains": (
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate"),
     "it is a setting of a training on sets of recordings, which no step of the window runs yet": (
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
+        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s",
         # the count of trainings an averaged training trains in turn and averages
         "trainings"),
     "it is a setting of a check on sets of recordings, which no step of the window runs yet": (
@@ -118,15 +125,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
 CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for key in keys}
 
 # The kinds. Every allowed name not listed here is a whole number.
-_SWITCHES = ("chi_mode", "reparam_rotate")
-_NUMBERS = ("learning_rate", "fisher_dz", "walk_step", "stability_units", "hpd_level", "chi_max_cycles")
-# The least a whole number may be, where that is not 1. The two chi counts hold the window's floor, not the
-# engine's own 1.
-_FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2, "chi_n_freqs": 2,
-           "chi_k_pad": 2}
-_AT_MOST_THE_SLOTS = ("chi_n_freqs", "chi_k_pad")
-# These mean nothing with the switch off: the window sends none of them then.
-_ONLY_WITH_CHI_MODE = ("chi_n_freqs", "chi_k_pad", "chi_max_cycles")
+_SWITCHES = ("learned",)
+_NUMBERS = ("learning_rate", "fisher_dz", "walk_step", "stability_units", "hpd_level")
+# The least a whole number may be, where that is not 1.
+_FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2}
 
 _BY_CASE = {heading.lower(): heading for heading in HEADINGS}
 _FILE_ORDER = {pair: place for place, pair in enumerate(
@@ -136,6 +138,8 @@ _SETTING = re.compile(r"(\w+)\s*=\s*(.*?)\s*")
 _WHOLE = re.compile(r"[+-]?\d+")
 _NUMBER = re.compile(NUMBER_FORM)
 _REMARK = re.compile(r"\s#")     # white space, not only a space: a remark is lined up with a tab as readily
+_WORD = re.compile(r"\w+")
+_EXPERIMENT_NAME = re.compile(r"[\w.-]+")
 _NEAREST = 0.8                  # how close a name must be to be offered, difflib's own measure
 _REMARK_COLUMN = 30             # a remark is written after this many columns, so the remarks of a plan line up
 
@@ -332,6 +336,14 @@ def _checked(name: str, text: str):
         return text
     if name == "bounds":
         return _bounds_name(text)
+    if name == "experiment":
+        if _EXPERIMENT_NAME.fullmatch(text) is None or text.startswith("."):
+            raise Refusal(f"{_what(name)} must name an experiment file at the top of the model's folder of "
+                          f"experiments, by its name without .json; got '{text}'.", field=name)
+        return text
+    if name == "sets":
+        read_sets(text)
+        return " ".join(text.split())
     if name in _NUMBERS:
         if _NUMBER.fullmatch(text) is None:
             raise Refusal(f"{_what(name)} must be a number; got '{text}'.", field=name)
@@ -342,23 +354,46 @@ def _checked(name: str, text: str):
         number = None
     if number is None:
         raise Refusal(f"{_what(name)} must be a whole number; got '{text}'.", field=name)
-    number = require_at_least(name, number, _FLOORS.get(name, 1))
-    if name in _AT_MOST_THE_SLOTS and number > CHI_K_MAX:
-        raise Refusal(f"{_what(name)} must be at most {CHI_K_MAX}; got {number}{default_clause(name)}.", field=name)
-    return number
+    return require_at_least(name, number, _FLOORS.get(name, 1))
 
 
 def _in_range(name: str, number: float) -> float:
     if name == "hpd_level":
         return require_between(name, number, 0, 1, open_lo=True, open_hi=True)
-    if name == "chi_max_cycles":
-        number = require_finite(name, number)
-        if number <= CHI_MIN_CYCLES:
-            built_in = default_text(f"{float(FIELDS[name].default):g}")
-            raise Refusal(f"{_what(name)} must be greater than {CHI_MIN_CYCLES}, the floor below which a probe is "
-                          f"masked; got {number:g}{built_in}.", field=name)
-        return number
     return require_positive(name, number)
+
+
+def read_sets(text: str) -> tuple:
+    """The statistic sets a plan's text names (the module's account), as a draft holds them: each a set's name and the
+    numbers or groups named from it, None for the whole set; ``()`` for ``none``. A ``Refusal`` under the sets for a
+    text not of that form; whether a set holds the names is the window's to check."""
+    words = text.split()
+    if words == [NO_SETS]:
+        return ()
+    found, seen = [], set()
+    for word in words:
+        name, sep, parts = word.partition("=")
+        only = tuple(parts.split(",")) if sep else None
+        if (_WORD.fullmatch(name) is None or name == NO_SETS
+                or (only is not None and not all(_WORD.fullmatch(part) for part in only))):
+            raise Refusal(f"{_what('sets')} must be written as a set's name, alone for the whole set or followed by = "
+                          f"and the groups or numbers chosen from it, separated by commas, each set after a space "
+                          f"(generic=spectrum,peak features), or {NO_SETS} for none; got '{text}'.", field="sets")
+        if name in seen:
+            raise Refusal(f"{_what('sets')} name the set {name} twice; got '{text}'.", field="sets")
+        seen.add(name)
+        found.append((name, only))
+    if not found:
+        raise Refusal(f"{_what('sets')} are blank: write a set's name, or {NO_SETS}, or leave the line out.",
+                      field="sets")
+    return tuple(found)
+
+
+def sets_text(sets) -> str:
+    """The statistic sets ``sets`` (as ``read_sets`` gives them) as a plan writes them."""
+    if not sets:
+        return NO_SETS
+    return " ".join(name if only is None else f"{name}={','.join(only)}" for name, only in sets)
 
 
 def _bounds_name(text: str) -> str:
@@ -373,27 +408,13 @@ def _bounds_name(text: str) -> str:
 
 
 def _across_lines(values: dict, set_on: dict, unread: set) -> list[PlanProblem]:
-    """The two rules that need more than one line, so that one slip gives one problem. ``set_on`` holds the line of
-    every setting under its own heading, ``values`` those accepted, and ``unread`` each name met on a line not
-    accepted, wherever it stood. So a chi setting is not called lost when the fault is the switch's own line, a count
-    not read is not compared, and a line told it needs the switch is not told of the slots as well, a comparison that
-    means nothing without it. A chi line with a bad value and no switch has two things to correct, and says both."""
-    found, where = [], {name: line for (heading, name), line in set_on.items() if heading == _OPTIONS}
-    if "chi_mode" not in unread and values.get((_OPTIONS, "chi_mode")) is not True:
-        found += [PlanProblem(where[name], _OPTIONS, name, f"{_what(name)} needs chi_mode = on in the same plan.")
-                  for name in _ONLY_WITH_CHI_MODE if name in where]
-
-    def count(name: str) -> int | None:
-        """The plan's value, the built-in when the file holds none, None when a line of it was not accepted."""
-        return None if name in unread else values.get((_OPTIONS, name), int(FIELDS[name].default))
-
-    def said(name: str) -> str:
-        """A number as the sentence shows it: one the file does not hold says so, or a person looks for a line."""
-        return f"{count(name)}" if name in where else f"{count(name)} (the built-in)"
-
-    probes, slots = count("chi_n_freqs"), count("chi_k_pad")
-    if not found and probes is not None and slots is not None and probes > slots:
-        found.append(PlanProblem(where.get("chi_n_freqs", where.get("chi_k_pad")), _OPTIONS, "chi_n_freqs",
-                                 f"{_what('chi_n_freqs')} must be at most the number of slots, {said('chi_k_pad')}; "
-                                 f"got {said('chi_n_freqs')}."))
-    return found
+    """The rule that needs more than one line: no statistic set and the learned part off leave a training nothing to
+    read. ``set_on`` holds the line of every setting under its own heading, ``values`` those accepted, and ``unread``
+    each name met on a line not accepted, wherever it stood, which is not judged again, so that one slip gives one
+    problem. The problem stands on the learned part's line, the later of the two in a plan the window writes."""
+    where = {name: line for (heading, name), line in set_on.items() if heading == _OPTIONS}
+    if (values.get((_OPTIONS, "sets")) == NO_SETS and values.get((_OPTIONS, "learned")) is False
+            and not {"sets", "learned"} & unread):
+        return [PlanProblem(where["learned"], _OPTIONS, "learned", "A choice with nothing to read: neither the "
+                            f"learned part nor any statistic set's numbers (sets = {NO_SETS} and learned = off).")]
+    return []

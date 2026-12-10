@@ -58,9 +58,9 @@ for session, options in ((some, dict(live="prior", kept=held(kind="continue", ba
     for status in runs:
         chain.next_step(session, states, run=status)
     chain.first_time(has_records=False, has_runs=False, session=session)
-last = held(model="NADROWSKI", chi_mode=True, bounds="sub\\\\master.txt", prior="p", prior_words="the prior p",
-            posterior="q", posterior_words="the posterior q", plan="retrain")
-for picks in (last, held(model="SHM", chi_mode=None, bounds=None, prior=None, posterior=None, plan=None), None):
+last = held(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds="sub\\\\master.txt", prior="p",
+            prior_words="the prior p", posterior="q", posterior_words="the posterior q", plan="retrain")
+for picks in (last, held(model="SHM", experiment=None, bounds=None, prior=None, posterior=None, plan=None), None):
     for session in (None, some):
         chain.next_step(session, chain.step_states(session), picks=picks)
     if picks is not None:
@@ -804,10 +804,10 @@ def test_the_built_in_models_are_written_as_the_window_names_them():
 _LIVE = ("and no other run can start until it ends. You can still move around and read results. Keep PRISM open; "
          "you can minimise it.")
 # What was in use last time, read by its attributes as Home reads the settings file's picks, and the sentence Home says.
-_LAST = SimpleNamespace(model="NADROWSKI", chi_mode=True, bounds="master_tier1.txt", prior="20261001T222900",
-                        prior_words="the prior retrain_prior", posterior="20261003T031200",
+_LAST = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds="master_tier1.txt",
+                        prior="20261001T222900", prior_words="the prior retrain_prior", posterior="20261003T031200",
                         posterior_words="the posterior retrain", plan="retrain")
-_LAST_SAID = ("Last time: the model Nadrowski, the frequency response as the kind of observation, the bounds file "
+_LAST_SAID = ("Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file "
               "master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain. Nothing is loaded "
               "until you press the button.")
 
@@ -1106,39 +1106,37 @@ def test_a_live_run_and_an_unseen_end_come_before_continue_with_these():
 
 
 @pytest.mark.parametrize("picks, said", [
-    (dict(), "the model Nadrowski, the kind of observation set by the bounds file"),
-    (dict(chi_mode=True), "the model Nadrowski, the frequency response as the kind of observation"),
-    (dict(chi_mode=False), "the model Nadrowski, the kind of observation set by the bounds file"),
-    (dict(model="SHM"), "the model SHM, the kind of observation set by the bounds file"),
-    (dict(model="HOPF", chi_mode=True, bounds="cell.txt"),
-     "the model Hopf, the frequency response as the kind of observation, the bounds file cell.txt"),
+    (dict(), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
+    (dict(experiment=None), "the model HAIRBUNDLEGATINGSPRING3D"),
+    (dict(experiment=""), "the model HAIRBUNDLEGATINGSPRING3D"),
+    (dict(model="SHM"), "the model SHM, the experiment development"),
+    (dict(model="NADROWSKI", experiment="largest", bounds="cell.txt"),
+     "the model Nadrowski, the experiment largest, the bounds file cell.txt"),
     (dict(bounds="sub\\master_tier1.txt"),
-     "the model Nadrowski, the kind of observation set by the bounds file, the bounds file sub/master_tier1.txt"),
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file sub/master_tier1.txt"),
     (dict(bounds="master.txt", prior="p1", prior_words="the prior retrain_prior"),
-     "the model Nadrowski, the kind of observation set by the bounds file, the bounds file master.txt, the prior "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, the prior "
      "retrain_prior"),
     (dict(bounds="master.txt", prior="p1", prior_words="the unnamed prior, 1 Oct 2026, 22:29", posterior="q1",
           posterior_words="the unnamed posterior, 3 Oct 2026, 03:12"),
-     "the model Nadrowski, the kind of observation set by the bounds file, the bounds file master.txt, the unnamed "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, the unnamed "
      "prior, 1 Oct 2026, 22:29, the unnamed posterior, 3 Oct 2026, 03:12"),
-    (dict(plan="retrain"), "the model Nadrowski, the kind of observation set by the bounds file, the plan retrain"),
-    (dict(chi_mode=True, bounds="master_tier1.txt", prior="p1", prior_words="the prior retrain_prior",
+    (dict(plan="retrain"), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the plan retrain"),
+    (dict(bounds="master_tier1.txt", prior="p1", prior_words="the prior retrain_prior",
           posterior="q1", posterior_words="the posterior retrain", plan="retrain"),
-     "the model Nadrowski, the frequency response as the kind of observation, the bounds file master_tier1.txt, the "
+     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master_tier1.txt, the "
      "prior retrain_prior, the posterior retrain, the plan retrain"),
-    (dict(prior="p1", prior_words=""), "the model Nadrowski, the kind of observation set by the bounds file"),
-    (dict(posterior_words="the posterior retrain"),
-     "the model Nadrowski, the kind of observation set by the bounds file"),
-], ids=["model alone", "frequency response", "set by the bounds file", "a model of your own", "Hopf's file",
+    (dict(prior="p1", prior_words=""), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
+    (dict(posterior_words="the posterior retrain"), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
+], ids=["model and experiment", "no experiment", "a blank experiment", "a model of your own", "a built-in model's",
         "a sub-folder", "a prior", "unnamed records", "a plan", "everything", "a prior with no words",
         "words with no posterior"])
 def test_the_sentence_names_what_the_press_applies_and_leaves_out_what_is_gone(picks, said):
     """Home's sentence names, by the names the window shows, exactly what one press applies and loads: the model, the
-    kind of observation it is applied with, which is the bounds file's when the settings file holds none it can read,
-    the bounds file with forward slashes, the prior and the posterior by the words a sentence names a record by, and
-    the plan; each left out when it is gone."""
-    held = dict(model="NADROWSKI", chi_mode=None, bounds=None, prior=None, prior_words="", posterior=None,
-                posterior_words="", plan=None)
+    experiment it is applied with, the bounds file with forward slashes, the prior and the posterior by the words a
+    sentence names a record by, and the plan; each left out when it is gone."""
+    held = dict(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds=None, prior=None, prior_words="",
+                posterior=None, posterior_words="", plan=None)
     held.update(picks)
     assert chain.last_time_sentence(SimpleNamespace(**held)) == (
         f"Last time: {said}. Nothing is loaded until you press the button.")
@@ -1223,8 +1221,9 @@ def _pressable(panel) -> list:
 
 
 def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_run, monkeypatch):
-    """No step is disabled. On four sessions -- an empty one; a model chosen, by the first step's own button; a
-    configuration and a prior; and a posterior with them, the tiny run's -- each of the six steps opens as the
+    """No step is disabled. On four sessions -- an empty one; a model applied, as a chain of loads applies the
+    tiny run's model, which the first step's list holds while the step does; a configuration and a prior; and a
+    posterior with them, the tiny run's -- each of the six steps opens as the
     page shown, neither it nor the stack of the pages disabled, and the rail marks it; its main button is greyed
     exactly when the step cannot start, but that a rebuilt page may grey it for a reason of its own, which it says
     beside it. On a step
@@ -1247,11 +1246,10 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     window = build_window()
     inference = window.part("inference")
     first = inference.config_panel
-    first.model_combo.setCurrentText("SBITEST")
     window.go_to("inference", "model")
-    first.foot.main_button.click()
+    assert first.apply_quietly("SBITEST", {})
     draft = inference.session.draft
-    assert getattr(draft, "model", None) == "SBITEST", "the first step's button chose no model"
+    assert getattr(draft, "model", None) == "SBITEST" == first.model_combo.currentText(), "no model was applied"
     cfg = tiny_run.cfg.copy_for_run()
     cfg.clear_ground_truth()
 
@@ -1447,19 +1445,17 @@ def test_a_later_steps_change_not_applied_is_said_on_that_step_alone_and_never_i
 
 
 def test_steps_four_to_six_keep_the_chains_words_for_a_model_inference_cannot_take(monkeypatch):
-    """With a model of your own on step 1's form that parameter inference cannot take, nothing is applied: step 1 still
-    reads "Now: choose a model" in the rail, the reason it cannot be applied stands beside its own button, and steps 4
-    to 6 read the chain's own words, before and after the checks are read."""
-    from core import registry
+    """With no model on step 1's list, as when no model a training on sets of recordings trains is there, nothing is
+    applied: step 1 still reads "Now: choose a model" in the rail, the reason it cannot be applied stands beside its
+    own button, and steps 4 to 6 read the chain's own words, before and after the checks are read."""
+    from core.SBI import set_records
     from tests._fixtures import build_window, qt_app
     qt_app()
-    monkeypatch.setattr(registry, "is_user_model", lambda name: name == "HOPF")
-    monkeypatch.setattr(registry, "is_sbi_user_model", lambda name: False)
-    monkeypatch.setattr(registry, "user_model_has_forcing", lambda name: False)
+    monkeypatch.setattr(set_records, "trainable_models", lambda: ())
     window = build_window()
     inference = window.part("inference")
     first = inference.config_panel
-    first.model_combo.setCurrentText("HOPF")
+    assert first.model_combo.count() == 0
     first.redraw()
     for read in (False, True):
         if read:
@@ -1471,4 +1467,4 @@ def test_steps_four_to_six_keep_the_chains_words_for_a_model_inference_cannot_ta
             "Step 1, Model and options. Now: choose a model", "Step 4, Checks. To come: needs a prior",
             "Step 5, Inference. To come: needs a posterior", "Step 6, Narrowing round. To come: needs a posterior"], read
         assert not first.foot.main_button.isEnabled()
-        assert first.foot.reason.text() == "Cannot start: this model cannot be used.", first.foot.reason.text()
+        assert first.foot.reason.text() == "Cannot start: no model can be trained.", first.foot.reason.text()
