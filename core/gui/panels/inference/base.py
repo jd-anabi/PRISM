@@ -47,9 +47,10 @@ def set_training_spec(word: str, place: tuple, name: str, stop_button: str, *, t
                       facts: dict | None = None) -> RunSpec:
     """The run of an averaged training on sets of recordings, as its page knows it: ``trainings`` trained in turn, each
     for up to ``wall_s`` seconds and ``max_passes`` passes, writing its posterior and keeping its fit after every pass
-    (no simulation set: its rows are drawn afresh); the patience the set trainer stops after; tried again on a failure;
-    what its history keeps of what it was started with, and the facts a pace is looked up by."""
+    (no simulation set: its rows are drawn afresh); the patience the set trainer stops after; never tried again by the
+    window, a lack of the graphics card's memory among its failures, each said at once as its run's failure; what its
+    history keeps of what it was started with, and the facts a pace is looked up by."""
     from core.gui.set_readings import STOP_AFTER
     return RunSpec(word, place, name=name, stop_button=stop_button, kinds=("posterior", "fit"), simulation_set=False,
-                   retries=True, patience=STOP_AFTER, epoch_limit=max_passes, plan=plan, settings=settings,
+                   retries=False, patience=STOP_AFTER, epoch_limit=max_passes, plan=plan, settings=settings,
                    facts={**(facts or {}), "trainings": trainings, "wall_s": wall_s}, members=trainings)

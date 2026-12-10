@@ -1805,8 +1805,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     its own page's ``run_spec`` with arguments of the call's shape, holds the run's word, its place, its stop
     button, the kinds of record it writes, whether it only loads, whether it keeps files, whether it is tried
     again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
-    training's trainings and the time for each. Today's training has no spec on the Training step, which trains on sets
-    of recordings. The stand-in run's places are the window's own."""
+    training's trainings and the time for each; a training on sets of recordings is not tried again. Today's
+    training has no spec on the Training step, which trains on sets of recordings. The stand-in run's places are the
+    window's own."""
     import ast
     from core import config, orchestrator
     from core.artifacts import ArtifactStore
@@ -1861,11 +1862,11 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         "averaged training": (inference.posterior_panel, set_average.train_averaged_sets, (cfg, None, None),
                               {"trainings": 3, "wall_s": 7200.0, "max_passes": 400, "name": "tier1_avg"},
                               ("Training", ("inference", "training"), "Stop training…", ("posterior", "fit"), no, yes,
-                               yes, yes)),
+                               no, yes)),
         "a round of an average continued": (inference.posterior_panel, set_rounds.round_sets, (cfg, None, None, None),
                                             {"continue_after": "20261003T130500"},
                                             ("Narrowing round", ("inference", "training"), "Stop training…",
-                                             ("posterior", "fit"), no, yes, yes, yes)),
+                                             ("posterior", "fit"), no, yes, no, yes)),
         "average of saved trainings": (inference.posterior_panel, set_average.average_sets, (cfg, ["a", "b"]),
                                        {"name": "tier1_avg"},
                                        ("Average", ("inference", "training"), "Stop averaging", ("posterior",), no,

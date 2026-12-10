@@ -9208,7 +9208,7 @@ def test_the_rail_keeps_a_kept_training_when_parameter_inference_opens_at_anothe
     held = _a_launch_before(store, tmp_path, monkeypatch)
     build_set_fit_record(store, prior=held.sets_prior, passes=7)
     window, _home = _home_of_last_time(tmp_path)
-    said = "Step 3, Training. Unfinished: training kept after epoch 7"
+    said = "Step 3, Training. Unfinished: training kept after pass 7"
     assert window.shell.rail.row("training").accessibleName() == said
     window.go_to("inference", "model")
     assert window.shell.rail.row("training").accessibleName() == said
@@ -9796,6 +9796,6 @@ def test_the_screen_still_starts_from_the_windows_last_reading_of_the_offers(sto
     assert reads == [], f"building Parameter inference read: {reads}"
     assert inference.offers() == tuple(window._offers) and inference.checks_held is None
     assert window.shell.rail.row("training").accessibleName() == (
-        "Step 3, Training. Unfinished: training kept after epoch 7")
+        "Step 3, Training. Unfinished: training kept after pass 7")
     window._store_changed()
     assert reads.count("checks") == 1, reads

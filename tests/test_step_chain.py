@@ -878,23 +878,30 @@ def _offer(kind, **held):
                  held.pop("sentence", f"what the {kind} says"), held.pop("why_not", ""), **held)
 
 
-def test_a_resumable_kept_training_makes_step_three_unfinished_with_no_prior():
-    """A kept training that can be resumed turns step 3 to "Unfinished" after the epoch it holds, before any prior is
-    in use, since a Resume puts its own in use; a training to continue or stopped says the batch its set holds; a set to
-    fit again and a kept narrowing round change no step; and step 3 holding a posterior says that first."""
-    for kind, held, want in (("resume", dict(epoch=41), ("Training kept after epoch 41", "Unfinished: epoch 41")),
-                             ("continue", dict(batch=236), ("Simulations saved to batch 236", "Unfinished: batch 236")),
-                             ("stopped", dict(batch=9500), ("Simulations saved to batch 9,500",
-                                                            "Unfinished: batch 9,500"))):
-        for session in (_session(), _session(**_MODEL)):
-            state = chain.step_states(session, kept=_offer(kind, **held))[2]
-            assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
-                "half", *want, True, False), (kind, state)
-    for kind in ("fit_again", "round"):
-        state = chain.step_states(_session(**_MODEL), kept=_offer(kind, batch=10_000, epoch=3))[2]
-        assert (state.marker, state.detail) == ("later", "Needs a prior"), kind
-    state = chain.step_states(_session(**_TRAINED), kept=_offer("resume", epoch=41))[2]
+def test_a_resumable_kept_set_training_makes_step_three_unfinished_after_its_pass_with_no_prior(store):
+    """A kept training on sets of recordings that can be resumed, as a reopened window reads it, turns step 3 to
+    "Unfinished" after the pass it holds, before any prior is in use, since its Resume reads its own; one whose own
+    record says it cannot be resumed, and a kept training of today's design, change no step; and step 3 holding a
+    posterior says that first."""
+    from core.gui import continuing
+    from core.gui.panels.inference import resume
+    from tests._fixtures import _nad_cfg, _prior_artifact, build_fit_record, build_set_fit_record
+    prior = _prior_artifact(store, _nad_cfg(), name="tier1_prior").id
+    kept = build_set_fit_record(store, prior=prior, passes=41, saved_at="2026-12-01T10:00:00+00:00")
+    build_set_fit_record(store, prior=prior, passes=60, unresumable="its fit was saved in another format",
+                         saved_at="2026-12-02T10:00:00+00:00")
+    build_fit_record(store, passes=80, saved_at="2026-12-03T10:00:00+00:00")
+    offered = continuing.for_the_steps(resume.read_offers(store, store.root / "runs"))
+    assert (offered.kept, offered.sets, offered.epoch) == (kept, True, 41), offered
+    for session in (_session(), _session(**_MODEL)):
+        state = chain.step_states(session, kept=offered)[2]
+        assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
+            "half", "Training kept after pass 41", "Unfinished: pass 41", True, False), state
+    state = chain.step_states(_session(**_TRAINED), kept=offered)[2]
     assert (state.marker, state.detail) == ("done", "retrain")
+    store.delete("fit", kept)
+    assert continuing.for_the_steps(resume.read_offers(store, store.root / "runs")) is None, (
+        "a kept training that cannot be resumed, or one of today's design, is offered to step 3")
 
 
 def test_a_kept_round_makes_step_six_unfinished_before_its_needs():

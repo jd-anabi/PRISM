@@ -119,10 +119,10 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     while one is open; with none open and one that no run can pass for the posterior in use, "Attention" with its count,
     never in hand; with none it reads as before the checks were counted. ``kept`` is what the run history and the kept
     trainings offer step 3 (read by its attributes, as ``core.gui.continuing.Offer`` holds them; None for nothing): a
-    kept training to resume, after the epoch it holds, or a training to continue, or stopped, with the batches its
-    simulation set holds; anything else it offers changes no step. ``kept_round`` is what they offer step 6, the same
-    way: a kept narrowing round to resume, after the epoch it holds, or a narrowing round to continue, with the batches
-    its set holds.
+    kept training to resume, after the epoch it holds (the pass, for one on sets of recordings), or a training to
+    continue, or stopped, with the batches its simulation set holds; anything else it offers changes no step.
+    ``kept_round`` is what they offer step 6, the same way: a kept narrowing round to resume, after the epoch it holds,
+    or a narrowing round to continue, with the batches its set holds.
 
     For each step the first rule that holds decides: a live run, a change not applied, what the step holds, for steps
     3 and 6 what is offered to them, which needs nothing first since a kept training names its own records and a
@@ -202,7 +202,8 @@ def _unfinished(kept) -> "tuple[str, str] | None":
     kind = getattr(kept, "kind", None)
     if kind == "resume" and isinstance(getattr(kept, "epoch", None), int):
         epoch = format(kept.epoch, ",")
-        return f"Training kept after epoch {epoch}", f"Unfinished: epoch {epoch}"
+        unit = "pass" if getattr(kept, "sets", False) else "epoch"     # a training on sets counts its passes
+        return f"Training kept after {unit} {epoch}", f"Unfinished: {unit} {epoch}"
     if kind in ("continue", "stopped") and isinstance(getattr(kept, "batch", None), int):
         batch = format(kept.batch, ",")
         return f"Simulations saved to batch {batch}", f"Unfinished: batch {batch}"

@@ -52,9 +52,6 @@ CONTINUE_OTHER = "Continue and start a new session"
 FIT_AGAIN_OTHER = "Fit again and start a new session"
 RESUME_OTHER = "Resume and start a new session"
 RESUME_WORDS = "Resume"
-#: A kept narrowing round of a posterior on sets of recordings, which the window's Narrowing round does not resume yet.
-SET_ROUND_TEXT = ("It is a narrowing round of a posterior trained on sets of recordings, which this window's Narrowing "
-                  "round step does not resume yet; the command line's narrowing round resumes it.")
 #: A kept narrowing round's Resume: its question when the session holds a record, and the name it asks for.
 ROUND_RESUME_TITLE = "Resume this narrowing round?"
 ROUND_NAME_TITLE = "Name this narrowing round"
@@ -749,20 +746,18 @@ class InferenceScreen(QWidget):
 
     def resume_set(self, store, ident: str) -> bool:
         """"Resume" for the kept training on sets of recordings ``ident``: its record read again; what stops it said on
-        its row before anything starts (its own reason, a kept narrowing round's, which its own page takes, and what
-        steps 1 and 2 hold that is not what it was trained with); a name asked for when it is a training of its own
-        whose record holds none, or whose name another posterior has taken since ("Cancel" starts nothing); then the
-        averaged training resumed on its own record, its place in an average and its settings handed as its record
-        holds them. Nothing held is let go: it is resumed in what the session holds. True when its run was started."""
+        its row before anything starts (its own reason, and what steps 1 and 2 hold that is not what it was trained
+        with); a name asked for when it is a training of its own whose record holds none, or whose name another
+        posterior has taken since ("Cancel" starts nothing); then the averaged training resumed on its own record, its
+        place in an average and its settings handed as its record holds them. A kept narrowing round of a posterior on
+        sets of recordings never comes here: the window lists none. Nothing held is let go: it is resumed in what the
+        session holds. True when its run was started."""
         from core.SBI import set_fit_state
         from ..widgets.ask import ask_text
         try:
             kept = set_fit_state.kept_set_fit(store, ident)
         except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
             self._said_on_training(ident, str(getattr(error, "message", None) or error))
-            return False
-        if kept.region is not None:
-            self._said_on_the_round(ident, SET_ROUND_TEXT)
             return False
         session = self.session
         problems = (continuing.as_sentence(kept.why_not),) if not kept.can_resume else resuming.set_resume_problems(

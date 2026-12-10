@@ -1062,9 +1062,9 @@ class PosteriorPanel(StepPage):
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
         """An averaged training (started, resumed or continued) or a narrowing round of an average continued, each
-        writing its posterior and keeping its fit after every pass, tried again on a failure, with the plan in use and
-        the settings it was started with; the average of saved trainings, which writes a posterior; or a posterior's
-        load, which writes nothing, keeps no file and stops without a question."""
+        writing its posterior and keeping its fit after every pass, never tried again by the window, with the plan in
+        use and the settings it was started with; the average of saved trainings, which writes a posterior; or a
+        posterior's load, which writes nothing, keeps no file and stops without a question."""
         averaging, rounds, records = _engine("set_average"), _engine("set_rounds"), _engine("set_records")
         trained = averaging is not None and fn is getattr(averaging, "train_averaged_sets", None)
         rounded = rounds is not None and fn is getattr(rounds, "round_sets", None)

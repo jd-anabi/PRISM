@@ -576,6 +576,39 @@ def test_any_other_failure_is_reported_at_once(failure, tmp_path):
             True, "Continue from batch 236")
 
 
+def test_a_training_on_sets_of_recordings_is_never_tried_again(tmp_path, monkeypatch):
+    """A training on sets of recordings, as the Training step hands it to its run, is not tried again after the
+    graphics card ran out of memory: its run waits for no try and makes no second call, and the failure is said at once
+    as the run's failure on its page, with no "Stop trying" and nothing asked. The rule of the tries reads the run's own
+    word on it: a run whose page says it is tried again is, after the same failure."""
+    from core.SBI.pipeline import _is_oom
+    from tests._fixtures import recording_dispatch, training_of_the_typed_model
+    app = qt_app()
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior):
+        page.names.name.setText("dev_avg")
+        page.read_facts()
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        with pytest.MonkeyPatch.context() as patch:
+            seen = recording_dispatch(patch)
+            page.main_pressed()
+        (_fn, _args, kwargs), = seen
+        spec = kwargs["spec"]
+    assert (spec.word, spec.retries) == ("Training", False), "the averaged training's run says it is tried again"
+    clock = Clock(_at(3, 3, 2, 11))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn()
+    start_run(host, stand_in, spec=spec)
+    stand_in.fail(out_of_memory("pass 3 of training 1"))
+    turn_until(app, lambda: not held.is_live() or held.status.state == "retrying")
+    assert ([status.state for status in text.statuses if status.state == "retrying"], len(stand_in.calls),
+            held.status.outcome, all_asked(), view.failure.isVisibleTo(view),
+            view.stop_trying_button.isVisibleTo(view)) == ([], 1, "failed", [], True, False), (
+        "the training on sets of recordings was tried again, or its failure was not said at once on its page")
+    assert [retry.is_tried_again(out_of_memory(), given, is_oom=_is_oom) for given in (spec, _training())] == [
+        False, True], "the rule of the tries does not read the run's own word on whether it is tried again"
+
+
 def test_when_only_reopening_can_help_the_page_says_so(tmp_path, store):
     """When trying again in this copy of PRISM cannot help, the page says so, the run ended failed with no more
     tries and nothing to press: after three tries in a row that kept nothing more, each out of memory again; and at

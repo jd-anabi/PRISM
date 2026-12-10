@@ -5725,6 +5725,198 @@ def test_a_kept_set_training_says_what_steps_one_and_two_must_hold_before_it_res
         assert offer.kept == kept
 
 
+def test_a_lone_kept_set_training_with_no_name_or_a_name_taken_since_asks_for_one_at_resume(tmp_path, monkeypatch):
+    """A kept set training of its own whose record holds no name asks for one at its Resume, and one whose name another
+    posterior has taken since asks for another, saying why. The name typed is checked as the store checks a
+    posterior's: one with a space, and one another posterior holds, keep the question open with the reason under the
+    line and its "Resume" greyed. "Cancel" starts nothing; the name typed is handed to the averaged training. A training
+    of an average is asked no name: its name is the average's."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference.posterior_tab import NAME_TAKEN_TEXT, NAME_TEXT, NAME_TITLE
+    from core.gui.widgets.form import NAME_SHAPE_TEXT
+    from tests._dialogs import answer_in_turn
+    from tests._fixtures import averaging_block, build_set_fit_record, set_posterior_record
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, cfg, prior):
+        store = default_store()
+        set_posterior_record(store, cfg, prior=prior.id, name="solo")
+        unnamed = build_set_fit_record(store, prior=prior.id, saved_at="2026-12-01T10:00:00+00:00")
+        taken = build_set_fit_record(store, prior=prior.id, posterior_name="solo", saved_at="2026-12-02T10:00:00+00:00")
+        member = build_set_fit_record(store, prior=prior.id, averaging=averaging_block(1, 2),
+                                      saved_at="2026-12-03T10:00:00+00:00")
+        page.read_facts()
+        rows = {offer.kept: parts for offer, parts in page._kept_rows}
+        seen = recording_dispatch(monkeypatch)
+        for kept, sentence in ((unnamed, NAME_TEXT), (taken, NAME_TAKEN_TEXT.format("solo"))):
+            forget_asked()
+            choose(monkeypatch, words="Cancel")
+            rows[kept]["resume"].click()
+            assert (seen, asked().title, asked().sentence) == ([], NAME_TITLE, sentence), kept
+            for typed, reason in (("solo 9", NAME_SHAPE_TEXT),
+                                  ("solo", "The name 'solo' is taken by another posterior. Choose another name.")):
+                judged = []
+
+                def typed_in(dialog, typed=typed, judged=judged):
+                    dialog.field.setText(typed)
+                    judged.append((dialog.wrong, dialog.other_button.isEnabled()))
+
+                answer_in_turn(monkeypatch, typed_in)        # the line typed, then left as "Cancel" leaves it
+                rows[kept]["resume"].click()
+                assert (judged, seen) == ([(reason, False)], []), (kept, typed)
+            choose(monkeypatch, words="Resume", text="solo_9")
+            rows[kept]["resume"].click()
+            (_fn, _args, kwargs), = seen
+            assert (kwargs["resume_fit"], kwargs["name"]) == (kept, "solo_9"), kwargs
+            seen.clear()
+        forget_asked()
+        rows[member]["resume"].click()
+        (_fn, _args, kwargs), = seen
+        assert (all_asked(), kwargs["resume_fit"], "name" in kwargs) == ([], member, False), kwargs
+
+
+def test_a_set_resume_asks_nothing_and_lets_nothing_held_go(tmp_path, monkeypatch):
+    """The Resume of a named kept set training asks nothing and lets nothing go: it is resumed in the session as it
+    stands, the model and options, the configuration and the prior held all kept."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_set_fit_record
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, _cfg, prior):
+        kept = build_set_fit_record(default_store(), prior=prior.id, posterior_name="solo")
+        page.read_facts()
+        session = screen.session
+        held = (session.draft, session.cfg, session.inf_prior, session.posterior, session.observation)
+        (_offer, parts), = page._kept_rows
+        seen = recording_dispatch(monkeypatch)
+        forget_asked()
+        parts["resume"].click()
+        (_fn, args, kwargs), = seen
+        assert (all_asked(), kwargs["resume_fit"], args[1] is prior) == ([], kept, True)
+        assert screen.session is session and (
+            session.draft, session.cfg, session.inf_prior, session.posterior, session.observation) == held
+
+
+def test_a_kept_set_training_a_run_of_this_window_trains_reads_running_and_offers_nothing(tmp_path, monkeypatch):
+    """While its Resume's run trains a kept set training, its row says a run of this window trains it and offers
+    neither Resume nor Delete, and every other row's buttons are greyed."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference.posterior_tab import RUNNING_TEXT
+    from core.gui.run.controller import controller
+    from core.SBI import set_average
+    from tests._fixtures import build_set_fit_record
+    from tests._runs import Clock, StandIn, at, controller_on, turn_until
+    app = qt_app()
+    controller_on(tmp_path, Clock(at(8, 12, 4)))
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, _cfg, prior):
+        store = default_store()
+        kept = build_set_fit_record(store, prior=prior.id, posterior_name="solo_a",
+                                    saved_at="2026-12-01T10:00:00+00:00")
+        other = build_set_fit_record(store, prior=prior.id, posterior_name="solo_b",
+                                     saved_at="2026-12-02T10:00:00+00:00")
+        page.read_facts()
+        training = StandIn(word="Training")
+        monkeypatch.setattr(set_average, "train_averaged_sets", training)
+        rows = {offer.kept: parts for offer, parts in page._kept_rows}
+        rows[kept]["resume"].click()
+        try:
+            turn_until(app, training.started.is_set)
+            rows = {offer.kept: parts for offer, parts in page._kept_rows}
+            row, beside = rows[kept], rows[other]
+            assert (row["why"].text(), row["resume"].isVisibleTo(page.kept_block),
+                    row["delete"].isVisibleTo(page.kept_block), beside["resume"].isEnabled(),
+                    beside["delete"].isEnabled()) == (RUNNING_TEXT, False, False, False, False)
+        finally:
+            training.fail(RuntimeError("the test is over"))
+            turn_until(app, lambda: not controller().is_live(), 10.0)
+
+
+def test_a_kept_set_training_that_cannot_be_resumed_says_why_on_its_row_and_its_resume_starts_nothing(tmp_path,
+                                                                                                   monkeypatch):
+    """A kept set training whose own record says it cannot be resumed says why on its row, its reason as a sentence,
+    and offers Delete alone; one whose prior is no longer in Records says that. Their Resume, pressed as Home's is,
+    starts nothing and says the same on the row."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference import resume
+    from tests._fixtures import build_set_fit_record
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, _cfg, prior):
+        store = default_store()
+        marked = build_set_fit_record(store, prior=prior.id, unresumable="its fit was saved in another format",
+                                      saved_at="2026-12-01T10:00:00+00:00")
+        gone = build_set_fit_record(store, prior="20261201T000000", saved_at="2026-12-02T10:00:00+00:00")
+        page.read_facts()
+        said = {marked: "Its fit was saved in another format.", gone: resume.PRIOR_GONE_TEXT}
+        rows = {offer.kept: parts for offer, parts in page._kept_rows}
+        assert {kept: (parts["why"].text(), parts["resume"].isHidden(), parts["delete"].isHidden())
+                for kept, parts in rows.items()} == {kept: (words, True, False) for kept, words in said.items()}
+        seen = recording_dispatch(monkeypatch)
+        for kept, words in said.items():
+            assert screen.resume_kept(kept) is None
+            assert (seen, page._said_on_row.get(kept)) == ([], words), kept
+
+
+def test_continue_on_an_unfinished_average_from_another_prior_says_so_on_its_row_and_starts_nothing(tmp_path,
+                                                                                                  monkeypatch):
+    """The Continue of an average begun from another prior than the one in use starts nothing: its row says to load
+    its own prior in step 2 first."""
+    from core.artifacts import default_store
+    from core.gui.panels.inference import resume
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact, averaging_block, set_posterior_record
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, cfg, _prior):
+        store = default_store()
+        other = _prior_artifact(store, set_records.twin_config(cfg), name="another").id
+        begun = set_posterior_record(store, cfg, prior=other, name="y_1",
+                                     over={("config", "averaging"): averaging_block(1, 2, "y")}).id
+        page.read_facts()
+        (offer, parts), = page._kept_rows
+        seen = recording_dispatch(monkeypatch)
+        parts["resume"].click()
+        assert (offer.kept, seen, parts["why"].text(), parts["resume"].isHidden()) == (
+            begun, [], resume.OTHER_PRIOR_TEXT, True)
+
+
+def test_what_stops_a_set_resume_or_a_continue_is_one_sentence_for_each_cause(tmp_path, monkeypatch):
+    """What steps 1 and 2 hold that stops the Resume of a kept set training, or the Continue of an average begun and
+    not finished, before anything starts, one sentence for each cause: step 1 holding no experiment, another model or
+    an experiment whose file is gone; the prior it was trained from gone from Records, none in use, or another in use;
+    and another experiment than its average's finished trainings were trained for (for a Continue, its finished
+    training's own, which an experiment whose file is gone is too). Nothing is said when steps 1 and 2 hold what it was
+    trained with."""
+    from types import SimpleNamespace
+    from core.artifacts import default_store
+    from core.gui.panels.inference import resume
+    from core.SBI import set_fit_state, set_records
+    from tests._fixtures import _prior_artifact, averaging_block, build_set_fit_record, set_posterior_record, sets_draft
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, _page, cfg, prior):
+        store = default_store()
+        other = SimpleNamespace(id=_prior_artifact(store, set_records.twin_config(cfg), name="another").id)
+        bench = set_posterior_record(store, cfg, prior=prior.id, name="bench_1", experiment="bench2").id
+        kept = {"its own": build_set_fit_record(store, prior=prior.id),
+                "its prior gone": build_set_fit_record(store, prior="20261201T000000"),
+                "another experiment": build_set_fit_record(store, prior=prior.id,
+                                                           averaging=averaging_block(2, 3, finished=[bench]))}
+        begun = {"its own": set_posterior_record(store, cfg, prior=prior.id, name="y_1",
+                                                 over={("config", "averaging"): averaging_block(1, 2, "y")}).id,
+                 "its prior gone": set_posterior_record(store, cfg, prior="20261201T000000", name="z_1",
+                                                        over={("config", "averaging"): averaging_block(1, 2, "z")}).id,
+                 "another experiment": bench}
+        held = sets_draft()
+        cases = [("its own", held, prior, ()),
+                 ("its own", sets_draft(experiment=""), prior, (resume.NO_EXPERIMENT_HELD_TEXT.format(TYPED_MODEL),)),
+                 ("its own", sets_draft(model="NADROWSKI"), prior,
+                  (resume.OTHER_MODEL_TEXT.format(TYPED_MODEL, "NADROWSKI"),)),
+                 ("its own", sets_draft(experiment="gone_bench"), prior,
+                  (resume.EXPERIMENT_GONE_TEXT.format("gone_bench.json"),),
+                  (resume.OTHER_EXPERIMENT_TEXT.format("development", "gone_bench"),)),
+                 ("its prior gone", held, prior, (resume.PRIOR_GONE_TEXT,)),
+                 ("its own", held, None, (resume.NO_PRIOR_HELD_TEXT,)),
+                 ("its own", held, other, (resume.OTHER_PRIOR_TEXT,)),
+                 ("another experiment", held, prior, (resume.OTHER_EXPERIMENT_TEXT.format("bench2", "development"),))]
+        for which, draft, in_use, said, *more in cases:
+            case = (which, draft.model, draft.experiment, getattr(in_use, "id", None))
+            assert resume.set_resume_problems(set_fit_state.kept_set_fit(store, kept[which]), draft=draft,
+                                              prior=in_use, store=store) == said, case
+            assert resume.continue_problems(store.get("posterior", begun[which]), draft=draft, prior=in_use,
+                                            store=store) == said + tuple(*more), case
+
+
 def test_todays_kept_trainings_and_set_ones_are_listed_together_newest_first(tmp_path, monkeypatch):
     """The list holds the kept trainings on sets of recordings and those of today's design, newest first; one of
     today's design says the window no longer trains it and offers Delete alone."""
