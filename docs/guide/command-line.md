@@ -773,9 +773,10 @@ with more than one training, a kept training of a narrowing round of an average 
 [sets round](#sets-round)), or one whose earlier training is no longer in the store or no longer
 reads. Ending `(--continue-after)`: a `--continue-after` beside `--resume-fit`; a posterior that is
 not there, that is a training of its own or of a narrowing round of an average (continued with
-[sets round](#sets-round)), whose average is written already, whose earlier training
-is gone or no longer reads, a later training of whose average is finished (continue after that
-one), or whose next training is kept (resume that one); and settings other than those it was
+[sets round](#sets-round)), whose average is written already, that no longer reads (each read as
+[sets infer](#sets-infer) reads its `--posterior`, before anything is trained), whose earlier
+training is gone or no longer reads, a later training of whose average is finished (continue after
+that one), or whose next training is kept (resume that one); and settings other than those it was
 trained with: the prior, the experiment (its name, and its file as the record's digest of it
 holds it), the statistic sets, the learned part, `--pass-rows`, `--validation-rows`, `--max-passes`
 and `--budget-minutes`. And a `--trainings` other than the average's `(--trainings)`, a `--seed`
@@ -830,8 +831,10 @@ posteriors or more than eight; then, from each member's record before any of its
 that is not there, one named twice (by its name and its id, say), one that is not a set posterior and
 an average; then, from the records, a narrowed member beside amortized ones, or an amortized one beside
 narrowed ones, and narrowed members of different regions or observations, naming the first that
-differs; then narrowed members without `--accept-truncated`, naming the observation their region was
-drawn around `(--accept-truncated)`; then
+differs (members narrowed in one region around two records of the same recordings among them, since
+the average's record names one observation, every member's own); then narrowed members without
+`--accept-truncated`, naming the observation their region was drawn around `(--accept-truncated)`;
+then
 each member as [sets infer](#sets-infer) refuses its `--posterior` (another model or box, or files
 changed since it was written); then members that are not trainings of one design, naming the first that
 differs from the first member and in what: the prior it was trained from, the experiment, the
@@ -1270,16 +1273,21 @@ observation, or an observation of another design than its round's `(--observatio
 of range `(--seed)`; a taken name; and a kept round that is not there or holds no region that can be
 read `(--resume-fit)`, or that was drawn from a parent of another z-scoring `(--posterior)`, at
 another level `(--level)`, along another count of directions `(--directions)` or around another
-observation `(--observation)`. Ending `(--continue-after)`: a `--continue-after` beside
+observation `(--observation)`, or a training finished before it narrowed around another record of
+the observation than `--observation`, even one of the same recordings `(--observation)`. Ending
+`(--continue-after)`: a `--continue-after` beside
 `--resume-fit`; one given with a parent of one training, whose round is one training; a posterior
 that is not there, that is a training of its own or of an average that is no round's (continued with
 [sets train](#sets-train)), whose record holds no region that can be read, or a training finished
 before which was narrowed in another region; and the refusals of `sets train`'s `--continue-after`
-(its average written, an earlier training gone or unreadable, a later one finished, the next one
-kept, and settings other than those it was trained with), a `--seed` other than the next training's
-`(--seed)` and a `--name` other than the round's `(--name)`. And a finished training whose region was
-drawn from a parent of another z-scoring `(--posterior)`, at another level `(--level)`, along another
-count of directions `(--directions)` or around another observation `(--observation)`. As the region
+(its average written, the training to continue after or an earlier one gone or unreadable, a later
+one finished, the next one kept, and settings other than those it was trained with), a `--seed` other
+than the next training's `(--seed)` and a `--name` other than the round's `(--name)`. And a finished
+training whose region was drawn from a parent of another z-scoring `(--posterior)`, at another level
+`(--level)`, along another count of directions `(--directions)` or around another observation, or
+which was narrowed around another record of the observation than `--observation`, even one of the
+same recordings, since the round's average names one `(--observation)`. Each of these before
+anything is trained. As the region
 is drawn: an observation the parent cannot read, as `sets ppc` refuses one, and one at which fewer
 than two of the parent's draws are finite `(--observation)`. Then, before any row is drawn to train on, the refusals of
 [sets train](#sets-train), each under its flag, and a region that keeps none of the prior, that

@@ -240,8 +240,10 @@ when it holds nothing but a docstring.
   averaged (`train_in_turn`), a stop between two continued after the last finished
   (`continue_after`; `continued_record` and `continued_turn`, which a narrowing round of an average
   continued after its last finished training shares, `set_rounds.round_sets`) and the averages begun
-  and not written listed (`unfinished_averages`), a round's among them; narrowed trainings are
-  averaged only with the consent to read a narrowed posterior, which the average's record names. Of the
+  and not written listed (`unfinished_averages`), a round's among them, `continued_as` saying of each
+  which continues it; narrowed trainings are averaged only with the consent to read a narrowed
+  posterior, which the average's record names, and only when narrowed around one observation record
+  (`refuse_another_observation`, which a round continued or resumed makes before any training). Of the
   front ends, only the command line's [sets average](command-line.md#sets-average) and
   [sets train](command-line.md#sets-train) reach it
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).

@@ -498,7 +498,7 @@ and the session guards).
   replaced changing only its own numbers where they are read. On the card, a tiny
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw.
-  `tests/test_set_rounds.py` (38 tests, 4 of them on the card): the narrowing round of a set
+  `tests/test_set_rounds.py` (40 tests, 4 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
   typed 3D model's development family cut to recordings of 1 to 2 s, its networks fresh: on the
@@ -536,11 +536,14 @@ and the session guards).
   refused before anything is trained (beside a resume, a parent of one training, not there, a
   training of an average that is no round's, a region that cannot be read, an earlier training in
   another region, another parent, level, count of directions or observation, another seed, name or
-  size); a round of one training as it always was; and a further round of a narrowed average around
-  its own observation alone. On the card, an average of two tiny trainings narrowed at a simulated
-  observation, two passes a member, into a narrowed average of two members, read back with the
-  consent; and a round of an average of two tiny trainings stopped between its two trainings and
-  continued after the first, on real records, to its narrowed average.
+  size); a round continued or resumed with another record of the same recordings refused under the
+  observation before any training, since its average names one; a training continued after, or one
+  finished before a kept round, whose file is not the one written, and an averaged training's,
+  refused before any training; a round of one training as it always was; and a further round of a
+  narrowed average around its own observation alone. On the card, an average of two tiny trainings
+  narrowed at a simulated observation, two passes a member, into a narrowed average of two members,
+  read back with the consent; and a round of an average of two tiny trainings stopped between its two
+  trainings and continued after the first, on real records, to its narrowed average.
   `tests/test_set_average.py` (72 tests, 3 of them on the card): the averaged set posterior, which the
   command line's [sets average](command-line.md#sets-average) writes
   ([An averaged set posterior](science.md#an-averaged-set-posterior)), for set posteriors of the
@@ -560,11 +563,12 @@ and the session guards).
   refused average saying nothing of its own; the trainings of one narrowing round, narrowed in one
   region, averaged into a narrowed average only with the consent to read a narrowed posterior,
   refused under it without it, its record naming it, read only with the consent, and narrowed
-  members of different regions or observations, or narrowed beside amortized ones, refused from their
-  records; an average whose member was changed or deleted refused naming it, and a member the store
-  will not delete while an average names it; the command line's `sets average`, each refusal of its
-  members naming `--posterior` and narrowed members averaged only with `--accept-truncated`; and a
-  posterior of one training read, drawn from and its density given bit for bit
+  members of different regions or observations, of two records of the same recordings among them, or
+  narrowed beside amortized ones, refused from their records; an average whose member was changed or
+  deleted refused naming it, and a member the store will not delete while an average names it; the
+  command line's `sets average`, each refusal of its members naming `--posterior` and narrowed members
+  averaged only with `--accept-truncated`; and a posterior of one training read, drawn from and its
+  density given bit for bit
   as before. The averaged training, the trainer standing in and writing its records as the trainer
   does (the wall-clock budget in its training's recipe alone): one training handed to the trainer as
   it was; K trainings in turn from the seed given and those after it, or K drawn distinct, named
@@ -583,9 +587,9 @@ and the session guards).
   or budget, beside a resume); a name left out left out again, continued or resumed, as a run never
   stopped leaves it out; and the averages begun and not written listed, the newest training of each,
   none of an average written, one whose earlier training is gone or whose next is kept, a training of
-  a narrowing round of an average among them, its record a round's, whose continuation and the
-  resume of whose round's kept training an averaged training refuses, a round's going on as a round.
-  On the card, two
+  a narrowing round of an average among them, its record a round's and each entry's route named
+  (`continued_as`), whose continuation and the resume of whose round's kept training an averaged
+  training refuses, a round's going on as a round. On the card, two
   tiny trainings averaged, calibrated at a design of a spontaneous recording and a tone, 8
   observations of 50 draws, and checked by the predictive check,
   2 observations, and by the step check, 8, each record's parent the average; two tiny trainings of

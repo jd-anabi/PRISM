@@ -523,11 +523,12 @@ def _held_region(cfg, held, *, lo: float = -1.0, hi: float = 1.0):
         design=tuple(_slots(held.observation)), prior_fingerprint=held.prior.fingerprint)
 
 
-def _narrowed(store, cfg, held, region, *, name: str, seed: int, **given):
+def _narrowed(store, cfg, held, region, *, name: str, seed: int, observation: "str | None" = None, **given):
     """A training of a narrowing round in ``region``, written as the round's trainer writes one: its round's record the
-    truth beside the share of the prior the region keeps and the share of that inside the fine-step guard."""
+    truth beside the share of the prior the region keeps and the share of that inside the fine-step guard; narrowed
+    around the observation record ``observation`` (an id), the held one when None."""
     narrowing = set_training.Narrowing(region=region, designs=set_rounds.designs_at(region, held.a),
-                                       observation=held.observation.id,
+                                       observation=held.observation.id if observation is None else observation,
                                        record={"truth": None, "prior_kept": 0.5, "inside_guard": 1.0})
     return _written(store, cfg, held.prior, held.experiment, name=name, seed=seed, narrowing=narrowing, **given)
 
@@ -574,13 +575,16 @@ def test_narrowed_members_of_one_region_make_a_narrowed_average(cfg, held):
 def test_members_of_different_regions_are_refused(cfg, held, monkeypatch):
     """Trainings narrowed in regions that differ, another box along their directions or a region drawn around another
     observation, are refused under the posterior from their records, before any member's files are read, the first
-    that differs from the first member named; nothing is written."""
+    that differs from the first member named; and so is a training narrowed in the same region around another record
+    of the same recordings, both records named, since the average's record names one observation among its parents;
+    nothing is written."""
     store = held.store
     region = _held_region(cfg, held)
     _narrowed(store, cfg, held, region, name="here", seed=15)
     _narrowed(store, cfg, held, region, name="here_too", seed=16)
     _narrowed(store, cfg, held, _held_region(cfg, held, lo=-2.0, hi=2.0), name="wider", seed=17)
     _narrowed(store, cfg, held, replace(region, observation_digest="f" * 16), name="around_another", seed=18)
+    _narrowed(store, cfg, held, region, name="another_record", seed=28, observation="o" * 12)
     before = _listed(store)
     with monkeypatch.context() as patch:
         patch.setattr(set_records, "load_set_posterior", _no_files)
@@ -590,6 +594,12 @@ def test_members_of_different_regions_are_refused(cfg, held, monkeypatch):
                 set_average.average_sets(cfg, refs, name="refused", store=store)
             said = str(refused.value)
             assert refused.value.field == "posterior" and named in said and "region" in said, said
+        with pytest.raises(Refusal) as refused:
+            set_average.average_sets(cfg, ["here", "another_record"], name="refused", store=store,
+                                     accept=Accept(truncated=True))
+        said = str(refused.value)
+        assert refused.value.field == "posterior" and "'another_record'" in said and "'here'" in said, said
+        assert "o" * 12 in said and held.observation.id in said and "one observation" in said, said
     assert _listed(store) == before, "something was written"
 
 
@@ -1247,6 +1257,7 @@ def test_unfinished_averages_lists_a_group_with_no_average(unfinished, monkeypat
     earlier training is gone; and not one whose next training is kept, which is resumed instead."""
     ids = unfinished.ids
     assert [m.id for m in set_average.unfinished_averages(unfinished.store)] == [ids["g_2"], ids["avg_1"]]
+    assert [set_average.continued_as(m) for m in set_average.unfinished_averages(unfinished.store)] == ["training"] * 2
     next_kept = _kept_place(_Averaging("avg", 3, 2, (4, 5, 6), (ids["avg_1"],)), seed=5, name="avg_2")
     monkeypatch.setattr(set_fit_state, "kept_set_fits", lambda _store: [next_kept])
     assert [m.id for m in set_average.unfinished_averages(unfinished.store)] == [ids["g_2"]]
@@ -1266,6 +1277,7 @@ def test_a_training_of_a_round_of_an_average_is_listed_and_goes_on_as_a_round_al
     (listed,) = set_average.unfinished_averages(store)
     assert listed.id == first.id and listed.body["truncation"] == region.as_body()
     assert (listed.parents["parent_posterior"], listed.parents["observation"]) == (held.a.id, held.observation.id)
+    assert set_average.continued_as(listed) == "round"
     trainer = _Trainer(cfg, held.experiment)
     monkeypatch.setattr(set_training, "trained_posterior", trainer)
     with pytest.raises(Refusal) as refused:

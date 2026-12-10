@@ -31,14 +31,15 @@ THE REFUSALS, each under the posterior but one, before anything is written or sa
 or more than ``MAX_MEMBERS``, before any record is read. Then each member's record, before any of its files is read:
 one that is not there, one named twice (by its name and its id, say, both named), and an average; and then, from the
 records, a narrowed member beside amortized ones or an amortized one beside narrowed ones, a member narrowed in another
-region than the first, or around another observation, and one whose region cannot be read; and narrowed members
-without the consent to read a narrowed posterior, under that consent, naming the observation. Then each member is read
-through
-the set posterior loader, which refuses one of another model, box, simulator version, record clock, step divisor or
-statistic set version than this configuration's, or one whose files changed. Then the members are held to one another:
-one prior, the same conditioning (the experiment, the statistic sets, the learned part, the encoder's and the flow's
-shapes, the simulator and its clock, the grid of lengths and the width), and the same box (the parameters, their ends
-and the log box); the first that differs is named, each part by its own words.
+region than the first, or around another observation record than the first, even one of the same recordings
+(``refuse_another_observation``, which a round continued or resumed makes before any training, since the average's
+record names one observation among its parents, every member's own), and one whose region cannot be read; and narrowed
+members without the consent to read a narrowed posterior, under that consent, naming the observation. Then each member
+is read through the set posterior loader, which refuses one of another model, box, simulator version, record clock,
+step divisor or statistic set version than this configuration's, or one whose files changed. Then the members are held
+to one another: one prior, the same conditioning (the experiment, the statistic sets, the learned part, the encoder's
+and the flow's shapes, the simulator and its clock, the grid of lengths and the width), and the same box (the
+parameters, their ends and the log box); the first that differs is named, each part by its own words.
 
 THE READING (``read_averaged``, which the set posterior loader hands an averaged record to). Each member is read by its
 id through the set posterior loader, with every check that loader makes; a member that is no longer in the store, whose
@@ -99,12 +100,16 @@ the next training's and the name none or the one asked for; with every training 
 among them, the average alone is written (``continued_record`` and ``continued_turn``, which a round of an average
 continued after its last finished training shares). Refused under the training to continue after: a posterior that is
 not there, one of its own, a training of a narrowing round of an average (continued as a round), one whose average is
-written, one whose earlier training is gone or no longer reads, one a later training of whose average is finished
+written, one that no longer reads, read through the set posterior loader before anything is trained (under the
+round's own consent for a round's training), one whose earlier training is gone or no longer reads, one a later
+training of whose average is finished
 (continue after that one), one whose next training is kept (resume that one), and settings other than those its record
 says it was trained with: the prior, the experiment (its name, and its file by the digest the record holds of it), the
 statistic sets, the learned part, the rows of a pass and of the validation, the most passes and the wall-clock budget,
 each read where the trainer's record holds it, the frames being measured for each. The averages begun and not written
-are listed by their newest finished training (``unfinished_averages``), a narrowing round's among them.
+are listed by their newest finished training (``unfinished_averages``), a narrowing round's among them, and
+``continued_as`` says of each which continues it: ``"training"``, ``train_averaged_sets``, or ``"round"``,
+``set_rounds.round_sets`` given the parent posterior and the observation its record names.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets average`` and
 ``sets train`` (core/tool/sets.py) reach this module; the window does not yet.
@@ -320,11 +325,24 @@ def _refuse_other_regions(manifests: list) -> bool:
         if digest != held:
             raise Refusal(f"The posterior '{_label(m)}' was narrowed in another region than '{_label(first)}' (the "
                           f"region {digest}, and {held}): {alike}.", field="posterior")
-        if held is not None and m.parents.get("observation") != first.parents.get("observation"):
-            raise Refusal(f"The posterior '{_label(m)}' was narrowed in its region around the observation "
-                          f"{m.parents.get('observation')}, and '{_label(first)}' around "
-                          f"{first.parents.get('observation')}: {alike}, around one observation.", field="posterior")
+        if held is not None:
+            refuse_another_observation(m, first.parents.get("observation"), f"'{_label(first)}'", field="posterior")
     return held is not None
+
+
+def refuse_another_observation(m, observation: "str | None", than: str, *, field: str) -> None:
+    """Refuse, under ``field``, the narrowed training of the record ``m`` when the observation it was narrowed around is
+    another record than ``observation`` (an observation's id), which ``than`` names as narrowed or going on around it:
+    a narrowed average's record names one observation among its parents, its members' own, so its members are the
+    trainings of one round around one record, not around two records of the same recordings, whose digests, which
+    their region holds, agree. The one comparison an average makes of its members' observation, and a round of an
+    average continued or resumed makes of its finished trainings', before any training."""
+    held = m.parents.get("observation")
+    if held != observation:
+        raise Refusal(f"The posterior '{_label(m)}' was narrowed in its region around the observation {held}, and "
+                      f"{than} around {observation}: a narrowed average names one observation among its parents, "
+                      f"so its trainings are those of one narrowing round, every one narrowed around one observation "
+                      f"record, not around two records of the same recordings.", field=field)
 
 
 def _refuse_disagreeing(manifests: list) -> None:
@@ -744,6 +762,15 @@ def _next_kept(store, m, place) -> "str | None":
     return None
 
 
+def continued_as(m) -> str:
+    """Which continues after the finished training of an average of the record ``m`` (an entry of
+    ``unfinished_averages``): ``"round"`` for a training of a narrowing round of an average, its record narrowed,
+    continued by ``set_rounds.round_sets`` (``continue_after``) given the parent posterior and the observation its
+    record's parents name (``parent_posterior`` and ``observation``); ``"training"`` for a training of an averaged
+    training, continued by ``train_averaged_sets`` (``continue_after``). ``continued_record`` refuses the other."""
+    return "training" if m.body.get("truncation") is None else "round"
+
+
 def refuse_resume_beside_continuation(resume_fit, continue_after) -> None:
     """Refuse, under the training to continue after, a finished training to continue after given beside a kept
     training to resume."""
@@ -767,11 +794,11 @@ def continued_record(store, continue_after: str, *, narrowed: bool) -> tuple:
     if block is None:
         raise Refusal(f"The posterior '{label}' is a training of its own, not one of an average: there is nothing to "
                       f"continue after it.", field="continue_after")
-    if m.body.get("truncation") is not None and not narrowed:
+    if continued_as(m) == "round" and not narrowed:
         raise Refusal(f"The posterior '{label}' is a training of a narrowing round of an average: it is continued as a "
                       f"round, from the average the round narrowed and its observation, not as a training.",
                       field="continue_after")
-    if m.body.get("truncation") is None and narrowed:
+    if continued_as(m) == "training" and narrowed:
         raise Refusal(f"The posterior '{label}' is a training of an average, not of a narrowing round: it is continued "
                       f"as a training, not as a round.", field="continue_after")
     place = set_training.Averaging.from_config(block, field="continue_after", of=f"the posterior '{label}'")
@@ -781,14 +808,19 @@ def continued_record(store, continue_after: str, *, narrowed: bool) -> tuple:
 def continued_turn(store, cfg, m, place, said: str, prior, experiment, *, trainings: int, seed, name: str, sets,
                    learned, knobs: dict, if_name_taken: str, accept: "Accept | None" = None) -> InTurn:
     """The turn a continuation after the finished training of the record ``m`` (its place ``place``, named by ``said``,
-    as ``continued_record`` gives them) trains (the module's account), refused as it says, the trainings finished
-    before it read under ``accept`` (``_finished_member``)."""
+    as ``continued_record`` gives them) trains (the module's account), refused as it says, that training and those
+    finished before it read through the set posterior loader under ``accept`` (``_finished_member``), before anything
+    is trained."""
     group, places = _group(m, place), _places(store)
     known = {*place.finished, m.id}
     averaged = known & _averaged_ids(store)
     if averaged:
         raise Refusal(f"{said}, and its average is written already, averaging {sorted(averaged)}.",
                       field="continue_after")
+    try:
+        set_records.load_set_posterior(store, cfg, m.id, accept=accept)
+    except Refusal as error:
+        raise Refusal(f"{said}, and it cannot be read: {error}", field="continue_after") from None
     for ref in place.finished:
         _finished_member(store, cfg, ref, said, "continue_after", accept)
     later = [other for other, where in places if _group(other, where) == group and where.member > place.member]
@@ -886,7 +918,7 @@ def unfinished_averages(store) -> list:
     of ``train_averaged_sets``, or of ``set_rounds.round_sets`` for a training of a narrowing round of an average) goes
     on to the average as a run that never stopped would. A round's training is listed as any is, its record showing it
     a round's: its truncation the region its rows were drawn in, its parents naming its parent posterior, the average
-    the round narrowed, and its observation."""
+    the round narrowed, and its observation. ``continued_as`` says of each entry which continues it."""
     averaged, newest = _averaged_ids(store), {}
     present = {row.id for row in store.list("posterior") if row.complete}
     for m, place in _places(store):

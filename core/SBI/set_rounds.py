@@ -46,17 +46,21 @@ training. A kept training of a round of an average is resumed in the region its 
 the trainings after it trained there and the average written, refused under the kept training, before anything is
 trained, beside the refusals of a resumed average's training (another seed or name, a training finished before it gone
 or unreadable, or trained on an experiment that differs from the parent's): a kept round of one training, and a
-training finished before it narrowed in another region. A stop between two trainings keeps no training: the round is
+training finished before it narrowed in another region; and, under the observation, a training finished before it
+narrowed around another observation record than the one given, even one of the same recordings
+(``set_average.refuse_another_observation``, the one comparison the average makes, since its record names one
+observation among its parents, every training's own). A stop between two trainings keeps no training: the round is
 continued after its last finished training (``continue_after``, a posterior's name or id, never beside
 ``resume_fit``), in the region that training's record holds, never drawn again, the trainings after it trained there
 from the round's seeds and under its names and the average written, as a round never stopped would. Refused before
-anything is trained, as a continued averaged training is (``set_average.continued_turn``: its average written, a
-training finished before it gone or unreadable, a later one finished, the next one kept, another seed or name, or
-settings other than those it was trained with), and, under the training to continue after, beside a kept training to
-resume, for a parent of one training, a training of an average that is no round's, one whose record holds no region
-that can be read, and one a training finished before which was narrowed in another region; and, as a resumed round is,
-a parent of another basis, under the posterior, and another level, count of directions or observation than the
-region's, each under its own key.
+anything is trained, as a continued averaged training is (``set_average.continued_turn``: its average written, the
+training to continue after or one finished before it gone or unreadable, each read through the set posterior loader
+under the round's own consent, a later one finished, the next one kept, another seed or name, or settings other than
+those it was trained with), and, under the training to continue after, beside a kept training to resume, for a parent
+of one training, a training of an average that is no round's, one whose record holds no region that can be read, and
+one a training finished before which was narrowed in another region; and, as a resumed round is, a parent of another
+basis, under the posterior, and another level, count of directions or observation than the region's, or a training
+finished narrowed around another observation record than the one given, each under its own key.
 
 THE TRUTH. On an observation simulated from a known truth (``set_inference.write_set_observation`` given it), the
 truth is put in the parent's coordinates through the box's bijection built with the parent's own log box, and the
@@ -403,8 +407,8 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
                           f"its rows were drawn in that can be read.", field="resume_fit") from None
         _held_in(region, parent, observation, level=level, k=k, who=f"The kept round {kept.id}", goes="resumes")
         if trainings:
-            turn = _resumed_turn(cfg, parent, kept, region, trainings=trainings, seed=seed, name=name, store=store,
-                                 if_name_taken=if_name_taken, accept=accept)
+            turn = _resumed_turn(cfg, parent, kept, region, observation, trainings=trainings, seed=seed, name=name,
+                                 store=store, if_name_taken=if_name_taken, accept=accept)
         log.info(f"[sets] resuming the kept round {kept.id} in the region its rows were drawn in, {region.digest()}.")
     elif continue_after is not None:
         m, place, said = set_average.continued_record(store, continue_after, narrowed=True)
@@ -421,8 +425,8 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
         turn = set_average.continued_turn(store, cfg, m, place, said, prior, parent.experiment, trainings=trainings,
                                           seed=seed, name=name, sets=given["sets"], learned=given["learned"],
                                           knobs=knobs, if_name_taken=if_name_taken, accept=accept)
-        _refuse_another_region(store, turn.finished, region,
-                               f"The round continued after the posterior '{m.name or m.id}' goes on")
+        _refuse_another_round(store, turn.finished, region, observation,
+                              f"The round continued after the posterior '{m.name or m.id}' goes on")
         log.info(f"[sets] continuing the round of the average '{parent_label}' after its training "
                  f"'{m.name or m.id}', in the region its rows were drawn in, {region.digest()}.")
     else:
@@ -470,33 +474,40 @@ def _held_in(region: SetRegion, parent, observation, *, level: float, k: int, wh
                       field="observation")
 
 
-def _refuse_another_region(store, finished, region: SetRegion, opening: str, *, field: str = "continue_after") -> None:
-    """Refuse, under ``field``, a training of ``finished`` (the ids of a round's trainings finished) not narrowed in
-    ``region``, the one the round goes on in, ``opening`` the words that say which round goes on."""
+def _refuse_another_round(store, finished, region: SetRegion, observation, opening: str, *,
+                          field: str = "continue_after") -> None:
+    """Refuse a training of ``finished`` (the ids of a round's trainings finished) not narrowed in ``region``, the one
+    the round goes on in, under ``field``, or narrowed around another record than ``observation``, the one it goes on
+    around, under the observation (``set_average.refuse_another_observation``, the comparison its average makes), each
+    before any training; ``opening`` the words that say which round goes on."""
     for ref in finished:
+        m = store.get("posterior", ref)
         try:
-            digest = SetRegion.from_body(store.get("posterior", ref).body.get("truncation")).digest()
+            digest = SetRegion.from_body(m.body.get("truncation")).digest()
         except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
             digest = None
         if digest != region.digest():
             raise Refusal(f"{opening} in the region its rows were drawn in, {region.digest()}, and the training {ref} "
                           f"finished before it was narrowed in another region: the average of a round holds the "
                           f"trainings of its one region. Run the round again.", field=field)
+        set_average.refuse_another_observation(m, observation.id, f"{opening[0].lower()}{opening[1:]}",
+                                               field="observation")
 
 
-def _resumed_turn(cfg, parent, kept, region: SetRegion, *, trainings: int, seed, name: str, store,
+def _resumed_turn(cfg, parent, kept, region: SetRegion, observation, *, trainings: int, seed, name: str, store,
                   if_name_taken: str, accept: Accept):
     """The turn a kept round of an average resumes (``set_average.resumed_turn``, its trainings those of the parent's
     experiment, those finished read under ``accept``), refused under the kept training as well when it holds no place
     in an average or when a training finished before it was narrowed in another region than ``region``, the one its
-    rows were drawn in."""
+    rows were drawn in, and under the observation when one was narrowed around another record than ``observation``."""
     if kept.config.get("averaging") is None:
         raise Refusal(f"The kept round {kept.id} is a round of a posterior of one training, and the posterior "
                       f"'{parent.name or parent.id}' is an average of {trainings}: resume it with the posterior it was "
                       f"drawn from.", field="resume_fit")
     turn = set_average.resumed_turn(store, cfg, kept, trainings=trainings, seed=seed, name=name,
                                     if_name_taken=if_name_taken, experiment=parent.experiment, accept=accept)
-    _refuse_another_region(store, turn.finished, region, f"The kept round {kept.id} resumes", field="resume_fit")
+    _refuse_another_round(store, turn.finished, region, observation, f"The kept round {kept.id} resumes",
+                          field="resume_fit")
     return turn
 
 

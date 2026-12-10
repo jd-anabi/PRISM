@@ -907,6 +907,7 @@ def test_a_round_continued_after_a_stop_between_trainings_reaches_the_same_avera
     assert listed.id == first.id and listed.body["truncation"] == region.as_body()
     assert (listed.parents["parent_posterior"], listed.parents["observation"]) == (averaged.trio.id,
                                                                                    held.observation.id)
+    assert set_average.continued_as(listed) == "round"
     monkeypatch.setattr(set_rounds, "region_of", _spent)
     trainer = _RoundTrainer(cfg, held.experiment)
     monkeypatch.setattr(set_training, "trained_posterior", trainer)
@@ -996,6 +997,100 @@ def test_a_round_continuation_that_cannot_be_made_is_refused_before_anything_is_
     refused("seed", "seed 8", seed=9)
     refused("name", "'r'", name="other")
     refused("continue_after", "the rows of a pass", "64", pass_rows=64)
+
+
+def test_a_round_continued_or_resumed_with_another_observation_record_is_refused_before_any_training(
+        cfg, held, averaged, monkeypatch, tmp_path):
+    """A round of an average of three stopped between its first and second trainings, the first narrowed around the
+    held observation: continued after the first, and then resumed from a kept training of its second, with another
+    record of the same recordings, whose digest, and so whose region, is the same, the round is refused under the
+    observation before any region is drawn or anything trained or written, naming the first and both records: the
+    average its trainings make names one observation among its parents, every training's own, and would be refused
+    once they were trained."""
+    region = _region(cfg, parent=averaged.trio, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[-1.0], hi=[1.0], fingerprint=held.prior.fingerprint)
+    again = set_inference.infer_sets(cfg, held.parent, held.experiment, held.given, n_samples=4, store=held.store)
+    other = set_inference.load_set_observation(held.store, cfg, again.manifest.parents["observation"])
+    assert other.id != held.observation.id and other.digest == held.observation.digest
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    store = ArtifactStore(tmp_path / "stopped")
+    monkeypatch.setattr(set_training, "trained_posterior", _RoundTrainer(cfg, held.experiment, stop_at=2))
+    with pytest.raises(KeyboardInterrupt):
+        set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=7, name="r",
+                              store=store)
+    first = store.get("posterior", "r_1").id
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+    before = sorted(row.id for row in store.list("posterior"))
+
+    def refused(**given):
+        with pytest.raises(Refusal) as error:
+            set_rounds.round_sets(cfg, averaged.trio, held.prior, other, n_directions=1, seed=None, store=store,
+                                  **given)
+        said = str(error.value)
+        assert error.value.field == "observation", (error.value.field, said)
+        assert "'r_1'" in said and held.observation.id in said and other.id in said, said
+        assert trainer.calls == [] and sorted(row.id for row in store.list("posterior")) == before
+
+    refused(continue_after=first)
+    kept, _identity = _kept_fit(cfg, held, store, region, parent=averaged.trio, seed=8, name="r_2",
+                                config={"averaging": _place("r", 3, 2, (7, 8, 9), (first,)).as_config()})
+    refused(resume_fit=kept.id)
+
+
+def _unreadable(store, ref: str) -> str:
+    """The posterior ``ref`` of ``store`` left with its record whole and its file not the one written, so that it will
+    not load; its id."""
+    id_ = store.get("posterior", ref).id
+    (store.path("posterior", id_) / set_records.PAYLOAD).write_bytes(b"not the file written")
+    return id_
+
+
+def test_a_continuation_from_a_record_that_will_not_load_is_refused_before_any_training(cfg, held, averaged,
+                                                                                       monkeypatch, tmp_path):
+    """A finished training whose record is whole and whose file is not the one written, so that it will not load: a
+    round of an average continued after it, the round resumed from a kept training after it, and an averaged training
+    continued after a training of its own that will not load, are each refused before anything is trained or written,
+    under the training continued after or the kept training, naming it, with what its loader says. The round's
+    training is read under the round's own consent to read a narrowed posterior, and refused for its file alone."""
+    region = _region(cfg, parent=averaged.trio, digest=held.observation.digest, design=_slots(held.observation),
+                     lo=[-1.0], hi=[1.0], fingerprint=held.prior.fingerprint)
+    monkeypatch.setattr(set_rounds, "region_of", lambda *args, **kwargs: region)
+    store = ArtifactStore(tmp_path / "stopped")
+    monkeypatch.setattr(set_training, "trained_posterior", _RoundTrainer(cfg, held.experiment, stop_at=2))
+    with pytest.raises(KeyboardInterrupt):
+        set_rounds.round_sets(cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=7, name="r",
+                              store=store)
+    first = _unreadable(store, "r_1")
+    _written(store, cfg, held.prior, held.experiment, name="t_1", seed=30,
+             config={"averaging": _place("t", 2, 1, (30, 31), ()).as_config()})
+    _unreadable(store, "t_1")
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    trainer = _RoundTrainer(cfg, held.experiment)
+    monkeypatch.setattr(set_training, "trained_posterior", trainer)
+    monkeypatch.setattr(set_training, "train_sets", _spent)
+    monkeypatch.setattr(set_average, "average_sets", _spent)
+    before = sorted(row.id for row in store.list("posterior"))
+
+    def refused(field, *said, run):
+        with pytest.raises(Refusal) as error:
+            run()
+        assert error.value.field == field, (field, error.value.field, str(error.value))
+        for words in (*said, "cannot be read", "not the one written"):
+            assert words in str(error.value), (words, str(error.value))
+        assert trainer.calls == [] and sorted(row.id for row in store.list("posterior")) == before
+
+    refused("continue_after", "'r_1'", run=lambda: set_rounds.round_sets(
+        cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=None, continue_after=first,
+        store=store))
+    refused("continue_after", "'t_1'", run=lambda: set_average.train_averaged_sets(
+        cfg, held.prior, held.experiment, continue_after="t_1", store=store))
+    kept, _identity = _kept_fit(cfg, held, store, region, parent=averaged.trio, seed=8, name="r_2",
+                                config={"averaging": _place("r", 3, 2, (7, 8, 9), (first,)).as_config()})
+    refused("resume_fit", first, run=lambda: set_rounds.round_sets(
+        cfg, averaged.trio, held.prior, held.observation, n_directions=1, seed=None, resume_fit=kept.id,
+        store=store))
 
 
 def test_a_round_of_one_training_is_todays(cfg, held, monkeypatch):
