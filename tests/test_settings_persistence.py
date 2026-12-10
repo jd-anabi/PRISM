@@ -406,8 +406,8 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     """What the window writes of steps 1 to 3 into the settings file, each key at its moment and at no other: the model
     and the experiment for training as step 1 is applied, and of a draft of today's design that a chain applies only
     the plan last used; the bounds file and the prior of a draft of the new design as a prior's run returns it, and of
-    a draft of today's design neither; the batches and the simulations per batch as a training starts, as the text of their boxes;
-    the posterior as a training's run returns it; the mode, the cell file with its model or the recordings, and the
+    a draft of today's design neither; the trainings to average and the time for each as a training starts, as the
+    text of their numbers; the posterior as a training's run returns it, or as a chain of today's design loads one; the mode, the cell file with its model or the recordings, and the
     driven recordings as an inference starts; the observation as an inference's run returns it; the observation, the
     batches and the simulations per batch as a narrowing
     round starts, and its posterior as its run returns it; and at each of these moments the plan last used with the
@@ -420,7 +420,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import settings as st
     from core.gui.run.controller import controller
-    from core.SBI import set_records
+    from core.SBI import set_average, set_records
     from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact, build_run_host, build_window, write_observation
     from tests._runs import Clock, StandIn, at, controller_on, running, turn_until
     app = qt_app()
@@ -465,6 +465,25 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_sets/bounds", "inference_sets/prior", *typed]
         assert st.settings().value("inference_sets/prior") == "20261008T120000"
+        with running(build_run_host()):
+            page.names.name.setText("refused_while_live")
+            page.main_pressed()                      # another run is live: nothing starts, and nothing is written
+            assert at_the_moment() == [], "a training that did not start wrote its boxes"
+        page.names.name.setText("retrain")
+        page.form.rows["trainings"].widget.setText("4")
+        page.read_facts()
+        assert at_the_moment() == [], "the training's boxes were written as they were typed"
+        trained = StandIn(word="Training")
+        monkeypatch.setattr(set_average, "train_averaged_sets", trained)
+        page._main_clicked()
+        assert trained.started.wait(5), page.foot.reason.text()
+        assert at_the_moment() == ["inference_sets/trainings", "inference_sets/wall_s", *typed]
+        held = st.settings()
+        assert (held.value("inference_sets/trainings"), held.value("inference_sets/wall_s")) == (
+            "4", "21600.0"), "the training's numbers were not written as their text"
+        trained.release(SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain", manifest=None))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == ["inference_posterior/posterior", *typed]
         assert first.apply_quietly("NADROWSKI", {})
         assert at_the_moment() == plans, "a draft of today's design wrote more than the plan last used"
         prior_page.show_view("build")
@@ -477,24 +496,8 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         built.release(default_store().load_prior(_nad_cfg(), made))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == plans, "a draft of today's design remembered the prior's picks"
-        with running(build_run_host()):
-            page.names.name.setText("refused_while_live")
-            page.main_pressed()                      # another run is live: nothing starts, and nothing is written
-            assert at_the_moment() == [], "a training that did not start wrote its boxes"
-        page.names.name.setText("retrain")
-        page.form.rows["num_runs"].widget.setText("1234")
-        page.read_facts()
-        assert at_the_moment() == [], "the training's boxes were written as they were typed"
-        trained = StandIn(word="Training")
-        monkeypatch.setattr(orchestrator, "build_posterior", trained)
-        page._main_clicked()
-        assert trained.started.wait(5)
-        assert at_the_moment() == ["inference_posterior/num_runs", "inference_posterior/run_size_cap", *plans]
-        held = st.settings()
-        assert (held.value("inference_posterior/num_runs"), held.value("inference_posterior/run_size_cap")) == (
-            "1234", "0"), "the training's boxes were not written as their text"
-        trained.release(SimpleNamespace(kind="posterior", id="20261008T130000", name="retrain", manifest=None))
-        turn_until(app, lambda: not controller().is_live(), 10.0)
+        # a posterior of today's design, as a chain of today's design loads one: the Training step trains it no more
+        screen.take_posterior(SimpleNamespace(kind="posterior", id="20261008T130000", name="retrain", manifest=None))
         assert at_the_moment() == ["inference_posterior/posterior", *plans]
         inferred = screen.infer_panel
         window.go_to("inference", "infer")
@@ -1098,7 +1101,7 @@ def test_the_saved_prior_of_last_time_is_put_back_at_launch(store, typed_listed)
 
 # ── what was in use last time, as Home reads it ──
 #: The plan a launch before this one used last with the typed model, its bounds file another than the prior's.
-_LAST_PLAN = "# Prior\nbounds = master_tier1.txt\n\n# Training\nnum_runs = 7000\n"
+_LAST_PLAN = "# Prior\nbounds = master_tier1.txt\n\n# Training\ntrainings = 4\n"
 
 
 def _last_time(store, tmp_path, monkeypatch, **changed) -> dict:
@@ -1222,14 +1225,14 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
         other = write_observation(store, _nad_cfg(), name="zz_nadrowski", mode="sets")
         remembered.put(remembered.SETS_OBSERVATION_KEY, other)
     elif case == "the plan with a problem":
-        (folder / "zz_last.txt").write_bytes(b"# Training\nnum_runs = many\n")
+        (folder / "zz_last.txt").write_bytes(b"# Training\ntrainings = many\n")
     elif case == "the plan the window's checks refuse":
         (folder / "zz_last.txt").write_bytes(b"# Prior\nbounds = zz_gone.txt\n")
     elif case == "the plan under another spelling":
         (folder / "zz_last.txt").rename(folder / "ZZ_Last.txt")
     elif case == "the plan of another model":
         _plans_of(held, "HOPF").mkdir(parents=True)
-        (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\nnum_runs = 7000\n")
+        (_plans_of(held, "HOPF") / "zz_hopf.txt").write_bytes(b"# Training\ntrainings = 4\n")
     found = remembered.remembered_picks(store=store, plans_folder=held["plans"])
     prior, posterior, observation = held["prior"], held["posterior"], held["observation"]
     words = {"prior_words": _phrase(store, "prior", prior)}
@@ -1312,6 +1315,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     from PySide6.QtCore import QSettings
     from core import config
     from core.gui import settings as st
+    from core.gui import set_readings
     from core.SBI import truncate as _tr
     from tests._fixtures import qt_app
 
@@ -1325,11 +1329,9 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
             "stability_units": config.STABILITY_SWEEP_ND_UNITS,
             "min_cluster_size": config.PRIOR_CLUSTER_MIN_SIZE,
             "min_samples": config.PRIOR_CLUSTER_MIN_SAMPLES}),
-        ("inference_posterior", "posterior_panel", {
-            "hidden_features": config.NSF_HIDDEN_FEATURES, "num_transforms": config.NSF_NUM_TRANSFORMS,
-            "learning_rate": config.TRAINING_LEARNING_RATE, "stop_after_epochs": config.TRAINING_STOP_AFTER_EPOCHS,
-            "checkpoint_every": config.TRAINING_CHECKPOINT_EVERY, "fisher_m": config.REPARAM_FISHER_M,
-            "fisher_dz": config.REPARAM_FISHER_DZ, "fisher_points": config.REPARAM_FISHER_POINTS}),
+        ("inference_sets", "posterior_panel", {
+            "pass_rows": set_readings.PASS_ROWS, "validation_rows": set_readings.VALIDATION_ROWS,
+            "max_passes": set_readings.MAX_PASSES}),
         ("inference_validate", "validate_panel", {
             "cal_n": config.SBC_N_CAL, "cal_scales": config.CAL_N_SCALES}),
         ("inference_tsnpe", "tsnpe_panel", {
@@ -1372,13 +1374,15 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
             qs.setValue(f"{group}/{key}", stale(default))
     for old in ("sweep_iters", "sweep_max_sets", "sweep_step", "sweep_units", "cluster_size", "cluster_samples"):
         qs.setValue(f"inference_prior/{old}", "7")
-    for old in ("flow_hidden", "flow_transforms", "flow_lr", "flow_patience"):
+    for old in ("flow_hidden", "flow_transforms", "flow_lr", "flow_patience", "hidden_features", "num_transforms",
+                "learning_rate", "stop_after_epochs", "checkpoint_every", "fisher_m", "fisher_dz", "fisher_points"):
         qs.setValue(f"inference_posterior/{old}", "7")
     for old in ("hpd", "n_dirs"):
         qs.setValue(f"inference_tsnpe/{old}", "0.5")
     qs.setValue("inference_prior/bounds_source", "direct")
     qs.setValue("inference_sets/bounds", "stale_bounds.txt")
     qs.setValue("inference_posterior/num_runs", "1234")
+    qs.setValue("inference_sets/trainings", "5")
     qs.setValue("inference_tsnpe/num_runs", "4321")
     # the recording lengths of an older Inference page, one per form, and its drive amplitude: blank at every launch
     for old in ("sim_tobs", "exp_tobs", "chi_tobs", "chi_f0_si"):
@@ -1390,7 +1394,8 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     assert off_config(relaunched) == {}, f"science knobs restored from an old file: {off_config(relaunched)}"
     assert relaunched.prior_panel._kept_pick == ("", "stale_bounds.txt"), "the bounds file is a selection"
     assert relaunched.prior_panel.typed_tick.isChecked() is False
-    assert relaunched.posterior_panel.form.rows["num_runs"].value() == 1234, "the Training budget is remembered"
+    assert relaunched.posterior_panel.form.rows["trainings"].value() == 5, "the trainings to average are remembered"
+    assert "num_runs" not in relaunched.posterior_panel.form.rows, "today's batches stand on the Training step again"
     assert relaunched.tsnpe_panel.form.rows["num_runs"].value() == 4321, "the round's budget is remembered"
 
     # (c) nothing writes them: every knob box edited, the four panels saved into a file of their own
@@ -1402,8 +1407,8 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
                   relaunched.tsnpe_panel):
         panel.save_settings(out)
     out.sync()
-    expected = {"inference_prior": set(), "inference_posterior": set(), "inference_validate": set(),
-                "inference_tsnpe": set()}
+    expected = {"inference_prior": set(), "inference_posterior": set(), "inference_sets": set(),
+                "inference_validate": set(), "inference_tsnpe": set()}
     for group, keys in expected.items():
         out.beginGroup(group)
         written = set(out.childKeys())
@@ -1557,3 +1562,46 @@ def test_get_bool_falls_back_on_an_unparseable_value():
             assert st.get_bool(fresh, f"flags/{key}", default) is False, (key, default)
         for key in ("blank", "maybe", "two", "missing"):
             assert st.get_bool(fresh, f"flags/{key}", default) is default, (key, default)
+
+
+def test_the_seed_and_the_names_are_never_remembered_and_the_size_is(tmp_path, monkeypatch):
+    """A training started writes the trainings and the time for each, and nothing of its seed, its name or its note;
+    at the next launch the two are back in their boxes, kept from last time, and the seed, the name and the note open
+    blank. A count or a time that cannot be read is passed over."""
+    from PySide6.QtCore import QSettings
+    from core.gui import settings as st
+    from tests._fixtures import build_inference, recording_dispatch, training_of_the_typed_model
+    written = []
+    kept = QSettings.setValue
+    monkeypatch.setattr(QSettings, "setValue", lambda qs, key, value: (
+        written.append(f"{qs.group()}/{key}" if qs.group() else key), kept(qs, key, value))[1])
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, _cfg, _prior):
+        rows = page.form.rows
+        rows["trainings"].widget.setText("5")
+        rows["wall_s"].widget.set_value(9000)
+        rows["seed"].widget.setText("12")
+        page.names.name.setText("dev_avg")
+        page.names.note.setText("a note")
+        page.read_facts()
+        written.clear()
+        recording_dispatch(monkeypatch)
+        page.main_pressed()
+        steps = sorted(key for key in set(written) if not key.startswith("plans/"))
+        assert steps == ["inference_sets/trainings", "inference_sets/wall_s"], steps
+        held = st.settings()
+        assert (held.value("inference_sets/trainings"), held.value("inference_sets/wall_s")) == ("5", "9000.0")
+        assert not [key for key in held.allKeys() if "seed" in key or "name" in key.rsplit("/", 1)[-1]
+                    or "note" in key], held.allKeys()
+        relaunched = build_inference().posterior_panel
+        rows = relaunched.form.rows
+        assert (rows["trainings"].value(), rows["wall_s"].value(), rows["wall_s"].widget.words()) == (
+            5, 9000.0, "2 h 30 min")
+        assert rows["trainings"].kept and rows["wall_s"].kept
+        assert rows["seed"].widget.text() == "" and not rows["seed"].kept
+        assert relaunched._names.name_value() == "" and relaunched._names.note_value() == ""
+        held.setValue("inference_sets/trainings", "nine")
+        held.setValue("inference_sets/wall_s", "-1")
+        held.sync()
+        rows = build_inference().posterior_panel.form.rows
+        assert (rows["trainings"].value(), rows["wall_s"].value(), rows["trainings"].kept, rows["wall_s"].kept) == (
+            3, 21600.0, False, False)

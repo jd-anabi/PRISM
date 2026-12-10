@@ -1,9 +1,14 @@
 """What a reopened window can offer, worked out from the run history and the kept trainings, with no toolkit, no torch
-and no reading of its own: each kept training, resumable or not and why, a narrowing round's on its own page; the newest
-training, and the newest narrowing round, that failed or was not seen to end with its simulation set unfinished,
-continued from the batch the set holds; the same with its set whole and no kept training to resume on it, fitted
-again; and the newest that was stopped with its set unfinished, which the steps say and Home passes over. Every offer
-is said in the window's words: how it stopped, where and when; and each names the step whose page takes it.
+and no reading of its own: each kept training, resumable or not and why, a narrowing round's on its own page; each kept
+training on sets of recordings, with its place in an average when it has one; each average begun and not finished
+whose next training is not kept, continued after its last finished training; the newest narrowing round that failed or
+was not seen to end with its simulation set unfinished, continued from the batch the set holds; the same with its set
+whole and no kept training to resume on it, fitted again; and the newest that was stopped with its set unfinished,
+which the steps say and Home passes over. Every offer is said in the window's words: how it stopped, where and when;
+and each names the step whose page takes it.
+
+A training of today's design is no longer trained by the window: its kept training is listed, to be deleted, and says
+why it offers no Resume, and its history offers nothing to continue.
 
 The reading is the caller's (``core/gui/panels/inference/resume.py``'s ``read_offers``), never while a run is live:
 the simulation sets' counts are handed in, read from each set's own state, since neither of the history's two numbers
@@ -21,13 +26,14 @@ from .texts import date_text, number_text
 #: The kinds of an offer: a kept training to resume; a kept narrowing round, resumed on its own page; a training or a
 #: narrowing round to continue from the batch its set holds; one whose set is whole, to fit again; and one stopped with
 #: its set unfinished, which only the steps say.
-KINDS = ("resume", "round", "continue", "fit_again", "stopped")
+KINDS = ("resume", "round", "continue", "fit_again", "stopped", "average")
 #: The words of the run history that a training and a narrowing round are recorded under, and the step of each.
 TRAINING = "Training"
 ROUND = "Narrowing round"
 STEP_OF = {TRAINING: "training", ROUND: "narrowing"}
 #: The buttons of each offer that can be pressed.
 RESUME_BUTTON = "Resume"
+CONTINUE_AVERAGE_BUTTON = "Continue"
 CONTINUE_BUTTON = "Continue from batch {}"
 FIT_AGAIN_BUTTON = "Fit again on the saved simulations"
 #: A kept training with no name, as Records labels one.
@@ -48,6 +54,22 @@ DELETED_WHERE_TEXT = "It can be deleted under '{}' in {}."
 NOT_NOW_TEXT = "It cannot be resumed now."
 #: How a history's training ended, as an offer's sentence says it.
 HOW = {"failed": "failed", "not seen to end": "was not seen to end", "stopped": "stopped"}
+#: Why a kept training of today's design offers no Resume.
+TODAYS_DESIGN_TEXT = ("It is a training of today's design, which the window no longer trains; the command line's "
+                      "training resumes it.")
+#: A kept training on sets of recordings, as its row heads it: its place in an average, or its label, then how it
+#: stopped and after which pass.
+MEMBER_WORDS = "Training {} of {} of {}"
+ROUND_MEMBER_WORDS = "Training {} of {} of the round {}"
+SET_HOW = {"kept when stopped": "stopped after pass {}", "finished": "its fit ended after pass {}",
+           "running": "running"}
+SET_HOW_OTHER = "stopped unexpectedly after pass {}"
+SET_RESUME_TEXT = "Resume makes its next pass at once, with the settings it was started with."
+SET_FOLLOW_TEXT = "The trainings after it follow as planned, then their average is written."
+SET_TRAINS_ON_TEXT = "It trains on {}."
+#: An average begun and not finished, as its row says it.
+FINISHED_WORDS = "{} finished; {} to come"
+CONTINUE_TEXT = "Continue trains the trainings left from their own seeds, with its settings, then writes the average."
 
 
 @dataclass(frozen=True)
@@ -76,12 +98,29 @@ class Offer:
     step: str = "training"
     loads: str = ""
     match: tuple = ()
+    sets: bool = False
+    member: "int | None" = None
+    trainings: "int | None" = None
+    average: str = ""
+    continued_as: str = ""
+
+    @property
+    def headline(self) -> str:
+        """The first line of the offer's row: a training on sets of recordings by its place and how it stopped,
+        "Training 2 of 3 of 'tier1_avg', stopped after pass 41"; any other by its label and how it stopped."""
+        if self.kind == "average":
+            return self.label
+        if self.sets:
+            return f"{self.label}, {self.how}" if self.how else self.label
+        return f"{self.label}: {self.how}"
 
     @property
     def button(self) -> str:
         """The words of the button that takes the offer, "" for one that has none."""
         if self.why_not:
             return ""
+        if self.kind == "average":
+            return CONTINUE_AVERAGE_BUTTON
         if self.kind in ("resume", "round"):
             return RESUME_BUTTON
         if self.kind == "continue":
@@ -203,13 +242,100 @@ def not_resumable_words(offer) -> str:
     return f"{NOT_NOW_TEXT} {why} {DELETED_WHERE_TEXT.format(KEPT_HEADS[step], place_words(step))}"
 
 
+def _place(kept) -> "dict | None":
+    """A kept training's place in an average, from its configuration's block: its count, its number and the average's
+    name; None for one of its own."""
+    block = (getattr(kept, "config", None) or {}).get("averaging")
+    if not isinstance(block, dict):
+        return None
+    trainings, member = block.get("trainings"), block.get("member")
+    if type(trainings) is not int or type(member) is not int or not 1 <= member <= trainings:
+        return None
+    name = block.get("average") or block.get("asked") or ""
+    return {"trainings": trainings, "member": member, "average": name if isinstance(name, str) else ""}
+
+
+def _average_words(name: str) -> str:
+    return f"'{name}'" if name else "an unnamed average"
+
+
+def set_how(state, passes) -> str:
+    """How a kept training on sets of recordings stopped and after which pass, as its row says it."""
+    held = _whole(passes)
+    said = SET_HOW.get(state, SET_HOW_OTHER)
+    if held is None:
+        return said.replace(" after pass {}", "")
+    return said.format(number_text(held))
+
+
+def _set_kept_offer(kept, runs: dict, prior_label, gone) -> Offer:
+    """A kept training on sets of recordings as an offer: its place in an average and how it stopped, why it cannot be
+    resumed where it cannot (the record's own reason, else what of the records its Resume loads is gone), and what a
+    Resume does."""
+    why = (" ".join(gone(kept)) if getattr(kept, "can_resume", False)
+           else as_sentence(getattr(kept, "why_not", None) or "it cannot be resumed"))
+    ident = getattr(kept, "id", None)
+    place = _place(kept)
+    if place is not None:
+        label = MEMBER_WORDS.format(place["member"], place["trainings"], _average_words(place["average"]))
+    else:
+        label = kept_label(kept)
+    state = getattr(kept, "state", None)
+    passes = _whole(getattr(kept, "passes", None))
+    saved = _when(_moment(getattr(kept, "saved_at", None)))
+    said = [f"Last saved {saved}." if saved else ""]
+    best = getattr(kept, "best_validation_loss", None)
+    if isinstance(best, (int, float)) and not isinstance(best, bool):
+        said.append(f"Best validation loss {best:.2f}.")
+    parents = getattr(kept, "parents", None) or {}
+    prior = parents.get("prior") if isinstance(parents, dict) else None
+    named = prior_label(prior) if isinstance(prior, str) and prior else None
+    said.append(SET_TRAINS_ON_TEXT.format(named or GONE_PRIOR))
+    if not why:
+        said.append(SET_RESUME_TEXT)
+        if place is not None and place["member"] < place["trainings"]:
+            said.append(SET_FOLLOW_TEXT)
+    name = getattr(kept, "posterior_name", "")
+    at = _moment(getattr(kept, "saved_at", None)) or _moment(getattr(kept, "created", None))
+    return Offer("resume", runs.get(ident), ident, None,
+                 " ".join(part for part in said if part), why, epoch=passes, label=label, how=set_how(state, passes),
+                 at=at, named=isinstance(name, str) and bool(name),
+                 step="training", sets=True,
+                 member=None if place is None else place["member"],
+                 trainings=None if place is None else place["trainings"],
+                 average="" if place is None else place["average"])
+
+
+def average_offer(manifest, continued_as: str) -> "Offer | None":
+    """An average begun and not finished as an offer (``manifest``, the record of its newest finished training, as
+    ``set_average.unfinished_averages`` lists it; ``continued_as``, "training" or "round", which continues it): "Training
+    1 of 3 of 'tier1_avg' finished; 2 to come", with Continue. None for a record whose place cannot be read."""
+    place = _place(manifest)
+    if place is None:
+        return None
+    words = ROUND_MEMBER_WORDS if continued_as == "round" else MEMBER_WORDS
+    head = words.format(place["member"], place["trainings"], _average_words(place["average"]))
+    label = FINISHED_WORDS.format(head, place["trainings"] - place["member"])
+    at = _moment(getattr(manifest, "created", None))
+    made = _when(at)
+    sentence = " ".join(part for part in (f"Its last finished training was saved {made}." if made else "",
+                                          CONTINUE_TEXT) if part)
+    return Offer("average", None, getattr(manifest, "id", None), None, sentence, "", label=label, at=at,
+                 step="training", sets=True, member=place["member"], trainings=place["trainings"],
+                 average=place["average"], continued_as=continued_as)
+
+
 def _kept_offer(kept, runs: dict, prior_label, label, gone) -> Offer:
     """A kept training as an offer: a narrowing round's, on its page, or another's, with why it cannot be resumed where
     it cannot, as a sentence: the record's own reason, else what of the records its Resume loads is gone (``gone``),
-    as its press says it; its own sentence then says nothing of what a resume does."""
+    as its press says it; its own sentence then says nothing of what a resume does. A training of today's design that
+    is no narrowing round's is the window's no more: it says so, and offers no Resume."""
     region = getattr(kept, "region", None)
-    why = (" ".join(gone(kept)) if getattr(kept, "can_resume", False)
-           else as_sentence(getattr(kept, "why_not", None) or "it cannot be resumed"))
+    if region is None:
+        why = TODAYS_DESIGN_TEXT
+    else:
+        why = (" ".join(gone(kept)) if getattr(kept, "can_resume", False)
+               else as_sentence(getattr(kept, "why_not", None) or "it cannot be resumed"))
     ident = getattr(kept, "id", None)
     parents = getattr(kept, "parents", None) or {}
     parents = parents if isinstance(parents, dict) else {}
@@ -253,6 +379,8 @@ def _history_offer(record: dict, kept_on: set, set_batches) -> "Offer | None":
         return None
     word = record.get("word")
     step = STEP_OF.get(word, "training")
+    if step == "training":
+        return None                              # a training of today's design: the window no longer trains it
     held = record.get("simulation_set")
     held = held if isinstance(held, dict) else {}
     folder, total = held.get("folder"), _whole(held.get("batches"))
@@ -304,7 +432,8 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
            set_batches: Callable[[str], "int | None"],
            prior_label: Callable[[str], "str | None"] = lambda _ident: None,
            label: Callable[[str, str], "str | None"] = lambda _kind, _ident: None,
-           gone: Callable[[object], Iterable[str]] = lambda _kept: ()) -> tuple[Offer, ...]:
+           gone: Callable[[object], Iterable[str]] = lambda _kept: (),
+           set_rows: Iterable = (), averages: Iterable = ()) -> tuple[Offer, ...]:
     """Every offer, newest first: each kept training (``kept_rows``, read by their attributes as ``KeptFit`` holds
     them), resumable or not, a narrowing round's on its own page; and, of the history of the records folder
     ``records_root`` (``histories``, as ``history.read`` gives them, of any records folder and any order), the newest
@@ -317,7 +446,9 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
     by its id, as a sentence names it, None for one no longer in Records; ``label`` names a kept narrowing round's
     observation and parent posterior by their kind and id, the same way; ``gone`` says, in sentences, what of the
     records a kept training's Resume loads is no longer in Records, and a kept training it says any of offers no
-    Resume."""
+    Resume. ``set_rows`` are the kept trainings on sets of recordings, read as ``kept_rows`` are, and ``averages`` the
+    averages begun and not finished, each its newest finished training's record and which continues it (``(manifest,
+    "training" or "round")``); a training of today's design offers no Resume and its history nothing to continue."""
     records = [record for record in histories if isinstance(record, dict)]
     kept_rows = list(kept_rows)
     newest, runs = [], {}
@@ -333,6 +464,8 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
         if ran:
             newest.append(ran[-1][1])
     kept = [_kept_offer(row, runs, prior_label, label, gone) for row in kept_rows]
+    kept += [_set_kept_offer(row, runs, prior_label, gone) for row in set_rows]
+    kept += [offer for offer in (average_offer(manifest, how) for manifest, how in averages) if offer is not None]
     # The sets of the kept trainings whose own records let them be resumed, one whose Resume would load a record no
     # longer in Records among them: a fit again on that set would be refused for the same record.
     kept_on = {getattr(row, "parents", {}).get("simulation") for row in kept_rows
@@ -348,15 +481,15 @@ def offers(histories: Iterable[dict], kept_rows: Iterable, *, records_root: str,
 
 def for_home(found: Iterable[Offer]) -> "Offer | None":
     """The offer Home's next step names: the newest that can be taken, a run stopped on purpose with its set unfinished
-    passed over."""
-    return next((offer for offer in found if not offer.why_not and offer.kind != "stopped"), None)
+    passed over, and an average to continue, which the Training step's list takes."""
+    return next((offer for offer in found if not offer.why_not and offer.kind not in ("stopped", "average")), None)
 
 
 def for_the_steps(found: Iterable[Offer]) -> "Offer | None":
-    """The offer the Training step's state says: the newest kept training that can be resumed, or training to continue
-    or stopped with its set unfinished; a set to fit again and anything of a narrowing round change no step of it."""
-    return next((offer for offer in found if not offer.why_not and offer.step == "training"
-                 and offer.kind in ("resume", "continue", "stopped")), None)
+    """The offer the Training step's state says: the newest kept training on sets of recordings that can be resumed;
+    an average to continue, a set to fit again and anything of a narrowing round change no step of it."""
+    return next((offer for offer in found if not offer.why_not and offer.step == "training" and offer.kind == "resume"),
+                None)
 
 
 def for_the_round(found: Iterable[Offer]) -> "Offer | None":

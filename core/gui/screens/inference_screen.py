@@ -50,9 +50,11 @@ CONTINUE_LETS_GO_TEXT = "This lets go of {}. Nothing is deleted: each stays in R
 KEEP_SESSION = "Keep this session"
 CONTINUE_OTHER = "Continue and start a new session"
 FIT_AGAIN_OTHER = "Fit again and start a new session"
-RESUME_TITLE = "Resume this training?"
 RESUME_OTHER = "Resume and start a new session"
 RESUME_WORDS = "Resume"
+#: A kept narrowing round of a posterior on sets of recordings, which the window's Narrowing round does not resume yet.
+SET_ROUND_TEXT = ("It is a narrowing round of a posterior trained on sets of recordings, which this window's Narrowing "
+                  "round step does not resume yet; the command line's narrowing round resumes it.")
 #: A kept narrowing round's Resume: its question when the session holds a record, and the name it asks for.
 ROUND_RESUME_TITLE = "Resume this narrowing round?"
 ROUND_NAME_TITLE = "Name this narrowing round"
@@ -155,6 +157,17 @@ def _the_sets_training(simulation: "str | None") -> tuple:
         if record.get("word") in TRAINING_WORDS and isinstance(compared, Mapping):
             return {**compared, "run": record.get("id")}, True
     return None, bool(runs)
+
+
+def _a_set_fit(store, ident: str) -> bool:
+    """Whether the kept training ``ident`` is one of a training on sets of recordings, by the design its identity
+    names; False for one that cannot be read, which today's reading then refuses."""
+    from core.SBI import set_fit_state
+    try:
+        identity = store.get("fit", ident).body.get("identity")
+    except Exception:                        # noqa: BLE001 -- gone or torn: today's reading says why
+        return False
+    return isinstance(identity, dict) and identity.get("design") == set_fit_state.DESIGN
 
 
 def _name_trouble(store, typed: str) -> "str | None":
@@ -642,68 +655,9 @@ class InferenceScreen(QWidget):
             found.append(CONTINUE_BOUNDS_GONE.format(Path(bounds).name))
         return found
 
-    def continue_from(self, offer, where: str = "home") -> "LoadChain | None":
-        """"Continue from batch N", or "Fit again on the saved simulations", for the training of the run ``offer``
-        names, after a reopening: its history read again, asked first when the session holds a record, then step 1
-        applied with the model and the options the run was started with, the Training step's forms filled from its
-        settings once the model stands, its bounds file selected and its prior loaded by step 2's own load, and, once
-        the prior is loaded, the Training step set to continue: "Only continue", the name and the note blank with the
-        earlier name as the hint. The press is the next press: what an earlier press left under a heading goes first.
-        Its prior and its bounds file are read then: one gone is said under the Training step's heading, the step shown
-        with its form when ``where``, the place the press was made, is "home" (a past view of the Training step,
-        "training", stands where it is and says it too), and nothing is let go. Once the step is shown, its form is in
-        sight, not the page of a run that is over. The chain of loads is handed back; None when nothing started: a run
-        live, a history gone or no longer naming its settings, its prior or its bounds file gone, or the question
-        answered "Keep this session"."""
-        from ..run import history
-        if controller().is_live() or offer is None or not offer.run:
-            return None
-        self.clear_notice()
-        record = history.read(controller().folder() / f"{offer.run}.json") or {}
-        settings_ = record.get("settings")
-        if not isinstance(settings_, dict) or not isinstance(settings_.get("bounds"), str) or not settings_["bounds"]:
-            return None
-        model = settings_.get("model")
-        if not isinstance(model, str) or not model:
-            return None
-        gone = self._continue_problems(model, settings_["bounds"], settings_.get("prior"))
-        if gone:
-            # Read before the question: what would stop the chain after the session was let go is said now, at the head
-            # of the step the press fills, and nothing is let go.
-            self.set_notice("training", CONTINUE_CANNOT_TEXT.format(offer.button, "; and ".join(gone)))
-            if where == "home":
-                self.navigate.emit("inference", "training")
-                self.posterior_panel.to_the_form()
-            return None
-        other = FIT_AGAIN_OTHER if offer.kind == "fit_again" else CONTINUE_OTHER
-        if not self._lets_go(CONTINUE_TITLE.format(offer.button), other):
-            return None
-        rows = settings_.get("rows") if isinstance(settings_.get("rows"), list) else []
-        values = {(window_plans.HEADING_OF["training"], row["name"]): row.get("value") for row in rows
-                  if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        source = window_plans.PlanSource("run", str(record.get("name") or offer.run), None, "", controller().now(),
-                                         values, ident=offer.run)
-        options = settings_.get("options") if isinstance(settings_.get("options"), dict) else {}
-        options = {**options, "chi_mode": settings_.get("chi_mode") is True}
-        units = options.get("units_override")
-        # Units typed are a list of words in the history; a units file other than the model's, its path.
-        options["units_override"] = (tuple(str(unit) for unit in units) if isinstance(units, list)
-                                     else units if isinstance(units, str) and units else None)
-
-        def fill() -> None:
-            # What the training reads alone: every other step's form, its remembered values among it, stays as it is.
-            self.config_panel.fill_with(source, headings=window_plans.READS["training"])
-
-        loads = self.load_chain(model, options, settings_["bounds"], settings_.get("prior"), fill=fill,
-                                press=offer.button, where="training")
-        loads.finished.connect(lambda: self.posterior_panel.continue_run(offer, settings_))
-        self.navigate.emit("inference", "training")
-        self.posterior_panel.to_the_form()
-        return loads
-
     def continue_round(self, offer, where: str = "home") -> "LoadChain | None":
         """"Continue from batch N", or "Fit again on the saved simulations", for the narrowing round of the run
-        ``offer`` names, after a reopening, as Training's ``continue_from`` is: its history read again; what its chain
+        ``offer`` names, after a reopening: its history read again; what its chain
         would find gone (its prior, its bounds file, the posterior it narrows, its observation) said under the
         Narrowing round step's heading before anything is let go; asked first when the session holds a record; then step
         1 applied with the model and the options the round was started with, the forms of what a round reads filled from
@@ -765,71 +719,78 @@ class InferenceScreen(QWidget):
         return loads
 
     def resume_kept(self, ident: str) -> "LoadChain | None":
-        """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view: what stops it
-        said on its row before anything is read; a name asked for when its record holds none, or when another posterior
-        has taken its name since ("Cancel" starts nothing); asked first when the session holds a record; then its model
-        and options, its bounds file and its prior put in use from its record by a chain of loads, the prior loaded on
-        the configuration its record rebuilds, and, once the prior is loaded, the training resumed on its own record.
-        The step's form is in sight once it is shown, not the page of a run that is over. The press is the next press:
-        what an earlier press left under a heading goes first. The chain is handed back; None when nothing started."""
-        from core import config as prism_config
+        """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view. A kept training
+        on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``). A kept narrowing round of today's
+        design is resumed through the narrowing round alone. A kept training of today's design is the window's no more:
+        its row says so, and nothing starts. The step's form is in sight once it is shown, not the page of a run that is
+        over. The press is the next press: what an earlier press left under a heading goes first. The chain of loads a
+        round's Resume starts is handed back; None else."""
         from core.artifacts import default_store
         from core.SBI import fit_state
-        from ..widgets.ask import ask_text
         if controller().is_live():
             return None
         self.clear_notice()
         if self.posterior_panel._past_view is not None:
             self.posterior_panel.past_view.say("")       # what a press on a past view left there goes too
         store = default_store()
+        if _a_set_fit(store, ident):
+            self.resume_set(store, ident)
+            return None
         try:
             kept = fit_state.kept_fit(store, ident)
         except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
-            self.navigate.emit("inference", "training")
-            self.posterior_panel.to_the_form()
-            self.posterior_panel.say_on_row(ident, str(getattr(error, "message", None) or error))
+            self._said_on_training(ident, str(getattr(error, "message", None) or error))
             return None
         if getattr(kept, "region", None) is not None:
             # A kept narrowing round is resumed through the narrowing round alone, never as a training.
             return self.resume_round(kept.id)
-        problems = (continuing.as_sentence(kept.why_not),) if not kept.can_resume else resuming.resume_problems(
-            kept, device=prism_config.detect_device(), store=store)
+        self._said_on_training(ident, continuing.TODAYS_DESIGN_TEXT)
+        return None
+
+    def resume_set(self, store, ident: str) -> bool:
+        """"Resume" for the kept training on sets of recordings ``ident``: its record read again; what stops it said on
+        its row before anything starts (its own reason, a kept narrowing round's, which its own page takes, and what
+        steps 1 and 2 hold that is not what it was trained with); a name asked for when it is a training of its own
+        whose record holds none, or whose name another posterior has taken since ("Cancel" starts nothing); then the
+        averaged training resumed on its own record, its place in an average and its settings handed as its record
+        holds them. Nothing held is let go: it is resumed in what the session holds. True when its run was started."""
+        from core.SBI import set_fit_state
+        from ..widgets.ask import ask_text
+        try:
+            kept = set_fit_state.kept_set_fit(store, ident)
+        except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
+            self._said_on_training(ident, str(getattr(error, "message", None) or error))
+            return False
+        if kept.region is not None:
+            self._said_on_the_round(ident, SET_ROUND_TEXT)
+            return False
+        session = self.session
+        problems = (continuing.as_sentence(kept.why_not),) if not kept.can_resume else resuming.set_resume_problems(
+            kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None), store=store)
         if problems:
-            # Shown first: the step's reading as it comes into sight reads the list again, which says no sentence.
-            self.navigate.emit("inference", "training")
-            self.posterior_panel.to_the_form()
-            self.posterior_panel.say_on_row(ident, " ".join(problems))
-            return None
+            self._said_on_training(ident, " ".join(problems))
+            return False
+        self.navigate.emit("inference", "training")
+        self.posterior_panel.to_the_form()
         name = ""
-        # A name another posterior has taken since: the stage would refuse it, and its sentence names a new training's.
+        alone = not isinstance((kept.config or {}).get("averaging"), dict)
         taken = bool(kept.posterior_name) and _name_trouble(store, kept.posterior_name) is not None
-        if not kept.posterior_name or taken:
+        if alone and (not kept.posterior_name or taken):
             from ..panels.inference.posterior_tab import NAME_TAKEN_TEXT, NAME_TEXT, NAME_TITLE
             from ..widgets.form import NAME_ID_TEXT, NAME_SHAPE_TEXT
             sentence = NAME_TAKEN_TEXT.format(kept.posterior_name) if taken else NAME_TEXT
-            name = ask_text(self, NAME_TITLE, sentence, "Name", "Resume",
+            name = ask_text(self, NAME_TITLE, sentence, "Name", RESUME_WORDS,
                             check=lambda typed: _name_trouble(store, typed),
                             room=(NAME_SHAPE_TEXT, NAME_ID_TEXT)) or ""
             if not name:
-                return None
-        if not self._lets_go(RESUME_TITLE, RESUME_OTHER):
-            return None
-        record = kept.config or {}
-        # The units as its record names them: the model's file (None), another file by its path, or the units typed.
-        options = {"chi_mode": bool(record.get("chi_mode")), "chi_k_pad": record.get("chi_k_pad"),
-                   "chi_max_cycles": record.get("chi_max_cycles"), "reparam_rotate": record.get("reparam_rotate"),
-                   "units_override": resuming.resume_draft(kept).units_override}
-        cfg = resuming.resume_config(kept)
-        width = record.get("run_size")
-        own = isinstance(width, int) and not isinstance(width, bool) and width > 0
-        self._resumed = (cfg, getattr(getattr(getattr(cfg, "hw", None), "device", None), "type", None),
-                         width if own else None)
-        loads = self.load_chain(record.get("model"), options, resuming.bounds_key(kept), kept.parents.get("prior"),
-                                candidate=cfg, press=RESUME_WORDS, where="training")
-        loads.finished.connect(lambda: self.posterior_panel.resume(kept, name))
+                return False
+        return self.posterior_panel.resume_set(kept, name)
+
+    def _said_on_training(self, ident: str, sentence: str) -> None:
+        """What stops a kept training's Resume, said on its row of the Training step, the step shown with its form."""
         self.navigate.emit("inference", "training")
         self.posterior_panel.to_the_form()
-        return loads
+        self.posterior_panel.say_on_row(ident, sentence)
 
     def resume_round(self, kept) -> "LoadChain | None":
         """"Resume" for the kept narrowing round ``kept`` (its id, or the record), from the round page's list or a past

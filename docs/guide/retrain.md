@@ -12,8 +12,10 @@ reasoning behind each setting is in [The science behind the settings](science.md
 of the window has its help beside it.
 
 Step 1 of the window no longer lists Nadrowski or offers the kind of observation: it lists the models
-a training on sets of recordings trains. The forms below, step 1's above all, are the window's as it
-was before; a training of today's design cannot be started from step 1 as they say.
+a training on sets of recordings trains, and step 3, Training, trains on sets of recordings, with no
+budget of batches, no network to set, no "Continue or start new" and no "Continue from batch N" or
+"Fit again". The forms below, steps 1 and 3 above all, are the window's as it was before; a training
+of today's design cannot be started or continued from the window as they say.
 
 ## Decisions
 

@@ -192,7 +192,7 @@ setting line is a remark and is never read:
 
 ```
 # About this plan
-The temperature box at the larger network.
+The temperature box, five trainings averaged.
 
 # Model and options
 experiment = development       # Experiment for training
@@ -202,8 +202,8 @@ sets = generic=spectrum,peak   # Statistic sets
 bounds = master_tier1.txt      # Bounds file
 
 # Training
-num_runs = 10000               # Batches
-hidden_features = 256          # Network width
+trainings = 5                  # Trainings to average
+wall_s = 21600                 # Time for each training
 ```
 
 - **The headings** are About this plan, Model and options, Prior, Training, Calibration, Inference
@@ -232,9 +232,10 @@ hidden_features = 256          # Network width
   is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
   run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
   setting, is the folder the plan stands in (the model), is a setting of today's design, which the window no
-  longer trains (the kind of observation, the driven recordings' settings and the rotation), is a
-  setting of a training on sets of recordings, which no step of the window runs yet (the other `sets
-  train` knobs), or is no setting of the inference steps. A plan that holds `sets = none` with
+  longer trains (the kind of observation, the driven recordings' settings, the rotation and the
+  expected epochs), is measured on the card for each training on sets of recordings (the frames of a
+  call), is a setting of a check on sets of recordings, which no step of the window runs yet, or is no
+  setting of the inference steps. A plan that holds `sets = none` with
   `learned = off` reads nothing and is refused.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
   in the folder of bounds files the model is configured from, with the same capitals, that the experiment is at the top of the

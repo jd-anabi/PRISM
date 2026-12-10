@@ -16,18 +16,20 @@ Three shapes of entry:
   ``core/gui/keys.py`` -- a step ("infer") or a part that has no steps ("models") -- and the label is
   the row's own, as its form names it. A tuple of places is how one input names every
   place it appears, in the window's order (the parts as the rail lists them, a part's steps as it
-  shows them): the batch count is in three of them.
+  shows them): the batch count is in two of them.
 * one sentence, for a consent, a dialog, a table, the name box, a value fixed by measurement, a
   control in Records, whose list and Note box are not form rows, or a plan, whose file is what is
   corrected; the sentence quotes the control's own text ("Load this posterior") and names its places
   as a box's sentence does.
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
   checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
-  observation, its driven recordings and the rotation), and the settings of training and inferring on sets of
-  recordings that only the command line runs yet.
+  observation, its driven recordings, the rotation, the choice of continuing a simulation set and the expected
+  epochs), the frames of a training on sets of recordings, which are measured on the card, and the settings of
+  inferring on and checking sets of recordings that only the command line runs yet.
 
-Two settings stand only on the Training page, for its own run: the resume policy and the expected epochs; with no
-step named, no box is named for them (``ON_TRAINING_ALONE``).
+No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
+recordings, and every setting of its training is a row a refusal names; today's resume policy, expected epochs and
+rotation are settings the window no longer trains.
 
 A saved simulation set that a training would not continue is told by what it differs in, each entry of its identity
 by its name on screen (``IDENTITY_ROWS``, ``difference_lines``): a list compared entry by entry, each limit by its
@@ -35,9 +37,9 @@ parameter's name, every value whole.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several
 are joined as ``keys.places_words`` joins them, so a place is named in one table and its joining is
-written in one place. ``num_runs`` and ``run_size_cap`` sit in training, in the narrowing round and on
-a check's form with the same label, so their place is a tuple of every one and the sentence names each:
-one place would send a user refused in the narrowing round to training. The three drive keys
+written in one place. ``num_runs`` and ``run_size_cap`` sit in the narrowing round and on a check's form with
+the same label, so their place is a tuple of both and the sentence names each: one place would send a user refused
+on a check's form to the narrowing round. The three drive keys
 are static strings built exactly as the Inference page builds its drive's rows (``labels.gui_forcing_label``
 with ``config.FORCING_DISPLAY_UNITS``); the page makes a row for each forcing name of the configuration
 in use, so a model with an ``amp_y`` or ``offset`` drive shows rows this table does not name.
@@ -69,15 +71,24 @@ def _in(place) -> str:
 CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # the observation and the training budget
     "t_obs": (("checks", "infer"), "Recording length"),
-    "num_runs": (("training", "checks", "narrowing"), "Batches"),
-    "run_size_cap": (("training", "checks", "narrowing"), "Simulations per batch"),
-    "checkpoint_every": (("training", "narrowing"), "Save the simulations every … batches"),
-    "resume": ("training", "Continue or start new"),
-    "new_run": (f"Answer 'Start training on a new simulation set' in the question 'Start training' asks "
-                f"{_in('training')}, or 'Start the narrowing round' in the question that 'Start the narrowing round' "
-                f"asks {_in('narrowing')}."),
+    "num_runs": (("checks", "narrowing"), "Batches"),
+    "run_size_cap": (("checks", "narrowing"), "Simulations per batch"),
+    "checkpoint_every": ("narrowing", "Save the simulations every … batches"),
+    # the choice of continuing a saved simulation set: a training on sets of recordings keeps none
+    "resume": None,
+    "new_run": f"Answer 'Start the narrowing round' in the question that 'Start the narrowing round' asks "
+               f"{_in('narrowing')}.",
     # the kept training to resume: the Training step lists every kept training with its Resume
     "resume_fit": f"Look at the kept trainings {_in('training')}.",
+    # an averaged training's settings, on the Training step's form
+    "trainings": ("training", "Trainings to average"),
+    "wall_s": ("training", "Time for each training"),
+    "pass_rows": ("training", "Rows a training pass"),
+    "validation_rows": ("training", "Validation rows"),
+    "max_passes": ("training", "Most passes"),
+    # the finished training of an average to continue after: the Training step lists each with its Continue
+    "continue_after": f"Look at the kept trainings {_in('training')}: an average begun and not finished stands there "
+                      f"with its Continue.",
     # the narrowing round
     "n_directions": ("narrowing", "Directions narrowed"),
     "hpd_level": ("narrowing", "Region level"),
@@ -96,14 +107,13 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "min_cluster_size": ("prior", "Smallest cluster"),
     "min_samples": ("prior", "Cluster density"),
     # the flow and the Fisher rotation
-    "hidden_features": (("training", "checks", "narrowing"), "Network width"),
-    "num_transforms": (("training", "checks", "narrowing"), "Network depth"),
-    "learning_rate": (("training", "narrowing"), "Learning rate"),
-    "stop_after_epochs": (("training", "narrowing"), "End the fit after … epochs without improvement"),
-    "max_num_epochs": (("training", "narrowing"), "Epoch limit"),
-    "fisher_m": ("training", "Rotation: simulations per perturbation"),
-    "fisher_dz": ("training", "Rotation: step"),
-    "fisher_points": ("training", "Rotation: parameter sets averaged"),
+    "hidden_features": (("checks", "narrowing"), "Network width"),
+    "num_transforms": (("checks", "narrowing"), "Network depth"),
+    "learning_rate": ("narrowing", "Learning rate"),
+    "stop_after_epochs": ("narrowing", "End the fit after … epochs without improvement"),
+    "max_num_epochs": ("narrowing", "Epoch limit"),
+    # the rotation: a setting of today's design, which the window no longer trains
+    "fisher_m": None, "fisher_dz": None, "fisher_points": None,
     # consents and names
     "accept_truncated": (f"Answer 'Load this posterior' in the question that loading a posterior from a narrowing "
                          f"round asks {_in('training')}."),
@@ -142,15 +152,16 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "chi_freq_bounds": _FIXED,
     # a run plan: the thing to correct is the file, so the sentence names no box
     "plan": "Correct the file, then choose the plan again.",
-    "expected_epochs": ("training", "Expected epochs (for the time estimate only)"),
+    # the expected epochs of today's training, which the window no longer trains
+    "expected_epochs": None,
     # the experiment a posterior is trained for, and what each recording is read by: the statistic sets and the learned
     # part, chosen in one row
     "experiment": ("model", "Experiment for training"),
     "sets": ("model", "Statistic sets"),
     "learned": ("model", "Statistic sets"),
-    # the random seed of a check's run; the probe checks refuse theirs under a key of their own, under the same label,
-    # and no check's form holds both
-    "seed": ("checks", "Seed"),
+    # the random seed of a training's or a check's run; the probe checks refuse theirs under a key of their own, under
+    # the same label, and no check's form holds both
+    "seed": (("training", "checks"), "Seed"),
     # the model builder, in Your own models. The parameter rows repeat per parameter, so the label is
     # the row's own ("value" / "min" / "max") and the message names which parameter.
     "param_value": ("models", "value"),
@@ -184,16 +195,17 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "min_valid": None, "probe_multipliers": None, "probe_drives": None, "probe_cycle_caps": None, "cv_max": None,
     "phase_max": None, "snr_min": None, "sup_min": None, "band_peak_window": None, "free_min": None,
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
-    # training, inferring on and checking sets of recordings, which only the command line runs yet
-    "pass_rows": None, "validation_rows": None, "batch_frames": None, "call_frames": None, "max_passes": None,
-    "wall_s": None, "trainings": None, "continue_after": None, "recording": None,
+    # the frames of a training on sets of recordings, measured on the card; and inferring on and checking sets of
+    # recordings, which only the command line runs yet
+    "batch_frames": None, "call_frames": None, "recording": None,
     "recording_condition": None, "recordings": None, "recording_length": None, "recording_interval": None,
     "frame_interval": None, "design": None, "observations": None, "draws": None, "predictive_observations": None,
 }
 
 
 #: The settings that stand on the Training page alone, for its own run: with no step named, no box is named for them.
-ON_TRAINING_ALONE = frozenset({"resume", "expected_epochs"})
+#: None since the page trains on sets of recordings, whose every setting a refusal names.
+ON_TRAINING_ALONE = frozenset()
 
 #: What a page of the look says where the table's own sentence lists every old page's box.
 ON_THIS_PAGE: dict[str, str] = {
@@ -209,7 +221,7 @@ ON_THIS_PAGE: dict[str, str] = {
 #: which names the step, is said. The name and the note stand on the five steps that make a record; the kept narrowing
 #: rounds are listed on the Narrowing round step, the kept trainings on Training, whose sentence is the table's.
 _RECORDED = ("prior", "training", "checks", "infer", "narrowing")
-ASKED_ON = {"new_run": ("training", "narrowing"), "accept_truncated": ("training",),
+ASKED_ON = {"new_run": ("narrowing",), "accept_truncated": ("training",),
             "accept_other_observation": ("infer",), "name": _RECORDED, "note": _RECORDED, "resume_fit": ("narrowing",)}
 #: What a part says of a setting it holds itself, where the table's sentence lists every place that holds it.
 ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}."}
@@ -222,11 +234,12 @@ ON_A_STEP = {("resume", "narrowing"): f"Press '{ROUND_START_WORDS}' on this page
 
 
 #: A saved simulation set's identity as a person reads it, row by row: the entries a row folds into its one line, what
-#: the line is called, and the step where a person changes them ("" where no page of the window does). ``model`` stands
-#: in no row: a set of another model is that model's own, and is not listed.
+#: the line is called, and the step where a person changes them ("" where no page of the window does): the narrowing
+#: round's for its sizes, the one run of the window that keeps a simulation set. ``model`` stands in no row: a set of
+#: another model is that model's own, and is not listed.
 IDENTITY_ROWS: tuple[tuple[tuple[str, ...], str, str], ...] = (
-    (("n_runs",), "Batches", "training"),
-    (("run_size",), "Simulations per batch", "training"),
+    (("n_runs",), "Batches", "narrowing"),
+    (("run_size",), "Simulations per batch", "narrowing"),
     (("prior_fingerprint",), "Prior", "prior"),
     (("param_keys", "nd_lows", "nd_highs", "rescale_lows", "rescale_highs"), "Bounds file", "prior"),
     (("spontaneous_only",), "Bounds file: forcing section", "prior"),

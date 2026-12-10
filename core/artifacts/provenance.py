@@ -31,6 +31,40 @@ def git_info(root) -> dict:
     return {"git_rev": rev, "git_dirty": None if status is None else bool(status), "branch": branch}
 
 
+def uncommitted_under(folder) -> "tuple[str, ...] | None":
+    """Every file under ``folder`` that git does not hold as committed: changed, added, deleted or never added (an
+    ignored file is none of them), each by its path under ``folder`` with forward slashes, in their order; ``()`` when
+    every file there is committed, and None outside a repository or when git cannot be asked. A record made by a run
+    is stamped dirty while any of them stands, so the window names them before a long run. Never raises."""
+    try:
+        here = Path(folder).resolve()
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=str(here), capture_output=True, text=True,
+                             timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if top.returncode != 0 or not top.stdout.strip():
+            return None
+        root = Path(top.stdout.strip()).resolve()
+        out = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."],
+                             cwd=str(here), capture_output=True, text=True, timeout=5,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:                        # noqa: BLE001 -- no folder, no git binary, a hung index, a timeout
+        return None
+    if out.returncode != 0:
+        return None
+    found, entries, at = [], out.stdout.split("\0"), 0
+    while at < len(entries):
+        entry, at = entries[at], at + 1
+        if len(entry) < 4:
+            continue
+        status, path = entry[:2], entry[3:]
+        if "R" in status or "C" in status:
+            at += 1                          # a rename or a copy names the path it came from next
+        try:
+            found.append((root / path).resolve().relative_to(here).as_posix())
+        except (ValueError, OSError):        # outside the folder, or a path this system cannot name
+            continue
+    return tuple(found)
+
+
 def device_name(hw) -> str:
     dev = getattr(hw, "device", None)
     if getattr(dev, "type", None) == "cuda":

@@ -36,16 +36,18 @@ SETS_BOUNDS_KEY = "inference_sets/bounds"
 SETS_PRIOR_KEY = "inference_sets/prior"
 SETS_POSTERIOR_KEY = "inference_sets/posterior"
 SETS_OBSERVATION_KEY = "inference_sets/observation"
+#: The size of the averaged training started last, written once its run has been started and put back in the Training
+#: step's boxes at the next launch: the trainings averaged, and the time for each in seconds.
+TRAININGS_KEY = "inference_sets/trainings"
+WALL_S_KEY = "inference_sets/wall_s"
 #: The posterior that came into use last, written as it comes into use and put back as the choice of the Training
-#: page's list of saved posteriors at the next launch; and the batches and the simulations per batch of the training
-#: started last, written as the text of their boxes once its run has been started.
+#: page's list of saved posteriors at the next launch. The keys an older build kept of the batches and the simulations
+#: per batch of a training of today's design, under ``inference_posterior/``, are read by nothing.
 POSTERIOR_KEY = "inference_posterior/posterior"
 #: The observation that came into use last, by its id: written as an inference's run returns it, as a load puts it in
 #: use and as a narrowing round starts with it; put back as the choice of the round's list of observations at the next
 #: launch, and loaded by Home's "Continue with these".
 OBSERVATION_KEY = "inference_tsnpe/observation"
-NUM_RUNS_KEY = "inference_posterior/num_runs"
-RUN_SIZE_KEY = "inference_posterior/run_size_cap"
 #: What an inference started with, written once its run has been started and put back as choices at the next launch:
 #: the mode; the cell file of a simulated cell with the model it is a cell of, chosen again only for that model; the
 #: spontaneous recording by the kind of observation it was read as, the driven recording, and the driven recordings of a

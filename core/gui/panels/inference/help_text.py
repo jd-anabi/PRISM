@@ -70,14 +70,6 @@ HELP = {
                        "set only the GMM's component count: the GMM is then fitted to EVERY "
                        "accepted point, noise included, so this changes how many modes the prior "
                        "has, never which points it is fitted to.",
-    "fisher_m": "Ensemble size per latent perturbation in the Fisher rotation. Cost is linear in "
-                "this; under chi each evaluation already pays (1+K) simulations instead of 2.",
-    "fisher_dz": "Latent central-difference step for the Fisher Jacobian.",
-    "fisher_points": "Operating points the Fisher is AVERAGED over. 1 is ground-truth-only, which "
-                     "re-correlates away from it — averaging is what makes one LINEAR rotation "
-                     "valid across the whole prior. ⚠ A resumed run reuses the checkpoint's stored "
-                     "V and ignores all three of these: the rotation is not reproducible across "
-                     "processes, so a resume must reuse the stored one.",
     "flow_hidden": "Flow width: hidden units per spline transform. With a COMPLETE training "
                    "checkpoint on disk this can be re-tried without re-simulating (~46 h against "
                    "~57 h for a full run) — that is what the checkpoint is a cache for.",

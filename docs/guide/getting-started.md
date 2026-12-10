@@ -178,12 +178,17 @@ NAME" after a Continue).
    prior is made for Nadrowski, which shares the model's parameters, and screened by Nadrowski's
    stability screen, which takes the parameters in Nadrowski's order, until PRISM screens with the
    model's own simulator; **Before you start** says so too.
-3. **Training.** Set the training budget (Batches, Simulations per batch, and the network's width and
-   depth), give the posterior a Name, and press **Start training**. **Use a saved posterior
-   instead…** switches the page to the saved posteriors, and **Load this posterior** loads one. A
-   training that finds its simulation set whole or partly saved says so under **Before you start**,
-   and **Start training** continues it. With **Only continue** chosen, the button reads **Continue
-   from batch N**, or **Fit again on the saved simulations** when the set is whole.
+3. **Training.** Set how many trainings to average (1 to 8) and the time for each, give the
+   posterior a Name, and press **Start training**. Each training, from a seed of its own, trains on
+   recordings simulated afresh at every pass, for the experiment and with the statistic sets step 1
+   holds, and their average is written as the posterior. Under "Rarely changed" stand the rows of a
+   pass and of the validation, the most passes and the seed (left blank, it is drawn and recorded).
+   **Before you start** says the prior and the experiment, how long the trainings may take on the
+   graphics card, the memory limit, and each file under the model's folder that is not committed.
+   **Use a saved posterior instead…** switches the page to the saved posteriors of the model in use,
+   each with its kind, its experiment and what the pass rule said of it, and **Load this posterior**
+   loads one; **Average saved trainings** there averages two to eight finished trainings of the
+   experiment step 1 holds into a posterior of their own.
 4. **Checks.** One list of twelve checks, in four groups named by when each is made (before the run,
    after simulating, after the fit, and tools). Each row gives the check's role (it decides whether
    the posterior passes, it informs, or it is a tool), its state and when it last ran, and a headline
@@ -254,20 +259,17 @@ simulation on a card shared with the desktop needs it set ([The retrain runbook]
 same page holds the switch that keeps the computer awake while a run is live. The limit is locked while a
 run is live.
 
-**After a reopening.** When the newest training failed or was cut off (PRISM or the computer closed
-during it), the next launch's Home offers **Continue from batch N** if its saved simulations stop
-short of the end. If they are whole and no kept training stands on them, it offers **Fit again on
-the saved simulations**. A training you stopped during its simulations is not offered on Home: the
-Training step says how far its simulations reached, and its own button continues them. A training
-kept after some epochs, stopped, failed or cut off during its fit, is offered with **Resume** while
-the prior it was trained with is still in Records; with that prior gone it is not Home's next step.
-**Continue from batch N** and **Fit again** ask first if something is in use,
-apply step 1 with the run's own model and options, fill the Training step's form from the settings
-the run was started with, load its prior and open the Training step with "Only continue" chosen and
-the name and note blank; you press the Training step's own button to start. The Training step lists
-every kept training with **Delete** beside it, and **Resume** when nothing stops it (the row says
-what does, before any press); **Resume** puts the kept training's own model and prior in use first,
-asking if something is in use, then resumes it, and a resume first reads the simulation set back.
+**After a reopening.** A training on sets of recordings is kept after every pass: one stopped,
+failed or cut off (PRISM or the computer closed during it) is listed on the Training step, by which
+training of how many it is ("Training 2 of 3 of 'tier1_avg', stopped after pass 41"), with **Resume**
+and **Delete**, and Home offers it with **Resume**. **Resume** asks for what it needs held first (its
+model and its experiment in step 1, its prior in step 2; the row says what is missing, before any
+press), then makes the next pass at once with the settings the training was started with, and the
+trainings after it follow. An average whose first trainings finished and whose next had not begun is
+listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Continue**, which trains
+the rest and writes the average; an average a narrowing round began is continued as that round. A
+kept training of today's design is listed with **Delete** alone: the window no longer trains it, and
+the command line's training resumes it.
 Home offers a narrowing round that failed or was cut off the same way; the press applies step 1 with
 the round's model and options, fills the settings the round reads from those it was started with,
 loads its prior, the posterior it narrows and its observation, and opens

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("typed_listed")
 
 REPO = Path(__file__).resolve().parents[1]
 
-ABOUT = "The 13-parameter retrain on the temperature box: 10,000 batches, network 256 by 10."
+ABOUT = "The 13-parameter retrain on the temperature box: three trainings, at most 400 passes, the round 256 by 10."
 EXAMPLE = f"""# About this plan
 {ABOUT}
 
@@ -38,9 +38,8 @@ sets = generic features        # Statistic sets
 bounds = master_tier1.txt      # Bounds file
 
 # Training
-num_runs = 10000               # Batches
-hidden_features = 256          # Network width
-num_transforms = 10            # Network depth
+trainings = 3                  # Trainings to average
+max_passes = 400               # Most passes
 
 # Narrowing round
 hidden_features = 256          # Network width
@@ -48,13 +47,11 @@ num_transforms = 10            # Network depth
 """
 EXAMPLE_VALUES = {("Model and options", "experiment"): "development", ("Model and options", "sets"): "generic features",
                   ("Prior", "bounds"): "master_tier1.txt",
-                  ("Training", "num_runs"): 10000, ("Training", "hidden_features"): 256,
-                  ("Training", "num_transforms"): 10, ("Narrowing round", "hidden_features"): 256,
-                  ("Narrowing round", "num_transforms"): 10}
+                  ("Training", "trainings"): 3, ("Training", "max_passes"): 400,
+                  ("Narrowing round", "hidden_features"): 256, ("Narrowing round", "num_transforms"): 10}
 EXAMPLE_REMARKS = {("Model and options", "experiment"): "Experiment for training",
                    ("Model and options", "sets"): "Statistic sets", ("Prior", "bounds"): "Bounds file",
-                   ("Training", "num_runs"): "Batches",
-                   ("Training", "hidden_features"): "Network width", ("Training", "num_transforms"): "Network depth",
+                   ("Training", "trainings"): "Trainings to average", ("Training", "max_passes"): "Most passes",
                    ("Narrowing round", "hidden_features"): "Network width",
                    ("Narrowing round", "num_transforms"): "Network depth"}
 
@@ -88,7 +85,7 @@ def test_a_plan_reads_back_what_was_written(tmp_path):
     path = _plan(tmp_path, EXAMPLE)
     plan = read_plan(path)
     assert plan.values == EXAMPLE_VALUES
-    assert plan.values[("Training", "num_runs")] == 10000
+    assert plan.values[("Training", "trainings")] == 3
     assert plan.values[("Model and options", "experiment")] == "development"
     assert plan.values[("Prior", "bounds")] == "master_tier1.txt"
     assert plan.about == ABOUT
@@ -97,11 +94,14 @@ def test_a_plan_reads_back_what_was_written(tmp_path):
     assert read_plan(str(path)).path == path
 
 
-def test_training_and_the_narrowing_round_share_names_under_their_own_headings(tmp_path):
-    """Two steps take the same names with different values, so the values are keyed by heading and name:
-    keyed by name the second would replace the first, or read as set twice."""
-    plan = read_plan(_plan(tmp_path, "# Training\nnum_runs = 10000\n\n# Narrowing round\nnum_runs = 2000\n"))
-    assert plan.values == {("Training", "num_runs"): 10000, ("Narrowing round", "num_runs"): 2000}
+def test_each_value_is_keyed_by_its_heading_and_its_name(tmp_path):
+    """The values are keyed by heading and name, so that two headings may hold one name without the second replacing
+    the first or reading as set twice. Training and the narrowing round now hold names of their own: the averaged
+    training's under Training, the sizes of a fit under the round."""
+    plan = read_plan(_plan(tmp_path, "# Training\nmax_passes = 400\n\n# Narrowing round\nnum_runs = 2000\n"
+                                     "max_num_epochs = 300\n"))
+    assert plan.values == {("Training", "max_passes"): 400, ("Narrowing round", "num_runs"): 2000,
+                           ("Narrowing round", "max_num_epochs"): 300}
 
 
 def test_every_problem_is_listed_with_its_line_and_nothing_is_returned(tmp_path):
@@ -115,7 +115,7 @@ def test_every_problem_is_listed_with_its_line_and_nothing_is_returned(tmp_path)
     assert [problem.line for problem in refusal.problems] == [4, 6, 7]
     assert all(problem.message.startswith(f"line {problem.line}: ") for problem in refusal.problems)
     assert refusal.problems[2].message == "line 7: 'num_run' is not a setting PRISM has. The nearest is num_runs."
-    single = _refused(tmp_path, "# Training\nnum_runs = abc\n")
+    single = _refused(tmp_path, "# Training\ntrainings = abc\n")
     assert single.message == "This plan cannot be used: 1 problem in retrain.txt"
 
 
@@ -131,19 +131,19 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
 @pytest.mark.parametrize("text, line, key, sentence", [
     pytest.param("\n# Trainng\n", 2, None, f"'# Trainng' is not a heading a plan has. {THE_HEADINGS}",
                  id="unknown heading"),
-    pytest.param("# Training\n# num_runs = 10000\n", 2, None,
-                 f"'# num_runs = 10000' is not a heading a plan has. {THE_HEADINGS}", id="a setting commented out"),
-    pytest.param("# Training\nnum_runs 10000\n", 2, None,
-                 "'num_runs 10000' is not a setting line. Write name = value under a heading.", id="not a setting"),
+    pytest.param("# Training\n# trainings = 3\n", 2, None,
+                 f"'# trainings = 3' is not a heading a plan has. {THE_HEADINGS}", id="a setting commented out"),
+    pytest.param("# Training\ntrainings 3\n", 2, None,
+                 "'trainings 3' is not a setting line. Write name = value under a heading.", id="not a setting"),
     pytest.param("num_runs = 10000\n# Training\n", 1, None,
                  "'num_runs = 10000' is not a setting line. Write name = value under a heading.",
                  id="above the first heading"),
-    pytest.param("# Training\nnum_run = 1\n", 2, None, "'num_run' is not a setting PRISM has. The nearest is num_runs.",
-                 id="unknown with a near name"),
+    pytest.param("# Narrowing round\nnum_run = 1\n", 2, None,
+                 "'num_run' is not a setting PRISM has. The nearest is num_runs.", id="unknown with a near name"),
     pytest.param("# Training\nmemory = 1\n", 2, None, "'memory' is not a setting PRISM has.",
                  id="unknown with none near"),
     pytest.param("# Training\nruns = 1\n", 2, None, "'runs' is not a setting PRISM has.", id="a name just too far off"),
-    pytest.param("# Training\nNum_Runs = 1\n", 2, None,
+    pytest.param("# Narrowing round\nNum_Runs = 1\n", 2, None,
                  "'Num_Runs' is not a setting PRISM has. The nearest is num_runs.", id="a name in another case"),
     pytest.param("# Training\nsed = 1\n", 2, None, "'sed' is not a setting PRISM has. The nearest is seed.",
                  id="the nearest is one a plan cannot hold"),
@@ -152,21 +152,27 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
     pytest.param("# Training\nbounds = a.txt\n", 2, "bounds",
                  f"{_what('bounds')} belongs under '# Prior', not '# Training'.", id="under the wrong heading"),
     pytest.param("# Prior\nnum_runs = 1\n", 2, "num_runs",
-                 f"{_what('num_runs')} belongs under '# Training', not '# Prior'.", id="a name two headings hold"),
-    pytest.param("# Training\n\nnum_runs = 1\nnum_runs = 2\n", 4, "num_runs",
-                 f"{_what('num_runs')} is set twice under '# Training' (first on line 3).", id="named twice"),
-    pytest.param("# Training\nnum_runs = abc\n", 2, "num_runs",
-                 f"{_what('num_runs')} must be a whole number; got 'abc'.", id="not whole"),
-    pytest.param("# Training\nnum_runs = 10,000\n", 2, "num_runs",
-                 f"{_what('num_runs')} must be a whole number; got '10,000'.", id="a whole number with separators"),
-    pytest.param("# Training\nnum_runs = 1_000\n", 2, "num_runs",
-                 f"{_what('num_runs')} must be a whole number; got '1_000'.", id="a form Python would take"),
-    pytest.param("# Training\nnum_runs =\n", 2, "num_runs",
-                 f"{_what('num_runs')} must be a whole number; got ''.", id="a whole number left out"),
-    pytest.param("# Training\nlearning_rate = 1,5\n", 2, "learning_rate",
-                 f"{_what('learning_rate')} must be a number; got '1,5'.", id="not a number"),
-    pytest.param("# Training\nlearning_rate = inf\n", 2, "learning_rate",
-                 f"{_what('learning_rate')} must be a number; got 'inf'.", id="a word Python would take as a number"),
+                 f"{_what('num_runs')} belongs under '# Narrowing round', not '# Prior'.", id="a name of the round's"),
+    pytest.param("# Training\nnum_runs = 1\n", 2, "num_runs",
+                 f"{_what('num_runs')} belongs under '# Narrowing round', not '# Training'.",
+                 id="a size of the fit under Training, which no longer holds it"),
+    pytest.param("# Narrowing round\ntrainings = 3\n", 2, "trainings",
+                 f"{_what('trainings')} belongs under '# Training', not '# Narrowing round'.",
+                 id="the count of trainings under the round"),
+    pytest.param("# Training\n\nmax_passes = 1\nmax_passes = 2\n", 4, "max_passes",
+                 f"{_what('max_passes')} is set twice under '# Training' (first on line 3).", id="named twice"),
+    pytest.param("# Training\nmax_passes = abc\n", 2, "max_passes",
+                 f"{_what('max_passes')} must be a whole number; got 'abc'.", id="not whole"),
+    pytest.param("# Training\nmax_passes = 10,000\n", 2, "max_passes",
+                 f"{_what('max_passes')} must be a whole number; got '10,000'.", id="a whole number with separators"),
+    pytest.param("# Training\nmax_passes = 1_000\n", 2, "max_passes",
+                 f"{_what('max_passes')} must be a whole number; got '1_000'.", id="a form Python would take"),
+    pytest.param("# Training\nmax_passes =\n", 2, "max_passes",
+                 f"{_what('max_passes')} must be a whole number; got ''.", id="a whole number left out"),
+    pytest.param("# Training\nwall_s = 1,5\n", 2, "wall_s",
+                 f"{_what('wall_s')} must be a number; got '1,5'.", id="not a number"),
+    pytest.param("# Training\nwall_s = inf\n", 2, "wall_s",
+                 f"{_what('wall_s')} must be a number; got 'inf'.", id="a word Python would take as a number"),
     pytest.param("# Model and options\nlearned = yes\n", 2, "learned",
                  f"{_what('learned')} must be on or off; got 'yes'.", id="not on or off"),
     pytest.param("# Model and options\nlearned = ON\n", 2, "learned",
@@ -199,13 +205,17 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
     pytest.param("# Model and options\nunits =     # Units\n", 2, "units",
                  f"{_what('units')} are blank: write at least one unit, or leave the line out.",
                  id="the units left out"),
-    pytest.param("# Training\nnum_runs = 0\n", 2, "num_runs", _rule(require_at_least, "num_runs", 0, 1),
+    pytest.param("# Training\nmax_passes = 0\n", 2, "max_passes", _rule(require_at_least, "max_passes", 0, 1),
                  id="below its least"),
-    pytest.param("# Training\nrun_size_cap = -1\n", 2, "run_size_cap", _rule(require_at_least, "run_size_cap", -1, 0),
-                 id="below its least of nought"),
+    pytest.param("# Narrowing round\nrun_size_cap = -1\n", 2, "run_size_cap",
+                 _rule(require_at_least, "run_size_cap", -1, 0), id="below its least of nought"),
+    pytest.param("# Training\ntrainings = 0\n", 2, "trainings", _rule(require_between, "trainings", 0, 1, 8),
+                 id="no training to average"),
+    pytest.param("# Training\ntrainings = 9\n", 2, "trainings", _rule(require_between, "trainings", 9, 1, 8),
+                 id="more trainings than an average takes"),
     pytest.param("# Prior\nmin_cluster_size = 1\n", 2, "min_cluster_size",
                  _rule(require_at_least, "min_cluster_size", 1, 2), id="below its least of two"),
-    pytest.param("# Training\nlearning_rate = 0\n", 2, "learning_rate", _rule(require_positive, "learning_rate", 0.0),
+    pytest.param("# Training\nwall_s = 0\n", 2, "wall_s", _rule(require_positive, "wall_s", 0.0),
                  id="not above nought"),
     pytest.param("# Narrowing round\nhpd_level = 1\n", 2, "hpd_level",
                  _rule(require_between, "hpd_level", 1.0, 0, 1, open_lo=True, open_hi=True), id="outside its band"),
@@ -305,15 +315,18 @@ def _bytes(folder, data) -> Path:
     # named like a recording's drive, but the drive check's own knob
     ("drive_t_obs", "it is not a setting of the inference steps"),
     ("drive_repeats", "it is not a setting of the inference steps"),
-    # a training and an inference on sets of recordings, which only the command line runs
-    ("pass_rows", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    # what a training on sets of recordings measures on the card, never a setting
+    ("batch_frames", "it is measured on the card for each training on sets of recordings"),
+    ("call_frames", "it is measured on the card for each training on sets of recordings"),
     # the settings of today's design, which step 1 no longer shows
     ("chi_mode", "it is a setting of today's design, which the window no longer trains"),
     ("chi_k_pad", "it is a setting of today's design, which the window no longer trains"),
     ("reparam_rotate", "it is a setting of today's design, which the window no longer trains"),
-    # the count of trainings an averaged training trains, a setting of a training on sets of recordings; the finished
-    # training of an average it continues after, a pick
-    ("trainings", "it is a setting of a training on sets of recordings, which no step of the window runs yet"),
+    # the rotation's three and the epochs a training of today's design was expected to run, which the Training step no
+    # longer shows
+    ("fisher_m", "it is a setting of today's design, which the window no longer trains"),
+    ("expected_epochs", "it is a setting of today's design, which the window no longer trains"),
+    # the finished training of an average an averaged training continues after, a pick
     ("continue_after", "it is a pick, not a setting"),
     ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
     # a calibration of a set posterior at a design, which only the command line runs: the design is an experiment
@@ -334,12 +347,12 @@ def test_what_a_plan_may_not_hold_is_refused_with_its_reason(tmp_path, key, reas
 
 
 def test_a_whole_number_may_carry_its_sign(tmp_path):
-    assert read_plan(_plan(tmp_path, "# Training\nnum_runs = +5\n")).values == {("Training", "num_runs"): 5}
+    assert read_plan(_plan(tmp_path, "# Training\nmax_passes = +5\n")).values == {("Training", "max_passes"): 5}
 
 
 def test_a_kind_is_checked_before_the_registrys_rule(tmp_path):
     """The rule alone would have read this value and truncated it to 10000: the reader refuses the text."""
-    problems = _refused(tmp_path, "# Training\nnum_runs = 10000.5\n").problems
+    problems = _refused(tmp_path, "# Narrowing round\nnum_runs = 10000.5\n").problems
     assert [problem.message for problem in problems] == [
         f"line 2: {_what('num_runs')} must be a whole number; got '10000.5'."]
 
@@ -356,29 +369,28 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "Model and options": ("experiment", "sets", "learned", "units"),
         "Prior": ("bounds", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
                   "min_cluster_size", "min_samples"),
-        "Training": ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate",
-                     "stop_after_epochs", "max_num_epochs", "checkpoint_every", "fisher_m", "fisher_dz",
-                     "fisher_points", "expected_epochs"),
+        "Training": ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"),
         "Calibration": ("n_cal", "cal_n_scales", "num_posterior_samples"),
         "Inference": ("n_samples",),
         "Narrowing round": ("n_directions", "hpd_level", "num_runs", "run_size_cap", "hidden_features",
                             "num_transforms", "learning_rate", "stop_after_epochs", "max_num_epochs",
                             "checkpoint_every")}
     assert tuple(ALLOWED) == HEADINGS[1:]
-    assert [len(ALLOWED[heading]) for heading in HEADINGS[1:]] == [4, 8, 12, 3, 1, 10]
-    assert sum(len(held) for held in ALLOWED.values()) == 38 and len(names) == 30
+    assert [len(ALLOWED[heading]) for heading in HEADINGS[1:]] == [4, 8, 5, 3, 1, 10]
+    assert sum(len(held) for held in ALLOWED.values()) == 31 and len(names) == 31
     reasons = {}
     for key, reason in CLASSES.items():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
         "it is a consent": 4, "it is a pick, not a setting": 21, "it is the folder the plan stands in": 1,
-        "it is a setting of today's design, which the window no longer trains": 5,
-        "it is a setting of a training on sets of recordings, which no step of the window runs yet": 7,
+        "it is a setting of today's design, which the window no longer trains": 9,
+        "it is measured on the card for each training on sets of recordings": 2,
         "it is a setting of a check on sets of recordings, which no step of the window runs yet": 3,
         "it is not a setting of the inference steps": 40}
     assert reasons["it is a setting of today's design, which the window no longer trains"] == {
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate"}
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "fisher_m", "fisher_dz",
+        "fisher_points", "expected_epochs"}
     assert reasons["it is a setting of a check on sets of recordings, which no step of the window runs yet"] == {
         "observations", "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
@@ -391,8 +403,8 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "continue_after",
         # the design a simulated cell is simulated at, an experiment
         "design"}
-    assert reasons["it is a setting of a training on sets of recordings, which no step of the window runs yet"] == {
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "trainings"}
+    assert reasons["it is measured on the card for each training on sets of recordings"] == {
+        "batch_frames", "call_frames"}
 
 
 # One value for each allowed name: a value the rules allow, with the built-ins beside it.
@@ -401,8 +413,8 @@ ONE_VALUE_EACH = {
     "units": "nm ms pN kHz", "bounds": "sub/master_tier1.txt", "num_iterations": 1, "sweep_batch": 0, "max_sets": 1,
     "walk_step": 1e-05, "stability_units": 1000.0, "min_cluster_size": 2, "min_samples": 1, "num_runs": 1,
     "run_size_cap": 0, "hidden_features": 1, "num_transforms": 1, "learning_rate": 0.001, "stop_after_epochs": 1,
-    "max_num_epochs": 2147483647, "checkpoint_every": 0, "fisher_m": 1, "fisher_dz": 0.1, "fisher_points": 1,
-    "expected_epochs": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1,
+    "max_num_epochs": 2147483647, "checkpoint_every": 0, "trainings": 8, "wall_s": 60.0, "pass_rows": 1,
+    "validation_rows": 1, "max_passes": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1,
     "n_directions": 1, "hpd_level": 0.999}
 PAIRS = [(heading, name) for heading, names in ALLOWED.items() for name in names]
 DESCRIPTION = "The first line of a description.\nIts second line, with a = sign, is still free text."
@@ -420,19 +432,20 @@ def test_read_plan_of_plan_text_gives_the_values_and_the_description_back(tmp_pa
     assert plan.about == DESCRIPTION
 
 
-# The least of every whole number, written out here and not read from the module.
+# The least of every whole number, written out here and not read from the module; the count of trainings, held
+# to a band, is told by the table of problems above.
 LEAST = {
     "num_iterations": 1, "sweep_batch": 0, "max_sets": 1, "min_cluster_size": 2,
     "min_samples": 1, "num_runs": 1, "run_size_cap": 0, "hidden_features": 1, "num_transforms": 1,
-    "stop_after_epochs": 1, "max_num_epochs": 1, "checkpoint_every": 0, "fisher_m": 1, "fisher_points": 1,
-    "expected_epochs": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1, "n_directions": 1}
+    "stop_after_epochs": 1, "max_num_epochs": 1, "checkpoint_every": 0, "pass_rows": 1, "validation_rows": 1,
+    "max_passes": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1, "n_directions": 1}
 
 
 @pytest.mark.parametrize("pair", [pair for pair in PAIRS if pair[1] in LEAST], ids=lambda pair: f"{pair[0]}: {pair[1]}")
 def test_one_below_every_whole_numbers_least_is_refused(tmp_path, pair):
     """Each under each heading that holds it: the value the rule's own sentence names, one step past what the
     table allows."""
-    assert set(LEAST) == {name for name, value in ONE_VALUE_EACH.items() if type(value) is int}
+    assert set(LEAST) | {"trainings"} == {name for name, value in ONE_VALUE_EACH.items() if type(value) is int}
     heading, name = pair
     below = LEAST[name] - 1
     top = OPTIONS if heading == "Model and options" else f"# {heading}\n"
@@ -456,7 +469,7 @@ def test_every_plan_setting_at_once_reads_back(tmp_path):
 def test_every_form_python_writes_a_number_in_reads_back_the_same(tmp_path, value):
     """``str`` writes a small or a large float with an exponent: the number form takes it, and the value comes
     back to the last bit."""
-    pair = ("Training", "learning_rate")
+    pair = ("Narrowing round", "learning_rate")
     assert read_plan(_plan(tmp_path, plan_text({pair: value}))).values == {pair: value}
 
 
@@ -465,7 +478,7 @@ def test_plan_text_writes_the_form_a_person_reads():
     in its column, and no heading without a value, however the values were handed in."""
     assert plan_text(EXAMPLE_VALUES, ABOUT, EXAMPLE_REMARKS) == EXAMPLE
     assert plan_text(dict(reversed(list(EXAMPLE_VALUES.items()))), ABOUT, EXAMPLE_REMARKS) == EXAMPLE
-    assert plan_text({("Training", "num_runs"): 10000}) == "# Training\nnum_runs = 10000\n"
+    assert plan_text({("Training", "trainings"): 3}) == "# Training\ntrainings = 3\n"
     assert plan_text({}) == ""
     assert plan_text({}, "  One line.  \n\n   \nAnother.\n") == "# About this plan\nOne line.\nAnother.\n"
     long = {("Prior", "bounds"): "a_name_much_longer_than_the_remark_column.txt"}
@@ -480,10 +493,10 @@ def test_plan_text_writes_the_form_a_person_reads():
     pytest.param({("Model and options", "units"): "#nm"}, "", "units", id="a value that starts with the mark"),
     pytest.param({("Model and options", "units"): "  "}, "", "units", id="blank units"),
     pytest.param({("Prior", "bounds"): ""}, "", "bounds", id="a blank bounds name"),
-    pytest.param({("Training", "learning_rate"): float("inf")}, "", "learning_rate", id="an infinity"),
-    pytest.param({("Training", "learning_rate"): float("nan")}, "", "learning_rate", id="not a number"),
-    pytest.param({("Training", "num_runs"): 10000.0}, "", "num_runs", id="a float for a whole number"),
-    pytest.param({("Training", "num_runs"): None}, "", "num_runs", id="nothing for a whole number"),
+    pytest.param({("Training", "wall_s"): float("inf")}, "", "wall_s", id="an infinity"),
+    pytest.param({("Training", "wall_s"): float("nan")}, "", "wall_s", id="not a number"),
+    pytest.param({("Training", "max_passes"): 400.0}, "", "max_passes", id="a float for a whole number"),
+    pytest.param({("Training", "max_passes"): None}, "", "max_passes", id="nothing for a whole number"),
     pytest.param({("Model and options", "sets"): "none", ("Model and options", "learned"): False}, "", "learned",
                  id="no set and no learned part"),
     pytest.param({("Model and options", "sets"): "generic generic"}, "", "sets", id="a set named twice"),
@@ -501,7 +514,7 @@ def test_plan_text_refuses_what_could_not_be_read_back(values, about, key):
     assert all(problem.line is None for problem in refused.value.problems)
 
 
-BOUNDS, UNITS, RUNS = ("Prior", "bounds"), ("Model and options", "units"), ("Training", "num_runs")
+BOUNDS, UNITS, RUNS = ("Prior", "bounds"), ("Model and options", "units"), ("Training", "max_passes")
 LINE_ENDS = " nm\nlearned = off"
 
 
@@ -513,18 +526,18 @@ LINE_ENDS = " nm\nlearned = off"
     pytest.param({UNITS: ("nm", "ms")}, None, "units",
                  f"{_what('units')} would not read back as it was given; got ('nm', 'ms').",
                  id="the units as the tuple a stage takes"),
-    pytest.param({("About this plan", "num_runs"): 1}, None, None,
+    pytest.param({("About this plan", "max_passes"): 1}, None, None,
                  "The description would not read back as it was given.", id="a pair under the description"),
     pytest.param({UNITS: LINE_ENDS}, None, "units",
                  f"{_what('units')} would not read back as it was given; got {LINE_ENDS!r}.",
                  id="a value that holds line ends"),
-    pytest.param({RUNS: 1}, {RUNS: "Batches\nhidden_features = 8"}, "hidden_features",
-                 f"{_what('hidden_features')} would not read back as it was given; got None.",
+    pytest.param({RUNS: 1}, {RUNS: "Most passes\npass_rows = 8"}, "pass_rows",
+                 f"{_what('pass_rows')} would not read back as it was given; got None.",
                  id="a remark that holds a line end"),
-    pytest.param({("training", "num_runs"): 1}, None, "num_runs",
-                 f"{_what('num_runs')} would not read back as it was given; got 1.", id="a heading in another case"),
-    pytest.param({RUNS: "10000"}, None, "num_runs",
-                 f"{_what('num_runs')} would not read back as it was given; got '10000'.", id="a whole number as text"),
+    pytest.param({("training", "max_passes"): 1}, None, "max_passes",
+                 f"{_what('max_passes')} would not read back as it was given; got 1.", id="a heading in another case"),
+    pytest.param({RUNS: "400"}, None, "max_passes",
+                 f"{_what('max_passes')} would not read back as it was given; got '400'.", id="a whole number as text"),
 ])
 def test_plan_text_refuses_what_would_read_back_as_something_else(values, remarks, key, sentence):
     """The reader would take each of these without a problem and hand back something else, so reading the text back
@@ -551,10 +564,10 @@ def test_what_would_not_read_back_is_said_in_the_order_of_the_file():
 def test_a_refusal_at_the_saving_says_the_readers_sentence_with_no_line():
     """There is no file yet, so no line to name: the sentence is the one the reader would have given."""
     with pytest.raises(PlanRefusal) as refused:
-        plan_text({("Training", "learning_rate"): float("inf"), ("Training", "num_runs"): 0})
+        plan_text({("Training", "max_passes"): 0, ("Training", "wall_s"): float("inf")})
     assert refused.value.message == "This plan cannot be used: 2 problems"
     assert [problem.message for problem in refused.value.problems] == [
-        _rule(require_at_least, "num_runs", 0, 1), f"{_what('learning_rate')} must be a number; got 'inf'."]
+        f"{_what('wall_s')} must be a number; got 'inf'.", _rule(require_at_least, "max_passes", 0, 1)]
 
 
 @pytest.mark.parametrize("values, about, sentence", [
@@ -580,7 +593,7 @@ def test_what_reads_back_equal_is_written_though_it_was_handed_in_another_form()
     """The comparison is of what the setting means: a whole number handed for a number reads back equal, and a text is
     written stripped, as a description's lines are."""
     assert plan_text({UNITS: "  nm ms  "}) == "# Model and options\nunits = nm ms\n"
-    assert plan_text({("Training", "learning_rate"): 1}) == "# Training\nlearning_rate = 1\n"
+    assert plan_text({("Training", "wall_s"): 21600}) == "# Training\nwall_s = 21600\n"
 
 
 def test_a_plan_saved_with_a_byte_order_mark_reads_as_any_other(tmp_path):
@@ -602,14 +615,15 @@ def test_a_plan_with_another_editors_line_ends_reads_as_any_other(tmp_path, line
     plain = read_plan(_plan(tmp_path, EXAMPLE))
     other = read_plan(_plan(tmp_path, EXAMPLE.replace("\n", line_end), name="other"))
     assert (other.values, other.about) == (plain.values, plain.about)
-    problems = _refused(tmp_path, f"# Training{line_end}{line_end}num_runs = abc{line_end}").problems
+    problems = _refused(tmp_path, f"# Training{line_end}{line_end}max_passes = abc{line_end}").problems
     assert problems[0].line == 3
 
 
 def test_a_file_named_against_the_saving_rule_reads_as_any_other(tmp_path):
     """The rule on a plan's name is the saving's: a file a person named and put in the folder by hand is read,
     its name the file's stem."""
-    assert read_plan(_plan(tmp_path, "# Training\nnum_runs = 1\n", name="retrain v2 (old)")).name == "retrain v2 (old)"
+    assert read_plan(_plan(tmp_path, "# Training\nmax_passes = 1\n", name="retrain v2 (old)")).name == (
+        "retrain v2 (old)")
 
 
 def test_a_setting_written_under_the_description_is_description(tmp_path):
@@ -632,11 +646,11 @@ def test_a_heading_is_read_without_regard_to_case_and_may_come_twice(tmp_path):
     """A heading typed in another case is that heading, and its values are filed under its one spelling; a
     heading that comes back goes on where it left off, so a setting repeated across the two is still set twice.
     A line of two marks, or a remark on a heading, is no heading."""
-    plan = read_plan(_plan(tmp_path, "#TRAINING\nnum_runs = 1\n\n#  narrowing ROUND\nnum_runs = 2\n\n"
-                                     "# Training\nhidden_features = 8\n"))
-    assert plan.values == {("Training", "num_runs"): 1, ("Narrowing round", "num_runs"): 2,
-                           ("Training", "hidden_features"): 8}
-    problems = _refused(tmp_path, "# Training\nnum_runs = 1\n\n# Prior\n\n# TRAINING\nnum_runs = 2\n").problems
+    plan = read_plan(_plan(tmp_path, "#TRAINING\ntrainings = 1\n\n#  narrowing ROUND\nnum_runs = 2\n\n"
+                                     "# Training\nmax_passes = 8\n"))
+    assert plan.values == {("Training", "trainings"): 1, ("Narrowing round", "num_runs"): 2,
+                           ("Training", "max_passes"): 8}
+    problems = _refused(tmp_path, "# Training\ntrainings = 1\n\n# Prior\n\n# TRAINING\ntrainings = 2\n").problems
     assert [(problem.line, problem.heading) for problem in problems] == [(7, "Training")]
     assert problems[0].message.endswith("is set twice under '# Training' (first on line 2).")
     assert [problem.line for problem in _refused(tmp_path, "## Training\n\n# Training # budget\n").problems] == [1, 3]
@@ -651,23 +665,23 @@ def test_a_remark_is_never_read_and_the_mark_needs_white_space_before_it(tmp_pat
     assert plan.values == {("Prior", "bounds"): "master.txt", ("Model and options", "units"): "nm ms"}
     plan = read_plan(_plan(tmp_path, "# Prior\nbounds = master.txt\t# Bounds file\n"
                                      "# Model and options\nunits = nm ms\t# Units\n"
-                                     "# Training\nnum_runs = 10000\t# Batches\n"))
+                                     "# Training\nmax_passes = 400\t# Most passes\n"))
     assert plan.values == {("Prior", "bounds"): "master.txt", ("Model and options", "units"): "nm ms",
-                           ("Training", "num_runs"): 10000}
-    assert read_plan(_plan(tmp_path, "# Training\nnum_runs=10000 # no spaces at the sign\n")).values == {
-        ("Training", "num_runs"): 10000}
-    problems = _refused(tmp_path, "# Training\nnum_runs = 10000# Batches\n"
-                                  "hidden_features =   # Network width\n").problems
+                           ("Training", "max_passes"): 400}
+    assert read_plan(_plan(tmp_path, "# Training\nmax_passes=400 # no spaces at the sign\n")).values == {
+        ("Training", "max_passes"): 400}
+    problems = _refused(tmp_path, "# Training\nmax_passes = 400# Most passes\n"
+                                  "pass_rows =   # Rows a training pass\n").problems
     assert [problem.message for problem in problems] == [
-        f"line 2: {_what('num_runs')} must be a whole number; got '10000# Batches'.",
-        f"line 3: {_what('hidden_features')} must be a whole number; got ''."]
+        f"line 2: {_what('max_passes')} must be a whole number; got '400# Most passes'.",
+        f"line 3: {_what('pass_rows')} must be a whole number; got ''."]
 
 
 def test_the_rules_across_lines_keep_to_file_order_and_do_not_judge_a_refused_line_twice(tmp_path):
     """A problem found only at the end of the file is listed where its line is. A value already refused is not
     judged again: a switch with a bad word, or sets refused on their own line, are not also told they read nothing."""
     problems = _refused(tmp_path, "# Model and options\nsets = none\nlearned = off\n\n"
-                                  "# Training\nnum_runs = abc\n").problems
+                                  "# Training\nmax_passes = abc\n").problems
     assert [problem.line for problem in problems] == [3, 6]
     problems = _refused(tmp_path, f"{OPTIONS}sets = none\nlearned = maybe\n").problems
     assert [problem.key for problem in problems] == ["learned"]
@@ -678,8 +692,8 @@ def test_the_rules_across_lines_keep_to_file_order_and_do_not_judge_a_refused_li
 def test_a_whole_number_of_absurd_length_is_a_problem_and_no_traceback(tmp_path):
     """Python will not read a text of over 4300 digits as a number: the reader says so as any other wrong kind."""
     digits = "9" * 5000
-    problems = _refused(tmp_path, f"# Training\nnum_runs = {digits}\n").problems
-    assert problems[0].message == f"line 2: {_what('num_runs')} must be a whole number; got '{digits}'."
+    problems = _refused(tmp_path, f"# Training\nmax_passes = {digits}\n").problems
+    assert problems[0].message == f"line 2: {_what('max_passes')} must be a whole number; got '{digits}'."
 
 
 @pytest.mark.parametrize("name", ["../cells/x.txt", "C:/x.txt", "C:x.txt", "/x.txt", "//server/x.txt",
@@ -818,7 +832,7 @@ OWN = "HAIRBUNDLEGATINGSPRING3D"
 OWN_KEY = OWN.lower()
 
 
-ABOUT_RETRAIN = "The larger network on the temperature box."
+ABOUT_RETRAIN = "Five hours a training, on smaller passes, on the temperature box."
 RETRAIN = f"""# About this plan
 {ABOUT_RETRAIN}
 
@@ -831,9 +845,9 @@ bounds = master_tier1.txt      # Bounds file
 num_iterations = 40            # Sweep rounds
 
 # Training
-num_runs = 10000               # Batches
-hidden_features = 256          # Network width
-learning_rate = 0.0005         # Learning rate
+wall_s = 18000                 # Time for each training
+pass_rows = 16384              # Rows a training pass
+max_passes = 10000             # Most passes
 
 # Narrowing round
 num_transforms = 10            # Network depth
@@ -841,20 +855,17 @@ num_transforms = 10            # Network depth
 #: What RETRAIN fills, by the step and the field; every other row of the six steps takes its usual value.
 FILLED = {("model", "experiment"): "largest", ("model", "sets"): "generic features",
           ("prior", "bounds"): "master_tier1.txt",
-          ("prior", "num_iterations"): 40, ("training", "num_runs"): 10000, ("training", "hidden_features"): 256,
-          ("training", "learning_rate"): 0.0005, ("narrowing", "num_transforms"): 10}
+          ("prior", "num_iterations"): 40, ("training", "wall_s"): 18000.0, ("training", "pass_rows"): 16384,
+          ("training", "max_passes"): 10000, ("narrowing", "num_transforms"): 10}
 #: A value of every row of the six steps that is neither its usual one nor RETRAIN's (the learned part, which has two,
 #: takes the one that is not usual), each as its field takes it.
 ELSEWHERE = {("model", "experiment"): "acceptance", ("model", "sets"): "generic=spectrum,peak",
              ("model", "learned"): False, ("model", "units"): "kHz ms nm pN",
              ("prior", "bounds"): "master.txt", ("prior", "num_iterations"): 45, ("prior", "sweep_batch"): 64,
              ("prior", "max_sets"): 1000, ("prior", "walk_step"): 0.02, ("prior", "stability_units"): 500.0,
-             ("prior", "min_cluster_size"): 60, ("prior", "min_samples"): 12, ("training", "num_runs"): 9500,
-             ("training", "run_size_cap"): 2048, ("training", "hidden_features"): 192,
-             ("training", "num_transforms"): 6, ("training", "learning_rate"): 0.002,
-             ("training", "stop_after_epochs"): 30, ("training", "max_num_epochs"): 300,
-             ("training", "expected_epochs"): 40, ("training", "checkpoint_every"): 25, ("training", "fisher_m"): 32,
-             ("training", "fisher_dz"): 0.2, ("training", "fisher_points"): 6,
+             ("prior", "min_cluster_size"): 60, ("prior", "min_samples"): 12, ("training", "trainings"): 5,
+             ("training", "wall_s"): 7200.0, ("training", "pass_rows"): 8192, ("training", "validation_rows"): 2048,
+             ("training", "max_passes"): 9500,
              ("checks", "n_cal"): 500, ("checks", "cal_n_scales"): 150, ("checks", "num_posterior_samples"): 800,
              ("infer", "n_samples"): 1500,
              ("narrowing", "hpd_level"): 0.99, ("narrowing", "n_directions"): 3, ("narrowing", "num_runs"): 4000,
@@ -868,9 +879,10 @@ BREAK = "​"
 
 def _usual() -> dict:
     """The usual value of every row of the six steps but the bounds file, which has none: core/config.py's, the
-    calibration's least number of samples that counts, the inference's own number of draws and the region's."""
+    calibration's least number of samples that counts, the inference's own number of draws and the region's, and the
+    averaged training's own."""
     from core import config
-    from core.gui import check_readings
+    from core.gui import check_readings, set_readings
     from core.SBI import truncate
     fit = {"num_runs": config.TRAINING_NUM_RUNS, "run_size_cap": config.TRAINING_RUN_SIZE,
            "hidden_features": config.NSF_HIDDEN_FEATURES, "num_transforms": config.NSF_NUM_TRANSFORMS,
@@ -888,14 +900,9 @@ def _usual() -> dict:
             ("prior", "stability_units"): float(config.STABILITY_SWEEP_ND_UNITS),
             ("prior", "min_cluster_size"): config.PRIOR_CLUSTER_MIN_SIZE,
             ("prior", "min_samples"): config.PRIOR_CLUSTER_MIN_SAMPLES,
-            ("training", "num_runs"): config.TRAINING_NUM_RUNS, ("training", "run_size_cap"): config.TRAINING_RUN_SIZE,
-            ("training", "hidden_features"): config.NSF_HIDDEN_FEATURES,
-            ("training", "num_transforms"): config.NSF_NUM_TRANSFORMS,
-            ("training", "learning_rate"): config.TRAINING_LEARNING_RATE,
-            ("training", "stop_after_epochs"): config.TRAINING_STOP_AFTER_EPOCHS, ("training", "max_num_epochs"): None,
-            ("training", "expected_epochs"): None, ("training", "checkpoint_every"): config.TRAINING_CHECKPOINT_EVERY,
-            ("training", "fisher_m"): config.REPARAM_FISHER_M, ("training", "fisher_dz"): config.REPARAM_FISHER_DZ,
-            ("training", "fisher_points"): config.REPARAM_FISHER_POINTS}
+            ("training", "trainings"): 3, ("training", "wall_s"): set_readings.WALL_S,
+            ("training", "pass_rows"): set_readings.PASS_ROWS, ("training", "validation_rows"): set_readings.VALIDATION_ROWS,
+            ("training", "max_passes"): set_readings.MAX_PASSES}
 
 
 def _the_plans(tmp_path, monkeypatch, files=None, model=OWN) -> Path:
@@ -1150,7 +1157,7 @@ def test_a_hand_named_file_is_listed_and_a_plan_with_problems_fills_nothing(tmp_
     from tests._dialogs import opened
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
     assert _opened(page) == ["No plan"] and not page.open_button.isEnabled()
-    broken = "# Training\nnum_runs = 9000\nnum_run = 5\n\n# Trainng\nhidden_features = 64\n"
+    broken = "# Training\nmax_passes = 9000\nmax_pass = 5\n\n# Trainng\npass_rows = 64\n"
     folder.mkdir(parents=True)
     _plan(folder, broken, "retrain v2")
     (folder / "notes.md").write_text("not a plan", encoding="utf-8")
@@ -1159,7 +1166,7 @@ def test_a_hand_named_file_is_listed_and_a_plan_with_problems_fills_nothing(tmp_
     _choose(page, "retrain v2")
     assert page.plan_trouble.sentence.plain_text() == "This plan cannot be used: 2 problems in retrain v2.txt"
     shown = [_said(line) for line in page.plan_problems if not line.isHidden()]
-    assert shown == ["line 3: 'num_run' is not a setting PRISM has. The nearest is num_runs.",
+    assert shown == ["line 3: 'max_pass' is not a setting PRISM has. The nearest is max_passes.",
                      f"line 5: '# Trainng' is not a heading a plan has. {THE_HEADINGS}"]
     assert not page.fill_button.isEnabled()
     assert page.fill_reason.text() == "Correct the file, then choose the plan again."
@@ -1253,7 +1260,7 @@ def test_one_press_fills_every_step(tmp_path, monkeypatch, store):
     _set(screen, ELSEWHERE)
     prior, training, checks = screen.prior_panel, screen.posterior_panel, screen.validate_panel
     prior.typed_tick.setChecked(True)
-    training.form.rows["num_runs"].kept = True
+    training.form.rows["trainings"].kept = True
     screen.tsnpe_panel.form.rows["run_size_cap"].kept = True
     checks.open_check("fixed_number")
     other = checks.check_pages["fixed_number"].form.rows
@@ -1378,10 +1385,10 @@ def test_a_fill_that_would_replace_a_typed_value_asks_first(tmp_path, monkeypatc
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
     training, prior = screen.posterior_panel, screen.prior_panel
-    _set(screen, {("training", "num_runs"): 9500, ("prior", "bounds"): "master.txt", ("model", "units"): "kHz ms",
-                  ("training", "hidden_features"): 256, ("training", "fisher_m"): 48})
-    training.form.rows["run_size_cap"].set_value(512)
-    training.form.rows["run_size_cap"].kept = True
+    _set(screen, {("training", "max_passes"): 9500, ("prior", "bounds"): "master.txt", ("model", "units"): "kHz ms",
+                  ("training", "pass_rows"): 16384})
+    training.form.rows["wall_s"].set_value(7200)
+    training.form.rows["wall_s"].kept = True
     before = _values(screen)
     asked = _press_fill(page, monkeypatch)
     assert len(asked) == 1, asked
@@ -1391,17 +1398,17 @@ def test_a_fill_that_would_replace_a_typed_value_asks_first(tmp_path, monkeypatc
         "Filling from plan retrain sets every setting a plan can hold: 8 from the plan, the rest to their usual "
         "values.")
     assert question.items == ("Units: kHz ms becomes the model's units file", "Bounds file: master.txt becomes "
-                              "master_tier1.txt", "Batches: 9,500 becomes 10,000", "Simulations per batch: 512 becomes "
-                              "automatic")
+                              "master_tier1.txt", "Time for each training: 2 h 0 min becomes 5 h 0 min",
+                              "Most passes: 9,500 becomes 10,000")
     assert (question.answers, question.default, question.safe, question.loses_work) == (
         ("Fill the forms", "Keep what is there"), "Keep what is there", "Keep what is there", False)
     assert _values(screen) == before and screen.plan_source is None
     choose(monkeypatch, other=True)
     page.fill_button.click()
-    assert _values(screen)[("training", "num_runs")] == 10000 and screen.plan_source.name == "retrain"
-    _plan(_folder, "# Training\nnum_runs = 7000\n", "fewer")
+    assert _values(screen)[("training", "max_passes")] == 10000 and screen.plan_source.name == "retrain"
+    _plan(_folder, "# Training\nmax_passes = 7000\n", "fewer")
     assert _press_fill(page, monkeypatch, "fewer") == [], "a value at the plan's in use was asked about"
-    assert _values(screen)[("training", "num_runs")] == 7000
+    assert _values(screen)[("training", "max_passes")] == 7000
 
 
 def test_the_fill_holds_the_plans_hash_as_read_and_the_moment_of_the_press(tmp_path, monkeypatch, store):
@@ -1422,7 +1429,7 @@ def test_keep_what_is_there_keeps_looking_for_the_gone_plan(tmp_path, monkeypatc
     _press_fill(page, monkeypatch, answer="Fill the forms")
     (folder / "retrain.txt").unlink()
     page.read_facts()
-    screen.posterior_panel.form.rows["num_runs"].set_value(9500)
+    screen.posterior_panel.form.rows["max_passes"].set_value(9500)
     asked = _press_fill(page, monkeypatch, None, answer="Keep what is there")
     assert [one.title for one in asked] == ["Return the forms to the usual values?"], asked
     assert screen.plan_source.name == "retrain"
@@ -1438,14 +1445,15 @@ def test_return_to_the_usual_values_resets_every_step(tmp_path, monkeypatch, sto
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
     _press_fill(page, monkeypatch, answer="Fill the forms")
-    _set(screen, {("training", "num_runs"): 9500, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500})
+    _set(screen, {("training", "max_passes"): 9500, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500})
     assert page.fill_button.text() == "Fill the forms from this plan"
     _choose(page, None)
     assert page.fill_button.text() == "Return the forms to the usual values"
     asked = _press_fill(page, monkeypatch, None, answer="Return to the usual values")
     assert [(one.title, one.sentence, one.items, one.answers, one.default) for one in asked] == [(
         "Return the forms to the usual values?", "This sets every setting a plan can hold to its usual value.",
-        ("Batches: 9,500 becomes 5,000", "Test datasets: 500 becomes 2,000", "Posterior draws: 1,500 becomes 1,000"),
+        ("Most passes: 9,500 becomes 1,000", "Test datasets: 500 becomes 2,000",
+         "Posterior draws: 1,500 becomes 1,000"),
         ("Return to the usual values", "Keep what is there"), "Keep what is there")]
     usual = _usual()
     assert _values(screen) == {**usual, ("prior", "bounds"): "master_tier1.txt"}
@@ -1477,17 +1485,17 @@ def test_the_later_headings_fill_their_pages_and_are_counted(tmp_path, monkeypat
          "the generic numbers"],
         ["Prior", "Bounds file (bounds)", "master_tier1.txt", "none"],
         ["Prior", "Sweep rounds (num_iterations)", "40", f"{config.PRIOR_SWEEP_ITERATIONS}"],
-        ["Training", "Batches (num_runs)", "10,000", f"{config.TRAINING_NUM_RUNS:,}"],
-        ["Training", "Network width (hidden_features)", "256", f"{config.NSF_HIDDEN_FEATURES}"],
-        ["Training", "Learning rate (learning_rate)", "0.0005", f"{config.TRAINING_LEARNING_RATE}"],
+        ["Training", "Time for each training (wall_s)", "5 h 0 min", "6 h 0 min"],
+        ["Training", "Rows a training pass (pass_rows)", "16,384", "32,768"],
+        ["Training", "Most passes (max_passes)", "10,000", "1,000"],
         ["Narrowing round", "Network depth (num_transforms)", "10", f"{config.NSF_NUM_TRANSFORMS}"]], rows
     assert _said(page.plan_about) == f"{ABOUT_RETRAIN} 8 settings in 4 steps."
-    screen.posterior_panel.form.rows["num_runs"].set_value(9500)
+    screen.posterior_panel.form.rows["max_passes"].set_value(9500)
     asked = _press_fill(page, monkeypatch, answer="Fill the forms")
     assert [one.sentence for one in asked] == [
         "Filling from plan retrain sets every setting a plan can hold: 8 from the plan, the rest to their usual "
         "values."], asked
-    assert screen.posterior_panel.form.rows["num_transforms"].value() == config.NSF_NUM_TRANSFORMS
+    assert "num_transforms" not in screen.posterior_panel.form.rows
     depth = screen.tsnpe_panel.form.rows["num_transforms"]
     assert depth.value() == 10 and _said(depth.origin) == "from plan retrain"
     assert screen.plan_source.values[("Narrowing round", "num_transforms")] == 10
@@ -1515,15 +1523,15 @@ def test_each_step_counts_the_departures_of_what_its_run_reads(tmp_path, monkeyp
     page.foot.main_button.click()
     screen.validate_panel.open_check("calibration")
     screen.take_plan(window_plans.PlanSource("plan", "retrain", None, "", None, {}))
-    _set(screen, {("training", "num_runs"): 9500})
+    _set(screen, {("training", "max_passes"): 9500})
     screen.refresh_gates()
     usual = "Information. Plan retrain. This step reads none of its settings."
     assert {one.step: (_said(one.plan_line), _plan_fact(one)) for one in screen.step_pages()} == {
         "model": ("Plan: retrain", usual), "prior": ("Plan: retrain", usual),
         "training": ("Plan: retrain, 1 change",
-                     "Information. Plan retrain, with 1 change: Batches 9,500 (usual 5,000)."),
+                     "Information. Plan retrain, with 1 change: Most passes 9,500 (usual 1,000)."),
         "checks": ("Plan: retrain", usual), "infer": ("Plan: retrain", usual), "narrowing": ("Plan: retrain", usual)}
-    _set(screen, {("training", "num_runs"): 5000, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500,
+    _set(screen, {("training", "max_passes"): 1000, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500,
                   ("narrowing", "num_runs"): 4000})
     screen.refresh_gates()
     assert {one.step: _plan_fact(one) for one in screen.step_pages()} == {
@@ -1551,39 +1559,39 @@ def test_the_plan_facts_come_from_values_not_widgets(tmp_path, monkeypatch, stor
     into those mappings and work the departures out from them, holding no widget."""
     from datetime import datetime
     from core.gui import plans as window_plans
-    read = {("Prior", "bounds"): "master.txt", ("Training", "num_runs"): 9500, ("Training", "hidden_features"): 256,
+    read = {("Prior", "bounds"): "master.txt", ("Training", "max_passes"): 9500, ("Training", "pass_rows"): 16384,
             ("Narrowing round", "hpd_level"): 0.99, ("Narrowing round", "n_directions"): 3}
-    usual = {("Training", "num_runs"): 5000, ("Training", "hidden_features"): 128,
+    usual = {("Training", "max_passes"): 1000, ("Training", "pass_rows"): 32768,
              ("Narrowing round", "hpd_level"): 0.999, ("Narrowing round", "n_directions"): 5}
-    labels = {("Prior", "bounds"): "Bounds file", ("Training", "num_runs"): "Batches",
-              ("Training", "hidden_features"): "Network width", ("Narrowing round", "hpd_level"): "Region level",
+    labels = {("Prior", "bounds"): "Bounds file", ("Training", "max_passes"): "Most passes",
+              ("Training", "pass_rows"): "Rows a training pass", ("Narrowing round", "hpd_level"): "Region level",
               ("Narrowing round", "n_directions"): "Directions narrowed"}
     assert window_plans.departures_from(None, read, usual, labels) == (
-        "Batches 9,500 (usual 5,000)", "Network width 256 (usual 128)", "Region level 0.99 (usual 0.999)",
-        "Directions narrowed 3 (usual 5)")
+        "Most passes 9,500 (usual 1,000)", "Rows a training pass 16,384 (usual 32,768)",
+        "Region level 0.99 (usual 0.999)", "Directions narrowed 3 (usual 5)")
     source = window_plans.PlanSource("plan", "retrain", None, "", datetime(2026, 10, 6, 12, 4),
-                                     {("Prior", "bounds"): "master_tier1.txt", ("Training", "num_runs"): 9500,
+                                     {("Prior", "bounds"): "master_tier1.txt", ("Training", "max_passes"): 9500,
                                       ("Narrowing round", "hpd_level"): 0.95})
     assert window_plans.departures_from(source, read, usual, labels) == (
-        "Bounds file master.txt (plan master_tier1.txt)", "Network width 256 (usual 128)",
+        "Bounds file master.txt (plan master_tier1.txt)", "Rows a training pass 16,384 (usual 32,768)",
         "Region level 0.99 (plan 0.95)", "Directions narrowed 3 (usual 5)")
     assert window_plans.departures_from(source, read, usual, labels,
-                                        words={("Training", "hidden_features"): lambda value: f"{value} wide"})[1] == (
-        "Network width 256 wide (usual 128 wide)")
+                                        words={("Training", "pass_rows"): lambda value: f"{value} rows"})[1] == (
+        "Rows a training pass 16384 rows (usual 32768 rows)")
     assert window_plans.departures_from(source, {}, usual, labels) == ()
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch)
     handed, real = [], window_plans.departures_from
     monkeypatch.setattr(window_plans, "departures_from",
                         lambda *args, **kwargs: (handed.append((args, kwargs)), real(*args, **kwargs))[1])
-    screen.posterior_panel.form.rows["num_runs"].set_value(4000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(4000)
     handed.clear()
     facts = screen.posterior_panel.plan_lines()
     assert [fact.sentence for fact in facts] == [
-        "No plan. 1 setting differs from the usual: Batches 4,000 (usual 5,000)."]
+        "No plan. 1 setting differs from the usual: Most passes 4,000 (usual 1,000)."]
     assert len(handed) == 1, handed
     (held, read_, usual_, labels_), _words = handed[0]
     assert held is None and {heading for heading, _name in read_} <= {"Model and options", "Prior", "Training"}
-    assert read_[("Training", "num_runs")] == 4000 and usual_[("Training", "num_runs")] == 5000
+    assert read_[("Training", "max_passes")] == 4000 and usual_[("Training", "max_passes")] == 1000
     plain = (type(None), bool, int, float, str)
     assert all(isinstance(value, plain) for value in (*read_.values(), *usual_.values())), (read_, usual_)
     assert all(isinstance(label, str) for label in labels_.values())
@@ -1886,7 +1894,7 @@ def test_another_model_on_the_form_and_back_keeps_the_plan_in_use(tmp_path, monk
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     hopf = _beside(folder, "HOPF")
     hopf.mkdir(parents=True)
-    _plan(hopf, "# Training\nnum_runs = 3000\n", "hopf_plan")
+    _plan(hopf, "# Training\nmax_passes = 3000\n", "hopf_plan")
     _press_fill(page, monkeypatch, answer="Fill the forms")
     before = ([_said(one.plan_line) for one in screen.step_pages()], _origins(screen), screen.plan_entry(),
               screen.plan_source)
@@ -1894,8 +1902,8 @@ def test_another_model_on_the_form_and_back_keeps_the_plan_in_use(tmp_path, monk
     assert _listed(page) == ["No plan"] and screen.plan_source is before[3]
     assert page.form.rows["plan"].line.isHidden(), "a line under the list compared it with another model's plan"
     assert _said(page.plan_in_use).startswith("In use: plan retrain, filled ")
-    assert _values(screen)[("training", "num_runs")] == 10000
-    assert _origins(screen)[("training", "num_runs")] == "from plan retrain"
+    assert _values(screen)[("training", "max_passes")] == 10000
+    assert _origins(screen)[("training", "max_passes")] == "from plan retrain"
     assert _opened(page) == ["No plan", "hopf_plan"]
     page.model_combo.setCurrentText(OWN)
     line = page.form.rows["plan"].line
@@ -1957,7 +1965,7 @@ def test_a_waiting_file_is_selected_only_for_the_model_it_was_filled_for(then, t
     prior = screen.prior_panel
     hopf = _beside(folder, "HOPF")
     hopf.mkdir(parents=True)
-    _plan(hopf, "# Training\nnum_runs = 3000\n", "hopf_plan")
+    _plan(hopf, "# Training\nmax_passes = 3000\n", "hopf_plan")
     _press_fill(page, monkeypatch, answer="Fill the forms")
     page.model_combo.setCurrentText("HOPF")
     assert (prior.waiting_file(), screen.plan_source.name) == ("master_tier1.txt", "retrain")
@@ -1991,7 +1999,7 @@ def test_the_origin_of_every_row_follows_the_source_in_use(tmp_path, monkeypatch
     from tests._runs import at
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     training = screen.posterior_panel
-    row = training.form.rows["num_runs"]
+    row = training.form.rows["max_passes"]
     assert set(_origins(screen).values()) == {"usual", ""}
     assert _origins(screen)[("prior", "bounds")] == ""
     row.set_value(7000)
@@ -2009,14 +2017,14 @@ def test_the_origin_of_every_row_follows_the_source_in_use(tmp_path, monkeypatch
     assert _said(row.origin) == "changed from the plan" and _said(page.form.rows["experiment"].origin) == (
         "from plan retrain")
     record = window_plans.PlanSource("record", "retrain_posterior", None, "", at(8, 12, 4),
-                                     {("Training", "num_runs"): 9500}, ident="20261008T120400")
+                                     {("Training", "max_passes"): 9500}, ident="20261008T120400")
     screen.take_plan(record)
     assert _said(row.origin) == "from record retrain_posterior"
-    assert _said(training.form.rows["hidden_features"].origin) == "changed from the usual"
+    assert _said(training.form.rows["pass_rows"].origin) == "changed from the usual"
     row.set_value(9600)
     assert _said(row.origin) == "changed from the record"
     screen.take_plan(window_plans.PlanSource("run", "retrain_3", None, "", at(8, 12, 4),
-                                             {("Training", "num_runs"): 9600}, ident="20261008T130000"))
+                                             {("Training", "max_passes"): 9600}, ident="20261008T130000"))
     assert _said(row.origin) == "from run retrain_3"
     assert [_said(one.plan_line) for one in screen.step_pages()][2].startswith("Settings from run retrain_3")
 
@@ -2051,29 +2059,35 @@ def test_the_hash_is_read_once_until_the_file_changes(tmp_path, monkeypatch, sto
 
 
 def _a_training_starts(screen, monkeypatch, tmp_path, during=None) -> dict:
-    """A prior and its configuration put in use, the Training page shown, a name typed and its press made, the stage a
-    stand-in run that is released at once, ``during`` called while it is live: the run's history as it was first
-    written."""
-    from core import orchestrator
+    """Step 1 holding a draft of the typed model trained for the usual experiment unless it holds one, its configuration
+    on the twin's master bounds file and a real prior made for the twin put in use unless one is, the Training page
+    shown, a name typed and its press made, the averaged training a stand-in run that is released at once, ``during``
+    called while it is live: the run's history as it was first written."""
+    from core import cli, config
     from core.artifacts import default_store
     from core.gui.run import history
     from core.gui.run.controller import controller
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app
+    from core.SBI import set_average, set_records
+    from tests._fixtures import _prior_artifact, install_draft, qt_app, sets_draft, typed_cfg
     from tests._runs import StandIn, turn_until
     app = qt_app()
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     page = screen.posterior_panel
+    if screen.session.draft is None:
+        install_draft(screen, sets_draft())
     if screen.session.inf_prior is None:
-        cfg = _nad_cfg()
-        made = _prior_artifact(default_store(), cfg, name=f"retrain_prior_{len(default_store().list('prior'))}").id
+        cfg = typed_cfg()
+        made = _prior_artifact(default_store(), set_records.twin_config(cfg),
+                               name=f"retrain_prior_{len(default_store().list('prior'))}").id
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg,
-                                    inf_prior=default_store().load_prior(cfg, made))
+                                    inf_prior=set_records.load_training_prior(default_store(), cfg, made))
         screen.refresh_gates()
     screen.window().go_to("inference", "training")
     page.names.name.setText("retrain_3")
     page.read_facts()
     stand_in = StandIn(word="Training")
-    monkeypatch.setattr(orchestrator, "build_posterior", stand_in)
+    monkeypatch.setattr(set_average, "train_averaged_sets", stand_in)
     page._main_clicked()
     assert controller().is_live() and stand_in.started.wait(5), page.foot.reason.text()
     first = history.read(tmp_path / "runs" / f"{controller().status.run}.json")
@@ -2098,7 +2112,7 @@ def test_a_plan_changed_or_removed_after_the_fill_is_said_and_stops_nothing(tmp_
     changed = ("Attention. retrain.txt has been changed since its settings were filled in on 8 Oct 2026, 12:04. The "
                "forms hold the earlier values; fill again to take the changes.")
     assert changed in _facts(screen.posterior_panel)
-    assert screen.posterior_panel.form.rows["max_num_epochs"].value() is None
+    assert screen.tsnpe_panel.form.rows["max_num_epochs"].value() is None
     entry = _a_training_starts(screen, monkeypatch, tmp_path)["plan"]
     assert (entry["changed"], entry["filled_sha256"], entry["sha256"] != filled) == (True, filled, True), entry
     path.unlink()
@@ -2125,7 +2139,7 @@ def test_the_run_history_records_the_plan(tmp_path, monkeypatch, store):
     assert _a_training_starts(screen, monkeypatch, tmp_path)["plan"] is None
     window.go_to("inference", "model")
     _press_fill(page, monkeypatch, long_name, answer="Fill the forms")
-    screen.posterior_panel.form.rows["hidden_features"].set_value(192)
+    screen.posterior_panel.form.rows["pass_rows"].set_value(8192)
     first = _a_training_starts(screen, monkeypatch, tmp_path)
     sha = screen.plan_source.sha256
     assert first["plan"] == {"kind": "plan", "name": long_name, "path": str((folder / f"{long_name}.txt").resolve()),
@@ -2133,11 +2147,11 @@ def test_the_run_history_records_the_plan(tmp_path, monkeypatch, store):
                              "changed": False}, first["plan"]
     rows = {row["name"]: row for row in first["settings"]["rows"]}
     assert {key: (rows[key]["value"], rows[key]["origin"], rows[key]["plan"], rows[key]["usual"])
-            for key in ("num_runs", "hidden_features", "learning_rate", "stop_after_epochs")} == {
-        "num_runs": (10000, f"from plan {long_name}", 10000, 5000),
-        "hidden_features": (192, "changed from the plan", 256, 128),
-        "learning_rate": (0.0005, f"from plan {long_name}", 0.0005, 0.001),
-        "stop_after_epochs": (20, "usual", None, 20)}
+            for key in ("max_passes", "pass_rows", "wall_s", "validation_rows")} == {
+        "max_passes": (10000, f"from plan {long_name}", 10000, 1000),
+        "pass_rows": (8192, "changed from the plan", 16384, 32768),
+        "wall_s": (18000.0, f"from plan {long_name}", 18000.0, 21600.0),
+        "validation_rows": (4096, "usual", None, 4096)}
     json.dumps(first["plan"]), json.dumps(first["settings"])
     window.go_to("inference", "model")
     choose(monkeypatch, words="Apply and start a new session")
@@ -2146,7 +2160,7 @@ def test_the_run_history_records_the_plan(tmp_path, monkeypatch, store):
     qs.sync()
     assert qs.value(LAST_USED_KEY.format(OWN_KEY)) == long_name
     screen.take_plan(window_plans.PlanSource("record", "retrain_posterior", None, "", at(8, 12, 4),
-                                             {("Training", "num_runs"): 10000}, ident="20261008T120400"))
+                                             {("Training", "max_passes"): 10000}, ident="20261008T120400"))
     assert _a_training_starts(screen, monkeypatch, tmp_path)["plan"] == {
         "kind": "record", "id": "20261008T120400", "name": "retrain_posterior"}
     qs.sync()
@@ -2291,7 +2305,7 @@ def test_a_held_enter_answers_neither_the_fill_nor_the_save(tmp_path, monkeypatc
         _settle()
         screen = window.part("inference")
         page = screen.config_panel
-        screen.posterior_panel.form.rows["num_runs"].set_value(9500)
+        screen.posterior_panel.form.rows["max_passes"].set_value(9500)
         page.redraw()
         _choose(page, "retrain")
         seen = []
@@ -2304,7 +2318,7 @@ def test_a_held_enter_answers_neither_the_fill_nor_the_save(tmp_path, monkeypatc
                 QTest.keyClick(button, Qt.Key_Return)
         assert [one.title for one in all_asked()] == ["Fill the forms from plan retrain?", "Save as a plan"]
         assert seen == [(True, False), (True, True)], "a held Enter answered a box, or Enter afresh did not"
-        assert screen.plan_source is None and _values(screen)[("training", "num_runs")] == 9500
+        assert screen.plan_source is None and _values(screen)[("training", "max_passes")] == 9500
         assert sorted(path.name for path in folder.iterdir()) == ["retrain.txt"]
         window.hide()
 
@@ -2356,11 +2370,11 @@ def test_a_fill_with_what_was_put_back_kept_leaves_it_and_says_where_it_came_fro
     from core.config import bounds_folder
     from core.gui import plans as window_plans
     from core.gui import settings
-    from core.gui.remembered import NUM_RUNS_KEY, RUN_SIZE_KEY
+    from core.gui.remembered import TRAININGS_KEY, WALL_S_KEY
     from tests._runs import at
     qs = settings.settings()
-    qs.setValue(NUM_RUNS_KEY, "4000")
-    qs.setValue(RUN_SIZE_KEY, "64")
+    qs.setValue(TRAININGS_KEY, "4")
+    qs.setValue(WALL_S_KEY, "3600")
     qs.sync()
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     plan = window_plans.read_checked(folder / "retrain.txt", bounds_folder=bounds_folder("nadrowski"))
@@ -2368,10 +2382,10 @@ def test_a_fill_with_what_was_put_back_kept_leaves_it_and_says_where_it_came_fro
     window_plans.fill_forms(screen, values, window_plans.PlanSource("plan", "retrain", plan.path, plan.sha256,
                                                                     at(8, 12, 4), values), keep_remembered=True)
     rows = screen.posterior_panel.form.rows
-    assert (rows["num_runs"].value(), rows["run_size_cap"].value()) == (4000, 64)
-    assert (rows["num_runs"].origin.text(), rows["run_size_cap"].origin.text()) == (
+    assert (rows["wall_s"].value(), rows["trainings"].value()) == (3600.0, 4)
+    assert (rows["wall_s"].origin.text(), rows["trainings"].origin.text()) == (
         "changed from the plan", "kept from last time")
-    assert rows["hidden_features"].value() == 256 and rows["hidden_features"].origin.text() == "from plan retrain"
+    assert rows["pass_rows"].value() == 16384 and rows["pass_rows"].origin.text() == "from plan retrain"
 
 
 def test_a_value_put_back_and_filled_over_with_the_same_number_is_the_plans(tmp_path, monkeypatch, store):
@@ -2379,18 +2393,18 @@ def test_a_value_put_back_and_filled_over_with_the_same_number_is_the_plans(tmp_
     number, which changes nothing in the field: it reads "from plan retrain"; and one the plan does not hold, set back
     to its usual value, reads "usual"."""
     from core.gui import settings
-    from core.gui.remembered import NUM_RUNS_KEY, RUN_SIZE_KEY
+    from core.gui.remembered import TRAININGS_KEY, WALL_S_KEY
     qs = settings.settings()
-    qs.setValue(NUM_RUNS_KEY, "10000")
-    qs.setValue(RUN_SIZE_KEY, "64")
+    qs.setValue(WALL_S_KEY, "18000")
+    qs.setValue(TRAININGS_KEY, "4")
     qs.sync()
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     rows = screen.posterior_panel.form.rows
-    assert (rows["num_runs"].origin.text(), rows["run_size_cap"].origin.text()) == ("kept from last time",) * 2
+    assert (rows["wall_s"].origin.text(), rows["trainings"].origin.text()) == ("kept from last time",) * 2
     _press_fill(page, monkeypatch, answer="Fill the forms")
-    assert (rows["num_runs"].value(), rows["num_runs"].kept, rows["num_runs"].origin.text()) == (
-        10000, False, "from plan retrain")
-    assert (rows["run_size_cap"].kept, rows["run_size_cap"].origin.text()) == (False, "usual")
+    assert (rows["wall_s"].value(), rows["wall_s"].kept, rows["wall_s"].origin.text()) == (
+        18000.0, False, "from plan retrain")
+    assert (rows["trainings"].kept, rows["trainings"].origin.text()) == (False, "usual")
 
 
 def test_a_fill_while_a_run_is_live_changes_nothing(tmp_path, monkeypatch, store):
@@ -2401,21 +2415,21 @@ def test_a_fill_while_a_run_is_live_changes_nothing(tmp_path, monkeypatch, store
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     before = _values(screen)
     with running(window.panel(InferPanel)):
-        done = window_plans.fill_forms(screen, {("Training", "num_runs"): 10000},
+        done = window_plans.fill_forms(screen, {("Training", "max_passes"): 10000},
                                        window_plans.PlanSource("plan", "retrain", None, "", None, {}))
     assert done is False and _values(screen) == before and screen.plan_source is None
 
 
-def test_a_plans_number_of_batches_has_no_ceiling_and_is_filled_as_it_is(tmp_path, monkeypatch, store):
-    """The reader sets no ceiling on the batches: a plan's 1,000,000,000 is filled as it is, said grouped, read by the
-    page's rule as a whole number of at least 1, and named in "Before you start"."""
-    huge = "# Training\nnum_runs = 1000000000\n"
+def test_a_plans_most_passes_has_no_ceiling_and_is_filled_as_it_is(tmp_path, monkeypatch, store):
+    """The reader sets no ceiling on the most passes: a plan's 1,000,000,000 is filled as it is, said grouped, read by
+    the page's rule as a whole number of at least 1, and named in "Before you start"."""
+    huge = "# Training\nmax_passes = 1000000000\n"
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"huge": huge})
     _press_fill(page, monkeypatch, "huge")
     training = screen.posterior_panel
-    row = training.form.rows["num_runs"]
+    row = training.form.rows["max_passes"]
     assert (row.value(), row.widget.text(), row.in_error()) == (1_000_000_000, "1,000,000,000", False)
-    assert "num_runs" not in training.problems()
+    assert "max_passes" not in training.problems()
     assert _facts(training)[-1] == "Information. Plan huge. Its 1 setting is in use as written."
 
 
@@ -2432,7 +2446,7 @@ def test_the_process_holds_the_suites_own_folder_of_plans(tmp_path):
 def _another_experiment(screen) -> None:
     screen.config_panel.form.rows["experiment"].set_value("largest")
     screen.prior_panel.bounds_picker.restore_key("master.txt")
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
 
 
 def _other_statistic_sets(screen) -> None:
@@ -2461,16 +2475,16 @@ def _a_changed_row(screen) -> None:
 
 
 def _the_later_steps(screen) -> None:
-    _set(screen, {("training", "num_runs"): 7000, ("checks", "n_cal"): 500, ("checks", "cal_n_scales"): 150,
+    _set(screen, {("training", "max_passes"): 7000, ("checks", "n_cal"): 500, ("checks", "cal_n_scales"): 150,
                   ("infer", "n_samples"): 1500, ("narrowing", "hpd_level"): 0.99, ("narrowing", "num_runs"): 4000,
                   ("narrowing", "num_transforms"): 10})
 
 
 SAVED = [
     ("another experiment", _another_experiment, {("Model and options", "experiment"): "largest",
-                                                 ("Prior", "bounds"): "master.txt", ("Training", "num_runs"): 7000},
+                                                 ("Prior", "bounds"): "master.txt", ("Training", "max_passes"): 7000},
      ["Experiment for training (experiment): largest", "Bounds file (bounds): master.txt",
-      "Batches (num_runs): 7,000"], ""),
+      "Most passes (max_passes): 7,000"], ""),
     ("other statistic sets", _other_statistic_sets, {
         ("Model and options", "sets"): "generic=spectrum features", ("Model and options", "learned"): False},
      ["Statistic sets (sets): the generic numbers (spectrum) and today's hand-made features",
@@ -2483,10 +2497,10 @@ SAVED = [
      ["Experiment for training (experiment): largest"],
      "Saved as the forms show them, though not applied: Experiment for training."),
     ("the later steps", _the_later_steps, {
-        ("Training", "num_runs"): 7000, ("Calibration", "n_cal"): 500, ("Calibration", "cal_n_scales"): 150,
+        ("Training", "max_passes"): 7000, ("Calibration", "n_cal"): 500, ("Calibration", "cal_n_scales"): 150,
         ("Inference", "n_samples"): 1500, ("Narrowing round", "hpd_level"): 0.99,
         ("Narrowing round", "num_runs"): 4000, ("Narrowing round", "num_transforms"): 10},
-     ["Batches (num_runs): 7,000", "Test datasets (n_cal): 500", "Operating points (cal_n_scales): 150",
+     ["Most passes (max_passes): 7,000", "Test datasets (n_cal): 500", "Operating points (cal_n_scales): 150",
       "Posterior draws (n_samples): 1,500", "Region level (hpd_level): 0.99", "Batches (num_runs): 4,000",
       "Network depth (num_transforms): 10"], ""),
 ]
@@ -2530,7 +2544,7 @@ def test_saving_never_replaces_without_asking(tmp_path, monkeypatch, store):
     path = folder / "retrain.txt"
     os.utime(path, (datetime(2026, 10, 3, 14, 2).timestamp(),) * 2)
     kept = path.read_bytes()
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "Retrain"), ("Keep the existing plan", None))
     page.save_button.click()
@@ -2544,7 +2558,7 @@ def test_saving_never_replaces_without_asking(tmp_path, monkeypatch, store):
     page.save_button.click()
     assert [one.title for one in all_asked()] == ["Save as a plan", "Replace plan retrain?"]
     assert sorted(entry.name for entry in folder.iterdir()) == ["retrain.txt"]
-    assert read_plan(path).values == {("Training", "num_runs"): 7000}
+    assert read_plan(path).values == {("Training", "max_passes"): 7000}
 
 
 def test_nothing_to_save_greys_the_button_with_its_reason(tmp_path, monkeypatch, store):
@@ -2553,11 +2567,11 @@ def test_nothing_to_save_greys_the_button_with_its_reason(tmp_path, monkeypatch,
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch)
     assert not page.save_button.isEnabled()
     assert page.save_reason.text() == "Every setting is at its usual value, so there is nothing to save."
-    screen.posterior_panel.form.rows["learning_rate"].set_value(0.002)
+    screen.posterior_panel.form.rows["wall_s"].set_value(7200)
     assert not page.save_button.isEnabled(), "step 1 not in sight was drawn"
     _shown_again(window)
     assert page.save_button.isEnabled() and page.save_reason.text() == ""
-    rate = screen.posterior_panel.form.rows["learning_rate"]
+    rate = screen.posterior_panel.form.rows["wall_s"]
     rate.set_value(rate.usual())
     screen.prior_panel.bounds_picker.restore_key("master.txt")
     _shown_again(window)
@@ -2573,7 +2587,7 @@ def test_a_plans_name_is_judged_as_it_is_typed(tmp_path, monkeypatch, store):
     can be saved."""
     from tests._dialogs import answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     judged = []
 
@@ -2622,7 +2636,7 @@ def test_save_as_a_plan_keeps_the_room_of_its_names_rule_from_the_moment_it_open
         with text_size(factor), _the_look(False):
             fonts.load_app_font(app)
             window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
-            screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+            screen.posterior_panel.form.rows["max_passes"].set_value(7000)
             _shown_again(window)
             answer_in_turn(monkeypatch, judged)
             page.save_button.click()
@@ -2641,7 +2655,7 @@ def test_the_save_says_to_commit_the_file(tmp_path, monkeypatch, store):
     file before a long run."""
     from tests._dialogs import answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     before = _values(screen)
     answer_in_turn(monkeypatch, ("Save", "zz_saved"))
@@ -2655,7 +2669,7 @@ def test_the_save_says_to_commit_the_file(tmp_path, monkeypatch, store):
         "Information. Saved as plan zz_saved. Commit this file before a long run, or the run's records are marked as "
         "made from a changed tree.")
     assert [_said(one.plan_line) for one in screen.step_pages()] == ["Plan: zz_saved"] * 6
-    assert screen.posterior_panel.form.rows["num_runs"].origin.text() == "from plan zz_saved"
+    assert screen.posterior_panel.form.rows["max_passes"].origin.text() == "from plan zz_saved"
 
 
 def test_a_plan_that_cannot_be_written_says_so_and_saves_nothing(tmp_path, monkeypatch, store):
@@ -2665,21 +2679,21 @@ def test_a_plan_that_cannot_be_written_says_so_and_saves_nothing(tmp_path, monke
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
     training = screen.posterior_panel.form.rows
-    training["num_runs"].widget.setText("")
+    training["max_passes"].widget.setText("")
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_saved"), ("Save", "zz_saved"), ("Save", "zz_saved"))
     page.save_button.click()
     told = all_asked()[-1]
     assert (told.title, told.sentence, told.marker, told.answers, told.items) == (
-        "Save as a plan", "This plan cannot be saved: 1 problem", "err", ("OK",), ("Batches is blank.",))
-    training["num_runs"].set_value(7000)
+        "Save as a plan", "This plan cannot be saved: 1 problem", "err", ("OK",), ("Most passes is blank.",))
+    training["max_passes"].set_value(7000)
     screen.config_panel.plan_fields()["units"].set_value("kHz #ms")
     page.save_button.click()
     told = all_asked()[-1]
     assert (told.sentence, told.items) == ("This plan cannot be saved: 1 problem", (
         f"{_what('units')} cannot hold ' #'; got 'kHz #ms'.",)), told
     screen.config_panel.plan_fields()["units"].set_value(None)
-    training["hidden_features"].set_value(0)
+    training["pass_rows"].set_value(0)
     page.save_button.click()
     told = all_asked()[-1]
     assert told.sentence == "This plan cannot be saved: 1 problem" and "got 0" in told.items[0], told
@@ -2694,7 +2708,7 @@ def test_a_save_whose_write_fails_is_told_and_changes_nothing(tmp_path, monkeypa
     from core.gui import plans as window_plans
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     before, kept, writes = _values(screen), (folder / "retrain.txt").read_bytes(), window_plans.save_plan
 
@@ -2735,13 +2749,13 @@ def test_with_its_only_plan_gone_the_forms_can_still_return_to_the_usual_values(
     assert (page.fill_button.text(), page.fill_button.isEnabled(), page.fill_reason.text()) == (
         "Return the forms to the usual values", True, "The plan in use is no longer in the plans folder.")
     from tests._dialogs import all_asked, choose, forget_asked
-    screen.posterior_panel.form.rows["num_runs"].set_value(9500)
+    screen.posterior_panel.form.rows["max_passes"].set_value(9500)
     forget_asked()
     choose(monkeypatch, words="Return to the usual values")
     page.fill_button.click()
     assert [(one.title, one.items) for one in all_asked()] == [
-        ("Return the forms to the usual values?", ("Batches: 9,500 becomes 5,000",))]
-    assert screen.plan_source is None and screen.posterior_panel.form.rows["num_runs"].value() == 5000
+        ("Return the forms to the usual values?", ("Most passes: 9,500 becomes 1,000",))]
+    assert screen.plan_source is None and screen.posterior_panel.form.rows["max_passes"].value() == 1000
 
 
 def test_a_field_that_does_not_read_is_said_as_such_in_a_view_that_hides_it(tmp_path, monkeypatch, store):
@@ -2772,12 +2786,12 @@ def test_with_nothing_applied_the_saves_sentence_names_no_model_applied(tmp_path
     assert screen.session.draft is None
     _set(screen, {("prior", "bounds"): "master.txt"})
     page.model_combo.setCurrentText("HOPF")
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_hopf"))
     page.save_button.click()
     assert all_asked()[-1].beneath == OTHER_BOUNDS, all_asked()[-1].beneath
-    assert read_plan(hopf / "zz_hopf.txt").values == {("Training", "num_runs"): 7000}
+    assert read_plan(hopf / "zz_hopf.txt").values == {("Training", "max_passes"): 7000}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows keeps one file for both spellings of a name")
@@ -2872,7 +2886,7 @@ def test_with_no_file_selected_the_save_says_nothing_of_the_bounds_list(tmp_path
     _set(screen, {("prior", "bounds"): ""})
     assert screen.prior_panel.bounds_picker.key() == ""
     page.model_combo.setCurrentText("HOPF")
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_hopf"))
     page.save_button.click()
@@ -2943,35 +2957,36 @@ def test_a_save_with_another_model_shown_writes_no_file_of_the_model_applied(tmp
     page.foot.main_button.click()
     _set(screen, {("prior", "bounds"): "master.txt"})
     page.model_combo.setCurrentText("HOPF")
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_hopf"))
     page.save_button.click()
     dialog = all_asked()[-1]
     assert dialog.beneath == OTHER_BOUNDS, dialog.beneath
-    assert read_plan(hopf / "zz_hopf.txt").values == {("Training", "num_runs"): 7000}
+    assert read_plan(hopf / "zz_hopf.txt").values == {("Training", "max_passes"): 7000}
     _press_fill(page, monkeypatch, "hopf_bounds", answer="Fill the forms")
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_waiting"))
     page.save_button.click()
     assert all_asked()[-1].beneath == "", all_asked()[-1].beneath
     assert read_plan(hopf / "zz_waiting.txt").values == {("Prior", "bounds"): "cell.txt",
-                                                         ("Training", "num_runs"): 7000}
+                                                         ("Training", "max_passes"): 7000}
 
 
 def test_a_field_that_does_not_read_is_said_as_such(tmp_path, monkeypatch, store):
     """A number field that holds a text that does not read, a comma for the decimal point, is not blank: the save's
-    refusal says the row's own sentence, by its label, and the fill's question names the text as typed."""
+    refusal says the row's own sentence, by its label, and the fill's question names the text as typed. The narrowing
+    round's learning rate, which the plan does not hold, goes back to its usual value."""
     from tests._dialogs import all_asked, answer_in_turn
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    screen.posterior_panel.form.rows["learning_rate"].widget.setText("1,5")
+    screen.tsnpe_panel.form.rows["learning_rate"].widget.setText("1,5")
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_saved"))
     page.save_button.click()
     assert all_asked()[-1].items == ("Learning rate: Use a point as the decimal sign.",), all_asked()[-1].items
     asked = _press_fill(page, monkeypatch)
-    assert asked[-1].items == ("Learning rate: 1,5 becomes 0.0005",), asked[-1].items
+    assert asked[-1].items == ("Learning rate: 1,5 becomes 0.001",), asked[-1].items
 
 
 def test_the_saved_line_goes_at_the_next_plan_press(tmp_path, monkeypatch, store):
@@ -2979,7 +2994,7 @@ def test_the_saved_line_goes_at_the_next_plan_press(tmp_path, monkeypatch, store
     fill takes it away."""
     from tests._dialogs import answer_in_turn
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    screen.posterior_panel.form.rows["num_runs"].set_value(7000)
+    screen.posterior_panel.form.rows["max_passes"].set_value(7000)
     _shown_again(window)
     answer_in_turn(monkeypatch, ("Save", "zz_saved"))
     page.save_button.click()
@@ -3036,7 +3051,7 @@ def test_a_source_with_no_moment_says_none(tmp_path, monkeypatch, store):
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     path = folder / "retrain.txt"
     screen.take_plan(window_plans.PlanSource("plan", "retrain", path, window_plans.file_sha(path, {}), None,
-                                             {("Training", "num_runs"): 10000}))
+                                             {("Training", "max_passes"): 10000}))
     page.redraw()
     assert _said(page.plan_in_use) == "In use: plan retrain.", _said(page.plan_in_use)
     assert page.form.rows["plan"].line.words == "Not filled yet. In use: plan retrain."
@@ -3045,12 +3060,12 @@ def test_a_source_with_no_moment_says_none(tmp_path, monkeypatch, store):
     page.redraw()
     assert _said(page.plan_in_use) == "In use: settings from record retrain_posterior."
     screen.take_plan(window_plans.PlanSource("plan", "retrain", path, "a" * 64, None,
-                                             {("Training", "num_runs"): 10000}))
+                                             {("Training", "max_passes"): 10000}))
     path.unlink()
     page.read_facts()
     assert _facts(page)[-1] == (
         "Attention. retrain.txt is no longer in the plans folder. The forms hold the values filled from it.")
-    path.write_text("# Training\nnum_runs = 9000\n", encoding="utf-8")
+    path.write_text("# Training\nmax_passes = 9000\n", encoding="utf-8")
     page.read_facts()
     assert _facts(page)[-1] == ("Attention. retrain.txt has been changed since its settings were filled in. The forms "
                                 "hold the earlier values; fill again to take the changes.")
@@ -3071,26 +3086,6 @@ def test_the_training_reads_the_choices_step_one_holds(tmp_path, monkeypatch, st
     training.redraw()
     assert held.startswith("Information. Plan retrain"), held
     assert _plan_fact(training) == held, (held, _plan_fact(training))
-
-
-def test_the_rotations_three_are_no_departure_while_unused(tmp_path, monkeypatch, store):
-    """With the rotation off in the configuration held, Training's run reads none of the rotation's three settings: one
-    set off its usual value is no departure."""
-    from types import SimpleNamespace
-    from core.config import bounds_folder
-    from core.gui.session import SbiSession
-    window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch)
-    page.foot.main_button.click()
-    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
-                          params_dict={}, rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
-                          check_unit_consistency=lambda: [], reparam_rotate=False)
-    prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior", manifest=None)
-    screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
-    screen.refresh_gates()
-    training = screen.posterior_panel
-    training.form.rows["fisher_m"].set_value(32)
-    training.redraw()
-    assert _plan_fact(training) == "Information. No plan. Every setting is at its usual value.", _plan_fact(training)
 
 
 def test_the_saved_view_of_step_two_reads_none_of_the_seven(tmp_path, monkeypatch, store):
@@ -3141,8 +3136,8 @@ def test_two_plans_alike_in_moment_and_size_keep_their_own_hashes(tmp_path):
     hashes."""
     import os
     from core.gui import plans as window_plans
-    one = _plan(tmp_path, "# Training\nnum_runs = 7000\n", "one")
-    two = _plan(tmp_path, "# Training\nnum_runs = 8000\n", "two")
+    one = _plan(tmp_path, "# Training\nmax_passes = 7000\n", "one")
+    two = _plan(tmp_path, "# Training\nmax_passes = 8000\n", "two")
     moment = os.stat(one).st_mtime_ns
     os.utime(two, ns=(moment, moment))
     cache = {}
@@ -3195,12 +3190,12 @@ def test_the_fill_reads_the_plan_again_at_its_press(tmp_path, monkeypatch, store
     that has come to have a problem fills nothing and says it."""
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _choose(page, "retrain")
-    _plan(folder, RETRAIN.replace("num_runs = 10000", "num_runs = 20000"))
+    _plan(folder, RETRAIN.replace("max_passes = 10000", "max_passes = 20000"))
     asked = _press_fill(page, monkeypatch)
-    assert asked == [] and _values(screen)[("training", "num_runs")] == 20000
-    _plan(folder, RETRAIN.replace("num_runs = 10000", "num_runs = many"))
+    assert asked == [] and _values(screen)[("training", "max_passes")] == 20000
+    _plan(folder, RETRAIN.replace("max_passes = 10000", "max_passes = many"))
     page.fill_button.click()
-    assert _values(screen)[("training", "num_runs")] == 20000
+    assert _values(screen)[("training", "max_passes")] == 20000
     assert page.plan_trouble.sentence.plain_text() == "This plan cannot be used: 1 problem in retrain.txt"
     assert not page.fill_button.isEnabled()
 
@@ -3215,15 +3210,15 @@ def test_save_plan_writes_beside_its_file_and_moves_it_into_place(tmp_path, monk
     monkeypatch.setattr(os, "replace", lambda source, target: (moved.append((Path(source), Path(target))),
                                                                 kept(source, target))[1])
     folder = window_plans.model_folder(tmp_path / "plans", "NADROWSKI")
-    path = window_plans.save_plan(folder, "retrain", "# Training\nnum_runs = 7000\n")
-    assert path == folder / "retrain.txt" and path.read_bytes() == b"# Training\nnum_runs = 7000\n"
+    path = window_plans.save_plan(folder, "retrain", "# Training\nmax_passes = 7000\n")
+    assert path == folder / "retrain.txt" and path.read_bytes() == b"# Training\nmax_passes = 7000\n"
     assert len(moved) == 1 and moved[0][1] == path and moved[0][0].parent == folder and moved[0][0] != path
     assert sorted(entry.name for entry in folder.iterdir()) == ["retrain.txt"]
     monkeypatch.setattr(os, "replace", lambda source, target: (_ for _ in ()).throw(OSError("the disk is full")))
     with pytest.raises(OSError):
-        window_plans.save_plan(folder, "retrain", "# Training\nnum_runs = 9000\n")
+        window_plans.save_plan(folder, "retrain", "# Training\nmax_passes = 9000\n")
     assert sorted(entry.name for entry in folder.iterdir()) == ["retrain.txt"], "a file was left beside the plan"
-    assert path.read_bytes() == b"# Training\nnum_runs = 7000\n"
+    assert path.read_bytes() == b"# Training\nmax_passes = 7000\n"
 
 
 def test_the_load_view_says_the_plan_and_reads_none_of_the_training(tmp_path, monkeypatch, store):
@@ -3232,9 +3227,9 @@ def test_the_load_view_says_the_plan_and_reads_none_of_the_training(tmp_path, mo
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
     training = screen.posterior_panel
-    training.form.rows["num_runs"].set_value(9500)
-    assert _facts(training)[-1] == ("Information. No plan. 1 setting differs from the usual: Batches 9,500 (usual "
-                                   "5,000).")
+    training.form.rows["max_passes"].set_value(9500)
+    assert _facts(training)[-1] == ("Information. No plan. 1 setting differs from the usual: Most passes 9,500 (usual "
+                                   "1,000).")
     training.show_view("load")
     assert _facts(training)[-1] == "Information. No plan. Every setting is at its usual value."
     page.form.rows["experiment"].set_value("largest")
@@ -3263,7 +3258,7 @@ def test_what_a_plan_holds_is_drawn_whole_at_large_text(factor, tmp_path, monkey
     long_path = "a_sub_folder_of_the_bounds_for_the_cell_of_the_second_of_november/" + "master_" * 10 + "tier1.txt"
     plan = engine_plans.Plan("long", Path("long.txt"), "", "", {
         ("Model and options", "experiment"): "largest", ("Prior", "bounds"): long_path,
-        ("Training", "num_runs"): 10000,
+        ("Training", "max_passes"): 10000,
         ("Narrowing round", "hpd_level"): 0.999})
     app = qt_app()
     kept = QFont(app.font())
@@ -3304,3 +3299,30 @@ def test_what_a_plan_holds_is_drawn_whole_at_large_text(factor, tmp_path, monkey
     finally:
         app.setFont(kept)
 
+
+
+def test_a_plan_fills_the_training_rows_only_on_a_press(tmp_path, monkeypatch, store):
+    """A plan's "# Training" holds the averaged training's sizes: the trainings, the time for each in seconds, the rows
+    of a pass and of the validation and the most passes. The window built opens at the usual values with the plan
+    chosen in the list; only the press fills the Training step's rows, each saying where its value came from, and the
+    time is shown in hours and minutes. A seed under the heading is no setting a plan holds: it is one run's."""
+    from core import plans as engine_plans
+    sized = ("# Training\ntrainings = 5               # Trainings to average\n"
+             "wall_s = 7200                # Time for each training\npass_rows = 16384\n"
+             "validation_rows = 2048\nmax_passes = 400\n")
+    window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"sized": sized})
+    training = screen.posterior_panel
+    rows = training.form.rows
+    assert [rows[key].value() for key in ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes")] == [
+        3, 21600.0, 32768, 4096, 1000]
+    _choose(page, "sized")
+    assert rows["trainings"].value() == 3, "choosing a plan filled the form"
+    asked = _press_fill(page, monkeypatch, "sized")
+    assert asked == []
+    assert [rows[key].value() for key in ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes")] == [
+        5, 7200.0, 16384, 2048, 400]
+    assert rows["wall_s"].widget.words() == "2 h 0 min"
+    assert set(training.plan_fields()) == {"trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"}
+    with pytest.raises(engine_plans.PlanRefusal) as refused:
+        engine_plans.read_plan(_plan(tmp_path, "# Training\nseed = 7\n", "seeded"))
+    assert "seed" in str(refused.value), str(refused.value)

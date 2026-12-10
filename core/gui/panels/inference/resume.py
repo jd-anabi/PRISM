@@ -5,6 +5,12 @@ The record holds the training's inputs (its bounds file, its units file and thei
 block (the model, the kind of observation, the slots and the lock-in limit, the rotation, the units typed, the device
 and the precision) and every setting of its fit; the stage takes the fit's settings from the record itself, so the call
 names the kept training and nothing it would compare (``resume_call``).
+
+A kept training on sets of recordings is resumed in what steps 1 and 2 hold, never from a chain of loads: its model and
+its experiment the ones step 1 holds, its prior the one in use, each checked before anything starts
+(``set_resume_problems``); its call hands the averaged training every setting its record holds (``set_resume_call``),
+since the trainer compares them with its record. An average begun and not finished is continued after its last
+finished training the same way (``continue_problems``, ``set_continue_call``).
 """
 from pathlib import Path, PurePath
 
@@ -30,6 +36,14 @@ OBSERVATION_GONE_TEXT = "The observation it was trained around is no longer in R
 #: The same, for a record that names neither.
 NO_PARENT_TEXT = "Its record names no posterior it narrows."
 NO_OBSERVATION_TEXT = "Its record names no observation it was trained around."
+#: What stops a Resume, or a Continue, of a training on sets of recordings before anything starts: what steps 1 and 2
+#: hold that is not what it was trained with.
+NO_EXPERIMENT_HELD_TEXT = "Apply its model, {}, with an experiment for training in step 1 first."
+OTHER_MODEL_TEXT = "It was trained for the model {}; step 1 holds {}."
+EXPERIMENT_GONE_TEXT = "The experiment file {} is no longer in the model's folder of experiments."
+OTHER_EXPERIMENT_TEXT = "Its average was trained for the experiment {}; step 1 holds {}."
+NO_PRIOR_HELD_TEXT = "Load the prior it was trained with in step 2 first."
+OTHER_PRIOR_TEXT = "It was trained with another prior than the one in use: load its own in step 2 first."
 
 
 def read_offers(store, folder) -> tuple:
@@ -43,9 +57,26 @@ def read_offers(store, folder) -> tuple:
     from core.SBI import fit_state, training_checkpoint
     from ... import record_words
     try:
-        kept = fit_state.kept_fits(store) if store.list("fit") else []
+        listed = bool(store.list("fit"))
+        kept = fit_state.kept_fits(store) if listed else []
     except Exception:                        # noqa: BLE001 -- a store that cannot be read keeps nothing to offer
-        kept = []
+        listed, kept = False, []
+    set_rows, averages = [], []
+    try:
+        from core.SBI import set_fit_state
+        if listed and any(_of_the_set_design(store, row, set_fit_state.DESIGN) for row in store.list("fit")):
+            # The trainer's code is read only when a kept set training stands in the store. A kept narrowing round
+            # of a set posterior is resumed from the command line yet: the list of the window's rounds is today's.
+            set_rows = [row for row in set_fit_state.kept_set_fits(store) if row.region is None]
+    except Exception:                        # noqa: BLE001 -- a store that cannot be read keeps nothing to offer
+        set_rows = []
+    try:
+        if any(row.mode == "sets" for row in store.list("posterior")):
+            from core.SBI import set_average
+            averages = [(manifest, set_average.continued_as(manifest))
+                        for manifest in set_average.unfinished_averages(store)]
+    except Exception:                        # noqa: BLE001 -- a store that cannot be read begins no average
+        averages = []
     try:
         runs = history.runs_of(Path(folder), records_root=str(store.root))
     except OSError:
@@ -82,7 +113,17 @@ def read_offers(store, folder) -> tuple:
 
     return continuing.offers(runs, kept, records_root=str(store.root), set_batches=set_batches,
                              prior_label=lambda ident: label("prior", ident), label=label,
-                             gone=lambda row: records_gone(row, present))
+                             gone=lambda row: records_gone(row, present), set_rows=set_rows, averages=averages)
+
+
+def _of_the_set_design(store, row, design: str) -> bool:
+    """Whether the kept training ``row`` lists is one of the design ``design``, read off its record's identity; False for
+    a record that cannot be read."""
+    try:
+        identity = store.get("fit", row.id).body.get("identity")
+    except Exception:                        # noqa: BLE001 -- removed since it was listed
+        return False
+    return isinstance(identity, dict) and identity.get("design") == design
 
 
 def _input(kept, key: str) -> "tuple[Path, str | None] | None":
@@ -291,3 +332,150 @@ def bounds_key(kept) -> "str | None":
         return PurePath(bounds[0].resolve().relative_to(folder.resolve())).as_posix()
     except (ValueError, OSError):
         return None
+
+
+# ── a training on sets of recordings ──
+def _sets_of(entries) -> tuple:
+    """The statistic sets a record names, each ``[name, version, numbers]`` or ``{"name", "numbers"}``, as the trainer
+    takes them: each a set's name and its numbers in their order."""
+    found = []
+    for entry in entries or ():
+        if isinstance(entry, dict):
+            name, numbers = entry.get("name"), entry.get("numbers")
+        elif isinstance(entry, (list, tuple)) and len(entry) == 3:
+            name, _version, numbers = entry
+        else:
+            continue
+        if isinstance(name, str) and name:
+            found.append((name, tuple(numbers) if isinstance(numbers, list) and numbers else None))
+    return tuple(found)
+
+
+def _knobs_of(config: dict) -> dict:
+    """The sizes a record's configuration holds of its training: the time, the rows of a pass and of the validation, the
+    most passes; each left out where the record holds none."""
+    return {key: config[key] for key in ("wall_s", "pass_rows", "validation_rows", "max_passes")
+            if config.get(key) is not None}
+
+
+def set_resume_call(kept) -> dict:
+    """The keywords the window's Resume of the kept set training ``kept`` hands the averaged training beside its three
+    arguments: the count of trainings its place in an average holds (1 for one of its own), the kept training, the
+    statistic sets and the learned part its identity holds, and the sizes its record holds, which the trainer compares
+    with its record; its seed and its frames are its record's own, read by the trainer."""
+    config = getattr(kept, "config", None) or {}
+    identity = getattr(kept, "identity", None) or {}
+    block = config.get("averaging") if isinstance(config.get("averaging"), dict) else {}
+    trainings = block.get("trainings") if type(block.get("trainings")) is int else 1
+    call = {"trainings": trainings, "resume_fit": getattr(kept, "id")}
+    sets = _sets_of(identity.get("sets"))
+    if sets:
+        call["sets"] = sets
+    learned = config.get("learned", (identity.get("settings") or {}).get("learned"))
+    if isinstance(learned, bool):
+        call["learned"] = learned
+    call.update(_knobs_of(config))
+    return call
+
+
+def _trained_knobs(manifest) -> dict:
+    """The sizes the finished training ``manifest`` was trained with, where its training block holds them (its time in
+    its recipe), which a continuation after it is held to; its configuration's where the block holds none."""
+    config = getattr(manifest, "config", None) or {}
+    training = (getattr(manifest, "body", None) or {}).get("training")
+    training = training if isinstance(training, dict) else {}
+    recipe = training.get("recipe") if isinstance(training.get("recipe"), dict) else {}
+    held = {"wall_s": recipe.get("wall_s"), **{key: training.get(key)
+                                                for key in ("pass_rows", "validation_rows", "max_passes")}}
+    return {**_knobs_of(config), **{key: value for key, value in held.items() if value is not None}}
+
+
+def set_continue_call(manifest, route: str = "training") -> dict:
+    """The keywords the window's Continue of an average begun and not finished hands its route beside its arguments:
+    the finished training it continues after (``manifest``, its record) and the sizes it was trained with, which a
+    continuation is held to; for an averaged training (``route`` "training") the count of trainings its place holds and
+    the statistic sets and the learned part its conditioning holds; for a narrowing round of an average ("round") the
+    level and the directions its record holds, its sets and its count being its parent's."""
+    config = getattr(manifest, "config", None) or {}
+    body = getattr(manifest, "body", None) or {}
+    conditioning = body.get("conditioning") if isinstance(body.get("conditioning"), dict) else {}
+    block = config.get("averaging") if isinstance(config.get("averaging"), dict) else {}
+    call = {"continue_after": getattr(manifest, "id"), **_trained_knobs(manifest)}
+    if route == "round":
+        for key in ("hpd_level", "n_directions"):
+            if config.get(key) is not None:
+                call[key] = config[key]
+        return call
+    if type(block.get("trainings")) is int:
+        call["trainings"] = block["trainings"]
+    sets = _sets_of(conditioning.get("sets"))
+    if sets:
+        call["sets"] = sets
+    if isinstance(conditioning.get("learned"), bool):
+        call["learned"] = conditioning["learned"]
+    return call
+
+
+def _held_problems(model, prior_id, *, draft, prior, store) -> list:
+    """What steps 1 and 2 hold that a training of ``model`` from the prior ``prior_id`` cannot be resumed or continued
+    in: no experiment, another model, an experiment file gone, the prior gone from Records, or another prior in use."""
+    found = []
+    experiment = getattr(draft, "experiment", "") or ""
+    held_model = getattr(draft, "model", None)
+    if not experiment:
+        found.append(NO_EXPERIMENT_HELD_TEXT.format(model))
+    elif str(held_model).upper() != str(model).upper():
+        found.append(OTHER_MODEL_TEXT.format(model, held_model))
+    elif not (config.experiments_folder(held_model) / f"{experiment}.json").is_file():
+        found.append(EXPERIMENT_GONE_TEXT.format(f"{experiment}.json"))
+    if not _in_records(store.get, "prior", prior_id):
+        found.append(PRIOR_GONE_TEXT)
+    elif prior is None:
+        found.append(NO_PRIOR_HELD_TEXT)
+    elif getattr(prior, "id", None) != prior_id:
+        found.append(OTHER_PRIOR_TEXT)
+    return found
+
+
+def _experiment_of_finished(store, ids) -> "str | None":
+    """The experiment the first of the finished trainings ``ids`` was trained for, by its name; None for none."""
+    for ref in ids or ():
+        try:
+            held = store.get("posterior", ref)
+        except Exception:                    # noqa: BLE001 -- a training gone is the trainer's to refuse
+            continue
+        name = ((held.body.get("conditioning") or {}).get("experiment") or {}).get("name")
+        if isinstance(name, str) and name:
+            return name
+    return None
+
+
+def set_resume_problems(kept, *, draft, prior, store) -> tuple[str, ...]:
+    """What stops the Resume of the kept set training ``kept`` before anything starts, each a sentence: step 1 holding
+    no experiment, another model or an experiment whose file is gone, or, for a training of an average, another
+    experiment than its finished trainings were trained for; its prior gone from Records, none in use, or another in
+    use. A library or the training code changed is the kept training's own ``why_not``."""
+    config = getattr(kept, "config", None) or {}
+    found = _held_problems(config.get("model"), (getattr(kept, "parents", None) or {}).get("prior"), draft=draft,
+                           prior=prior, store=store)
+    block = config.get("averaging") if isinstance(config.get("averaging"), dict) else {}
+    named = _experiment_of_finished(store, block.get("finished"))
+    experiment = getattr(draft, "experiment", "") or ""
+    if named is not None and experiment and named != experiment:
+        found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
+    return tuple(found)
+
+
+def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
+    """What stops the Continue of an average begun and not finished before anything starts, each a sentence, as
+    ``set_resume_problems`` says them: its model, its experiment (the one its finished training was trained for) and
+    its prior against what steps 1 and 2 hold."""
+    config = getattr(manifest, "config", None) or {}
+    conditioning = (getattr(manifest, "body", None) or {}).get("conditioning") or {}
+    found = _held_problems(config.get("model"), (getattr(manifest, "parents", None) or {}).get("prior"), draft=draft,
+                           prior=prior, store=store)
+    named = (conditioning.get("experiment") or {}).get("name")
+    experiment = getattr(draft, "experiment", "") or ""
+    if isinstance(named, str) and named and experiment and named != experiment:
+        found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
+    return tuple(found)

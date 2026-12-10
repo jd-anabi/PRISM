@@ -835,7 +835,7 @@ FINAL = ("this model cannot be used", "no model can be trained", "the bounds fil
          "this posterior is for another model", "the posterior was trained without keeping its simulations",
          "the posterior was trained without the rotation", "it applies only with the frequency response",
          "it applies only to the Nadrowski model", "the bounds file has no forcing section",
-         "it does not apply with the frequency response")
+         "it does not apply with the frequency response", "the experiment cannot be read")
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded.
 YET = ("a setting cannot be used", "this model is trained by today's design", "the limits typed cannot be used", "the last start was refused", "needs a model",
@@ -847,7 +847,7 @@ YET = ("a setting cannot be used", "this model is trained by today's design", "t
        "a driven recording cannot be used", "no cell file is chosen", "no recording length is typed",
        "no spontaneous recording is chosen", "no driven recording is chosen", "no driven recording is added",
        "a driven recording is not complete", "no drive amplitude is typed", "needs an observation",
-       "the observation cannot be used")
+       "the observation cannot be used", "needs an experiment")
 
 
 def test_every_block_the_pages_say_is_known_to_be_lifted_on_the_page_or_not():
@@ -1100,3 +1100,65 @@ def test_the_rounds_time_comes_from_earlier_rounds_or_says_there_is_none():
     assert round_how_long(expected) == "Fit: about 40 epochs: the last narrowing round of this kind, retrain_round1, ran 40."
     assert round_how_long(None) == "There is no earlier narrowing round to estimate the fit's length from."
     assert "Training page" not in round_how_long(expected)
+
+
+# ── step 3, Training, on sets of recordings ──
+def _page_said(page) -> list:
+    """What "Before you start" says on ``page`` now, each line with its marker."""
+    return [(row.kind, row.sentence.plain_text()) for row in page.foot.facts.rows()]
+
+
+def test_before_you_start_gives_the_total_time_and_names_uncommitted_files_as_attention(tmp_path, monkeypatch):
+    """"Before you start" says the prior in use and the experiment with its family, the trainings and how long they may
+    take on the card ("3 trainings of up to 6 hours each: about 18 hours on the graphics card"), and the memory limit;
+    and each file under the model's folder git does not hold as committed, as a warning that never blocks: a changed
+    file is named, and once it is committed nothing is said. Outside a repository nothing is said either."""
+    import subprocess
+    from core import config
+    from core.gui.step_facts import family_words
+    from tests._fixtures import training_of_the_typed_model
+    repository = tmp_path / "repository"
+    folder = repository / "models" / "typed"
+    folder.mkdir(parents=True)
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=suite", "-c", "user.email=suite@example.invalid", *args],
+                       cwd=str(repository), check=True, capture_output=True)
+
+    git("init", "-q")
+    (folder / "units.txt").write_text("ms nm\n", encoding="utf-8")
+    (folder / "development.json").write_text("{}\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "inputs")
+    (folder / "development.json").write_text('{"changed": true}\n', encoding="utf-8")
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, cfg, prior):
+        # The model's folder in a repository of the test's own, once its configuration is made from the real one; its
+        # experiments read where they ship.
+        experiments = config.experiments_folder(screen.session.draft.model)
+        monkeypatch.setattr(config, "experiments_folder", lambda model: experiments)
+        monkeypatch.setattr(config, "model_folder", lambda model: folder)
+        page.names.name.setText("dev_avg")
+        page.read_facts()
+        said = _page_said(page)
+        read = screen.session.draft.read_experiment()
+        count = len(cfg.params_dict) + len(cfg.rescale_params)
+        assert ("info", f"Information. The prior in use is tier1_prior, {count} parameters, chosen in step 2.") in said, said
+        assert ("info", f"Information. The experiment is development, chosen in step 1: "
+                        f"{family_words(read.family, read.frame_interval)}.") in said, said
+        assert ("info", "Information. 3 trainings of up to 6 hours each: about 18 hours on the graphics card.") in said, said
+        assert [(kind, words) for kind, words in said if "is not committed" in words] == [(
+            "warn", "Attention. The file development.json under the model's folder is not committed: the records this training "
+                    "writes are stamped as made from a changed tree. Commit it before a long run.")], said
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        page.form.rows["trainings"].widget.setText("1")
+        page.form.rows["wall_s"].widget.set_value(5400)
+        page.read_facts()
+        assert any(kind == "info" and words.startswith("Information. 1 training of up to 1 hour 30 minutes: about ")
+                   for kind, words in _page_said(page)), _page_said(page)
+        git("add", "-A")
+        git("commit", "-q", "-m", "changed")
+        page.read_facts()
+        assert not [words for _kind, words in _page_said(page) if "is not committed" in words], _page_said(page)
+        monkeypatch.setattr(config, "model_folder", lambda model: tmp_path / "nowhere")
+        page.read_facts()
+        assert not [words for _kind, words in _page_said(page) if "is not committed" in words], _page_said(page)

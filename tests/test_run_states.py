@@ -1420,7 +1420,14 @@ _FLAG_NAMES = ("_running", "_set_busy", "_active_cancel", "request_cancel_all", 
 # The places that start a run under the window: the file, the class and the function each hands its dispatch.
 _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "orchestrator.simulated_inference"),
                ("core/gui/panels/inference/infer_tab.py", "InferPanel", "orchestrator.experimental_inference"),
+               # the load of a saved posterior of today's design, which a chain of loads of today's design reads
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "orchestrator.build_posterior"),
+               # an averaged training on sets of recordings, started, resumed or continued; the average of saved
+               # trainings; the load of a saved set posterior; and a narrowing round of an average continued
+               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.train_averaged_sets"),
+               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.average_sets"),
+               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_records.load_set_posterior"),
+               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_rounds.round_sets"),
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "orchestrator.build_prior"),
                # the load of the prior a training on sets of recordings draws from
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_records.load_training_prior"),
@@ -1797,8 +1804,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     class answers to none), read off the files' syntax trees; and the spec of each kind of run, read off
     its own page's ``run_spec`` with arguments of the call's shape, holds the run's word, its place, its stop
     button, the kinds of record it writes, whether it only loads, whether it keeps files, whether it is tried
-    again and whether its stop asks, with a training's stages, patience, epoch limit and facts. The stand-in
-    run's places are the window's own."""
+    again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
+    training's trainings and the time for each. Today's training has no spec on the Training step, which trains on sets
+    of recordings. The stand-in run's places are the window's own."""
     import ast
     from core import config, orchestrator
     from core.artifacts import ArtifactStore
@@ -1806,7 +1814,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     from core.gui import check_scratch
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
-    from core.SBI import set_records
+    from core.gui import set_readings
+    from core.SBI import set_average, set_records, set_rounds
     from tests import _runs
     from tests._fixtures import build_window, qt_app
     qt_app()
@@ -1849,11 +1858,22 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                                             (None, cfg, "p1"), {},
                                             ("Prior load", ("inference", "prior"), "Stop loading", (), yes, no, no,
                                              no)),
-        "training": (inference.posterior_panel, orchestrator.build_posterior, (cfg, None, None, True), {},
-                     ("Training", ("inference", "training"), "Stop training…", ("posterior", "simulation", "fit"), no,
-                      yes, yes, yes)),
+        "averaged training": (inference.posterior_panel, set_average.train_averaged_sets, (cfg, None, None),
+                              {"trainings": 3, "wall_s": 7200.0, "max_passes": 400, "name": "tier1_avg"},
+                              ("Training", ("inference", "training"), "Stop training…", ("posterior", "fit"), no, yes,
+                               yes, yes)),
+        "a round of an average continued": (inference.posterior_panel, set_rounds.round_sets, (cfg, None, None, None),
+                                            {"continue_after": "20261003T130500"},
+                                            ("Narrowing round", ("inference", "training"), "Stop training…",
+                                             ("posterior", "fit"), no, yes, yes, yes)),
+        "average of saved trainings": (inference.posterior_panel, set_average.average_sets, (cfg, ["a", "b"]),
+                                       {"name": "tier1_avg"},
+                                       ("Average", ("inference", "training"), "Stop averaging", ("posterior",), no,
+                                        yes, no, yes)),
         "posterior loaded": (inference.posterior_panel, orchestrator.build_posterior, (cfg, None, "q1", False), {},
                              ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
+        "set posterior loaded": (inference.posterior_panel, set_records.load_set_posterior, (None, cfg, "q1"), {},
+                                 ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
         "calibration": (inference.validate_panel, orchestrator.validate_calibration, (cfg, None, None), {},
                         ("Check", ("inference", "checks"), "Stop the calibration…", ("calibration",), no, yes, no,
                          yes)),
@@ -1908,7 +1928,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         assert (spec.word, spec.place, spec.stop_button, spec.kinds, spec.loads_only, spec.keeps_files, spec.retries,
                 spec.stop_asks) == row, kind
         assert spec.expected_epochs is None and spec.fn is None, kind
-        trains = kind in ("training", "narrowing round", "narrowing round resumed")
+        trains = kind in ("narrowing round", "narrowing round resumed")
+        averaged = kind in ("averaged training", "a round of an average continued")
         assert (spec.simulation_set, spec.stages == _TRAINING) == (trains, trains), kind
         if spec.word == "Check":
             stages = (check_forms.CALIBRATION_STAGES if kind == "calibration" else check_forms.REPEATED_STAGES
@@ -1926,23 +1947,33 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                 assert spec.check["sizes"] == {"t_obs": 1.0, "num_runs": 4, "run_size_cap": 32, "n_cal": 40,
                                                "epochs": 6, "network": [128, 8]}, spec.check
                 assert [stage.name for stage in spec.stages] == ["Prior", "Training", "Calibration", "Inference"]
+        elif averaged:
+            assert spec.stages == () and spec.patience == set_readings.STOP_AFTER, kind
         elif not trains:
             assert (spec.stages, spec.facts) == ((), {}), kind
         assert spec.records == (), kind
     assert specs["calibration"].name == "Calibration"
-    for kind, narrowed in (("training", False), ("narrowing round", True)):
+    # an averaged training: the trainings it trains in turn, each for up to its time and its passes; a round of an
+    # average continued, as its record holds it, here none: one training, the usual time and passes
+    for kind, (members, wall_s, passes) in (("averaged training", (3, 7200.0, 400)), (
+            "a round of an average continued", (1, set_readings.WALL_S, set_readings.MAX_PASSES))):
         spec = specs[kind]
-        assert (spec.patience, spec.epoch_limit) == (config.TRAINING_STOP_AFTER_EPOCHS, config.TRAINING_MAX_NUM_EPOCHS)
-        assert spec.facts == {"model": "NADROWSKI", "observation": "chi", "narrowed": narrowed,
-                              "network": (config.NSF_HIDDEN_FEATURES, config.NSF_NUM_TRANSFORMS), "rotated": True,
-                              "cadence": orchestrator.TRAINING_CHECKPOINT_EVERY, "prior": None, "audit": None,
-                              "prior_words": ""}, kind
-    given = inference.posterior_panel.run_spec(orchestrator.build_posterior, cfg, None, None, True,
-                                               stop_after_epochs=7, max_num_epochs=40, hidden_features=64,
-                                               num_transforms=3, checkpoint_every=25)
+        assert (spec.members, spec.facts["trainings"], spec.facts["wall_s"], spec.epoch_limit) == (
+            members, members, wall_s, passes), kind
+    spec = specs["narrowing round"]
+    assert (spec.patience, spec.epoch_limit) == (config.TRAINING_STOP_AFTER_EPOCHS, config.TRAINING_MAX_NUM_EPOCHS)
+    assert spec.facts == {"model": "NADROWSKI", "observation": "chi", "narrowed": True,
+                          "network": (config.NSF_HIDDEN_FEATURES, config.NSF_NUM_TRANSFORMS), "rotated": True,
+                          "cadence": orchestrator.TRAINING_CHECKPOINT_EVERY, "prior": None, "audit": None,
+                          "prior_words": ""}
+    given = inference.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg, None, None, None, stop_after_epochs=7,
+                                           max_num_epochs=40, hidden_features=64, num_transforms=3,
+                                           checkpoint_every=25)
     assert (given.patience, given.epoch_limit, given.facts["network"], given.facts["cadence"]) == (7, 40, (64, 3), 25)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.infer_panel.run_spec(orchestrator.tsnpe_round, cfg)
+    with pytest.raises(NotImplementedError, match="has no run spec for"):
+        inference.posterior_panel.run_spec(orchestrator.build_posterior, cfg, None, None, True)
     held = {type(panel).__name__: window._places[panel] for panel in window._places}
     assert held == _runs.PLACES, (held, _runs.PLACES)
 
@@ -5943,26 +5974,32 @@ def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_widt
     """A load takes no run's page: while a posterior loads, the Training page's load view stands in its column whole,
     its form greyed and its foot saying a run is live, inside the window with nothing over it, at every width a window
     of the text size at hand can have, made as narrow as it can be and as wide as the screen, then narrow again."""
-    from core import orchestrator
+    from core import cli, config
     from core.artifacts import ArtifactStore, use_store
     from core.gui import design
     from core.gui.run.controller import controller
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _posterior_artifact, build_window, prior_stub, qt_app
+    from core.SBI import set_records
+    from tests._fixtures import (_prior_artifact, build_window, install_draft, qt_app, set_posterior_record,
+                                 sets_draft, typed_cfg)
     from tests._look_helpers import _settle, _the_look, text_size
     from tests._runs import Clock, StandIn, turn_until
     from tests._window_helpers import shown_off_screen
     app = qt_app()
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with text_size(factor), _the_look(False), use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
         _controller_on(tmp_path, Clock(_at(9, 18, 0)))
-        cfg = _nad_cfg()
-        ref = _posterior_artifact(store, cfg, name="retrain_narrowing_round_of_the_second_of_november").id
+        cfg = typed_cfg()
+        made = _prior_artifact(store, set_records.twin_config(cfg), name="tier1_prior").id
+        prior = set_records.load_training_prior(store, cfg, made)
+        ref = set_posterior_record(store, cfg, prior=made, name="retrain_narrowing_round_of_the_second_of_november").id
         window = build_window()
         design.set_room(room)
         window.setMinimumSize(1, 1)
         opening, least = design.window_sizes(room)
         screen = window.part("inference")
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior_stub())
+        install_draft(screen, sets_draft())
+        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
         screen.refresh_gates()
         host = screen.posterior_panel
         shown_off_screen(window, *opening)
@@ -5972,7 +6009,7 @@ def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_widt
         host.post_picker.restore_key(ref)
         host.read_facts()
         stand_in = StandIn(word="Posterior load")
-        monkeypatch.setattr(orchestrator, "build_posterior", stand_in)
+        monkeypatch.setattr(set_records, "load_set_posterior", stand_in)
         host._main_clicked()
         assert stand_in.started.wait(5) and controller().is_live()
         _settle()
@@ -6067,23 +6104,13 @@ def test_a_page_hands_its_run_plain_settings(tmp_path, monkeypatch):
     them, which the history's own writer takes as they are, each setting with the value the form holds. Read off the
     page's spec as the press makes it."""
     import json
-    from core import config
-    from core.artifacts import ArtifactStore, default_store, use_store
+    from core.gui import set_readings
     from core.gui.run.controller import RunController
-    from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_inference, qt_app, todays_draft
-    qt_app()
-    with use_store(ArtifactStore(tmp_path / "Artifacts")):
-        screen = build_inference()
-        screen.new_draft(todays_draft())              # as a chain of today's design applies step 1
-        cfg = _nad_cfg()
-        prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
-        screen.refresh_gates()
-        page = screen.posterior_panel
+    from tests._fixtures import TYPED_MODEL, training_of_the_typed_model
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, page, _cfg, prior):
         page.names.name.setText("retrain")
         page.names.note.setText("a note")
-        page.form.rows["num_runs"].widget.setText("1234")
+        page.form.rows["max_passes"].widget.setText("1234")
         page.read_facts()
         seen = []
         monkeypatch.setattr(RunController, "dispatch", lambda held, fn, *args, **kwargs: seen.append(kwargs["spec"]))
@@ -6091,15 +6118,14 @@ def test_a_page_hands_its_run_plain_settings(tmp_path, monkeypatch):
         spec, = seen
         entry = page.settings_entry()
         assert spec.settings == entry and json.loads(json.dumps(entry)) == entry
-        assert (entry["model"], entry["bounds"], entry["prior"], entry["name"], entry["note"], entry["resume"]) == (
-            "NADROWSKI", "master.txt", prior.id, "retrain", "a note", "auto")
+        assert (entry["model"], entry["experiment"], entry["prior"], entry["name"], entry["note"], entry["seed"]) == (
+            TYPED_MODEL, "development", prior.id, "retrain", "a note", None)
         rows = {row["name"]: row for row in entry["rows"]}
-        assert rows["num_runs"] == {"step": "training", "name": "num_runs", "label": "Batches", "value": 1234,
-                                    "origin": "changed from the usual", "plan": None, "usual": config.TRAINING_NUM_RUNS}
-        assert (rows["max_num_epochs"]["value"], rows["run_size_cap"]["value"]) == (None, 0)
-        assert set(rows) == {"num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate",
-                             "stop_after_epochs", "max_num_epochs", "expected_epochs", "checkpoint_every", "fisher_m",
-                             "fisher_dz", "fisher_points"}
+        assert rows["max_passes"] == {"step": "training", "name": "max_passes", "label": "Most passes", "value": 1234,
+                                      "origin": "changed from the usual", "plan": None,
+                                      "usual": set_readings.MAX_PASSES}
+        assert (rows["trainings"]["value"], rows["wall_s"]["value"]) == (3, set_readings.WALL_S)
+        assert set(rows) == {"trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"}
         assert spec.plan is None
 
 
@@ -6928,8 +6954,8 @@ def test_a_continued_training_that_simulates_nothing_is_still_compared():
 
 def test_the_comparison_reads_the_audit_that_counted_when_the_run_started(tmp_path, monkeypatch):
     """The comparison is made against the audit the run was handed as it started, the audit that counted then for the
-    prior in use, as the Training page hands it: an audit written while the run is live is not read, and nothing of
-    the store, the run history or a record is read while the run is live."""
+    prior in use, as the Narrowing round page hands it: an audit written while the run is live is not read, and nothing
+    of the store, the run history or a record is read while the run is live."""
     from core.artifacts import ArtifactStore, use_store
     from core.gui.check_lineage import CheckRow, RecordRead, counted_audit
     from tests._fixtures import _nad_cfg, build_run_host, build_window, check_results, qt_app, readings_of_a_run
@@ -6943,11 +6969,11 @@ def test_the_comparison_reads_the_audit_that_counted_when_the_run_started(tmp_pa
         is None
     app = qt_app()
     window = build_window()
-    page = window.part("inference").posterior_panel
+    page = window.part("inference").tsnpe_panel
     monkeypatch.setattr(page, "_pre_run_rows", lambda: rows)
     cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
     prior = SimpleNamespace(kind="prior", id="20261001T222935", name="retrain_prior")
-    spec = page.run_spec(orchestrator.build_posterior, cfg, prior, None, True)
+    spec = page.run_spec(orchestrator.tsnpe_round, cfg, None, prior, None)
     assert (spec.facts["audit"], spec.facts["prior"], spec.facts["prior_words"]) == (
         _AUDIT, "20261001T222935", "the prior retrain_prior"), spec.facts
     store = ArtifactStore(tmp_path / "Artifacts")

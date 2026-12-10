@@ -1482,7 +1482,8 @@ COUNTED_READINGS = {"orchestrator": ("training_preview", "training_reading", "ma
                                 "estimate", "runs_of", "last_check", "checks_on", "runs_for_set_id"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
                     "check_lineage": ("read_records", "read_text"), "inference_screen": ("prior_label",),
-                    "cli": ("validate_gt_file",), "tsnpe_tab": ("observation_digests",)}
+                    "cli": ("validate_gt_file",), "tsnpe_tab": ("observation_digests",),
+                    "set_fit_state": ("kept_set_fits",), "set_average": ("unfinished_averages",)}
 # What ``card_and_programs`` answers with a stand-in of its own, and the ways it names to start a program: a module of the
 # window that bound one of these at its own import would be read past. The other public functions of the card's package
 # it passes through are not listed here.
@@ -1505,7 +1506,9 @@ def readings_of_a_run(monkeypatch) -> list:
     text by its folder, a list of the check records, which a check's run writes, a record's text by the store, which
     reads every manifest of its kind, the label of the prior a posterior was trained on, which lists every prior, and a
     record's figures, read as its result is made; a cell file's check against the configuration in use; and each
-    observation's digest, read from its record. Each is passed through to the real call. Home, whose "Last runs" lists the
+    observation's digest, read from its record; the kept trainings on sets of recordings, the averages begun and not
+    finished, and an experiment's file read by the draft that names it (the files under a model's folder git does not
+    hold as committed are asked of git, a program). Each is passed through to the real call. Home, whose "Last runs" lists the
     live run, reads the history at every opening, so a test that opens Home during a run finds ``latest`` and ``read``
     here, and says so."""
     import torch
@@ -1518,6 +1521,8 @@ def readings_of_a_run(monkeypatch) -> list:
     from core.gui.run.controller import RunController
     from core.gui.screens import inference_screen
     from core.gui.widgets.result_region import ResultRegion
+    from core.gui.session import ConfigDraft
+    from core.SBI import set_average, set_fit_state
     calls = card_and_programs(monkeypatch)
 
     def counted(space, name, words, when=lambda *_args, **_kwargs: True):
@@ -1532,7 +1537,8 @@ def readings_of_a_run(monkeypatch) -> list:
 
     spaces = {"orchestrator": orchestrator, "fit_state": fit_state, "training_checkpoint": training_checkpoint,
               "history": history, "plans": plans, "check_lineage": check_lineage,
-              "inference_screen": inference_screen, "cli": cli, "tsnpe_tab": tsnpe_tab}
+              "inference_screen": inference_screen, "cli": cli, "tsnpe_tab": tsnpe_tab, "set_fit_state": set_fit_state,
+              "set_average": set_average}
     for home, names in COUNTED_READINGS.items():
         for name in names:
             counted(spaces[home], name, name)
@@ -1546,6 +1552,7 @@ def readings_of_a_run(monkeypatch) -> list:
             lambda _store, kind, *_args, **_kwargs: kind in ("posterior", "prior", "observation", "simulation"))
     counted(ArtifactStore, "find_prior_by_fingerprint", "find_prior_by_fingerprint")
     counted(ResultRegion, "set_pictures", "a record's figures", lambda _region, pictures: bool(pictures))
+    counted(ConfigDraft, "read_experiment", "an experiment's file")
     return calls
 
 
@@ -1670,16 +1677,131 @@ def typed_cfg(bounds: str = "master.txt"):
 
 
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
-                         prior_model: "str | None" = None, **shape):
+                         prior_model: "str | None" = None, over: "dict | None" = None, parents: "dict | None" = None,
+                         **shape):
     """A posterior record of a training on sets of recordings in ``store``, of ``cfg``'s model, trained from the prior
     ``prior`` (its id) for the experiment ``experiment``: its body's mode ``sets`` and its conditioning's prior and
     experiment as the set path writes them, the prior's model ``prior_model`` (``cfg``'s when None); a stand-in payload,
     for what reads its manifest alone, of the shape ``shape`` names as ``_posterior_artifact`` takes it (``amortized``
-    and ``region`` for a narrowed one)."""
-    return _posterior_artifact(store, cfg, name=name, parents={"prior": prior}, **shape, over={
+    and ``region`` for a narrowed one). ``over`` sets more of its record by path, as ``_posterior_artifact`` takes it
+    (``("config", "averaging")`` for a training's place in an average); ``parents`` adds to the parents it names."""
+    return _posterior_artifact(store, cfg, name=name, parents={"prior": prior, **(parents or {})}, **shape, over={
         ("mode",): "sets",
         ("conditioning",): {"prior": {"id": prior, "model": prior_model or cfg.model},
-                            "experiment": {"name": experiment}, "sets": [{"name": "generic"}], "learned": True}})
+                            "experiment": {"name": experiment}, "sets": [{"name": "generic"}], "learned": True},
+        **(over or {})})
+
+
+#: The name of the prior a Training step on sets of recordings holds in the suites.
+SET_PRIOR = "tier1_prior"
+
+
+@contextmanager
+def training_of_the_typed_model(tmp_path, monkeypatch, *, view: str = "training", experiment: str = "development",
+                                 prior: bool = True):
+    """The Training step of the inference screen on its own store: a draft of the typed model trained for
+    ``experiment`` held, its configuration on the twin's file, and, with ``prior``, a prior made for the twin in use as
+    the set training takes it; ``view`` shown and read: (screen, page, cfg, prior)."""
+    from core import cli, config
+    from core.artifacts import ArtifactStore, default_store, use_store
+    from core.SBI import set_records
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    qt_app()
+    with use_store(ArtifactStore(tmp_path / "Artifacts")), models_of_your_own():
+        screen = build_inference()
+        install_draft(screen, sets_draft(experiment=experiment))
+        cfg = typed_cfg()
+        install_config(screen, cfg)
+        loaded = None
+        if prior:
+            made = _prior_artifact(default_store(), set_records.twin_config(cfg), name=SET_PRIOR).id
+            loaded = set_records.load_training_prior(default_store(), cfg, made)
+            screen.session.inf_prior = loaded
+            screen.refresh_gates()
+        page = screen.posterior_panel
+        page.show_view(view)
+        page.read_facts()
+        yield screen, page, cfg, loaded
+
+
+def recording_dispatch(monkeypatch, started: bool = True) -> list:
+    """Every run a page asks for from now on, recorded as ``(fn, args, kwargs)`` and never started: True, or
+    ``started``, answered for each."""
+    from core.gui.run.controller import RunController
+    seen = []
+    monkeypatch.setattr(RunController, "dispatch",
+                        lambda held, fn, *args, **kwargs: (seen.append((fn, args, kwargs)), started)[1])
+    return seen
+
+
+def averaging_block(member: int, trainings: int, average: str = "tier1_avg", *, finished=(), seeds=None) -> dict:
+    """A training's place in an average as its records hold it under ``averaging``: the ``member``-th of
+    ``trainings``, of the average ``average`` (asked for under that name), the trainings before it finished as the
+    posteriors ``finished``, each training seeded from 1 up unless ``seeds`` says otherwise and named after the
+    average."""
+    return {"average": average, "trainings": trainings, "member": member,
+            "seeds": list(seeds or range(1, trainings + 1)), "finished": list(finished),
+            "names": [f"{average}_{at}" if average else "" for at in range(1, trainings + 1)], "asked": average}
+
+
+def averaged_record(store, cfg, *, prior: str, members, experiment: str = USUAL_EXPERIMENT, name: str = "avg",
+                    region=None):
+    """An average's posterior record in ``store``, as the set path writes one: its members the posteriors ``members``
+    (ids), named among its parents and in its training block; narrowed with ``region``."""
+    return set_posterior_record(
+        store, cfg, prior=prior, experiment=experiment, name=name,
+        parents={f"member_{at}": ref for at, ref in enumerate(members, start=1)},
+        **({} if region is None else {"amortized": False, "region": region}),
+        over={("training",): {"averaged": {"members": [{"id": ref} for ref in members]}}})
+
+
+def build_set_fit_record(store, *, model: str = TYPED_MODEL, prior: str = "20261201T000000", passes: int = 41,
+                         stopped: "str | None" = "on_purpose", posterior_name: str = "",
+                         averaging: "dict | None" = None, region: "dict | None" = None, note: str = "",
+                         unresumable: "str | None" = None, saved_at: "str | None" = None, seed: int = 7,
+                         knobs: "dict | None" = None, parents: "dict | None" = None) -> str:
+    """A kept training on sets of recordings' record, its manifest alone, written through ``write_fit_manifest`` into a
+    new folder of ``store``, as the set trainer keeps one after a pass: its identity names the set design, the
+    generic set whole and the learned part, its settings (``seed`` and the built-in sizes, or ``knobs``), and the code
+    and the libraries as this process loaded them, so that it can be resumed now unless ``unresumable`` says why not;
+    its configuration names ``model`` and holds the sizes, the seed, the learned part and, for a training of an
+    average, ``averaging`` (``averaging_block``); its parents name ``prior`` and ``parents`` more. ``region`` makes it a
+    narrowing round's. Returns the record's id."""
+    from core.artifacts import write_fit_manifest
+    from core.SBI import fit_state, set_fit_state, set_training
+    sizes = {"wall_s": set_training.SetRecipe().wall_s, "pass_rows": set_training.PASS_ROWS,
+             "validation_rows": set_training.VALIDATION_ROWS, "max_passes": set_training.MAX_PASSES,
+             "batch_frames": 4096, "call_frames": 65536, **(knobs or {})}
+    identity = {"design": set_fit_state.DESIGN, "family": {"frame_interval": 0.001}, "sets": [["generic", 1, None]],
+                "settings": {"learned": True, "seed": seed, **sizes}, "code": set_fit_state.present_code(),
+                "libraries": fit_state.loaded_libraries()}
+    body = _fit_body(passes=passes, stopped=stopped, posterior_name=posterior_name, unresumable=unresumable,
+                     identity=identity, saved_at=saved_at, region=region)
+    config = {"model": model, **sizes, "seed": seed, "learned": True,
+              **({} if averaging is None else {"averaging": averaging})}
+    return write_fit_manifest(store.new_fit_dir(), body=body, note=note, config=config,
+                              parents={"prior": prior, **(parents or {})}).id
+
+
+def build_pass_rule_record(store, cfg, *, posterior: str, prior: str, designs: dict, full_size: bool = True,
+                           created=None) -> str:
+    """A pass rule's record in ``store`` as the set path writes one, of the posterior ``posterior`` trained from the
+    prior ``prior``: for each design ``designs`` names (by its name, the rule's three or its round's, "round") whether
+    it passed, with its least coverage at 0.95, its floor and its flagged count; read at the checks' full sizes unless
+    ``full_size`` is False; made at ``created`` (now when None). Returns its id."""
+    entries = [{"name": name, "sha256": "0" * 64, "calibration": "", "predictive": "", "coverage_holds": passed,
+                "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.95 if passed else 0.81,
+                                   "line": 0.9},
+                "floor": {"spread": 0.1, "temperature": 1.0, "judged": True, "bar": 0.2, "holds": passed},
+                "flagged": 0 if passed else 2, "predictive_read": 50, "predictive_passes": passed, "passes": passed}
+               for name, passed in designs.items()]
+    return write_diagnostic(store, cfg, diagnostic="sets", variant="pass rule",
+                            parents={"posterior": posterior, "prior": prior},
+                            settings={"designs": list(designs), "observations": 200, "n_samples": 1000,
+                                      "predictive_observations": 50, "seed": 1},
+                            results={"mode": "sets", "what": "set pass rule", "full_size": full_size, "seed": 1,
+                                     "designs": entries, "passes": all(designs.values())},
+                            created=created)
 
 
 # The class of a bare run host, made the first time one is asked for (``run_host_class``).

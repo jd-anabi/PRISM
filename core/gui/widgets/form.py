@@ -137,6 +137,72 @@ class TickedField(QWidget):
         return self.ticked_box.text() if self.is_ticked() else self.field.text().strip()
 
 
+class HoursAndMinutes(QWidget):
+    """A length of time as two whole numbers, hours and minutes, each with its unit after it: ``HoursAndMinutes(6, 0)``.
+    ``value_or_none`` is the length in seconds, None while either box reads as no whole number, both are blank, or the
+    minutes are 60 or more; ``reading`` says why in a sentence. ``set_value`` takes seconds, as a plan holds them."""
+
+    changed = Signal()
+    HOURS, MINUTES = "h", "min"
+
+    def __init__(self, hours: "int | None" = None, minutes: "int | None" = None) -> None:
+        super().__init__()
+        self.hours = labeled_inputs.IntField(hours, grouped=True)
+        self.minutes = labeled_inputs.IntField(minutes)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(design.scaled(design.SIZE["row_gap"]))
+        for field, unit in ((self.hours, self.HOURS), (self.minutes, self.MINUTES)):
+            _dress(field)
+            row.addWidget(field)
+            row.addWidget(QLabel(unit))
+            field.textChanged.connect(self.changed)
+        row.addStretch(1)
+
+    def _parts(self) -> "tuple[int | None, int | None]":
+        return self.hours.value_or_none(), self.minutes.value_or_none()
+
+    def reading(self, label: str) -> "str | None":
+        """What is wrong with what the boxes hold, in a sentence naming the row ``label``; None when it reads."""
+        hours, minutes = self._parts()
+        texts = (self.hours.text().strip(), self.minutes.text().strip())
+        if not any(texts):
+            return f"{label} is blank."
+        if (texts[0] and hours is None) or (texts[1] and minutes is None):
+            return f"{label} must be whole hours and minutes."
+        if (hours or 0) < 0 or (minutes or 0) < 0 or (minutes or 0) >= 60:
+            return f"{label} must be whole hours and from 0 to 59 minutes."
+        if (hours or 0) * 60 + (minutes or 0) <= 0:
+            return f"{label} must be longer than 0 minutes."
+        return None
+
+    def value_or_none(self) -> "float | None":
+        if self.reading("") is not None:
+            return None
+        hours, minutes = self._parts()
+        return float(((hours or 0) * 60 + (minutes or 0)) * 60)
+
+    def set_value(self, value) -> None:
+        """Show ``value`` seconds as hours and minutes, to the nearest minute; blank both for None."""
+        try:
+            whole = int(round(float(value) / 60))
+        except (TypeError, ValueError, OverflowError):
+            self.hours.setText("")
+            self.minutes.setText("")
+            return
+        hours, minutes = divmod(whole, 60)
+        self.hours.setText(str(hours))
+        self.minutes.setText(str(minutes))
+
+    def words(self) -> str:
+        """The length as it is shown: "6 h 0 min"."""
+        hours, minutes = (field.text().strip() for field in (self.hours, self.minutes))
+        return f"{hours or 0} {self.HOURS} {minutes or 0} {self.MINUTES}" if hours or minutes else ""
+
+    def stops(self) -> list:
+        return [self.hours, self.minutes]
+
+
 def _number_of(widget: QWidget) -> "_NumberField | None":
     """The number field ``widget`` is or holds, or None."""
     field = widget.field if isinstance(widget, TickedField) else widget
@@ -308,7 +374,7 @@ class Row:
                 widget.setCurrentIndex(found)
         elif isinstance(widget, QCheckBox):
             widget.setChecked(bool(value))
-        elif isinstance(widget, (labeled_inputs.PathField, RowTable)):
+        elif isinstance(widget, (labeled_inputs.PathField, RowTable, HoursAndMinutes)):
             widget.set_value(value)
         else:
             widget.setText("" if value is None else str(value))
@@ -343,8 +409,8 @@ class Row:
         elif isinstance(widget, TickedField) and widget.is_ticked():
             return widget.words()
         else:
-            said = widget.words() if isinstance(widget, (TickedField, labeled_inputs.PathField, RowTable)) else (
-                widget.text().strip())
+            said = widget.words() if isinstance(widget, (TickedField, labeled_inputs.PathField, RowTable,
+                                                         HoursAndMinutes)) else widget.text().strip()
         return f"{said} {self._unit}".rstrip() if said else BLANK_WORDS
 
     def set_origin(self, text: str) -> None:
@@ -428,6 +494,8 @@ class Row:
     def reading(self) -> "str | None":
         """What is wrong with the number the field holds, in a sentence, or None; a row off the page holds nothing
         wrong."""
+        if isinstance(self.widget, HoursAndMinutes):
+            return self.widget.reading(self._label) if self._shown else None
         number = None if self.widget is None else _number_of(self.widget)
         if number is None or not self._shown or (isinstance(self.widget, TickedField) and self.widget.is_ticked()):
             return None

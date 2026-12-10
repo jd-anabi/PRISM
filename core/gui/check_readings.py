@@ -1180,7 +1180,8 @@ TIMING_RIGHT = frozenset({1, 2, 3, 4})
 #: The projection for the training step 3's form holds, by the retraining runbook's rule: the seconds per epoch of
 #: step 3's network, scaled by the simulations planned over those timed, times the epochs expected.
 PROJECTION_TEXT = "About {} of fitting, if the fit takes {} epochs ({})."
-NO_EPOCHS_TEXT = "There is no epoch count to project with. Type one in \"Expected epochs\" in step 3."
+NO_EPOCHS_TEXT = ("There is no epoch count to project with: the Training step trains on sets of recordings, which a "
+                  "short fit does not time.")
 NO_PLAN_TEXT = "There is no budget in step 3 to project with: its batches or its simulations per batch cannot be used."
 #: The seconds of a minute and of an hour, as a length of time is said in them.
 MINUTE_S = 60

@@ -789,6 +789,105 @@ def posterior_in_use(label: str, training, config, prior: str, narrowed: bool = 
     return label, said
 
 
+# ── the third step on sets of recordings: an averaged training ──
+#: The rules of the settings an averaged training reads, by field key: the least and the most for the count of
+#: trainings, the least for each size. ONE table, read by the line under each field as it is typed and at the press.
+SET_FIT_RULES: dict = {"trainings": (1, 8), "pass_rows": 1, "validation_rows": 1, "max_passes": 1}
+NO_POSTERIOR_SETS_TEXT = "Start a new training, resume a kept one, or use a saved posterior."
+NEEDS_AN_EXPERIMENT = ("Needs an experiment: apply a model and an experiment for training in step 1, Model and "
+                       "options.")
+NEEDS_AN_EXPERIMENT_BLOCKS = "needs an experiment"
+EXPERIMENT_UNREAD_TEXT = "The experiment {} cannot be read: {}"
+EXPERIMENT_UNREAD_BLOCKS = "the experiment cannot be read"
+SET_PRIOR_TEXT = "The prior in use is {}, {} parameters, chosen in step 2."
+SET_EXPERIMENT_TEXT = "The experiment is {}, chosen in step 1: {}."
+SET_TOTAL_TEXT = "{:,} trainings of up to {} each: {} on the graphics card."
+SET_ONE_TOTAL_TEXT = "1 training of up to {}: {} on the graphics card."
+UNCOMMITTED_TEXT = ("The file {} under the model's folder is not committed: the records this training writes are "
+                    "stamped as made from a changed tree. Commit it before a long run.")
+SET_IN_USE_TEXT = "{}, for the experiment {}, trained with {}. Saved as a record."
+SET_IN_USE_BARE_TEXT = "{}. Saved as a record."
+
+
+def span_words(seconds) -> str:
+    """A length of time as a form's hours and minutes say it: "6 hours", "1 hour 30 minutes", "45 minutes"; "" for no
+    length."""
+    try:
+        minutes = int(round(float(seconds) / 60))
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    if minutes <= 0:
+        return ""
+    hours, minutes = divmod(minutes, 60)
+    said = []
+    if hours:
+        said.append(f"{hours:,} hour" + ("" if hours == 1 else "s"))
+    if minutes:
+        said.append(f"{minutes} minute" + ("" if minutes == 1 else "s"))
+    return " ".join(said)
+
+
+def set_total_words(trainings, wall_s) -> str:
+    """How long an averaged training may take on the card: its trainings, each up to its time; "" while either is not
+    known."""
+    count, each = _whole(trainings), span_words(wall_s)
+    if count is None or not each:
+        return ""
+    total = about_words(count * float(wall_s))
+    return SET_ONE_TOTAL_TEXT.format(each, total) if count == 1 else SET_TOTAL_TEXT.format(count, each, total)
+
+
+def set_row_problem(key: str, value, *, label: str, reading: "str | None" = None) -> "tuple[str, str] | None":
+    """The rule a setting ``key`` of an averaged training breaks, as the line under its field says it in its row's
+    ``label`` and as a press says it, with the value found; None when it passes. ``reading`` is what the field says of
+    what it holds when that is no number, or blank, which comes first."""
+    if reading is not None:
+        return reading, reading
+    if value is None:
+        return None
+    rule = SET_FIT_RULES[key]
+    least, most = rule if isinstance(rule, tuple) else (rule, None)
+    if isinstance(value, bool) or not isinstance(value, int) or value < least or (most is not None and value > most):
+        line = (f"{label} must be a whole number from {least} to {most}." if most is not None
+                else f"{label} must be a whole number from {least}.")
+        return line, f"{line[:-1]}; got {_shown_value(value)}."
+    return None
+
+
+def set_posterior_in_use(label: str, kind: str, experiment: str, prior: str) -> tuple[str, str]:
+    """What the third step holds of a training on sets of recordings, as "In use" says it: the posterior's label, and
+    its kind, the experiment it was trained for and its prior, as far as its record says them; ``("", "")`` for
+    none."""
+    if not label:
+        return "", ""
+    if experiment and prior:
+        return label, SET_IN_USE_TEXT.format(kind, experiment, prior)
+    return label, SET_IN_USE_BARE_TEXT.format(kind)
+
+
+def set_training_facts(*, needs_prior: bool = False, needs_experiment: bool = False, experiment_error: str = "",
+                       prior: str = "", experiment: str = "", total: str = "", memory: str = "",
+                       uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
+                       name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
+                       plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
+    """The facts of the third step's averaged training, those that block first. ``needs_prior``: no prior is in use;
+    ``needs_experiment``: step 1 holds no experiment to train for, or ``experiment_error`` says why it cannot be read.
+    Then the prior in use and the experiment with its family, each one sentence; how long the trainings may take,
+    ``total``; the memory limit; each file under the model's folder git does not hold as committed (``uncommitted``), a
+    warning that never blocks; the other steps' changes not applied; the name's and the fields' facts; and what the plan
+    in use says. The two checks made before today's training, which need the frequency response, are not said: no
+    training on sets of recordings reads it. Reads nothing."""
+    facts = [Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS)] if needs_prior else []
+    if needs_experiment:
+        facts.append(Fact("lock", NEEDS_AN_EXPERIMENT, NEEDS_AN_EXPERIMENT_BLOCKS))
+    elif experiment_error:
+        facts.append(Fact("err", experiment_error, EXPERIMENT_UNREAD_BLOCKS))
+    facts += [Fact("info", said) for said in (prior, experiment, total, memory) if said]
+    facts += [Fact("warn", UNCOMMITTED_TEXT.format(path)) for path in uncommitted]
+    facts += [Fact("warn", said) for said in others_pending if said]
+    return ordered((*facts, *name_facts, *field_facts, *plan_lines))
+
+
 # ── the load view ──
 LOAD_POSTERIOR_WORDS = "Load this posterior"
 NO_POSTERIOR_CHOSEN_TEXT = "Choose a saved posterior."
@@ -1419,4 +1518,4 @@ NOT_WITH_FREQUENCY_BLOCKS = "it does not apply with the frequency response"
 FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, NO_MODEL_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS, NOTHING_TO_CONTINUE_BLOCKS,
                           POSTERIOR_BLOCKS, OTHER_MODEL_POSTERIOR_BLOCKS, NO_SIMULATIONS_KEPT_BLOCKS,
                           NO_ROTATION_BLOCKS, FREQUENCY_ONLY_BLOCKS, NADROWSKI_ONLY_BLOCKS, NO_FORCING_BLOCKS,
-                          NOT_WITH_FREQUENCY_BLOCKS})
+                          NOT_WITH_FREQUENCY_BLOCKS, EXPERIMENT_UNREAD_BLOCKS})

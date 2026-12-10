@@ -1,145 +1,129 @@
-"""Step 3, Training: the training that makes the simulation set and fits the network to it, set up, named and started;
-or a posterior saved before, loaded.
+"""Step 3, Training: an averaged training on sets of recordings set up, named and started; a kept training resumed or an
+average begun and not finished continued; or a posterior saved before loaded, or saved trainings averaged.
 
 The step holds a posterior, and holds it only when a run returns one: the press hands the run the configuration and the
-prior the session holds, and the posterior held before stays in use through the run. A run refused, failed, stopped or
-withdrawn changes nothing that is held, and the name and the note stand as typed.
+prior the session holds and the experiment step 1 holds, and the posterior held before stays in use through the run. A
+run refused, failed, stopped or withdrawn changes nothing that is held, and the name and the note stand as typed.
 
-Two views, each with its one main button: the training, and "Use a saved posterior", which lists the saved posteriors,
-says of the one selected what its record holds and compares the prior it was trained with to the prior in use, and
-loads it with the prior in use. A posterior from a narrowing round asks first, "Cancel" preselected, and the consent
-holds for that load alone. Loading while a posterior is held asks no question about the posterior held: it goes only
-when the loaded one comes back.
+Two views, each with its one main button: the training, and "Use a saved posterior", which lists the saved posteriors
+of the model in use with their kind and what the pass rule said of each, says of the one selected what its record holds
+and compares the prior it was trained with to the prior in use, and loads it; a posterior from a narrowing round asks
+first, "Cancel" preselected, and the consent holds for that load alone. Under the list, "Average saved trainings" offers
+the finished single trainings of the experiment step 1 holds, two to eight of which ticked are averaged into a posterior
+of their own. A draft of today's design, which only a chain of today's narrowing round applies, lists today's
+posteriors there and loads them as today's stage does; its training view says that it needs an experiment.
 
-The form holds what the training stage reads, each as an argument of its call: the batches and the simulations of each,
-the network, whether a saved simulation set is continued, and, folded, the fit's settings, how often the simulations are
-saved and the rotation's three. A setting a training will not read is shown as such and is neither judged nor passed:
-the rotation's three while the rotation is off or the saved set's own is reused. While the simulations are not saved the
-choice of continuing stands at its first choice, greyed, and that choice is what is passed. "Before you start" says what
-the run uses, what it makes, what it does with the saved sets, each set of the model it would not continue with what it
-differs in by the names on screen, how long it should take and the memory it may use.
+The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
+for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
+recorded). "Before you start" says the prior and the experiment it trains for with its family, how long its trainings
+may take on the card, the memory limit, what the checks of the prior read, and, as a warning that never blocks, each
+file under the model's folder git does not hold as committed, since the run's records are then stamped as made from a
+changed tree. A start after the frequency band or the audit of the prior in use read "Failed" asks once whether to
+start anyway, "Cancel" preselected.
 
-A training that kept trainings match asks first, "Cancel" preselected, naming each with where it stopped, and starts a
-new one only on its answer, which leaves each kept training as it is. Else a training that would simulate from
-zero while saved sets of its model exist asks first, "Cancel" preselected, listing each set with what it differs in;
-with "Never" a set these very settings would continue heads the list. A yes hands the stage the consent to start a new
-set; so does a yes to the same question asked again when the stage refuses a new set it finds one setting away from
-another, whose own sentence is then not shown. Never both questions. Before either, a start after the frequency band
-or the audit of the prior in use read "Failed" asks once whether to start anyway, "Cancel" preselected; "Before you
-start" says what those two checks read, and never greys the start. The press's own question asked again after the
-stage's refusal of a new set does not ask it a second time.
+The kept trainings are listed under what the step holds: each kept training on sets of recordings, with which training
+of how many of its average it is, with Resume and Delete; each average begun and not finished whose next training is not
+kept, with Continue; and each kept training of today's design, which the window no longer trains, with Delete alone.
 
-Nothing is read while a run is live: the saved simulation sets, the kept trainings, the run history, the saved
-posteriors' records and the records of earlier trainings are read by the page's reading alone, and the list of saved
-posteriors is read again and moved to a posterior that came into use once its run has ended, whichever page's run
-brought it: this page's, or a narrowing round's. The batches and the
-simulations per batch are remembered as the text of their boxes once a training has started with them; the posterior
-that comes into use is remembered as it comes, and is put back as the list's choice at the next launch.
+Nothing is read while a run is live: the kept trainings, the saved posteriors' records, the pass rule's records and the
+experiment are read by the page's reading alone, and the list of saved posteriors is read again and moved to a posterior
+that came into use once its run has ended, whichever page's run brought it. The trainings and the time for each are
+remembered once a training has started with them; the seed, the name and the note never are. The posterior that comes
+into use is remembered as it comes, and is put back as the list's choice at the next launch.
 """
-import math
-from dataclasses import replace
+import sys
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core import config, orchestrator
+from core import config, orchestrator, rng
 from core.artifacts import Accept, default_store
+from core.artifacts.provenance import uncommitted_under
 from core.refusals import Refusal
 
-from ... import check_lineage, continuing, design, fields, fonts, plans, record_words, settings, style, texts
-from ...memory_limit import computer, limit_words, memory_limit_in_force
-from ...remembered import NUM_RUNS_KEY, POSTERIOR_KEY, RUN_SIZE_KEY, put_many
+from ... import check_lineage, continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
+from ...memory_limit import limit_words, memory_limit_in_force
+from ...remembered import POSTERIOR_KEY, TRAININGS_KEY, WALL_S_KEY, put_many
 from ...reported import reported
-from ...run import ends, history, questions
+from ...run import questions
 from ...run.controller import controller
-from ...run.model import TYPED_EPOCHS_TEXT, RunSpec
+from ...run.model import RunSpec
 from ...run.view import WrappedWords
-from ...step_facts import (CANCEL, CONTINUING, FIT_RULES, LOAD_POSTERIOR_WORDS, NO_POSTERIOR_TEXT, NO_PRIOR_WORDS,
-                           START_WORDS, Fact, SelectionRow, budget_words, held_value, how_long_words, kept_words,
-                           load_facts, narrowed_question, new_set_question, new_training_question, of_this_model,
-                           fit_row_problem, posterior_in_use, saved_posterior_words, set_words, stopped_words,
-                           training_facts, uses_words)
+from ...step_facts import (CANCEL, EXPERIMENT_UNREAD_TEXT, LOAD_POSTERIOR_WORDS, NO_POSTERIOR_SETS_TEXT,
+                           NO_POSTERIOR_TEXT, NO_PRIOR_WORDS, SET_EXPERIMENT_TEXT, SET_PRIOR_TEXT, START_WORDS, Fact,
+                           SelectionRow, family_words, held_value, load_facts, narrowed_question, posterior_in_use,
+                           saved_posterior_words, set_posterior_in_use, set_row_problem, set_total_words,
+                           set_training_facts)
 from ...widgets.artifact_picker import StorePicker
 from ...widgets.ask import ask
-from ...widgets.choice import Choice
-from ...widgets.form import NameAndNote, TickedField
-from ...widgets.labeled_inputs import FloatField, IntField
-from .base import training_spec
-from .help_text import HELP
-from .prior_tab import bounds_in_use, recorded_file
-from .resume import resume_call, resume_draft
+from ...widgets.form import HoursAndMinutes, NameAndNote
+from ...widgets.labeled_inputs import IntField
+from ...widgets.rule_table import Column, RuleTable, TextCell
+from .base import set_training_spec
+from .prior_tab import recorded_file
+from .resume import continue_problems, set_continue_call, set_resume_call
 from .step_page import StepPage
 
 TITLE = "Training"
 TO_LOAD = "Use a saved posterior instead…"
 TO_TRAINING = "Set up a training instead…"
 CHOOSE_POSTERIOR = "Choose a saved posterior"
-SENTENCE = ("Makes the simulation set, then fits the network to it. The result is saved as a posterior: the trained "
-            "network that turns an observation into parameter estimates with their uncertainty.")
-#: "Continue or start new": what each choice says, and the policy the training stage is handed for it.
-RESUME_CHOICES = (("Continue the saved simulation set if there is one", "auto"),
-                  ("Only continue: do not start if there is nothing to continue", "require"),
-                  ("Only start new: do not start if a saved simulation set would be continued", "never"))
-NETWORK_TEXT = "Width and depth open at {} and {} each time PRISM starts. A plan can set them."
-LIMIT_TEXT = "A limit of N lets the fit run N + 1 epochs."
-LIMIT_KEPT_TEXT = "A fit that reaches the limit keeps the network of its last epoch, which may not be its best."
-EXPECTED_TEXT = ("Used only to say when the fit should end. It never limits the fit. Left blank, PRISM takes the "
-                 "epochs of the last finished training of this kind in Records.")
-NO_EARLIER_TEXT = "No earlier training of this kind: the run's page will say only when the fit cannot end before."
-NEVER_TEXT = ("No simulation set is kept or continued. A stop or a failure during simulation loses every simulation; a "
-              "stop or a failure during the fit loses the fit, which cannot be tried again without simulating again; "
-              "and the check 'Use of each part of the input' cannot be run on the posterior.")
-REUSED_TEXT = "Not used: this training reuses the saved simulation set's rotation."
-ROTATION_OFF_TEXT = "Not used: rotation is off."
+SENTENCE = ("Trains the posterior on recordings simulated afresh at every pass; several trainings, each from its own "
+            "seed, are averaged into one.")
+TRAININGS_TEXT = "Each training draws from its own seed; the posterior in use is their average."
+PATIENCE_TEXT = "A training also stops when {} passes bring no improvement."
+SEED_TEXT = "Blank: drawn and recorded."
 PRIOR_IN_USE_TEXT = "Prior in use: {}"
 NEW_POSTERIOR = "The new posterior"
 GO_TO_CHECKS = "Go to Checks"
 STOP_WORDS = "Stop training…"
 KEPT = "kept from last time"
-EPOCHS = "epochs"
 SAVED_WITHOUT_NAME = "It was saved without its name: '{}' was taken while the run was going."
 #: The words beside the main button while a field breaks a rule of the page.
 SETTING_BLOCKS = "a setting cannot be used"
-#: The hint under "Name" after "Continue from batch N" filled the forms.
+#: The hint under "Name" after a narrowing round of today's design filled the forms.
 EARLIER_NAME_TEXT = "The earlier run was named {}."
 #: The name a kept training with none is asked for at Resume, and one whose name another posterior has taken since.
 NAME_TITLE = "Name this training"
 NAME_TEXT = "This kept training has no name yet. A posterior needs one."
 NAME_TAKEN_TEXT = "The name '{}' is now taken by another posterior. This training needs another one."
-#: The list of kept trainings: its heading, its two buttons, and what a row says of a training a run of this window
-#: trains. Delete's question is the run's table's, which the past view of a run that kept a training asks too.
+#: The list of kept trainings: its heading, its buttons, and what a row says of a training a run of this window trains.
+#: Delete's question is the run's table's, which the past view of a run that kept a training asks too.
 KEPT_HEAD = continuing.KEPT_HEADS["training"]
 RESUME_WORDS = "Resume"
 DELETE_WORDS = "Delete"
 RUNNING_TEXT = "Running: a run of this window is training it."
-USES_TEXT = "It uses the settings it was kept with."
+#: The saved view's list of posteriors, and its block that averages saved trainings.
+SAVED_HEAD = "Saved posteriors"
+SAVED_COUNT_TEXT = "Made with the model in use: {:,}"
+SAVED_COLUMNS = ("Name", "Created", "Kind", "Experiment", "Passed the pass rule")
+AVERAGE_HEAD = "Average saved trainings"
+AVERAGE_TEXT = ("Tick 2 to 8 finished single trainings of one experiment. Their average is saved as a new posterior; "
+                "the trainings stay as they are.")
+AVERAGE_NONE_TEXT = "No finished single training of the experiment {} is saved yet."
+AVERAGE_ROW = "{}: made {}, for {}, {} passes"
+AVERAGE_NAME = "Name of the average"
+AVERAGE_TICKED = "{} ticked."
+AVERAGE_WORDS = "Average these"
+STOP_AVERAGING = "Stop averaging"
+#: What the load view says of the posterior selected, beside the prior it was trained with.
+FOR_EXPERIMENT_TEXT = "It was trained for the experiment {}, the one step 1 holds."
+OTHER_EXPERIMENT_TEXT = "It was trained for the experiment {}; step 1 holds {}."
+RULE_PASSED_TEXT = "It passed the pass rule at all {} designs, read last on {}."
+RULE_SOME_TEXT = "It passed the pass rule at {} of {} designs, read last on {}."
+RULE_ROUND_TEXT = "It {} the pass rule at its round's design, read on {}."
+RULE_NONE_TEXT = "The pass rule has not been read of it at its full size."
+SAVED_LINE = "Made {}: {}, for the experiment {}."
+#: The same of a record whose moment cannot be read.
+SAVED_LINE_UNDATED = "{}, for the experiment {}."
 
-# THE SETTINGS A TRAINING READS, in the order the stage checks them, each with its rule's floor: the facts' one table,
-# which a narrowing round reads too.
-_RULES = tuple(FIT_RULES.items())
-#: The rotation's three: read only while the rotation is computed afresh.
-_ROTATION = ("fisher_m", "fisher_dz", "fisher_points")
-#: The budget's three: the reading of the saved simulation sets is made at what they hold.
-_BUDGET = ("num_runs", "run_size_cap", "checkpoint_every")
-_FLOORS = dict(_RULES)
-#: The rows a blank leaves at their choice of nothing, which no rule refuses.
-_BLANK_CHOSEN = ("expected_epochs",)
-
-#: The rows only a training reads: its settings and the choice of continuing.
-_TRAINING_ROWS = ("resume", *(key for key, _ in _RULES))
-
+# THE SETTINGS A TRAINING READS, in the order the stage checks them.
+_SIZES = ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes")
+#: The rows only a training reads.
+_TRAINING_ROWS = (*_SIZES, "seed")
 # Where the window shows this step's runs: Parameter inference, its step Training.
 _PLACE = ("inference", "training")
-
-
-def _quietly(read, *args, **kwargs):
-    """What ``read`` answers, or None when it raises: a history written by hand may hold what no reading foresaw, and
-    the page's reading never raises."""
-    try:
-        return read(*args, **kwargs)
-    except Exception:                        # noqa: BLE001 -- what cannot be read says nothing
-        return None
 
 
 def _made(created) -> str:
@@ -148,6 +132,17 @@ def _made(created) -> str:
         return texts.date_text(datetime.fromisoformat(created).astimezone())
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
+
+
+def _time_words(seconds) -> str:
+    """A time for each training, held in seconds as a plan holds it, as its boxes show it to the nearest minute ("6 h 0
+    min"); "blank" for none."""
+    try:
+        whole = int(round(float(seconds) / 60))
+    except (TypeError, ValueError, OverflowError):
+        return plans.BLANK if seconds is None else str(seconds)
+    hours, minutes = divmod(whole, 60)
+    return f"{hours:,} {HoursAndMinutes.HOURS} {minutes} {HoursAndMinutes.MINUTES}"
 
 
 def _plain(value):
@@ -169,11 +164,18 @@ def _label_of(kind: str, manifest) -> str:
     return record_words.record_label(kind, getattr(manifest, "name", "") or "", made)
 
 
+def _engine(name: str):
+    """The module ``name`` of the set path when this process has loaded it, else None: a run's call is recognised by
+    its function without the page loading the set path to compare it."""
+    return sys.modules.get(f"core.SBI.{name}")
+
+
 class PosteriorPanel(StepPage):
-    """Step 3. The form's rows are read by their field keys; ``resume_choice`` is "Continue or start new"; the line of
-    the prior in use stands in the block for the run. ``post_picker`` lists the saved posteriors; ``view`` is
-    "training" or "load". The page reads what the checks need at its own readings, so the screen does not read them
-    again while the page is in sight."""
+    """Step 3. The form's rows are read by their field keys; the line of the prior in use stands in the block for the
+    run. ``post_picker`` lists the saved posteriors, ``saved_table`` the same with their kind and the pass rule, and
+    ``average_boxes`` the finished single trainings that can be averaged; ``view`` is "training" or "load". The page
+    reads what the checks need at its own readings, so the screen does not read them again while the page is in
+    sight."""
 
     #: Whether the page's reading reads what the checks need, which the screen then leaves to it while it is in sight.
     reads_the_checks = True
@@ -182,73 +184,48 @@ class PosteriorPanel(StepPage):
         super().__init__(screen, TITLE, SENTENCE, step="training", parent=parent)
         self.view = "training"
         self._record: dict = {}              # the saved posterior selected, as the last reading read its record
-        self._matches = ()                   # the kept trainings the last reading found that match the form
-        self._reading = None                 # the saved simulation sets, as the last reading found them at its budget
-        self._never_reading = None           # with "Never", the same at the built-in cadence: which sets exist
-        self._sets_said: dict = {}           # each saved set the last reading found, by its name: its words
-        self._prior_labels: dict = {}        # each prior those sets were made with, by its fingerprint: its label
-        self._per_batch = self._per_epoch = None  # the run history's paces, for this size
-        self._expected = None                # the epochs the last finished training of this kind ran, and its words
-        self._looked = False                 # whether the last reading looked for that training in Records
-        self._last = self._measured = None   # the last run on this computer, and the last that measured its batches
-        self._history_read = False           # whether a reading has read the run history yet
+        self._saved: list = []               # the saved set posteriors of the model in use, as last read, newest first
+        self._saved_ids = None               # their ids, which the list offers; None before the first reading: every
+                                             # set posterior
+        self._rules: list = []               # the pass rule's records, as last read
+        self._experiment = None              # the experiment step 1 holds, as the last reading read it
+        self._experiment_error = ""          # why it could not be read
+        self._uncommitted: tuple = ()        # the files under the model's folder git does not hold as committed
         self._made = None                    # the posterior a run of this page returned, until the run has ended
         self._handed = None                  # the name and the note this page's last training was handed
         self._moved_to = ""                  # the posterior the list was last moved to at a run's end, by its id
         self._lists_wait = False             # the reading after the typing stops reads no kept training
         self._resuming = None                # the kept training a Resume is starting, until its run is dispatched
-        self._last_resumed = None            # the id of the kept training this page's last Resume started
+        self._last_resumed = None            # the id of the kept training or the average this page last took up
+        self._averaging = False              # the run in hand averages saved trainings
         self._kept_rows: list = []           # the list's rows as drawn: (offer, its widgets)
         self._said_on_row: dict = {}         # a refusal said on a kept training's row, by its id, until the next
                                              # reading
+        self._table_moves = False            # the list is moving to the table's selection, or the table to the list's
         self.switch_button = QPushButton()
         self.switch_button.clicked.connect(self._switch)
         self.head.add_action(self.switch_button)
-        self.post_picker = StorePicker("posterior", parent=self, keeps_selection=True, hint=CHOOSE_POSTERIOR)
-        self.resume_choice = Choice()
-        for words, policy in RESUME_CHOICES:
-            self.resume_choice.addItem(words, policy)
-        self._saves = TickedField(IntField(config.TRAINING_CHECKPOINT_EVERY, grouped=True), "Never", 0)
-        # Heard before its row hears it: the choice of continuing is fixed before the page judges the form.
-        self._saves.changed.connect(self._saves_changed)
+        self.post_picker = StorePicker("posterior", parent=self, keeps_selection=True, hint=CHOOSE_POSTERIOR,
+                                       row_filter=self._listed)
+        self.post_picker.combo.currentIndexChanged.connect(self._picker_moved)
         form = self.form
         form.add("posterior", self.post_picker.combo)
         self.posterior_line = form.add_sentence("", under="posterior")
         self.posterior_line.setVisible(False)
-        form.add("num_runs", IntField(config.TRAINING_NUM_RUNS, grouped=True), usual=config.TRAINING_NUM_RUNS,
-                 help_text=HELP["num_runs"])
-        form.add("run_size_cap", TickedField(IntField(config.TRAINING_RUN_SIZE, grouped=True), "Automatic", 0),
-                 usual=config.TRAINING_RUN_SIZE, help_text=HELP["run_size"])
-        form.add("hidden_features", IntField(config.NSF_HIDDEN_FEATURES, grouped=True),
-                 usual=config.NSF_HIDDEN_FEATURES, help_text=HELP["flow_hidden"])
-        form.add("num_transforms", IntField(config.NSF_NUM_TRANSFORMS, grouped=True), usual=config.NSF_NUM_TRANSFORMS,
-                 help_text=HELP["flow_transforms"])
-        form.add_sentence(NETWORK_TEXT.format(config.NSF_HIDDEN_FEATURES, config.NSF_NUM_TRANSFORMS),
-                          under="num_transforms")
-        form.add("resume", self.resume_choice, usual="auto")
-        self.never_line = form.add_sentence(NEVER_TEXT, under="resume")
-        self.never_line.setVisible(False)
-        form.add("learning_rate", FloatField(config.TRAINING_LEARNING_RATE), usual=config.TRAINING_LEARNING_RATE,
-                 folded=True, help_text=HELP["flow_lr"])
-        form.add("stop_after_epochs", IntField(config.TRAINING_STOP_AFTER_EPOCHS, grouped=True),
-                 usual=config.TRAINING_STOP_AFTER_EPOCHS, folded=True, help_text=HELP["flow_patience"])
-        form.add("max_num_epochs", TickedField(IntField(None, grouped=True), "No limit", None), EPOCHS, usual=None,
+        form.add("trainings", IntField(3, grouped=True), usual=3)
+        form.add_sentence(TRAININGS_TEXT, under="trainings")
+        form.add("wall_s", HoursAndMinutes(6, 0), usual=set_readings.WALL_S)
+        # a plan's question and its facts say the time as the boxes show it, never in the seconds the file holds
+        form.rows["wall_s"].words_of = _time_words
+        form.add_sentence(PATIENCE_TEXT.format(set_readings.STOP_AFTER), under="wall_s")
+        form.add("pass_rows", IntField(set_readings.PASS_ROWS, grouped=True), usual=set_readings.PASS_ROWS,
                  folded=True)
-        form.add_sentence(LIMIT_TEXT, under="max_num_epochs")
-        form.add_sentence(LIMIT_KEPT_TEXT, under="max_num_epochs")
-        form.add("expected_epochs", IntField(None, grouped=True), EPOCHS, usual=None, folded=True)
-        form.add_sentence(EXPECTED_TEXT, under="expected_epochs")
-        self.no_earlier_line = form.add_sentence(NO_EARLIER_TEXT, under="expected_epochs")
-        self.no_earlier_line.setVisible(False)
-        form.add("checkpoint_every", self._saves, usual=config.TRAINING_CHECKPOINT_EVERY, folded=True)
-        form.add("fisher_m", IntField(config.REPARAM_FISHER_M, grouped=True), usual=config.REPARAM_FISHER_M,
-                 folded=True, help_text=HELP["fisher_m"])
-        form.add("fisher_dz", FloatField(config.REPARAM_FISHER_DZ), usual=config.REPARAM_FISHER_DZ, folded=True,
-                 help_text=HELP["fisher_dz"])
-        form.add("fisher_points", IntField(config.REPARAM_FISHER_POINTS, grouped=True),
-                 usual=config.REPARAM_FISHER_POINTS, folded=True, help_text=HELP["fisher_points"])
-        self.rotation_line = form.add_sentence("", under="fisher_points")
-        self.rotation_line.setVisible(False)
+        form.add("validation_rows", IntField(set_readings.VALIDATION_ROWS, grouped=True),
+                 usual=set_readings.VALIDATION_ROWS, folded=True)
+        form.add("max_passes", IntField(set_readings.MAX_PASSES, grouped=True), usual=set_readings.MAX_PASSES,
+                 folded=True)
+        form.add("seed", IntField(None), usual=None, folded=True)
+        form.add_sentence(SEED_TEXT, under="seed")
         form.set_side_heading(NEW_POSTERIOR)
         self._names = NameAndNote("posterior", required=True)
         self.use_names(self._names)
@@ -262,9 +239,64 @@ class PosteriorPanel(StepPage):
         self._kept_lines.addWidget(self.kept_head)
         self.kept_block.setVisible(False)
         self._body.insertWidget(self._body.indexOf(self.in_use) + 1, self.kept_block)
+        self._build_the_saved()
         self.restore_settings(settings.settings())
         self._apply_view("training")
         self.refresh_local_gates()
+
+    def _build_the_saved(self) -> None:
+        """The saved view's list of set posteriors and its block that averages saved trainings, after the form."""
+        self.saved_block = QWidget()
+        lines = QVBoxLayout(self.saved_block)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(design.scaled(design.GAP["head_table"]))
+        head = style.set_class(QLabel(SAVED_HEAD), cls="head")
+        head.setFont(fonts.inter("head"))
+        self.saved_count = style.set_class(QLabel(""), cls="quiet")
+        lines.addWidget(head)
+        lines.addWidget(self.saved_count)
+        self.saved_table = RuleTable([Column(SAVED_COLUMNS[0], "fit", wrap=True), Column(SAVED_COLUMNS[1], "fit"),
+                                      Column(SAVED_COLUMNS[2], "fit"), Column(SAVED_COLUMNS[3], "fit", wrap=True),
+                                      Column(SAVED_COLUMNS[4])])
+        self.saved_table.view.selectionModel().selectionChanged.connect(self._table_selected)
+        lines.addWidget(self.saved_table)
+        self.average_block = QWidget()
+        rows = QVBoxLayout(self.average_block)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(design.scaled(design.GAP["field_message"]))
+        head = style.set_class(QLabel(AVERAGE_HEAD), cls="head")
+        head.setFont(fonts.inter("head"))
+        rows.addWidget(head)
+        self._average_lines = QVBoxLayout()
+        self._average_lines.setContentsMargins(0, 0, 0, 0)
+        rows.addLayout(self._average_lines)
+        self.average_boxes: list = []        # (its posterior's id, its box), newest first
+        self.average_none = style.set_class(WrappedWords(), cls="quiet")
+        rows.addWidget(self.average_none)
+        self.average_text = style.set_class(WrappedWords(), cls="quiet")
+        self.average_text.setText(AVERAGE_TEXT)
+        rows.addWidget(self.average_text)
+        name_row = QHBoxLayout()
+        name_row.setContentsMargins(0, 0, 0, 0)
+        name_row.addWidget(QLabel(AVERAGE_NAME))
+        self.average_name = QLineEdit()
+        name_row.addWidget(self.average_name, 1)
+        rows.addLayout(name_row)
+        press_row = QHBoxLayout()
+        press_row.setContentsMargins(0, 0, 0, 0)
+        self.average_ticked = QLabel(AVERAGE_TICKED.format(0))
+        self.average_button = QPushButton(AVERAGE_WORDS)
+        self.average_button.clicked.connect(self.average_pressed)
+        press_row.addWidget(self.average_ticked)
+        press_row.addWidget(self.average_button)
+        press_row.addStretch(1)
+        rows.addLayout(press_row)
+        self.average_said = style.set_class(WrappedWords(), cls="quiet")
+        self.average_said.setVisible(False)
+        rows.addWidget(self.average_said)
+        at = self._body.indexOf(self.form) + 1
+        self._body.insertWidget(at, self.saved_block)
+        self._body.insertWidget(at + 1, self.average_block)
 
     # ── what the step holds ──
     def _held(self) -> tuple:
@@ -274,60 +306,26 @@ class PosteriorPanel(StepPage):
         cfg, prior = getattr(session, "cfg", None), getattr(session, "inf_prior", None)
         return (cfg, prior) if cfg is not None and prior is not None else (None, None)
 
-    def _never(self) -> bool:
-        """Whether the simulations of this training are not saved: "Never", or a typed 0."""
-        return self._saves.value_or_none() == 0
+    def _draft(self):
+        return getattr(getattr(self._screen, "session", None), "draft", None)
 
-    def _resume(self) -> str:
-        """The policy "Continue or start new" hands the stage: always the first while the simulations are not saved."""
-        return "auto" if self._never() else (self.resume_choice.currentData() or "auto")
+    def _new_design(self) -> bool:
+        """Whether step 1 holds a draft that trains for an experiment: a draft of today's design, which only a chain of
+        today's narrowing round applies, does not."""
+        experiment = getattr(self._draft(), "experiment", "")
+        return isinstance(experiment, str) and bool(experiment)
 
-    def _rotation_unused(self) -> str:
-        """Why the rotation's three settings are not read by this training, in a sentence; "" when they are: while the
-        rotation is off in the configuration held, and while the reading that stands says the saved set is continued,
-        whose own rotation is reused."""
-        cfg = self._held()[0]
-        rotate = getattr(cfg, "reparam_rotate", None)
-        if rotate is not None and not rotate:
-            return ROTATION_OFF_TEXT
-        if not self._never() and getattr(self._standing_reading(), "checkpoint", None) in CONTINUING:
-            return REUSED_TEXT
-        return ""
-
-    def _ruled(self) -> tuple:
-        """The settings the press reads, by field key, in the table's order: the rotation's only while they are used."""
-        unused = bool(self._rotation_unused())
-        return tuple((key, floor) for key, floor in _RULES if not (unused and key in _ROTATION))
-
-    def _budget(self) -> "tuple[int, int, int] | None":
-        """The batches, the simulations per batch and the batches between two saves the form holds, each passing its
-        rule; None while any does not. Judged from those three rows alone, which no other setting changes."""
-        rows = self.form.rows
-        if any(self._row_problem(key, _FLOORS[key]) is not None for key in _BUDGET):
-            return None
-        values = tuple(rows[key].value() for key in _BUDGET)
-        return None if None in values else values
-
-    def _standing_reading(self):
-        """The last reading of the saved simulation sets while the budget it was made at can be read: None while a box
-        of the budget is out of its rule. The facts and the rotation's three both stand on it."""
-        return self._reading if self._budget() is not None else None
+    def _listed(self, summary) -> bool:
+        """Whether the list of saved posteriors offers ``summary``: of the new design, a set posterior of the model in
+        use (every set posterior before the first reading, so that the one remembered is put back); of today's
+        design, one of today's."""
+        if not self._new_design() and self._draft() is not None:
+            return summary.mode != "sets"
+        return summary.mode == "sets" and (self._saved_ids is None or summary.id in self._saved_ids)
 
     # ── what a page answers ──
     def main_words(self) -> str:
-        """"Load this posterior"; or, with "Only continue" and the saved set of these settings unfinished, "Continue
-        from batch N" at the batches the reading found, and with it whole "Fit again on the saved simulations"; else
-        "Start training"."""
-        if self.view == "load":
-            return LOAD_POSTERIOR_WORDS
-        reading = self._standing_reading()
-        if not self._never() and self._resume() == "require" and reading is not None:
-            state = getattr(reading, "checkpoint", None)
-            if state == "resume_partial":
-                return continuing.CONTINUE_BUTTON.format(texts.number_text(getattr(reading, "batches_done", 0) or 0))
-            if state == "resume_complete":
-                return continuing.FIT_AGAIN_BUTTON
-        return START_WORDS
+        return LOAD_POSTERIOR_WORDS if self.view == "load" else START_WORDS
 
     def nothing_to_apply(self) -> bool:
         """The load view holds the posterior selected: a load would change nothing."""
@@ -349,19 +347,18 @@ class PosteriorPanel(StepPage):
         return record_words.label_of(getattr(self.session, "posterior", None)) or str(value)
 
     def plan_fields(self) -> dict:
-        return {key: self.form.rows[key] for key, _ in _RULES}
+        return {key: self.form.rows[key] for key in _SIZES}
 
     def plan_read(self, applied: bool) -> dict:
-        """What a training reads of this step's form: its settings, the rotation's three only while they are read. A
-        load reads none of them."""
+        """What a training reads of this step's form: its sizes. A load reads none of them."""
         if applied or self.view == "load":
             return {}
-        return {key: self.form.rows[key].value() for key, _ in self._ruled()}
+        return {key: self.form.rows[key].value() for key in _SIZES}
 
     def in_use_words(self) -> tuple:
         posterior = getattr(self.session, "posterior", None)
         if posterior is None:
-            return "", NO_POSTERIOR_TEXT
+            return "", NO_POSTERIOR_SETS_TEXT if self._new_design() or self._draft() is None else NO_POSTERIOR_TEXT
         manifest = getattr(posterior, "manifest", None)
         body, made_for = getattr(manifest, "body", None), getattr(manifest, "config", None)
         parents = getattr(manifest, "parents", None)
@@ -370,180 +367,160 @@ class PosteriorPanel(StepPage):
         named = ""
         if prior is not None and trained_with is not None and trained_with == getattr(prior, "id", None):
             named = getattr(prior, "name", None) or record_words.label_of(prior)
+        label = record_words.label_of(posterior)
+        if set_readings.is_sets(manifest):
+            return set_posterior_in_use(label, set_readings.posterior_kind(manifest),
+                                        set_readings.experiment_of(manifest), named)
         body = body if isinstance(body, dict) else {}
-        return posterior_in_use(record_words.label_of(posterior), body.get("training"), made_for, named,
-                                narrowed=body.get("amortized") is False)
+        return posterior_in_use(label, body.get("training"), made_for, named, narrowed=body.get("amortized") is False)
 
     def problems(self) -> dict:
         """Every rule the form breaks now, by field key in the order a press reads them: the line under the field, built
-        from its row's label, and what the press says, the same with the value it found and the usual one. A setting the
-        training will not read breaks none, and a blank expected epochs is a choice. The load view says none of them:
-        its facts are its own."""
+        from its row's label, and what the press says, the same with the value it found. A blank seed is a choice. The
+        load view says none of them: its facts are its own."""
         found = {}
-        for key, minimum in self._ruled():
-            problem = self._row_problem(key, minimum)
+        for key in _TRAINING_ROWS:
+            problem = self._row_problem(key)
             if problem is not None:
                 found[key] = problem
         return found
 
-    def _row_problem(self, key: str, minimum) -> "tuple[str, str] | None":
-        """The rule the row ``key`` breaks now, as ``problems`` gives it, by the facts' one table of a fit's rules; None
-        for none. A blank expected epochs is a choice."""
+    def _row_problem(self, key: str) -> "tuple[str, str] | None":
+        """The rule the row ``key`` breaks now, as ``problems`` gives it; None for none."""
         row = self.form.rows[key]
-        if key in _BLANK_CHOSEN and not row.widget.text().strip():
+        if key == "wall_s":
+            reading = row.reading()
+            return None if reading is None else (reading, reading)
+        if key == "seed":
+            if not row.widget.text().strip():
+                return None
+            reading = row.reading()
+            if reading is not None:
+                return reading, reading
+            try:
+                rng.require_seed(row.value())
+            except Refusal:
+                line = f"{row.label_text()} must be a whole number from 0 to {rng.SEED_MAX:,}."
+                return line, f"{line[:-1]}; got {row.widget.text().strip()}."
             return None
-        return fit_row_problem(key, row.value(), label=row.label_text(), reading=row.reading())
-
+        return set_row_problem(key, row.value(), label=row.label_text(), reading=row.reading())
 
     def facts_from_form(self) -> tuple:
         """The facts of the step as the form, the session and the last reading stand: the rules under their fields and
-        what stands under them; what the run uses and makes; what it does with the saved sets; how long it takes; the
-        memory limit and the last run; the other steps' changes not applied; the name and the note. In the load view,
-        the saved posterior selected as the last reading read it, against the prior in use."""
+        what stands under them; the prior and the experiment the training uses; how long its trainings may take; the
+        memory limit; the files under the model's folder not committed; the other steps' changes not applied; the name
+        and the note. In the load view, the saved posterior selected as the last
+        reading read it, against the prior and the experiment in use."""
         if self.view == "load":
             return self._load_facts()
         found = self.problems()
-        unused = self._rotation_unused()
         for key, row in self.form.rows.items():
-            if row.widget is None or key in ("name", "note"):
+            if row.widget is None or key in ("name", "note", "posterior"):
                 continue
             if key in found:
                 row.set_line("err", found[key][0])
             else:
                 row.set_line("", "")
             row.set_origin(KEPT if row.kept else "")
-        for key in _ROTATION:
-            self.form.rows[key].widget.setEnabled(not unused)
-        self.rotation_line.set_text(unused)
-        self.rotation_line.setVisible(bool(unused))
         cfg, prior = self._held()
-        reading = self._standing_reading()
         rows = self.form.rows
-        batches = None if "num_runs" in found else rows["num_runs"].value()
-        width = getattr(reading, "width", None)
-        typed = rows["expected_epochs"].value() if "expected_epochs" not in found else None
-        self.no_earlier_line.setVisible(self._looked and typed is None and self._expected is None)
-        uses = budget = how_long = ""
-        if cfg is not None:
-            uses = uses_words(model=getattr(cfg, "model", None), bounds=bounds_in_use(cfg),
-                              prior=getattr(prior, "name", None) or record_words.label_of(prior),
-                              kind=getattr(cfg, "observation_mode", None), slots=getattr(cfg, "chi_k_pad", None),
-                              rotate=getattr(cfg, "reparam_rotate", None))
-            budget = budget_words(batches, width, getattr(cfg, "observation_mode", None),
-                                  getattr(cfg, "chi_k_pad", None))
-        if reading is not None and batches is not None:
-            state, done = getattr(reading, "checkpoint", None), getattr(reading, "batches_done", 0) or 0
-            to_do = 0 if state == "resume_complete" and not self._never() else (
-                batches - done if state == "resume_partial" and not self._never() else batches)
-            epochs = typed if typed is not None else (self._expected[0] if self._expected else None)
-            how_long = how_long_words(per_batch=self._per_batch, per_epoch=self._per_epoch, batches=to_do,
-                                      epochs=epochs)
-        memory = limit_words(memory_limit_in_force())
-        if self._history_read:
-            memory = f"{memory} {ends.last_run_sentence(self._last, self._measured)}"
+        prior_words = experiment_words = ""
+        if prior is not None:
+            count = len(getattr(cfg, "params_dict", None) or {}) + len(getattr(cfg, "rescale_params", None) or {})
+            prior_words = SET_PRIOR_TEXT.format(getattr(prior, "name", None) or record_words.label_of(prior),
+                                                format(count, ","))
+        read = self._experiment
+        if read is not None:
+            experiment_words = SET_EXPERIMENT_TEXT.format(read.name, family_words(read.family, read.frame_interval))
+        total = "" if found.keys() & {"trainings", "wall_s"} else set_total_words(rows["trainings"].value(),
+                                                                                  rows["wall_s"].value())
         field_facts = [Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()]
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
-        differences = {one.name: self._differs(one) for one in of_this_model(getattr(reading, "sibling_diffs", ()))}
-        return training_facts(needs_prior=prior is None, uses=uses, budget=budget, reading=reading,
-                              never=self._never(), resume=self._resume(), batches=batches, differences=differences,
-                              how_long=how_long, memory=memory, checks=self._pre_run(),
-                              others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
-                              plan_lines=self.plan_lines())
+        return set_training_facts(needs_prior=prior is None, needs_experiment=not self._new_design(),
+                                  experiment_error=self._experiment_error, prior=prior_words,
+                                  experiment=experiment_words, total=total,
+                                  memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
+                                  others_pending=self._others_pending(), name_facts=names,
+                                  field_facts=field_facts, plan_lines=self.plan_lines())
 
     def _pre_run_rows(self) -> "tuple | None":
         """The checks' rows for the prior in use alone, as the screen last read them; None before its first reading."""
         rows = getattr(self._screen, "pre_run_rows", None)
         return rows() if callable(rows) else None
 
-    def _pre_run(self) -> tuple:
-        """What "Before you start" says of the frequency band and the audit for the prior in use: nothing while no prior
-        is held, and nothing before the screen has read the checks. Reads nothing."""
-        rows = self._pre_run_rows()
-        if rows is None or self._held()[1] is None:
-            return ()
-        return (check_lineage.pre_run_fact(rows),)
-
     def _load_facts(self) -> tuple:
-        """The facts of the load view: what blocks a load, and the prior the posterior selected was trained with
-        against the prior in use, as the last reading read its record."""
+        """The facts of the load view: what blocks a load, the prior the posterior selected was trained with against the
+        prior in use, the experiment it was trained for against step 1's, and what the pass rule said of it, as the
+        last reading read its record."""
         for key, row in self.form.rows.items():
             if row.widget is not None and key not in ("name", "note"):
                 row.set_origin(KEPT if row.kept else "")
         prior = self._held()[1]
         record = self._record if self._record.get("key") == self.post_picker.key() else {}
-        return load_facts(needs_prior=prior is None, chosen=bool(self.post_picker.key()),
-                          saved=self.post_picker.has_entries(), error=record.get("error", ""),
-                          record_model=record.get("model"), model=getattr(self._held()[0], "model", None),
-                          trained_with=record.get("trained_with"), trained_with_label=record.get("prior_label", ""),
-                          in_use=getattr(prior, "id", None),
-                          in_use_label=getattr(prior, "name", None) or record_words.label_of(prior),
-                          others_pending=self._others_pending(), plan_lines=self.plan_lines())
+        facts = load_facts(needs_prior=prior is None, chosen=bool(self.post_picker.key()),
+                           saved=self.post_picker.has_entries(), error=record.get("error", ""),
+                           record_model=record.get("model"), model=getattr(self._held()[0], "model", None),
+                           trained_with=record.get("trained_with"), trained_with_label=record.get("prior_label", ""),
+                           in_use=getattr(prior, "id", None),
+                           in_use_label=getattr(prior, "name", None) or record_words.label_of(prior),
+                           others_pending=self._others_pending(), plan_lines=self.plan_lines())
+        if record.get("sets") and not record.get("error"):
+            more = []
+            held = getattr(self._draft(), "experiment", "")
+            trained_for = record.get("experiment", "")
+            if trained_for and held:
+                more.append(Fact("info", FOR_EXPERIMENT_TEXT.format(trained_for)) if trained_for == held
+                            else Fact("warn", OTHER_EXPERIMENT_TEXT.format(trained_for, held)))
+            more.append(Fact("info", self._rule_words(record.get("rule"))))
+            facts = (*facts, *more)
+        return facts
 
-    def _differs(self, one) -> tuple:
-        """What the saved set ``one`` differs in, line by line, by the names on screen: its limits by the parameters of
-        the configuration held, its prior by the label the last reading found for it."""
-        cfg = self._held()[0]
-        names = [*(getattr(cfg, "params_dict", None) or {}), *(getattr(cfg, "rescale_params", None) or {})]
-        return fields.difference_lines(getattr(one, "fields", ()), prior_label=self._prior_labels.get, param_keys=names)
+    def _rule_words(self, reading) -> str:
+        """What the pass rule said of a posterior, in a sentence of the load view, with when its newest deciding record
+        was made."""
+        if reading is None or reading.of == 0:
+            return RULE_NONE_TEXT
+        created = {m.id: str(m.created) for m in self._rules}
+        moments = [created[one.record] for one in reading.designs if one.deciding and one.record in created]
+        made = _made(max(moments)) if moments else ""
+        if reading.narrowed:
+            return RULE_ROUND_TEXT.format("passed" if reading.passed else "failed", made)
+        designs = len([one for one in reading.designs if one.deciding])
+        if reading.passed == designs:
+            return RULE_PASSED_TEXT.format(designs, made)
+        return RULE_SOME_TEXT.format(reading.passed, designs, made)
 
     # ── the reading of the disk ──
     def read_disk(self) -> None:
-        """What the run history and the kept trainings offer, and what the checks need, each read by the screen; the run
-        history (the last run on this computer and the last that measured its batches); and, while a prior is held and
-        the budget passes its rules, the saved simulation sets at this budget, the run history's paces for this size,
-        and the epochs the last finished training of this kind ran: only then has it looked for one. The reading after
-        the typing stops reads neither what is offered nor what the checks need: typing makes no record."""
+        """What the run history and the kept trainings offer, and what the checks need, each read by the screen; in the
+        load view the saved posteriors and what the pass rule said of each; else the experiment step 1 holds and the
+        files under the model's folder git does not hold as committed. The reading after the typing stops reads neither
+        what is offered nor what the checks need, nor git: typing makes no record and no file."""
         if not self._lists_wait and self._screen is not None and hasattr(self._screen, "read_offers"):
             self._said_on_row = {}
             self._screen.read_offers()
         if not self._lists_wait and self._screen is not None and hasattr(self._screen, "read_checks"):
             self._screen.read_checks()
         if self.view == "load":
-            self._read_the_record()
+            self._read_the_saved()
             return
-        folder, here = controller().folder(), computer()
-        self._last, self._measured = history.last_on(folder, here), history.last_measured_on(folder, here)
-        self._history_read = True
-        self._reading = self._never_reading = self._per_batch = self._per_epoch = self._expected = None
-        self._sets_said, self._prior_labels, self._matches = {}, {}, ()
-        self._looked = False
-        cfg, prior = self._held()
-        budget = self._budget()
-        if prior is None or budget is None:
+        self._read_the_experiment()
+        if not self._lists_wait:
+            draft = self._draft()
+            found = uncommitted_under(config.model_folder(draft.model)) if self._new_design() else None
+            self._uncommitted = tuple(found or ())
+
+    def _read_the_experiment(self) -> None:
+        """The experiment step 1 holds, read from its file, or why it cannot be read."""
+        self._experiment, self._experiment_error = None, ""
+        if not self._new_design():
             return
-        num_runs, cap, cadence = budget
-        self._reading = orchestrator.training_reading(cfg, prior, num_runs=num_runs, run_size_cap=cap,
-                                                      checkpoint_every=cadence)
-        if self._never():
-            # The simulations are not saved, so the reading reads no set: the sets that exist are read at the cadence
-            # the saves are usually made at, for the question a start asks.
-            self._never_reading = orchestrator.training_reading(
-                cfg, prior, num_runs=num_runs, run_size_cap=cap,
-                checkpoint_every=self.form.rows["checkpoint_every"].usual())
-        self._read_the_sets(prior)
-        if getattr(self._reading, "checkpoint", None) == "resume_complete":
-            # A kept training matches only a set of these settings that is whole: only then can one match.
-            values = self._stage_values()
-            self._matches = orchestrator.matching_fits(
-                cfg, prior, num_runs=num_runs, run_size_cap=cap, checkpoint_every=cadence,
-                **{key: values.get(key) for key in ("hidden_features", "num_transforms", "learning_rate",
-                                                    "stop_after_epochs", "max_num_epochs")})
-        width = getattr(self._reading, "width", None)
-        if width:
-            self._per_batch = _quietly(history.estimate, folder, word="Training", per="batch",
-                                       size={"per_batch": width})
-            network = tuple(self.form.rows[key].value() for key in ("hidden_features", "num_transforms"))
-            if None not in network and not self.problems().keys() & {"hidden_features", "num_transforms"}:
-                self._per_epoch = _quietly(history.estimate, folder, word="Training", per="epoch",
-                                           size={"network": network, "simulations": num_runs * width})
+        draft = self._draft()
         try:
-            spec = self.run_spec(orchestrator.build_posterior, cfg, prior, None, True, **self._stage_values())
-        except Exception:                    # noqa: BLE001 -- a configuration that cannot say its kind has no last
-                                             # training
-            return
-        # The last finished training's alone: the epochs typed are the form's, read at each drawing.
-        self._expected = controller().expected_epochs(replace(spec, expected_epochs=None))
-        self._looked = True
+            self._experiment = draft.read_experiment()
+        except Exception as error:           # noqa: BLE001 -- said in "Before you start", never raised
+            self._experiment_error = EXPERIMENT_UNREAD_TEXT.format(
+                draft.experiment, str(getattr(error, "message", None) or error))
 
     def _timer_fired(self) -> None:
         """The reading after the typing stops reads no kept training: typing makes none."""
@@ -553,10 +530,171 @@ class PosteriorPanel(StepPage):
         finally:
             self._lists_wait = False
 
+    def _read_the_saved(self) -> None:
+        """The saved set posteriors of the model in use, newest first, with their kind, their experiment and what the
+        pass rule said of each; the finished single trainings of step 1's experiment that can be averaged; the list of
+        saved posteriors read again, keeping the one selected; and its record, as the line under the list says it and
+        the load's facts read it. What cannot be read is said, never raised."""
+        store = default_store()
+        draft = self._draft()
+        self._saved, self._rules = [], []
+        if self._new_design():
+            model = str(getattr(draft, "model", "")).upper()
+            try:
+                rows = [row for row in store.list("posterior") if row.finished and row.mode == "sets"]
+                manifests = [store.get("posterior", row.id) for row in rows]
+                self._rules = [store.get("diagnostic", row.id) for row in store.list("diagnostic")
+                               if row.complete and row.variant == set_readings.VARIANT]
+            except Exception:                # noqa: BLE001 -- a store that cannot be read lists nothing
+                manifests = []
+            self._saved = sorted((m for m in manifests if str((m.config or {}).get("model", "")).upper() == model),
+                                 key=lambda m: str(m.created), reverse=True)
+        self._saved_ids = frozenset(m.id for m in self._saved)
+        self._fill_the_table()
+        self._fill_the_average()
+        self.post_picker.refresh()
+        self._select_in_table(self.post_picker.key())
+        self._read_the_record()
+
+    def _fill_the_table(self) -> None:
+        rows = []
+        for m in self._saved:
+            reading = set_readings.pass_rule_of(self._rules, m.id, narrowed=set_readings.is_narrowed(m))
+            rows.append([TextCell(_label_of("posterior", m), elide="middle"), TextCell(_made(m.created)),
+                         TextCell(set_readings.posterior_kind(m)), TextCell(set_readings.experiment_of(m)),
+                         TextCell(reading.words)])
+        self._table_moves = True
+        try:
+            self.saved_table.set_rows(rows)
+        finally:
+            self._table_moves = False
+        self.saved_count.setText(SAVED_COUNT_TEXT.format(len(rows)))
+
+    def averageable(self) -> list:
+        """The saved trainings the saved view offers to average, newest first: finished single trainings, neither
+        averages nor narrowed, of the experiment step 1 holds."""
+        held = getattr(self._draft(), "experiment", "")
+        return [m for m in self._saved if set_readings.posterior_kind(m) == set_readings.ONE_TRAINING
+                and set_readings.experiment_of(m) == held]
+
+    def _fill_the_average(self) -> None:
+        """One box for each training that can be averaged, ticked as it was when it stays offered."""
+        ticked = {ident for ident, box in self.average_boxes if box.isChecked()}
+        for _ident, box in self.average_boxes:
+            box.hide()
+            self._average_lines.removeWidget(box)
+            box.deleteLater()
+        self.average_boxes = []
+        for m in self.averageable():
+            passes = ((m.body or {}).get("training") or {}).get("passes")
+            box = QCheckBox(AVERAGE_ROW.format(_label_of("posterior", m), _made(m.created),
+                                               set_readings.experiment_of(m),
+                                               texts.number_text(passes) if type(passes) is int else "?"))
+            box.setChecked(m.id in ticked)
+            box.toggled.connect(self._average_ticked)
+            self._average_lines.addWidget(box)
+            self.average_boxes.append((m.id, box))
+        held = getattr(self._draft(), "experiment", "")
+        self.average_none.setText(AVERAGE_NONE_TEXT.format(held))
+        self.average_none.setVisible(not self.average_boxes)
+        self._average_ticked()
+        self._a_stop_joined()
+
+    def ticked(self) -> list:
+        """The ids of the trainings ticked to average, in the list's order."""
+        return [ident for ident, box in self.average_boxes if box.isChecked()]
+
+    def _average_ticked(self, *_args) -> None:
+        count = len(self.ticked())
+        self.average_ticked.setText(AVERAGE_TICKED.format(count))
+        self.average_button.setEnabled(set_readings.FEWEST_AVERAGED <= count <= set_readings.MOST_TRAININGS
+                                       and not controller().is_live() and self._held()[0] is not None)
+
+    def _select_in_table(self, ident: str) -> None:
+        at = next((index for index, m in enumerate(self._saved) if m.id == ident), None)
+        self._table_moves = True
+        try:
+            self.saved_table.select_row(at)
+        finally:
+            self._table_moves = False
+
+    def _table_selected(self, *_args) -> None:
+        """A row of the table selected: the list of saved posteriors moves to it."""
+        if self._table_moves:
+            return
+        at = self.saved_table.selected_row()
+        if at is None or not 0 <= at < len(self._saved):
+            return
+        self._table_moves = True
+        try:
+            self.post_picker.restore_key(self._saved[at].id)
+        finally:
+            self._table_moves = False
+        self._edited()
+
+    def _picker_moved(self, *_args) -> None:
+        """The list of saved posteriors moved: the table selects the same posterior."""
+        if not self._table_moves:
+            self._select_in_table(self.post_picker.key())
+
+    def _read_the_record(self) -> None:
+        """The record of the saved posterior selected, as the line under the list says it and the load's facts read it:
+        when it was made and for which model, its kind and the experiment it was trained for, the prior it was trained
+        with by its label, from a narrowing round the observation it was narrowed around, and what the pass rule said
+        of it; one of today's design, which a chain of today's design lists, as today's line says it: what it reads,
+        its network, its simulations and the bounds file. What cannot be read is said, never raised."""
+        key = self.post_picker.key()
+        self._record = {"key": key}
+        self.posterior_line.set_text("")
+        self.posterior_line.setVisible(False)
+        if not key:
+            return
+        store = default_store()
+        try:
+            manifest = store.get("posterior", key)
+            body = dict(manifest.body)
+        except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
+            self._record["error"] = f"The posterior cannot be read: {type(error).__name__}: {error}"
+            return
+        parents, made_for = dict(manifest.parents or {}), dict(manifest.config or {})
+        record = self._record
+        sets = set_readings.is_sets(manifest)
+        record.update(model=made_for.get("model"), trained_with=parents.get("prior"),
+                      label=_label_of("posterior", manifest), prior_label="", observation="", sets=sets,
+                      narrowed=set_readings.is_narrowed(manifest) if sets else body.get("amortized") is False)
+        for kind, ref, slot in (("prior", parents.get("prior"), "prior_label"),
+                                ("observation", parents.get("observation") if record["narrowed"] else None,
+                                 "observation")):
+            if ref:
+                try:
+                    record[slot] = _label_of(kind, store.get(kind, ref))
+                except Exception:            # noqa: BLE001 -- a record no longer in Records is said so
+                    pass
+        if record["sets"]:
+            record["experiment"] = set_readings.experiment_of(manifest)
+            record["rule"] = set_readings.pass_rule_of(self._rules, key, narrowed=record["narrowed"])
+            made, kind = _made(manifest.created), set_readings.posterior_kind(manifest)
+            trained_for = record["experiment"] or "unknown"
+            self.posterior_line.set_text(SAVED_LINE.format(made, kind, trained_for) if made
+                                         else SAVED_LINE_UNDATED.format(kind, trained_for))
+            self.posterior_line.setVisible(True)
+            return
+        training = body.get("training") if isinstance(body.get("training"), dict) else {}
+        runs, size = training.get("n_runs"), training.get("run_size")
+        simulations = runs * size if isinstance(runs, int) and isinstance(size, int) else None
+        inputs = manifest.inputs if isinstance(manifest.inputs, dict) else {}
+        self.posterior_line.set_text(saved_posterior_words(
+            made=_made(manifest.created), model=made_for.get("model"), kind=body.get("mode"),
+            network=(training.get("hidden_features"), training.get("num_transforms")), simulations=simulations,
+            prior=record["prior_label"] or (NO_PRIOR_WORDS if parents.get("prior") else ""),
+            bounds=recorded_file(inputs.get("bounds")), narrowed=record["narrowed"], observation=record["observation"]))
+        self.posterior_line.setVisible(True)
+
     def kept_offers(self) -> tuple:
-        """The kept trainings the list shows, as the screen last read them, newest first: ordinary trainings alone, a
-        kept narrowing round standing on its own page."""
-        return tuple(offer for offer in (getattr(self._screen, "offers", tuple)() or ()) if offer.kind == "resume")
+        """The kept trainings and the averages to continue the list shows, as the screen last read them, newest first:
+        a kept narrowing round standing on its own page."""
+        return tuple(offer for offer in (getattr(self._screen, "offers", tuple)() or ())
+                     if offer.kind in ("resume", "average") and offer.step == "training")
 
     def redraw(self) -> None:
         """What every page draws, then the list of kept trainings as last read."""
@@ -564,13 +702,13 @@ class PosteriorPanel(StepPage):
         self._draw_the_kept()
 
     def _draw_the_kept(self) -> None:
-        """One row for each kept training: its label, what it says, why it cannot be resumed, then "Resume" and
-        "Delete"; a kept training a live run of this window trains reads
-        "running" and offers nothing. Reads nothing; rows made again only when the list's trainings change, and the Tab
-        key's order then with them."""
+        """One row for each kept training or average to continue: its headline, what it says, why it cannot be taken up,
+        then its button ("Resume" or "Continue") and "Delete" for a kept training; one a live run of this window trains
+        reads "running" and offers nothing. Reads nothing; rows made again only when the list's offers change, and the
+        Tab key's order then with them."""
         offers, live = self.kept_offers(), controller().is_live()
-        training = (getattr(getattr(controller().model, "spec", None), "kwargs", None) or {}).get("resume_fit") \
-            if live else None
+        kwargs = (getattr(getattr(controller().model, "spec", None), "kwargs", None) or {}) if live else {}
+        training = {kwargs.get("resume_fit"), kwargs.get("continue_after")} - {None}
         if [offer for offer, _parts in self._kept_rows] != list(offers):
             for _offer, parts in self._kept_rows:
                 # Hidden and taken out of the list, never set loose: a row set loose stands in no window, and the
@@ -583,13 +721,13 @@ class PosteriorPanel(StepPage):
                 self._kept_lines.addWidget(parts["row"])
             self._a_stop_joined()
         for offer, parts in self._kept_rows:
-            running = offer.kept == training
+            running = offer.kept in training
             said = self._said_on_row.get(offer.kept, "")
             parts["why"].setText(RUNNING_TEXT if running else said or offer.why_not)
             parts["why"].setVisible(running or bool(said or offer.why_not))
-            parts["resume"].setVisible(offer.kind == "resume" and not offer.why_not and not running and not said)
+            parts["resume"].setVisible(bool(offer.button) and not running and not said)
             parts["resume"].setEnabled(not live)
-            parts["delete"].setVisible(not running)
+            parts["delete"].setVisible(offer.kind == "resume" and not running)
             parts["delete"].setEnabled(not live)
         self.kept_block.setVisible(bool(self._kept_rows))
 
@@ -601,19 +739,17 @@ class PosteriorPanel(StepPage):
         lines.setSpacing(design.scaled(design.GAP["field_message"]))
         # Every line wraps within the column, inside a long name or path where it must, so that no row widens the page.
         label, sentence = WrappedWords(), WrappedWords()
-        why, uses = style.set_class(WrappedWords(), cls="quiet"), style.set_class(WrappedWords(), cls="quiet")
-        label.setText(f"{offer.label}: {offer.how}")
+        why = style.set_class(WrappedWords(), cls="quiet")
+        label.setText(offer.headline)
         sentence.setText(offer.sentence)
-        # Whatever the forms hold: a Resume runs on the kept training's own record.
-        uses.setText(USES_TEXT if offer.kind == "resume" and not offer.why_not else "")
-        uses.setVisible(bool(uses.text()))
-        parts = {"row": row, "label": label, "sentence": sentence, "why": why, "uses": uses}
-        for part in (label, sentence, uses, why):
+        parts = {"row": row, "label": label, "sentence": sentence, "why": why}
+        for part in (label, sentence, why):
             lines.addWidget(part)
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, 0, 0, 0)
-        parts["resume"] = QPushButton(RESUME_WORDS)
-        parts["resume"].clicked.connect(lambda _checked=False, ident=offer.kept: self.resume_pressed(ident))
+        parts["resume"] = QPushButton(offer.button or RESUME_WORDS)
+        press = self.continue_pressed if offer.kind == "average" else self.resume_pressed
+        parts["resume"].clicked.connect(lambda _checked=False, ident=offer.kept: press(ident))
         parts["delete"] = QPushButton(DELETE_WORDS)
         parts["delete"].clicked.connect(lambda _checked=False, ident=offer.kept: self.delete_pressed(ident))
         buttons.addWidget(parts["resume"])
@@ -623,8 +759,12 @@ class PosteriorPanel(StepPage):
         return parts
 
     def region_stops(self) -> list:
-        """The list's own stops, in its order: each row's two buttons."""
+        """The page's own stops, in their order: in the load view the table, each box to average, the average's name
+        and its button; then each kept row's two buttons."""
         stops = []
+        if self.view == "load":
+            stops += [self.saved_table.view, *(box for _ident, box in self.average_boxes), self.average_name,
+                      self.average_button]
         for _offer, parts in self._kept_rows:
             stops += [parts["resume"], parts["delete"]]
         return stops
@@ -670,157 +810,77 @@ class PosteriorPanel(StepPage):
         """"Resume" on a kept training's row: the screen's Resume, the same as Home's and a past view's."""
         self._screen.resume_kept(ident)
 
-    def resume(self, kept, name: str = "") -> bool:
-        """Start the kept training ``kept`` again, on its own record: the configuration and the prior the session holds,
-        put in use from that record, and the call naming the kept training (and the name asked for, when its record
-        holds none). True when its run was started."""
-        cfg, prior = self._held()
-        if prior is None or controller().is_live():
-            return False
-        self._resuming, self._last_resumed = kept, kept.id
-        try:
-            return self.dispatch(orchestrator.build_posterior, cfg, prior, None, True, **resume_call(kept, name),
-                                 if_name_taken="unnamed", provide_fig_sink=True, on_result=self._on_posterior)
-        finally:
-            self._resuming = None
-
     def say_on_row(self, ident: str, sentence: str) -> None:
-        """Say ``sentence`` on the kept training's row, in place of its Resume, until the list is next read."""
+        """Say ``sentence`` on the kept training's row, in place of its button, until the list is next read."""
         self._said_on_row[ident] = sentence
         self.redraw()
 
-    def continue_run(self, offer, settings_: dict) -> None:
-        """The forms filled from a training's history, for "Continue from batch N" or "Fit again on the saved
-        simulations": "Only continue" chosen, the name and the note blank, the earlier run's name as the hint, and the
-        page read, so that its main button says what the press does."""
-        self.show_view("training")
-        index = self.resume_choice.findData("require")
-        if index >= 0:
-            self.resume_choice.setCurrentIndex(index)
-        self._names.name.clear()
-        self._names.note.clear()
-        earlier = settings_.get("name") if isinstance(settings_.get("name"), str) else ""
-        self._names.set_hint(EARLIER_NAME_TEXT.format(earlier) if earlier else "")
-        self.read_facts()
+    def _experiment_for_a_run(self):
+        """The experiment step 1 holds, read from its file now, for a run's call: a refusal under the experiment when
+        step 1 holds none or it cannot be read."""
+        draft = self._draft()
+        if not self._new_design():
+            raise Refusal("Apply a model and an experiment for training in step 1 first.", field="experiment")
+        return draft.read_experiment()
 
-    def _read_the_record(self) -> None:
-        """The saved posteriors listed again, keeping the one selected; and its record as the line under the list says
-        it and the load's facts read it: when it was made and for which model, what it reads, its network, its
-        simulations, the prior it was trained with by its label, the bounds file, and, from a narrowing round, the
-        observation it was narrowed around by its label. What cannot be read is said, never raised."""
-        self.post_picker.refresh()
-        key = self.post_picker.key()
-        self._record = {"key": key}
-        self.posterior_line.set_text("")
-        self.posterior_line.setVisible(False)
-        if not key:
-            return
+    def resume_set(self, kept, name: str = "") -> bool:
+        """Resume the kept set training ``kept`` with what steps 1 and 2 hold: the averaged training handed every setting
+        its record holds, its place in an average among them, and the name asked for when its record holds none. True
+        when its run was started; a refusal of the experiment said on its row."""
+        cfg, prior = self._held()
+        if prior is None or controller().is_live():
+            return False
+        try:
+            experiment = self._experiment_for_a_run()
+        except Refusal as refused:
+            self.say_on_row(kept.id, str(refused))
+            return False
+        from core.SBI import set_average
+        call = set_resume_call(kept)
+        if name:
+            call["name"] = name
+        self._resuming, self._last_resumed = kept, kept.id
+        try:
+            return self.dispatch(set_average.train_averaged_sets, cfg, prior, experiment, device="cuda",
+                                 if_name_taken="unnamed", on_result=self._on_posterior, **call)
+        finally:
+            self._resuming = None
+
+    def continue_pressed(self, ident: str) -> bool:
+        """"Continue" on an average begun and not finished: its last finished training's record read again; what stops
+        it (step 1's model or experiment, step 2's prior) said on its row; then the route its record names continued
+        after it: the averaged training, or for a narrowing round of an average the round, handed the posterior it
+        narrows and the observation its record names, read first. True when its run was started."""
+        if controller().is_live():
+            return False
         store = default_store()
+        cfg, prior = self._held()
         try:
-            manifest = store.get("posterior", key)
-            body = dict(manifest.body)
-        except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
-            self._record["error"] = f"The posterior cannot be read: {type(error).__name__}: {error}"
-            return
-        parents, made_for = dict(manifest.parents or {}), dict(manifest.config or {})
-        training = body.get("training") if isinstance(body.get("training"), dict) else {}
-        record = self._record
-        record.update(model=made_for.get("model"), trained_with=parents.get("prior"),
-                      label=_label_of("posterior", manifest), narrowed=body.get("amortized") is False, prior_label="",
-                      observation="")
-        for kind, ref, slot in (("prior", parents.get("prior"), "prior_label"),
-                                ("observation", parents.get("observation") if record["narrowed"] else None,
-                                 "observation")):
-            if ref:
-                try:
-                    record[slot] = _label_of(kind, store.get(kind, ref))
-                except Exception:            # noqa: BLE001 -- a record no longer in Records is said so
-                    pass
-        runs, size = training.get("n_runs"), training.get("run_size")
-        simulations = runs * size if isinstance(runs, int) and isinstance(size, int) else None
-        inputs = manifest.inputs if isinstance(manifest.inputs, dict) else {}
-        self.posterior_line.set_text(saved_posterior_words(
-            made=_made(manifest.created), model=made_for.get("model"), kind=body.get("mode"),
-            network=(training.get("hidden_features"), training.get("num_transforms")), simulations=simulations,
-            prior=record["prior_label"] or (NO_PRIOR_WORDS if parents.get("prior") else ""),
-            bounds=recorded_file(inputs.get("bounds")), narrowed=record["narrowed"], observation=record["observation"]))
-        self.posterior_line.setVisible(True)
-
-    def _read_the_sets(self, prior) -> None:
-        """How the question names each saved set of the model the readings found: by its label in Records, the prior it
-        was made with by that prior's label, with when it was made; and the label of each prior those sets differ in.
-        What cannot be read is named without it."""
-        held = getattr(prior, "fingerprint", None)
-        in_use = getattr(prior, "name", None) or record_words.label_of(prior)
-        labels = {held: in_use} if held else {}
-        sets = [*of_this_model(getattr(self._reading, "sibling_diffs", ())),
-                *of_this_model(getattr(self._never_reading, "sibling_diffs", ()))]
-        if not sets:
-            self._prior_labels = labels
-            return
-        store = default_store()
-        for one in sets:
-            for field in getattr(one, "fields", ()) or ():
-                if field.get("field") == "prior_fingerprint":
-                    for value in (field.get("mine"), field.get("theirs")):
-                        if value and value not in labels:
-                            labels[value] = self._prior_label(store, value)
-        self._prior_labels = labels
-        for one in sets:
-            made = ""
-            try:
-                made = _made(store.get("simulation", one.name).created)
-            except Exception:                # noqa: BLE001 -- a set whose record cannot be read is named without when
-                pass
-            theirs = next((field.get("theirs") for field in getattr(one, "fields", ()) or ()
-                           if field.get("field") == "prior_fingerprint"), held)
-            label = record_words.record_label("simulation", "", None, prior_label=labels.get(theirs))
-            self._sets_said[one.name] = set_words(label, made, one.batches, one.complete)
-
-    @staticmethod
-    def _prior_label(store, fingerprint) -> "str | None":
-        """The label in Records of the prior whose fingerprint is ``fingerprint``; None when no prior there has it."""
+            manifest = store.get("posterior", ident)
+        except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
+            self.say_on_row(ident, str(getattr(error, "message", None) or error))
+            return False
+        problems = continue_problems(manifest, draft=self._draft(), prior=prior, store=store)
+        if problems:
+            self.say_on_row(ident, " ".join(problems))
+            return False
+        from core.SBI import set_average
+        self._last_resumed = ident
         try:
-            found = store.find_prior_by_fingerprint(fingerprint)
-        except Exception:                    # noqa: BLE001 -- a store that cannot be read names no prior
-            return None
-        if found is None:
-            return None
-        try:
-            made = datetime.fromisoformat(found.created).astimezone()
-        except (TypeError, ValueError, OverflowError, OSError):
-            made = None
-        return record_words.record_label("prior", found.name, made)
-
-    def _from_zero(self) -> "tuple | None":
-        """The question a start asks before it simulates from zero while saved sets of its model exist, as
-        ``new_set_question`` gives it, from the last reading; None when it would continue its own set, or when no set of
-        its model is saved or could be read. With "Never" the reading at the usual cadence says which sets exist, and a
-        set these very settings would continue heads the list."""
-        never = self._never()
-        reading = self._never_reading if never else self._standing_reading()
-        if reading is None:
-            return None
-        state, own = getattr(reading, "checkpoint", None), ""
-        if state in CONTINUING:
-            if not never:
-                return None
-            held = self._held()[1]
-            in_use = getattr(held, "name", None) or record_words.label_of(held)
-            own = set_words(record_words.record_label("simulation", "", None, prior_label=in_use), "",
-                            reading.batches_done, state == "resume_complete")
-        sets = [(self._sets_said.get(one.name) or set_words(record_words.record_label("simulation", "", None), "",
-                                                             one.batches, one.complete), self._differs(one))
-                for one in of_this_model(getattr(reading, "sibling_diffs", ()))]
-        if not own and not sets:
-            return None
-        return new_set_question(batches=self.form.rows["num_runs"].value(), never=never, own=own, sets=sets)
-
-    def _stage_values(self) -> dict:
-        """The settings the stage would be handed now, as far as they pass their rules: for the run's facts."""
-        found, rows = self.problems(), self.form.rows
-        return {key: rows[key].value() for key, _ in self._ruled()
-                if key not in found and key != "expected_epochs" and rows[key].value() is not None}
+            if set_average.continued_as(manifest) == "round":
+                from core.SBI import set_inference, set_records, set_rounds
+                parents = manifest.parents or {}
+                parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
+                observation = set_inference.load_set_observation(store, cfg, parents["observation"])
+                return self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, seed=None, device="cuda",
+                                     if_name_taken="unnamed", on_result=self._on_posterior,
+                                     **set_continue_call(manifest, "round"))
+            experiment = self._experiment_for_a_run()
+        except Exception as error:           # noqa: BLE001 -- a record or a file that cannot be read is said on the row
+            self.say_on_row(ident, str(getattr(error, "message", None) or error))
+            return False
+        return self.dispatch(set_average.train_averaged_sets, cfg, prior, experiment, device="cuda",
+                             if_name_taken="unnamed", on_result=self._on_posterior, **set_continue_call(manifest))
 
     # ── the views ──
     def show_view(self, view: str) -> None:
@@ -843,86 +903,81 @@ class PosteriorPanel(StepPage):
             row.set_shown(not load)
         self.form.side.setVisible(not load)
         self.names = None if load else self._names
+        sets = self._new_design() or self._draft() is None
+        self.saved_block.setVisible(load and sets)
+        self.average_block.setVisible(load and sets)
         # The kept trainings under what the step holds while a training is set up, beside the choice to start one; in
         # the load view after the saved posteriors, which that view is for.
         self._body.removeWidget(self.kept_block)
-        self._body.insertWidget(self._body.indexOf(self.form if load else self.in_use) + 1, self.kept_block)
+        after = self.average_block if load else self.in_use
+        self._body.insertWidget(self._body.indexOf(after) + 1, self.kept_block)
         self._a_stop_joined()
 
     def region_after_the_form(self) -> bool:
-        """The kept trainings stand after the form in the load view."""
+        """The saved posteriors and the kept trainings stand after the form in the load view."""
         return self.view == "load"
 
     def _switch(self) -> None:
         self.show_view("training" if self.view == "load" else "load")
 
     def set_controls_enabled(self, enabled: bool) -> None:
-        """A run locks the form, the foot's two buttons, and the way between the two views."""
+        """A run locks the form, the foot's two buttons, the way between the two views and the average's press."""
         self.switch_button.setEnabled(enabled)
         super().set_controls_enabled(enabled)
-
-    # ── the choices ──
-    def _saves_changed(self) -> None:
-        """"Never", or a typed 0: no simulation set is continued, so "Continue or start new" stands at its first choice,
-        greyed, with the reason under it."""
-        never = self._never()
-        if never:
-            self.resume_choice.setCurrentIndex(0)
-        self.resume_choice.setEnabled(not never)
-        self.never_line.setVisible(never)
+        self._average_ticked()
 
     # ── the press ──
     def _read_knobs(self) -> dict:
-        """The settings the stage is handed, read through the rules: the first broken is refused, and nothing changes.
-        The epoch limit only when one is typed, and the rotation's three only when they are read."""
+        """The settings the averaged training is handed, read through the rules: the first broken is refused, and
+        nothing changes. The seed only when one is typed."""
         for key, (_line, said) in self.problems().items():
             raise Refusal(said, field=key)
         rows = self.form.rows
-        return {key: rows[key].value() for key, _ in self._ruled()
-                if key != "expected_epochs" and not (key == "max_num_epochs" and rows[key].value() is None)}
+        knobs = {key: rows[key].value() for key in _SIZES}
+        seed = rows["seed"].value()
+        if seed is not None:
+            knobs["seed"] = seed
+        return knobs
 
     def main_pressed(self) -> None:
-        """Start the training on the configuration and the prior held, or load the posterior selected: nothing is held
-        anew until the run returns its posterior. A training asks first, "Cancel" preselected, when the frequency band
-        or the audit of the prior in use failed; then when kept trainings match it, and else when it would simulate from
-        zero beside saved sets of its model, never both. The batches and the simulations per batch are remembered once a
-        training has started."""
+        """Start the averaged training on the configuration and the prior held, for the experiment step 1 holds, or load
+        the posterior selected: nothing is held anew until the run returns its posterior. The trainings and the time for
+        each are remembered once a training has started."""
         if self.view == "load":
             self._load()
             return
         cfg, prior = self._held()
-        if prior is None:
+        if prior is None or not self._new_design():
             return                               # the facts say why, and the button is greyed with them
         try:
             knobs = self._read_knobs()
+            experiment = self._experiment_for_a_run()
         except Refusal as refused:
             self._refusal(refused)
             return
-        rows = self._pre_run_rows()
-        failed = None if rows is None else check_lineage.pre_run_question(rows, start=self.main_words())
-        if failed is not None:
-            title, text, other = failed
-            if not ask(self, title, text, CANCEL, other):
-                return
-        new_run = False
-        if self._matches:
-            title, sentence, items, beneath, other = new_training_question(
-                [kept_words(kept.posterior_name or _label_of("fit", kept),
-                            stopped_words(kept.state, kept.stopped_on_purpose, kept.stop_reason), kept.passes,
-                            _made(kept.saved_at)) for kept in self._matches])
-            if not ask(self, title, sentence, CANCEL, other, items=items, beneath=beneath):
-                return
-        else:
-            question = self._from_zero()
-            if question is not None:
-                if not self._asked_from_zero(question):
-                    return
-                new_run = True
-        self._start(knobs, new_run)
+        self._start(knobs, experiment)
+
+    def _start(self, knobs: dict, experiment) -> bool:
+        """Start the averaged training on the configuration and the prior held, for ``experiment``, with ``knobs`` and
+        the statistic sets and the learned part step 1 holds; once it has started, the name and the note it was handed
+        are kept, and the trainings and the time for each remembered."""
+        from core.SBI import set_average
+        cfg, prior = self._held()
+        draft = self._draft()
+        handed = (self._names.name_value(), self._names.note_value())
+        started = self.dispatch(set_average.train_averaged_sets, cfg, prior, experiment, sets=draft.sets,
+                                learned=draft.learned, device="cuda", name=handed[0], note=handed[1],
+                                if_name_taken="unnamed", on_result=self._on_posterior, **knobs)
+        if started:
+            self._handed = handed
+            put_many([(TRAININGS_KEY, str(knobs["trainings"])), (WALL_S_KEY, repr(float(knobs["wall_s"])))]
+                     + self._screen.last_used(getattr(draft, "model", None)))
+        return started
 
     def _load(self) -> bool:
-        """Load the saved posterior selected with the configuration and the prior held, asked first when it comes from
-        a narrowing round, the consent then handed for this load alone. True when its run was started."""
+        """Load the saved posterior selected with the configuration held, asked first when it comes from a narrowing
+        round, the consent then handed for this load alone: a set posterior as the set path reads it, one of today's
+        with the prior held, as today's stage does. True when its run was started."""
         cfg, prior = self._held()
         key = self.post_picker.key()
         if prior is None or not key:
@@ -934,6 +989,10 @@ class PosteriorPanel(StepPage):
             if not ask(self, title, sentence, CANCEL, other, beneath=beneath):
                 return False
             accept = Accept(truncated=True)
+        if record.get("sets") or (self._new_design() and not record):
+            from core.SBI import set_records
+            return self.dispatch(set_records.load_set_posterior, default_store(), cfg, key, accept=accept,
+                                 on_result=self._on_posterior)
         return self.dispatch(orchestrator.build_posterior, cfg, prior, key, False, accept=accept,
                              on_result=self._on_posterior)
 
@@ -954,48 +1013,38 @@ class PosteriorPanel(StepPage):
             return False
         return self._load()
 
-    def _asked_from_zero(self, question) -> bool:
-        """Ask the question before simulating from zero, "Cancel" preselected; True for the answer that starts."""
-        title, sentence, items, beneath, other = question
-        return ask(self, title, sentence, CANCEL, other, items=items, beneath=beneath)
-
-    def _start(self, knobs: dict, new_run: bool) -> None:
-        """Start the training on the configuration and the prior held, with ``knobs`` and the consent to start a new
-        simulation set, ``new_run``; once it has started, the name and the note it was handed are kept, and the batches
-        and the simulations per batch remembered."""
-        cfg, prior = self._held()
-        handed = (self._names.name_value(), self._names.note_value())
-        started = self.dispatch(orchestrator.build_posterior, cfg, prior, None, True, name=handed[0], note=handed[1],
-                                resume=self._resume(), new_run=new_run, if_name_taken="unnamed", provide_fig_sink=True,
-                                on_result=self._on_posterior, **knobs)
-        if started:
-            self._handed = handed
-            put_many([(NUM_RUNS_KEY, str(knobs["num_runs"])), (RUN_SIZE_KEY, str(knobs["run_size_cap"]))]
-                     + self._screen.last_used(getattr(getattr(self.session, "draft", None), "model", None)))
+    def average_pressed(self) -> bool:
+        """"Average these": the trainings ticked averaged into a posterior of their own, under the name typed, with the
+        configuration held. True when its run was started."""
+        cfg = self._held()[0]
+        ids = self.ticked()
+        if cfg is None or controller().is_live() or not (
+                set_readings.FEWEST_AVERAGED <= len(ids) <= set_readings.MOST_TRAININGS):
+            return False
+        from core.SBI import set_average
+        self.average_said.setVisible(False)
+        self._averaging = True
+        started = self.dispatch(set_average.average_sets, cfg, ids, name=self.average_name.text().strip(), note="",
+                                on_result=self._on_posterior)
+        if not started:
+            self._averaging = False
+        return started
 
     def _refusal(self, exc) -> None:
-        """A refusal, as every page tells one; but the stage's refusal of a new simulation set beside a saved one a
-        setting away is no box: the page reads again and asks the question before simulating from zero, the stage's
-        sentence unshown, and a yes starts the training again with the consent. A field that now breaks its rule is told
-        as any refusal is."""
-        if getattr(exc, "field", None) == "resume_fit" and self._last_resumed:
-            # A Resume refused (a race, a torn record, a process training it): said on the kept training's row,
-            # beside its "Delete", and the list read again.
-            said = str(getattr(exc, "message", None) or exc)
+        """A refusal, as every page tells one; but one of a Resume or a Continue is said on its row, and one of the
+        average of saved trainings under its press."""
+        field = getattr(exc, "field", None)
+        said = str(getattr(exc, "message", None) or exc)
+        if self._averaging:
+            self._averaging = False
+            self.average_said.setText(said)
+            self.average_said.setVisible(True)
+            return
+        if field in ("resume_fit", "continue_after") and self._last_resumed:
             self._screen.read_offers()
             self.say_on_row(self._last_resumed, said)
-        if getattr(exc, "field", None) != "new_run" or controller().is_live() or self._held()[1] is None:
-            super()._refusal(exc)
             return
-        self.read_facts()
-        try:
-            knobs = self._read_knobs()
-        except Refusal as refused:
-            super()._refusal(refused)
-            return
-        question = self._from_zero() or new_set_question(batches=knobs["num_runs"], never=self._never())
-        if self._asked_from_zero(question):
-            self._start(knobs, True)
+        super()._refusal(exc)
 
     def _compared_with(self, prior) -> dict:
         """What a training's first total of unusable driven recordings is compared with, as its run is handed it: the
@@ -1006,85 +1055,78 @@ class PosteriorPanel(StepPage):
                 "prior": getattr(prior, "id", None),
                 "prior_words": record_words.phrase_of("prior", prior) if prior is not None else ""}
 
-    def expected(self) -> "tuple[int, str] | None":
-        """The epochs a training started now is expected to run, with the words that say where the number comes from,
-        as the fit's time estimate takes them: the number typed in the form, else that of the last finished training of
-        its kind as the page's last reading found it; None for neither. Reads nothing."""
-        typed = None if "expected_epochs" in self.problems() else self.form.rows["expected_epochs"].value()
-        if typed:
-            return typed, TYPED_EPOCHS_TEXT.format(typed)
-        return self._expected
+    def expected(self) -> None:
+        """The epochs a training started now is expected to run: none, since a training on sets of recordings is bound
+        by its time and its passes, and the timing check gives its estimate. Reads nothing."""
+        return None
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
-        """A training, which writes a posterior, its simulation set and its kept training, and may be tried again: with
-        the epochs typed for its time, the plan in use and the settings it was started with. Or a posterior's load,
-        which writes nothing, keeps no file and stops without a question (its fourth argument says which, as the stage
-        reads it)."""
-        if fn is not orchestrator.build_posterior:
-            return super().run_spec(fn, *args, **kwargs)
-        compared = self._compared_with(args[1] if len(args) > 1 else None)
-        if args[3] and self._resuming is not None:
+        """An averaged training (started, resumed or continued) or a narrowing round of an average continued, each
+        writing its posterior and keeping its fit after every pass, tried again on a failure, with the plan in use and
+        the settings it was started with; the average of saved trainings, which writes a posterior; or a posterior's
+        load, which writes nothing, keeps no file and stops without a question."""
+        averaging, rounds, records = _engine("set_average"), _engine("set_rounds"), _engine("set_records")
+        trained = averaging is not None and fn is getattr(averaging, "train_averaged_sets", None)
+        rounded = rounds is not None and fn is getattr(rounds, "round_sets", None)
+        if trained or rounded:
             kept = self._resuming
-            record = getattr(kept, "config", None) or {}
-            given = {key: record.get(key) for key in ("stop_after_epochs", "max_num_epochs", "hidden_features",
-                                                      "num_transforms", "checkpoint_every")}
-            given.update(kwargs)
-            given["name"] = kwargs.get("name") or getattr(kept, "posterior_name", "") or ""
-            return training_spec("Training", _PLACE, STOP_WORDS, args[0], given, narrowed=False,
-                                 plan=None, settings=self._kept_settings(kept, given["name"]), **compared)
-        if args[3]:
-            row = self.form.rows["expected_epochs"]
-            typed = None if "expected_epochs" in self.problems() else row.value()
-            return training_spec("Training", _PLACE, STOP_WORDS, args[0], kwargs, narrowed=False,
-                                 expected_epochs=typed, plan=self._screen.plan_entry() if self._screen else None,
-                                 settings=self.settings_entry(), **compared)
-        return RunSpec("Posterior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
-                       stop_asks=False)
+            record = (getattr(kept, "config", None) or {}) if kept is not None else {}
+            fresh = kept is None and "continue_after" not in kwargs
+            parent = args[1] if rounded and len(args) > 1 else None
+            members = kwargs.get("trainings") or len(getattr(parent, "members", None) or ()) or 1
+            return set_training_spec("Narrowing round" if rounded else "Training", _PLACE,
+                                     kwargs.get("name") or getattr(kept, "posterior_name", "") or "", STOP_WORDS,
+                                     trainings=members,
+                                     wall_s=kwargs.get("wall_s") or record.get("wall_s") or set_readings.WALL_S,
+                                     max_passes=kwargs.get("max_passes") or record.get("max_passes")
+                                     or set_readings.MAX_PASSES,
+                                     plan=(self._screen.plan_entry() if self._screen else None) if fresh else None,
+                                     settings=self.settings_entry(kwargs) if fresh else self._kept_settings(kwargs),
+                                     facts=self._compared_with(self._held()[1]))
+        if averaging is not None and fn is getattr(averaging, "average_sets", None):
+            return RunSpec("Average", _PLACE, name=kwargs.get("name", ""), stop_button=STOP_AVERAGING,
+                           kinds=("posterior",))
+        if (records is not None and fn is getattr(records, "load_set_posterior", None)) or (
+                fn is orchestrator.build_posterior and not args[3]):
+            return RunSpec("Posterior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
+                           stop_asks=False)
+        return super().run_spec(fn, *args, **kwargs)
 
-    def _kept_settings(self, kept, name: str) -> dict:
-        """What a Resume is started with, as its run's history keeps it: the kept training's own record, never the
-        forms: its model and its options, its bounds file and its prior, the name the run is called by (``name``: its
-        record's, or the one the Resume asked for), and one row for each setting of the fit it was kept with."""
-        record = getattr(kept, "config", None) or {}
-        cfg, prior = self._held()
-        rows = [{"step": "training", "name": key, "label": self.form.rows[key].label_text(),
-                 "value": _plain(record[key]),
-                 "origin": "kept training", "plan": None, "usual": _plain(self.form.rows[key].usual())}
-                for key, _ in _RULES if key in record]
-        options = {name: _plain(record.get(name)) for name in ("chi_mode", "chi_k_pad", "chi_max_cycles",
-                                                               "reparam_rotate")}
-        # The units as the kept training's record names them: its units file, by path when not the model's own.
-        options["units_override"] = _plain(resume_draft(kept).units_override)
-        return {"model": _plain(record.get("model")), "chi_mode": _plain(record.get("chi_mode")), "options": options,
-                "bounds": _plain(bounds_in_use(cfg)), "prior": _plain(getattr(prior, "id", None)), "resume": None,
-                "name": name, "note": getattr(kept, "note", "") or "",
-                "rows": rows, "resume_fit": getattr(kept, "id", None)}
+    def _kept_settings(self, kwargs: dict) -> dict:
+        """What a Resume or a Continue is started with, as its run's history keeps it: what its call names, never the
+        forms: the model and the experiment step 1 holds, the prior in use, the kept training or the training it
+        continues after, and the sizes its record holds."""
+        draft = self._draft()
+        prior = self._held()[1]
+        return {"model": _plain(getattr(draft, "model", None)), "experiment": _plain(getattr(draft, "experiment", None)),
+                "prior": _plain(getattr(prior, "id", None)), "name": _plain(kwargs.get("name", "")),
+                "resume_fit": _plain(kwargs.get("resume_fit")), "continue_after": _plain(kwargs.get("continue_after")),
+                "rows": [{"step": "training", "name": key, "value": _plain(kwargs[key]), "origin": "kept training"}
+                         for key in _SIZES if key in kwargs]}
 
-    def settings_entry(self) -> dict:
-        """What this training is started with, as its run's history keeps it: names and numbers only. The model and its
-        options as step 1 holds them, the bounds file and the prior in use, the choice of continuing, the name and the
-        note, and one row for each setting the training reads, with its label, its value, where the value came from, the
-        value the source in use holds for it and its usual one."""
-        session = self.session
-        draft = getattr(session, "draft", None)
-        cfg, prior = self._held()
-        options = {name: _plain(getattr(draft, name, None))
-                   for name in ("chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-                                "units_override")}
+    def settings_entry(self, kwargs: "dict | None" = None) -> dict:
+        """What this training is started with, as its run's history keeps it: names and numbers only. The model, the
+        experiment, the statistic sets and the learned part as step 1 holds them, and its units file when it is not the
+        model's own, by its path, or the units typed; the prior in use, the name and the note, and one row for each size
+        the training reads, with its label, its value, where the value came from, the value the source in use holds for
+        it and its usual one."""
+        draft = self._draft()
+        prior = self._held()[1]
         source = getattr(self._screen, "plan_source", None)
         rows = [{"step": "training", "name": key, "label": row.label_text(), "value": _plain(row.value()),
                  "origin": plans.origin(row, source, kept=row.kept, heading=plans.HEADING_OF[self.step]),
                  "plan": _plain(plans.plan_value(source, plans.HEADING_OF[self.step], key)),
                  "usual": _plain(row.usual())}
-                for key, row in ((key, self.form.rows[key]) for key, _ in self._ruled())]
-        return {"model": _plain(getattr(draft, "model", None)), "chi_mode": _plain(getattr(draft, "chi_mode", None)),
-                "options": options, "bounds": _plain(bounds_in_use(cfg)), "prior": _plain(getattr(prior, "id", None)),
-                "resume": self._resume(), "name": self._names.name_value(), "note": self._names.note_value(),
-                "rows": rows}
+                for key, row in ((key, self.form.rows[key]) for key in _SIZES)]
+        return {"model": _plain(getattr(draft, "model", None)), "experiment": _plain(getattr(draft, "experiment", None)),
+                "sets": _plain(getattr(draft, "sets", None)), "learned": _plain(getattr(draft, "learned", None)),
+                "options": {"units_override": _plain(getattr(draft, "units_override", None))},
+                "prior": _plain(getattr(prior, "id", None)), "name": self._names.name_value(),
+                "note": self._names.note_value(), "seed": _plain((kwargs or {}).get("seed")), "rows": rows}
 
     def _on_posterior(self, payload) -> None:
-        """The run returned its posterior, trained or loaded, while it is still live: it comes into use, and nothing is
-        read until the run has ended."""
+        """The run returned its posterior, trained, averaged or loaded, while it is still live: it comes into use, and
+        nothing is read until the run has ended."""
         self._made = payload
         self._screen.take_posterior(payload)
 
@@ -1092,17 +1134,20 @@ class PosteriorPanel(StepPage):
         """A run has ended. One of this page's that returned its posterior, or any that ended with another posterior
         held than the one the list was last moved to, as a narrowing round's brings one: the list of saved posteriors
         read again and moved to the posterior held, when it is listed, so that the list says what the step holds. After
-        a training of this page's, a word when the record came back under another name than the one its call asked for
-        (the ended run's own, which "Continue" and "Resume" repeat), and the name and the note each emptied while it
-        still holds what the call was handed, so that one typed since stands. Then the reading."""
+        a training of this page's, a word when the record came back under another name than the one its call asked for,
+        and the name and the note each emptied while it still holds what the call was handed, so that one typed since
+        stands; after an average, its name emptied. Then the reading."""
         made, self._made = self._made, None
+        averaged, self._averaging = self._averaging, False
         held = getattr(made if made is not None else getattr(self.session, "posterior", None), "id", "") or ""
         if made is not None or (held and held != self._moved_to):
             self.post_picker.refresh()
             if self.post_picker.combo.findData(held) >= 0:
                 self.post_picker.restore_key(held)
             self._moved_to = held
-        if made is not None and not getattr(status, "loading", False):
+        if made is not None and averaged:
+            self.average_name.clear()
+        elif made is not None and not getattr(status, "loading", False):
             asked = getattr(status, "name", "") or ""
             if asked and getattr(made, "name", "") != asked:
                 self.in_use.say(Fact("warn", SAVED_WITHOUT_NAME.format(asked)))
@@ -1124,6 +1169,7 @@ class PosteriorPanel(StepPage):
         super().refresh_local_gates()
         held = getattr(self.session, "posterior", None) is not None
         self.set_next(GO_TO_CHECKS if held else "", "checks" if held else None)
+        self._average_ticked()
 
     @reported(QWidget.showEvent)
     def showEvent(self, event):
@@ -1139,19 +1185,28 @@ class PosteriorPanel(StepPage):
 
     # ── what is remembered ──
     def restore_settings(self, qs) -> None:
-        """The batches and the simulations per batch the last training started with, put back as their boxes' text,
-        never read anywhere else, and the posterior that came into use last, put back as the list's choice, never
-        loaded; each marked kept from last time until it is touched. A value that is no whole number, and a posterior
-        no longer listed, is passed over."""
+        """The trainings and the time for each the last training started with, put back in their boxes, never read
+        anywhere else, and the posterior that came into use last, put back as the list's choice, never loaded; each
+        marked kept from last time until it is touched. A count that is no whole number from 1 to 8, a time that is no
+        positive number of seconds, and a posterior no longer listed, are passed over."""
         posterior = settings.get_str(qs, POSTERIOR_KEY, "")
         self.post_picker.restore_key(posterior)
         self.form.rows["posterior"].kept = bool(posterior) and self.post_picker.key() == posterior
-        for key, name in ((NUM_RUNS_KEY, "num_runs"), (RUN_SIZE_KEY, "run_size_cap")):
-            raw = settings.get_str(qs, key, "").strip()
-            try:
-                value = int(raw)
-            except ValueError:
-                continue
-            row = self.form.rows[name]
-            row.set_value(value)
+        raw = settings.get_str(qs, TRAININGS_KEY, "").strip()
+        try:
+            count = int(raw)
+        except ValueError:
+            count = None
+        if count is not None and 1 <= count <= set_readings.MOST_TRAININGS:
+            row = self.form.rows["trainings"]
+            row.set_value(count)
+            row.kept = True
+        raw = settings.get_str(qs, WALL_S_KEY, "").strip()
+        try:
+            seconds = float(raw)
+        except ValueError:
+            seconds = None
+        if seconds is not None and 60 <= seconds < float("inf"):
+            row = self.form.rows["wall_s"]
+            row.set_value(seconds)
             row.kept = True

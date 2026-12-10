@@ -105,7 +105,7 @@ BUILT_IN_NETWORK = (config.NSF_HIDDEN_FEATURES, config.NSF_NUM_TRANSFORMS)
 NETWORK_ROWS = ("hidden_features", "num_transforms")
 #: What the timing's row that is only shown says of the networks it times, and of a network as it is said.
 NETWORKS_TEXT = "Networks: {}, as step 3's form holds them, then the built-in {}."
-NETWORK_ONE_TEXT = "Network: {}, as step 3's form holds it, which is the built-in one."
+NETWORK_ONE_TEXT = "Network: {}, the built-in one."
 NETWORK_UNREAD_TEXT = "Networks: as step 3's form holds them, which cannot be used now, then the built-in {}."
 NETWORK_WORDS = "{} by {}"
 #: The card test's sizes, the engine's card test's own usual ones: its batches, simulations per batch, test datasets
@@ -452,7 +452,8 @@ def timing_networks(trained) -> tuple:
 
 def networks_line(trained) -> str:
     """What the timing's row of its networks says: the Training form's ``trained`` (None while it holds no network that
-    can be used) and the built-in one."""
+    can be used) and the built-in one; the built-in one alone when the two are the same, as they are once the Training
+    step trains on sets of recordings."""
     if trained is None:
         return NETWORK_UNREAD_TEXT.format(network_words(BUILT_IN_NETWORK))
     if tuple(trained) == BUILT_IN_NETWORK:

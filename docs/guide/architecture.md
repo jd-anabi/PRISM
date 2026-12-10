@@ -481,8 +481,11 @@ when it holds nothing but a docstring.
   prior in use, built or saved, by `set_records.load_training_prior`, importing the set path only as
   such a build or load runs.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
-  posterior): the training's form and its reading of the saved simulation sets, the question before
-  simulating from zero, the list of kept trainings, and the load of a posterior.
+  posterior): the form of an averaged training on sets of recordings, which dispatches
+  `set_average.train_averaged_sets`, the list of kept trainings and of averages to continue, the
+  table of the model's set posteriors with what the pass rule said of each, the load of one by
+  `set_records.load_set_posterior`, and the average of saved trainings (`set_average.average_sets`),
+  importing the set path only as such a run starts.
 - `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`): the list of the twelve
   checks in four groups under the headline, one page for each check beside the list or in its place
   (`widgets/list_detail.py`), and the starts of the checks: each check's press hands its stage the
@@ -548,6 +551,11 @@ when it holds nothing but a docstring.
   others are judged here, each number a named constant), the comparison of the share of unusable
   driven recordings a training's set holds with the audit, and the sentence and table of each
   check's result.
+- `set_readings.py`: how the Training step reads a posterior trained on sets of recordings, with no
+  toolkit and no torch: its kind (one training, an average of several, narrowed), the experiment it
+  was trained for, its place in an average, the window's built-in sizes of a training, and what the
+  pass rule's newest records at full size say of it at each design (a narrowed posterior's round
+  design alone decides).
 - `check_scratch.py`: the temporary store of the two checks that keep nothing but a result (the
   timing of a short fit and the card test), made for the one run and removed however it ends, so
   that the process's store is never swapped and nothing either check makes reaches the records in
@@ -563,11 +571,12 @@ when it holds nothing but a docstring.
   name; the one module that assigns `config.SIM_VRAM_CEILING_GIB`, and the planner's own answer to
   what is in force.
 - `continuing.py`: what a reopened window can offer, from the run history and the kept trainings,
-  with no toolkit, no engine and no reading of its own: Continue from batch N, Fit again on the
-  saved simulations (each for a training or a narrowing round), Resume for a kept training, and
-  Resume for a kept narrowing round with a sentence of what it loads and puts in use, or, when a
-  record it names is gone, the reason in its place (`records_gone` in `panels/inference/resume.py`), which the
-  Narrowing round step lists.
+  with no toolkit, no engine and no reading of its own: Resume for a kept training on sets of
+  recordings, named by which training of how many it is, Continue for an average begun and not
+  finished, a kept training of today's design with Delete alone; Continue from batch N and Fit again
+  on the saved simulations for a narrowing round, and Resume for a kept narrowing round with a
+  sentence of what it loads and puts in use, or, when a record it names is gone, the reason in its
+  place (`records_gone` in `panels/inference/resume.py`), which the Narrowing round step lists.
 - `load_chain.py`: a chain of loads, each started once the run of the one before has returned its
   record, stopped with a reason when one cannot go on.
 - `worker.py`: `Worker`, which runs a callable on the global thread pool with its output routed to Qt
@@ -967,7 +976,8 @@ is how the store is built, in `core/artifacts/`.
     holds the encoder, the flow, the optimiser, the best state, the histories and the counters, and
     the state of every generator the next pass draws from, so that a resume makes the next pass at
     once and reads nothing back. Today's lists of kept trainings skip it (`fit_state.kept_fits`, and
-    through it `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it
+    through it `matching_kept_fits` and `kept_fit`), and `set_fit_state.kept_set_fits` lists it, which
+    the Training step's list of kept trainings reads beside today's
     ([The set trainer](#the-set-trainer)).
 - **Loading** refuses these mismatches: the manifest's checks run before the payload is read, and
   the payload's own checks after it.
@@ -1118,7 +1128,7 @@ stage without freezing, shows its output and stops it.
   in the run's history, never a record.
 - **Plans, Home's continuing and the offers.** A plan fills the forms of every step only when asked:
   the plan row's fill, Home's "Continue with these" when a plan was in use last time, or a Continue
-  from batch N (or a fit again) of a training or a narrowing round, which fills the settings that run
+  from batch N (or a fit again) of a narrowing round, which fills the settings that run
   was started with from its history, in the forms that run reads; no plan is applied at launch and
   only the name and time of the plan last used with each model are remembered. "Continue with these"
   and the offers after a reopening apply step 1, then load the prior and, for Home's own press and a
@@ -1604,10 +1614,11 @@ compiles and launches that C on the card. Under `core/`, only `simulate_recordin
 ([An experiment's recordings](#an-experiments-recordings)), the trainer's simulation call
 (`core.SBI.training_rows`, [The hybrid representation](#the-hybrid-representation)) and the set
 simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-simulation-call)) run
-them, and of the front ends only the command line's [sets train](command-line.md#sets-train) runs
-any of the three, the set simulation call, through the set trainer: everything else a user runs
-today, training, the observation, the prior's screen, the predictive check, chi and the forced
-mode, keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator
+them, and of the front ends the command line's [sets train](command-line.md#sets-train) and the
+window's Training step, whose averaged training runs the set trainer, run any of the three, the set
+simulation call, through the set trainer: everything else a user runs today, the observation, the
+prior's screen, the predictive check, chi, the forced mode and a narrowing round of today's design,
+keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator
 leaves as it was. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
 files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
@@ -1623,10 +1634,15 @@ from a package names that module alone, so the tool's other modules, which take 
 the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator. The window's files
-that reach `core.drives` enter its path through `core/SBI/set_records.py` alone, which the Prior step
-imports as its build or its load of the prior a set training draws from runs, and which reads no drive
-for either; the rest of the window reaches it through that step.
+trainer's call; so no file under `core/` but these imports the fused simulator. Three of the
+window's files enter the path of `core.drives`, each where a press runs: the Prior step through
+`core/SBI/set_records.py`, as its build or its load of the prior a set training draws from runs,
+which reads no drive for either; the Training step through `core/SBI/set_average.py` (its averaged
+training and its average of saved trainings), `core/SBI/set_records.py` (its load of a set
+posterior), and `core/SBI/set_rounds.py` with `core/SBI/set_inference.py` (the Continue of a
+narrowing round's unfinished average, which reads the observation it narrows around); and the
+reading of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages
+begun and not finished. The rest of the window reaches it through those.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there

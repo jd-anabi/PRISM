@@ -302,7 +302,7 @@ an older build wrote and this one does not read is ignored, never restored.
 |---|---|---|
 | Config | the model; the experiment for training | the statistic sets and the learned part; the units source and the typed units; the VRAM ceiling |
 | Prior | the Bounds and Prior pickers, as they came into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`; a model a Resume or a Continue of today's design applies remembers neither) | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
-| Posterior | the Posterior picker; Batches; Max rows per batch | the four network boxes and the three Fisher boxes |
+| Posterior | the Posterior picker; Trainings to average and Time for each training, as an averaged training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | Validate | nothing | both boxes; the seed is drawn for each run |
 | Infer | the mode; the Cell picker; the three T_obs boxes; the Spontaneous, Forced and Passive paths; Drive F₀ (N) | the drive boxes and the probe table, which are built from the configuration; the cell's value grid; **Run on a different observation** |
 | TSNPE | the Observation picker; Batches; Max rows per batch | HPD level and Directions truncated; the new-simulation tick |

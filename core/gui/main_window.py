@@ -626,14 +626,15 @@ class MainWindow(QMainWindow):
     def offer_pressed(self, offer, where: str = "training") -> None:
         """An offer taken, from Home's button (``where`` "home") or a past view's, which stands on the offer's own step.
         For a run of this launch whose page still offers it, that page opened and its own button pressed, but for a kept
-        narrowing round, which is resumed from its record whoever holds its run. Else "Continue from batch N" or "Fit
-        again" fills the forms from the run's history and continues it, what stops it said under its step's heading
-        and, pressed on a past view of the Training step, on that view, and "Resume" resumes the kept training on its
-        own record, each through Parameter inference, which opens at the offer's step: Training, or the Narrowing round
-        for a round's. A past view says only what its own press set: what an earlier press left there goes. Nothing
-        while a run is live, or for no offer."""
+        narrowing round, which is resumed from its record whoever holds its run. Else, for a narrowing round, "Continue
+        from batch N" or "Fit again" fills the forms from the run's history and continues it, what stops it said under
+        its step's heading; "Resume" resumes the kept training on its own record; and "Continue" continues an average
+        begun and not finished after its last finished training, each through Parameter inference, which opens at the
+        offer's step: Training, or the Narrowing round for a round's. A past view says only what its own press set:
+        what an earlier press left there goes. Nothing while a run is live, or for no offer."""
         if controller().is_live() or offer is None or getattr(offer, "kind", None) not in ("continue", "fit_again",
-                                                                                          "resume", "round"):
+                                                                                          "resume", "round",
+                                                                                          "average"):
             return
         held = controller()
         if getattr(offer, "run", None) and offer.kind != "round" and held.offered(offer.run):
@@ -654,11 +655,13 @@ class MainWindow(QMainWindow):
             else:
                 inference.continue_round(offer, where="home" if where == "home" else "narrowing")
             return
+        page = inference.posterior_panel
         if offer.kind == "resume":
             inference.resume_kept(offer.kept)
-        else:
-            inference.continue_from(offer, where=where)
-        page = inference.posterior_panel
+        elif offer.kind == "average":
+            inference.navigate.emit("inference", "training")
+            page.to_the_form()
+            page.continue_pressed(offer.kept)
         if page._past_view is not None:
             # The press clears what an earlier press left; pressed on the past view, it says there what it set itself.
             page.past_view.say(inference.notice_on("training") if where == "training" else "")

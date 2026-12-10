@@ -337,12 +337,13 @@ def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
 def test_posterior_from_scratch_is_gated_on_a_prior():
     """With no prior in use "Start training" is greyed, with its reason beside it, and the block for the run names no
     prior; a prior in use, with its configuration, lets it be pressed once a name is typed, and the block for the run
-    names it, as text no one can edit."""
+    names it, as text no one can edit. Step 1 holds the typed model, trained for the usual experiment."""
     from core.gui.session import SbiSession
+    from tests._fixtures import install_draft, sets_draft, typed_cfg
 
     qt_app()
-    inf = build_inference(session=SbiSession(cfg=object()))
-    inf.refresh_gates()
+    inf = build_inference(session=SbiSession(cfg=typed_cfg()))
+    install_draft(inf, sets_draft())
     pp = inf.posterior_panel
     pp.names.name.setText("retrain")
     pp.redraw()
@@ -351,7 +352,8 @@ def test_posterior_from_scratch_is_gated_on_a_prior():
     assert not pp.prior_row.is_shown(), "a prior in use was named with none held"
     inf.session.inf_prior = prior_stub()                  # named retrain_prior
     pp.refresh_local_gates()
-    assert pp.foot.main_button.isEnabled(), "with a prior and its configuration, training is allowed"
+    assert pp.foot.main_button.isEnabled(), ("with a prior and its configuration, training is allowed",
+                                             pp.foot.reason.text())
     assert pp.prior_row.is_shown() and pp.prior_row.label.text() == "Prior in use: retrain_prior"
     inf.session.cfg = None                                # a prior with no configuration makes no training
     pp.refresh_local_gates()
@@ -1276,14 +1278,20 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     sentences = {
         # one step; two steps, the second beginning with its own number
         "t_obs": "Set it in the 'Recording length' box in step 4, Checks, or step 5, Inference.",
-        "num_runs": "Set it in the 'Batches' box in step 3, Training, or step 4, Checks, or step 6, Narrowing round.",
-        "run_size_cap": ("Set it in the 'Simulations per batch' box in step 3, Training, or step 4, Checks, or "
-                         "step 6, Narrowing round."),
-        # the consents and the dialogs quote their controls' own text (tsnpe_tab.py:102,
-        # posterior_tab.py:232, infer_tab.py:150)
-        "new_run": ("Answer 'Start training on a new simulation set' in the question 'Start training' asks in step 3, "
-                    "Training, or 'Start the narrowing round' in the question that 'Start the narrowing round' asks "
-                    "in step 6, Narrowing round."),
+        "num_runs": "Set it in the 'Batches' box in step 4, Checks, or step 6, Narrowing round.",
+        "run_size_cap": "Set it in the 'Simulations per batch' box in step 4, Checks, or step 6, Narrowing round.",
+        # the consents and the dialogs quote their controls' own text: a training on sets of recordings simulates
+        # afresh at every pass, so only the narrowing round asks to start on a new simulation set
+        "new_run": ("Answer 'Start the narrowing round' in the question that 'Start the narrowing round' asks in "
+                    "step 6, Narrowing round."),
+        # an averaged training's settings, on the Training step's form
+        "trainings": "Set it in the 'Trainings to average' box in step 3, Training.",
+        "wall_s": "Set it in the 'Time for each training' box in step 3, Training.",
+        "pass_rows": "Set it in the 'Rows a training pass' box in step 3, Training.",
+        "validation_rows": "Set it in the 'Validation rows' box in step 3, Training.",
+        "max_passes": "Set it in the 'Most passes' box in step 3, Training.",
+        "continue_after": ("Look at the kept trainings in step 3, Training: an average begun and not finished stands "
+                           "there with its Continue."),
         "n_directions": "Set it in the 'Directions narrowed' box in step 6, Narrowing round.",
         "hpd_level": "Set it in the 'Region level' box in step 6, Narrowing round.",
         "observation": "Set it in the 'Observation' box in step 6, Narrowing round.",
@@ -1300,7 +1308,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "band_repeats": "Set it in the 'Simulations per point' box in step 4, Checks.",
         "mask_num_runs": "Set it in the 'Batches to audit' box in step 4, Checks.",
         "mask_run_size": "Set it in the 'Simulations per batch' box in step 4, Checks.",
-        "seed": "Set it in the 'Seed' box in step 4, Checks.",
+        "seed": "Set it in the 'Seed' box in step 3, Training, or step 4, Checks.",
         "m": "Set it in the 'Simulations per comparison' box in step 4, Checks.",
         "m_noise": "Set it in the 'Simulations for the noise level' box in step 4, Checks.",
         "rel": "Set it in the 'Step, as a share of each range' box in step 4, Checks.",
@@ -1318,19 +1326,13 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "stability_units": "Set it in the 'Stability test length' box in step 2, Prior.",
         "min_cluster_size": "Set it in the 'Smallest cluster' box in step 2, Prior.",
         "min_samples": "Set it in the 'Cluster density' box in step 2, Prior.",
-        "hidden_features": ("Set it in the 'Network width' box in step 3, Training, or step 4, Checks, or step 6, "
-                            "Narrowing round."),
-        "num_transforms": ("Set it in the 'Network depth' box in step 3, Training, or step 4, Checks, or step 6, "
-                           "Narrowing round."),
-        "learning_rate": "Set it in the 'Learning rate' box in step 3, Training, or step 6, Narrowing round.",
-        "stop_after_epochs": ("Set it in the 'End the fit after … epochs without improvement' box in step 3, Training, "
-                              "or step 6, Narrowing round."),
-        "max_num_epochs": "Set it in the 'Epoch limit' box in step 3, Training, or step 6, Narrowing round.",
-        "checkpoint_every": ("Set it in the 'Save the simulations every … batches' box in step 3, Training, or step 6, "
-                             "Narrowing round."),
-        "fisher_m": "Set it in the 'Rotation: simulations per perturbation' box in step 3, Training.",
-        "fisher_dz": "Set it in the 'Rotation: step' box in step 3, Training.",
-        "fisher_points": "Set it in the 'Rotation: parameter sets averaged' box in step 3, Training.",
+        "hidden_features": "Set it in the 'Network width' box in step 4, Checks, or step 6, Narrowing round.",
+        "num_transforms": "Set it in the 'Network depth' box in step 4, Checks, or step 6, Narrowing round.",
+        "learning_rate": "Set it in the 'Learning rate' box in step 6, Narrowing round.",
+        "stop_after_epochs": ("Set it in the 'End the fit after … epochs without improvement' box in step 6, Narrowing "
+                              "round."),
+        "max_num_epochs": "Set it in the 'Epoch limit' box in step 6, Narrowing round.",
+        "checkpoint_every": "Set it in the 'Save the simulations every … batches' box in step 6, Narrowing round.",
         "accept_truncated": ("Answer 'Load this posterior' in the question that loading a posterior from a narrowing "
                              "round asks in step 3, Training."),
         "accept_other_observation": "Answer the question that 'Run inference' asks in step 5, Inference.",
@@ -1376,10 +1378,10 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
               if rendered.get(key) != sentences.get(key)}
     assert not differ, f"(as rendered, as written here): {differ}"
     # the budget boxes sit in two steps, and a refusal raised in either must name the one the user is in
-    assert gui_fields.CONTROL["num_runs"] == (("training", "checks", "narrowing"), "Batches")
+    assert gui_fields.CONTROL["num_runs"] == (("checks", "narrowing"), "Batches")
 
     # (d) no window control: the settings the window does not expose, and the tool-only set
-    assert gui_fields.ON_TRAINING_ALONE == {"resume", "expected_epochs"}
+    assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
         # the kind of observation, its driven recordings and the rotation: settings of today's design, which the
@@ -1388,9 +1390,14 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the checks' settings no form offers: what decides a check's verdict
         "min_valid", "probe_multipliers", "probe_drives", "probe_cycle_caps", "cv_max", "phase_max", "snr_min",
         "sup_min", "band_peak_window", "free_min", "captured_max", "drive_peak_window", "clarity_min",
-        # training, inferring on and checking sets of recordings, which only the command line runs yet
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
-        "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations"}
+        # the choice of continuing a saved simulation set, the expected epochs and the rotation's settings: of today's
+        # training, which the window no longer starts
+        "resume", "expected_epochs", "fisher_m", "fisher_dz", "fisher_points",
+        # the frames of a call and of a batch, measured on the card for each training on sets of recordings
+        "batch_frames", "call_frames",
+        # inferring on and checking sets of recordings, which only the command line runs yet
+        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
+        "design", "observations", "draws", "predictive_observations"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
     # (e) the drive labels, as the Inference step builds them
@@ -2683,10 +2690,11 @@ def _on_screen(page) -> list:
 
 
 def test_each_identity_row_names_the_step_where_its_settings_are_changed():
-    """The step an identity row names, where a person changes its entries, is the step where the window's control for
-    those settings stands in the table of controls (the first of its places); a row whose entries no person changes in
-    the window names none: the kind of observation, its slots, its lock-in limit and the rotation, settings of
-    today's design, which the window no longer trains."""
+    """The step an identity row names, where a person changes its entries, is a step where the window's control for those
+    settings stands in the table of controls: the batches and the simulations per batch, which a check's form shows too,
+    name the narrowing round, the one run of the window that keeps a simulation set; a row whose entries no person
+    changes in the window names none: the kind of observation, its slots, its lock-in limit and the rotation, settings
+    of today's design, which the window no longer trains."""
     from core.gui import fields as gui_fields
     control_of = {"Batches": "num_runs", "Simulations per batch": "run_size_cap", "Prior": "prior",
                   "Bounds file": "bounds", "Bounds file: forcing section": "bounds", "Time grid": "bounds",
@@ -2698,7 +2706,8 @@ def test_each_identity_row_names_the_step_where_its_settings_are_changed():
             continue
         seen.add(shown)
         place = gui_fields.CONTROL[control_of[shown]][0]
-        assert step == (place[0] if isinstance(place, tuple) else place), (shown, step, place)
+        assert step == ("narrowing" if shown in ("Batches", "Simulations per batch") else place), (shown, step, place)
+        assert step in (place if isinstance(place, tuple) else (place,)), (shown, step, place)
     assert seen == set(control_of), set(control_of) - seen
 
 
@@ -2720,8 +2729,9 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
     from tests._runs import StandIn, turn_until
     from tests._dialogs import all_asked, choose
     from core.gui.run.controller import controller
-    from core.SBI import reparam, truncate
+    from core.SBI import reparam, set_average, set_records, truncate
     from core.SBI.training_checkpoint import bijection_probe
+    from tests._fixtures import install_draft, sets_draft, typed_cfg
     app = qt_app()
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window = build_window()
@@ -2760,7 +2770,13 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
         choose(monkeypatch, default=True)
         page._main_clicked()
         stand_in = StandIn(word="Training")
-        monkeypatch.setattr(orchestrator, "build_posterior", stand_in)
+        monkeypatch.setattr(set_average, "train_averaged_sets", stand_in)
+        install_draft(screen, sets_draft())               # step 1 applied on the new design: a training on sets
+        typed = typed_cfg()
+        made = _prior_artifact(default_store(), set_records.twin_config(typed), name="retrain_prior_sets").id
+        screen.session = SbiSession(draft=screen.session.draft, cfg=typed,
+                                    inf_prior=set_records.load_training_prior(default_store(), typed, made))
+        screen.refresh_gates()
         page.show_view("training")
         page.names.name.setText("retrain")
         page.read_facts()
@@ -2820,17 +2836,19 @@ NARROWED_HELD = "From a narrowing round around an observation no longer in Recor
 
 
 def _refusal_keys(*names) -> set:
-    """Every refusal key the stage functions ``names`` of the orchestrator or of the diagnostics can give before they
-    spend, read off the engine's own text: a key handed as ``field=`` to anything (a field of None is no key), or as the
-    first argument of a ``require_`` rule, in each function and in every function of those modules or method of the
-    store it calls, and in theirs, as far as the calls go."""
+    """Every refusal key the stage functions ``names`` of the orchestrator, of the diagnostics or of the sets of
+    recordings can give before they spend, read off the engine's own text: a key handed as ``field=`` to anything (a
+    field of None is no key), or as the first argument of a ``require_`` rule, in each function and in every function of
+    those modules or method of the store it calls, and in theirs, as far as the calls go."""
     import ast
     import inspect
     from core import orchestrator
     from core.artifacts import store as store_module
     from core.diagnostics import ablation, identifiability, probes, sbc
+    from core.SBI import set_average, set_fit_state, set_records, set_rounds, set_training
     trees = {}
-    for module in (orchestrator, store_module, ablation, identifiability, probes, sbc):
+    for module in (orchestrator, store_module, ablation, identifiability, probes, sbc, set_average, set_training,
+                   set_fit_state, set_records, set_rounds):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 trees.setdefault(node.name, node)
@@ -2857,12 +2875,17 @@ def _refusal_keys(*names) -> set:
 def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     """STANDING. Every refusal key a stage started from the five pages that start one can give, read off the engine's own
     text, has a row or a sentence on the page that started it: what a refusal says under its message there is never
-    empty, but for the device, which the window never exposes, and the checks' settings no form offers, which a check
-    hands its stage at the stage's own usual value, never refused. The key set read is held to the keys each stage is
-    known to give, so that a walk that reads too little fails here too."""
+    empty, but for the device and the frames a set simulation makes at a call, which the window never exposes, and the
+    checks' settings and the narrowing round's rotation settings no form offers, which a check or the round hands its
+    stage at the stage's own usual value, never refused. The
+    Training page starts the averaged training, the average of saved trainings, the load of a posterior on sets of
+    recordings and the continuing of a narrowing round's average; a posterior of today's design it only loads, which
+    refuses only the posterior, its consent and its prior. The key set read is held to the keys each stage is known to
+    give, so that a walk that reads too little fails here too."""
     from core.gui import fields as gui_fields
     from core.refusals import FIELDS
-    built, trained = _refusal_keys("build_prior"), _refusal_keys("build_posterior")
+    built = _refusal_keys("build_prior")
+    trained = _refusal_keys("train_averaged_sets", "average_sets", "load_set_posterior", "round_sets")
     checked = _refusal_keys("validate_calibration", "probe_band", "probe_mask", "channel_ablation",
                             "identifiability_rotation", "identifiability_jacobian", "sbc_repeats", "probe_drive",
                             "identifiability_laplace")
@@ -2872,13 +2895,13 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
             } <= checked, sorted(checked)
     assert {"num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units", "min_cluster_size",
             "min_samples", "name"} <= built, sorted(built)
-    assert {"num_runs", "run_size_cap", "checkpoint_every", "hidden_features", "num_transforms", "learning_rate",
-            "stop_after_epochs", "max_num_epochs", "fisher_m", "fisher_dz", "fisher_points", "resume", "new_run",
-            "posterior", "accept_truncated", "prior", "name", "resume_fit"} <= trained, sorted(trained)
+    assert {"trainings", "wall_s", "pass_rows", "validation_rows", "max_passes", "seed", "continue_after",
+            "resume_fit", "experiment", "sets", "learned", "posterior", "accept_truncated", "prior", "name",
+            "observation", "hpd_level", "n_directions"} <= trained, sorted(trained)
     inferred = _refusal_keys("simulated_inference", "experimental_inference")
     assert {"n_samples", "t_obs", "name", "observation_name", "cell", "accept_other_observation"} <= inferred, (
         sorted(inferred))
-    unanswered = {"device"}
+    unanswered = {"device", "batch_frames", "call_frames"}
     from tests._fixtures import step_pages
     narrowed = _refusal_keys("tsnpe_round")
     assert {"n_directions", "hpd_level", "num_runs", "run_size_cap", "hidden_features", "num_transforms",
@@ -2889,10 +2912,14 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     # The checks' settings no form offers, each at the stage's own usual value, which the stage never refuses.
     unoffered = {"cv_max", "snr_min", "sup_min", "phase_max", "band_peak_window", "probe_multipliers", "probe_drives",
                  "probe_cycle_caps", "min_valid", "free_min", "captured_max", "drive_peak_window", "clarity_min"}
+    # The rotation's settings, which the narrowing round hands its stage at the stage's own usual value: no form offers
+    # them since the Training step trains on sets of recordings.
+    rotation = {"fisher_m", "fisher_dz", "fisher_points"}
     for step, keys_ in (("prior", built), ("training", trained), ("checks", checked), ("infer", inferred),
                         ("narrowing", narrowed)):
         assert keys_ <= set(FIELDS), sorted(keys_ - set(FIELDS))
         silent = sorted(key for key in keys_ - unanswered - (unoffered if step == "checks" else set())
+                        - (rotation if step == "narrowing" else set())
                         if not gui_fields.fix_sentence(key, here=step))
         assert silent == [], (step, silent)
 
@@ -3006,10 +3033,9 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "stability_units": "Stability test length", "min_cluster_size": "Smallest cluster",
         "min_samples": "Cluster density", "hidden_features": "Network width", "num_transforms": "Network depth",
         "learning_rate": "Learning rate", "stop_after_epochs": "End the fit after … epochs without improvement",
-        "max_num_epochs": "Epoch limit", "expected_epochs": "Expected epochs (for the time estimate only)",
-        "checkpoint_every": "Save the simulations every … batches", "resume": "Continue or start new",
-        "fisher_m": "Rotation: simulations per perturbation", "fisher_dz": "Rotation: step",
-        "fisher_points": "Rotation: parameter sets averaged",
+        "max_num_epochs": "Epoch limit", "checkpoint_every": "Save the simulations every … batches",
+        "trainings": "Trainings to average", "wall_s": "Time for each training", "pass_rows": "Rows a training pass",
+        "validation_rows": "Validation rows", "max_passes": "Most passes",
         "bounds": "Bounds file", "cell": "Cell file", "units": "Units", "model": "Model",
         "prior": "Saved prior", "posterior": "Saved posterior", "recording_spont": "Spontaneous recording",
         "recording_forced": "Driven recording", "recording_probe": "Driven recordings",

@@ -1446,10 +1446,16 @@ def _kept(ident, *, state="stopped unexpectedly", can_resume=True, why_not=None,
                    why_not=why_not, stopped_on_purpose=on_purpose, stopped_at=None, stop_reason=reason)
 
 
-def _offered(histories=(), kept=(), *, sets=None, root=_ROOT):
-    """The offers of ``histories`` and ``kept``, each set holding what ``sets`` says by its folder's name (none: no
-    set), the prior, the parent posterior and the observation of a kept round named as Records would; and the folders'
-    names whose count was read."""
+def _round_history(run, day, outcome, **more):
+    """A narrowing round's history as the window writes it (``_history``), its settings naming what its Continue loads
+    and fills unless ``more`` says otherwise."""
+    return _history(run, day, outcome, word="Narrowing round", **{"settings": _ROUND_SETTINGS, **more})
+
+
+def _offered(histories=(), kept=(), *, sets=None, root=_ROOT, set_rows=()):
+    """The offers of ``histories``, ``kept`` and the kept trainings on sets of recordings ``set_rows``, each set holding
+    what ``sets`` says by its folder's name (none: no set), the prior, the parent posterior and the observation of a
+    kept round named as Records would; and the folders' names whose count was read."""
     import os
     from core.gui import continuing
     read, sets = [], sets or {}
@@ -1464,93 +1470,105 @@ def _offered(histories=(), kept=(), *, sets=None, root=_ROOT):
              ("observation", "20261002T130000"): "the observation cell_b"}
     found = continuing.offers(histories, kept, records_root=root, set_batches=counted,
                               prior_label=lambda ident: names.get(("prior", ident)),
-                              label=lambda kind, ident: names.get((kind, ident)))
+                              label=lambda kind, ident: names.get((kind, ident)), set_rows=set_rows)
     return found, read
 
 
 @pytest.mark.parametrize("case, want", [
     ("failed", ("continue", 6150)), ("not seen to end", ("continue", 6150)), ("stopped", ("stopped", 6150)),
-    ("finished", None), ("running", None), ("a later training", None), ("a later training of another folder", ("continue", 6150)),
-    ("a later prior build", ("continue", 6150)), ("complete with no kept training", ("fit_again", 10_000)),
-    ("complete with a kept training on it", ("resume", None)),
-    ("complete with a kept training on another set", ("fit_again", 10_000)),
-    ("complete with a kept training on it that cannot be resumed", ("fit_again", 10_000)),
+    ("finished", None), ("running", None), ("a later round", None), ("a later round of another folder", ("continue", 6150)),
+    ("a later prior build", ("continue", 6150)), ("complete with no kept round", ("fit_again", 10_000)),
+    ("complete with a kept round on it", ("round", None)),
+    ("complete with a kept round on another set", ("fit_again", 10_000)),
+    ("complete with a kept round on it that cannot be resumed", ("fit_again", 10_000)),
     ("complete, stopped", None), ("set gone", None),
     ("set empty", None), ("another records folder", None), ("no settings", None), ("settings not a dict", None),
-    ("settings naming no bounds file", None), ("a narrowing round", None)])
+    ("settings naming no bounds file", None), ("a training of today's design", None)])
 def test_the_offers_follow_the_rule_of_each_end(case, want):
-    """The newest training of the records folder in use offers, by how it ended and what its simulation set holds now:
-    failed or not seen to end with its set unfinished and its settings recorded, "Continue from batch N" at the set's
-    own count, whatever the history's two counts say; its set whole and no kept training to resume on it, "Fit again";
-    stopped with its set unfinished, what only the steps say. A later training of that folder leaves it nothing; a later
-    run of another kind or another folder does not count. A history with no settings, or settings that name no bounds
-    file, a set gone or empty, another records folder and a narrowing round offer nothing to press. A kept training on
-    another set, or one on that set that cannot be resumed, leaves "Fit again" standing."""
+    """The newest narrowing round of the records folder in use offers, by how it ended and what its simulation set holds
+    now: failed or not seen to end with its set unfinished and its settings recorded, "Continue from batch N" at the
+    set's own count, whatever the history's two counts say; its set whole and no kept round to resume on it, "Fit
+    again"; stopped with its set unfinished, what only the steps say. A later round of that folder leaves it nothing; a
+    later run of another kind or another folder does not count. A history with no settings, or settings that name no
+    bounds file, a set gone or empty and another records folder offer nothing to press, nor does a training of today's
+    design, which the window no longer trains. A kept round on another set, or one on that set that cannot be resumed,
+    leaves "Fit again" standing."""
     outcome = case if case in ("failed", "not seen to end", "stopped", "finished", "running") else "failed"
     sets = {"eda5c2a1e468": 6150}
-    histories = [_history("20261003T120000-training", 3, outcome)]
+    histories = [_round_history("20261003T120000-narrowing-round", 3, outcome)]
     kept = []
-    if case == "a later training":
-        histories.append(_history("20261005T120000-training", 5, "finished", folder="0a1b2c3d4e5f"))
-    elif case == "a later training of another folder":
-        histories.append(_history("20261005T120000-training", 5, "running", root="C:/records/elsewhere"))
+
+    def a_kept_round(saved, simulation="eda5c2a1e468", **more):
+        return _kept("20261003T130500", saved=saved, region={"lo": [0.0]},
+                     parents={**_ROUND_PARENTS, "simulation": simulation}, **more)
+
+    if case == "a later round":
+        histories.append(_round_history("20261005T120000-narrowing-round", 5, "finished", folder="0a1b2c3d4e5f"))
+    elif case == "a later round of another folder":
+        histories.append(_round_history("20261005T120000-narrowing-round", 5, "running", root="C:/records/elsewhere"))
     elif case == "a later prior build":
         histories.append(_history("20261005T120000-prior-build", 5, "finished", word="Prior build"))
     elif case.startswith("complete"):
         sets = {"eda5c2a1e468": 10_000}
         if case == "complete, stopped":
-            histories = [_history("20261003T120000-training", 3, "stopped")]
-        if case == "complete with a kept training on it":
-            kept = [_kept("20261003T130500", saved="2026-10-03T19:30:00+00:00")]    # kept during the run, before its end
-        elif case == "complete with a kept training on another set":
-            kept = [_kept("20261003T130500", saved="2026-10-03T12:30:00+00:00", simulation="0a1b2c3d4e5f")]
-        elif case == "complete with a kept training on it that cannot be resumed":
-            kept = [_kept("20261003T130500", saved="2026-10-03T12:30:00+00:00", can_resume=False,
-                          why_not="its simulation set eda5c2a1e468 has 9 committed batches, not 10")]
+            histories = [_round_history("20261003T120000-narrowing-round", 3, "stopped")]
+        if case == "complete with a kept round on it":
+            kept = [a_kept_round("2026-10-03T19:30:00+00:00")]           # kept during the run, before its end
+        elif case == "complete with a kept round on another set":
+            kept = [a_kept_round("2026-10-03T12:30:00+00:00", simulation="0a1b2c3d4e5f")]
+        elif case == "complete with a kept round on it that cannot be resumed":
+            kept = [a_kept_round("2026-10-03T12:30:00+00:00", can_resume=False,
+                                 why_not="its simulation set eda5c2a1e468 has 9 committed batches, not 10")]
     elif case == "set gone":
         sets = {}
     elif case == "set empty":
         sets = {"eda5c2a1e468": 0}
     elif case == "another records folder":
-        histories = [_history("20261003T120000-training", 3, "failed", root="C:/records/elsewhere")]
+        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", root="C:/records/elsewhere")]
     elif case == "no settings":
-        histories = [_history("20261003T120000-training", 3, "failed", settings=None)]
+        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", settings=None)]
     elif case == "settings not a dict":
-        histories = [_history("20261003T120000-training", 3, "failed", settings="master.txt")]
+        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", settings="master.txt")]
     elif case == "settings naming no bounds file":
-        histories = [_history("20261003T120000-training", 3, "failed", settings={**_SETTINGS, "bounds": ""})]
-    elif case == "a narrowing round":
-        histories = [_history("20261003T120000-narrowing-round", 3, "failed", word="Narrowing round")]
+        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed",
+                                    settings={**_ROUND_SETTINGS, "bounds": ""})]
+    elif case == "a training of today's design":
+        histories = [_history("20261003T120000-training", 3, "failed")]
     found, _read = _offered(histories, kept, sets=sets)
     pressable = [(offer.kind, offer.batch) for offer in found if not offer.why_not]
     assert (pressable[0] if pressable else None) == want, found
 
 
-def test_the_offers_read_only_the_newest_trainings_set_and_name_it_by_its_end():
-    """Only the set of the newest training of the folder in use is read, and only for an end that can offer something;
-    the offer names that run, its batch is the set's own count, and its sentence says how and when it ended and what is
-    saved, at the set's count."""
-    histories = [_history("20261003T120000-training", 3, "failed", folder="older"),
-                 _history("20261004T120000-training", 4, "not seen to end"),
-                 _history("20261005T120000-training", 5, "running", root="C:/records/elsewhere", folder="other")]
+def test_the_offers_read_only_the_newest_rounds_set_and_name_it_by_its_end():
+    """Only the set of the newest narrowing round of the folder in use is read, and only for an end that can offer
+    something; the offer names that run, its batch is the set's own count, and its sentence says how and when it ended
+    and what is saved, at the set's count. A training of today's design, which the window no longer trains, has its set
+    read for nothing."""
+    histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", folder="older"),
+                 _round_history("20261004T120000-narrowing-round", 4, "not seen to end"),
+                 _round_history("20261005T120000-narrowing-round", 5, "running", root="C:/records/elsewhere",
+                                folder="other")]
     found, read = _offered(histories, sets={"eda5c2a1e468": 236, "older": 5})
     assert read == ["eda5c2a1e468"], read
     offer, = found
     assert (offer.kind, offer.run, offer.batch, offer.button, offer.how) == (
-        "continue", "20261004T120000-training", 236, "Continue from batch 236", "was not seen to end")
-    assert offer.sentence == ("The training training_4 was not seen to end on 4 Oct 2026, 13:00. The simulations up "
-                              "to batch 236 are saved."), offer.sentence
-    _found, read = _offered([_history("20261004T120000-training", 4, "finished")], sets={"eda5c2a1e468": 236})
+        "continue", "20261004T120000-narrowing-round", 236, "Continue from batch 236", "was not seen to end")
+    assert offer.sentence == ("The narrowing round narrowing round_4 was not seen to end on 4 Oct 2026, 13:00. The "
+                              "simulations up to batch 236 are saved."), offer.sentence
+    _found, read = _offered([_round_history("20261004T120000-narrowing-round", 4, "finished")],
+                            sets={"eda5c2a1e468": 236})
     assert read == [], "a set was read for an end that offers nothing"
+    found, read = _offered([_history("20261004T120000-training", 4, "failed")], sets={"eda5c2a1e468": 236})
+    assert (found, read) == ((), []), "a training of today's design offered something, or had its set read"
 
 
-def test_a_training_kept_on_purpose_is_offered_as_one_cut_off_is_saying_how():
-    """Every kept training is offered, newest first, whether it was stopped unexpectedly, kept when stopped, or stopped
+def test_a_kept_training_of_todays_design_is_listed_saying_how_and_offers_no_resume():
+    """Every kept training is listed, newest first, whether it was stopped unexpectedly, kept when stopped, or stopped
     by an error, which is quoted as its record words it; its sentence says after which epoch and when it was last
-    saved, its best loss and how long ago, the set and the prior it trains on, and that a resume reads the set back
-    first; one whose fit is finished says resuming writes the posterior alone; and one that cannot be resumed says why
-    and offers no button, the engine's reason written as a sentence, and its own sentence says nothing of what a resume
-    does. The run that kept it is named when a history says so."""
+    saved, its best loss and how long ago, and the set and the prior it trains on. One of today's design, which the
+    window no longer trains, offers no button whatever its record says of a resume, says why in one sentence, and its
+    own sentence says nothing of what a resume does; Home and the Training step name none of them. The run that kept it
+    is named when a history says so."""
     from core.gui import continuing
     kept = [_kept("20261003T130500", state="kept when stopped", on_purpose=True, reason="KeyboardInterrupt",
                   saved="2026-10-04T10:00:00+00:00"),
@@ -1564,19 +1582,18 @@ def test_a_training_kept_on_purpose_is_offered_as_one_cut_off_is_saying_how():
     assert [offer.kept for offer in found] == ["20261003T160500", "20261003T140500", "20261003T130500",
                                                "20261003T150500"], found
     gone, error, purpose, finished = found
-    assert (gone.why_not, gone.button, continuing.for_home(found)) == (
-        "Its simulation set eda5c2a1e468 is not in the store.", "", error)
-    assert gone.sentence.startswith("It stopped unexpectedly after epoch 41") and (
-        "resum" not in gone.sentence.lower()), gone.sentence
+    assert [(offer.why_not, offer.button) for offer in found] == [(continuing.TODAYS_DESIGN_TEXT, "")] * 4, found
+    assert (continuing.for_home(found), continuing.for_the_steps(found)) == (None, None)
+    assert all("resum" not in offer.sentence.lower() for offer in found), [offer.sentence for offer in found]
+    assert gone.sentence.startswith("It stopped unexpectedly after epoch 41"), gone.sentence
     assert purpose.how == "kept when stopped" and purpose.run == "20261003T120000-training"
     assert purpose.sentence.startswith("It was kept when stopped after epoch 41, last saved "), purpose.sentence
     assert error.how == "stopped unexpectedly after the error 'RuntimeError: the card ran out of memory'"
     assert error.label.startswith("Unnamed unfinished training, ") and error.sentence.endswith(
         ", after the error 'RuntimeError: the card ran out of memory'. Best validation loss -3.10, 2 epochs ago. It "
-        "trains on the simulation set eda5c2a1e468 and the prior retrain_prior. Resuming first reads the simulation "
-        "set back, about four minutes at full size."), error.sentence
-    assert finished.sentence.endswith("It trains on the simulation set eda5c2a1e468 and a prior no longer in Records. "
-                                      "Its fit is finished; resuming writes the posterior without training again.")
+        "trains on the simulation set eda5c2a1e468 and the prior retrain_prior."), error.sentence
+    assert finished.sentence.endswith("It trains on the simulation set eda5c2a1e468 and a prior no longer in Records."), (
+        finished.sentence)
 
 
 #: A kept narrowing round's parents, as its record names them.
@@ -1652,18 +1669,18 @@ def test_the_records_a_resume_loads_are_found_gone_by_the_presses_own_rule():
 
 
 def test_a_kept_training_whose_records_are_gone_offers_no_resume_and_says_why():
-    """What the reading finds gone of the records a kept training's Resume loads (``gone``) is its offer's reason, its
-    sentences joined: no button, and Home, the Training step and the Narrowing round step pass it over. A record that
-    cannot be resumed for a reason of its own says that reason alone, as its press does."""
+    """What the reading finds gone of the records a kept narrowing round's Resume loads (``gone``) is its offer's
+    reason, its sentences joined: no button, and Home, the Training step and the Narrowing round step pass it over. A
+    record that cannot be resumed for a reason of its own says that reason alone, as its press does."""
     from core.gui import continuing
     said = {"k1": ("The prior it was trained with is no longer in Records.",),
             "k2": ("The posterior it narrows, 20261002T120000, is no longer in Records.",
                    "The observation it was trained around is no longer in Records."),
             "k3": ("The prior it was trained with is no longer in Records.",)}
-    kept = [_kept("k1", saved="2026-10-04T10:00:00+00:00"),
+    kept = [_kept("k1", region={"lo": [0.0]}, parents=_ROUND_PARENTS, saved="2026-10-04T10:00:00+00:00"),
             _kept("k2", region={"lo": [0.0]}, parents=_ROUND_PARENTS, saved="2026-10-05T10:00:00+00:00"),
-            _kept("k3", can_resume=False, why_not="its simulation set eda5c2a1e468 is not in the store",
-                  saved="2026-10-06T10:00:00+00:00")]
+            _kept("k3", region={"lo": [0.0]}, parents=_ROUND_PARENTS, can_resume=False,
+                  why_not="its simulation set eda5c2a1e468 is not in the store", saved="2026-10-06T10:00:00+00:00")]
     found = continuing.offers((), kept, records_root=_ROOT, set_batches=lambda _folder: None,
                               gone=lambda row: said[row.id])
     assert [(offer.kept, offer.why_not, offer.button) for offer in found] == [
@@ -1710,31 +1727,31 @@ def test_a_round_run_before_its_settings_were_kept_is_offered_no_continue(settin
     assert found == ()
 
 
-def test_each_word_offers_from_its_own_newest_run():
-    """The newest training and the newest narrowing round each offer by the same rule, apart: a training started after
-    a round that failed leaves the round's offer standing; a later run of the same word leaves the earlier nothing."""
+def test_a_training_after_a_round_leaves_the_rounds_offer_standing():
+    """A narrowing round offers by its own newest run: a training of today's design started after a round that failed
+    offers nothing and leaves the round's offer standing, which the Training step's state never says; a later round
+    leaves the earlier nothing."""
     from core.gui import continuing
-    round_ = _history("20261003T120000-narrowing-round", 3, "failed", word="Narrowing round", settings=_ROUND_SETTINGS)
+    round_ = _round_history("20261003T120000-narrowing-round", 3, "failed")
     training = _history("20261005T120000-training", 5, "failed", folder="0a1b2c3d4e5f")
     found, _read = _offered([round_, training], sets={"eda5c2a1e468": 236, "0a1b2c3d4e5f": 700})
-    assert [(offer.kind, offer.step, offer.batch) for offer in found] == [("continue", "training", 700),
-                                                                          ("continue", "narrowing", 236)]
-    assert (continuing.for_the_steps(found).step, continuing.for_the_round(found).step) == ("training", "narrowing")
-    later = _history("20261006T120000-narrowing-round", 6, "finished", word="Narrowing round",
-                     settings=_ROUND_SETTINGS)
+    assert [(offer.kind, offer.step, offer.batch) for offer in found] == [("continue", "narrowing", 236)]
+    assert (continuing.for_the_steps(found), continuing.for_the_round(found).step) == (None, "narrowing")
+    later = _round_history("20261006T120000-narrowing-round", 6, "finished")
     found, _read = _offered([round_, training, later], sets={"eda5c2a1e468": 236, "0a1b2c3d4e5f": 700})
-    assert [(offer.kind, offer.step) for offer in found] == [("continue", "training")]
+    assert found == ()
 
 
-def test_of_two_trainings_started_in_one_second_the_later_is_the_newest():
-    """Two trainings of one records folder started in one second: the second's id carries its count ("-2"), and it is
-    the newest, whatever order their files are listed in, so a stop of the second is said and the first's finished end
-    offers nothing."""
-    first = _history("20261003T120000-training", 3, "finished")
-    second = {**_history("20261003T120000-training-2", 3, "stopped"), "started": first["started"]}
+def test_of_two_rounds_started_in_one_second_the_later_is_the_newest():
+    """Two narrowing rounds of one records folder started in one second: the second's id carries its count ("-2"), and
+    it is the newest, whatever order their files are listed in, so a stop of the second is said and the first's
+    finished end offers nothing."""
+    first = _round_history("20261003T120000-narrowing-round", 3, "finished")
+    second = {**_round_history("20261003T120000-narrowing-round-2", 3, "stopped"), "started": first["started"]}
     for histories in ([first, second], [second, first]):
         found, _read = _offered(histories, sets={"eda5c2a1e468": 300})
-        assert [(offer.kind, offer.run) for offer in found] == [("stopped", "20261003T120000-training-2")], found
+        assert [(offer.kind, offer.run) for offer in found] == [("stopped", "20261003T120000-narrowing-round-2")], (
+            found)
 
 
 #: The configurations a kept training is rebuilt from in the test of its rebuild: its model, its bounds (a file of the
@@ -1865,16 +1882,21 @@ def test_the_reopening_page_says_what_home_will_offer(tmp_path, store):
 
 
 def test_home_and_the_steps_take_the_newest_offer_each_can_say():
-    """Home names the newest offer that can be taken, passing over a training stopped with its set unfinished; the
-    steps' state says the newest kept training to resume, training to continue, or stopped one, never a set to fit
-    again or a kept round."""
+    """Home names the newest offer that can be taken, passing over a narrowing round stopped with its set unfinished
+    and a kept training of today's design, which offers no Resume; the Training step's state says the newest kept
+    training on sets of recordings to resume, never a round's set to fit again, a round stopped or a kept round."""
     from core.gui import continuing
-    stopped = _history("20261005T120000-training", 5, "stopped")
-    found, _read = _offered([stopped], [_kept("20261003T130500", saved="2026-10-04T10:00:00+00:00")],
-                            sets={"eda5c2a1e468": 300})
-    assert [offer.kind for offer in found] == ["stopped", "resume"]
-    assert (continuing.for_home(found).kind, continuing.for_the_steps(found).kind) == ("resume", "stopped")
-    again, _read = _offered([_history("20261005T120000-training", 5, "failed")], sets={"eda5c2a1e468": 10_000})
+    from tests._fixtures import averaging_block
+    stopped = _round_history("20261005T120000-narrowing-round", 5, "stopped")
+    member = _kept("20261004T090000", saved="2026-10-04T10:00:00+00:00", config={"averaging": averaging_block(2, 3)})
+    found, _read = _offered([stopped], [_kept("20261003T130500", saved="2026-10-03T10:00:00+00:00")],
+                            sets={"eda5c2a1e468": 300}, set_rows=[member])
+    assert [(offer.kind, offer.step) for offer in found] == [("stopped", "narrowing"), ("resume", "training"),
+                                                             ("resume", "training")], found
+    assert (continuing.for_home(found).kept, continuing.for_the_steps(found).kept) == ("20261004T090000",) * 2
+    assert found[1].sets and found[1].headline == "Training 2 of 3 of 'tier1_avg', stopped unexpectedly after pass 41"
+    again, _read = _offered([_round_history("20261005T120000-narrowing-round", 5, "failed")],
+                            sets={"eda5c2a1e468": 10_000})
     assert (continuing.for_home(again).kind, continuing.for_the_steps(again)) == ("fit_again", None)
 
 

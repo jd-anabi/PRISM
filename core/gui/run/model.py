@@ -108,7 +108,8 @@ class RunSpec:
     name; "cadence": the batches between two saves of a simulation set the run continues; "keeps_nothing": True for a
     check that keeps nothing but its result, whose training is never kept and is not said to be; "uncompared": True for
     a run read back from a history that kept no comparison with the audit, as every history written before runs kept
-    one: its total is said, not compared)."""
+    one: its total is said, not compared). ``members``: the trainings an averaged training on sets of recordings trains
+    in turn, 0 for any other run."""
     word: str
     place: tuple[str, str | None]
     name: str = ""
@@ -131,6 +132,7 @@ class RunSpec:
     fn: Callable | None = None
     args: tuple = ()
     kwargs: dict = field(default_factory=dict)
+    members: int = 0
 
     def with_call(self, fn, args: tuple, kwargs: dict) -> "RunSpec":
         """The same run, with the call that starts it."""

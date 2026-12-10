@@ -768,11 +768,13 @@ and the session guards).
     `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a package names that
     module alone, so the tool's other modules are not counted through the package); the two calls,
     the set trainer and the inference are the files that import `core.SBI.recordings`, and the set
-    trainer is the one file that imports the trainer's call, so of the front ends only the command
-    line's `sets` family runs the fused simulator, and the window's files that reach `core.drives`
-    enter its path through `core/SBI/set_records.py` alone, which the Prior step imports as its build
-    or its load of the prior a set training draws from runs
-    ([The fused simulator](architecture.md#the-fused-simulator));
+    trainer is the one file that imports the trainer's call, so of the front ends the command line's
+    `sets` family and the window's Training step, whose averaged training runs the set trainer, run
+    the fused simulator, and three of the window's files enter the path of `core.drives`, each where a
+    press runs: the Prior step through `core/SBI/set_records.py`, the Training step through
+    `core/SBI/set_average.py`, `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and
+    `core/SBI/set_inference.py`, and the reading of what a reopened window offers through
+    `core/SBI/set_average.py` ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
     such a module joins as it lands) reads another module's private name, however it imports it,

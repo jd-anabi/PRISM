@@ -1544,8 +1544,9 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     readable predictive check, which runs it too, the step check and the use of each part of the input, which run it
     too, the pass rule, which runs the calibration and the predictive check, the narrowing round, which runs the set
     trainer, and the average of set posteriors, which reads their records; and, of the front ends, through the command
-    line's family of sets of recordings alone, which runs the set trainer, the average, the inference, the
-    calibration, the predictive check, the pass rule, the step check, the input use and the narrowing round. Under
+    line's family of sets of recordings, which runs the set trainer, the average, the inference, the calibration, the
+    predictive check, the pass rule, the step check, the input use and the narrowing round, and the window's steps that
+    run the set path where a press runs. Under
     core/, the files that import core.drives, directly or through other files that do, are core/SBI/recordings.py, the
     trainer's call core/SBI/training_rows.py, the set simulation call core/SBI/set_simulation.py, the design draws
     core/SBI/design_draws.py, the set trainer core/SBI/set_training.py, its records core/SBI/set_records.py, the average
@@ -1554,10 +1555,15 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     use core/SBI/set_checks.py, the narrowing round core/SBI/set_rounds.py, the fused simulator's two modules,
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with, through
     it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
-    which takes the tool's entry from the package. Of the window's files, those that reach core.drives enter its path
-    through core/SBI/set_records.py alone, which the Prior step imports as its build or its load of the prior a
-    training on sets of recordings draws from runs, and which reads no drive for either; the rest of the window reaches
-    it through that step. A module taken from a package names that module alone, so the tool's other modules, which
+    which takes the tool's entry from the package. Of the window's files, three enter the drives' path, each where a
+    press runs: the Prior step, through core/SBI/set_records.py, as its build or its load of the prior a training on
+    sets of recordings draws from runs, which reads no drive for either; the Training step, through
+    core/SBI/set_average.py, which its averaged training and its average of saved trainings run, core/SBI/set_records.py,
+    which its load of a set posterior runs, and core/SBI/set_rounds.py with core/SBI/set_inference.py, which the
+    Continue of a narrowing round's unfinished average runs, reading the observation it narrows around; and the reading
+    of what a reopened window offers, through core/SBI/set_average.py, which lists the averages begun and not finished
+    and simulates nothing. The rest of the window reaches it through those. A module taken from a package names that
+    module alone, so the tool's other modules, which
     take their siblings from the package, are not counted through it, and one that imported the drives' path itself
     would be. The two
     calls, the set trainer, which reads a family's settling as they do, and the inference are the files that import
@@ -1575,9 +1581,14 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
         reach |= more
     reach_the_drives = sorted(name for name in imported if _module(name) in reach - {"core.drives"})
     window = [name for name in reach_the_drives if name.startswith("core/gui/")]
-    entered = sorted({module for name in window for module in imported[name] & reach
-                      if not module.startswith("core.gui")})
-    assert "core/gui/panels/inference/prior_tab.py" in window and entered == ["core.SBI.set_records"], (window, entered)
+    entered = {name: sorted(module for module in imported[name] & reach if not module.startswith("core.gui"))
+               for name in window}
+    entered = {name: modules for name, modules in entered.items() if modules}
+    assert entered == {
+        "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_records"],
+        "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_inference",
+                                                       "core.SBI.set_records", "core.SBI.set_rounds"],
+        "core/gui/panels/inference/resume.py": ["core.SBI.set_average"]}, (window, entered)
     reach_the_drives = [name for name in reach_the_drives if not name.startswith("core/gui/")]
     reach_the_path = sorted(name for name, modules in imported.items() if "core.SBI.recordings" in modules)
     reach_the_call = sorted(name for name, modules in imported.items() if "core.SBI.training_rows" in modules)

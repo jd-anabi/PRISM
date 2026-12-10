@@ -16,8 +16,8 @@ follows white space and ``#`` on a setting line is a remark, never read:
     bounds = master_tier1.txt      # Bounds file
 
     # Training
-    num_runs = 10000               # Batches
-    hidden_features = 256          # Network width
+    trainings = 3                  # Trainings to average
+    wall_s = 21600                 # Time for each training
 
 A setting the file does not hold means the built-in value.
 
@@ -68,13 +68,14 @@ _ABOUT, _OPTIONS = HEADINGS[:2]
 _FIT = ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
         "max_num_epochs", "checkpoint_every")
 
-# Which names each heading holds, in the order a plan is written. Training and the narrowing round share
-# names, which is why a plan's values are keyed by heading and name.
+# Which names each heading holds, in the order a plan is written. A plan's values are keyed by heading and name, so
+# that two headings may hold one name.
 ALLOWED: dict[str, tuple[str, ...]] = {
     _OPTIONS: ("experiment", "sets", "learned", "units"),
     "Prior": ("bounds", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
               "min_cluster_size", "min_samples"),
-    "Training": (*_FIT, "fisher_m", "fisher_dz", "fisher_points", "expected_epochs"),
+    # an averaged training on sets of recordings: its count of trainings, the time of each, and its sizes
+    "Training": ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"),
     "Calibration": ("n_cal", "cal_n_scales", "num_posterior_samples"),
     "Inference": ("n_samples",),
     "Narrowing round": ("n_directions", "hpd_level", *_FIT),
@@ -102,11 +103,10 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     "design"),
     "it is the folder the plan stands in": ("model",),
     "it is a setting of today's design, which the window no longer trains": (
-        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate"),
-    "it is a setting of a training on sets of recordings, which no step of the window runs yet": (
-        "pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s",
-        # the count of trainings an averaged training trains in turn and averages
-        "trainings"),
+        "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
+        # the rotation's three and the expected epochs of today's training
+        "fisher_m", "fisher_dz", "fisher_points", "expected_epochs"),
+    "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
     "it is a setting of a check on sets of recordings, which no step of the window runs yet": (
         "observations", "draws",
         # the observations each predictive check of the pass rule simulates
@@ -126,7 +126,9 @@ CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for 
 
 # The kinds. Every allowed name not listed here is a whole number.
 _SWITCHES = ("learned",)
-_NUMBERS = ("learning_rate", "fisher_dz", "walk_step", "stability_units", "hpd_level")
+_NUMBERS = ("learning_rate", "walk_step", "stability_units", "hpd_level", "wall_s")
+# The most trainings an averaged training averages (core/SBI/set_average.py's, which this module may not import).
+MOST_TRAININGS = 8
 # The least a whole number may be, where that is not 1.
 _FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2}
 
@@ -354,6 +356,8 @@ def _checked(name: str, text: str):
         number = None
     if number is None:
         raise Refusal(f"{_what(name)} must be a whole number; got '{text}'.", field=name)
+    if name == "trainings":
+        return int(require_between(name, number, 1, MOST_TRAININGS))
     return require_at_least(name, number, _FLOORS.get(name, 1))
 
 

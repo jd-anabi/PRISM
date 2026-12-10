@@ -1,0 +1,205 @@
+"""Readings of the records a training on sets of recordings writes, for the Training step: what kind of posterior a set
+posterior is, where a kept training stands in its average, and what the pass rule has said of a posterior, read from
+the records' manifests alone. No toolkit and no torch: the window reads these while it draws, and Home and the Prior
+step import nothing of the set path at their launch.
+
+THE BUILT-IN SIZES of a set training are the set trainer's own (``core/SBI/set_training.py``), written here as numbers
+because that module loads torch; ``tests/test_applied_and_pending.py`` holds the two equal.
+
+THE PASS RULE (``core/SBI/set_pass_rule.py``) writes one record of kind ``diagnostic`` (variant ``pass rule``) for each
+reading, its parents naming the posterior read. A design's state is read from the newest record read at the checks' full
+sizes that holds that design: a reading made smaller is a reading, not a verdict, and never counts here. An amortized
+posterior is checked at the rule's three designs; a narrowed one at its round's design alone, so its three rows say the
+designs do not apply and one row at its round's design decides.
+"""
+from dataclasses import dataclass
+
+#: The set trainer's built-in sizes: the rows of a pass, of the validation, the most passes, the time each training
+#: may take in seconds, and the passes without improvement after which a training stops.
+PASS_ROWS = 32_768
+VALIDATION_ROWS = 4_096
+MAX_PASSES = 1000
+WALL_S = 21_600.0
+STOP_AFTER = 20
+#: The most trainings an averaged training averages, and the fewest saved trainings an average is made of.
+MOST_TRAININGS = 8
+FEWEST_AVERAGED = 2
+
+#: The kinds a saved set posterior is, as the saved view's column says them.
+ONE_TRAINING = "One training"
+AVERAGE_OF = "Average of {}"
+NARROWED = "Narrowed"
+NARROWED_AVERAGE_OF = "Narrowed, average of {}"
+
+#: The pass rule's designs, in their order, as its record names them, and the design a narrowed posterior is checked at.
+DESIGNS = ("spontaneous-pair", "bench", "largest")
+ROUND = "round"
+ROUND_WORDS = "At its round's design"
+#: A design's state, as its row says it.
+PASSED, FAILED, NOT_RUN, DOES_NOT_APPLY = "Passed", "Failed", "Not run yet", "Does not apply"
+#: The words of the saved view's column for a posterior the pass rule has read at no design.
+NOT_CHECKED = "Not checked"
+PASSED_AT = "Passed at {} of {} designs"
+PASSED_AT_ITS_ROUND = "Passed at its round's design"
+FAILED_AT_ITS_ROUND = "Failed at its round's design"
+VARIANT = "pass rule"
+
+
+def _members(manifest) -> "int | None":
+    """How many trainings an averaged record averages; None for a record of one training."""
+    body = getattr(manifest, "body", None)
+    training = body.get("training") if isinstance(body, dict) else None
+    averaged = training.get("averaged") if isinstance(training, dict) else None
+    members = averaged.get("members") if isinstance(averaged, dict) else None
+    return len(members) if isinstance(members, list) else None
+
+
+def is_narrowed(manifest) -> bool:
+    """Whether a posterior's record says a narrowing round made it: its truncation held, or it is not amortized."""
+    body = getattr(manifest, "body", None)
+    body = body if isinstance(body, dict) else {}
+    return body.get("truncation") is not None or body.get("amortized") is False
+
+
+def is_sets(manifest) -> bool:
+    """Whether a posterior's record is of a training on sets of recordings."""
+    body = getattr(manifest, "body", None)
+    return isinstance(body, dict) and body.get("mode") == "sets"
+
+
+def posterior_kind(manifest) -> str:
+    """What kind of posterior a set posterior's record is, as the saved view says it: "One training", "Average of 3",
+    "Narrowed", "Narrowed, average of 3"."""
+    members, narrowed = _members(manifest), is_narrowed(manifest)
+    if members is None:
+        return NARROWED if narrowed else ONE_TRAINING
+    return (NARROWED_AVERAGE_OF if narrowed else AVERAGE_OF).format(members)
+
+
+def experiment_of(manifest) -> str:
+    """The name of the experiment a set posterior was trained for, as its conditioning holds it; "" for none."""
+    body = getattr(manifest, "body", None)
+    conditioning = body.get("conditioning") if isinstance(body, dict) else None
+    experiment = conditioning.get("experiment") if isinstance(conditioning, dict) else None
+    name = experiment.get("name") if isinstance(experiment, dict) else None
+    return name if isinstance(name, str) else ""
+
+
+def place_of(config) -> "dict | None":
+    """The place in an average a kept training's or a posterior's configuration holds, as its ``averaging`` block: its
+    count of trainings, its number among them and the average's name; None for a training of its own or a block that
+    does not read so."""
+    block = config.get("averaging") if isinstance(config, dict) else None
+    if not isinstance(block, dict):
+        return None
+    trainings, member, average = block.get("trainings"), block.get("member"), block.get("average")
+    if type(trainings) is not int or type(member) is not int or not 1 <= member <= trainings:
+        return None
+    return {"trainings": trainings, "member": member, "average": average if isinstance(average, str) else "",
+            "asked": block.get("asked") if isinstance(block.get("asked"), str) else ""}
+
+
+def average_words(place: dict) -> str:
+    """The average a place belongs to, as a row names it: "'tier1_avg'", or "an unnamed average"."""
+    name = place.get("average") or place.get("asked") or ""
+    return f"'{name}'" if name else "an unnamed average"
+
+
+@dataclass(frozen=True)
+class DesignReading:
+    """One design of the pass rule, as the last full-size reading that holds it says it: ``design`` as the record names
+    it, ``state`` (Passed, Failed, Not run yet, or Does not apply for a narrowed posterior's three designs), the
+    ``record`` that says it (None for none), the parameter of least coverage at 0.95 with its coverage and its line
+    (``least``), the floor's reading (``floor``), and the flagged and read observations of its predictive check."""
+    design: str
+    state: str
+    record: "str | None" = None
+    least: "dict | None" = None
+    floor: "dict | None" = None
+    flagged: "int | None" = None
+    read: "int | None" = None
+    deciding: bool = True
+
+    @property
+    def words(self) -> str:
+        """The design as a row names it."""
+        return ROUND_WORDS if self.design == ROUND else self.design
+
+
+@dataclass(frozen=True)
+class PassRuleReading:
+    """What the pass rule has said of a posterior, design by design (``designs``): ``passed`` the deciding designs it
+    passed, ``of`` the deciding designs it was read at."""
+    designs: tuple
+    narrowed: bool = False
+
+    @property
+    def passed(self) -> int:
+        return sum(1 for one in self.designs if one.deciding and one.state == PASSED)
+
+    @property
+    def of(self) -> int:
+        return sum(1 for one in self.designs if one.deciding and one.state in (PASSED, FAILED))
+
+    @property
+    def words(self) -> str:
+        """The saved view's column: "Passed at 3 of 3 designs", "Not checked", or for a narrowed posterior whether it
+        passed at its round's design."""
+        if self.of == 0:
+            return NOT_CHECKED
+        if self.narrowed:
+            return PASSED_AT_ITS_ROUND if self.passed else FAILED_AT_ITS_ROUND
+        return PASSED_AT.format(self.passed, len([one for one in self.designs if one.deciding]))
+
+
+def _whole(value) -> "int | None":
+    return value if type(value) is int else None
+
+
+def _rule_records(manifests, posterior_id: str) -> list:
+    """The full-size pass-rule records of the posterior ``posterior_id`` among ``manifests``, newest first."""
+    found = []
+    for manifest in manifests or ():
+        body = getattr(manifest, "body", None)
+        parents = getattr(manifest, "parents", None)
+        if not isinstance(body, dict) or not isinstance(parents, dict):
+            continue
+        results = body.get("results") if isinstance(body.get("results"), dict) else {}
+        if (body.get("diagnostic") != "sets" or body.get("variant") != VARIANT
+                or parents.get("posterior") != posterior_id or results.get("full_size") is not True):
+            continue
+        found.append(manifest)
+    return sorted(found, key=lambda manifest: str(getattr(manifest, "created", "")), reverse=True)
+
+
+def _design_entry(manifest, design: str) -> "dict | None":
+    results = manifest.body.get("results") if isinstance(manifest.body.get("results"), dict) else {}
+    for entry in results.get("designs") or ():
+        if isinstance(entry, dict) and entry.get("name") == design:
+            return entry
+    return None
+
+
+def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False) -> PassRuleReading:
+    """What the pass rule has said of the posterior ``posterior_id``, read from ``manifests`` (the store's diagnostic
+    records): for each design, the newest record read at the checks' full sizes that holds it, its state that design's
+    verdict; a design no such record holds is not run yet. For a ``narrowed`` posterior the three designs do not apply
+    and its round's design alone decides. Reads nothing."""
+    records = _rule_records(manifests, posterior_id)
+    rows = []
+    names = DESIGNS + (ROUND,) if narrowed else DESIGNS
+    for design in names:
+        if narrowed and design != ROUND:
+            rows.append(DesignReading(design, DOES_NOT_APPLY, deciding=False))
+            continue
+        found = next(((manifest, entry) for manifest in records
+                      if (entry := _design_entry(manifest, design)) is not None), None)
+        if found is None:
+            rows.append(DesignReading(design, NOT_RUN))
+            continue
+        manifest, entry = found
+        least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), dict) else None
+        floor = entry.get("floor") if isinstance(entry.get("floor"), dict) else None
+        rows.append(DesignReading(design, PASSED if entry.get("passes") is True else FAILED, manifest.id, least, floor,
+                                  _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))))
+    return PassRuleReading(tuple(rows), narrowed=narrowed)

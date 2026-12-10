@@ -474,8 +474,11 @@ class ValidatePanel(StepPage):
     def _trained(self) -> tuple:
         """What step 3's form holds that the timing of a short fit uses, each held to the training stage's own rule:
         its network (width, depth), its simulations per batch and its batches; None for each that breaks it, and for all
-        with no Training page."""
+        with no Training page. A Training page that trains on sets of recordings holds none of them: the timing, a fit of
+        today's design, then times the built-in network at today's built-in sizes."""
         rows = getattr(getattr(getattr(self._screen, "posterior_panel", None), "form", None), "rows", None) or {}
+        if rows and not any(key in rows for key in (*check_forms.NETWORK_ROWS, "run_size_cap", "num_runs")):
+            return check_forms.BUILT_IN_NETWORK, config.TRAINING_RUN_SIZE, config.TRAINING_NUM_RUNS
 
         def held(key, rule):
             try:

@@ -46,7 +46,7 @@ PAGES = {"the stand-in": None, "Model and options": ConfigPanel, "Prior": PriorP
 #: A field of each page an edit is typed into, by the page's class: of a page that shows a form only for what it has
 #: open, the form of what ``OPENED`` opens on it; of the first step, which has no field to type into, the edit itself.
 EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_box.setChecked(True),
-          PriorPanel: "num_iterations", PosteriorPanel: "num_runs", ValidatePanel: "n_cal", InferPanel: "t_obs",
+          PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "n_cal", InferPanel: "t_obs",
           TSNPEPanel: "num_runs"}
 #: What a page opens to show the form an edit is typed into: on the Checks list, the calibration's page.
 OPENED = {ValidatePanel: lambda page: page.open_check("calibration")}
@@ -3511,41 +3511,34 @@ def _typed_limits(page) -> list:
 
 
 def _to_train(page, *, posterior: bool = False) -> None:
-    """The third step: the first applied, a configuration of the master bounds file and a prior in use, a name typed; with
-    ``posterior``, a posterior held too, the rotation off and the simulations not saved."""
+    """The third step: the first applied as it opens (the typed model, trained for the usual experiment), a configuration
+    of the master bounds file and a prior in use, a name typed; with ``posterior``, a posterior held too."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
     from tests._fixtures import _nad_cfg, prior_stub
     _applied(page)
     screen = page.window().part("inference")
-    cfg = _nad_cfg()
-    cfg.reparam_rotate = not posterior
-    screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior_stub(),
+    screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub(),
                                 posterior=SimpleNamespace(kind="posterior", id="q1", name="retrain") if posterior
                                 else None)
     screen.refresh_gates()
     page.names.name.setText("retrain")
-    if posterior:
-        page.form.rows["checkpoint_every"].widget.ticked_box.setChecked(True)
     page.read_facts()
 
 
-def _trained(page, *, posterior: bool = False) -> tuple:
-    """The fields of the third step's main settings, and of its fold, a ticked one by its box and a greyed one left out,
-    in their order."""
+def _trained(page) -> tuple:
+    """The fields of the third step's main settings, the time for each training by its hours then its minutes, and of
+    its fold, in their order."""
     rows = page.form.rows
-    main = [rows["num_runs"].widget, rows["run_size_cap"].widget.ticked_box, rows["hidden_features"].widget,
-            rows["num_transforms"].widget, *([] if posterior else [page.resume_choice])]
-    folded = [rows["learning_rate"].widget, rows["stop_after_epochs"].widget, rows["max_num_epochs"].widget.ticked_box,
-              rows["expected_epochs"].widget,
-              *([rows["checkpoint_every"].widget.ticked_box] if posterior else
-                [rows["checkpoint_every"].widget.field, rows["checkpoint_every"].widget.ticked_box]),
-              *([] if posterior else [rows[key].widget for key in ("fisher_m", "fisher_dz", "fisher_points")])]
+    each = rows["wall_s"].widget
+    main = [rows["trainings"].widget, each.hours, each.minutes]
+    folded = [rows[key].widget for key in ("pass_rows", "validation_rows", "max_passes", "seed")]
     return main, folded
 
 
 def _to_load(page) -> None:
-    """The load view, with no posterior saved: the list to choose one in, and nothing to load."""
+    """The load view, with no posterior saved: the list to choose one in, the table of the saved posteriors, the name of
+    an average, and nothing to load or average."""
     _to_train(page)
     page.show_view("load")
     page.read_facts()
@@ -3557,15 +3550,14 @@ WALKED_TRAINING = {
         _to_train, lambda page: [page.help_button, page.switch_button], lambda page: _trained(page)[0],
         lambda page: _trained(page)[1], lambda page: [page.names.name, page.names.note],
         lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again, page.foot.main_button]),
-    "a posterior held, the rotation off, the simulations not saved": (
+    "a posterior held": (
         lambda page: _to_train(page, posterior=True), lambda page: [page.help_button, page.switch_button,
                                                                     page.next_button],
-        lambda page: _trained(page, posterior=True)[0], lambda page: _trained(page, posterior=True)[1],
-        lambda page: [page.names.name, page.names.note],
+        lambda page: _trained(page)[0], lambda page: _trained(page)[1], lambda page: [page.names.name, page.names.note],
         lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again, page.foot.main_button]),
     "a saved posterior to load": (
         _to_load, lambda page: [page.help_button, page.switch_button], lambda page: [page.post_picker.combo],
-        lambda page: None, lambda page: [],
+        lambda page: None, lambda page: [page.saved_table.view, page.average_name],
         lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again]),
 }
 
@@ -3577,7 +3569,7 @@ def _a_plan_shown(page) -> None:
     from tests._fixtures import TYPED_MODEL
     folder = plans.model_folder(page.window().part("inference").plans_folder, TYPED_MODEL)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "walked.txt").write_text("# Training\nnum_runs = 7000\n", encoding="utf-8")
+    (folder / "walked.txt").write_text("# Training\ntrainings = 4\n", encoding="utf-8")
     page.plan_choice.showPopup()
     page.plan_choice.hidePopup()
     page.plan_choice.setCurrentIndex(page.plan_choice.findData("walked"))
@@ -4008,8 +4000,7 @@ def test_the_longest_file_name_fits_the_second_step_at_the_least_size(factor, tm
 def test_every_steps_body_stands_within_its_view_at_the_least_size(factor, tmp_path):
     """At the window's least size, at the ordinary text size and at one and a half times it, the body of each step a
     plan fills -- Model and options, Prior and Training -- stands within its view: it asks no more width than the view
-    gives, and no part of it stands past the view's right edge. The Training step's longest choice of "Continue or
-    start new", chosen, is held to the room its row has where it must be, cut short with the whole of it in the tip."""
+    gives, and no part of it stands past the view's right edge."""
     with text_size(factor), _the_look(False):
         fonts.load_app_font(qt_app())
         controller_on(tmp_path, Clock(at(8, 12, 4)))
@@ -4019,8 +4010,6 @@ def test_every_steps_body_stands_within_its_view_at_the_least_size(factor, tmp_p
         shown_off_screen(window, design.scaled(900), design.scaled(600))
         inference = window.part("inference")
         training = inference.posterior_panel
-        choice = training.resume_choice
-        choice.setCurrentIndex(choice.findData("never"))
         for step, page in (("model", inference.config_panel), ("prior", inference.prior_panel), ("training", training)):
             window.go_to("inference", step)
             _settle()
@@ -4029,8 +4018,6 @@ def test_every_steps_body_stands_within_its_view_at_the_least_size(factor, tmp_p
             out = [(type(part).__name__, _edge_of(part, port).right()) for part in [body, *body.findChildren(QWidget)]
                    if part.isVisibleTo(page) and _edge_of(part, port).right() >= port.width()]
             assert out == [], (step, port.width(), out[:6])
-        if choice.width() < choice.fontMetrics().horizontalAdvance(choice.currentText()):
-            assert choice.toolTip() == choice.currentText(), "a choice cut short has not the whole of it in its tip"
 
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
@@ -4363,7 +4350,7 @@ def test_a_refusal_marks_its_row_and_gives_it_the_keyboard(tmp_path):
     it closes the row keeps the engine's sentence under the field and takes the keyboard, and the first edit takes the
     sentence away. A folded row opens its fold for it."""
     from core.refusals import Refusal
-    window, page, _clock = _a_page(tmp_path)
+    window, page, _clock = _a_page(tmp_path, step="checks")
     field = page.form.rows["num_runs"].widget
     with in_front(window):
         page._refusal(Refusal("The number of simulation batches must be at least 1; got 0.", field="num_runs"))
@@ -4404,10 +4391,11 @@ def test_a_refusal_with_no_row_stands_at_the_head_of_the_facts_until_they_are_re
     page.said = (Fact("info", "Another fact."),)
     page.redraw()
     assert page.foot.main_button.isEnabled()
-    page._refusal(Refusal("The simulation set cannot be used.", field="new_run"))
+    page._refusal(Refusal("The posterior was narrowed.", field="accept_truncated"))
     row = page.foot.facts.rows()[0]
     assert (row.kind, row.sentence.plain_text()) == (
-        "err", "Error. The simulation set cannot be used. Answer the question that the start button asks on this page.")
+        "err", "Error. The posterior was narrowed. Answer 'Load this posterior' in the question that loading a posterior "
+               "from a narrowing round asks on this page.")
     assert not page.foot.main_button.isEnabled()
     assert page.foot.reason.text() == "Cannot start yet: the last start was refused."
     page.foot.check_again.click()
@@ -4762,12 +4750,14 @@ def test_a_training_resumed_from_its_page_starts_on_that_page(tmp_path):
 def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
     """Each form of the sentence, and the table's own for every key at no page, which the old pages keep, but for the
     settings of the Training page alone, for which a page of the old kind names no box."""
-    assert fields.fix_sentence("num_runs", here="training") == "Set it in 'Batches' on this page."
+    assert fields.fix_sentence("num_runs", here="checks") == "Set it in 'Batches' on this page."
     assert fields.fix_sentence("num_runs", here="narrowing") == "Set it in 'Batches' on this page."
-    assert fields.fix_sentence("num_runs", here="prior") == (
-        "Set it in 'Batches' in step 3, Training, or step 4, Checks, or step 6, Narrowing round.")
+    assert fields.fix_sentence("num_runs", here="training") == fields.fix_sentence("num_runs", here="prior") == (
+        "Set it in 'Batches' in step 4, Checks, or step 6, Narrowing round.")
+    assert fields.fix_sentence("trainings", here="training") == "Set it in 'Trainings to average' on this page."
     assert fields.fix_sentence("bounds", here="training") == "Set it in 'Bounds file' in step 2, Prior."
-    assert fields.fix_sentence("new_run", here="training") == "Answer the question that the start button asks on this page."
+    assert fields.fix_sentence("new_run", here="narrowing") == (
+        "Answer the question that the start button asks on this page.")
     assert fields.fix_sentence("name", here="prior") == "Choose another name in 'Name' on this page."
     assert fields.fix_sentence("note", here="prior") == "Change it in 'Note' on this page."
     # a part says its own sentence of what it holds itself, and no step's "on this page" for what it does not hold
@@ -4794,7 +4784,7 @@ def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp
     the stand-in's, then the Narrowing round's, each naming its own row."""
     from core.refusals import Refusal
     app = qt_app()
-    window, page, _clock = _a_page(tmp_path)
+    window, page, _clock = _a_page(tmp_path, step="checks")
     stand_in = StandIn()
     _start(page, stand_in)
     stand_in.solver(3)
@@ -5131,11 +5121,9 @@ def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(t
 def test_the_block_for_a_training_holds_a_name_whole_beside_its_main_settings(factor, tmp_path):
     """At the opening size, at the ordinary text size and at one and a half times it, the block for this run stands
     beside the Training step's main settings at no less than its least width, which holds a name of the usual length,
-    in a field as wide as the Prior step's, and the name's check on one line; "Continue or start new" is held to the
-    room left beside the block and shows the item chosen whole. The Prior step's columns stand at their shares, its list
-    held to nothing. Where the room beside the block would cut the item chosen, the block stands under the main
-    settings, everything whole: at once when that item is chosen, and beside again as soon as one that fits is; a block
-    shown again, as the load view gives way to the setup, is judged at once too; and a little narrower, at any item."""
+    in a field as wide as the Prior step's, and the name's check on one line. The Prior step's columns stand at their
+    shares, its list held to nothing. A block shown again, as the load view gives way to the setup, is judged at once
+    too."""
     from core.gui.widgets.form import BLOCK_LEAST, NAME_FREE_TEXT
     assert BLOCK_LEAST == 360
     with text_size(factor), _the_look(False):
@@ -5155,7 +5143,7 @@ def test_the_block_for_a_training_holds_a_name_whole_beside_its_main_settings(fa
         assert held.side.width() > held._left.width() and prior.bounds_picker.combo._room is None
         window.go_to("inference", "training")
         _settle()
-        form, choice = training.form, training.resume_choice
+        form = training.form
         name = form.rows["name"].widget
         port, body = training.scroller.viewport(), training.scroller.body
         assert not form.columns.stacked()
@@ -5170,16 +5158,6 @@ def test_the_block_for_a_training_holds_a_name_whole_beside_its_main_settings(fa
         _settle()
         label = form.rows["name"].line.label
         assert label.text() == NAME_FREE_TEXT and label.height() < 2 * label.fontMetrics().lineSpacing(), label.height()
-        assert choice.shown_text() == choice.currentText(), choice.shown_text()
-        choice.setCurrentIndex(choice.findData("never"))             # the longest, with no resize after it
-        _settle()
-        assert (form.columns.stacked(), choice.shown_text()) == (True, choice.currentText()), (factor, "never")
-        assert body.minimumSizeHint().width() <= port.width(), (body.minimumSizeHint().width(), port.width())
-        for index in (choice.findData("require"), 0):                # each whole in the room beside the block
-            choice.setCurrentIndex(index)
-            _settle()
-            assert (form.columns.stacked(), choice.shown_text()) == (False, choice.currentText()), (factor, index)
-            assert form.side.width() >= design.scaled(BLOCK_LEAST), form.side.width()
         training.show_view("load")                                   # fitted while the block is hidden
         _settle()
         window.resize(design.scaled(1310), design.scaled(820))
@@ -5188,10 +5166,6 @@ def test_the_block_for_a_training_holds_a_name_whole_beside_its_main_settings(fa
         _settle()
         assert not form.columns.stacked() and form.side.width() >= design.scaled(BLOCK_LEAST), (
             "the block shown again stood under the main settings", form.side.width())
-        window.resize(design.scaled(1215), design.scaled(820))
-        _settle()
-        assert form.columns.stacked() and choice.shown_text() == choice.currentText(), (
-            form.columns.stacked(), choice.shown_text())
 
 
 def test_a_form_too_narrow_for_two_columns_holds_no_list_to_the_room_beside_its_block():

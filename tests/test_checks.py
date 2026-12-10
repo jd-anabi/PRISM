@@ -4059,23 +4059,14 @@ def test_the_short_fits_span_runs_from_the_end_of_generation_to_the_posteriors_c
     assert fit(created="2026-10-08T19:11:14+00:00", epochs=0).check_result["per_epoch"] is None
 
 
-def _step_three(screen, width, depth) -> None:
-    """Step 3's form holding the network ``width`` by ``depth``."""
-    rows = screen.posterior_panel.form.rows
-    rows["hidden_features"].widget.setText(str(width))
-    rows["num_transforms"].widget.setText(str(depth))
-
-
-@pytest.mark.parametrize("ending", ["two networks", "the same network", "stopped", "failed", "refused",
-                                    "a run live by then", "a stop taken too late", "a close"])
-def test_the_timing_is_two_runs_one_per_network_and_one_when_they_are_equal(ending, tmp_path, monkeypatch):
-    """One press of the timing of a short fit starts a run for step 3's network and, once that run has finished and its
-    end has been published and drawn, one turn later, a second for the built-in network, each with its own history,
-    the two at equal sizes and with one press in their results; one run when step 3's network is the built-in one.
-    A first run stopped, failed or refused starts no second; nor does one asked to stop that finished all the same, the
-    stop taken too late, nor one the window's close asked to stop; nor one whose end finds another run live by the
-    turn its second would start in. The page holds no configuration and no prior of the press once no fit of it is to
-    come."""
+@pytest.mark.parametrize("ending", ["finished", "stopped", "failed", "refused", "a run live by then",
+                                    "a stop taken too late", "a close"])
+def test_the_timing_is_one_run_of_the_built_in_network(ending, tmp_path, monkeypatch):
+    """The Training step trains on sets of recordings and holds no network: one press of the timing of a short fit
+    starts one run, of the built-in network, with its own history, whether it finishes, is stopped, fails or is
+    refused, is asked to stop and finishes all the same, the stop taken too late, is asked to stop by the window's
+    close, or ends with another run live. The page holds no configuration and no prior of the press once no fit of it
+    is to come."""
     import tempfile
     from core import orchestrator
     from core.gui.run import history
@@ -4104,8 +4095,6 @@ def test_the_timing_is_two_runs_one_per_network_and_one_when_they_are_equal(endi
             held.run_ended.connect(heard)
             clock = Clock(at(8, 12, 5))
             controller_on(tmp_path, clock)
-            if ending != "the same network":
-                _step_three(screen, 256, 10)
             real = page._time_a_fit
             page._time_a_fit = lambda network: (order.append(("fit", tuple(network), held.status.state)),
                                                 real(network))[1]
@@ -4126,9 +4115,6 @@ def test_the_timing_is_two_runs_one_per_network_and_one_when_they_are_equal(endi
             else:
                 clock.advance(90)
                 stand_in.release(_a_posterior())
-            if ending == "two networks":
-                turn_until(app, lambda: len(stand_in.calls) == 2, 10.0)
-                stand_in.release(_a_posterior())
             if ending == "a run live by then":
                 turn_until(app, lambda: other.started.is_set(), 10.0)
                 _settle()                            # the turn the second would have started in has passed
@@ -4146,31 +4132,24 @@ def test_the_timing_is_two_runs_one_per_network_and_one_when_they_are_equal(endi
         held.run_ended.disconnect(heard)
     assert kept == [], f"the page holds the press's prior: {kept}"
     networks = [(kwargs["hidden_features"], kwargs["num_transforms"]) for _args, kwargs in stand_in.calls]
-    if ending == "two networks":
-        assert networks == [(256, 10), (128, 8)], networks
-        assert order == [("fit", (256, 10), "idle"), ("ended", "Check", "finished"), ("fit", (128, 8), "ended"),
-                         ("ended", "Check", "finished")], order
-        assert [one["check"]["result"]["network"] for one in runs] == [[256, 10], [128, 8]]
-        assert len({one["check"]["result"]["press"] for one in runs}) == 1 and runs[0]["check"]["result"]["press"]
-        assert runs[0]["check"]["sizes"] == runs[1]["check"]["sizes"] == {
-            "num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[256, 10], [128, 8]]}
-    else:
-        assert networks == [(128, 8) if ending == "the same network" else (256, 10)], networks
-        assert [step for step in order if step[0] == "fit"] == [order[0]], order
-        assert len(runs) == (0 if ending == "refused" else 1), runs
-        if late:
-            assert runs[0]["outcome"] == "finished", "the stop was not taken too late"
+    assert networks == [(128, 8)], networks
+    assert [step for step in order if step[0] == "fit"] == [order[0]], order
+    assert len(runs) == (0 if ending == "refused" else 1), runs
+    if runs:
+        assert runs[0]["check"]["sizes"] == {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[128, 8]]}
+    if late:
+        assert runs[0]["outcome"] == "finished", "the stop was not taken too late"
     assert [path.name for path in tmp_path.glob("prism_check_*")] == [], "a scratch folder was left"
 
 
 def test_the_timings_time_last_time_is_found_at_the_same_sizes(tmp_path):
-    """"Before you start" of the timing says how long its last press took on this computer at the sizes its form and
-    step 3's hold, the runs of that press together, though their results name the press that the sizes never hold; at
-    other sizes it was not timed here; a newer press one of whose fits did not finish is passed over. It trains two short
-    fits, or one when step 3's network is the built-in one, and keeps nothing but the result."""
+    """"Before you start" of the timing says how long its last press took on this computer at the sizes its form holds,
+    with the built-in network at today's sizes, though its result names the press that the sizes never hold; at other
+    sizes it was not timed here; a newer press whose fit did not finish is passed over. It trains one short fit, of the
+    built-in network, and keeps nothing but the result."""
     from core.gui.memory_limit import computer
     from tests._fixtures import write_history
-    sizes = {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[256, 10], [128, 8]]}
+    sizes = {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[128, 8]]}
 
     def ran(at, seconds, press, network, outcome="finished"):
         write_history(tmp_path / "runs", id=f"2026100812{at:02d}00-check", word="Check", started=_at(8, 12, at),
@@ -4178,29 +4157,19 @@ def test_the_timings_time_last_time_is_found_at_the_same_sizes(tmp_path):
                       check={"key": "timing", "sizes": sizes, "seconds": seconds, "stages": {},
                              "result": {"network": network, "press": press}})
 
-    ran(1, 30.0, "first", [256, 10])
-    ran(2, 100.0, "second", [256, 10])
-    ran(3, 80.0, "second", [128, 8])
-    ran(4, 20.0, "third", [256, 10])
-    ran(5, 5.0, "third", [128, 8], outcome="failed")
+    ran(1, 30.0, "first", [128, 8])
+    ran(2, 180.0, "second", [128, 8])
+    ran(3, 5.0, "third", [128, 8], outcome="failed")
     with _checks_page(tmp_path) as (_window, screen, page, _store):
-        _step_three(screen, 256, 10)
         page.open_check("timing")
         page.read_facts()
         said = [fact.sentence for fact in page.facts_from_form()]
-        assert said[:2] == ["Trains two short fits, one per network, each on 20 batches for 10 epochs; each computes "
-                            "its own rotation first.", "Took 3 minutes here last time at these sizes."], said
+        assert said[:2] == ["Trains one short fit, on 20 batches for 10 epochs; it computes its own rotation first.",
+                            "Took 3 minutes here last time at these sizes."], said
         assert said[said.index("Nothing else can run until it ends.") + 1] == "Nothing is kept but the result.", said
         page.form.rows["epochs"].widget.setText("12")
         assert "Not timed on this computer yet." in [fact.sentence for fact in page.facts_from_form()]
-        page.form.rows["epochs"].widget.setText("10")
-        _step_three(screen, 128, 8)
-        page.redraw()
-        said = [fact.sentence for fact in page.facts_from_form()]
-        assert said[:2] == ["Trains one short fit, on 20 batches for 10 epochs; it computes its own rotation first.",
-                            "Not timed on this computer yet."], said
-        assert page.form.rows["network"].label_text() == (
-            "Network: 128 by 8, as step 3's form holds it, which is the built-in one.")
+        assert page.form.rows["network"].label_text() == "Network: 128 by 8, the built-in one."
 
 
 def _timing_runs(per_epoch=(7.4, 5.2)) -> list:
@@ -4216,7 +4185,8 @@ def test_the_timings_result_reads_both_runs_and_projects_with_trainings_expected
     """The timing's result reads the two runs of its newest press: each network's time per epoch on the simulations
     timed, a row for each in its table, and the projection for the training step 3's form holds, by the retraining
     runbook's rule (seconds per epoch times the simulations planned over those timed, times the epochs expected),
-    naming where its epochs came from; with no epochs expected, it says to type them in step 3."""
+    naming where its epochs came from; with no epochs expected, as the Training step on sets of recordings gives
+    none, it says why there is no projection."""
     from core.gui.check_readings import NO_EPOCHS_TEXT, newest_press, timing_words
     from core.gui.panels.inference.check_results import timing_block
     runs = _timing_runs()
@@ -4230,19 +4200,17 @@ def test_the_timings_result_reads_both_runs_and_projects_with_trainings_expected
     assert projection == ("About 134 hours of fitting, if the fit takes 130 epochs (the last training of this kind, "
                           "retrain_aug).")
     assert timing_words(runs, expected=None, planned=20_480_000)[2] == NO_EPOCHS_TEXT == (
-        "There is no epoch count to project with. Type one in \"Expected epochs\" in step 3.")
+        "There is no epoch count to project with: the Training step trains on sets of recordings, which a short fit "
+        "does not time.")
     older = [{**one, "check": {**one["check"], "result": {**one["check"]["result"], "press": "older"}}}
              for one in runs[:1]]
     assert newest_press([*older, *runs], "timing") == tuple(runs)
     with _checks_page(tmp_path) as (_window, screen, page, _store):
-        screen.posterior_panel.form.rows["expected_epochs"].widget.setText("130")
-        region = timing_block(runs, parent=page, expected=screen.posterior_panel.expected(), planned=20_480_000)
-        assert [fact.sentence for fact in region.sentences()] == [
-            "About 134 hours of fitting, if the fit takes 130 epochs (the number given on the Training page)."]
+        region = timing_block(runs, parent=page, expected=last, planned=20_480_000)
+        assert [fact.sentence for fact in region.sentences()] == [projection]
         assert region.verdict.sentence.plain_text() == sentence
-        screen.posterior_panel.form.rows["expected_epochs"].widget.setText("")
-        assert screen.posterior_panel.expected() is None
-        region = timing_block(runs, parent=page, expected=screen.posterior_panel.expected(), planned=20_480_000)
+        assert screen.posterior_panel.expected() is None, "the Training step gives an epoch count again"
+        region = timing_block(runs, parent=page, expected=None, planned=20_480_000)
         assert [fact.sentence for fact in region.sentences()] == [NO_EPOCHS_TEXT]
 
 
@@ -4501,21 +4469,6 @@ def test_the_card_tests_before_you_start_says_its_four_stages_its_time_and_the_m
         said = check_forms.before_you_start("card_test", sizes={}, last=last, memory=memory, read=read)
         assert [(fact.kind, fact.sentence) for fact in said] == [("info", head + words + tail),
                                                                  ("info", " ".join(memory))], said
-
-
-def test_the_card_tests_network_is_step_threes_until_it_is_changed(tmp_path):
-    """The card test's network width and depth are step 3's form's while they stand at their usual value, which they
-    take; a width typed on the card test's form stays what was typed when step 3's changes."""
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        rows = page.check_pages["card_test"].form.rows
-        _step_three(screen, 256, 10)
-        page.open_check("card_test")
-        assert [(rows[key].value(), rows[key].at_usual()) for key in ("hidden_features", "num_transforms")] == [
-            (256, True), (10, True)]
-        rows["hidden_features"].widget.setText("64")
-        _step_three(screen, 300, 12)
-        page.refresh_local_gates()
-        assert [rows[key].value() for key in ("hidden_features", "num_transforms")] == [64, 12]
 
 
 def test_no_check_says_it_cannot_be_run_from_the_window(tmp_path):
