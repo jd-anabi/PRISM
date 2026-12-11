@@ -725,6 +725,77 @@ def test_discard_of_a_resumed_training_says_it_deletes_every_epoch_kept_since_it
                                                           "discard it.")
 
 
+def _averaged(trainings=3):
+    """An averaged training of ``trainings`` as the Training step hands it to its run: its page's own spec."""
+    from core.gui.panels.inference.base import set_training_spec
+    return set_training_spec("Training", ("inference", "training"), "dev_avg", "Stop training…", trainings=trainings,
+                             wall_s=21_600.0, max_passes=1000)
+
+
+def _stop_words(view) -> tuple:
+    """What the page's "If you stop now" says, in sight or not, and the stop's question, asked and left unanswered."""
+    forget_asked()
+    view.stop_button.click()
+    question = asked()
+    return (view.stop_now.isVisibleTo(view), view.stop_now_kept.sentence.plain_text(),
+            view.stop_now_lost.sentence.plain_text(),
+            question.title, question.sentence, question.beneath, question.answers, question.safe,
+            question.loses_work)
+
+
+def test_the_stop_question_says_what_an_averaged_training_keeps_and_loses(tmp_path):
+    """While an averaged training runs, its page says under "If you stop now", after its plot, what a stop keeps (its
+    marker fine) and what it loses (its marker a warning), and the stop's question says the same, as the stop lands:
+    the set trainer takes it as the pass in progress ends, before that pass is saved, so it keeps every training
+    finished and the one in progress to its last saved pass, which Resume trains on from, and loses the pass in
+    progress (about a pass's time of work) and the trainings and the average not made. Between two trainings it keeps
+    the finished ones, which Continue goes on from; during the averaging it keeps every training and loses only the
+    average; a training of its own keeps itself to its pass and loses its posterior, or keeps nothing before its first
+    pass is saved. Keep training is the safe answer, and the other loses no work that cannot be had again; unanswered,
+    nothing is stopped."""
+    app = qt_app()
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn()
+    start_run(host, stand_in, spec=_averaged(), trainings=3, name="dev_avg")
+    _runs.say(app, stand_in, text, _runs.set_member(1, 3), *_runs.set_passes(30, best_at=25), _runs.set_stopped(30),
+         _runs.set_member(2, 3), *_runs.set_passes(40, low=-3.5))
+    kept = "Training 1, finished, and training 2 to pass 40. Resume trains on from there."
+    lost = "The pass in progress, about 74 seconds of work. Training 3 and the average are not made."
+    safe = (("Stop training", "Keep training"), "Keep training", False)
+    assert _stop_words(view) == (True, f"Kept. {kept}", f"Lost. {lost}", "Stop training?",
+                                 "It stops when the pass in progress ends, up to about 74 seconds from now.",
+                                 f"Kept. {kept} Lost. {lost}", *safe)
+    assert (held.is_live(), held.status.stop_requested) == (True, False), "an unanswered question stopped the run"
+    parts = [view._column.itemAt(index).widget() for index in range(view._column.count())]
+    assert (view.stop_now_kept.kind, view.stop_now_lost.kind) == ("fine", "warn")
+    assert parts.index(view.loss) < parts.index(view.stop_now) < parts.index(view.messages_head), parts
+    _runs.say(app, stand_in, text, _runs.set_stopped(40), _runs.set_member(3, 3))
+    assert _stop_words(view)[1:3] == (
+        "Kept. Trainings 1 and 2, finished. Continue trains the trainings left.",
+        "Lost. The pass in progress, about 74 seconds of work. Training 3 and the average are not made."), (
+        "between two trainings the page did not say the finished ones are kept")
+    _runs.say(app, stand_in, text, *_runs.set_passes(3), _runs.set_averaged(3))
+    assert _stop_words(view)[1:5] == ("Kept. All 3 trainings, finished. Continue writes the average.",
+                                      "Lost. The average, which is not made.", "Stop training?",
+                                      "It stops at the averaging's next line of output.")
+    stand_in.release()
+    _ended(app, held)
+
+    alone = StandIn()
+    start_run(host, alone, spec=_averaged(1), trainings=1, name="dev_one")
+    _runs.say(app, alone, text, _runs.SETS_START)
+    assert _stop_words(view)[1:3] == ("Kept. Nothing yet: no pass of the training has been saved.",
+                                      "Lost. The pass in progress. The posterior is not made.")
+    _runs.say(app, alone, text, *_runs.set_passes(5))
+    assert _stop_words(view)[1:3] == ("Kept. The training to pass 5. Resume trains on from there.",
+                                      "Lost. The pass in progress, about 75 seconds of work. The posterior is not "
+                                      "made.")
+    alone.release()
+    _ended(app, held)
+
+
 # ── the keyboard ──
 def test_the_keyboard_stays_on_the_runs_page_through_a_stop(tmp_path, monkeypatch, store):
     """After a start made with a click the keyboard is on the run page's stop button, and Space there asks first:

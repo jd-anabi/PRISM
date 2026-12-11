@@ -1163,10 +1163,14 @@ stage without freezing, shows its output and stops it.
     stopped; a run that fails instead leaves the window open.
   - A failure is a state of the run's page, never a box (`run/retry.py`). After the card ran out of
     memory, a narrowing round of today's design is tried again, three times in a row at most, after
-    pauses of one, three and ten minutes, continuing its simulation set or resuming its kept training;
-    what the Training step starts on sets of recordings, a training or a round of an average, is never
-    tried again, and its failure is said at once. The page of a narrowing round that failed or was
-    stopped offers "Continue from batch N" or "Resume the training".
+    pauses of one, three and ten minutes, continuing its simulation set or resuming its kept training.
+    An averaged training the Training step starts on sets of recordings is tried again the same way,
+    each try training nothing again that it finished: the training it kept is resumed, or the
+    trainings left are continued after the last one finished, or, when it kept neither, its own call
+    is made once more; a round of an average is never tried again, and its failure is said at once.
+    The page of a narrowing round that failed or was stopped offers "Continue from batch N" or "Resume
+    the training"; an averaged training's offers "Resume the training" for the training it kept, or
+    "Continue" after its last finished training.
   - When Windows asks to end the session, a close asks nothing and, with a run live, Windows is told
     that PRISM blocks the end. "Shut down anyway" stops the run as a person's stop would, its history
     saying that Windows shut down, and the window waits for the run's end

@@ -29,6 +29,11 @@ A file holds every name of ``FIELDS``, in that order, None where its run has not
   these were kept holds a bare number or None, which names no computer.
 - ``simulation_set``, of ``SET_FIELDS``: the set's folder, its batches in all, at the start and at the end, the
   simulations per batch and the median seconds per batch.
+- ``sets``, of ``SETS_FIELDS``, an averaged training's on sets of recordings, which keeps no simulation set: its
+  trainings in all, the one it was in last, how many were finished (those before the run among them), the passes the
+  one it was in had ended, its best pass and its seconds per pass; None for any other run, and in every file written
+  before such a training kept it. Its tries count trainings finished as no batches: their ``batches_before`` and
+  ``batches_after`` are None, and their ``epochs_before`` and ``epochs_after`` the passes its kept training held.
 - ``health``, ``fit``, ``check``, ``result``, ``failure``, ``text``: what the run's page measured, the fit, a
   check's own result, the record the run wrote (its kind, its id, its name and the name it was asked to have, which
   differ when another record took the name while the run was going), how it failed, and its text file's name.
@@ -75,10 +80,12 @@ from ..texts import date_text, is_size
 log = logging.getLogger(__name__)
 
 FIELDS = ("id", "word", "name", "place", "records_root", "started", "ended", "last_heard", "outcome", "stop_reason",
-          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "health",
-          "fit", "check", "result", "failure", "text")
+          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "sets",
+          "health", "fit", "check", "result", "failure", "text")
 #: What ``simulation_set`` holds.
 SET_FIELDS = ("folder", "batches", "at_start", "at_end", "per_batch", "seconds_per_batch")
+#: What ``sets`` holds.
+SETS_FIELDS = ("trainings", "member", "finished", "passes", "best_pass", "seconds_per_pass")
 #: What ``fit`` holds.
 FIT_FIELDS = ("epochs", "best_epoch", "best_validation_loss", "seconds_per_epoch", "ended_by", "network",
               "simulations", "kept_id", "passes", "resumed", "processes", "wall_seconds", "save_error", "expected",
@@ -105,7 +112,8 @@ PLAIN_DEPTH = 16
 #: What a name of a history holds when it holds anything but None, as the window writes it, for each name a reader
 #: takes as such; a place's two parts and each try are of their own shape too.
 SHAPES = {"id": str, "place": list, "records_root": str, "outcome": str, "stage": str, "stages": list,
-          "acknowledged": bool, "tries": list, "simulation_set": dict, "health": dict, "fit": dict, "check": dict}
+          "acknowledged": bool, "tries": list, "simulation_set": dict, "sets": dict, "health": dict, "fit": dict,
+          "check": dict}
 #: The window's log, the first time a file in the folder of runs is passed over as no run's history it can read:
 #: the file's path and why.
 PASSED_OVER_TEXT = "The file %s is no run's history the window can read (%s); it is passed over."
@@ -492,6 +500,7 @@ def _check(record: dict) -> None:
         raise ValueError("a run's history file needs the run's id")
     health = record.get("health")
     parts = [("the record", FIELDS, record), ("simulation_set", SET_FIELDS, record.get("simulation_set")),
+             ("sets", SETS_FIELDS, record.get("sets")),
              ("fit", FIT_FIELDS, record.get("fit")), ("check", CHECK_FIELDS, record.get("check")),
              ("the comparison", COMPARISON_FIELDS, health.get("comparison") if isinstance(health, dict) else None)]
     parts += [("a try", TRY_FIELDS, one) for one in record.get("tries") or ()]

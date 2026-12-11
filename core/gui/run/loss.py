@@ -17,6 +17,11 @@ paints only what it returns. Every colour, length and face is read from the look
 it follows the theme; it is drawn again when a record arrives, when a choice is made and when the theme changes,
 and never on a timer.
 
+A training on sets of recordings is drawn by pass (``LossCurve.set_passes``): the validation loss alone of the
+training in progress, named after it, its best pass ringed ("best so far: pass 39"), and the lowest best validation
+loss an earlier training of the run reached as a dotted line across the plot, named after that training; its
+caption says what the dotted line is.
+
 Nothing here uses the figure library: that library lays out its text with one parser for the whole process and no
 lock, and a run builds its own figures on its own thread while the window draws this one.
 """
@@ -30,7 +35,7 @@ from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QRadioButton, QSizePoli
 from .. import design, fonts, paint
 from ..reported import reported
 from ..widgets.page import Sentence
-from .model import EpochRecord
+from .model import EpochRecord, PassRecord
 
 #: "Recent" draws the epochs from this one on.
 RECENT_FROM = 10
@@ -46,6 +51,13 @@ VALIDATION_NAME = "validation"
 TRAINING_NAME = "training"
 CAPTION_LEAD = "Loss by epoch."
 CAPTION_TEXT = "Loss is the negative log-probability; lower is better."
+#: The names a training on sets of recordings is drawn with: by pass, its validation loss alone.
+ALL_PASSES_TEXT = "All passes"
+PASS_NAME = "Pass"
+VALIDATION_LOSS_NAME = "Validation loss"
+PASS_CAPTION_LEAD = "Validation loss by pass."
+PASS_CAPTION_TEXT = "Lower is better."
+EARLIER_CAPTION_TEXT = "The dotted line is the best {} reached."
 _MARGIN = 1 / 20                     # a twentieth of the losses' range is added at each end of the loss axis
 _MINUS = chr(0x2212)                 # a tick's minus: the minus sign, as figures write it
 
@@ -60,17 +72,29 @@ def caption_words(patience: int | None) -> str:
             f"{epochs}.")
 
 
-def best_words(epoch: int) -> str:
-    """The words beside the best epoch's ring."""
-    return f"best so far: epoch {design.number_text(epoch)}"
+def best_words(epoch: int, unit: str = "epoch") -> str:
+    """The words beside the best epoch's ring, or the best pass's."""
+    return f"best so far: {unit} {design.number_text(epoch)}"
 
 
-def left_out_words(first: int) -> str:
-    """The note "Recent" shows: the epochs held before the tenth, which it does not draw."""
+def left_out_words(first: int, unit: str = "epoch") -> str:
+    """The note "Recent" shows: the epochs (or the passes) held before the tenth, which it does not draw."""
     last = RECENT_FROM - 1
     if first >= last:
-        return f"epoch {design.number_text(last)} is left out"
-    return f"epochs {design.number_text(first)} to {design.number_text(last)} are left out"
+        return f"{unit} {design.number_text(last)} is left out"
+    units = "passes" if unit == "pass" else f"{unit}s"
+    return f"{units} {design.number_text(first)} to {design.number_text(last)} are left out"
+
+
+def pass_caption_words(earlier: str | None) -> str:
+    """The caption's words after its bold lead, for a training drawn by pass: that lower is better and, when an
+    earlier training's best is drawn, what the dotted line is."""
+    return PASS_CAPTION_TEXT + (f" {EARLIER_CAPTION_TEXT.format(earlier)}" if earlier else "")
+
+
+def _number(record) -> int:
+    """The epoch of an epoch's record, the pass of a pass's."""
+    return record.number if isinstance(record, PassRecord) else record.epoch
 
 
 def recent_offered(epochs: Sequence[int]) -> bool:
@@ -125,7 +149,8 @@ def _meets(box: QRectF, points: Sequence) -> bool:
 
 def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, width: float, height: float,
                 measure: Callable[[str, bool], tuple[float, float, float]],
-                corner: tuple[float, float, float, float] | None = None) -> dict:
+                corner: tuple[float, float, float, float] | None = None, *, label: str | None = None,
+                earlier: tuple[float, str] | None = None) -> dict:
     """Where everything on the loss curve goes, as plain numbers: no painter and no widget, so it is tested without
     a screen. ``records`` are the fit's epoch records in order, ``best`` the best epoch so far, ``recent`` whether
     "Recent" is chosen (taken only while ``recent_offered``), ``width`` and ``height`` the plot's size in pixels,
@@ -142,7 +167,12 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     ``note`` (the words "Recent" shows, or ""); ``words`` (every text drawn, in the order drawn: its words, the left
     and the top of its box, its width and its height, whether it is semibold and the name of its colour in the
     look's table). A text's baseline is its box's top and its ascent. A loss tick whose label would crowd the loss
-    axis's name is left out, and the best epoch's words stand inside the axes, on no other words."""
+    axis's name is left out, and the best epoch's words stand inside the axes, on no other words.
+
+    Records of passes (``PassRecord``) are drawn by pass: the axes named "Pass" and "Validation loss", the validation
+    loss alone, named ``label``, the best pass's words "best so far: pass N"; ``earlier``, the lowest best validation
+    loss an earlier training reached and its words, is a dotted line across the axes at that loss, its words at its
+    right end above it (``earlier`` in the keys: its y, or None)."""
     spec, shared = design.FIGURE["loss"], design.FIGURE
     gap = design.scaled(shared["line_label_gap"])
     left, top = design.scaled(spec["left"]), design.scaled(spec["top"])
@@ -150,11 +180,14 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
         top = max(top, corner[1] + corner[3] + gap)
     right, bottom = width - design.scaled(spec["right"]), height - design.scaled(spec["bottom"])
     axis, tick, pad = shared["axis_w"], shared["tick"], design.scaled(spec["tick_pad"])
-    chosen = recent and recent_offered([record.epoch for record in records])
-    shown = [record for record in records if record.epoch >= RECENT_FROM] if chosen else list(records)
-    out = {"plot": (left, top, right, bottom), "epochs": [record.epoch for record in shown], "x_ticks": [],
-           "y_ticks": [], "validation": [], "training": [], "best": None, "ground": None,
-           "note": left_out_words(records[0].epoch) if chosen else "", "words": []}
+    by_pass = bool(records) and isinstance(records[0], PassRecord)
+    unit = "pass" if by_pass else "epoch"
+    chosen = recent and recent_offered([_number(record) for record in records])
+    shown = [record for record in records if _number(record) >= RECENT_FROM] if chosen else list(records)
+    out = {"plot": (left, top, right, bottom), "epochs": [_number(record) for record in shown], "x_ticks": [],
+           "y_ticks": [], "validation": [], "training": [], "best": None, "ground": None, "earlier": None,
+           "note": left_out_words(_number(records[0]), unit) if chosen else "", "words": []}
+    x_name, y_name = (PASS_NAME, VALIDATION_LOSS_NAME) if by_pass else (EPOCH_NAME, LOSS_NAME)
 
     def say(words, x, baseline, colour, semibold=False):
         """Words whose box has its left at ``x`` and whose letters stand on ``baseline``; their box."""
@@ -171,9 +204,9 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     # note of "Recent" beside the head, inside the axes, or, in a plot too narrow for it beside the two choices, a
     # label's gap under them
     head = top + design.scaled(shared["y_name_sink"])
-    say(EPOCH_NAME, (left + right - measure(EPOCH_NAME, False)[0]) / 2, bottom + design.scaled(spec["x_name_drop"]),
+    say(x_name, (left + right - measure(x_name, False)[0]) / 2, bottom + design.scaled(spec["x_name_drop"]),
         "ink")
-    loss_name = say(LOSS_NAME, left - design.scaled(shared["y_name_gap"]) - measure(LOSS_NAME, False)[0], head,
+    loss_name = say(y_name, left - design.scaled(shared["y_name_gap"]) - measure(y_name, False)[0], head,
                     "ink")
     note = loss_name
     if out["note"]:
@@ -184,7 +217,7 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     if not shown:
         return out
 
-    first, last = shown[0].epoch, shown[-1].epoch
+    first, last = _number(shown[0]), _number(shown[-1])
 
     def at_x(epoch):
         return left + (epoch - first) / max(1, last - first) * (right - left)
@@ -216,8 +249,11 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     # the loss axis: the finite losses drawn, with a twentieth of their range more at each end; the highest stands a
     # label's gap below the words at the head of the axis, its name and the note of "Recent", so that no line or
     # marker runs under them
-    losses = [value for record in shown for value in (record.validation_loss, record.training_loss)
+    losses = [value for record in shown
+              for value in ((record.validation_loss,) if by_pass else (record.validation_loss, record.training_loss))
               if _finite(value)]
+    if earlier is not None and _finite(earlier[0]):
+        losses.append(earlier[0])
     if not losses:
         return out
     low, high = min(losses), max(losses)
@@ -252,13 +288,14 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     # the lines, a loss that is not finite ending a run; each line's name where it ends, the two never one over
     # the other
     named = []
-    for key, loss, words in (("validation", "validation_loss", VALIDATION_NAME),
-                             ("training", "training_loss", TRAINING_NAME)):
+    lines = (("validation", "validation_loss", label or VALIDATION_NAME),) if by_pass else (
+        ("validation", "validation_loss", VALIDATION_NAME), ("training", "training_loss", TRAINING_NAME))
+    for key, loss, words in lines:
         runs, run = [], []
         for record in shown:
             value = getattr(record, loss)
             if _finite(value):
-                run.append((at_x(record.epoch), at_y(value)))
+                run.append((at_x(_number(record)), at_y(value)))
             elif run:
                 runs.append(run)
                 run = []
@@ -274,15 +311,22 @@ def loss_layout(records: Sequence[EpochRecord], best: int | None, recent: bool, 
     for words, x, y in named:
         say(words, x, middle_line(words, True, y), "ink", True)
 
+    # an earlier training's best: a dotted line across the axes at its loss, its words at its right end above it
+    if earlier is not None and _finite(earlier[0]):
+        y = at_y(earlier[0])
+        out["earlier"] = y
+        w, ascent, descent = measure(earlier[1], False)
+        say(earlier[1], right - w, y - gap - descent, "ink_2")
+
     # the best epoch: its ring where its validation loss was; its words above the ring, or under it, or above it
     # lifted a line at a time toward the axes' top: the first of these places inside the axes and on no other words
     # that no line runs through (half a line's width counted). Where none is clear, the words stand at the first of
     # them inside the axes and on no other words, on a ground of the page's colour laid over the lines.
-    marked = next((record for record in shown if record.epoch == best and _finite(record.validation_loss)), None)
+    marked = next((record for record in shown if _number(record) == best and _finite(record.validation_loss)), None)
     if marked is not None:
-        cx, cy = at_x(marked.epoch), at_y(marked.validation_loss)
+        cx, cy = at_x(_number(marked)), at_y(marked.validation_loss)
         out["best"] = (cx, cy)
-        words = best_words(marked.epoch)
+        words = best_words(_number(marked), unit)
         w, ascent, descent = measure(words, True)
         h, mark = ascent + descent, design.scaled(shared["best_mark"])
         lines, half = out["validation"] + out["training"], shared["line_w"] / 2
@@ -330,6 +374,8 @@ class _Plot(QWidget):
         super().__init__()
         self.records: tuple = ()
         self.best: int | None = None
+        self.label: str | None = None
+        self.earlier: tuple[float, str] | None = None
         self.recent = False
         self.choices: tuple = ()
         spec = design.FIGURE["loss"]
@@ -344,7 +390,8 @@ class _Plot(QWidget):
         for button in self.choices:
             corner = corner.united(QRectF(button.geometry()))
         return loss_layout(self.records, self.best, self.recent, self.width(), self.height(), _measure,
-                           None if corner.isEmpty() else (corner.left(), corner.top(), corner.width(), corner.height()))
+                           None if corner.isEmpty() else (corner.left(), corner.top(), corner.width(), corner.height()),
+                           label=self.label, earlier=self.earlier)
 
     @reported()
     def paintEvent(self, _event):
@@ -371,6 +418,12 @@ class _Plot(QWidget):
                     for point in run[1:]:
                         path.lineTo(QPointF(*point))
                     painter.drawPath(path)
+            if lay["earlier"] is not None:         # an earlier training's best: dotted, on whole device pixels
+                across, ink_2 = left, design.colour("ink_2")
+                while across < right:
+                    paint.fill_px(painter, QRectF(across, lay["earlier"] - axis / 2, min(2 * axis, right - across),
+                                                  axis), ink_2, top=axis)
+                    across += 5 * axis
             if lay["ground"] is not None:           # the best epoch's words on the page's colour, over the lines
                 painter.fillRect(QRectF(*lay["ground"]), design.colour("paper"))
             if lay["best"] is not None:
@@ -408,6 +461,7 @@ class LossCurve(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._patience: int | None = None
+        self._by_pass = False
         self.plot = _Plot()
         self.recent_button = QRadioButton(RECENT_TEXT)
         self.all_button = QRadioButton(ALL_TEXT)
@@ -457,18 +511,44 @@ class LossCurve(QWidget):
         """Draw these records, the fit's ``best`` epoch marked, from the next repaint, which this asks for only
         when they or the best epoch have changed; ``patience`` is written in the caption (None leaves out when the
         fit ends). "Recent" is greyed while it cannot be chosen, and "All epochs" set again when it is greyed."""
-        records = tuple(epochs)
+        if self._by_pass:
+            self._by_pass, self.plot.label, self.plot.earlier, self._patience = False, None, None, object()
+            self.all_button.setText(ALL_TEXT)
+            self.setAccessibleName(CAPTION_LEAD.rstrip("."))
+        self._records(tuple(epochs), best)
+        if patience != self._patience:
+            self._patience = patience
+            self.caption.set_text(caption_words(patience), lead=CAPTION_LEAD)
+
+    def set_passes(self, passes: Sequence[PassRecord], *, best: int | None = None, label: str = "",
+                   earlier: tuple[float, str] | None = None) -> None:
+        """Draw a training on sets of recordings by pass: these passes' validation loss, named ``label`` (the
+        training's), its ``best`` pass marked, and ``earlier``, an earlier training's lowest best validation loss and
+        the training's name, as a dotted line; the caption says what that line is. "All passes" stands for "All
+        epochs"."""
+        if not self._by_pass:
+            self._by_pass, self._patience = True, object()
+            self.all_button.setText(ALL_PASSES_TEXT)
+            self.setAccessibleName(PASS_CAPTION_LEAD.rstrip("."))
+        said = (label or None, None if earlier is None else (earlier[0], f"{earlier[1]}, its best"))
+        if said != (self.plot.label, self.plot.earlier):
+            self.plot.label, self.plot.earlier = said
+            self.plot.update()
+        self._records(tuple(passes), best)
+        caption = pass_caption_words(None if earlier is None else earlier[1])
+        if self.caption.plain_text() != f"{PASS_CAPTION_LEAD} {caption}":
+            self.caption.set_text(caption, lead=PASS_CAPTION_LEAD)
+
+    def _records(self, records: tuple, best: int | None) -> None:
+        """Draw these records, the ``best`` marked, from the next repaint, asked for only when they have changed."""
         if (records, best) != (self.plot.records, self.plot.best):
             self.plot.records, self.plot.best = records, best
-            offered = recent_offered([record.epoch for record in records])
+            offered = recent_offered([_number(record) for record in records])
             self.recent_button.setEnabled(offered)
             if not offered and self.recent_button.isChecked():
                 self.all_button.setChecked(True)
             self.plot.update()
             self._describe()
-        if patience != self._patience:
-            self._patience = patience
-            self.caption.set_text(caption_words(patience), lead=CAPTION_LEAD)
 
     def retheme(self) -> None:
         """Draw the plot again, in the colours now in force."""
@@ -487,11 +567,12 @@ class LossCurve(QWidget):
         """Say what is drawn in the accessible description: the epochs, the best epoch's words and the note."""
         lay = self.plot.laid_out()
         epochs, said = lay["epochs"], []
+        unit, units = ("pass", "passes") if self._by_pass else ("epoch", "epochs")
         if epochs:
-            said.append(f"epochs {design.number_text(epochs[0])} to {design.number_text(epochs[-1])}"
-                        if len(epochs) > 1 else f"epoch {design.number_text(epochs[0])}")
+            said.append(f"{units} {design.number_text(epochs[0])} to {design.number_text(epochs[-1])}"
+                        if len(epochs) > 1 else f"{unit} {design.number_text(epochs[0])}")
         if lay["best"] is not None:
-            said.append(best_words(self.plot.best))
+            said.append(best_words(self.plot.best, unit))
         if lay["note"]:
             said.append(lay["note"])
         self.setAccessibleDescription("; ".join(said))

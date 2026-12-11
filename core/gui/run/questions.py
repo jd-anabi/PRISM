@@ -35,6 +35,10 @@ ALREADY_FINISHED_TEXT = "Too late: the run had already finished."
 SAVING_TEXT = "Too late: the posterior was already being saved, which cannot be stopped."
 #: Said under the ended sentence of a training stopped before its fit kept anything.
 NOT_KEPT_TEXT = "No training was kept: the fit had not begun."
+#: The leads of what a stop of a training on sets of recordings keeps and what it loses, as its question and the
+#: page's "If you stop now" say them.
+KEPT_LEAD = "Kept."
+LOST_LEAD = "Lost."
 #: The question of keeping a training a stop kept, its two answers, and what Discard leaves said.
 KEEP_QUESTION = "Keep this training so you can resume it later?"
 KEEP_TEXT = "Keep"
@@ -98,6 +102,8 @@ def stop_question(status, model) -> "Question | None":
     spec = model.spec
     if not spec.stop_asks:
         return None
+    if spec.members:
+        return _set_question(model)
     if spec.word in TRAINING_WORDS:
         return _training_question(spec, model)
     if spec.word == "Check":
@@ -143,13 +149,14 @@ def close_question(status, model) -> Question:
     return Question(CLOSE_TITLE, f"{who} is running.", " ".join(beneath), KEEP_RUNNING, STOP_AND_CLOSE, loses)
 
 
-def keep_question(note) -> tuple[str, str]:
+def keep_question(note, unit: str = "epoch") -> tuple[str, str]:
     """The question of keeping the training a stop kept, read from its note (``passes``, ``resumed``, ``saved_here``,
-    ``processes``), never from the records the window saw: the question, and what stands beneath it."""
-    epochs, sessions = _counted(note.passes, "epoch"), _counted(note.processes, "session")
+    ``processes``), never from the records the window saw: the question, and what stands beneath it. ``unit`` is what
+    a saved pass of the training is called: an epoch of today's fit, a pass of a training on sets of recordings."""
+    epochs, sessions = _counted(note.passes, unit), _counted(note.processes, "session")
     if not note.resumed:
         them = "it" if note.passes == 1 else "them"
-        beneath = (f"It stopped after epoch {number_text(note.passes)}; the {epochs} "
+        beneath = (f"It stopped after {unit} {number_text(note.passes)}; the {epochs} "
                    f"{'is' if note.passes == 1 else 'are'} kept until you discard {them}.")
     elif not note.saved_here:
         beneath = (f"Nothing new was saved since it was resumed. Discard deletes the whole training: {epochs}, saved "
@@ -172,6 +179,48 @@ def what_a_stop_keeps(word: str, name: str) -> str:
     """What the stop of a run that is no training keeps, as its stop's question says it, its record named where the
     words name one: the run's end says it after the stop's date."""
     return _OTHERS.get(word, _ANY)[1].replace("{name}", f"{name} " if name else "")
+
+
+def set_stop_words(model) -> tuple[str, str]:
+    """What a stop of a training on sets of recordings keeps and what it loses, as it lands: the set trainer takes a
+    stop as the pass in progress ends, before that pass is saved, so the training in progress is kept to its last saved
+    pass and the pass in progress is lost (about its pace's worth of work); every training finished is kept; the
+    trainings after it, and the average, are not made. During the averaging every training is kept and only the
+    average is lost. Each is a sentence or two, after ``KEPT_LEAD`` and ``LOST_LEAD``; what goes on from what is kept
+    is said for a training, whose page offers it, never for a narrowing round of an average."""
+    count, member, saved = model.spec.members, model.member(), model.saved_pass()
+    strips = model.members()
+    done = [strip.number for strip in strips if strip.word == "Done"]
+    if model.averaging() is not None and model.averaging()[0] == "Now":
+        return (f"All {number_text(count)} trainings, finished. Continue writes the average.",
+                "The average, which is not made.")
+    one = count == 1
+    kept = []
+    if done:
+        kept.append(f"{_trainings(done)}, finished")
+    if saved:
+        kept.append(f"{'the training' if one else f'training {number_text(member)}'} to pass {number_text(saved)}")
+    if kept:
+        said = ", and ".join(kept)
+        said = said[:1].upper() + said[1:] + "."
+        if model.spec.word == "Training":          # what goes on from there on the run's page
+            said += " Resume trains on from there." if saved else " Continue trains the trainings left."
+    else:
+        said = f"Nothing yet: no pass of {'the training' if one else f'training {number_text(member)}'} has been saved."
+    bound = model.stop_bound()
+    lost = [f"The pass in progress{f', about {bound} of work' if bound else ''}."]
+    later = [strip.number for strip in strips if strip.word in ("To come", "Not made")]   # once ended: not made
+    unmade = ([] if saved or one else [member]) + later
+    if one:
+        lost.append("The posterior is not made.")
+    elif unmade:
+        which = _trainings(unmade)
+        which = which[:1].upper() + which[1:]
+        lost.append(f"{which}, and the average, are not made." if len(unmade) > 1 else
+                    f"{which} and the average are not made.")
+    else:
+        lost.append("The average is not made.")
+    return said, " ".join(lost)
 
 
 def stopping_line(status, model) -> str:
@@ -201,12 +250,42 @@ def shutdown_reason(status, model) -> str:
         if kind == "saving":
             return (f"{who} is saving its posterior. Shutting down stops it; the training is kept with its fit "
                     f"complete, and resuming it writes the posterior.")
+        if spec.members:
+            kept, lost = set_stop_words(model)
+            return f"{who} is running. Shutting down stops it. {KEPT_LEAD} {kept} {LOST_LEAD} {lost}"
         return f"{who} is running. Shutting down stops it. {_training_question(spec, model).sentence}"
     kept = _kept(spec, _OTHERS.get(spec.word, _ANY)[1]) if spec.stop_asks else ""
     return f"{who} is running. Shutting down stops it." + (f" {kept}" if kept else "")
 
 
 # ── the parts ──
+def _set_question(model) -> Question:
+    """The stop's question of a training on sets of recordings: when the stop lands (as the pass in progress ends, up
+    to its pace from now; at the averaging's next line during the averaging), and beneath it what it keeps and what it
+    loses (``set_stop_words``); keeping training the safe answer, the other drawn as losing no work that cannot be had
+    again."""
+    title = "Stop training?" if model.spec.word == "Training" else "Stop the narrowing round?"
+    averaging = model.averaging()
+    if averaging is not None and averaging[0] == "Now":
+        sentence = "It stops at the averaging's next line of output."
+    else:
+        bound = model.stop_bound()
+        sentence = "It stops when the pass in progress ends" + (f", up to about {bound} from now." if bound else ".")
+    kept, lost = set_stop_words(model)
+    return Question(title, sentence, f"{KEPT_LEAD} {kept} {LOST_LEAD} {lost}", "Keep training", "Stop training", False)
+
+
+def _trainings(numbers) -> str:
+    """Trainings of an average by their numbers, as a sentence names them: "training 3", "trainings 2 and 3",
+    "trainings 1 to 3"."""
+    numbers = sorted(numbers)
+    if len(numbers) == 1:
+        return f"training {number_text(numbers[0])}"
+    if len(numbers) == 2:
+        return f"trainings {number_text(numbers[0])} and {number_text(numbers[1])}"
+    return f"trainings {number_text(numbers[0])} to {number_text(numbers[-1])}"
+
+
 def _training_question(spec, model) -> "Question | None":
     title = "Stop training?" if spec.word == "Training" else "Stop the narrowing round?"
     kind = model.stage_kind()
@@ -250,6 +329,11 @@ def _where(model) -> str:
     simulation, whose stop sentence says it, and nothing for another run."""
     if model.spec.word not in TRAINING_WORDS:
         return ""
+    if model.spec.members:
+        doing = model.doing()
+        if doing == "Averaging the trainings":
+            return " and is averaging its trainings"
+        return "" if doing == "Running" else f" and is in {doing[:1].lower()}{doing[1:]}"
     kind = model.stage_kind()
     if kind == "simulation":
         done = model.batches_done()
@@ -263,6 +347,6 @@ def _where(model) -> str:
 
 
 def _counted(count: int, unit: str) -> str:
-    """``count`` of ``unit`` as the window writes it: "1 epoch", "62 epochs", "6,150 batches"."""
-    plural = "es" if unit == "batch" else "s"
+    """``count`` of ``unit`` as the window writes it: "1 epoch", "62 epochs", "6,150 batches", "41 passes"."""
+    plural = "es" if unit in ("batch", "pass") else "s"
     return f"{number_text(count)} {unit}{'' if count == 1 else plural}"

@@ -125,8 +125,9 @@ class WorkerSignals(QObject):
                                         # cancel token had been requested when this failure was caught -- a
                                         # coincidence to mention, never a cause to claim; the kept training is
                                         # the note the training stage puts on a failure in its fit, or None.
-    cancelled = Signal(object)      # the user cancelled: a stop, not a failure -- no error dialog. Carries the
-                                    # note naming the training the stop kept, or None.
+    cancelled = Signal(object, object)  # the user cancelled: a stop, not a failure -- no error dialog. Carries
+                                    # the note naming the training the stop kept, or None, and the ids of the
+                                    # trainings of an average finished, or None.
     finished = Signal()
 
 
@@ -147,7 +148,9 @@ class Worker(QRunnable):
     reach it too, and how the run ended, each written before any signal says it (a run that ended
     with none of the three outcomes is written as one that ended without saying how, before
     ``finished``). ``cancelled`` and ``error`` carry the kept training a stop or a failure in the
-    fit names (``kept_fit`` on the exception the training stage raises), or None. A ``SystemExit``
+    fit names (``kept_fit`` on the exception the training stage raises), or None; ``cancelled`` carries too
+    the trainings of an averaged training finished by its stop (``finished`` on the exception), or None,
+    which a failure's own exception carries. A ``SystemExit``
     the callable raises ends the run alone, as a failure (``EXITED_TEXT``), never the process.
     """
 
@@ -163,7 +166,7 @@ class Worker(QRunnable):
     @Slot()
     def run(self):
         payload, failure, cancelled, in_flight, cancel_noted = None, None, False, None, False
-        kept_fit, entered, text, ended = None, False, self.run_text, False
+        kept_fit, finished, entered, text, ended = None, None, False, self.run_text, False
         try:
             try:
                 with redirect_streams(self.signals, self.cancel, line_sink=text.line if text is not None else None):
@@ -199,6 +202,7 @@ class Worker(QRunnable):
                         # The training the stop kept, when the training stage named one: read HERE, off the
                         # exception this clause caught, whose name is unbound once the clause ends.
                         kept_fit = getattr(cancel, "kept_fit", None)
+                        finished = getattr(cancel, "finished", None)
                         original = _pending_failure(cancel)
                         if original is not None:
                             # rstrip: format_exception ends on a newline, which the pane would render as
@@ -276,7 +280,7 @@ class Worker(QRunnable):
                 if in_flight is not None:
                     self.signals.log.emit(IN_FLIGHT_TEXT, "warning")
                     self.signals.log.emit(in_flight, "error")
-                self.signals.cancelled.emit(kept_fit)
+                self.signals.cancelled.emit(kept_fit, finished)
             elif failure is None:
                 # THE CANCEL THAT ARRIVED TOO LATE. A cancel taken inside a deferral window is
                 # deferred, not discarded -- "the next check outside raises" -- and that is true

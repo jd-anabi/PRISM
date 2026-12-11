@@ -8761,6 +8761,50 @@ def test_the_loss_curve_has_two_axes_with_round_ticks_outward_and_its_words_from
                         assert not _crossed(room, lay["validation"] + lay["training"]), (width, why, button.text())
 
 
+def test_the_loss_plot_shows_the_training_in_progress_and_the_best_of_the_earlier_ones():
+    """An averaged training's plot is drawn by pass: its axes "Pass" and "Validation loss", the validation loss alone
+    of the training in progress, named after it ("training 2"), no training loss, its best pass ringed with "best so
+    far: pass 39", and the lowest best validation loss an earlier training reached as a dotted line across the plot in
+    the second ink, "training 1, its best" at its right end, inside the axes' range; its caption says what the dotted
+    line is, and its choice says "All passes". A training of its own has no earlier line and no word of one. Handed
+    epochs again, the plot is today's: by epoch, both losses, no dotted line, its caption naming the patience."""
+    loss = _lc()
+    from core.gui.run.model import PassRecord
+    at = dt.datetime(2026, 12, 8, 13, 0, tzinfo=dt.timezone.utc)
+    losses = [-3.0 - 0.02 * n if n <= 39 else -3.78 + 0.003 * (n - 39) for n in range(1, 42)]
+    passes = tuple(PassRecord(n, value + 0.05, value, min(losses[:n]), n * 74 / 60, at, n <= 39)
+                   for n, value in enumerate(losses, start=1))
+    curve = loss.LossCurve()
+    curve.set_passes(passes, best=39, label="training 2", earlier=(-5.8, "training 1"))
+    with _the_look(False), _standing(curve, _LOSS_W, _LOSS_ROOM):
+        lay = curve.drawn()
+        names = [entry[0] for entry in lay["words"]]
+        drawn = {"Pass", "Validation loss", "training 2", "training 1, its best", "best so far: pass 39"}
+        assert drawn <= set(names), names
+        assert not {"Epoch", "Loss", "Training", "Validation"} & set(names), names
+        assert lay["training"] == [] and len(lay["validation"]) > 0 and lay["epochs"][-1] == 41, lay["epochs"]
+        left, top, right, bottom = lay["plot"]
+        assert lay["earlier"] is not None and top <= lay["earlier"] <= bottom, (lay["earlier"], lay["plot"])
+        ink_2 = design.hex_colour("ink_2")
+        image = _screen_of(curve.plot, 1.0)
+        row = int(lay["earlier"])
+        dotted = [any(_at(image, x, y) == ink_2 for y in (row - 1, row, row + 1))
+                  for x in range(int(left) + 2, int(right) - 2)]
+        assert 0.25 <= sum(dotted) / len(dotted) <= 0.75, sum(dotted) / len(dotted)
+        assert curve.caption.plain_text() == (
+            "Validation loss by pass. Lower is better. The dotted line is the best training 1 reached.")
+        assert curve.all_button.text() == "All passes"
+        assert "best so far: pass 39" in curve.accessibleDescription()
+        curve.set_passes(passes, best=39, label="training")
+        assert (curve.drawn()["earlier"], curve.caption.plain_text()) == (
+            None, "Validation loss by pass. Lower is better.")
+        records, best = _fit(_LOSS_VALIDATION, _LOSS_TRAINING)
+        curve.set_epochs(records, best=best, patience=20)
+        lay = curve.drawn()
+        assert (lay["earlier"], bool(lay["training"]), curve.all_button.text()) == (None, True, "All epochs")
+        assert curve.caption.plain_text().startswith("Loss by epoch.") and "20 epochs" in curve.caption.plain_text()
+
+
 def test_a_loss_curve_whose_paint_fails_draws_nothing_ends_its_painter_and_reports_it(monkeypatch):
     """What the plot's paint event answers when a colour fails under its painter: nothing is drawn, nothing comes
     out of the call that made it draw, and the error stands in the record under the paint event's own name. The

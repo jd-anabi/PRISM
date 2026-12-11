@@ -18,18 +18,33 @@ tried again, its first time included: the card is then usually lost to this copy
 can help, which the page says, naming that cause, as it names the tries that did not help after the card ran out of
 memory, and what the reopened window will offer. Any other failure is said at once.
 
-"Continue from batch N" and "Resume the training" repeat the run's own call, made with the configuration and the
-prior its page's session held then: only into that session (``made_in``).
+An averaged training on sets of recordings keeps no simulation set: a try of it trains nothing again that it
+finished. After a failure inside a training, the training it kept is resumed (``set_resumed_call``); after one
+between two trainings, the average is continued after the last training finished (``set_continued_call``); a failure
+before anything was kept is tried once more, its own call as it was (``SET_TRIES_UNKEPT``). Its page offers "Resume the
+training" for the training a stop or a failure kept, and "Continue" for the trainings left after the last finished.
+
+"Continue from batch N", "Continue" and "Resume the training" repeat the run's own call, made with the configuration
+and the prior its page's session held then: only into that session (``made_in``).
 """
 import math
 
+from ..continuing import CONTINUE_AVERAGE_BUTTON
 from ..texts import date_text, number_text
-from .questions import TRAINING_WORDS
+from .questions import TRAINING_WORDS, set_stop_words
 
 #: The tries the window makes in a row, after the graphics card ran out of memory, before only reopening PRISM can
 #: help; and the pause before each, in seconds of the window's clock.
 TRIES = 3
 PAUSES_S = (60.0, 180.0, 600.0)
+#: The tries an averaged training on sets of recordings makes in a row after a failure before it kept anything: its
+#: own call once more, which re-trains nothing, since nothing of it was finished.
+SET_TRIES_UNKEPT = 1
+#: The keywords of an averaged training's own call that a try or a press of its page replaces: its seed (a kept
+#: training's own is its record's, and a continuation's the next training's), the kept training it resumes and the
+#: finished training it continues after. The trainer refuses a seed other than the training's own beside either, and
+#: either beside the other.
+SET_REPLACED = ("seed", "resume_fit", "continue_after")
 #: The button that ends the tries while the window waits for the next.
 STOP_TRYING_TEXT = "Stop trying"
 #: Said in the run's text, last, when the tries are stopped.
@@ -109,16 +124,17 @@ def gained(kept_before, kept_after) -> bool:
     return kept_after[0] > kept_before[0] or kept_after[1] > kept_before[1]
 
 
-def only_reopening(exc, *, kept_before, kept_after, is_oom, tried: int = TRIES) -> bool:
+def only_reopening(exc, *, kept_before, kept_after, is_oom, tried: int = TRIES, tries: int = TRIES) -> bool:
     """Whether only closing PRISM and opening it again can help a failure: the graphics card failed in a way that is
     not a lack of memory (its library's device error in the chain, not out of memory), at a run's first failure as at
     a try's; or a try ran out of memory and kept neither a batch nor an epoch more than there was at the failure
     before it (``kept_before``, then ``kept_after``, each a pair as ``gained`` reads it; the same pair twice at a
-    first failure), and it was the last of ``TRIES`` tries in a row that kept nothing more (``tried``: the tries made
-    since the run last kept more)."""
+    first failure), and it was the last of ``tries`` tries in a row that kept nothing more (``tried``: the tries made
+    since the run last kept more); ``tries`` is ``TRIES`` but for an averaged training that has kept nothing, which is
+    tried ``SET_TRIES_UNKEPT`` times."""
     if is_device_failure(exc) and not is_oom(exc):
         return True
-    return bool(is_oom(exc)) and not gained(kept_before, kept_after) and tried >= TRIES
+    return bool(is_oom(exc)) and not gained(kept_before, kept_after) and tried >= tries
 
 
 def continued_call(spec) -> dict:
@@ -142,6 +158,44 @@ def resumed_call(spec, kept: str) -> dict:
     return kwargs
 
 
+def set_resumed_call(spec, kept: str) -> dict:
+    """The keywords of an averaged training's own call, resuming the training it kept: that training named
+    (``resume_fit``), and neither a seed nor a training to continue after (``SET_REPLACED``): the kept training's record
+    holds its seed, and its place in the average the trainings finished before it."""
+    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED}, "resume_fit": kept}
+
+
+def set_continued_call(spec, after: str) -> dict:
+    """The keywords of an averaged training's own call, continuing after the finished training ``after``: that
+    training named (``continue_after``), and neither a seed nor a kept training to resume (``SET_REPLACED``): each
+    training left is trained from its own seed, which the finished training's record holds."""
+    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED}, "continue_after": after}
+
+
+def set_kept_words(model, note, finished: int) -> tuple[str, str]:
+    """What an averaged training kept as it failed or stopped, as its page says it: the first ``finished`` trainings,
+    finished (those before this run among them), and the training ``note`` kept, to its pass; and the button that goes
+    on from there: "Resume the training" for a kept training, "Continue" for trainings finished and none kept, "" for
+    nothing kept."""
+    count, member = model.spec.members, model.member()
+    parts = []
+    if finished:
+        parts.append(f"{'every training' if finished >= count else _trainings_to(finished)}, finished")
+    if note is not None:
+        parts.append(f"{'the training' if count == 1 else f'training {number_text(member)}'} to pass "
+                     f"{number_text(note.passes)}")
+    if not parts:
+        return "nothing yet", ""
+    return ", and ".join(parts), RESUME_TEXT if note is not None else CONTINUE_AVERAGE_BUTTON
+
+
+def _trainings_to(count: int) -> str:
+    """The first ``count`` trainings of an average: "training 1", "trainings 1 and 2", "trainings 1 to 3"."""
+    if count == 1:
+        return "training 1"
+    return "trainings 1 and 2" if count == 2 else f"trainings 1 to {number_text(count)}"
+
+
 def failure_words(status, model, exc, *, is_oom=None, boxed=False) -> tuple[str, str]:
     """The page's sentence for a run that failed, as its ``status`` and its ``model`` read it, ``exc`` the error it
     failed with; and the words of the button that continues or resumes it, or ends its tries, "" for none. While the
@@ -155,10 +209,15 @@ def failure_words(status, model, exc, *, is_oom=None, boxed=False) -> tuple[str,
     the set may not hold yet (``_failing``). ``is_oom`` is the engine's rule of a failure that is the graphics card
     running out of memory; None: none is. ``boxed``: the words of the failure's own block, under the page's sentence
     that says the run failed, which begin with when ("On Sat 3 Oct, 03:12, during simulation: ..."), the run's word
-    and "failed" left to that sentence."""
+    and "failed" left to that sentence. An averaged training on sets of recordings says the training and the pass it
+    failed in, and what it kept: the trainings finished, as its model reads them, and the training it kept, to its pass
+    (``set_kept_words``)."""
     spec = model.spec
     word, kind, note = spec.word, model.stage_kind(), status.kept_fit
+    finished = sum(1 for strip in model.members() if strip.word == "Done")
     if status.state == "retrying":
+        if spec.members:
+            return _set_retrying(status, model, note, finished), STOP_TRYING_TEXT
         return _retrying(status, model, kind, note), STOP_TRYING_TEXT
     when = date_text(status.ended, model.now())
     failed = "On" if boxed else f"{word} failed on"
@@ -166,6 +225,14 @@ def failure_words(status, model, exc, *, is_oom=None, boxed=False) -> tuple[str,
     if word not in TRAINING_WORDS:
         return f"{failed} {when}: {said}.", ""
     oom = is_oom is not None and exc is not None and bool(is_oom(exc))
+    if spec.members:
+        kept, button = set_kept_words(model, note, finished)
+        if status.reopen:
+            device = exc is not None and is_device_failure(exc) and not oom
+            return _set_reopening(model, note, finished, DEVICE_TEXT.format(said) if device else REOPEN_TEXT), ""
+        lost = set_stop_words(model)[1]
+        return (f"{failed} {when}, {_set_where(model)}: {OUT_OF_MEMORY if oom else said}. Kept: {kept}. "
+                f"Lost: {lost[:1].lower()}{lost[1:]}", button)
     if status.reopen:
         device = exc is not None and is_device_failure(exc) and not oom
         opening = DEVICE_TEXT.format(said) if device else REOPEN_TEXT
@@ -219,6 +286,41 @@ def _retrying(status, model, kind, note) -> str:
     saved = (f"The simulations up to batch {number_text(batches)} are saved." if batches
              else "No simulation is saved yet.")
     return f"{OUT_OF_MEMORY[0].upper()}{OUT_OF_MEMORY[1:]}{at}. {when} {saved}"
+
+
+def _set_where(model) -> str:
+    """Where an averaged training was as it failed: in which training, at which pass; or in its averaging."""
+    doing = model.doing()
+    if doing == "Averaging the trainings":
+        return "as its trainings were averaged"
+    if doing == "Running":
+        return "as it started"
+    return f"in {doing[:1].lower()}{doing[1:]}"
+
+
+def _set_retrying(status, model, note, finished: int) -> str:
+    """The sentence of an averaged training that waits to be tried again: where the graphics card ran out of memory,
+    when the next try begins and which of the tries it is, and what is kept, which the try goes on from."""
+    left = 0.0 if status.try_at is None else max((status.try_at - model.now()).total_seconds(), 0.0)
+    minutes = max(1, math.ceil(left / 60))
+    tries = TRIES if note is not None or finished else SET_TRIES_UNKEPT
+    which = (f"the {_ORDINALS[max(status.trying, 1) - 1]} of {_COUNTS[tries]} tries" if tries > 1
+             else "its one try")
+    kept = set_kept_words(model, note, finished)[0]
+    return (f"The graphics card ran out of memory {_set_where(model)}. Trying again in {minutes} "
+            f"minute{'' if minutes == 1 else 's'}: {which}. Kept: {kept}.")
+
+
+def _set_reopening(model, note, finished: int, opening: str) -> str:
+    """The page of an averaged training that only reopening PRISM can help: ``opening``, then that PRISM is closed and
+    opened again, and how the training goes on after it: its kept training resumed, or the average continued after its
+    last finished training, from the Training step's list; or the same training started again."""
+    if note is not None:
+        return (f"{opening} {AGAIN_TEXT}; the Training step will offer to resume the training kept up to pass "
+                f"{number_text(note.passes)}.")
+    if finished:
+        return f"{opening} {AGAIN_TEXT}; the Training step will offer to continue the average after its last training."
+    return f"{opening} {AGAIN_TEXT}, then start the same training."
 
 
 def _failing(batches: int, model) -> int:

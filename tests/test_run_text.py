@@ -590,15 +590,19 @@ def test_a_line_written_to_the_runs_streams_after_the_run_is_not_in_its_file(tmp
 
 def test_the_worker_hands_on_the_kept_training_named_by_a_stop_or_a_failure():
     """The training stage names the training a stop or a failure in its fit kept: ``kept_fit`` on the exception it
-    raises. The worker hands that note on, as ``cancelled``'s object and ``error``'s fourth, read off the exception
-    it caught, a run's exit among the failures; a stop or a failure that names none hands on None."""
+    raises. The worker hands that note on, as ``cancelled``'s first and ``error``'s fourth, read off the exception it
+    caught, a run's exit among the failures; a stop or a failure that names none hands on None. A stop of an averaged
+    training names too the trainings it had finished (``finished`` on the exception), which ``cancelled`` hands on as
+    its second, None when the exception names none."""
     qt_app()
     note = SimpleNamespace(id="20261008T190211-1", passes=62, resumed=False, saved_here=True, processes=1)
 
-    def raising(exc, kept):
+    def raising(exc, kept, finished=None):
         def run():
             if kept is not None:
                 exc.kept_fit = kept
+            if finished is not None:
+                exc.finished = finished
             raise exc
         return run
 
@@ -610,9 +614,16 @@ def test_the_worker_hands_on_the_kept_training_named_by_a_stop_or_a_failure():
              cancelled=lambda *args: got.append(("cancelled", args)), error=lambda *args: got.append(("error", args)))
         _run(raising(SystemExit(2), kept), None,
              cancelled=lambda *args: got.append(("cancelled", args)), error=lambda *args: got.append(("error", args)))
-    assert [(signal, len(args)) for signal, args in got] == [("cancelled", 1), ("error", 4), ("error", 4)] * 2, got
-    assert [args[-1] for _signal, args in got] == [note, note, note, None, None, None], got
+    assert [(signal, len(args)) for signal, args in got] == [("cancelled", 2), ("error", 4), ("error", 4)] * 2, got
+    kept_handed = [args[0] if signal == "cancelled" else args[3] for signal, args in got]
+    assert kept_handed == [note, note, note, None, None, None], got
     assert got[0][1][0] is note and got[1][1][3] is note
+    assert got[0][1][1] is None and got[3][1][1] is None, got
+
+    stopped = []
+    _run(raising(streams.WorkerCancelled(), None, ("20261210T101500-1", "20261210T121500-2")), None,
+         cancelled=lambda *args: stopped.append(args), error=lambda *args: stopped.append(("error", args)))
+    assert stopped == [(None, ("20261210T101500-1", "20261210T121500-2"))], stopped
 
 
 def test_a_librarys_warning_reaches_the_run_at_its_own_level():
@@ -668,8 +679,8 @@ def test_another_threads_record_that_cannot_be_written_writes_nothing_on_the_run
 
 # ── the history file ─────────────────────────────────────────────────────────────────────────────
 FIELDS = ("id", "word", "name", "place", "records_root", "started", "ended", "last_heard", "outcome", "stop_reason",
-          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "health",
-          "fit", "check", "result", "failure", "text")
+          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "sets",
+          "health", "fit", "check", "result", "failure", "text")
 
 
 def _at(day, hour=12, minute=0, second=0):
@@ -686,8 +697,9 @@ def test_one_history_file_per_run_holds_what_its_run_did(tmp_path, monkeypatch):
     times local with their offset; it reads back as it was written. It is written whole: to a temporary file that is
     made to reach the disk and then renamed over the run's file, so a write that fails, even at the rename, leaves
     the last whole file and no temporary one, and a temporary file or a torn file is never read as a run. What the
-    history does not keep, at the top or inside the set, the fit, a check's entry or a try, and a time with no zone, are
-    refused before anything is written; a file whose check's entry is no record is no run's history."""
+    history does not keep, at the top or inside the set, an averaged training's entry, the fit, a check's entry or a
+    try, and a time with no zone, are refused before anything is written; a file whose check's entry is no record is
+    no run's history."""
     from core.gui.run import history
 
     started, ended = _at(8, 19, 2, 11), _at(14, 14, 10)
@@ -704,6 +716,7 @@ def test_one_history_file_per_run_holds_what_its_run_did(tmp_path, monkeypatch):
         "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"},
         "simulation_set": {"folder": "eda5c2a1e468", "batches": 10000, "at_start": 0, "at_end": 10000,
                            "per_batch": 2048, "seconds_per_batch": 9.7},
+        "sets": None,
         "health": {"failed": 3, "simulated": 20480000, "memory_peak": 5.8, "batches_split": 2,
                    "out_of_memory": False},
         "fit": {"epochs": 62, "best_epoch": 58, "best_validation_loss": -3.39812, "seconds_per_epoch": 3780.0,
@@ -741,6 +754,8 @@ def test_one_history_file_per_run_holds_what_its_run_did(tmp_path, monkeypatch):
     before = path.read_bytes()
     for refused in ({**record, "colour": "red"}, {**record, "fit": {**record["fit"], "pace": 1.0}},
                     {**record, "simulation_set": {**record["simulation_set"], "secs_per_batch": 9.7}},
+                    {**record, "sets": {"trainings": 3, "member": 2, "finished": 1, "passes": 41, "best_pass": 39,
+                                        "seconds_per_pass": 74.0, "pace": 1.0}},
                     {**record, "check": {"key": "calibration", "sizes": {}, "seconds": 1.0, "stages": {}, "result": {},
                                          "colour": "red"}},
                     {**record, "tries": [{**record["tries"][0], "epochs_kept": 62}]},

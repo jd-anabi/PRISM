@@ -31,6 +31,8 @@ LOCKED_TEXT = "Settings are locked."
 #: What a stopped run kept when PRISM closed before the run's end was written, and what a run that was not seen to
 #: end kept.
 SAVED_BY_THEN_TEXT = "What it had saved by then is kept."
+#: Said at the end of an averaged training that kept nothing: no pass of it had been saved.
+SET_NOT_KEPT_TEXT = "No training was kept: no pass had been saved."
 #: What Settings says of this computer's last run when the history holds none, and of one that ran out of memory.
 NO_LAST_RUN_TEXT = "No run on this computer has been recorded yet."
 ENDED_FOR_LACK_TEXT = "It ended for lack of graphics-card memory."
@@ -60,8 +62,11 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
     Finished: when, after how long, the record it saved (and that it was saved without the name asked for, when
     another record took that name while the run was going), and how the fit ended, when it ended by itself.
     Stopped: when, and where the run was, or that Windows shut down, then what the stop kept. Failed: when, where,
-    the error's message, then what was kept. Not seen to end: when the run was last heard, and where it was."""
+    the error's message, then what was kept. Not seen to end: when the run was last heard, and where it was. An averaged
+    training on sets of recordings (its history's ``sets``) says where it was by its training and its pass, and what
+    it kept by its trainings finished and the training it kept."""
     word = str(record.get("word") or "Run")
+    sets = record.get("sets") if isinstance(record.get("sets"), dict) else None
     outcome = record.get("outcome")
     ended, started = _moment(record.get("ended")), _moment(record.get("started"))
     date = date_text(ended, now) if ended is not None else "a moment not known"
@@ -73,22 +78,25 @@ def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, 
             said.append(TOO_LATE_TEXT)
         return " ".join(said), ""
     if outcome == "stopped":
-        kept = _stop_kept(record)
+        kept = _set_kept(record, sets) if sets is not None else _stop_kept(record)
         if record.get("stop_reason"):
             how = ", when Windows shut down."
+        elif sets is not None:
+            how = f", {_set_at(sets)}."
         elif word in TRAINING_WORDS:
             how = f", {_DURING.get(record.get('stage'), 'as it started')}."
         else:
             how = "."
         return " ".join(part for part in (f"{word} was stopped on {date}{how}", kept) if part), kept
     if outcome == "failed":
-        kept = _failure_kept(record)
-        where = f", {_FAILED_AT.get(record.get('stage'), 'before its simulation')}" if word in TRAINING_WORDS else ""
+        kept = _set_kept(record, sets) if sets is not None else _failure_kept(record)
+        where = (f", {_set_at(sets)}" if sets is not None else
+                 f", {_FAILED_AT.get(record.get('stage'), 'before its simulation')}" if word in TRAINING_WORDS else "")
         said = f"{word} failed on {date}{where}: {_cause(record)}."
         return " ".join(part for part in (said, kept) if part), kept
     heard = _moment(record.get("last_heard"))
     when = date_text(heard, now) if heard is not None else "at a moment not known"
-    at = _last_heard_at(record, word)
+    at = f", {_set_at(sets)}" if sets is not None else _last_heard_at(record, word)
     kept = SAVED_BY_THEN_TEXT if word in TRAINING_WORDS else ""
     return f"PRISM closed while this {word.lower()} was running; last heard {when}{at}.", kept
 
@@ -234,6 +242,48 @@ def _stop_kept(record: dict) -> str:
             return "The training is kept with its fit complete; resuming it writes the posterior."
         return "The simulations are kept."
     return "Nothing was simulated."
+
+
+def _set_at(sets: dict) -> str:
+    """Where an averaged training was: in which of its trainings, after which pass ("in training 2 of 3, after pass
+    40"); one training by its pass alone."""
+    trainings, member, passes = sets.get("trainings"), sets.get("member"), sets.get("passes")
+    after = f"after pass {number_text(passes)}" if _count(passes) else "before its first pass ended"
+    if _count(trainings) and trainings > 1 and _count(member):
+        return f"in training {number_text(member)} of {number_text(trainings)}, {after}"
+    return after
+
+
+def _set_kept(record: dict, sets: dict) -> str:
+    """What an averaged training kept as it stopped or failed: its trainings finished, and the training it kept to its
+    pass (or that it was discarded, as asked); that nothing was kept; or, for a training whose end PRISM did not write,
+    what it had saved by then."""
+    if not _end_written(record):
+        return SAVED_BY_THEN_TEXT
+    fit = record.get("fit") if isinstance(record.get("fit"), dict) else {}
+    trainings, member, finished = sets.get("trainings"), sets.get("member"), sets.get("finished")
+    one = not (_count(trainings) and trainings > 1)
+    which = "the training" if one or not _count(member) else f"training {number_text(member)}"
+    said = []
+    if _count(finished) and finished:
+        whole = _count(trainings) and finished >= trainings
+        said.append("Every training is saved" if whole else
+                    "Training 1 is saved" if finished == 1 else
+                    "Trainings 1 and 2 are saved" if finished == 2 else
+                    f"Trainings 1 to {number_text(finished)} are saved")
+    if fit.get("kept_id") and _count(fit.get("passes")) and fit.get("discarded"):
+        said.append(f"{which} was discarded, as you asked")
+    elif fit.get("kept_id") and _count(fit.get("passes")):
+        said.append(f"{which} is kept up to pass {number_text(fit['passes'])}, so you can resume it")
+    if not said:
+        return SET_NOT_KEPT_TEXT
+    joined = ", and ".join(said) if len(said) == 2 else said[0]
+    joined = joined[:1].upper() + joined[1:]
+    if len(said) == 1 and _count(finished) and finished and not fit.get("kept_id"):
+        whole = _count(trainings) and finished >= trainings
+        after = "it" if finished == 1 else "them"
+        return joined + ("; the average is not written." if whole else f"; the average can be continued after {after}.")
+    return joined + "."
 
 
 def _failure_kept(record: dict) -> str:

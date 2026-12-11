@@ -25,6 +25,7 @@ import pytest
 from core.gui import texts
 from core.gui.run import model, readings
 from core.gui.run.model import FIT_ENDED, SIMULATION_ROW, RunModel, RunSpec, Stage
+from tests import _runs
 from tests._runs import (at as _at, controller_on as _controller_on, epoch_line as _epoch,
                          stops_off_the_windows_thread, training_spec)
 
@@ -138,6 +139,27 @@ _LINES = {
     "sbc_uniformity": "SBC uniformity checks:",
     "tarp_atc": "TARP: ATC=0.0123  KS p=0.512",
     "sbc_repeat": "[sbc] repeat 3/10: n_valid=1995  worst KS p=0.0123",
+    "sets_training": "[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from the "
+                     "family of the experiment 'development': 32,768 rows a pass, 4,096 validation rows, at most 1,000 "
+                     "passes, seed 1.",
+    "sets_training_resumed": "[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from "
+                             "the family of the experiment 'development': 32,768 rows a pass, 4,096 validation rows, "
+                             "at most 1,000 passes, seed 2; resuming the kept training 20261209T101500.",
+    "sets_pass": "[sets] pass 41: training loss -3.3501, validation loss -3.4012, the best -3.4127; learning rate "
+                 "0.0005; 4 calls of 8 batches, 12 rows and 0 recordings left out, 3 time scales drawn again; 50.6 "
+                 "minutes in.",
+    "sets_cap": "[sets] the training stopped at its wall-clock cap of 21600 s, after 292 passes and 360.4 minutes, "
+                "before its patience ran out: it is cut short.",
+    "sets_stopped": "[sets] the training stopped (wall_clock) after 292 passes and 360.4 minutes, its best validation "
+                    "loss -3.4127.",
+    "sets_resuming": "[sets] resuming the kept training 20261209T101500 after pass 40 (best validation loss -3.412, 2 "
+                     "passes since the best); nothing is read back first.",
+    "sets_nothing_kept": "[sets] the training stopped before its fit saved a pass, so no kept training was made.",
+    "sets_member": "[sets] training 2 of 3 for the average 'dev_avg', seed 2.",
+    "sets_averaging": "[sets] the 3 trainings are averaged into 'dev_avg'.",
+    "sets_averaging_unnamed": "[sets] the 3 trainings are averaged, the average unnamed.",
+    "sets_average_written": "[sets] every recording a check reads is read by all 3 members' encoders: its sizes are "
+                            "the members' least over 3, frames 4,096, recordings 12.",
 }
 # One line of each of the rows ``_other_rows`` adds: a run of another kind than a training, whose stages begin with
 # lines of its own.
@@ -1805,7 +1827,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     its own page's ``run_spec`` with arguments of the call's shape, holds the run's word, its place, its stop
     button, the kinds of record it writes, whether it only loads, whether it keeps files, whether it is tried
     again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
-    training's trainings and the time for each; a training on sets of recordings is not tried again. Today's
+    training's trainings and the time for each; an averaged training is tried again, a narrowing round of an
+    average is not. Today's
     training has no spec on the Training step, which trains on sets of recordings. The stand-in run's places are the
     window's own."""
     import ast
@@ -1862,7 +1885,7 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         "averaged training": (inference.posterior_panel, set_average.train_averaged_sets, (cfg, None, None),
                               {"trainings": 3, "wall_s": 7200.0, "max_passes": 400, "name": "tier1_avg"},
                               ("Training", ("inference", "training"), "Stop training…", ("posterior", "fit"), no, yes,
-                               no, yes)),
+                               yes, yes)),
         "a round of an average continued": (inference.posterior_panel, set_rounds.round_sets, (cfg, None, None, None),
                                             {"continue_after": "20261003T130500"},
                                             ("Narrowing round", ("inference", "training"), "Stop training…",
@@ -2302,6 +2325,24 @@ def test_the_lines_the_helpers_say_are_the_ones_the_engine_writes():
     for n, since, took, training, validation in ((1, 0, 3780.0, -3.0, -3.1), (12, 3, 3541.25, -3.41274, -3.398126)):
         assert _runs.epoch_line(n, since, took, training, validation) == train.fit_epoch_line(
             n, training, validation, took, since), "the helper's epoch line is not the engine's"
+
+    # an averaged training on sets of recordings: each line the helpers say is read by its row, which is held to the
+    # engine's source, and the words the rows leave to the engine's own reading are the engine's
+    from core.SBI import set_average, set_training
+    sets_text = Path(set_training.__file__).read_text(encoding="utf-8")
+    average_text = Path(set_average.__file__).read_text(encoding="utf-8")
+    said = {_runs.SETS_START: "sets_training", _runs.SETS_NOTHING_KEPT: "sets_nothing_kept",
+            _runs.set_pass(41, validation=-3.4012, best=-3.4127): "sets_pass",
+            _runs.set_member(2, 3): "sets_member", _runs.set_member(1, 2, average=""): "sets_member",
+            _runs.set_stopped(300): "sets_stopped", _runs.set_stopped(41, how="patience"): "sets_stopped",
+            _runs.set_averaged(3): "sets_averaging", _runs.set_averaged(2, ""): "sets_averaging_unnamed",
+            _runs.set_resuming("20261209T101500", 40, 2): "sets_resuming",
+            "[fit] saved after pass 41.": "fit_saved"}
+    assert {line: getattr(readings.read(line, "info"), "name", None) for line in said} == said
+    assert 'self.redrawn_what = "time scales" if narrowing is None else "rows"' in sets_text
+    assert 'return f"the average \'{name}\'" if name else "an unnamed average"' in average_text
+    assert all(f'self.stop = "{how}"' in sets_text for how in ("patience", "wall_clock", "max_passes"))
+    assert sorted(readings.SET_STOPS) == sorted(model.SET_STOPPED_ON) == ["max_passes", "patience", "wall_clock"]
 
 
 def test_no_test_and_no_part_of_the_window_reaches_a_run_through_a_panels_flag():
@@ -7152,3 +7193,166 @@ def test_the_past_view_reads_the_comparison_and_what_is_kept_from_the_history(tm
                      health={"failed": 0, "simulated": 1000, "comparison": compared})
     (now, state), messages = _row_and_messages(accepted)
     assert state == "Fine" and "A difference of 3.8 points was accepted on" in now and messages == [], (now, state)
+
+
+# ── an averaged training on sets of recordings ──
+def _sets(members=3, **changed) -> RunSpec:
+    """An averaged training of ``members`` trainings as the Training step hands it to its run: its page's own spec,
+    each training up to six hours and a thousand passes."""
+    from core.gui.panels.inference.base import set_training_spec
+    return set_training_spec("Training", ("inference", "training"), "dev_avg", "Stop training…", trainings=members,
+                             wall_s=21_600.0, max_passes=1000, **changed)
+
+
+# The window's own sentence for each line of a training on sets of recordings, as the samples above say them.
+_SET_SENTENCES = {
+    "sets_training": "The training began: 32,768 rows a pass, 4,096 validation rows, at most 1,000 passes, seed 1.",
+    "sets_training_resumed": "The kept training 20261209T101500 resumed: 32,768 rows a pass, 4,096 validation rows, at "
+                             "most 1,000 passes, seed 2.",
+    "sets_pass": "Pass 41 ended; the best so far is pass 39.",
+    "sets_cap": "The training reached its time limit after 292 passes, before its patience ran out: it is cut short.",
+    "sets_stopped": "The training ended at its time limit after 292 passes and 6 hours; its best validation loss is "
+                    "-3.4127.",
+    "sets_resuming": "The kept training 20261209T101500 resumes after pass 40 (best validation loss -3.412, 2 passes "
+                     "since the best).",
+    "sets_nothing_kept": "The training stopped before its first pass was saved, so no kept training was made.",
+    "sets_member": "Training 2 of 3 began, from seed 2.",
+    "sets_averaging": "The 3 trainings are being averaged into 'dev_avg'.",
+    "sets_averaging_unnamed": "The 3 trainings are being averaged; the average has no name.",
+    "sets_average_written": "The average is written: every recording a check reads is read by all 3 trainings' "
+                            "encoders.",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_SET_SENTENCES))
+def test_each_sets_line_reads_as_its_sentence(name):
+    """Each line of a training on sets of recordings is read by its own row and said in the window's own words, as a
+    message of its run's page (the cap a warning, the rest information), a pass's with the best pass its model reads;
+    and a line of the set path that no row reads is plain text: no message, and no row."""
+    reading = readings.read(_LINES[name], "info")
+    given = {"best_pass": 39} if name == "sets_pass" else None
+    assert (reading.name, readings.sentence(reading, given=given)) == (name, _SET_SENTENCES[name])
+    row = next(row for row in readings.ROWS if row.name == name)
+    assert row.message == ("warning" if name == "sets_cap" else "information"), row.message
+    run = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
+    _feed(run, _LINES[name], level="warning" if name == "sets_cap" else "info")
+    said = [message.sentence for message in run.messages()]
+    assert len(said) == 1 and (name == "sets_pass" or said == [_SET_SENTENCES[name]]), said
+    plain = ("[sets] a training batch holds at most 4,096 frames of the recordings' longest, 2 recordings of a set "
+             "and 12 sets.")
+    assert readings.read(plain, "info") is None
+    quiet = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
+    _feed(quiet, plain)
+    assert quiet.messages() == (), "a line of the set path no row reads was said as a message"
+
+
+def test_a_pass_line_is_a_pass_never_an_epoch():
+    """A pass of a training on sets of recordings is read as a pass, never as an epoch of today's fit: no epoch record
+    comes of it, in an averaged training's run or in a training of today's, its line matches the pass's row alone, and
+    nothing the page says of the training (its sentence, its stage line, the foot's words, its message, the stop's
+    question) says "epoch"."""
+    from core.gui.run import questions
+    line = _runs.set_pass(3, validation=-3.2)
+    assert [row.name for row in readings.ROWS if row.pattern.fullmatch(line)] == ["sets_pass"]
+    for spec in (_sets(), _training()):
+        run = RunModel(spec, clock=_Clock(_at(8, 13, 0)))
+        _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
+        assert run.epochs() == (), "a pass was read as an epoch"
+    run = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
+    _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
+    assert ([record.number for record in run.passes()], run.best_pass(), run.saved_pass()) == ([1, 2, 3], 3, 3)
+    status = SimpleNamespace(word="Training", name="dev_avg", state="running", stop_requested=False)
+    said = [run.sentence(), run.doing(), *(word.word for word in run.stage_line()),
+            *(message.sentence for message in run.messages()), questions.stop_question(status, run).sentence,
+            questions.stop_question(status, run).beneath]
+    assert not [words for words in said if "epoch" in words.lower()], said
+    assert run.messages()[0].sentence == "Pass 3 ended; the best so far is pass 3."
+
+
+def _two_trainings(run, clock, done=300, now=41):
+    """Training 1 of 3 brought to its end at its time limit after ``done`` passes (its best 20 passes before its
+    last), and training 2 to its pass ``now`` ended, each pass taking ``PASS_S`` seconds of the run's clock."""
+    _feed(run, _runs.set_member(1, 3))
+    for line in _runs.set_passes(done, best_at=done - 20):
+        _feed(run, line)
+    _feed(run, _runs.set_stopped(done, best=-3.0 - 0.01 * (done - 20)))
+    clock.now += timedelta(minutes=5)
+    _feed(run, _runs.set_member(2, 3))
+    _feed(run, *_runs.set_passes(now, best_at=now - 2, low=-3.5))
+
+
+def test_an_averaged_training_reads_a_strip_per_training_and_the_averaging_last():
+    """An averaged training of three is read as a strip per training and the averaging last: training 1, which ended
+    at its time limit, done with its 300 passes; training 2 now, its 41 passes ended, its pass in progress, how long it
+    has run and its pace said, and when it should end; training 3 to come, up to its time limit from its own seed,
+    beginning when training 2 ends; the averaging to come, a few minutes, and when the average should be saved. Above
+    them a line says the moment, how long the run has run and where it is. The page's strips show them, in that order,
+    the averaging last."""
+    from core.gui.widgets.member_strips import MemberStrips
+    from tests._fixtures import qt_app
+    clock = _Clock(_at(8, 13, 0))
+    run = RunModel(_sets(), clock=clock)
+    _two_trainings(run, clock)
+    strips = run.members()
+    assert [(strip.number, strip.word, strip.passes) for strip in strips] == [
+        (1, "Done", 300), (2, "Now", 41), (3, "To come", None)], strips
+    assert [strip.words for strip in strips] == [
+        "300 passes; stopped at its time limit", "pass 42, 50 minutes in, about 74 seconds a pass",
+        "up to 6 hours, from its own seed"], [strip.words for strip in strips]
+    assert (strips[0].stopped_on, strips[1].stopped_on, strips[1].seconds_a_pass is not None,
+            round(strips[1].seconds_a_pass)) == ("its time limit", None, True, 74)
+    now = clock()
+    assert strips[1].due == (f"should end between {texts.date_text(strips[1].due_from, now)} and "
+                             f"{texts.date_text(strips[1].due_by, now)}"), strips[1].due
+    assert strips[2].due == (f"when training 2 ends, about {texts.date_text(strips[1].due_by, now)}; should end by "
+                             f"about {texts.date_text(strips[2].due_by, now)}"), strips[2].due
+    assert strips[1].due_from <= strips[1].due_by <= strips[2].due_by, strips
+    saved = strips[2].due_by + timedelta(seconds=model.AVERAGING_S)
+    assert run.averaging() == ("To come", "a few minutes", "The 3 trainings are averaged into one posterior, saved by "
+                               f"about {texts.date_text(saved, now)}."), run.averaging()
+    assert run.now_line() == f"Now: {texts.date_text(now, now)}, running 5 minutes; training 2 of 3, pass 42"
+    qt_app()
+    shown = MemberStrips()
+    shown.show_strips(strips, run.averaging(), now=now, now_line=run.now_line())
+    assert [(name, word) for name, word, _words, _due in shown.read()] == [
+        ("Training 1", "Done"), ("Training 2", "Now"), ("Training 3", "To come"), ("Averaging", "To come")]
+    assert (shown.read()[-1][2:], shown.now_line.text()) == (run.averaging()[1:], run.now_line())
+    alone = RunModel(_sets(1), clock=clock)
+    _feed(alone, _runs.SETS_START, *_runs.set_passes(5))
+    assert ([(strip.number, strip.word, strip.passes) for strip in alone.members()], alone.averaging()) == (
+        [(1, "Now", 5)], None), "one training is not read as one strip with no averaging"
+    shown.show_strips(alone.members(), alone.averaging(), now=now)
+    assert [name for name, *_rest in shown.read()] == ["Training"]
+
+
+def test_the_sentence_and_the_stage_line_say_which_training_of_how_many_and_its_pass():
+    """While an averaged training runs, its sentence names the training of how many and the pass in progress, and when
+    the training stops; its stage line holds each training and the averaging last, the one in progress with its pass
+    and its pace; the foot names the training and the pass. Its axis spans the run, from its start to the average's
+    due time. A training of its own is "the training"; before its first pass a training says it has begun; during the
+    averaging the run says so; a stop asked for says when it lands, as the pass in progress ends."""
+    clock = _Clock(_at(8, 13, 0))
+    run = RunModel(_sets(), clock=clock)
+    _two_trainings(run, clock, now=40)
+    assert run.sentence() == ("Training 2 of 3 is in its pass 41; it stops at its time limit or when 20 passes bring "
+                              "no improvement.")
+    assert [(word.name, word.marker, word.word) for word in run.stage_line()] == [
+        ("Training 1", "done", "Done, 300 passes"), ("Training 2", "now", "Now, pass 41, about 74 seconds a pass"),
+        ("Training 3", "later", "To come"), ("Averaging", "later", "To come")]
+    assert run.doing() == "Training 2 of 3, pass 41"
+    axis = run.axis()
+    assert (axis.start, axis.end_by) == (run.started, run.members()[2].due_by + timedelta(seconds=model.AVERAGING_S))
+    run.stopping(True)
+    assert run.sentence() == "Stopping: takes effect when this pass ends, up to about 74 seconds."
+    run.stopping(False)
+    _feed(run, _runs.set_member(3, 3))
+    assert (run.sentence(), run.doing()) == ("Training 3 of 3 has begun; its pass 1 has not ended.",
+                                             "Training 3 of 3, pass 1")
+    _feed(run, _runs.set_averaged(3))
+    assert (run.sentence(), run.doing(), run.averaging()[0]) == (
+        "The 3 trainings are being averaged into one posterior.", "Averaging the trainings", "Now")
+    alone = RunModel(_sets(1), clock=clock)
+    _feed(alone, _runs.SETS_START, *_runs.set_passes(40))
+    assert (alone.sentence(), alone.doing(), [word.name for word in alone.stage_line()]) == (
+        "The training is in its pass 41; it stops at its time limit or when 20 passes bring no improvement.",
+        "Training, pass 41", ["Training"])

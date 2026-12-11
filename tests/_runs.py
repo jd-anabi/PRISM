@@ -108,7 +108,9 @@ def at(day, hour, minute, second=0) -> datetime:
 class StandIn:
     """The stand-in run. ``started`` is set when the run begins; ``stopped_at`` is the line at which a stop was
     taken, or None, and ``stopped`` is set as the stop is taken. ``kept_fit`` is the note of a kept training its stop
-    or its failure hands back, as the training stage hands one back (None for none). With ``takes_stops`` False it
+    or its failure hands back, as the training stage hands one back (None for none); ``finished`` the ids of the
+    trainings of an average its stop or its failure names as finished, as the averaged training's names them (None for
+    none). With ``takes_stops`` False it
     says no line of its own when a stop is asked for: the stop is taken at the next line its test has it say, or,
     once the end of the test has asked and none is said within ``HELD_STOP_S``, at its own line. A stop is asked for
     when the controller's status says so, and also when the run's own token is set with none asked through the
@@ -132,6 +134,7 @@ class StandIn:
         self.takes_stops = takes_stops
         self.stages = tuple(_stage_item(stage, event, seconds)[1:4] for stage, event, seconds in stages)
         self.kept_fit = None
+        self.finished = None
         self.calls: list[tuple[tuple, dict]] = []
         self.started = threading.Event()
         self.stopped = threading.Event()
@@ -225,6 +228,8 @@ class StandIn:
                     if end[0] == "fail":
                         if self.kept_fit is not None:
                             end[1].kept_fit = self.kept_fit
+                        if self.finished is not None:
+                            end[1].finished = tuple(self.finished)
                         raise end[1]
                     self._pass_stages(on_stage)
                     return end[1]
@@ -249,6 +254,8 @@ class StandIn:
                 self.stopped_at = saying
                 if self.kept_fit is not None:
                     leaving.kept_fit = self.kept_fit
+                if self.finished is not None:
+                    leaving.finished = tuple(self.finished)
                 self.stopped.set()
             raise
         finally:
@@ -591,6 +598,67 @@ def to_the_simulation(app, stand_in, text, held, folder, done, *, again=True) ->
     say(app, stand_in, text, BUDGET, ROTATING, ROTATED, writing(folder), again=again)
     stand_in.row(SIMULATION_ROW, done, 10_000)
     turn_until(app, lambda: held.model.batches_done() == done)
+
+
+# ── an averaged training on sets of recordings, as the set trainer and the average's trainer write its lines ──
+#: The first line of a training on sets of recordings, at the built-in sizes, seed 1.
+SETS_START = ("[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from the family of "
+              "the experiment 'development': 32,768 rows a pass, 4,096 validation rows, at most 1,000 passes, seed 1.")
+#: Said by the set trainer when a stop came before its first pass was saved.
+SETS_NOTHING_KEPT = "[sets] the training stopped before its fit saved a pass, so no kept training was made."
+#: How long a pass of the helpers' trainings takes, in seconds.
+PASS_S = 74.0
+
+
+def set_pass(passes: int, *, validation: float = -3.0, best: "float | None" = None,
+             minutes: "float | None" = None) -> str:
+    """The set trainer's line after its pass ``passes``: its validation loss, the best so far (``validation`` when
+    None), and the minutes the training had run (a pass of ``PASS_S`` seconds each when None)."""
+    best = validation if best is None else best
+    minutes = passes * PASS_S / 60 if minutes is None else minutes
+    return (f"[sets] pass {passes}: training loss {validation + 0.05:.4f}, validation loss {validation:.4f}, the best "
+            f"{best:.4f}; learning rate {5e-4:.3g}; {4:,} calls of {8:,} batches, {0:,} rows and {0:,} recordings left "
+            f"out, {3:,} time scales drawn again; {minutes:.1f} minutes in.")
+
+
+def set_passes(count: int, *, best_at: "int | None" = None, first: int = 1, low: float = -3.0) -> list:
+    """The lines of the passes ``first`` to ``first + count - 1`` of a training on sets of recordings, each followed by
+    its save: its validation loss falls from ``low`` by a hundredth a pass up to the pass ``best_at`` (the last when
+    None), and rises a thousandth a pass after it."""
+    best_at = first + count - 1 if best_at is None else best_at
+    lines, best = [], None
+    for number in range(first, first + count):
+        loss = (low - 0.01 * number if number <= best_at
+                else low - 0.01 * best_at + 0.001 * (number - best_at))
+        best = loss if best is None or loss < best else best
+        lines += [set_pass(number, validation=loss, best=best), f"[fit] saved after pass {number}."]
+    return lines
+
+
+def set_member(member: int, trainings: int, *, average: str = "dev_avg", seed: "int | None" = None) -> str:
+    """The averaged training's line as it begins its training ``member`` of ``trainings``, of the average ``average``
+    (unnamed for ""), from the seed ``seed`` (the training's number when None)."""
+    whose = f"the average '{average}'" if average else "an unnamed average"
+    return f"[sets] training {member} of {trainings} for {whose}, seed {member if seed is None else seed}."
+
+
+def set_stopped(passes: int, *, how: str = "wall_clock", best: float = -3.0) -> str:
+    """The set trainer's line as a training's fit ends by itself, after ``passes`` passes of ``PASS_S`` seconds, by
+    ``how`` (its own word: "patience", "wall_clock", "max_passes"), its best validation loss ``best``."""
+    return (f"[sets] the training stopped ({how}) after {passes} passes and {passes * PASS_S / 60:.1f} minutes, its "
+            f"best validation loss {best:.4f}.")
+
+
+def set_averaged(trainings: int, name: str = "dev_avg") -> str:
+    """The averaged training's line as its trainings are averaged into the average ``name`` (unnamed for "")."""
+    return (f"[sets] the {trainings} trainings are averaged into '{name}'." if name else
+            f"[sets] the {trainings} trainings are averaged, the average unnamed.")
+
+
+def set_resuming(kept: str, passes: int, since: int = 0, best: float = -3.1) -> str:
+    """The set trainer's line as it resumes the kept training ``kept`` after pass ``passes``."""
+    return (f"[sets] resuming the kept training {kept} after pass {passes} (best validation loss {best:.4g}, {since} "
+            f"passes since the best); nothing is read back first.")
 
 
 def to_the_fit(app, stand_in, text, clock, folder, epochs, *, saved=True, again=True) -> None:

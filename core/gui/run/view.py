@@ -45,6 +45,7 @@ from ..reported import reported
 from ..widgets.ask import ask
 from ..widgets.log_pane import LINES_KEPT, LogPane
 from ..widgets.marker import Marker, painted_icon
+from ..widgets.member_strips import MemberStrips
 from ..widgets.message_row import MessageRow, opening
 from ..widgets.page import Scroller
 from ..widgets.rule_table import Column, RuleTable, StateCell, TextCell, ValueCell
@@ -68,6 +69,8 @@ EARLIER_TEXT = "Earlier lines are in the file."
 UNREADABLE_TEXT = "This run's history file cannot be read, so its page cannot be drawn."
 HEALTH_TEXT = "Training health"
 MESSAGES_TEXT = "Messages"
+#: The head of what a stop of an averaged training keeps and loses, while it runs.
+STOP_NOW_TEXT = "If you stop now"
 #: The stop button's words for a run whose page names none.
 STOP_TEXT = "Stop"
 #: The answer to a comparison with the audit beyond its last band that keeps the fit going.
@@ -613,6 +616,8 @@ class RunView(QWidget):
         self._refused = ""                       # the refusal of a run that repeated an offer of the page
         self._ended_words = ""                   # once its run has ended: how and when, and what it kept
         self._continue_from: int | None = None   # the batch the page offers to continue its run from
+        self._continue_average = False           # whether it offers to continue an average after its last training
+        self._sets = False                       # whether its run is an averaged training on sets of recordings
         self._resumable = False                  # whether the page offers to resume the training its run kept
         self._clock = _local_now
         self._text: Path | None = None
@@ -654,6 +659,7 @@ class RunView(QWidget):
         # where the run stands: its stages, its sentence, the time axis with its line, and what follows
         self.status = Ruled(top=design.SIZE["rule"], gap_top=design.scaled(design.GAP["status"][1]))
         self.stage_line = _StageLine()
+        self.strips = MemberStrips()            # an averaged training's trainings, in the stage line's and axis' place
         self.sentence = _Wrapped()              # a long name in it is wrapped inside, never let widen the page
         # The lettering face's heading size at the ordinary weight, its digits of equal width: the sentence's
         # counts and times change in place, and its words must not move with them. Given here, at build: a
@@ -773,6 +779,7 @@ class RunView(QWidget):
         self._end_gap.setFixedHeight(design.scaled(design.GAP["block"]))
         box = self.status.box
         box.addWidget(self.stage_line)
+        box.addWidget(self.strips)
         box.addSpacing(design.scaled(design.GAP["now"][0]))
         box.addWidget(self.sentence)
         box.addWidget(self.said)
@@ -786,6 +793,18 @@ class RunView(QWidget):
         self._column = column = QVBoxLayout(body)
         column.setContentsMargins(0, design.scaled(design.GAP["status_to_body"]), 0, 0)
         column.setSpacing(0)
+        # while an averaged training runs, after its plot: what a stop keeps and what it loses, as it would land now
+        self.stop_now = QWidget()
+        stop_now = QVBoxLayout(self.stop_now)
+        stop_now.setContentsMargins(0, 0, 0, 0)
+        stop_now.setSpacing(design.scaled(design.GAP["head_table"]))
+        self.stop_now_head = SectionHead(STOP_NOW_TEXT)
+        self.stop_now_kept = MessageRow("fine", "", lead=questions.KEPT_LEAD)
+        self.stop_now_lost = MessageRow("warn", "", lead=questions.LOST_LEAD)
+        for part in (self.stop_now_head, self.stop_now_kept, self.stop_now_lost):
+            stop_now.addWidget(part)
+        self._stop_now_gap = QWidget()
+        self._stop_now_gap.setFixedHeight(design.scaled(design.GAP["block"]))
         self.health_head = SectionHead(HEALTH_TEXT)
         # a figure too long for its column goes on to a second line, and more, never cut
         self.health = RuleTable([Column("Measure"), Column("Now", "fit", right=True, wrap=True),
@@ -823,8 +842,8 @@ class RunView(QWidget):
         self._figures.setContentsMargins(0, design.scaled(design.GAP["block"]), 0, 0)
         self.figures.setMinimumHeight(design.scaled(FIGURES_LEAST_H))
         for part in (self.end, self._end_gap, self.health_head, self._health_head_gap, self.health, self.answers,
-                     self._health_gap, self.loss, self._loss_gap, self.messages_head, self._messages_gap, self.messages,
-                     self.figures):
+                     self._health_gap, self.loss, self._loss_gap, self.stop_now, self._stop_now_gap, self.messages_head,
+                     self._messages_gap, self.messages, self.figures):
             column.addWidget(part)
         self.body = Scroller(body)
 
@@ -890,7 +909,7 @@ class RunView(QWidget):
         self._closing, self._run, self._answered, self._past_offer = False, None, False, None
         self._failed = self._noted = self._error_shown = self._resumable = self._close_saves = self._quoted = False
         self._retrying = self._refused = self._ended_words = ""
-        self._continue_from = None
+        self._continue_from, self._continue_average, self._sets = None, False, bool(spec.members)
         self.failure_row.sentence.set_text("")
         self.failure_message.setText("")
         self.full_error.setPlainText("")
@@ -915,6 +934,7 @@ class RunView(QWidget):
         self.loss.set_epochs((), patience=spec.patience)
         self._set_messages([], self._clock())
         self.stage_line.show_words(())
+        self.strips.show_strips((), None)
         self.sentence.setText("")
         self.how_link.setVisible(False)
         self._arrange()
@@ -987,12 +1007,15 @@ class RunView(QWidget):
         if self.sentence.text() != sentence:
             self.sentence.setText(sentence)
 
-    def offer(self, continue_from: int | None, resume: bool) -> None:
+    def offer(self, continue_from: int | None, resume: bool, *, average: bool = False) -> None:
         """What the page offers once its run has ended: "Continue from batch N" from ``continue_from`` (None: no
-        continuing), and "Resume the training" when ``resume``. Until the page's next run."""
-        self._continue_from, self._resumable = continue_from, resume
+        continuing), "Continue" when ``average`` (an averaged training's trainings left, after its last finished), and
+        "Resume the training" when ``resume``. Until the page's next run."""
+        self._continue_from, self._resumable, self._continue_average = continue_from, resume, average
         if continue_from is not None:
             self.continue_button.setText(retry.CONTINUE_TEXT.format(design.number_text(continue_from)))
+        elif average:
+            self.continue_button.setText(continuing.CONTINUE_AVERAGE_BUTTON)
         self._arrange()
 
     def offer_past(self, offer) -> None:
@@ -1117,23 +1140,37 @@ class RunView(QWidget):
         said = self._refused or self._retrying or self._ended_words or model.sentence()
         if self.sentence.text() != said:
             self.sentence.setText(said)
-        self.stage_line.show_words(model.stage_line())
+        self.stage_line.show_words(() if self._sets else model.stage_line())
+        if self._sets:
+            self.strips.show_strips(model.members(), model.averaging(), now=now, now_line=model.now_line())
+            kept, lost = questions.set_stop_words(model)
+            self.stop_now_kept.set_sentence(kept, lead=questions.KEPT_LEAD)
+            self.stop_now_lost.set_sentence(lost, lead=questions.LOST_LEAD)
         axis = model.axis()
         if axis is not None:
             self.axis.set_times(axis.start, axis.now, axis.end_from, axis.end_by, unknown=axis.unknown)
             self.axis_caption.set_times(axis.start, axis.now, axis.end_from, axis.end_by, unknown=axis.unknown)
             self.follows.setText(axis.follows)
-        self._axis_shown = axis is not None
+        self._axis_shown = axis is not None and not self._sets      # an averaged training's strips have their own
         health = model.health()
         if health != self._shown_health:
             self.health.set_rows([_cells(row) for row in health])
             self._shown_health = health
-        epochs = model.epochs()
-        self.loss.set_epochs(epochs, best=model.best_epoch(), patience=model.spec.patience)
-        self._fit_shown = bool(epochs)
+        if self._sets:
+            count, member, earlier = model.spec.members, model.member(), model.earlier_best()
+            passes = model.passes()
+            self.loss.set_passes(passes, best=model.best_pass(),
+                                 label=f"training {design.number_text(member)}" if count > 1 else "training",
+                                 earlier=None if earlier is None or count < 2 else
+                                 (earlier[1], f"training {design.number_text(earlier[0])}"))
+            self._fit_shown = bool(passes)
+        else:
+            epochs = model.epochs()
+            self.loss.set_epochs(epochs, best=model.best_epoch(), patience=model.spec.patience)
+            self._fit_shown = bool(epochs)
         self._set_messages(model.messages(), now)
         if model.outcome == "stopped" and model.kept_fit is not None:
-            words, beneath = questions.keep_question(model.kept_fit)
+            words, beneath = questions.keep_question(model.kept_fit, "pass" if self._sets else "epoch")
             self.keep_words.setText(words)
             self.keep_beneath.setText(beneath)
         self._arrange()
@@ -1185,7 +1222,8 @@ class RunView(QWidget):
         self.closing_line.setText(questions.CLOSING_SAVED_TEXT if keeps_open else questions.CLOSING_TEXT)
         failed = self._failed and self._mode == "ended"
         past = getattr(self._past_offer, "kind", None) if self._mode == "past" else None
-        continues = (self._mode == "ended" and self._continue_from is not None) or past in ("continue", "fit_again")
+        continues = ((self._mode == "ended" and (self._continue_from is not None or self._continue_average))
+                     or past in ("continue", "fit_again"))
         # a kept narrowing round is resumed from here too, but deleted only on its row of the round's page, which asks
         resumes = (self._mode == "ended" and self._resumable) or past in ("resume", "round")
         main = "" if keeps else "primary"        # while Keep is asked, Keep is the main button and Resume beside it
@@ -1226,6 +1264,10 @@ class RunView(QWidget):
         self.title.setVisible(True)
         self.text_button.setVisible(True)
         self.stage_line.setVisible(bool(self.stage_line.words()))
+        self.strips.setVisible(self._sets and self._mode != "past")
+        stop_now = self._sets and stops and not keeps_open
+        self.stop_now.setVisible(stop_now)
+        self._stop_now_gap.setVisible(stop_now)
         self.axis.setVisible(axis)
         self.axis_caption.setVisible(axis)
         self.follows.setVisible(axis and bool(self.follows.text()))
@@ -1298,8 +1340,10 @@ class RunView(QWidget):
 
     @staticmethod
     def _kept_nothing(model: RunModel) -> bool:
-        """Whether a training stopped before its fit began, so that its stop kept no training."""
+        """Whether a training stopped before its fit began, so that its stop kept no training. An averaged training's
+        end says what it kept in its own sentence."""
         return (model.outcome == "stopped" and model.kept_fit is None and model.spec.word in questions.TRAINING_WORDS
+                and not model.spec.members
                 and not model.epochs() and model.stage_kind() not in ("fit", "saving"))
 
     # ── the page's own actions ──
@@ -1341,8 +1385,9 @@ class RunView(QWidget):
         controller().stop_trying()
 
     def _continue(self) -> None:
-        """"Continue from batch N": the run's own call again, continuing its simulation set, as the page's next run;
-        while another run is live, nothing starts and the page says so."""
+        """"Continue from batch N": the run's own call again, continuing its simulation set, as the page's next run; an
+        averaged training's "Continue", its own call again continued after its last finished training; while another
+        run is live, nothing starts and the page says so."""
         from .controller import controller
         if self._mode == "past" and self._past_offer is not None:
             self._press_the_past()

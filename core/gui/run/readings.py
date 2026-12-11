@@ -8,14 +8,16 @@ and the engine's own function that builds it where there is one, as dotted paths
 is imported here, and neither is the toolkit, so the table can be read and tested with no window and no engine
 loaded. A test holds each row to the module it names, so a line reworded in the engine fails it.
 
-``message`` says which rows are messages on the run's page: a warning or an error, and the two lines of
-information that say a training is not saved as it goes. Any other warning or error is a message too, said from
-the engine as it stands. A print (a line at ``info`` from the output stream, or at ``err``) never is.
+``message`` says which rows are messages on the run's page: a warning or an error, the two lines of information
+that say a training is not saved as it goes, and the lines of a training on sets of recordings, each said in the
+window's own words: its start, each pass, its end, a resume, a training of an average begun and the averaging. Any
+other warning or error is a message too, said from the engine as it stands. A print (a line at ``info`` from the
+output stream, or at ``err``) never is.
 """
 import re
 from dataclasses import dataclass
 
-from ..texts import number_text
+from ..texts import duration_text, number_text
 
 # What each placeholder of a form matches, and how its text is read. A whole number may carry the commas the
 # engine writes between thousands; a real number is any the engine prints, an infinity and a non-number among
@@ -33,14 +35,17 @@ _PLACES: dict[str, str] = {
     **{name: _WHOLE for name in (
         "batches", "rows", "simulations", "k", "n", "every", "a", "b", "new", "nonfinite", "constant",
         "overflow", "bad", "masked", "total", "epoch", "since", "passes", "attempt", "attempts", "half",
-        "kept", "dropped", "probes")},
+        "kept", "dropped", "probes", "pass_rows", "validation_rows", "max_passes", "seed", "member", "trainings",
+        "calls", "recordings", "redrawn", "over")},
     **{name: _REAL for name in (
         "spread", "need", "free", "share", "low", "high", "median", "peak", "reserved", "available", "card",
-        "training_loss", "validation_loss", "seconds", "wait", "magnitude", "cycles", "value", "atc", "p")},
+        "training_loss", "validation_loss", "seconds", "wait", "magnitude", "cycles", "value", "atc", "p", "best",
+        "rate", "minutes", "wall_s")},
     **{name: _SHARE for name in ("lower", "upper")},
     **{name: _TEXT for name in (
         "dir", "id", "error", "reason", "scope", "where", "basis", "rotation", "note", "path", "what", "how",
-        "matches", "progress", "param", "fixed", "cap")},
+        "matches", "progress", "param", "fixed", "cap", "model", "experiment", "whose", "name", "redrawn_what",
+        "sizes")},
     **{name: _MAYBE for name in ("free_note", "complete")},
     "tag": _BATCH_TAG,
 }
@@ -92,6 +97,9 @@ def _row(name, form, module, *, sentence=None, formatter=None, message=None) -> 
 
 
 _ORCH, _PIPE, _FIT, _TRAIN = "core.orchestrator", "core.SBI.pipeline", "core.SBI.fit_state", "core.SBI.train"
+_SETS, _AVERAGE, _SET_FIT = "core.SBI.set_training", "core.SBI.set_average", "core.SBI.set_fit_state"
+# What a training on sets of recordings is started with, as its first line says it and its sentence repeats it.
+_SET_SIZES = ("<pass_rows> rows a pass, <validation_rows> validation rows, at most <max_passes> passes, seed <seed>")
 # Said where a line of the training's fit-saving holds an error the window has no words of its own for.
 _NOT_SAVED = "a stop or a failure during its fit loses the fit."
 
@@ -203,6 +211,42 @@ ROWS: tuple[Row, ...] = (
          "training are not all said.", _TRAIN,
          sentence="An epoch's record could not be read from the training library (<error>), so not every epoch "
                   "is shown.", message="warning"),
+    # a training on sets of recordings: its start, each pass, its cap, its end, a resume, a stop that kept nothing;
+    # a training of an average begun, the averaging and the average written
+    _row("sets_training", "[sets] training a posterior of <model> on sets of recordings drawn from the family of the "
+         f"experiment '<experiment>': {_SET_SIZES}.", _SETS,
+         sentence=f"The training began: {_SET_SIZES}.", message="information"),
+    _row("sets_training_resumed", "[sets] training a posterior of <model> on sets of recordings drawn from the family "
+         f"of the experiment '<experiment>': {_SET_SIZES}; resuming the kept training <id>.", _SETS,
+         sentence=f"The kept training <id> resumed: {_SET_SIZES}.", message="information"),
+    _row("sets_pass", "[sets] pass <passes>: training loss <training_loss>, validation loss <validation_loss>, the "
+         "best <best>; learning rate <rate>; <calls> calls of <batches> batches, <rows> rows and <recordings> "
+         "recordings left out, <redrawn> <redrawn_what> drawn again; <minutes> minutes in.", _SETS,
+         sentence="Pass <passes> ended; the best so far is pass <best_pass>.", message="information"),
+    _row("sets_cap", "[sets] the training stopped at its wall-clock cap of <wall_s> s, after <passes> passes and "
+         "<minutes> minutes, before its patience ran out: it is cut short.", _SETS,
+         sentence="The training reached its time limit after <passes> passes, before its patience ran out: it is cut "
+                  "short.", message="warning"),
+    _row("sets_stopped", "[sets] the training stopped (<how>) after <passes> passes and <minutes> minutes, its best "
+         "validation loss <best>.", _SETS,
+         sentence="The training ended <ended> after <passes> passes and <took>; its best validation loss is <best>.",
+         message="information"),
+    _row("sets_resuming", "[sets] resuming the kept training <id> after pass <passes> (<progress>); nothing is read "
+         "back first.", _SET_FIT,
+         sentence="The kept training <id> resumes after pass <passes> (<progress>).", message="information"),
+    _row("sets_nothing_kept", "[sets] the training stopped before its fit saved a pass, so no kept training was made.",
+         _SET_FIT, sentence="The training stopped before its first pass was saved, so no kept training was made.",
+         message="information"),
+    _row("sets_member", "[sets] training <member> of <trainings> for <whose>, seed <seed>.", _AVERAGE,
+         sentence="Training <member> of <trainings> began, from seed <seed>.", message="information"),
+    _row("sets_averaging", "[sets] the <trainings> trainings are averaged into '<name>'.", _AVERAGE,
+         sentence="The <trainings> trainings are being averaged into '<name>'.", message="information"),
+    _row("sets_averaging_unnamed", "[sets] the <trainings> trainings are averaged, the average unnamed.", _AVERAGE,
+         sentence="The <trainings> trainings are being averaged; the average has no name.", message="information"),
+    _row("sets_average_written", "[sets] every recording a check reads is read by all <n> members' encoders: its sizes "
+         "are the members' least over <over>, <sizes>.", _AVERAGE,
+         sentence="The average is written: every recording a check reads is read by all <n> trainings' encoders.",
+         message="information"),
     # a check's own stages: the calibration's two tests, and the end of a repeat of the repeated calibration
     _row("sbc_uniformity", "SBC uniformity checks:", _ORCH),
     _row("tarp_atc", "TARP: ATC=<atc>  KS p=<p>", _ORCH),
@@ -215,11 +259,17 @@ ROWS: tuple[Row, ...] = (
 )
 NAMES: tuple[str, ...] = tuple(row.name for row in ROWS)
 _BY_NAME = {row.name: row for row in ROWS}
+# What a set training's end says stopped it, by the trainer's own word for it; a word not here is said as written.
+SET_STOPS = {"patience": "when its patience ran out", "wall_clock": "at its time limit",
+             "max_passes": "at its pass limit"}
 # What a row's sentence says that its line does not hold as written: a batch the engine counts from nought is
-# said counted from one, as every other batch the window names is; the batches a grouped message stands for.
+# said counted from one, as every other batch the window names is; the batches a grouped message stands for; how a
+# set training ended, and how long it took, in words.
 _SAID = {"patho_batch": lambda values: {"batch": values["k"] + 1},
          "chi_batch": lambda values: {"counted": f"{number_text(values['count'])} batch"
-                                                f"{'' if values['count'] == 1 else 'es'}"}}
+                                                f"{'' if values['count'] == 1 else 'es'}"},
+         "sets_stopped": lambda values: {"ended": SET_STOPS.get(values["how"], f"({values['how']})"),
+                                         "took": duration_text(values["minutes"] * 60)}}
 
 
 def read(text: str, level: str) -> Reading | None:
@@ -233,13 +283,14 @@ def read(text: str, level: str) -> Reading | None:
     return None
 
 
-def sentence(reading: Reading, *, count: int = 1) -> str | None:
+def sentence(reading: Reading, *, count: int = 1, given: dict | None = None) -> str | None:
     """The window's own sentence for a reading, its placeholders filled in (a number as the window writes one), or
-    None when its row has none. ``count`` is how many such lines a grouped message stands for."""
+    None when its row has none. ``count`` is how many such lines a grouped message stands for; ``given`` what the
+    sentence says that the line does not hold, as the run's model reads it (a set training's best pass so far)."""
     row = _BY_NAME[reading.name]
     if row.sentence is None:
         return None
-    values = {**reading.values, "count": count}
+    values = {**reading.values, **(given or {}), "count": count}
     values.update(_SAID.get(row.name, lambda _: {})(values))
     return _PLACEHOLDER.sub(lambda found: _said(values[found.group(1)]), row.sentence)
 

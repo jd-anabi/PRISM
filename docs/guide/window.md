@@ -81,7 +81,9 @@ Only one run can be live in the whole window, because a run's output is captured
   is a request: it is taken at the run's next line of output, and during the fit when the epoch in
   progress ends, and until then **Don't stop after all** withdraws it. A training saving its
   posterior is not stopped. Once a training's stop has landed, its page asks "Keep this training so
-  you can resume it later?".
+  you can resume it later?". An averaged training takes a stop when the pass in progress ends,
+  before that pass is saved, and its page says under "If you stop now" what a stop would keep and
+  lose.
 - Closing the window during a run asks first. **Keep running** is the default; **Stop the run and
   close** stops the run and closes the window, with every figure window, once the run has stopped,
   and until then the run's page offers to withdraw the stop and the close. A run that fails instead
@@ -127,6 +129,12 @@ their place, with the figures the run made under its messages, which appear as t
 **Show the full text** shows every line the run wrote, and the run's page opens its dated text file,
 kept in the folder `runs` beside the settings file.
 
+- **An averaged training** shows, in place of the stages and the run's time axis, a strip per
+  training and the averaging last, each training done this run or in progress with its own short time
+  axis: each training done with its passes and how it stopped, the one in progress with its pass, how
+  long it has run, its pace and when it should end, those to come up to their time and when they
+  begin. Its plot is the validation loss of the training in progress by pass, with the best an
+  earlier training reached as a dotted line.
 - **Validate** draws a fresh seed for each run (`ValidatePanel._validate`) and the calibration record
   keeps it; there is no Seed box, and the window remembers no seed. To repeat a calibration set, pass
   its recorded seed to the command line's `validate --seed N`

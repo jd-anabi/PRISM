@@ -27,6 +27,7 @@ from core.gui.run import retry
 from core.gui.run.model import SIMULATION_ROW, RunSpec
 from core.refusals import Refusal
 from tests._fixtures import all_asked, build_fit_record, build_run_host, choose, out_of_memory, qt_app
+from tests import _runs
 from tests._runs import (BUDGET as _BUDGET, ROTATING as _ROTATING, Clock, RunText, StandIn, at as _at,
                          controller_on as _controller_on, ended as _ended, epoch_line as _epoch, note as _note,
                          say as _say, start_run, to_the_fit as _to_the_fit,
@@ -576,14 +577,11 @@ def test_any_other_failure_is_reported_at_once(failure, tmp_path):
             True, "Continue from batch 236")
 
 
-def test_a_training_on_sets_of_recordings_is_never_tried_again(tmp_path, monkeypatch):
-    """A training on sets of recordings, as the Training step hands it to its run, is not tried again after the
-    graphics card ran out of memory: its run waits for no try and makes no second call, and the failure is said at once
-    as the run's failure on its page, with no "Stop trying" and nothing asked. The rule of the tries reads the run's own
-    word on it: a run whose page says it is tried again is, after the same failure."""
-    from core.SBI.pipeline import _is_oom
+def _averaged_call(tmp_path, monkeypatch):
+    """The run spec and the call's keywords of an averaged training as the Training step hands them to its run when
+    its main button is pressed, for an average named ``dev_avg``: its spec, and its call's own keywords (none of the
+    dispatch's)."""
     from tests._fixtures import recording_dispatch, training_of_the_typed_model
-    app = qt_app()
     with training_of_the_typed_model(tmp_path, monkeypatch) as (_screen, page, _cfg, _prior):
         page.names.name.setText("dev_avg")
         page.read_facts()
@@ -591,22 +589,229 @@ def test_a_training_on_sets_of_recordings_is_never_tried_again(tmp_path, monkeyp
         with pytest.MonkeyPatch.context() as patch:
             seen = recording_dispatch(patch)
             page.main_pressed()
-        (_fn, _args, kwargs), = seen
-        spec = kwargs["spec"]
-    assert (spec.word, spec.retries) == ("Training", False), "the averaged training's run says it is tried again"
-    clock = Clock(_at(3, 3, 2, 11))
+    (_fn, _args, kwargs), = seen
+    call = {key: value for key, value in kwargs.items()
+            if key not in ("spec", "host", "on_result", "provide_fig_sink")}
+    return kwargs["spec"], call
+
+
+def _without(call: dict, *keys) -> dict:
+    return {key: value for key, value in call.items() if key not in keys}
+
+
+def _set_failure(tmp_path, monkeypatch, *, lines, kept=None, finished=None, error=None):
+    """An averaged training of three started as its page starts it, seeded 7 as though typed, brought through
+    ``lines`` and failed for lack of the graphics card's memory (or with ``error``), the training ``kept`` kept (a
+    note) and the trainings ``finished`` finished, as its trainer's error names them: (app, held, view, stand_in, text,
+    clock, the call)."""
+    from core.SBI.pipeline import _is_oom
+    app = qt_app()
+    spec, call = _averaged_call(tmp_path, monkeypatch)
+    call = {**call, "seed": 7}
+    assert (spec.word, spec.members, spec.retries) == ("Training", call["trainings"], True), spec
+    assert retry.is_tried_again(out_of_memory(), spec, is_oom=_is_oom), "the averaged training is not tried again"
+    clock = Clock(_at(8, 13, 0))
     held, host = _controller_on(tmp_path, clock), build_run_host()
     text, view = RunText(held), host.run_view
     stand_in = StandIn()
-    start_run(host, stand_in, spec=spec)
-    stand_in.fail(out_of_memory("pass 3 of training 1"))
-    turn_until(app, lambda: not held.is_live() or held.status.state == "retrying")
-    assert ([status.state for status in text.statuses if status.state == "retrying"], len(stand_in.calls),
-            held.status.outcome, all_asked(), view.failure.isVisibleTo(view),
-            view.stop_trying_button.isVisibleTo(view)) == ([], 1, "failed", [], True, False), (
-        "the training on sets of recordings was tried again, or its failure was not said at once on its page")
-    assert [retry.is_tried_again(out_of_memory(), given, is_oom=_is_oom) for given in (spec, _training())] == [
-        False, True], "the rule of the tries does not read the run's own word on whether it is tried again"
+    start_run(host, stand_in, spec=spec, **call)
+    _say(app, stand_in, text, *lines)
+    stand_in.kept_fit, stand_in.finished = kept, finished
+    stand_in.fail(out_of_memory("a pass of the training") if error is None else error)
+    return app, held, view, stand_in, text, clock, call
+
+
+def _member_lines(trainings, *, done=1, passes=5):
+    """The lines of an averaged training of ``trainings`` whose first ``done`` trainings ended after ten passes each,
+    then the training after them begun and brought to its pass ``passes`` saved."""
+    lines = []
+    for member in range(1, done + 1):
+        lines += [_runs.set_member(member, trainings), *_runs.set_passes(10), _runs.set_stopped(10)]
+    return lines + [_runs.set_member(done + 1, trainings), *_runs.set_passes(passes)]
+
+
+def test_an_averaged_training_that_ran_out_of_memory_inside_a_training_resumes_the_training_it_kept(
+        tmp_path, monkeypatch):
+    """An averaged training whose graphics card ran out of memory inside a training, which its trainer kept, waits to
+    be tried again, its page saying where it failed, when it tries again and what it keeps; its try is its own call
+    with that kept training named (``resume_fit``) and no seed, which the kept training's record holds: no training it
+    finished is trained again."""
+    kept = "20261208T140000"
+    app, held, view, stand_in, text, clock, call = _set_failure(
+        tmp_path, monkeypatch, lines=_member_lines(3), kept=_note(kept, 5), finished=("20261208T130000",))
+    _waiting(app, held)
+    assert view.sentence.text() == (
+        "The graphics card ran out of memory in training 2 of 3, pass 6. Trying again in 1 minute: the first of three "
+        "tries. Kept: training 1, finished, and training 2 to pass 5."), view.sentence.text()
+    clock.advance(60)
+    held.tick()
+    _tried(app, held, stand_in, 2)
+    assert stand_in.calls[1] == ((), {**_without(call, "seed"), "resume_fit": kept}), stand_in.calls[1]
+    stand_in.release()
+    _ended(app, held)
+
+
+def test_an_averaged_training_that_ran_out_of_memory_between_two_trainings_continues_after_the_last_finished(
+        tmp_path, monkeypatch):
+    """An averaged training whose graphics card ran out of memory between two trainings, its next training having kept
+    no pass, is tried again as its own call continued after the last training it finished (``continue_after``), with no
+    seed: each training left is trained from its own; none it finished is trained again."""
+    app, held, view, stand_in, text, clock, call = _set_failure(
+        tmp_path, monkeypatch, lines=_member_lines(3, done=2, passes=0),
+        finished=("20261208T130000", "20261208T133000"))
+    _waiting(app, held)
+    assert view.sentence.text() == (
+        "The graphics card ran out of memory in training 3 of 3, pass 1. Trying again in 1 minute: the first of three "
+        "tries. Kept: trainings 1 and 2, finished."), view.sentence.text()
+    clock.advance(60)
+    held.tick()
+    _tried(app, held, stand_in, 2)
+    assert stand_in.calls[1] == ((), {**_without(call, "seed"), "continue_after": "20261208T133000"}), (
+        stand_in.calls[1])
+    stand_in.release()
+    _ended(app, held)
+
+
+def test_an_averaged_training_that_ran_out_of_memory_before_it_kept_anything_is_tried_once_more(tmp_path,
+                                                                                               monkeypatch):
+    """An averaged training whose graphics card ran out of memory before it kept anything is tried once more, its own
+    call as it was, its seed among it: nothing of it was finished, so nothing is trained again. When that try fails
+    the same way, keeping nothing either, the page says only reopening PRISM can help, and how the training goes on
+    after it: started again."""
+    app, held, view, stand_in, text, clock, call = _set_failure(tmp_path, monkeypatch,
+                                                                lines=[_runs.set_member(1, 3)])
+    _waiting(app, held)
+    assert view.sentence.text() == ("The graphics card ran out of memory in training 1 of 3, pass 1. Trying again in "
+                                    "1 minute: its one try. Kept: nothing yet."), view.sentence.text()
+    clock.advance(60)
+    held.tick()
+    _tried(app, held, stand_in, 2)
+    assert stand_in.calls[1] == ((), call), stand_in.calls[1]
+    stand_in.fail(out_of_memory("a pass of the training"))
+    _ended(app, held)
+    assert (len(stand_in.calls), held.status.outcome, held.status.reopen, _failure(view),
+            view.continue_button.isVisibleTo(view), view.resume_button.isVisibleTo(view)) == (
+        2, "failed", True, f"{_REOPEN} Close PRISM and open it again, then start the same training.", False, False)
+
+
+def test_a_try_that_finished_the_training_it_resumed_continues_after_it_when_it_fails_again(tmp_path, monkeypatch):
+    """An averaged training tried again by resuming the training it kept, a try that finishes that training before the
+    next one runs out of the graphics card's memory with nothing of it kept, is tried again as its own call continued
+    after the training the try finished: the kept training it resumed is kept no more, its posterior written in its
+    place, so it is never resumed again."""
+    kept = "20261208T140000"
+    app, held, view, stand_in, text, clock, call = _set_failure(
+        tmp_path, monkeypatch, lines=_member_lines(3), kept=_note(kept, 5), finished=("20261208T130000",))
+    _waiting(app, held)
+    clock.advance(60)
+    held.tick()
+    _tried(app, held, stand_in, 2)
+    _say(app, stand_in, text, _runs.set_member(2, 3, seed=7), _runs.set_resuming(kept, 5),
+         *_runs.set_passes(5, first=6), _runs.set_stopped(10), _runs.set_member(3, 3))
+    stand_in.kept_fit, stand_in.finished = None, ("20261208T130000", "20261208T150000")
+    stand_in.fail(out_of_memory("a pass of the training"))
+    _waiting(app, held)
+    assert view.sentence.text().endswith("Kept: trainings 1 and 2, finished."), view.sentence.text()
+    clock.advance(600)
+    held.tick()
+    _tried(app, held, stand_in, 3)
+    assert stand_in.calls[2] == ((), {**_without(call, "seed"), "continue_after": "20261208T150000"}), (
+        stand_in.calls[2])
+    stand_in.release()
+    _ended(app, held)
+
+
+def test_an_averaged_training_that_failed_otherwise_says_where_and_what_it_kept_and_offers_resume(tmp_path,
+                                                                                                  monkeypatch):
+    """An averaged training that failed for another reason than the graphics card's memory is not tried again: the
+    failure's block on its page says when, in which training and at which pass it failed, the error, what it kept and
+    what it lost, and the page offers "Resume the training" for the training it kept."""
+    app, held, view, stand_in, text, clock, call = _set_failure(
+        tmp_path, monkeypatch, lines=_member_lines(3), kept=_note("20261208T140000", 5),
+        finished=("20261208T130000",), error=RuntimeError("the solver met a value that is not a number"))
+    _ended(app, held)
+    assert (len(stand_in.calls), held.status.outcome, _failure(view).startswith("On "),
+            _failure(view).split(", in ", 1)[-1]) == (
+        1, "failed", True, "training 2 of 3, pass 6: the solver met a value that is not a number. Kept: training 1, "
+                           "finished, and training 2 to pass 5. Lost: the pass in progress, about 75 seconds of work. "
+                           "Training 3 and the average are not made."), _failure(view)
+    assert (view.resume_button.isVisibleTo(view), view.resume_button.text(),
+            view.continue_button.isVisibleTo(view)) == (True, "Resume the training", False)
+
+
+def test_resume_on_the_run_page_repeats_the_call_with_the_kept_training_named(tmp_path, monkeypatch):
+    """An averaged training stopped inside a training it kept offers, until PRISM is closed, "Resume the training" on
+    its page beside the question of keeping it, the pass kept said in passes; pressed, it starts the run's own call
+    again with that training named (``resume_fit``) and no seed, as the run's next run. A narrowing round of an average
+    offers neither Resume nor Continue on its page."""
+    from core.gui.panels.inference.base import set_training_spec
+    app = qt_app()
+    spec, call = _averaged_call(tmp_path, monkeypatch)
+    call = {**call, "seed": 7}
+    choose(monkeypatch, words="Stop training")
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    kept = "20261208T140000"
+    stand_in = StandIn()
+    start_run(host, stand_in, spec=spec, **call)
+    _say(app, stand_in, text, *_member_lines(3, passes=4))
+    stand_in.kept_fit, stand_in.finished = _note(kept, 4), ("20261208T130000",)
+    view.stop_button.click()
+    _ended(app, held)
+    assert (held.status.outcome, view.keep_block.isVisibleTo(view), view.resume_button.isVisibleTo(view),
+            view.resume_button.text(), view.continue_button.isVisibleTo(view), view.keep_beneath.text()) == (
+        "stopped", True, True, "Resume the training", False,
+        "It stopped after pass 4; the 4 passes are kept until you discard them."), view.keep_beneath.text()
+    view.resume_button.click()
+    turn_until(app, lambda: len(stand_in.calls) == 2)
+    assert stand_in.calls[1] == ((), {**_without(call, "seed"), "resume_fit": kept}), stand_in.calls[1]
+    stand_in.release()
+    _ended(app, held)
+
+    rounded = StandIn(word="Narrowing round")
+    rounded.kept_fit, rounded.finished = _note(kept, 4), ("20261208T130000",)
+    round_spec = set_training_spec("Narrowing round", ("inference", "training"), "", "Stop training…", trainings=3,
+                                   wall_s=600.0, max_passes=100)
+    start_run(host, rounded, spec=round_spec, continue_after="20261208T120000")
+    _say(app, rounded, text, *_member_lines(3, passes=4))
+    rounded.fail(out_of_memory("a pass of the round"))
+    _ended(app, held)
+    assert (held.status.outcome, view.resume_button.isVisibleTo(view), view.continue_button.isVisibleTo(view),
+            len(rounded.calls)) == ("failed", False, False, 1), "a narrowing round of an average was offered or tried"
+
+
+def test_a_stop_between_two_trainings_says_the_finished_ones_are_saved_and_offers_continue(tmp_path, monkeypatch):
+    """An averaged training stopped between two trainings, its next having kept no pass, says on its page that it was
+    stopped in that training before its first pass, that the trainings finished are saved and that the average can be
+    continued after them, and offers "Continue", no Resume and no question of keeping a training; pressed, "Continue"
+    starts the run's own call again continued after its last finished training (``continue_after``), with no seed."""
+    app = qt_app()
+    spec, call = _averaged_call(tmp_path, monkeypatch)
+    call = {**call, "seed": 7}
+    choose(monkeypatch, words="Stop training")
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn()
+    start_run(host, stand_in, spec=spec, **call)
+    _say(app, stand_in, text, *_member_lines(3, passes=0))
+    stand_in.finished = ("20261208T130000",)
+    view.stop_button.click()
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.startswith("Training was stopped on "), said.split(", ", 2)[-1],
+            view.notice.text()) == (
+        "stopped", True, "in training 2 of 3, before its first pass ended. Training 1 is saved; the average can be "
+                         "continued after it.", ""), said
+    assert (view.continue_button.isVisibleTo(view), view.continue_button.text(), view.resume_button.isVisibleTo(view),
+            view.keep_block.isVisibleTo(view)) == (True, "Continue", False, False)
+    view.continue_button.click()
+    turn_until(app, lambda: len(stand_in.calls) == 2)
+    assert stand_in.calls[1] == ((), {**_without(call, "seed"), "continue_after": "20261208T130000"}), (
+        stand_in.calls[1])
+    stand_in.release()
+    _ended(app, held)
 
 
 def test_when_only_reopening_can_help_the_page_says_so(tmp_path, store):
