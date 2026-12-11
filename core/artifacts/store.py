@@ -162,7 +162,8 @@ class Summary:
     fit_state: "str | None" = None
     # What a record of the design on sets of recordings says of itself, off the same read (``_design_of``): an
     # average's count of trainings (posterior only); the design it was made at, by name (a posterior's experiment,
-    # a narrowed one's too; an observation's experiment and its recordings' count; a check's design; today's
+    # a narrowed one's with the observation it was narrowed around; an observation's experiment and its recordings'
+    # count; a check's design; today's
     # posteriors and observations their width, as words); which check a calibration or a diagnostic is
     # (``results["check"]``, else its variant); and whether it passed, "passed" or "failed", where its results say.
     members: "int | None" = None
@@ -600,9 +601,13 @@ class ArtifactStore:
         """Every directory under ``kind`` as a ``Summary``: complete rows first, newest first.
 
         Reads each manifest ONCE and KEEPS what it read, so a browser row needs no second read.
-        ``complete`` and ``finished`` are different questions -- see ``Summary``.
+        ``complete`` and ``finished`` are different questions -- see ``Summary``. A narrowed posterior on sets of
+        recordings names the observation it was narrowed around in its design, by the name the observations' records
+        give it, read once for the whole listing and only when such a row is met; by its id when no record of it is
+        found.
         """
         out = []
+        observations = None                       # the observations' names by id, read when a narrowed row needs them
         for sub, m, reason in self._entries(kind):
             if m is None:
                 out.append(Summary(kind, sub.name, "", "", "", sub, False, reason, dir_name=sub.name))
@@ -640,6 +645,13 @@ class ArtifactStore:
                 fit_passes = _as_int(progress.get("passes"))
                 fit_word = fit_state.state_word(sub, body)
             members, design, check, result = self._design_of(kind, body)
+            around = (m.parents or {}).get("observation")
+            if (kind == "posterior" and body.get("mode") == "sets" and body.get("amortized") is False
+                    and isinstance(around, str) and around):
+                if observations is None:
+                    observations = {held.id: held.name for _sub, held, _why in self._entries("observation")
+                                    if held is not None and held.name}
+                design = ", ".join(part for part in (design, observations.get(around, around)) if part)
             model = m.config.get("model") if isinstance(m.config, dict) else None
             out.append(Summary(kind, m.id, m.name, m.created, m.note, sub, True, None,
                                mode=body.get("mode"), width=(body.get("conditioning") or {}).get("width"),

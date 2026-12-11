@@ -1504,14 +1504,27 @@ def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
 
 
 def test_records_design_reads_a_posteriors_experiment_and_an_observations_recordings(store):
-    """Records' Design column, where Width stood: a posterior's experiment, a narrowed one's too (its Mode says it is
-    narrowed), an observation's experiment and its recordings' count; a record of today's design its width, as
-    before."""
+    """Records' Design column, where Width stood: a posterior's experiment; a narrowed one's experiment and the
+    observation it was narrowed around, by its name, or by its id once that observation is no longer in Records; an
+    observation's experiment and its recordings' count; a record of today's design its width, as before. The command
+    line's list shows the same."""
+    from core.SBI.truncate import TruncationRegion
+    from core.tool import browse
+    from tests._fixtures import set_posterior_record
     ids = _set_records(store)
     scr = artifact_screen(store)
     _show_kind(scr, "posterior")
     assert _cells_of(scr.table, ids["one"])["Design"] == "development"
-    assert _cells_of(scr.table, ids["narrowed"])["Design"] == "development"
+    assert _cells_of(scr.table, ids["narrowed"])["Design"] == "development, cell_b"
+    (narrowed,) = [row for row in store.list("posterior") if row.id == ids["narrowed"]]
+    assert browse._design(narrowed) == "development, cell_b"
+    gone = set_posterior_record(
+        store, _nad_cfg(), prior=ids["prior"], name="dev_round_gone", amortized=False,
+        parents={"parent_posterior": ids["one"], "observation": "20260101T000000"},
+        region=TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.999, n_latent=4,
+                                x_obs_digest="0123456789abcdef")).id
+    (row,) = [row for row in store.list("posterior") if row.id == gone]
+    assert row.design == "development, 20260101T000000", row.design
     width = store.get("posterior", ids["todays"]).body["conditioning"]["width"]
     assert _cells_of(scr.table, ids["todays"])["Design"] == str(width)
     _show_kind(scr, "observation")

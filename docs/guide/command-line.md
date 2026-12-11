@@ -1965,8 +1965,10 @@ The columns are the window's, lower-cased: name and created for every kind; then
 finished for a simulation cache, mode, design and amortized for a posterior, mode and design for an
 observation, check, design and result for a calibration and a diagnostic, and, for a kept training
 (`fit`), "for", passes and state; then the note. A record on sets of recordings says its mode as
-"sets", "sets, average of 3" or "sets, narrowed" and its design as the experiment it was made for (an
-observation's with its count of recordings, a check's as the design it was read at); a record of
+"sets", "sets, average of 3" or "sets, narrowed" and its design as the experiment it was made for (a
+narrowed posterior's with the observation it was narrowed around, by its name, or by its id once that
+observation is gone; an observation's with its count of recordings; a check's as the design it was read
+at); a record of
 today's design shows its width as its design and a diagnostic of today's design its variant as its
 check. A directory with no usable manifest
 comes last, as `incomplete  <dir>  -- <reason>`. With no kind, the kinds that hold nothing are
