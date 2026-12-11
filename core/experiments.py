@@ -245,7 +245,7 @@ class BenchRecording:
     frames."""
     path: str
     frames: int
-    tones: tuple
+    tones: tuple[Tone, ...]
     frame_interval: float
 
 
@@ -269,7 +269,7 @@ class ExperimentRefusal(Refusal):
 def read_experiment(path) -> Experiment:
     """The whole experiment at ``path``, or one ``ExperimentRefusal`` listing every problem. It writes nothing and looks
     at no second file. The byte-order mark Notepad can write is read past. When the file stands in a folder named
-    experiments, its model is the model whose folder holds that one, case aside."""
+    experiments, or in the bench folder inside one, its model is the model whose folder holds that one, case aside."""
     path = Path(path)
     try:
         data = path.read_bytes()
@@ -283,11 +283,19 @@ def read_experiment(path) -> Experiment:
     except UnicodeDecodeError:
         raise _refusal(path, [ExperimentProblem(None, f"The experiment file could not be read as UTF-8 text: "
                                                       f"'{path}'. Save it as UTF-8.")]) from None
-    folder = Path(os.path.abspath(path)).parent
-    experiment, problems = _read(text, path.stem, folder.parent.name if folder.name.lower() == "experiments" else None)
+    experiment, problems = _read(text, path.stem, _folder_model(path))
     if problems:
         raise _refusal(path, problems)
     return experiment
+
+
+def _folder_model(path: Path) -> str | None:
+    """The model whose folder holds the folder of experiments ``path`` stands in, directly or in its bench folder (each
+    folder's name read case aside); None for a file standing elsewhere."""
+    folder = Path(os.path.abspath(path)).parent
+    if folder.name.lower() == BENCH_FOLDER and folder.parent.name.lower() == "experiments":
+        folder = folder.parent
+    return folder.parent.name if folder.name.lower() == "experiments" else None
 
 
 def experiment_text(experiment: Experiment) -> str:
@@ -327,6 +335,8 @@ def default_experiment(model: str, first_variable: str) -> Experiment:
 # ── the bench experiment ─────────────────────────────────────────────────────────────────────────────────────────────
 #: The characters no file's name holds on any system the software runs on.
 _NOT_IN_A_FILE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+#: The names Windows keeps for its devices, in any case, alone or before a point: a file of such a name cannot be made.
+_A_DEVICES_NAME = re.compile(r"(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?", re.IGNORECASE)
 
 
 def _hz(frequency: float) -> str:
@@ -404,14 +414,19 @@ def write_bench_experiment(experiment: Experiment, folder) -> Path:
     """``experiment`` (``bench_experiment``'s) written in ``folder`` as ``<name>.json``, its canonical text
     (``experiment_text``), the folder made when it is not there, and its path: the same text there already, with LF line
     ends or with every one a CRLF, is reused and nothing is written. Refused under the observation's name, whose name a
-    bench experiment takes: a name that cannot be a file's, and another text there, the file left as it was; what the
-    reader would refuse of the experiment, under the experiment. The file is written beside itself and moved into place,
+    bench experiment takes: a name that cannot be a file's or that Windows keeps for a device, another text there, the
+    file left as it was, and something there that cannot be read as a file; what the reader would refuse of the
+    experiment, under the experiment. The file is written beside itself and moved into place,
     so that it is never seen half-written."""
     name = experiment.name
     if (not isinstance(name, str) or not name or name in (".", "..") or name != name.rstrip(" .")
             or _NOT_IN_A_FILE_NAME.search(name)):
         raise Refusal(f"A bench experiment is written as a file named for its observation, and {name!r} cannot name a "
                       f"file: name the observation with no folder and none of the characters <>:\"/\\|?*.",
+                      field="observation_name")
+    if _A_DEVICES_NAME.fullmatch(name):
+        raise Refusal(f"A bench experiment is written as a file named for its observation, and '{name}' is a name "
+                      f"Windows keeps for a device, so no file can take it: name the observation otherwise.",
                       field="observation_name")
     text = experiment_text(experiment)
     data = text.encode("utf-8")
@@ -420,6 +435,10 @@ def write_bench_experiment(experiment: Experiment, folder) -> Path:
         held = path.read_bytes()
     except FileNotFoundError:
         held = None
+    except OSError as error:
+        raise Refusal(f"A bench experiment named '{name}' would be written at '{path}', and what stands there cannot be "
+                      f"read as a file ({error.strerror or error}): a bench experiment takes its observation's name, so "
+                      f"name the observation otherwise, or move what stands there.", field="observation_name") from None
     if held is not None:
         if held in (data, text.replace("\n", "\r\n").encode("utf-8")):
             return path

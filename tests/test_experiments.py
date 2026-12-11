@@ -669,8 +669,10 @@ def test_a_bench_row_at_another_frame_interval_is_refused_naming_its_place(tmp_p
     """The training read its recordings at its own frame interval, so a row of the table at another is refused under
     the recordings, naming the row by its place, from 1, and its file, with both intervals; nothing is written. A row
     at the training's interval up to its last bits is taken. So are a row of fewer than two frames, and a row of
-    tones on a family that drives no entry point, each refused naming its place."""
-    from core.experiments import BenchRecording, Tone, bench_experiment
+    tones on a family that drives no entry point, each refused naming its place. Its writer holds a table to the
+    family's lengths, whatever its intervals: a recording longer than the family draws is refused under the experiment,
+    and its folder is left empty."""
+    from core.experiments import BenchRecording, Tone, bench_experiment, write_bench_experiment
     trained_for = _development()
     rows = _bench_rows()
     rows[1] = replace(rows[1], frame_interval=0.002)
@@ -694,4 +696,86 @@ def test_a_bench_row_at_another_frame_interval_is_refused_naming_its_place(tmp_p
                          recordings=[BenchRecording("q.npy", 2_000, (), 0.001),
                                      BenchRecording("t.npy", 2_000, (Tone(31.64, 2e-12),), 0.001)])
     assert refused.value.field == "recordings" and "Recording 2 ('t.npy')" in str(refused.value), str(refused.value)
-    assert list(tmp_path.iterdir()) == []
+    folder = tmp_path / "bench"
+    folder.mkdir()
+    longer = bench_experiment("bench_1", trained_for=trained_for,
+                              recordings=[BenchRecording("long.npy", 12_000, (), 0.001)])
+    with pytest.raises(ExperimentRefusal) as refused:
+        write_bench_experiment(longer, folder)
+    assert refused.value.field == "experiment", str(refused.value)
+    assert list(folder.iterdir()) == [], "a refused bench experiment left a file"
+
+
+def test_a_bench_table_of_no_row_or_of_a_tone_past_its_numbers_is_refused_naming_its_place():
+    """A bench experiment is written from at least one recording, so a table of none is refused under the recordings;
+    so is a row driven by a tone whose frequency, amplitude or phase is not a finite number or whose frequency is not
+    above 0, naming the row by its place, from 1, and its file."""
+    from core.experiments import BenchRecording, Tone, bench_experiment
+    trained_for = _development()
+    with pytest.raises(Refusal) as refused:
+        bench_experiment("bench_1", trained_for=trained_for, recordings=[])
+    assert refused.value.field == "recordings" and "none was given" in str(refused.value), str(refused.value)
+    for tone in (Tone(math.nan, 2e-12), Tone(31.64, math.inf), Tone(31.64, 2e-12, math.nan), Tone(0.0, 2e-12),
+                 Tone(-5.0, 2e-12)):
+        rows = [BenchRecording("quiet.npy", 2_000, (), 0.001), BenchRecording("t.npy", 2_000, (tone,), 0.001)]
+        with pytest.raises(Refusal) as refused:
+            bench_experiment("bench_1", trained_for=trained_for, recordings=rows)
+        said = str(refused.value)
+        assert refused.value.field == "recordings" and said.startswith("Recording 2 ('t.npy')"), (tone, said)
+
+
+def test_a_bench_experiment_named_as_no_file_can_be_or_as_a_device_is_refused_by_the_observations_name(tmp_path):
+    """A bench experiment takes its observation's name, typed in the window, as its file's: a name no file can have, and
+    a name Windows keeps for a device (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, in any case, alone or before a
+    point), are refused under the observation's name, and nothing is written; a name that only begins as one does is
+    taken."""
+    from core.experiments import bench_experiment, write_bench_experiment
+    folder = tmp_path / "bench"
+    for name in ("", ".", "..", "a/b", "a\\b", "what?", "trailing.", "trailing ", "tab\tin", "CON", "con", "Prn",
+                 "aux", "NUL", "nul.backup", "COM1", "com9", "LPT1", "lpt9", "Lpt5.x"):
+        experiment = bench_experiment(name, trained_for=_development(), recordings=_bench_rows())
+        with pytest.raises(Refusal) as refused:
+            write_bench_experiment(experiment, folder)
+        assert refused.value.field == "observation_name", (name, str(refused.value))
+        assert not folder.exists(), name
+    for name in ("console", "COM10", "LPT0", "aux_1", "nuller"):
+        experiment = bench_experiment(name, trained_for=_development(), recordings=_bench_rows())
+        assert write_bench_experiment(experiment, folder) == folder / f"{name}.json"
+
+
+def test_a_bench_experiment_whose_place_holds_no_readable_file_is_refused_by_the_observations_name(tmp_path):
+    """A folder standing where the bench experiment's file would be, or a file there that cannot be read, is refused
+    under the observation's name, whose name it takes, naming the place, and nothing is written or moved."""
+    from core.experiments import bench_experiment, write_bench_experiment
+    folder = tmp_path / "bench"
+    (folder / "bench_1.json").mkdir(parents=True)
+    experiment = bench_experiment("bench_1", trained_for=_development(), recordings=_bench_rows())
+    with pytest.raises(Refusal) as refused:
+        write_bench_experiment(experiment, folder)
+    said = str(refused.value)
+    assert refused.value.field == "observation_name" and "bench_1.json" in said, said
+    assert (folder / "bench_1.json").is_dir() and sorted(one.name for one in folder.iterdir()) == ["bench_1.json"]
+
+
+def test_a_bench_experiment_is_judged_by_the_model_whose_experiments_folder_holds_its_folder(tmp_path):
+    """A bench experiment stands in the bench folder inside a model's folder of experiments, so it is read as an
+    experiment of that model: one of another model standing there is refused, naming the model, as one standing in the
+    folder of experiments itself is."""
+    from core.experiments import BENCH_FOLDER, bench_experiment, write_bench_experiment
+    experiment = bench_experiment("bench_1", trained_for=_development(), recordings=_bench_rows())
+    own = tmp_path / "HairBundleGatingSpring3D" / "experiments" / BENCH_FOLDER
+    assert read_experiment(write_bench_experiment(experiment, own)) == experiment
+    other = tmp_path / "Hopf" / "experiments" / BENCH_FOLDER
+    path = write_bench_experiment(experiment, other)
+    with pytest.raises(ExperimentRefusal) as refused:
+        read_experiment(path)
+    assert _places(refused.value) == ["model"] and "'Hopf'" in str(refused.value), str(refused.value)
+    loose = tmp_path / "Hopf" / "elsewhere" / BENCH_FOLDER
+    assert read_experiment(write_bench_experiment(experiment, loose)) == experiment, "a bench folder of no model's"
+
+
+def test_a_bench_recordings_tones_are_annotated_as_tones():
+    """A bench recording's tones are a tuple of tones, as its annotation says to a reader of the code."""
+    import typing
+    from core.experiments import BenchRecording, Tone
+    assert typing.get_type_hints(BenchRecording)["tones"] == tuple[Tone, ...]

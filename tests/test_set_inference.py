@@ -1101,6 +1101,53 @@ def test_a_cells_time_scale_past_the_guard_is_refused(cfg, simulating, store, tm
     assert refused.value.field == "cell"
 
 
+def test_a_cell_read_with_a_narrowed_posterior_asks_the_consent_to_read_another_observation(cfg, held, tmp_path,
+                                                                                             monkeypatch, caplog):
+    """A cell simulated at the design a narrowed posterior's round was trained at is read as recordings are: its
+    simulated recordings, whose digest is not the region's observation's, are refused under the consent to read another
+    observation, naming the region's digest and no control, before anything is written; with that consent they are read,
+    the reading warned about and the consent recorded beside the one the posterior was loaded under, each parameter's
+    truth beside its range. Recordings that are the observation's own are read with no consent asked. The simulation is
+    stood in on the processor: the card is said to be there and the cell's recordings are handed back as the simulation
+    would hand them, so that what is read is the real records' shapes."""
+    from core.artifacts import Accept
+    from core.SBI import set_calibration
+    caplog.set_level(logging.INFO, logger="core")
+    given = [GivenRecording(str(_recording(tmp_path, "quiet-cell", 1000, seed=21)), None, _INTERVAL),
+             GivenRecording(str(_recording(tmp_path, "tone-cell", 1000, tone=True, seed=22)), "tone", _INTERVAL)]
+    narrowed, observation = _narrowed_around(cfg, held, given, "narrowed-cell")
+    own = [recording.trace for recording in observation.recordings]
+    simulating = {"traces": [trace + 0.25 for trace in own]}
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(set_calibration, "simulated_truth", lambda *_args, **_kwargs: SimpleNamespace(batch=None))
+    monkeypatch.setattr(set_calibration, "channel_recordings",
+                        lambda _batch: [(trace.clone(), True) for trace in simulating["traces"]])
+    design = _design(held.experiment, (None, 1.0), ("tone", 1.0))
+    cell = str(_cell(tmp_path, "narrowed-cell"))
+    store = held.store
+    before = (len(store.list("observation")), len(store.list("inference")))
+    for accept in (None, Accept(truncated=True)):
+        with pytest.raises(Refusal) as refused:
+            set_inference.infer_cell_sets(cfg, narrowed, design, cell, n_samples=4, store=store,
+                                          **({} if accept is None else {"accept": accept}))
+        said = str(refused.value)
+        assert refused.value.field == "accept_other_observation", said
+        assert observation.digest in said and "--" not in said, said
+    assert (len(store.list("observation")), len(store.list("inference"))) == before
+    caplog.clear()
+    read = set_inference.infer_cell_sets(cfg, narrowed, design, cell, n_samples=4, store=store,
+                                         accept=Accept(other_observation=True))
+    assert read.results["accepted"] == ["truncated", "other_observation"]
+    assert [entry["truth"] for entry in read.results["posterior_summary"]] == [*_TIER1.values(),
+                                                                              *_TIER1_RESCALE.values()]
+    warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+    assert any(observation.digest in line and "narrowed" in line for line in warned), warned
+    simulating["traces"] = own
+    again = set_inference.infer_cell_sets(cfg, narrowed, design, cell, n_samples=4, store=store)
+    assert again.results["accepted"] == ["truncated"]
+    assert store.get("observation", again.manifest.parents["observation"]).body["x_obs_digest"] == observation.digest
+
+
 @pytest.mark.gpu
 def test_a_cell_simulated_at_a_design_is_written_with_its_truth_and_read_as_files_are(cfg, store, tmp_path):
     """A tiny training's posterior read back on the card, and the tier-1 cell's values simulated at a design of a
