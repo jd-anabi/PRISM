@@ -153,12 +153,19 @@ rules:
   plan last used with each model, and when, is kept, for the picker's hint.
 - `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
   `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
-  declares WHICH parameters are inferred and in what order, and therefore the observation mode; a
-  cell's model comes from the folder above its `cells/`; a run plan is
-  `Models/<model>/plans/<name>.txt`, read by `core/plans.py`, and an experiment
-  `Models/<model>/experiments/<name>.json`; like the bounds and cell files they are tracked in git
-  and committed before a long run, so that the run's records are not stamped as made from a
-  changed tree (no plan is shipped; the first is saved from the window). Everything generated lives
+  declares WHICH parameters are inferred and in what order, and therefore the observation mode; the
+  window configures a model trained on sets of recordings on its twin's bounds files instead (today
+  the typed 3D model on `Models/nadrowski/bounds/`), because the twin's stability screen, which
+  screens that model's prior, takes the parameters by their place in the twin's own order, which the
+  typed model's own files do not keep; a cell's model comes from the folder above its `cells/`; a run
+  plan is `Models/<model>/plans/<name>.txt`, read by `core/plans.py`, an experiment
+  `Models/<model>/experiments/<name>.json`, and a bench experiment, which the Inference step writes
+  from its table of recordings as each inference on recordings starts,
+  `Models/<model>/experiments/bench/<observation>.json`; like the bounds and cell files they are
+  tracked in git and committed before a long run, so that the run's records are not stamped as made
+  from a changed tree (no plan is shipped; the first is saved from the window; the Training and
+  Narrowing round steps say, marked Attention, each file under the model's folder not committed).
+  Everything generated lives
   under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json` and a `log.txt` of that run's records
   — every `core` record and Python warning since the outermost public entry began, stamped
   `HH:MM:SS info/warning/error` (`core/runs.py`) — for every kind but the simulation cache, which has
