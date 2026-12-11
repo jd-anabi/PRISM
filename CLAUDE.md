@@ -218,25 +218,30 @@ rules:
     and keeps no simulation set: its fit is saved after every pass whatever its settings (a pass is
     about 75 s at the sizes the Training step opens at), as a `fit` record whose identity names its
     design and, for one of an average, its place in it.
-  - A kept training is resumed from the window: Resume on the run's page of a training that stopped
-    or failed in its fit, until PRISM is closed, and after a reopening on the Training step's list of
-    kept trainings and on Home (a kept narrowing round after a reopening on the Narrowing round step's
-    list of kept rounds and on its run's past view, Home's "Open Narrowing round" leading to that
-    list); the command line's `train --resume-fit <id>`, given the same `--bounds`, `--prior`, `--chi`
-    and `--device` it was trained with, does the same. Either works only while its settings, its network's
-    shape, the code that builds or trains the network, the libraries and its simulation set are what it
-    was trained with: an edit inside that
-    code (`fit_state.FIT_CODE`), even a comment, makes every training kept before it unresumable, so
-    finish a kept training you want before such an edit. A resume reads the simulation set back
-    first (about four minutes at full size). A kept set training is resumed by `sets train
-    --resume-fit <id>`, given the same `--prior`, `--experiment`, `--set` and settings it was trained
-    with, while the code `set_fit_state.SET_FIT_CODE` names, the libraries, the card's kernel sources
-    and NVRTC's version are what it was trained with (an edit inside that code, even a comment, makes
-    every set training kept before it unresumable; another display driver is warned about, not
-    refused); it reads nothing back and makes its next pass at once. A kept narrowing round of a set
-    posterior (`sets round`) is resumed by `sets round --resume-fit <id>`, given the same `--posterior`,
-    `--observation`, `--level` and `--directions` it was drawn with, in the region read from its record,
-    never drawn again, under the same code rule as a kept set training.
+  - A kept training on sets of recordings is resumed from the window: "Resume the training" on the
+    run's page of a training that stopped or failed inside one of its trainings, and "Continue" there
+    of an average stopped between two of them, until PRISM is closed, and after a reopening Resume or
+    Continue on the Training step's list of kept trainings and on Home, in what steps 1 and 2 hold (its
+    model, an experiment and its own prior; its row says what differs before anything starts); a kept
+    narrowing round likewise, after a reopening on the Narrowing round step's list of kept rounds and
+    on its run's past view, Home's "Open Narrowing round" leading to that list. The window lists a kept
+    training of today's design, a narrowing round's among them, on the Training step's list with Delete
+    alone. A kept training of today's design is
+    resumed by the command line's `train --resume-fit <id>`, given the same `--bounds`, `--prior`,
+    `--chi` and `--device` it was trained with, only while its settings, its network's shape, the code
+    that builds or trains the network, the libraries and its simulation set are what it was trained
+    with: an edit inside that code (`fit_state.FIT_CODE`), even a comment, makes every training kept
+    before it unresumable, so finish a kept training you want before such an edit; that resume reads
+    the simulation set back first (about four minutes at full size). A kept set training is resumed by
+    the window's Resume or by `sets train --resume-fit <id>`, given the same `--prior`, `--experiment`,
+    `--set` and settings it was trained with, while the code `set_fit_state.SET_FIT_CODE` names, the
+    libraries, the card's kernel sources and NVRTC's version are what it was trained with (an edit
+    inside that code, even a comment, makes every set training kept before it unresumable; another
+    display driver is warned about, not refused); it reads nothing back and makes its next pass at
+    once. A kept narrowing round of a set posterior is resumed by the window's Resume or by
+    `sets round --resume-fit <id>`, given the same `--posterior`, `--observation`, `--level` and
+    `--directions` it was drawn with, in the region read from its record, never drawn again, under the
+    same code rule as a kept set training.
 - Git: work directly on the local `main` branch — no feature branches, no worktrees (decided
   2026-09-11). Claude makes the local commits, one per logical step, never amended, ending with the
   Co-Authored-By line the harness provides. Commit messages are SHORT: a one-line subject, a brief
