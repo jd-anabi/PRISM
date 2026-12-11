@@ -335,17 +335,18 @@ def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
     return tuple(found)
 
 
-def continue_an_average(page, ident: str, *, cfg, prior, on_result, handed=None, otherwise=None) -> bool:
+def continue_an_average(page, ident: str, *, cfg, prior, round_with, otherwise=None) -> bool:
     """"Continue" on an average begun and not finished, the same press on the Training step's list and on the
-    Narrowing round step's (``page``, which says on its rows and dispatches): the record of its last finished training,
-    ``ident``, read again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the route
-    its record names continued after it. A narrowing round of an average is the round, handed the posterior it narrows
-    and the observation its record names, read first, with no seed, on the card, its result to ``on_result`` and, once
-    started, what it was handed to ``handed``; an averaged training is ``otherwise(manifest)``, which only the Training
-    step gives. The page's ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call
-    is said on its row. A record or a file that cannot be read is said there too. True when its run was started."""
+    Narrowing round step's (``page``, which says on its rows): the record of its last finished training, ``ident``,
+    read again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the route its record
+    names continued after it. A narrowing round of an average is the round, handed the posterior it narrows and the
+    observation its record names, read first, with no seed, on the card: ``round_with(parent, observation, call)``,
+    the page's own dispatch of the round, ``call`` holding the rest of the round's arguments; an averaged training is
+    ``otherwise(manifest)``, which only the Training step gives. The page's ``_last_resumed`` is the record's id before
+    anything is dispatched, so a refusal of the call is said on its row. A record or a file that cannot be read is said
+    there too. True when its run was started."""
     from core.artifacts import default_store
-    from core.SBI import set_average, set_inference, set_records, set_rounds
+    from core.SBI import set_average, set_inference, set_records
     from ...run.controller import controller
     if controller().is_live():
         return False
@@ -369,8 +370,5 @@ def continue_an_average(page, ident: str, *, cfg, prior, on_result, handed=None,
     except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said on the row
         page.say_on_row(ident, str(getattr(error, "message", None) or error))
         return False
-    started = page.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, seed=None, device="cuda",
-                            if_name_taken="unnamed", on_result=on_result, **set_continue_call(manifest, "round"))
-    if started and handed is not None:
-        handed(parent, observation)
-    return started
+    return round_with(parent, observation, {"seed": None, "device": "cuda", "if_name_taken": "unnamed",
+                                            **set_continue_call(manifest, "round")})

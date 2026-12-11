@@ -847,8 +847,14 @@ class PosteriorPanel(StepPage):
         after it: the averaged training, or for a narrowing round of an average the round, handed the posterior it
         narrows and the observation its record names, read first (``continue_an_average``, the Narrowing round step's
         Continue too). True when its run was started."""
+        from core.SBI import set_rounds
         cfg, prior = self._held()
-        return continue_an_average(self, ident, cfg=cfg, prior=prior, on_result=self._on_posterior,
+
+        def round_with(parent, observation, call) -> bool:
+            return self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation,
+                                 on_result=self._on_posterior, **call)
+
+        return continue_an_average(self, ident, cfg=cfg, prior=prior, round_with=round_with,
                                    otherwise=self._continue_the_average)
 
     def _continue_the_average(self, manifest) -> bool:

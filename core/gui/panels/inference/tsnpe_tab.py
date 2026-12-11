@@ -484,10 +484,17 @@ class TSNPEPanel(StepPage):
         posterior it narrows and the observation its record names, read first, and the level, the directions and the
         sizes it was trained with: the Training step's own Continue (``resume.continue_an_average``). True when its run
         was started."""
+        from core.SBI import set_rounds
         cfg, prior, _posterior = self._held()
-        return resume.continue_an_average(self, ident, cfg=cfg, prior=prior, on_result=self._on_round,
-                                          handed=lambda parent, observation: setattr(self, "_handed",
-                                                                                      (parent, observation)))
+
+        def round_with(parent, observation, call) -> bool:
+            started = self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, on_result=self._on_round,
+                                    **call)
+            if started:
+                self._handed = (parent, observation)
+            return started
+
+        return resume.continue_an_average(self, ident, cfg=cfg, prior=prior, round_with=round_with)
 
     # ── what a page answers ──
     def main_words(self) -> str:
