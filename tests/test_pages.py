@@ -47,7 +47,7 @@ PAGES = {"the stand-in": None, "Model and options": ConfigPanel, "Prior": PriorP
 #: the edit itself.
 EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_box.setChecked(True),
           PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "observations", InferPanel: "n_samples",
-          TSNPEPanel: "num_runs"}
+          TSNPEPanel: "pass_rows"}
 #: A record's name of the length the store lets stand, which no line of an origin holds at the window's least width.
 LONG_NAME = "retrain_narrowing_round_of_the_second_of_november"
 
@@ -241,16 +241,17 @@ def test_a_row_stands_label_field_and_unit_and_its_label_is_its_fields_buddy():
     read, and what it is told it shows grouped."""
     form = _the_form()
     field = IntField("5000", grouped=True)
-    row = form.add("num_runs", field, "batches", usual=5000)
-    assert form.rows["num_runs"] is row and (row.key, row.widget) == ("num_runs", field)
-    assert row.label_text() == fields.label("num_runs") and row.label.buddy() is field
-    assert row.unit.text() == "batches" and not row.unit.isHidden()
+    row = form.add("pass_rows", field, "rows", usual=5000, label="Rows a training pass")
+    assert form.rows["pass_rows"] is row and (row.key, row.widget) == ("pass_rows", field)
+    assert row.label_text() == fields.label("pass_rows") and row.label.buddy() is field
+    assert row.unit.text() == "rows" and not row.unit.isHidden()
     assert row.value() == 5000 and row.usual() == 5000 and field.text() == "5,000"
     row.set_value(10000)
     assert field.text() == "10,000" and row.value() == 10000
     row.set_origin("usual")
     assert row.origin.text() == "usual"
-    assert form.add("run_size_cap", IntField(4), usual=4).unit.isHidden(), "a row with no unit keeps no room for one"
+    assert form.add("run_size_cap", IntField(4), usual=4, label="Simulations per batch").unit.isHidden(), (
+        "a row with no unit keeps no room for one")
     assert form.add("chi_mode", Choice(), label="Kind of observation").label_text() == "Kind of observation"
 
 
@@ -274,8 +275,8 @@ def test_a_number_field_stands_right_aligned_and_120_wide():
     with text_size(1.5):
         form = _the_form()
         plain, inner = FloatField(1.5), IntField(0)
-        form.add("learning_rate", plain, usual=1.5)
-        form.add("run_size_cap", TickedField(inner, "Automatic", 0), usual=0)
+        form.add("learning_rate", plain, usual=1.5, label="Learning rate")
+        form.add("run_size_cap", TickedField(inner, "Automatic", 0), usual=0, label="Simulations per batch")
         for field in (plain, inner):
             assert field.alignment() & Qt.AlignRight, type(field)
             assert (field.minimumWidth(), field.maximumWidth()) == (180, 180), "number_w, at the text size in force"
@@ -300,7 +301,7 @@ def test_a_value_the_window_may_not_change_is_text_with_its_origin():
 ], ids=["a float", "a grouped whole number", "a blank box"])
 def test_a_row_reads_and_sets_a_number(build, typed, value, words):
     form = _the_form()
-    row = form.add("learning_rate", build())
+    row = form.add("learning_rate", build(), label="Learning rate")
     row.set_value(typed)
     assert (row.value(), row.words()) == (value, words)
 
@@ -383,9 +384,9 @@ def test_a_ticked_row_is_read_as_its_box_says_and_its_unit_counts_the_field():
 
 def test_a_help_mark_stands_beside_the_label_and_no_key_stops_there():
     form = _the_form()
-    row = form.add("learning_rate", FloatField(1.0), usual=1.0, help_text="How far a step goes.")
+    row = form.add("learning_rate", FloatField(1.0), usual=1.0, help_text="How far a step goes.", label="Learning rate")
     assert row.badge.focusPolicy() == Qt.NoFocus and row.badge.toolTip() == "How far a step goes."
-    assert form.add("num_runs", IntField(1)).badge is None
+    assert form.add("num_runs", IntField(1), label="Batches").badge is None
 
 
 def test_the_line_under_a_field_is_one_sentence_with_its_marker():
@@ -393,7 +394,7 @@ def test_the_line_under_a_field_is_one_sentence_with_its_marker():
     outlined, and with the line taken away the outline goes. A second line replaces the first."""
     form = _the_form()
     field = IntField(1)
-    row = form.add("num_runs", field)
+    row = form.add("num_runs", field, label="Batches")
     assert row.line.isHidden()
     row.set_line("err", "Batches must be at least 1 <here>.")
     assert (row.line.isHidden(), row.line.marker.kind, row.line.label.text()) == (
@@ -416,7 +417,7 @@ def test_a_fields_own_sentence_stands_under_it():
     """A comma says why under the field as soon as editing ends, and not only in the tool tip; mended, the line goes."""
     form = _the_form()
     field = FloatField("1.5")
-    row = form.add("learning_rate", field)
+    row = form.add("learning_rate", field, label="Learning rate")
     field.setText("1,5")
     field.editingFinished.emit()
     assert (row.line.label.text(), row.line.marker.kind, row.in_error()) == (COMMA_SENTENCE, "err", True)
@@ -457,7 +458,7 @@ def test_a_row_says_where_the_keys_stop_what_stands_under_it_among_that():
     """The field, then the box of a ticked field, then what stands under the field; a value that is only shown is no stop."""
     form = _the_form()
     ticked = TickedField(IntField(1), "Automatic", 0)
-    row = form.add("run_size_cap", ticked)
+    row = form.add("run_size_cap", ticked, label="Simulations per batch")
     typed = QLineEdit()
     row.add_under(typed)
     assert row.stops() == [ticked.field, ticked.ticked_box, typed]
@@ -468,9 +469,10 @@ def test_a_row_says_where_the_keys_stop_what_stands_under_it_among_that():
 def _a_fold():
     """A form with main rows and three folded ones of three kinds; the fold, with the rows by name."""
     form = _the_form()
-    form.add("num_runs", IntField(5000, grouped=True), usual=5000)
-    rate = form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True)
-    size = form.add("run_size_cap", TickedField(IntField("0"), "Automatic", 0), usual=0, folded=True)
+    form.add("num_runs", IntField(5000, grouped=True), usual=5000, label="Batches")
+    rate = form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True, label="Learning rate")
+    size = form.add("run_size_cap", TickedField(IntField("0"), "Automatic", 0), usual=0, folded=True,
+                    label="Simulations per batch")
     limit = form.add("max_num_epochs", TickedField(IntField(None), "No limit", None), "epochs", usual=None, folded=True,
                      label="Epoch limit")
     return form, rate, size, limit
@@ -488,11 +490,11 @@ def test_the_fold_counts_its_settings_and_those_not_usual():
     size.widget.field.setText("2048")
     assert form.fold.button.text() == "Rarely changed (3 settings, 2 not usual)"
     single = _the_form()
-    single.add("learning_rate", FloatField(1.0), usual=1.0, folded=True)
+    single.add("learning_rate", FloatField(1.0), usual=1.0, folded=True, label="Learning rate")
     assert single.fold.button.text() == "Rarely changed (1 setting)"
     many = _the_form()
     for key in ("observations", "rows", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
-                "min_cluster_size", "min_samples", "hidden_features", "num_transforms"):
+                "min_cluster_size", "min_samples", "validation_rows", "max_passes"):
         many.add(key, IntField(1), usual=1, folded=True)
     assert many.fold.button.text() == "Rarely changed (11 settings)"
 
@@ -629,13 +631,13 @@ def test_the_first_control_of_a_form_is_the_first_a_person_reads():
     folded = IntField(1)
     form.add("observations", folded, usual=1, folded=True)
     field = IntField(1)
-    form.add("num_runs", field)
+    form.add("num_runs", field, label="Batches")
     assert form.first_control() is field
 
 
 def test_a_page_with_nothing_rarely_changed_shows_no_fold():
     form = _the_form()
-    form.add("num_runs", IntField(1))
+    form.add("num_runs", IntField(1), label="Batches")
     assert form.fold.isHidden()
 
 
@@ -661,7 +663,7 @@ def test_two_columns_stand_side_by_side_on_a_wide_page_and_one_above_the_other_o
     """``fit`` reaches the two columns, from the look's width; with no block for this run there is one column at any
     width."""
     form = _the_form()
-    form.add("num_runs", IntField(1))
+    form.add("num_runs", IntField(1), label="Batches")
     form.add_name(build_part(NameAndNote, kind="prior", required=True))
     form.fit(design.two_columns_from())
     assert not form.columns.stacked()
@@ -1179,26 +1181,29 @@ def _twelve_recordings_one_in_error(page) -> None:
     assert len(groups.entries()) == 12 and groups.reading(8)[0] == "err", groups.reading(8)
 
 
-def _the_round_in_use(page, *, parent: str = "p1", network=(128, 8), digest=None) -> None:
-    """The narrowing round with a Nadrowski configuration and a prior in use, and a posterior trained with the prior
-    ``parent`` at ``network``, narrowed around the observation of ``digest`` when one is handed; read."""
+def _the_round_in_use(page, *, parent: str = "p1", members: int = 3, digest=None) -> None:
+    """The narrowing round with a Nadrowski configuration and a prior in use, and a posterior on sets of recordings
+    trained with the prior ``parent``, the average of ``members`` trainings, narrowed around the observation of
+    ``digest`` when one is handed; read."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
     from tests._fixtures import _nad_cfg, prior_stub
     screen = page.window().part("inference")
+    body = {"mode": "sets", "experiment": "development", **({"amortized": False} if digest else {})}
     posterior = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior", manifest=SimpleNamespace(
-        parents={"prior": parent}, body={"training": {"hidden_features": network[0], "num_transforms": network[1]}},
-        config={}, created="2026-10-03T03:12:00+00:00"), posterior=SimpleNamespace(truncation=None, x_obs_digest=digest))
+        parents={"prior": parent}, body=body, config={}, created="2026-10-03T03:12:00+00:00"),
+        members=tuple(SimpleNamespace(id=f"m{at}") for at in range(members)),
+        region=SimpleNamespace(observation_digest=digest) if digest else None)
     screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub(), posterior=posterior)
     screen.refresh_gates()
     page.read_facts()
 
 
 def _every_round_fact(page) -> None:
-    """The narrowing round saying all it can before a run: a posterior in use trained with another prior and at another
-    network than the round's, no observation chosen, a region level tighter than the engine's warning and more
-    directions than the model has parameters."""
-    _the_round_in_use(page, parent="another_prior", network=(256, 10))
+    """The narrowing round saying all it can before a run: a posterior in use trained with another prior than the
+    round's, no observation chosen, a region level tighter than the engine's warning and more directions than the model
+    has parameters."""
+    _the_round_in_use(page, parent="another_prior")
     rows = page.form.rows
     rows["hpd_level"].widget.setText("0.95")
     rows["n_directions"].widget.setText("99")
@@ -3062,13 +3067,14 @@ def test_a_reason_that_waiting_will_not_lift_reads_cannot_start(tmp_path, monkey
 def _the_rounds_blocks(tmp_path) -> None:
     """The narrowing round's own blocks, each alone in the state that makes it, read beside its main button: no
     posterior, a prior that is not the posterior's own, a setting in error, an observation the narrowed posterior in use
-    cannot use, and no observation listed: each lifted by a load, a choice or an edit on a page."""
+    cannot use, and no observation listed: each lifted by a load, a choice or an edit on a page. The observations are
+    of the model of the configuration in use, the only ones the round lists."""
     from core.artifacts import ArtifactStore, use_store
-    from tests._fixtures import _nad_cfg, write_observation
+    from tests._fixtures import _nad_cfg, write_set_observation
     tmp_path.mkdir(parents=True, exist_ok=True)
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
         window, page = _a_stand_in(tmp_path, TSNPEPanel, "narrowing")
-        made = {name: write_observation(store, _nad_cfg(), name=name, digest=mark * 16)
+        made = {name: write_set_observation(store, _nad_cfg(), name=name, digest=mark * 16)
                 for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
         screen = page._screen
         page.names.name.setText("retrain_round1")
@@ -3672,17 +3678,18 @@ WALKED_INFERENCE = {
 
 
 def _a_round_to_start(page, *, narrowed: bool = False) -> None:
-    """The narrowing round ready to start: a Nadrowski configuration, a prior and a posterior trained with it in use,
-    amortized, or narrowed around cell_a; cell_a and cell_b, of another digest, listed, cell_a chosen, and cell_b greyed
-    for a narrowed posterior; the round named. The records stand in a store of the shape's own while the page reads."""
+    """The narrowing round ready to start: a Nadrowski configuration, a prior and a posterior on sets of recordings
+    trained with it in use, amortized, or narrowed around cell_a; cell_a and cell_b, observations on sets of recordings
+    of another digest each, listed, cell_a chosen, and cell_b greyed for a narrowed posterior; the round named. The
+    records stand in a store of the shape's own while the page reads."""
     import tempfile
     from pathlib import Path
     from core.artifacts import ArtifactStore, use_store
-    from tests._fixtures import _nad_cfg, write_observation
+    from tests._fixtures import _nad_cfg, write_set_observation
     with tempfile.TemporaryDirectory() as folder:
         store = ArtifactStore(Path(folder) / "Artifacts")
         with use_store(store):
-            made = {name: write_observation(store, _nad_cfg(), name=name, digest=mark * 16)
+            made = {name: write_set_observation(store, _nad_cfg(), name=name, digest=mark * 16)
                     for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
             _the_round_in_use(page, digest="a" * 16 if narrowed else None)
             page.obs_picker.restore_key(made["cell_a"])
@@ -3695,12 +3702,12 @@ def _a_round_to_start(page, *, narrowed: bool = False) -> None:
 
 
 def _the_rounds_rows(page) -> tuple:
-    """The fields of the round's main settings and of its fold, a ticked one by its box, in their order."""
+    """The fields of the round's main settings, the time for each training by its hours then its minutes, and of its
+    fold, in their order; the trainings, only shown, take no key."""
     rows = page.form.rows
-    main = [page.obs_picker.combo, rows["hpd_level"].widget, rows["n_directions"].widget, rows["num_runs"].widget,
-            rows["run_size_cap"].widget.ticked_box, rows["hidden_features"].widget, rows["num_transforms"].widget]
-    folded = [rows["learning_rate"].widget, rows["stop_after_epochs"].widget, rows["max_num_epochs"].widget.ticked_box,
-              rows["checkpoint_every"].widget.field, rows["checkpoint_every"].widget.ticked_box]
+    each = rows["wall_s"].widget
+    main = [page.obs_picker.combo, rows["hpd_level"].widget, rows["n_directions"].widget, each.hours, each.minutes]
+    folded = [rows[key].widget for key in ("pass_rows", "validation_rows", "max_passes", "seed")]
     return main, folded
 
 
@@ -4751,13 +4758,19 @@ def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
     """Each form of the sentence, and the table's own for every key at no page, which the old pages keep, but for the
     settings of the Training page alone, for which a page of the old kind names no box."""
     assert fields.fix_sentence("observations", here="checks") == "Set it in 'Observations at each step' on this page."
-    assert fields.fix_sentence("num_runs", here="narrowing") == "Set it in 'Batches' on this page."
-    assert fields.fix_sentence("num_runs", here="training") == fields.fix_sentence("num_runs", here="prior") == (
-        "Set it in 'Batches' in step 6, Narrowing round.")
+    assert fields.fix_sentence("n_directions", here="narrowing") == "Set it in 'Directions narrowed' on this page."
+    assert fields.fix_sentence("n_directions", here="training") == fields.fix_sentence("n_directions", here="prior") == (
+        "Set it in 'Directions narrowed' in step 6, Narrowing round.")
+    # a training's settings stand on Training and on the narrowing round, which trains its own
+    assert fields.fix_sentence("pass_rows", here="narrowing") == fields.fix_sentence("pass_rows", here="training") == (
+        "Set it in 'Rows a training pass' on this page.")
+    assert fields.fix_sentence("pass_rows", here="prior") == (
+        "Set it in 'Rows a training pass' in step 3, Training, or step 6, Narrowing round.")
     assert fields.fix_sentence("trainings", here="training") == "Set it in 'Trainings to average' on this page."
     assert fields.fix_sentence("bounds", here="training") == "Set it in 'Bounds file' in step 2, Prior."
-    assert fields.fix_sentence("new_run", here="narrowing") == (
-        "Answer the question that the start button asks on this page.")
+    # the consent to start a round beside a saved simulation set: a round on sets of recordings keeps none
+    assert fields.fix_sentence("new_run", here="narrowing") == fields.fix_sentence("new_run") == ""
+    assert fields.fix_sentence("resume_fit", here="narrowing") == "Look at the kept narrowing rounds on this page."
     assert fields.fix_sentence("name", here="prior") == "Choose another name in 'Name' on this page."
     assert fields.fix_sentence("note", here="prior") == "Change it in 'Note' on this page."
     # a part says its own sentence of what it holds itself, and no step's "on this page" for what it does not hold
@@ -4798,10 +4811,10 @@ def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp
     other = StandIn(word="Other run")
     start_run(panel, other)
     other.solver(3)
-    other.fail(Refusal("The number of simulation batches must be at least 1; got 0.", field="num_runs"))
+    other.fail(Refusal("Rows a training pass must be at least 1; got 0.", field="pass_rows"))
     turn_until(app, lambda: not controller().is_live())
     _settle()
-    assert panel.run_view.failure_message.text().endswith("Set it in 'Batches' on this page."), (
+    assert panel.run_view.failure_message.text().endswith("Set it in 'Rows a training pass' on this page."), (
         panel.run_view.failure_message.text())
     panel.run_view.back_button.click()
 
@@ -4822,7 +4835,7 @@ def test_a_pages_clearing_leaves_the_commas_own_under_a_row():
     comma stands; and with the comma gone it goes, a page's sentence set meanwhile staying a page's. The field itself takes
     an error back whatever it was, as every page of the window that is no form asks of it."""
     form = _the_form()
-    row = form.add("learning_rate", FloatField("1,5"))
+    row = form.add("learning_rate", FloatField("1,5"), label="Learning rate")
     row.widget.editingFinished.emit()
     assert row.line.label.text() == COMMA_SENTENCE and row.in_error()
     row.set_line("err", "Learning rate must be above 0.")
@@ -4840,7 +4853,7 @@ def test_a_rule_that_says_its_sentence_under_a_field_as_it_draws_lets_it_go_when
     """A page's facts are worked out at every edit, and say their sentence under the field as they go: that is no edit, and
     the sentence read back is no reading of the field, or the page would loop, and a mended field stay in error."""
     form = _the_form()
-    row = form.add("num_runs", IntField(None))
+    row = form.add("num_runs", IntField(None), label="Batches")
     heard = []
 
     def live_check():

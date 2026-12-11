@@ -7339,7 +7339,7 @@ def test_a_step_row_draws_its_marker_its_line_and_its_words(monkeypatch):
     states = kit.chain.step_states(session(draft=SimpleNamespace(model="NADROWSKI")))
     held = kit.chain.step_states(session(draft=SimpleNamespace(model="NADROWSKI"),
                                          inf_prior=SimpleNamespace(name="retrain_prior")),
-                                 kept=SimpleNamespace(kind="continue", batch=4))
+                                 kept=SimpleNamespace(kind="resume", step="training", sets=True, epoch=4))
     shown = [states[0], states[1], states[2],
              kit.chain.step_states(session(draft=SimpleNamespace(model="NADROWSKI")),
                                    pending=frozenset({"checks"}))[3],

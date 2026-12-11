@@ -228,13 +228,17 @@ NAME" after a Continue).
    returns its records, the names and the note it was handed are emptied and the result stays; **Run
    another inference** clears the result, keeping the rest of the form.
 6. **Narrowing round**, when you want it: it trains a second posterior for one observation only, the
-   prior cut down to the region the posterior in use finds believable there. Choose the observation
-   (the list holds the observations of the kind and width in use, and the one an inference has just
-   made is chosen once its run has ended), the **Region level** and the **Directions narrowed**, the
-   round's budget and its network, give the new posterior a Name, and press **Start the narrowing
-   round**. The posterior it makes comes into use at step 3 and is valid only near that observation;
-   the posterior it came from stays in Records. The result offers **Check this posterior** and **Run
-   inference on the same observation**.
+   prior cut down to the region the posterior in use finds believable there, with as many trainings
+   as that posterior averages (the step shows the count; it is never typed). Choose the observation
+   (the list holds the observations on sets of recordings of the model in use, and the one an inference has just made is
+   chosen once its run has ended), the **Region level** (0.999 usual; below 0.99 the step warns that
+   narrowing removes part of the prior for good) and the **Directions narrowed** (at most the model's
+   parameters), the **Time for each training** and, folded under Rarely changed, the rows of a pass,
+   the validation rows, the most passes and the seed, as on the Training step; give the new posterior
+   a Name, and press **Start the narrowing round**. "Before you start" says how long its trainings may
+   take on the card, as the Training step's does. The posterior it makes comes into use at step 3 and
+   is valid only near that observation; the posterior it came from stays in Records. The result
+   offers **Check this posterior** and **Run inference on the same observation**.
 
 The name is typed before the run and the record is written under it when the run completes; there is
 no Save afterwards on any step. The names of a prior, a posterior and a narrowing round's posterior
@@ -268,21 +272,19 @@ listed too ("Training 1 of 3 of 'tier1_avg' finished; 2 to come"), with **Contin
 the rest and writes the average; an average a narrowing round began is continued as that round. A
 kept training of today's design is listed with **Delete** alone: the window no longer trains it, and
 the command line's training resumes it.
-Home offers a narrowing round that failed or was cut off the same way; the press applies step 1 with
-the round's model and options, fills the settings the round reads from those it was started with,
-loads its prior, the posterior it narrows and its observation, and opens
-the Narrowing round step set to continue it, with the round's level and directions and the name and
-note blank. A narrowing round kept
-after some epochs is listed on that step under what is in use, with what it says, what its Resume
-loads and puts in use (the posterior it was narrowed from, its prior and its observation), and
-**Resume** and **Delete** beside it; Home's button then reads **Open Narrowing round** and leads
-there, and the past view of the round's run offers **Resume the training** as well. A kept round
-whose posterior, prior or observation is no longer in Records is listed with the reason and
-**Delete** only; it is not Home's next step, and its past view offers no button and says why and
-where it can be deleted. A new round
-started with a kept round's settings asks first, "Start a new narrowing round beside a kept one?": a
-new round starts its fit from the first epoch and leaves the kept one as it is. The Training step
-lists only ordinary trainings.
+A narrowing round is kept after every pass the same way: one stopped, failed or cut off is listed on
+the Narrowing round step under what is in use, by which training of how many of its round it is and
+the pass it holds, with what it trains around (the posterior it was narrowed from and its
+observation) and **Resume** and **Delete** beside it; Home's button then reads **Open Narrowing
+round** and leads there, and the past view of the round's run offers **Resume the training** as
+well. **Resume** asks for its model in step 1 first, then trains on in the region its rows were
+drawn in, from the settings its record holds; the region is never drawn again. A round of an average
+whose first trainings finished is listed there too, with **Continue**. A kept round whose posterior,
+prior or observation is no longer in Records is listed with the reason and **Delete** only; it is not
+Home's next step, and its past view offers no button and says why and where it can be deleted. A
+kept narrowing round of today's design is listed on the Training step with **Delete** alone, as a
+kept training of today's design is. The Training step lists no narrowing round on sets of
+recordings.
 
 A small training budget (a few batches in the Training step's Batches box) gives a posterior that
 shows the chain working and nothing more: at that size neither the posterior nor its calibration
@@ -339,13 +341,13 @@ named in the singular, and its directory in the plural.
 | kind | directory under the root | written by the tool | written by the window |
 |---|---|---|---|
 | `prior` | `priors/` | `prior` | step 2, Prior |
-| `simulation` | `simulations/` | `train`, `tsnpe` | steps 3 and 6, Training and Narrowing round |
-| `posterior` | `posteriors/` | `train`, `tsnpe` | steps 3 and 6, Training and Narrowing round |
+| `simulation` | `simulations/` | `train`, `tsnpe` | none: a training on sets of recordings keeps no simulation set |
+| `posterior` | `posteriors/` | `train`, `tsnpe`, `sets train`, `sets average`, `sets round` | steps 3 and 6, Training and Narrowing round |
 | `observation` | `observations/` | `infer` | step 5, Inference |
 | `calibration` | `calibrations/` | `validate` | step 4, Checks |
 | `inference` | `inferences/` | `infer` | step 5, Inference |
 | `diagnostic` | `diagnostics/` | `sbc`, `identifiability`, `ablation`, `probes` | step 4, Checks |
-| `fit` | `fits/` | `train`, `tsnpe` | steps 3 and 6, Training and Narrowing round |
+| `fit` | `fits/` | `train`, `tsnpe`, `sets train`, `sets round` | steps 3 and 6, Training and Narrowing round |
 
 `smoke` writes the first six kinds into its own root; it writes a simulation cache only with
 `--checkpoint`. A few things are saved outside the kinds, with no manifest:

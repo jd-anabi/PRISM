@@ -1217,7 +1217,8 @@ class RunController(QObject):
         offers = (not refused_early and not idle and spec.simulation_set and run.outcome in ("failed", "stopped")
                   and not run.reopen and (run.continue_from is not None or run.kept_fit is not None)
                   and _alive(run.host))
-        continues_sets = (not refused_early and not idle and bool(spec.members) and spec.word == "Training"
+        continues_sets = (not refused_early and not idle and bool(spec.members)
+                          and spec.word in ("Training", "Narrowing round")
                           and not run.reopen
                           and run.outcome in ("failed", "stopped") and _alive(run.host)
                           and (run.kept_fit is not None or bool(run.finished)))

@@ -46,7 +46,7 @@ session holds what it needs, and hovering over a greyed tab says what is missing
 | Posterior | trains or loads a posterior with **Train / Load posterior** | **Build / Load prior** has built the configuration; training also needs a loaded prior, loading a saved posterior does not |
 | Validate | checks a posterior trained on sets of recordings: the pass rule at each design, and the checks that inform | a prior; a posterior trained on sets of recordings for the pass rule and the two checks of it |
 | Infer | runs a posterior trained on sets of recordings on your recordings, grouped by drive, or on a cell simulated at one of the pass rule's designs, with **Run inference**, and records the observation | a posterior trained on sets of recordings |
-| TSNPE | a narrowing round around one observation with **Run TSNPE round** | as for Validate; the button also needs an observation in the tab's Observation picker, which lists the store's observation records (the Infer tab writes one each time it runs) |
+| TSNPE | a narrowing round on sets of recordings around one observation with **Start the narrowing round**, training as many trainings as the posterior in use averages (`set_rounds.round_sets`) | a posterior trained on sets of recordings and the prior it was trained with; the button also needs an observation in the tab's Observation picker, which lists the store's observations on sets of recordings of the model in use (the Infer tab writes one each time it runs) |
 
 Validate needs the prior loaded on the Prior tab, not the drive prior: a configuration whose bounds
 file declares no Forcing section has no drive prior (`core.orchestrator.build_forcing_prior`), and
@@ -104,10 +104,9 @@ Only one run can be live in the whole window, because a run's output is captured
   Posterior tab asks "This starts a NEW run", naming that cache, its batch count, the setting and
   both values. **Cancel** is the default. **Start a new run anyway** gives the consent the stage
   needs (`build_posterior(new_run=True)`; on the command line, `--new-run`); without it the stage
-  refuses the same near miss itself. A narrowing round draws its region only after it starts, so the
-  TSNPE tab cannot ask in advance: the round is refused, and you tick **Start a new simulation even
-  if a cache one setting away exists** and run it again. The tick clears itself as soon as a round
-  starts.
+  refuses the same near miss itself. A narrowing round on sets of recordings keeps no simulation
+  cache, so the TSNPE tab asks nothing of one and holds no tick for it; on the command line
+  `tsnpe --new-run` still gives today's round that consent.
 - **Loading a narrowed posterior.** Picking a posterior that a narrowing round trained and pressing
   **Train / Load posterior** asks "Load a NON-AMORTIZED posterior?". The dialog names the region's
   HPD level, its directions and the observation it was drawn around, and says what follows: Validate
@@ -205,12 +204,12 @@ simulation cache instead of resuming the old one.
 | Infer | Design to simulate it at | `sets infer --design` | `infer_cell_sets(design=)` | The bench design | One of the pass rule's three designs, read from the model's folder of experiments. |
 | Infer | Posterior draws (rarely changed) | `sets infer --n-samples` | `infer_sets(n_samples=)` | 1,000 | The samples drawn from the posterior. |
 | Infer | Drive phase at the first frame (rarely changed) | none | `experiments.Tone(phase=)` | 0 rad | The phase every tone of the table is at on a recording's first frame. |
-| TSNPE | Observation | `--observation` | `tsnpe_round(observation)` | none | The observation the region is drawn around. Pressing **Run TSNPE round** loads it and checks its mode and conditioning width against the configuration before anything is spent. |
-| TSNPE | HPD level | `--level` | `tsnpe_round(level=)` | 0.999 | The credible level of the region's interval along each truncated direction. Generous on purpose: truncation deletes prior support that no later round can recover, while a region too wide costs only simulations. A level below 0.99 warns. |
-| TSNPE | Directions truncated | `--directions` | `tsnpe_round(n_directions=)` | 5 | How many directions are truncated: the leading Fisher directions of a rotated posterior, best-constrained first, or the leading parameters, in box order, of an unrotated one. The rest keep the full prior width, so the least-constrained directions are not cut on noise, and a direction whose t_scale loading is above 1/√d, d being the latent width (the number of inferred parameters), is skipped and the next one taken. At most the posterior's latent width. |
-| TSNPE | Batches | `--num-runs` | `tsnpe_round(num_runs=)` | 5000 | As on the Posterior tab, for this round. |
-| TSNPE | Max rows per batch (0 = auto) | `--run-size` | `tsnpe_round(run_size_cap=)` | 0: the hardware batch | As on the Posterior tab, for this round. |
-| TSNPE | Start a new simulation even if a cache one setting away exists | `--new-run` | `tsnpe_round(new_run=)` | off | See [the dialogs](#the-dialogs). |
+| TSNPE | Observation | `sets round --observation` | `round_sets(observation)` | none | The observation on sets of recordings the region is drawn around. Pressing **Start the narrowing round** loads it (`set_inference.load_set_observation`) before anything is spent. |
+| TSNPE | Region level | `sets round --level` | `round_sets(hpd_level=)` | 0.999 | The share of the parent's draws at the observation the region holds, a central interval along each direction narrowed. Generous on purpose: narrowing deletes prior support that no later round can recover. A level below 0.99 warns. |
+| TSNPE | Directions narrowed | `sets round --directions` | `round_sets(n_directions=)` | 5 | The parent's best-constrained principal axes the region narrows; the rest keep the full prior width. At most the model's parameters. |
+| TSNPE | Trainings (shown, never typed) | none | the parent's members | the parent's count | As many trainings as the posterior in use averages, each trained in the region. |
+| TSNPE | Time for each training | `sets round --budget-minutes` | `round_sets(wall_s=)` | 6 h | As on the Training step, for each of the round's trainings. |
+| TSNPE | Rows a training pass, Validation rows, Most passes, Seed (rarely changed) | `sets round --pass-rows`, `--validation-rows`, `--max-passes`, `--seed` | `round_sets(pass_rows=, validation_rows=, max_passes=, seed=)` | as on the Training step; the seed drawn and recorded | As on the Training step, for each of the round's trainings. |
 | command line only | none | `--checkpoint-every` | `build_posterior(checkpoint_every=)`, `tsnpe_round(checkpoint_every=)` | 50 | Batches between commits of the simulation cache; 0 keeps no cache, so nothing can resume. The window always uses the default. |
 | command line only | none | `--resume` | `build_posterior(resume=)`, `tsnpe_round(resume=)` | auto | What a training run does with its own cache: see [Training-cache flags](command-line.md#training-cache-flags). The window always uses auto. |
 | command line only | none | `--max-epochs` | `build_posterior(max_num_epochs=)`, `tsnpe_round(max_num_epochs=)` | no ceiling | A ceiling on training epochs; see [train](command-line.md#train) for how many run and which network is kept. |
@@ -218,10 +217,11 @@ simulation cache instead of resuming the old one.
 | command line only | none | `--n-samples` | `simulated_inference(n_samples=)`, `experimental_inference(n_samples=)` | 1000 | Posterior draws for the corner plot, the posterior predictive check and the summary. |
 | command line only | none | `--device` | the configuration's device (`core.tool.config_args.make_cfg`) | auto | Where the run computes: see [Configuration flags](command-line.md#configuration-flags). The window always takes auto. |
 
-A narrowing round started from the TSNPE tab trains its flow at `core/config.py`'s network settings:
-the Posterior tab's network boxes do not reach it. On the command line, `tsnpe` takes
-`--hidden-features`, `--num-transforms`, `--learning-rate`, `--stop-after-epochs`, `--max-epochs`,
-`--checkpoint-every` and `--resume`, and no Fisher flag.
+A narrowing round started from the TSNPE tab is one on sets of recordings: each of its trainings
+trains on rows drawn afresh inside the region at every pass, keeps no simulation cache, and keeps its
+fit after every pass for its Resume. Today's narrowing round (`tsnpe`) is the command line's alone:
+it takes `--hidden-features`, `--num-transforms`, `--learning-rate`, `--stop-after-epochs`,
+`--max-epochs`, `--checkpoint-every` and `--resume`, and no Fisher flag.
 
 **The VRAM ceiling** is the one field on these tabs that assigns a `core.config` attribute
 (`SIM_VRAM_CEILING_GIB`, in `ConfigPanel._apply_vram_ceiling`). The assignment works because the
@@ -293,9 +293,10 @@ log says "Reusing the Fisher rotation stored with the training checkpoint".
   (`core.SBI.training_checkpoint.create`), so a resumed posterior records them. A cache written
   before the header kept them has no such key: the run still resumes, its log says the checkpoint
   stores no rotation eigenvalues, and the posterior records them as unknown.
-- **A narrowing round takes no Fisher settings at all.** It trains in its parent posterior's
-  rotation, the one its region was measured in, and records the parent's eigenvalues. The TSNPE tab
-  has no Fisher boxes, and `tsnpe` has no Fisher flags.
+- **Today's narrowing round takes no Fisher settings at all.** It trains in its parent posterior's
+  rotation, the one its region was measured in, and records the parent's eigenvalues; `tsnpe` has no
+  Fisher flags. The TSNPE tab runs a round on sets of recordings, which has no rotation and no Fisher
+  boxes.
 - With the rotation off, no Fisher runs and the three settings are recorded as empty too.
 
 ## What the window remembers
@@ -310,11 +311,11 @@ an older build wrote and this one does not read is ignored, never restored.
 | screen or tab | kept from the last session | opens fresh on every launch |
 |---|---|---|
 | Config | the model; the experiment for training | the statistic sets and the learned part; the units source and the typed units; the VRAM ceiling |
-| Prior | the Bounds and Prior pickers, as they came into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`; a model a Resume or a Continue of today's design applies remembers neither) | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
+| Prior | the Bounds and Prior pickers, as they came into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`; a draft of today's design, which no press of the window applies any more, remembers neither) | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
 | Posterior | the Posterior picker, at the posterior a check was last started on (`inference_sets/posterior`); Trainings to average and Time for each training, as an averaged training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | Validate | the posterior a check of it was last started on, as its press starts it (`inference_sets/posterior`) | both boxes; the seed is drawn for each run |
 | Infer | the mode; the table's drives, by their kinds and frequencies, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; all written as an inference starts (`inference_sets/infer/`) | every amplitude and every frame interval, the box of every recording's among them; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
-| TSNPE | the Observation picker; Batches; Max rows per batch | HPD level and Directions truncated; the new-simulation tick |
+| TSNPE | the Observation picker and Time for each training, as a round starts (`inference_sets/round/observation`, `inference_sets/round/wall_s`; the keys an older build kept of today's round are read by nothing) | Region level and Directions narrowed; the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | Artifacts | the kind and the table's sort | nothing |
 | the window | its size and position, the appearance | the screen: it always opens on Home |
 

@@ -158,18 +158,30 @@ def resumed_call(spec, kept: str) -> dict:
     return kwargs
 
 
+def _round_seed(spec, resumed: bool) -> dict:
+    """The seed a narrowing round's call goes on with, which the round takes by name with no default: a round of a
+    posterior of one training resumes from its own seed, the one its call was made with; a round of an average goes on
+    from the seeds its record holds, so it is handed none."""
+    if spec.word != "Narrowing round":
+        return {}
+    return {"seed": spec.kwargs.get("seed") if resumed and (spec.members or 1) == 1 else None}
+
+
 def set_resumed_call(spec, kept: str) -> dict:
     """The keywords of an averaged training's own call, resuming the training it kept: that training named
     (``resume_fit``), and neither a seed nor a training to continue after (``SET_REPLACED``): the kept training's record
-    holds its seed, and its place in the average the trainings finished before it."""
-    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED}, "resume_fit": kept}
+    holds its seed, and its place in the average the trainings finished before it. A narrowing round's keeps its seed
+    as ``_round_seed`` gives it, and resumes in the region its kept training's record holds."""
+    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED}, **_round_seed(spec, True),
+            "resume_fit": kept}
 
 
 def set_continued_call(spec, after: str) -> dict:
     """The keywords of an averaged training's own call, continuing after the finished training ``after``: that
     training named (``continue_after``), and neither a seed nor a kept training to resume (``SET_REPLACED``): each
     training left is trained from its own seed, which the finished training's record holds."""
-    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED}, "continue_after": after}
+    return {**{key: value for key, value in spec.kwargs.items() if key not in SET_REPLACED},
+            **_round_seed(spec, False), "continue_after": after}
 
 
 def set_kept_words(model, note, finished: int) -> tuple[str, str]:

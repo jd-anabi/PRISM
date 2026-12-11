@@ -1454,8 +1454,10 @@ _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inf
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "orchestrator.build_prior"),
                # the load of the prior a training on sets of recordings draws from
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_records.load_training_prior"),
-               ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "orchestrator.tsnpe_round"),
-               ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "ArtifactStore.load_observation"),
+               # a narrowing round on sets of recordings, started, resumed or continued, and the load of a saved
+               # observation on sets of recordings, a chain's link
+               ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "set_rounds.round_sets"),
+               ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "set_inference.load_set_observation"),
                # the checks of a set posterior: the pass rule at a design or at all three, the step check, the use of
                # each part of the input, the timing of a short fit and the card test
                ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_pass_rule.pass_rule_sets"),
@@ -1822,13 +1824,14 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     button, the kinds of record it writes, whether it only loads, whether it keeps files, whether it is tried
     again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
     training's trainings and the time for each; an averaged training is tried again, a narrowing round of an
-    average is not. An inference on recordings says what a stop keeps; the predictive check of an observation, which
+    average is not, nor a narrowing round, which trains as many trainings as the posterior it narrows averages, on no
+    simulation set; no run trains on one. An inference on recordings says what a stop keeps; the predictive check of
+    an observation, which
     the Inference step starts, is a check that informs, with none of the Checks step's entries. Today's
     training has no spec on the Training step, which trains on sets of recordings. The stand-in run's places are the
     window's own."""
     import ast
-    from core import config, orchestrator
-    from core.artifacts import ArtifactStore
+    from core import orchestrator
     from core.gui import check_scratch
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
@@ -1928,16 +1931,17 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
             inference.infer_panel, set_predictive.predictive_check_sets, (cfg, None),
             {"observation": None, "device": "cuda"},
             ("Check", ("inference", "infer"), "Stop the check…", ("calibration",), no, yes, no, yes)),
-        "narrowing round": (inference.tsnpe_panel, orchestrator.tsnpe_round, (cfg, None, None, None), {},
+        "narrowing round": (inference.tsnpe_panel, set_rounds.round_sets, (cfg, None, None, None),
+                            {"wall_s": 3600.0, "max_passes": 200},
                             ("Narrowing round", ("inference", "narrowing"), "Stop the narrowing round…",
-                             ("posterior", "simulation", "fit"), no, yes, yes, yes)),
-        "observation loaded": (inference.tsnpe_panel, ArtifactStore.load_observation, (None, cfg, "o1"), {},
+                             ("posterior", "fit"), no, yes, no, yes)),
+        "observation loaded": (inference.tsnpe_panel, set_inference.load_set_observation, (None, cfg, "o1"), {},
                                ("Observation load", ("inference", "narrowing"), "Stop loading", (), yes, no, no,
                                 no)),
-        "narrowing round resumed": (inference.tsnpe_panel, orchestrator.tsnpe_round, (cfg, None, None, None),
+        "narrowing round resumed": (inference.tsnpe_panel, set_rounds.round_sets, (cfg, None, None, None),
                                     {"resume_fit": "20261003T130500"},
                                     ("Narrowing round", ("inference", "narrowing"), "Stop the narrowing round…",
-                                     ("posterior", "simulation", "fit"), no, yes, yes, yes)),
+                                     ("posterior", "fit"), no, yes, no, yes)),
     }
     specs = {}
     for kind, (panel, fn, args, kwargs, row) in kinds_of.items():
@@ -1945,9 +1949,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         assert (spec.word, spec.place, spec.stop_button, spec.kinds, spec.loads_only, spec.keeps_files, spec.retries,
                 spec.stop_asks) == row, kind
         assert spec.expected_epochs is None and spec.fn is None, kind
-        trains = kind in ("narrowing round", "narrowing round resumed")
-        averaged = kind in ("averaged training", "a round of an average continued")
-        assert (spec.simulation_set, spec.stages == _TRAINING) == (trains, trains), kind
+        averaged = kind in ("averaged training", "a round of an average continued", "narrowing round",
+                            "narrowing round resumed")
+        assert (spec.simulation_set, spec.stages == _TRAINING) == (False, False), kind
         if kind == "predictive check of an observation":
             assert (spec.stages, spec.facts, spec.check) == ((), {}, None), kind
         elif kind == "inference, on recordings":
@@ -1968,7 +1972,7 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
             assert spec.check["sizes"] == sizes, (kind, spec.check)
         elif averaged:
             assert spec.stages == () and spec.patience == set_readings.STOP_AFTER, kind
-        elif not trains:
+        else:
             assert (spec.stages, spec.facts) == ((), {}), kind
         assert spec.records == (), kind
     assert [specs[kind].name for kind in ("pass rule at a design", "pass rule at every design",
@@ -1981,18 +1985,20 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         spec = specs[kind]
         assert (spec.members, spec.facts["trainings"], spec.facts["wall_s"], spec.epoch_limit) == (
             members, members, wall_s, passes), kind
-    spec = specs["narrowing round"]
-    assert (spec.patience, spec.epoch_limit) == (config.TRAINING_STOP_AFTER_EPOCHS, config.TRAINING_MAX_NUM_EPOCHS)
-    assert spec.facts == {"model": "NADROWSKI", "observation": "chi", "narrowed": True,
-                          "network": (config.NSF_HIDDEN_FEATURES, config.NSF_NUM_TRANSFORMS), "rotated": True,
-                          "cadence": orchestrator.TRAINING_CHECKPOINT_EVERY, "prior": None, "audit": None,
-                          "prior_words": ""}
-    given = inference.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg, None, None, None, stop_after_epochs=7,
-                                           max_num_epochs=40, hidden_features=64, num_transforms=3,
-                                           checkpoint_every=25)
-    assert (given.patience, given.epoch_limit, given.facts["network"], given.facts["cadence"]) == (7, 40, (64, 3), 25)
+    # a narrowing round: as many trainings as the posterior it narrows averages, here none handed, so one, each for up
+    # to the time and the passes handed; resumed, those its kept round's record holds, here none, so the usual ones
+    for kind, (wall_s, passes) in (("narrowing round", (3600.0, 200)),
+                                   ("narrowing round resumed", (set_readings.WALL_S, set_readings.MAX_PASSES))):
+        spec = specs[kind]
+        assert (spec.members, spec.facts["trainings"], spec.facts["wall_s"], spec.epoch_limit, spec.patience) == (
+            1, 1, wall_s, passes, set_readings.STOP_AFTER), kind
+    given = inference.tsnpe_panel.run_spec(set_rounds.round_sets, cfg, SimpleNamespace(members=("a", "b", "c")),
+                                           None, None)
+    assert (given.members, given.facts["trainings"]) == (3, 3), "a round trained another count than its parent's"
     with pytest.raises(NotImplementedError, match="has no run spec for"):
-        inference.infer_panel.run_spec(orchestrator.tsnpe_round, cfg)
+        inference.infer_panel.run_spec(set_rounds.round_sets, cfg)
+    with pytest.raises(NotImplementedError, match="has no run spec for"):
+        inference.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.posterior_panel.run_spec(orchestrator.build_posterior, cfg, None, None, True)
     held = {type(panel).__name__: window._places[panel] for panel in window._places}
@@ -6988,47 +6994,6 @@ def test_a_continued_training_that_simulates_nothing_is_still_compared():
           f"lets you retrain the flow without re-simulating.", masked_line(8_212_345, 20_480_000, 10000, SCOPE_WHOLE))
     assert run.batches_done() == 10000 and run.comparison().state == "Passed", run.comparison()
     assert _row_and_messages(run)[0] == ("40.1 %. The audit read 37.9 %; within 3 points is fine.", "Fine")
-
-
-def test_the_comparison_reads_the_audit_that_counted_when_the_run_started(tmp_path, monkeypatch):
-    """The comparison is made against the audit the run was handed as it started, the audit that counted then for the
-    prior in use, as the Narrowing round page hands it: an audit written while the run is live is not read, and nothing
-    of the store, the run history or a record is read while the run is live."""
-    from core.artifacts import ArtifactStore, use_store
-    from core.gui.check_lineage import CheckRow, RecordRead, counted_audit
-    from tests._fixtures import _nad_cfg, build_run_host, build_window, check_results, qt_app, readings_of_a_run
-    from tests._fixtures import write_diagnostic
-    from tests._runs import SCOPE_WHOLE, Clock, StandIn, masked_line, start_run, turn_until
-    from core import orchestrator
-    record = RecordRead("f", {"id": "20261002T081500", "kind": "diagnostic",
-                              "body": {"settings": {"num_runs": 100}, "results": {"masked_fraction": 0.379}}})
-    rows = (CheckRow("audit", "Passed", "", None, record, (), ""),)
-    assert counted_audit(rows) == _AUDIT and counted_audit((CheckRow("audit", "Not run yet", "", None, None, (), ""),)) \
-        is None
-    app = qt_app()
-    window = build_window()
-    page = window.part("inference").tsnpe_panel
-    monkeypatch.setattr(page, "_pre_run_rows", lambda: rows)
-    cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
-    prior = SimpleNamespace(kind="prior", id="20261001T222935", name="retrain_prior")
-    spec = page.run_spec(orchestrator.tsnpe_round, cfg, None, prior, None)
-    assert (spec.facts["audit"], spec.facts["prior"], spec.facts["prior_words"]) == (
-        _AUDIT, "20261001T222935", "the prior retrain_prior"), spec.facts
-    store = ArtifactStore(tmp_path / "Artifacts")
-    with use_store(store):
-        held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
-        stand_in = StandIn()
-        start_run(build_run_host(), stand_in, spec=spec)
-        assert stand_in.started.wait(5)
-        # an audit written while the run is live, before the readings of a run are counted from
-        write_diagnostic(store, _nad_cfg(chi_mode=True), diagnostic="probes", variant="mask",
-                         parents={"prior": prior.id}, **check_results("audit", masked_fraction=0.45))
-        calls = readings_of_a_run(monkeypatch)
-        stand_in.say(masked_line(401, 1000, 3, SCOPE_WHOLE))
-        turn_until(app, lambda: held.model.comparison() is not None)
-        assert held.model.comparison().state == "Passed" and calls == [], calls
-        stand_in.release()
-        turn_until(app, lambda: not held.is_live(), 10.0)
 
 
 @pytest.mark.parametrize("band", list(_BANDS))

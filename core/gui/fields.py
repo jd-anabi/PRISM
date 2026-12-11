@@ -23,7 +23,8 @@ Three shapes of entry:
   as a box's sentence does.
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
   checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
-  observation, its driven recordings, the rotation, the choice of continuing a simulation set and the expected
+  observation, its driven recordings, the rotation, the choice of continuing a simulation set and the consent to start
+  one beside it, the batches, the network and the fit of its training and its narrowing round, and the expected
   epochs), checks (today's checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
   the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
   card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
@@ -31,11 +32,8 @@ Three shapes of entry:
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; today's resume policy, expected epochs and
-rotation are settings the window no longer trains.
-
-A saved simulation set that a training would not continue is told by what it differs in, each entry of its identity
-by its name on screen (``IDENTITY_ROWS``, ``difference_lines``): a list compared entry by entry, each limit by its
-parameter's name, every value whole.
+rotation are settings the window no longer trains. The settings of each training of an average stand on the Training
+step and, for the trainings of a narrowing round, on the Narrowing round step too.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several
 are joined as ``keys.places_words`` joins them, so a place is named in one table and its joining is
@@ -47,7 +45,6 @@ built window, and the sentences verbatim.
 from core.refusals import FIELDS
 
 from . import keys
-from .step_facts import NO_DIFFERENCE_TEXT, ROUND_START_WORDS
 
 _FIXED = "Fixed by measurement: it cannot be changed in the window."
 #: The row of the Inference page's table of recordings, grouped by drive.
@@ -61,27 +58,35 @@ def _in(place) -> str:
     return "in " + keys.places_words(place if isinstance(place, tuple) else (place,))
 
 
+#: The two steps whose forms hold a training's settings: Training, and the Narrowing round, which trains as many
+#: trainings as the posterior in use holds, each under the same rows.
+_TRAINS = ("training", "narrowing")
+
 CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
-    # the observation and the training budget; the recording length is a setting of today's design
+    # the observation and the training budget of today's design, its recording length, its batches and its cadence,
+    # which the window no longer trains
     "t_obs": None,
-    "num_runs": ("narrowing", "Batches"),
-    "run_size_cap": ("narrowing", "Simulations per batch"),
-    "checkpoint_every": ("narrowing", "Save the simulations every … batches"),
-    # the choice of continuing a saved simulation set: a training on sets of recordings keeps none
+    "num_runs": None,
+    "run_size_cap": None,
+    "checkpoint_every": None,
+    # the choice of continuing a saved simulation set, and the consent to start one beside it: a training on sets of
+    # recordings keeps none
     "resume": None,
-    "new_run": f"Answer 'Start the narrowing round' in the question that 'Start the narrowing round' asks "
-               f"{_in('narrowing')}.",
-    # the kept training to resume: the Training step lists every kept training with its Resume
-    "resume_fit": f"Look at the kept trainings {_in('training')}.",
-    # an averaged training's settings, on the Training step's form
+    "new_run": None,
+    # the kept training to resume: the Training step lists every kept training with its Resume, and the Narrowing round
+    # step every kept round
+    "resume_fit": f"Look at the kept trainings {_in('training')}, or the kept narrowing rounds {_in('narrowing')}.",
+    # an averaged training's settings, on the Training step's form; the narrowing round's on its own, its count of
+    # trainings the posterior in use's
     "trainings": ("training", "Trainings to average"),
-    "wall_s": ("training", "Time for each training"),
-    "pass_rows": ("training", "Rows a training pass"),
-    "validation_rows": ("training", "Validation rows"),
-    "max_passes": ("training", "Most passes"),
-    # the finished training of an average to continue after: the Training step lists each with its Continue
-    "continue_after": f"Look at the kept trainings {_in('training')}: an average begun and not finished stands there "
-                      f"with its Continue.",
+    "wall_s": (_TRAINS, "Time for each training"),
+    "pass_rows": (_TRAINS, "Rows a training pass"),
+    "validation_rows": (_TRAINS, "Validation rows"),
+    "max_passes": (_TRAINS, "Most passes"),
+    # the finished training of an average to continue after: the Training step lists each with its Continue, and the
+    # Narrowing round step each round of an average
+    "continue_after": f"Look at the kept trainings {_in('training')}, or the kept narrowing rounds {_in('narrowing')}: "
+                      f"an average begun and not finished stands there with its Continue.",
     # the narrowing round
     "n_directions": ("narrowing", "Directions narrowed"),
     "hpd_level": ("narrowing", "Region level"),
@@ -97,12 +102,9 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "stability_units": ("prior", "Stability test length"),
     "min_cluster_size": ("prior", "Smallest cluster"),
     "min_samples": ("prior", "Cluster density"),
-    # the flow and the Fisher rotation
-    "hidden_features": ("narrowing", "Network width"),
-    "num_transforms": ("narrowing", "Network depth"),
-    "learning_rate": ("narrowing", "Learning rate"),
-    "stop_after_epochs": ("narrowing", "End the fit after … epochs without improvement"),
-    "max_num_epochs": ("narrowing", "Epoch limit"),
+    # the flow and its fit of today's design, which the window no longer trains
+    "hidden_features": None, "num_transforms": None, "learning_rate": None, "stop_after_epochs": None,
+    "max_num_epochs": None,
     # the rotation: a setting of today's design, which the window no longer trains
     "fisher_m": None, "fisher_dz": None, "fisher_points": None,
     # consents and names
@@ -148,7 +150,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "sets": ("model", "Statistic sets"),
     "learned": ("model", "Statistic sets"),
     # the random seed of a training's run; a check's run draws its own, which its record names
-    "seed": ("training", "Seed"),
+    "seed": (_TRAINS, "Seed"),
     # the model builder, in Your own models. The parameter rows repeat per parameter, so the label is
     # the row's own ("value" / "min" / "max") and the message names which parameter.
     "param_value": ("models", "value"),
@@ -188,7 +190,6 @@ ON_TRAINING_ALONE = frozenset()
 
 #: What a page of the look says where the table's own sentence lists every old page's box.
 ON_THIS_PAGE: dict[str, str] = {
-    "new_run": "Answer the question that the start button asks on this page.",
     "name": "Choose another name in 'Name' on this page.",
     "accept_truncated": "Answer 'Load this posterior' in the question that loading a posterior from a narrowing round "
                         "asks on this page.",
@@ -201,182 +202,15 @@ ON_THIS_PAGE: dict[str, str] = {
 #: check's record is never named in the window); the kept narrowing rounds are listed on the Narrowing round step, the
 #: kept trainings on Training, whose sentence is the table's.
 _RECORDED = ("prior", "training", "infer", "narrowing")
-ASKED_ON = {"new_run": ("narrowing",), "accept_truncated": ("training",),
+ASKED_ON = {"accept_truncated": ("training",),
             "accept_other_observation": ("infer",), "name": _RECORDED, "note": _RECORDED, "resume_fit": ("narrowing",)}
 #: What a part says of a setting it holds itself, where the table's sentence lists every place that holds it.
 ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}."}
 #: What a step says of a refusal of its own run under a setting the table names on another step's form, which its page
-#: does not show: a narrowing round's "Continue from batch N" is refused under the policy that Training's "Continue or
-#: start new" sets, and on the round's page a press of its main button, named in the words it reads, then starts a new
-#: round.
-ON_A_STEP = {("resume", "narrowing"): f"Press '{ROUND_START_WORDS}' on this page to start a new round from its first "
-                                      "batch.",
-             ("design", "checks"): "Correct the design's file in the model's folder of experiments.",
+#: does not show.
+ON_A_STEP = {("design", "checks"): "Correct the design's file in the model's folder of experiments.",
              ("experiment", "infer"): "Change the recordings, grouped by drive, on this page: their drives are saved "
                                       "as an experiment."}
-
-
-#: A saved simulation set's identity as a person reads it, row by row: the entries a row folds into its one line, what
-#: the line is called, and the step where a person changes them ("" where no page of the window does): the narrowing
-#: round's for its sizes, the one run of the window that keeps a simulation set. ``model`` stands in no row: a set of
-#: another model is that model's own, and is not listed.
-IDENTITY_ROWS: tuple[tuple[tuple[str, ...], str, str], ...] = (
-    (("n_runs",), "Batches", "narrowing"),
-    (("run_size",), "Simulations per batch", "narrowing"),
-    (("prior_fingerprint",), "Prior", "prior"),
-    (("param_keys", "nd_lows", "nd_highs", "rescale_lows", "rescale_highs"), "Bounds file", "prior"),
-    (("spontaneous_only",), "Bounds file: forcing section", "prior"),
-    (("chi_mode", "mode"), "Kind of observation", ""),
-    (("chi_k_pad",), "Slots for driven recordings", ""),
-    (("chi_max_cycles",), "Lock-in limit", ""),
-    (("reparam_rotate",), "Rotation", ""),
-    (("units_sha256", "dt_exp", "t_min_exp", "t_max_exp"), "Units", "model"),
-    (("t_scale_bounds", "dt_nd_min", "n_grid", "steady_idx"), "Time grid", "prior"),
-    (("log_params",), "Parameters on a logarithmic range", ""),
-    (("chi_f0",), "Drive amplitude in training", ""),
-    (("chi_freq_bounds",), "Frequency band in training", ""),
-    (("truncation",), "Made by a narrowing round: a training never continues it.", ""),
-    (("device", "dtype"), "This computer", ""),
-    (("format", "summary_flags", "feature_set_version", "chi_layout", "chi_elem_w", "record_clock"),
-     "Made by another version of PRISM", ""),
-)
-#: How a kind of observation reads in a difference.
-_KINDS = {"chi": "a frequency response", "forced": "a spontaneous recording and one driven recording",
-          "spontaneous": "a spontaneous recording only"}
-#: How each entry of the time grid reads on each side.
-_GRID = {"t_scale_bounds": "t_scale from {}", "dt_nd_min": "smallest step {}", "n_grid": "{} points",
-         "steady_idx": "steady part from point {}"}
-DIFFERS_TEXT = "{}: {} here, {} in this set"
-NO_PRIOR_TEXT = "a prior no longer in Records"
-UNITS_TEXT = "Units: the units in use here are not those of this set"
-OTHER_VERSION_TEXT = "Made by another version of PRISM"
-MADE_ON_TEXT = "This computer: made on {}"
-PRECISION_TEXT = "This computer: made with numbers of another precision ({})"
-
-
-def _said(value) -> str:
-    """A value of an identity as a line says it, whole: a whole number grouped, a fraction in the shortest form that
-    is exactly it (a whole one without its ".0"), a list entry by entry, nothing as "none"."""
-    if value is None:
-        return "none"
-    if isinstance(value, bool):
-        return "on" if value else "off"
-    if isinstance(value, int):
-        return f"{value:,}"
-    if isinstance(value, float):
-        said = repr(value)
-        return said[:-2] if said.endswith(".0") else said
-    if isinstance(value, (list, tuple)):
-        return ", ".join(_said(one) for one in value) or "none"
-    return str(value)
-
-
-def _span(value) -> str:
-    """A pair of limits as "0.1 to 1"; anything else as ``_said`` says it."""
-    if isinstance(value, (list, tuple)) and len(value) == 2:
-        return f"{_said(value[0])} to {_said(value[1])}"
-    return _said(value)
-
-
-def _limits(differs: dict, param_keys) -> list:
-    """The limits a set differs in, one line for each parameter whose limit differs, named from ``param_keys``, the
-    parameters of this training, the model's first and the scales after them: both limits when both differ, else the
-    one that does. A limit with no name to give is named by its place."""
-    keys, lines = list(param_keys or ()), []
-    for low, high in (("nd_lows", "nd_highs"), ("rescale_lows", "rescale_highs")):
-        ends = {name: differs[name] for name in (low, high) if name in differs}
-        if not ends:
-            continue
-        count = max(len(end.get(side) or ()) for end in ends.values() for side in ("mine", "theirs"))
-        start = 0 if low == "nd_lows" else max(len(keys) - count, 0)
-        for at in range(count):
-            said = {}
-            for name, end in ends.items():
-                mine, theirs = (end.get(side) or () for side in ("mine", "theirs"))
-                one, two = (values[at] if at < len(values) else None for values in (mine, theirs))
-                if one != two:
-                    said[name] = (one, two)
-            if not said:
-                continue
-            index = start + at
-            called = keys[index] if index < len(keys) else f"parameter {index + 1}"
-            if len(said) == 2:
-                lines.append(DIFFERS_TEXT.format(f"Bounds file: limits of {called}",
-                                                 *(f"{_said(said[low][side])} to {_said(said[high][side])}"
-                                                   for side in (0, 1))))
-            else:
-                (name, (one, two)), = said.items()
-                end = "lower" if name == low else "upper"
-                lines.append(DIFFERS_TEXT.format(f"Bounds file: {end} limit of {called}", _said(one), _said(two)))
-    return lines
-
-
-def difference_lines(fields, *, prior_label, param_keys=None) -> tuple:
-    """What a saved simulation set differs in, one line for each row of ``IDENTITY_ROWS`` it differs in, in the rows'
-    order, then any entry no row names, by its own name: ``fields`` holds one ``{"field", "mine", "theirs"}`` for each
-    entry of the identity that differs, as the engine lists them. A list is compared entry by entry, and only the
-    entries that differ are said; a limit is named by its parameter, from the parameter names this training holds,
-    ``param_keys`` (a limit is named by its place when they are not handed); a prior by its label, ``prior_label`` of
-    its fingerprint, or as no longer in Records when that answers nothing. Nothing is cut short. A set that differs in
-    nothing is a folder renamed by hand, and is said so. ``model`` gives no line."""
-    differs = {}
-    for one in fields or ():
-        if isinstance(one, dict) and isinstance(one.get("field"), str):
-            differs[one["field"]] = one
-    if not differs:
-        return (NO_DIFFERENCE_TEXT,)
-
-    def both(key):
-        return differs[key].get("mine"), differs[key].get("theirs")
-
-    lines, named = [], {"model"}
-    for keys_, shown, _place in IDENTITY_ROWS:
-        named |= set(keys_)
-        here = [key for key in keys_ if key in differs]
-        if not here:
-            continue
-        if keys_[0] in ("n_runs", "run_size", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "chi_f0", "log_params"):
-            lines.append(DIFFERS_TEXT.format(shown, *(_said(value) for value in both(keys_[0]))))
-        elif keys_[0] == "prior_fingerprint":
-            lines.append(DIFFERS_TEXT.format(shown, *((prior_label(value) or NO_PRIOR_TEXT) for value in
-                                                      both("prior_fingerprint"))))
-        elif keys_[0] == "param_keys":
-            if "param_keys" in differs:
-                lines.append(DIFFERS_TEXT.format("Bounds file: parameters", *(_said(list(value or ())) for value in
-                                                                                both("param_keys"))))
-            else:
-                lines += _limits(differs, param_keys)
-        elif keys_[0] == "spontaneous_only":
-            lines.append(DIFFERS_TEXT.format(shown, *("none" if value else "one"
-                                                     for value in both("spontaneous_only"))))
-        elif keys_[0] == "chi_mode":
-            if "mode" in differs:
-                words = [_KINDS.get(value, _said(value)) for value in both("mode")]
-            else:
-                words = ["a frequency response" if value else "not a frequency response" for value in both("chi_mode")]
-            lines.append(DIFFERS_TEXT.format(shown, *words))
-        elif keys_[0] == "units_sha256":
-            lines.append(UNITS_TEXT)
-        elif keys_[0] == "t_scale_bounds":
-            lines.append(f"{shown}: " + "; ".join(
-                f"{_GRID[key].format(_span(differs[key].get('mine')))} here, "
-                f"{_GRID[key].format(_span(differs[key].get('theirs')))} in this set"
-                for key in keys_ if key in differs))
-        elif keys_[0] == "chi_freq_bounds":
-            lines.append(DIFFERS_TEXT.format(shown, *(_span(value) for value in both("chi_freq_bounds"))))
-        elif keys_[0] == "truncation":
-            lines.append(shown)
-        elif keys_[0] == "device":
-            if "device" in differs:
-                theirs = differs["device"].get("theirs")
-                lines.append(MADE_ON_TEXT.format("the graphics card" if theirs == "cuda" else "the processor"))
-            else:
-                lines.append(PRECISION_TEXT.format(_said(differs["dtype"].get("theirs"))))
-        else:
-            lines.append(OTHER_VERSION_TEXT)
-    for key in sorted(set(differs) - named):
-        lines.append(DIFFERS_TEXT.format(key, *(_said(value) for value in both(key))))
-    return tuple(lines)
 
 
 def label(key: str) -> str:

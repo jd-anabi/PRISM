@@ -65,8 +65,7 @@ HEADINGS: tuple[str, ...] = ("About this plan", "Model and options", "Prior", "T
                              "Inference", "Narrowing round")
 _ABOUT, _OPTIONS = HEADINGS[:2]
 
-_FIT = ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-        "max_num_epochs", "checkpoint_every")
+_SIZES = ("wall_s", "pass_rows", "validation_rows", "max_passes")
 
 # Which names each heading holds, in the order a plan is written. A plan's values are keyed by heading and name, so
 # that two headings may hold one name.
@@ -75,12 +74,14 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "Prior": ("bounds", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
               "min_cluster_size", "min_samples"),
     # an averaged training on sets of recordings: its count of trainings, the time of each, and its sizes
-    "Training": ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"),
+    "Training": ("trainings", *_SIZES),
     # the checks of a set posterior: the observations of the step check at each step, and the rows the use of each
     # part of the input reads; the pass rule's sizes are none of a plan's, since only its full sizes decide a design
     "Checks": ("observations", "rows"),
     "Inference": ("n_samples",),
-    "Narrowing round": ("n_directions", "hpd_level", *_FIT),
+    # a narrowing round on sets of recordings: its region, and the time and the sizes of each of its trainings, whose
+    # count is the posterior in use's
+    "Narrowing round": ("hpd_level", "n_directions", *_SIZES),
 }
 
 # Why every other registered key is not in a plan, in the words after "cannot be set by a plan: ". A key added
@@ -108,6 +109,9 @@ _REASONS: dict[str, tuple[str, ...]] = {
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
         # the rotation's three and the expected epochs of today's training
         "fisher_m", "fisher_dz", "fisher_points", "expected_epochs",
+        # the batches, the network and the fit of today's training and its narrowing round
+        "num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
+        "max_num_epochs", "checkpoint_every",
         # today's calibration, which the Checks step no longer runs
         "n_cal", "cal_n_scales", "num_posterior_samples"),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
@@ -130,13 +134,12 @@ CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for 
 
 # The kinds. Every allowed name not listed here is a whole number.
 _SWITCHES = ("learned",)
-_NUMBERS = ("learning_rate", "walk_step", "stability_units", "hpd_level", "wall_s")
+_NUMBERS = ("walk_step", "stability_units", "hpd_level", "wall_s")
 # The most trainings an averaged training averages (core/SBI/set_average.py's, which this module may not import).
 MOST_TRAININGS = 8
 # The least a whole number may be, where that is not 1: the step check's fewest observations and the fewest rows the use
 # of each part of the input reads among them (core/SBI/set_checks.py's, which this module may not import).
-_FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2, "observations": 4,
-           "rows": 2}
+_FLOORS = {"sweep_batch": 0, "min_cluster_size": 2, "observations": 4, "rows": 2}
 
 _BY_CASE = {heading.lower(): heading for heading in HEADINGS}
 _FILE_ORDER = {pair: place for place, pair in enumerate(

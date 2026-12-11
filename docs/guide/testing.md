@@ -115,7 +115,8 @@ and the session guards).
   - `gpu`: needs CUDA, and is skipped when `torch.cuda.is_available()` is false; with a card
     present, the gpu-marked tests run on it inside every fast gate: four in `tests/test_gpu_paths.py`
     (an inference on the card, a training stopped on it and resumed, and a kept training and a kept
-    narrowing round each resumed through the window's own call, all tiny), ten in
+    narrowing round of today's design each resumed by its name alone, as the command line resumes
+    them, all tiny), ten in
     `tests/test_user_sbi.py` (among them that two batches at different steps share one graph
     capture, and that the corrected step's graph equals its eager loop), one in
     `tests/test_diagnostics.py`, the fused simulator's: 19 in `tests/test_kernel_printer.py`,

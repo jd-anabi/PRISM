@@ -160,6 +160,18 @@ class Summary:
     fit_for: "str | None" = None
     fit_passes: "int | None" = None
     fit_state: "str | None" = None
+    # What a record of the design on sets of recordings says of itself, off the same read (``_design_of``): an
+    # average's count of trainings (posterior only); the design it was made at, by name (a posterior's experiment,
+    # a narrowed one's too; an observation's experiment and its recordings' count; a check's design; today's
+    # posteriors and observations their width, as words); which check a calibration or a diagnostic is
+    # (``results["check"]``, else its variant); and whether it passed, "passed" or "failed", where its results say.
+    members: "int | None" = None
+    design: "str | None" = None
+    check: "str | None" = None
+    result: "str | None" = None
+    # The model the record was made for, as its configuration names it (``config["model"]``); None where it names
+    # none. The Narrowing round step lists the observations of the model in use alone by it.
+    model: "str | None" = None
 
     @property
     def label(self) -> str:
@@ -627,6 +639,8 @@ class ArtifactStore:
                 fit_for = posterior_name if isinstance(posterior_name, str) else None
                 fit_passes = _as_int(progress.get("passes"))
                 fit_word = fit_state.state_word(sub, body)
+            members, design, check, result = self._design_of(kind, body)
+            model = m.config.get("model") if isinstance(m.config, dict) else None
             out.append(Summary(kind, m.id, m.name, m.created, m.note, sub, True, None,
                                mode=body.get("mode"), width=(body.get("conditioning") or {}).get("width"),
                                amortized=body.get("amortized"), parents=dict(m.parents),
@@ -635,10 +649,57 @@ class ArtifactStore:
                                batches_planned=_as_int(ident.get("n_runs")),
                                rows=coerced_rows,
                                variant=body.get("variant"),
-                               fit_for=fit_for, fit_passes=fit_passes, fit_state=fit_word))
+                               fit_for=fit_for, fit_passes=fit_passes, fit_state=fit_word,
+                               members=members, design=design, check=check, result=result,
+                               model=model if isinstance(model, str) and model else None))
         out.sort(key=lambda s: s.created, reverse=True)       # newest first ...
         out.sort(key=lambda s: not s.complete)                # ... complete first (stable)
         return out
+
+    @staticmethod
+    def _design_of(kind: str, body: dict) -> tuple:
+        """What a row shows of the design a record was made at (``Summary``'s ``members``, ``design``, ``check`` and
+        ``result``), off the manifest already read, reading no other record: for a record on sets of recordings from
+        its body and its results; for one of today's design its width alone. A field of a shape it does not expect
+        gives None, never a raise."""
+        def name_of(held) -> "str | None":
+            value = held.get("name") if isinstance(held, dict) else held
+            return value if isinstance(value, str) and value else None
+
+        def passed(held) -> "str | None":
+            value = held.get("passes") if isinstance(held, dict) else None
+            return None if not isinstance(value, bool) else "passed" if value else "failed"
+
+        conditioning = body.get("conditioning") if isinstance(body.get("conditioning"), dict) else {}
+        width = _as_int(conditioning.get("width"))
+        todays = None if width is None else str(width)
+        if kind in ("posterior", "observation") and body.get("mode") != "sets":
+            return None, todays, None, None
+        if kind == "posterior":
+            training = body.get("training") if isinstance(body.get("training"), dict) else {}
+            averaged = training.get("averaged") if isinstance(training.get("averaged"), dict) else {}
+            listed = averaged.get("members")
+            members = len(listed) if isinstance(listed, list) else None
+            return members, name_of(conditioning.get("experiment")), None, None
+        if kind == "observation":
+            source = body.get("source") if isinstance(body.get("source"), dict) else {}
+            recordings = source.get("recordings")
+            count = len(recordings) if isinstance(recordings, list) else None
+            counted = None if count is None else f"{count:,} recording" + ("" if count == 1 else "s")
+            design = ", ".join(part for part in (name_of(conditioning.get("experiment")), counted) if part)
+            return None, design or None, None, None
+        if kind in ("calibration", "diagnostic"):
+            results = body.get("results") if isinstance(body.get("results"), dict) else {}
+            if results.get("mode") != "sets":
+                return None, None, None, None
+            check = results.get("check") if kind == "calibration" else body.get("variant")
+            design = name_of(results.get("design"))
+            if design is None and isinstance(results.get("designs"), list):
+                design = ", ".join(filter(None, (name_of(entry) for entry in results["designs"]))) or None
+            if design is None:                   # the timing of a short fit is read at an experiment
+                design = name_of(results.get("experiment"))
+            return None, design, check if isinstance(check, str) and check else None, passed(results)
+        return None, None, None, None
 
     def _find(self, kind: str, ref: str):
         for sub, m, _ in self._entries(kind):

@@ -17,9 +17,11 @@ budget of batches, no network to set, no "Continue or start new" and no "Continu
 "Fit again"; step 4, Checks, checks only a posterior trained on sets of recordings, with the pass
 rule at its designs in place of the list of twelve checks; and step 5, Inference, runs only a
 posterior trained on sets of recordings, on a table of recordings grouped by drive or on a cell
-simulated at a design, with no "Recording length". The forms below, steps 1, 3, 4 and 5 above all,
-are the window's as it was before; a training of today's design cannot be started, continued,
-checked or inferred with from the window as they say.
+simulated at a design, with no "Recording length"; and step 6, Narrowing round, narrows only a
+posterior trained on sets of recordings, with no batches, no simulations per batch and no network to
+set. The forms below, steps 1, 3, 4, 5 and 6 above all, are the window's as it was before; a
+training of today's design, or its narrowing round, cannot be started, continued, checked or
+inferred with from the window as they say.
 
 ## Decisions
 

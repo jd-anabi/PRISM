@@ -50,9 +50,9 @@ def set_training_spec(word: str, place: tuple, name: str, stop_button: str, *, t
     (no simulation set: its rows are drawn afresh); the patience the set trainer stops after; tried again by the window
     after the graphics card ran out of memory, as a training ("Training"), each try training nothing again that it
     finished: the training it kept resumed, the trainings left continued after the last finished, or its own call
-    once more when it kept nothing. A narrowing round of an average is not tried again, and its page offers neither:
-    its kept round resumes in the region its record holds, by rules of the round's own call that a try of a training
-    does not follow. What its history keeps of what it was started with, and the facts a pace is looked up by."""
+    once more when it kept nothing. A narrowing round ("Narrowing round") is not tried again: its run page offers its
+    Resume, which trains on in the region its kept round's record holds, and for a round of an average its Continue.
+    What its history keeps of what it was started with, and the facts a pace is looked up by."""
     from core.gui.set_readings import STOP_AFTER
     return RunSpec(word, place, name=name, stop_button=stop_button, kinds=("posterior", "fit"), simulation_set=False,
                    retries=word == "Training", patience=STOP_AFTER, epoch_limit=max_passes, plan=plan,

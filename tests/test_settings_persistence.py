@@ -405,14 +405,12 @@ def test_what_a_page_this_window_no_longer_has_wrote_is_read_by_nothing_and_left
 
 def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch, typed_listed):
     """What the window writes of steps 1 to 3 into the settings file, each key at its moment and at no other: the model
-    and the experiment for training as step 1 is applied, and of a draft of today's design that a chain applies only
-    the plan last used; the bounds file and the prior of a draft of the new design as a prior's run returns it, and of
-    a draft of today's design neither; the trainings to average and the time for each as a training starts, as the
-    text of their numbers; the posterior as a training's run returns it, or as a chain of today's design loads one; the
-    mode, the posterior, and a simulated cell's file with its model and the design as an inference on sets of
-    recordings starts; the observation as its run returns it; the observation, the batches and the simulations per
-    batch as a narrowing
-    round starts, and its posterior as its run returns it; and at each of these moments the plan last used with the
+    and the experiment for training as step 1 is applied; the bounds file and the prior as a prior's run returns it;
+    the trainings to average and the time for each as a training starts, as the text of their numbers; the posterior
+    as a training's run returns it; the mode, the posterior, and a simulated cell's file with its model and the design
+    as an inference on sets of recordings starts; the observation as its run returns it; the observation and the time
+    for each of its trainings as a narrowing round starts, the time as the text of its number, and its posterior as
+    its run returns it; and at each of these moments the plan last used with the
     model and when, blank with no plan in use. Nothing is written as a choice is made or a button is pressed before a run
     starts, nor as a plan is filled; and closing writes the window's size and place and what Records keeps, never a key
     of the steps nor of the plans."""
@@ -423,7 +421,7 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     from core.gui import settings as st
     from core.gui.run.controller import controller
     from core.SBI import set_average, set_records
-    from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact, build_run_host, build_window, write_observation
+    from tests._fixtures import TYPED_MODEL, build_run_host, build_window, typed_cfg, write_set_observation
     from tests._runs import Clock, StandIn, at, controller_on, running, turn_until
     app = qt_app()
     written = []
@@ -436,7 +434,6 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         written.clear()
         return moment
 
-    plans = ["plans/last_used/nadrowski", "plans/last_used_at/nadrowski"]
     typed = [f"plans/last_used/{TYPED_MODEL.lower()}", f"plans/last_used_at/{TYPED_MODEL.lower()}"]
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         controller_on(tmp_path, Clock(at(8, 12, 4)))
@@ -520,44 +517,35 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert at_the_moment() == ["inference_sets/observation", *typed], (
             "an inference's end wrote what it started with again, or not the observation that came into use")
         assert st.settings().value("inference_sets/observation") == "20261008T140000"
-        assert first.apply_quietly("NADROWSKI", {})
-        assert at_the_moment() == plans, "a draft of today's design wrote more than the plan last used"
-        prior_page.show_view("build")
-        prior_page.bounds_picker.restore_key("master.txt")
-        prior_page.names.name.setText("retrain_prior")
-        prior_page.read_facts()
-        prior_page.main_pressed()
-        assert built.started.wait(5) and at_the_moment() == [], "a prior's build wrote as it started"
-        made = _prior_artifact(default_store(), _nad_cfg(), name="retrain_prior").id
-        built.release(default_store().load_prior(_nad_cfg(), made))
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert at_the_moment() == plans, "a draft of today's design remembered the prior's picks"
-        # a posterior of today's design, as a chain of today's design loads one: the Training step trains it no more
-        screen.take_posterior(SimpleNamespace(kind="posterior", id="20261008T130000", name="retrain", manifest=None))
-        assert at_the_moment() == ["inference_posterior/posterior", *plans]
+        # a narrowing round on sets of recordings, from the posterior on sets of recordings in use
+        from core.SBI import set_rounds
         narrowed = screen.tsnpe_panel
-        observed = write_observation(default_store(), screen.session.cfg, name="cell_b")
-        monkeypatch.setattr(ArtifactStore, "load_observation", lambda store, cfg, ref: SimpleNamespace(
-            kind="observation", id=ref, name="cell_b"))
+        observed = write_set_observation(default_store(), typed_cfg(), name="cell_b")
         window.go_to("inference", "narrowing")
         narrowed.read_facts()
         narrowed.obs_picker.restore_key(observed)
         narrowed.names.name.setText("retrain_round1")
-        narrowed.form.rows["num_runs"].widget.setText("321")
+        narrowed.form.rows["pass_rows"].widget.setText("4096")
+        narrowed.form.rows["wall_s"].widget.set_value(7200)
         narrowed.read_facts()
         assert at_the_moment() == [], "the round's choices were written as they were made"
         rounds = StandIn(word="Narrowing round")
-        monkeypatch.setattr(orchestrator, "tsnpe_round", rounds)
+        monkeypatch.setattr(set_rounds, "round_sets", rounds)
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda _store, _cfg, ref: SimpleNamespace(
+            kind="observation", id=ref, name="cell_b", manifest=SimpleNamespace(body={"mode": "sets"}, created=None),
+            recordings=()))
         narrowed._main_clicked()
         assert rounds.started.wait(5), narrowed.foot.reason.text()
-        assert at_the_moment() == ["inference_tsnpe/num_runs", "inference_tsnpe/observation",
-                                   "inference_tsnpe/run_size_cap", *plans]
+        assert at_the_moment() == ["inference_sets/round/observation", "inference_sets/round/wall_s", *typed]
         held = st.settings()
-        assert [held.value(f"inference_tsnpe/{key}") for key in ("observation", "num_runs", "run_size_cap")] == [
-            observed, "321", "0"], "the round's choices were not written as they started"
-        rounds.release(SimpleNamespace(kind="posterior", id="20261008T150000", name="retrain_round1", manifest=None))
+        assert [held.value(f"inference_sets/round/{key}") for key in ("observation", "wall_s")] == [
+            observed, "7200.0"], "the round's choices were not written as they started"
+        rounds.release(SimpleNamespace(kind="posterior", id="20261008T150000", name="retrain_round1", region=None,
+                                       manifest=SimpleNamespace(body={"mode": "sets"}, parents={}, created=None)))
         turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert at_the_moment() == ["inference_posterior/posterior", *plans]
+        assert at_the_moment() == ["inference_sets/posterior", *typed], (
+            "the narrowed posterior that came into use was not remembered as the set posterior last in use")
+        assert st.settings().value("inference_sets/posterior") == "20261008T150000"
         window._save_state()
         closing = at_the_moment()
         groups = {key.split("/")[0] for key in closing}
@@ -1372,6 +1360,9 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
             "observations": check_forms.STEP_OBSERVATIONS, "rows": check_forms.INPUT_USE_ROWS}),
         ("inference_tsnpe", "tsnpe_panel", {
             "hpd_level": _tr.DEFAULT_HPD, "n_directions": _tr.DEFAULT_N_DIRECTIONS}),
+        ("inference_sets/round", "tsnpe_panel", {
+            "pass_rows": set_readings.PASS_ROWS, "validation_rows": set_readings.VALIDATION_ROWS,
+            "max_passes": set_readings.MAX_PASSES}),
     )
 
     def stale(default):
@@ -1419,6 +1410,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     qs.setValue("inference_posterior/num_runs", "1234")
     qs.setValue("inference_sets/trainings", "5")
     qs.setValue("inference_tsnpe/num_runs", "4321")
+    qs.setValue("inference_sets/round/wall_s", "7200.0")
     # the recording lengths of an older Inference page, one per form, and its drive amplitude: blank at every launch
     for old in ("sim_tobs", "exp_tobs", "chi_tobs", "chi_f0_si"):
         qs.setValue(f"inference_infer/{old}", "7.5")
@@ -1433,7 +1425,9 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     assert relaunched.prior_panel.typed_tick.isChecked() is False
     assert relaunched.posterior_panel.form.rows["trainings"].value() == 5, "the trainings to average are remembered"
     assert "num_runs" not in relaunched.posterior_panel.form.rows, "today's batches stand on the Training step again"
-    assert relaunched.tsnpe_panel.form.rows["num_runs"].value() == 4321, "the round's budget is remembered"
+    assert "num_runs" not in relaunched.tsnpe_panel.form.rows, "today's batches stand on the round's step again"
+    assert relaunched.tsnpe_panel.form.rows["wall_s"].value() == 7200.0, (
+        "the time for each of the round's trainings is remembered")
 
     # (c) nothing writes them: every knob box edited, the four panels saved into a file of their own
     for _group, attr, keys in knobs:
@@ -1445,7 +1439,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
         panel.save_settings(out)
     out.sync()
     expected = {"inference_prior": set(), "inference_posterior": set(), "inference_sets": set(),
-                "inference_validate": set(), "inference_tsnpe": set()}
+                "inference_validate": set(), "inference_tsnpe": set(), "inference_sets/round": set()}
     for group, keys in expected.items():
         out.beginGroup(group)
         written = set(out.childKeys())
@@ -1455,15 +1449,17 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
 
 def test_the_round_restores_its_observation_and_budget_only(monkeypatch):
     """The narrowing round puts back what the remembered table keeps of it, as a round started with them wrote it: the
-    observation, chosen in its list, and the batches and the simulations per batch, as their rows' values, each marked
-    kept from last time; nothing else. The region's level and its directions, and the network, are science settings and
-    open at their usual values, whatever an older build wrote under their keys. A budget that is no whole number is
-    passed over, and costs the observation nothing; with no observation remembered, none is chosen.
+    observation on sets of recordings, chosen in its list, and the time for each of its trainings, as its row's value,
+    each marked kept from last time; nothing else. The region's level and its directions, and the trainings' sizes, are
+    science settings and open at their usual values, whatever an older build wrote under their keys, and the keys an
+    older build kept of today's narrowing round (its observation, its batches) are read by nothing. A time that is no
+    number of seconds, or under a minute, is passed over, and costs the observation nothing; with no observation
+    remembered, none is chosen.
 
     The last leg pins the defect class, not the instance: every page with a restore_settings of its own calls it from
     its own __init__."""
     import types
-    from core import config
+    from core.gui import set_readings
     from core.gui import settings as st
     from core.gui.panels.inference import tsnpe_tab
     from core.gui.panels.inference.config_tab import ConfigPanel
@@ -1477,16 +1473,16 @@ def test_the_round_restores_its_observation_and_budget_only(monkeypatch):
     from tests._fixtures import code_only, qt_app
 
     qt_app()
-    # Two complete observations, so a restored pick is told from none. The store is stubbed at the list's one seam;
-    # each row carries exactly what its refresh reads.
+    # Two complete observations on sets of recordings, so a restored pick is told from none. The store is stubbed at the
+    # list's one seam; each row carries exactly what its refresh reads.
     listed = [types.SimpleNamespace(complete=True, finished=True, label=label, id=id_, created="2026-09-16T12:00:00",
-                                    mode="spontaneous", width=50, amortized=None)
+                                    mode="sets", width=None, amortized=None)
               for label, id_ in (("first", "20260916T120000"), ("second", "20260916T130000"))]
     store = types.SimpleNamespace(list=lambda kind: list(listed) if kind == "observation" else [])
     monkeypatch.setattr(StorePicker, "_resolved_store", lambda self: store)
-    usual = {"hpd_level": _tr.DEFAULT_HPD, "n_directions": _tr.DEFAULT_N_DIRECTIONS,
-             "num_runs": config.TRAINING_NUM_RUNS, "run_size_cap": config.TRAINING_RUN_SIZE,
-             "hidden_features": config.NSF_HIDDEN_FEATURES, "num_transforms": config.NSF_NUM_TRANSFORMS}
+    usual = {"hpd_level": _tr.DEFAULT_HPD, "n_directions": _tr.DEFAULT_N_DIRECTIONS, "wall_s": set_readings.WALL_S,
+             "pass_rows": set_readings.PASS_ROWS, "validation_rows": set_readings.VALIDATION_ROWS,
+             "max_passes": set_readings.MAX_PASSES}
 
     def values(page):
         return {key: page.form.rows[key].value() for key in usual}
@@ -1497,28 +1493,30 @@ def test_the_round_restores_its_observation_and_budget_only(monkeypatch):
     page = first.tsnpe_panel
     assert page.obs_picker.key() == "" and values(page) == usual, (page.obs_picker.key(), values(page))
 
-    # (b) what a round wrote, beside what an older build wrote under the science settings' keys: the observation and the
-    # budget come back, kept from last time; the rest opens at its usual values
+    # (b) what a round wrote, beside what an older build wrote under the science settings' keys and of today's round:
+    # the observation and the time come back, kept from last time; the rest opens at its usual values
     qs = st.settings()
-    for key, value in ((tsnpe_tab.OBSERVATION_KEY, "20260916T130000"), (tsnpe_tab.NUM_RUNS_KEY, "1234"),
-                       (tsnpe_tab.RUN_SIZE_KEY, "512"), ("inference_tsnpe/hpd", "0.5"),
-                       ("inference_tsnpe/n_dirs", "3"), ("inference_tsnpe/hpd_level", "0.5")):
+    for key, value in ((tsnpe_tab.ROUND_OBSERVATION_KEY, "20260916T130000"), (tsnpe_tab.ROUND_WALL_S_KEY, "7200.0"),
+                       ("inference_tsnpe/observation", "20260916T120000"), ("inference_tsnpe/num_runs", "1234"),
+                       ("inference_tsnpe/hpd", "0.5"), ("inference_tsnpe/n_dirs", "3"),
+                       ("inference_tsnpe/hpd_level", "0.5"), ("inference_sets/round/pass_rows", "8")):
         qs.setValue(key, value)
     qs.sync()
     second = build_inference()
     again = second.tsnpe_panel
     assert again.obs_picker.key() == "20260916T130000", "the observation is a selection: put back as the page is built"
-    assert values(again) == {**usual, "num_runs": 1234, "run_size_cap": 512}, values(again)
-    assert [again.form.rows[key].kept for key in ("observation", "num_runs", "run_size_cap", "hpd_level")] == [
-        True, True, True, False]
+    assert values(again) == {**usual, "wall_s": 7200.0}, values(again)
+    assert [again.form.rows[key].kept for key in ("observation", "wall_s", "hpd_level", "pass_rows")] == [
+        True, True, False, False]
 
-    # (c) a budget that is no whole number: passed over, and the observation still comes back
-    for key in (tsnpe_tab.NUM_RUNS_KEY, tsnpe_tab.RUN_SIZE_KEY):
-        qs.setValue(key, "")
-    qs.sync()
-    third = build_inference()
-    assert values(third.tsnpe_panel) == usual, values(third.tsnpe_panel)
-    assert third.tsnpe_panel.obs_picker.key() == "20260916T130000", "a blank budget must not cost the observation"
+    # (c) a time that is no number of seconds, or under a minute: passed over, and the observation still comes back
+    for said in ("", "six hours", "30"):
+        qs.setValue(tsnpe_tab.ROUND_WALL_S_KEY, said)
+        qs.sync()
+        third = build_inference()
+        assert values(third.tsnpe_panel) == usual, (said, values(third.tsnpe_panel))
+        assert not third.tsnpe_panel.form.rows["wall_s"].kept, said
+        assert third.tsnpe_panel.obs_picker.key() == "20260916T130000", "a time passed over must not cost the observation"
 
     # (d) the defect class: a restore_settings its own __init__ never calls is dead code
     call = "self.restore_settings(settings.settings())"
@@ -1532,17 +1530,17 @@ def test_the_round_restores_its_observation_and_budget_only(monkeypatch):
 
 
 def test_consents_are_never_persisted(tmp_path):
-    """A CONSENT is answered per run and never remembered. The narrowing round's consent to a new simulation set beside a
-    saved one a setting away is a question asked at the stage's refusal, and the Inference page holds no consent at all,
+    """A CONSENT is answered per run and never remembered. The narrowing round asks none, since a round on sets of
+    recordings keeps no simulation set for a new one to stand beside, and the Inference page holds no consent at all,
     so an answer an older page's tick wrote is read by nothing.
 
     Three legs: no restore_settings names a consent; neither page holds a tick of one, and a save writes nothing for
     either; an old PRISM.ini that holds both answers opens the round, whose start hands no consent."""
     import types
     from PySide6.QtCore import QSettings
-    from core import orchestrator
     from core.gui import settings as st
     from core.gui.panels.inference.infer_tab import InferPanel
+    from core.SBI import set_rounds
     from core.gui.panels.inference.tsnpe_tab import TSNPEPanel
     from tests._fixtures import code_only, qt_app
 
@@ -1571,8 +1569,8 @@ def test_consents_are_never_persisted(tmp_path):
     sent = []
     again.dispatch = lambda fn, *args, **kwargs: (sent.append((fn, kwargs)), False)[1]
     knobs = again._read_knobs()
-    again._start(object(), object(), object(), types.SimpleNamespace(id="o1", name="o1"), knobs, new_run=False)
-    assert sent and sent[-1][0] is orchestrator.tsnpe_round and sent[-1][1]["new_run"] is False, sent
+    again._start(object(), object(), object(), types.SimpleNamespace(id="o1", name="o1"), knobs)
+    assert sent and sent[-1][0] is set_rounds.round_sets and "new_run" not in sent[-1][1], sent
 
 
 def test_get_bool_falls_back_on_an_unparseable_value():

@@ -25,8 +25,10 @@ _DOING = {"model": "Choose a model", "prior": "Choose a prior", "training": "Set
 # are counted and a deciding check that applies is still open
 _IN_HAND = ("model", "prior", "training", "checks", "infer")
 
-# the built-in models, as the window names them; a model of your own keeps the name it was stored under
-_MODEL_NAMES = {"NADROWSKI": "Nadrowski", "HOPF": "Hopf", "BP": "BP"}
+# the built-in models, as the window names them, the typed model of the hair bundle with its gating spring among them;
+# a model of your own keeps the name it was stored under
+_MODEL_NAMES = {"NADROWSKI": "Nadrowski", "HOPF": "Hopf", "BP": "BP",
+                "HAIRBUNDLEGATINGSPRING3D": "Hair bundle, gating spring, 3D (typed)"}
 
 # the experiment applied, as Home's sentence of what was in use last time says it, and its last words
 _EXPERIMENT = "the experiment {}"
@@ -72,9 +74,42 @@ def model_label(name) -> str:
 
 
 def _narrowed(posterior) -> bool:
-    """Whether the posterior in use came from a narrowing round: its network carries the region it was
-    narrowed to."""
+    """Whether the posterior in use came from a narrowing round: one on sets of recordings holds the region it was
+    narrowed to, one of today's design carries it in its network."""
+    if getattr(posterior, "region", None) is not None:
+        return True
     return getattr(getattr(posterior, "posterior", None), "truncation", None) is not None
+
+
+def _trained(posterior, named: str) -> str:
+    """What step 3 says it holds: the posterior by its name, then an average's count of trainings and whether it was
+    narrowed, "tier1_avg, average of 3", "bench_narrowed, average of 3, narrowed"."""
+    said = [named]
+    members = getattr(posterior, "members", None)
+    count = len(members) if isinstance(members, (list, tuple)) else 0
+    if count > 1:
+        said.append(f"average of {count:,}")
+    if _narrowed(posterior):
+        said.append("narrowed")
+    return ", ".join(said)
+
+
+def _kept_words(kept, what: str) -> "tuple[str, str] | None":
+    """A kept training, or a kept narrowing round (``what``, its word), as its step says it: its detail and its words
+    in the rail, by its place in an average and the pass or the epoch it holds: "Training 2 of 3 kept after pass 41",
+    "Unfinished: training 2 of 3, pass 41"; "Training kept after pass 41", "Unfinished: pass 41" for one of its own.
+    None for one that holds no count."""
+    if not isinstance(getattr(kept, "epoch", None), int) or isinstance(kept.epoch, bool):
+        return None
+    sets = getattr(kept, "sets", False)
+    unit = "pass" if sets else "epoch"          # a training on sets counts its passes
+    held = f"{unit} {kept.epoch:,}"
+    member, trainings = getattr(kept, "member", None), getattr(kept, "trainings", None)
+    if sets and isinstance(member, int) and isinstance(trainings, int) and trainings > 1:
+        place = f"training {member:,} of {trainings:,}"
+        whose = "" if what == "Training" else f" of the {what.lower()}"
+        return f"T{place[1:]}{whose} kept after {held}", f"Unfinished: {place}, {held}"
+    return f"{what} kept after {held}", f"Unfinished: {held}"
 
 
 def _state(key: str, marker: str, detail: str, rail_words: str, can_start: bool, pending: bool = False,
@@ -121,10 +156,9 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     while one is open; with none open and one that no run can pass for the posterior in use, "Attention" with its count,
     never in hand; with none it reads as before the checks were counted. ``kept`` is what the run history and the kept
     trainings offer step 3 (read by its attributes, as ``core.gui.continuing.Offer`` holds them; None for nothing): a
-    kept training to resume, after the epoch it holds (the pass, for one on sets of recordings), or a training to
-    continue, or stopped, with the batches its simulation set holds; anything else it offers changes no step.
-    ``kept_round`` is what they offer step 6, the same way: a kept narrowing round to resume, after the epoch it holds,
-    or a narrowing round to continue, with the batches its set holds.
+    kept training to resume, by its place in an average and the pass it holds (the epoch, for one of today's design);
+    anything else it offers changes no step. ``kept_round`` is what they offer step 6, the same way: a kept narrowing
+    round to resume.
 
     For each step the first rule that holds decides: a live run, a change not applied, what the step holds, for steps
     3 and 6 what is offered to them, which needs nothing first since a kept training names its own records and a
@@ -146,7 +180,7 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     holds = {
         "model": None if draft is None else model_label(getattr(draft, "model", None)),
         "prior": None if prior is None else named(prior),
-        "training": None if posterior is None else named(posterior) + (", narrowed" if narrowed else ""),
+        "training": None if posterior is None else _trained(posterior, named(posterior)),
         "checks": None,
         "infer": None if observation is None else named(observation),
         "narrowing": named(posterior) if narrowed else None,
@@ -197,33 +231,20 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
 
 
 def _unfinished(kept) -> "tuple[str, str] | None":
-    """What step 3 says of what is offered to it, its detail and its words in the rail; None for nothing it says, and
-    for anything offered to step 6."""
-    if getattr(kept, "step", "training") != "training":
+    """What step 3 says of what is offered to it, its detail and its words in the rail: a kept training to resume, by
+    its place in an average and its pass (``_kept_words``); None for nothing it says, and for anything offered to step
+    6."""
+    if getattr(kept, "step", "training") != "training" or getattr(kept, "kind", None) != "resume":
         return None
-    kind = getattr(kept, "kind", None)
-    if kind == "resume" and isinstance(getattr(kept, "epoch", None), int):
-        epoch = format(kept.epoch, ",")
-        unit = "pass" if getattr(kept, "sets", False) else "epoch"     # a training on sets counts its passes
-        return f"Training kept after {unit} {epoch}", f"Unfinished: {unit} {epoch}"
-    if kind in ("continue", "stopped") and isinstance(getattr(kept, "batch", None), int):
-        batch = format(kept.batch, ",")
-        return f"Simulations saved to batch {batch}", f"Unfinished: batch {batch}"
-    return None
+    return _kept_words(kept, "Training")
 
 
 def _round_unfinished(kept) -> "tuple[str, str] | None":
-    """What step 6 says of what is offered to it, its detail and its words in the rail; None for nothing it says."""
-    if getattr(kept, "step", None) != "narrowing":
+    """What step 6 says of what is offered to it, its detail and its words in the rail: a kept narrowing round to
+    resume, the same way; None for nothing it says."""
+    if getattr(kept, "step", None) != "narrowing" or getattr(kept, "kind", None) != "round":
         return None
-    kind = getattr(kept, "kind", None)
-    if kind == "round" and isinstance(getattr(kept, "epoch", None), int):
-        epoch = format(kept.epoch, ",")
-        return f"Narrowing round kept after epoch {epoch}", f"Unfinished: epoch {epoch}"
-    if kind == "continue" and isinstance(getattr(kept, "batch", None), int):
-        batch = format(kept.batch, ",")
-        return f"Simulations saved to batch {batch}", f"Unfinished: batch {batch}"
-    return None
+    return _kept_words(kept, "Narrowing round")
 
 
 def step_in_hand(states) -> str | None:
@@ -243,10 +264,8 @@ class Next:
     """Home's one next step: its heading, the sentence under it (none when the heading says it all), its main
     button's words, and the part and page the button opens; for a run whose end has not been seen, the run, whose
     page the button opens and whose end it acknowledges; and for a button that does something in place of opening a
-    place, what it does (``"continue_with_these"``: apply and load what was in use last time;
-    ``"continue_run"``: fill the forms from a training's history and continue it, or fit it again; ``"resume"``: resume
-    a kept training; ``"open_round"``: open the Narrowing round page on a kept round's row, resuming nothing;
-    ``"continue_round"``: fill the forms from a narrowing round's history and continue it, or fit it again) and the
+    place, what it does (``"continue_with_these"``: apply and load what was in use last time; ``"resume"``: resume a
+    kept training; ``"open_round"``: open the Narrowing round page on a kept round's row, resuming nothing) and the
     offer it takes (``offer``); and ``link``, the words of a link beside the button that opens the run's page, for a
     run whose end has not been seen and whose offer the button takes."""
     heading: str
@@ -285,9 +304,8 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
     its page and acknowledges it: "See the result" for a finished run, "Go to the run" for a stopped one, "See what
     happened" for a failure or a run not seen to end; but for a failure or a run not seen to end that something is
     offered for, the button takes the offer and "See what happened" stands beside it). Then the newest offer that can be
-    taken, a run stopped with its set unfinished passed over: continue a training or a narrowing round, fit it again,
-    resume a kept training, or for a kept narrowing round the page that lists it. Then, with no model chosen and a model
-    in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the step in
+    taken: resume a kept training, or for a kept narrowing round the page that lists it. Then, with no model chosen and
+    a model in use last time, what was in use last time, which the button applies and loads, staying on Home. Then the step in
     hand among ``states``, which reads the steps in their order (no model, no prior, no posterior, a deciding check that
     applies still open, no observation); otherwise nothing is waiting, and the narrowing round is offered, or Records
     once the posterior in use is a narrowed one."""
@@ -334,9 +352,7 @@ def next_step(session, states, *, run=None, picks=None, offers=(), checks=None) 
 #: The words of the link beside the button that takes the offer of a run whose end has not been seen.
 SEE_WHAT_HAPPENED = "See what happened"
 #: What the button does for each offer it takes, by the offer's kind and the step whose page takes it.
-_ACTIONS = {("continue", "training"): "continue_run", ("fit_again", "training"): "continue_run",
-            ("resume", "training"): "resume", ("round", "narrowing"): "open_round",
-            ("continue", "narrowing"): "continue_round", ("fit_again", "narrowing"): "continue_round"}
+_ACTIONS = {("resume", "training"): "resume", ("round", "narrowing"): "open_round"}
 #: Home's button for a kept narrowing round: it opens the round's page on its row.
 OPEN_ROUND_WORDS = "Open Narrowing round"
 
@@ -348,7 +364,7 @@ def action_of(offer) -> "str | None":
 
 
 def _takes(offer) -> bool:
-    """Whether Home's button can take ``offer``: one to continue, fit again, resume or open that nothing stops."""
+    """Whether Home's button can take ``offer``: one to resume or open that nothing stops."""
     return action_of(offer) is not None and not getattr(offer, "why_not", "")
 
 
@@ -361,16 +377,18 @@ def _button_of(offer) -> str:
 def _offered(offer) -> Next:
     """Home's next step for the offer ``offer``."""
     action = action_of(offer)
+    label = offer.label
+    trainings = getattr(offer, "trainings", None)
+    # A training of an average, a narrowing round's among them, by its place: "Next: resume training 2 of 3 of
+    # 'tier1_avg'", "Next: resume training 2 of 3 of the round 'tier1_round'".
+    placed = getattr(offer, "sets", False) and isinstance(trainings, int) and trainings > 1 and bool(label)
     if offer.kind == "round":
-        heading = (f"Next: resume the narrowing round {offer.label}" if getattr(offer, "named", True)
+        heading = (f"Next: resume {label[:1].lower()}{label[1:]}" if placed
+                   else f"Next: resume the narrowing round {label}" if getattr(offer, "named", True)
                    else "Next: resume the narrowing round")
         return Next(heading, offer.sentence, _button_of(offer), "inference", "narrowing", action=action, offer=offer)
-    if offer.step == "narrowing":
-        return Next("Next: continue the narrowing round", offer.sentence, offer.button, "inference", "narrowing",
-                    action=action, offer=offer)
-    label = offer.label
-    if offer.kind != "resume":
-        heading = "Next: continue the training"
+    if placed:
+        heading = f"Next: resume {label[:1].lower()}{label[1:]}"
     elif getattr(offer, "named", True):
         heading = f"Next: resume the training {label}".rstrip()
     else:                                        # Records' label of an unnamed one, read as part of the sentence

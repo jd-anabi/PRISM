@@ -34,14 +34,11 @@ HELP = {
                  "0.999 by default and deliberately generous: truncation permanently deletes prior "
                  "support, and no later round can recover it. A region that is too WIDE only costs "
                  "simulations.",
-    "tsnpe_dirs": "How many directions to truncate: the leading Fisher directions of a rotated "
-                  "posterior, best-constrained first, or the leading parameters, in box order, of an "
-                  "unrotated one; the rest keep full prior width. Truncating every axis would cut the "
-                  "least-constrained directions, which sit at or near the prior (in the last measured "
-                  "retrain n, temp and tau_c, which the recording sees only through noise, dominated "
-                  "them), on noise rather than on information. A direction whose t_scale loading is "
-                  "above 1/√d, d being the latent width (the number of inferred parameters), is "
-                  "skipped and the next one taken.",
+    "tsnpe_dirs": "How many directions to narrow: the principal axes of the posterior's draws at the "
+                  "observation, best-constrained first (in its standardized parameters); the rest keep "
+                  "full prior width. Narrowing every axis would cut the least-constrained directions, "
+                  "which sit at or near the prior, on noise rather than on information. At most the "
+                  "model's parameters.",
     "sweep_iters": "GLOBAL sweep rounds. Total candidates screened for stability = rounds x "
                    "candidates-per-round, so this is the coverage of the broad Sobol census that "
                    "SEEDS the local flood-fill. The sweep is ITERATION-bounded, which is why the "
@@ -68,27 +65,6 @@ HELP = {
                        "set only the GMM's component count: the GMM is then fitted to EVERY "
                        "accepted point, noise included, so this changes how many modes the prior "
                        "has, never which points it is fitted to.",
-    "flow_hidden": "Flow width: hidden units per spline transform. With a COMPLETE training "
-                   "checkpoint on disk this can be re-tried without re-simulating (~46 h against "
-                   "~57 h for a full run) — that is what the checkpoint is a cache for.",
-    "flow_transforms": "Flow depth: number of spline transforms. Same re-try economics as the width.",
-    "flow_lr": "Adam learning rate for the density estimator.",
-    "flow_patience": "Early-stopping patience in epochs. One measured run stopped at epoch 130 "
-                     "on a patience of 20, with its best validation loss at epoch 110.",
-    "num_runs": "How many training BATCHES to simulate. Each batch is one Sobol (t_scale, T_obs) "
-                "operating point that every row in it shares — so this is the data budget AND the "
-                "timescale/duration diversity of the training set, and it is what wall-clock scales "
-                "with. Raising it is the honest way to buy a better posterior. ⚠ It is part of the "
-                "training checkpoint's identity: changing it means an in-progress run cannot be "
-                "resumed.",
-    "run_size": "CEILING on simulations per batch; 0 = follow the hardware default. This is a VRAM "
-                "escape hatch, NOT a speed control — the SDE solver is kernel-launch-bound, so a "
-                "narrower batch is not faster (measured 7.37 s at 2048 against 7.74 s at 1024, i.e. "
-                "the smaller batch is slightly slower). Lowering it trades training rows for peak "
-                "memory about 1:1, and you have to raise Batches to get those rows back, which does "
-                "cost wall-clock. The per-batch splitter already handles the geometry tail, so reach "
-                "for this only if you see splitting on most batches. ⚠ Also part of the checkpoint "
-                "identity.",
     "chi_f0": "Non-dimensional drive amplitude for every χ probe, FIXED BY MEASUREMENT (config.CHI_F0: "
               "the largest amplitude that is still reproducible everywhere in the band while the "
               "bundle runs free -- the measurement record is the comment beside it in config.py). "

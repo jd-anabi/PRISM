@@ -190,10 +190,9 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
     place now: a bounds file, a cell, a units file and a plan from the folder of its kind to the model's own folder of
     them, a model's file from the folder of every model's into its own; a path of the layout of now, and any other, is
     joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. The paths the
-    suites' records named so are files of the tree now; and two readers of a record, a kept training's Resume and the
-    bounds file a prior was built on, read such a path at the file's place now."""
-    from types import SimpleNamespace
-    from core.gui.panels.inference import prior_tab, resume
+    suites' records named so are files of the tree now; and the window's reader of the bounds file a prior was built
+    on reads such a path at the file's place now."""
+    from core.gui.panels.inference import prior_tab
     root = config.RESOURCES_ROOT
     for recorded, now in (("Bounds/nadrowski/master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
                           ("Bounds/nadrowski/sub/x.txt", config.bounds_folder("NADROWSKI") / "sub" / "x.txt"),
@@ -210,10 +209,6 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
         assert config.resolve_recorded(recorded) == now, recorded
     for recorded in ("Bounds/nadrowski/master.txt", "Cells/nadrowski/master_weak.txt", "Units/nadrowski/units.txt"):
         assert config.resolve_recorded(recorded).is_file(), recorded
-    bounds = config.bounds_folder("NADROWSKI") / "master.txt"
-    sha = prov.sha256_file(bounds)
-    assert resume._input(SimpleNamespace(inputs={"bounds": {"path": "Bounds/nadrowski/master.txt", "sha256": sha}}),
-                         "bounds") == (bounds, sha)
     for recorded in ("Bounds/nadrowski/master.txt", "Models/nadrowski/bounds/master.txt"):
         assert prior_tab.recorded_file({"path": recorded}) == "master.txt", recorded
 
@@ -828,10 +823,8 @@ def test_identity_carries_truncation_always_and_feature_set_version_rekeys(monke
 def test_a_simulation_set_made_before_the_record_clock_is_never_one_setting_away(tmp_path):
     """A set simulated before the record clock joined the identity differs from today's in two entries, its format and
     its clock, so it is never offered as one setting away (a setting nobody can set, to continue rows that hold each
-    cell at another time scale); the run's log names it as differing in its format, and the window says it was made
-    by another version of PRISM."""
+    cell at another time scale); the run's log names it as differing in its format."""
     from core.artifacts.identity import FORMAT, SimulationIdentity
-    from core.gui import fields as gui_fields
     from core.SBI import clock, training_checkpoint as tc
     mine = SimulationIdentity.from_cfg(_nad_cfg(chi_mode=True), None, 4, 10).to_dict()
     assert FORMAT == "training-rows/5" and mine["format"] == FORMAT and mine["record_clock"] == clock.RECORD_CLOCK
@@ -841,7 +834,6 @@ def test_a_simulation_set_made_before_the_record_clock_is_never_one_setting_away
     assert tc.near_miss_siblings(mine, tmp_path) == []
     (row,) = tc.sibling_differences(mine, tmp_path)
     assert [one["field"] for one in row.fields] == ["format", "record_clock"]
-    assert gui_fields.difference_lines(row.fields, prior_label=lambda fp: None) == (gui_fields.OTHER_VERSION_TEXT,)
     assert f"{tc.identity_digest(before)} (10 batches, differs in format)" in tc.describe_siblings(mine, tmp_path)
 
 
@@ -849,9 +841,8 @@ def test_a_set_of_the_plain_step_on_the_record_clock_is_never_one_setting_away(t
     """A set simulated on the record clock with the plain step at every step, before the corrected step joined it,
     differs from today's in two entries, its format and its clock's name, so it is never offered as one setting
     away (a setting nobody can set, to continue rows another step made); the run's log names it as differing in
-    its format, and the window says it was made by another version of PRISM."""
+    its format."""
     from core.artifacts.identity import FORMAT, SimulationIdentity
-    from core.gui import fields as gui_fields
     from core.SBI import clock, training_checkpoint as tc
     mine = SimulationIdentity.from_cfg(_nad_cfg(chi_mode=True), None, 4, 10).to_dict()
     plain = dict(mine, format="training-rows/4", record_clock="frame-exact/1")
@@ -859,7 +850,6 @@ def test_a_set_of_the_plain_step_on_the_record_clock_is_never_one_setting_away(t
     assert tc.near_miss_siblings(mine, tmp_path) == []
     (row,) = tc.sibling_differences(mine, tmp_path)
     assert [one["field"] for one in row.fields] == ["format", "record_clock"]
-    assert gui_fields.difference_lines(row.fields, prior_label=lambda fp: None) == (gui_fields.OTHER_VERSION_TEXT,)
     assert f"{tc.identity_digest(plain)} (10 batches, differs in format)" in tc.describe_siblings(mine, tmp_path)
     assert ((FORMAT, clock.RECORD_CLOCK) == (mine["format"], mine["record_clock"])
             == ("training-rows/5", "frame-exact/2"))

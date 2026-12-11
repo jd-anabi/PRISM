@@ -877,21 +877,6 @@ def test_the_lead_beside_the_button_says_whether_the_page_can_lift_the_block(wor
     assert reason_beside(two, live=True, nothing_to_apply=False) == "A run is live. Only one runs at a time."
 
 
-# ── after a Resume ──
-@pytest.mark.parametrize("device, width, said", [
-    ("cpu", 2048, "Runs on the processor as the resumed training was kept, 2,048 simulations at a time, until step 1 "
-                  "or step 2 is applied again."),
-    ("cuda", 16384, "Runs on the graphics card as the resumed training was kept, 16,384 simulations at a time, until "
-                    "step 1 or step 2 is applied again."),
-    ("cpu", None, "Runs on the processor as the resumed training was kept, until step 1 or step 2 is applied again."),
-    ("meta", 64, ""), (None, 64, "")])
-def test_step_one_says_the_device_and_the_width_a_resume_runs_on(device, width, said):
-    """After a Resume step 1's "In use" adds the device the session now uses and, when it is the kept training's own,
-    its width, grouped by thousands; a device of no kind known says nothing."""
-    from core.gui.step_facts import resumed_words
-    assert resumed_words(device, width) == said
-
-
 def test_the_pre_run_checks_line_stands_after_the_memory_and_never_blocks():
     """What the frequency band and the audit read for the prior in use stands after how long the run takes and the
     memory limit, and before the other steps' changes, the name's and the fields' facts and the plan; whatever it says,
@@ -963,20 +948,24 @@ def test_what_stops_the_table_or_the_cell_blocks_as_an_edit_lifts_it():
 
 # ── the sixth step, the narrowing round ──
 #: What the round uses, as its facts are read with but where a test looks elsewhere.
-ROUND = dict(uses="Posterior retrain_posterior and its prior retrain_prior; observation cell_b, a simulated cell, 4.5 s.",
-             prior_own="retrain_prior", simulations=10_240_000)
+ROUND = dict(uses="Posterior retrain_posterior and its prior retrain_prior; observation cell_b, a simulated cell, 2 s.",
+             prior_own="retrain_prior", total="3 trainings of up to 6 hours each: about 18 hours on the graphics card.")
 
 
 def test_what_the_round_uses_is_named():
     """The round names what it uses: the posterior in use and its prior, the observation, where it came from and how
-    long it is; with one of the three missing, each missing one blocks, as a load or a run on the page lifts it."""
+    long its recordings are, when every one is as long; with one of the three missing, each missing one blocks, as a
+    load or a run on the page lifts it."""
     from core.gui.step_facts import round_facts, round_uses
-    body = {"source": {"kind": "simulated", "T_obs_s": 4.5}}
+    two = [{"length": 2.0}, {"length": 2.0}]
+    body = {"source": {"kind": "simulated", "recordings": two}}
     assert round_uses("retrain_posterior", "retrain_prior", "cell_b", body) == ROUND["uses"]
-    assert round_uses("retrain_posterior", "retrain_prior", "bench_3", {"source": {"kind": "experimental",
-                                                                                   "T_obs_s": 12.0}}) == (
+    assert round_uses("retrain_posterior", "retrain_prior", "bench_3", {"source": {
+        "kind": "experimental", "recordings": [{"length": 12.0}]}}) == (
         "Posterior retrain_posterior and its prior retrain_prior; observation bench_3, your own recordings, 12 s.")
-    assert round_uses("p", "q", "o", None) == "Posterior p and its prior q; observation o."
+    uneven = {"source": {"kind": "experimental", "recordings": [{"length": 12.0}, {"length": 4.0}]}}
+    for held in (None, uneven, {"source": {"kind": "simulated"}}, {"source": {"kind": "simulated", "T_obs_s": 4.5}}):
+        assert round_uses("p", "q", "o", held) == "Posterior p and its prior q; observation o.", held
     assert ("info", ROUND["uses"]) in _said(round_facts(**ROUND))
     held = round_facts(needs=("posterior", "prior", "observation"))
     assert [fact.blocks for fact in held if fact.blocks] == ["needs a posterior", "needs a prior",
@@ -1008,37 +997,21 @@ def test_a_posteriors_prior_no_longer_in_records_is_said_and_asks_for_no_load():
         "Cannot start yet: the prior in use is not the posterior's own.")
 
 
-def test_the_round_says_what_it_continues():
-    """A round simulates its own set, named with its simulations; filled to continue its set, it says the batch it
-    continues from in place of that."""
-    from core.gui.step_facts import ROUND_SIMULATIONS_TEXT, round_facts
-    assert ("info", ROUND_SIMULATIONS_TEXT.format(10_240_000)) in _said(round_facts(**ROUND))
-    held = _said(round_facts(**{**ROUND, "continuing_from": 236}))
-    assert ("info", "Continues this round's simulation set from batch 236.") in held
-    assert not any(sentence.startswith("Simulates") for _kind, sentence in held), held
-
-
-def test_the_rounds_simulations_line_never_claims_to_continue_a_trainings_set():
-    """The simulations' line of a round says it never continues a training's simulations, only its own set when the
-    same round runs again with the same settings: a region drawn when the round starts is part of the set's identity."""
-    from core.gui.step_facts import round_facts
-    said = [sentence for _kind, sentence in _said(round_facts(**ROUND)) if sentence.startswith("Simulates")]
-    assert said == ["Simulates 10,240,000 simulations in the round's own simulation set. A round never continues a "
-                    "training's simulations; if this same round was run before with the same settings, its saved "
-                    "simulations are continued."], said
-    assert not any("Resumes" in sentence or "skipped" in sentence for _kind, sentence in _said(round_facts(**ROUND)))
-
-
-def test_the_rounds_time_comes_from_earlier_rounds_or_says_there_is_none():
-    """The fit's length comes from the last narrowing round of this kind, with the pace of an epoch when one is known;
-    with no earlier round, the page says there is none, and never names the Training page's number."""
-    from core.gui.step_facts import round_how_long
-    expected = (40, "about 40 epochs: the last narrowing round of this kind, retrain_round1, ran 40")
-    assert round_how_long(expected, (120.0, "the last narrowing round of this size took about 2 minutes an epoch")) == (
-        "Fit: about 40 epochs of about 2 minutes: the last narrowing round of this kind, retrain_round1, ran 40.")
-    assert round_how_long(expected) == "Fit: about 40 epochs: the last narrowing round of this kind, retrain_round1, ran 40."
-    assert round_how_long(None) == "There is no earlier narrowing round to estimate the fit's length from."
-    assert "Training page" not in round_how_long(expected)
+def test_the_round_says_how_long_its_trainings_may_take_and_a_tight_region():
+    """A round says how long its trainings may take on the card, the posterior in use's count of them at the time each
+    is given, as the Training step says its own; a region tighter than 0.99 is an "Attention." that blocks nothing; and
+    the posterior made replacing the one in use is said. It says no simulation set, which a round on sets of recordings
+    never keeps."""
+    from core.gui.step_facts import REGION_TEXT, ROUND_RESULT_TEXT, round_facts, set_total_words
+    assert ROUND["total"] == set_total_words(3, 21600.0)
+    said = _said(round_facts(**ROUND))
+    assert ("info", ROUND["total"]) in said and ("warn", ROUND_RESULT_TEXT) in said, said
+    assert not any("simulation" in sentence.lower() for _kind, sentence in said), said
+    tight = round_facts(**ROUND, tight=True)
+    assert ("warn", REGION_TEXT.format(0.99)) in _said(tight)
+    assert REGION_TEXT.format(0.99) == ("Tighter than 0.99. Narrowing removes part of the prior for good; no later "
+                                        "round gets it back.")
+    assert reason_beside(tight, live=False, nothing_to_apply=False) == ""
 
 
 # ── step 3, Training, on sets of recordings ──

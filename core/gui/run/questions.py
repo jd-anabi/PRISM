@@ -48,12 +48,18 @@ DISCARDED_TEXT = "The training was discarded."
 GONE_TEXT = "The training was already gone."
 UNFOUND_TEXT = "Nothing was discarded: the run's history that names the training cannot be read."
 #: The question asked before a kept training is deleted where nothing has asked about it yet: by "Delete" on the
-#: Training step's list of kept trainings, and by "Discard" on the past view of a run whose kept training is offered.
-#: Its title, its sentence of the epochs deleted (one, or none counted), and its two answers, the safe one first.
+#: Training step's list of kept trainings and on the Narrowing round step's list of kept rounds, and by "Discard" on
+#: the past view of a run whose kept training is offered. Its titles, a training's and a narrowing round's; its
+#: sentence of the epochs deleted (one, or none counted), or of the passes, which a training on sets of recordings
+#: counts; and its two answers, the safe one first.
 DELETE_KEPT_TITLE = "Delete this kept training?"
+DELETE_ROUND_TITLE = "Delete this kept narrowing round?"
 DELETE_KEPT_TEXT = "The {} epochs kept are deleted; the next training starts from its first epoch."
 DELETE_KEPT_ONE_TEXT = "The 1 epoch kept is deleted; the next training starts from its first epoch."
 DELETE_KEPT_UNCOUNTED_TEXT = "The epochs kept are deleted; the next training starts from its first epoch."
+DELETE_SET_TEXT = "The {} passes kept are deleted; the next {} starts from its first pass."
+DELETE_SET_ONE_TEXT = "The 1 pass kept is deleted; the next {} starts from its first pass."
+DELETE_SET_UNCOUNTED_TEXT = "The passes kept are deleted; the next {} starts from its first pass."
 KEEP_IT, DELETE_IT = "Keep it", "Delete it"
 #: The words of the close question.
 CLOSE_TITLE = "Close PRISM?"
@@ -168,13 +174,21 @@ def keep_question(note, unit: str = "epoch") -> tuple[str, str]:
     return KEEP_QUESTION, beneath
 
 
-def delete_kept_question(epochs) -> Question:
+def delete_kept_question(epochs, *, sets: bool = False, round_: bool = False) -> Question:
     """The question asked before a kept training of ``epochs`` epochs is deleted (anything but a whole number above
-    nought: none counted): "Keep it" the safe answer, the other drawn as losing work, since what it deletes is the
-    training's every saved epoch."""
-    sentence = (DELETE_KEPT_UNCOUNTED_TEXT if not isinstance(epochs, int) or epochs <= 0 else
-                DELETE_KEPT_ONE_TEXT if epochs == 1 else DELETE_KEPT_TEXT.format(number_text(epochs)))
-    return Question(DELETE_KEPT_TITLE, sentence, "", KEEP_IT, DELETE_IT, True)
+    nought: none counted), or of ``epochs`` passes, with ``sets``, for a training on sets of recordings, a kept
+    narrowing round's with ``round_`` (one on sets of recordings): "Keep it" the safe answer, the other drawn as losing
+    work, since what it deletes is the training's every saved epoch or pass."""
+    counted = isinstance(epochs, int) and not isinstance(epochs, bool) and epochs > 0
+    if sets or round_:
+        what = "narrowing round" if round_ else "training"
+        sentence = (DELETE_SET_UNCOUNTED_TEXT.format(what) if not counted else
+                    DELETE_SET_ONE_TEXT.format(what) if epochs == 1 else
+                    DELETE_SET_TEXT.format(number_text(epochs), what))
+    else:
+        sentence = (DELETE_KEPT_UNCOUNTED_TEXT if not counted else
+                    DELETE_KEPT_ONE_TEXT if epochs == 1 else DELETE_KEPT_TEXT.format(number_text(epochs)))
+    return Question(DELETE_ROUND_TITLE if round_ else DELETE_KEPT_TITLE, sentence, "", KEEP_IT, DELETE_IT, True)
 
 
 def what_a_stop_keeps(word: str, name: str) -> str:
@@ -189,7 +203,7 @@ def set_stop_words(model) -> tuple[str, str]:
     pass and the pass in progress is lost (about its pace's worth of work); every training finished is kept; the
     trainings after it, and the average, are not made. During the averaging every training is kept and only the
     average is lost. Each is a sentence or two, after ``KEPT_LEAD`` and ``LOST_LEAD``; what goes on from what is kept
-    is said for a training, whose page offers it, never for a narrowing round of an average."""
+    is said for a training and for a narrowing round, whose run pages offer it."""
     count, member, saved = model.spec.members, model.member(), model.saved_pass()
     strips = model.members()
     done = [strip.number for strip in strips if strip.word == "Done"]
@@ -205,7 +219,7 @@ def set_stop_words(model) -> tuple[str, str]:
     if kept:
         said = ", and ".join(kept)
         said = said[:1].upper() + said[1:] + "."
-        if model.spec.word == "Training":          # what goes on from there on the run's page
+        if model.spec.word in ("Training", "Narrowing round"):          # what goes on from there on the run's page
             said += " Resume trains on from there." if saved else " Continue trains the trainings left."
     else:
         said = f"Nothing yet: no pass of {'the training' if one else f'training {number_text(member)}'} has been saved."

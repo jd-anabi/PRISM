@@ -1020,16 +1020,14 @@ class RunView(QWidget):
 
     def offer_past(self, offer) -> None:
         """What the past view of a run offers after a reopening (``offer``, as ``core.gui.continuing.Offer`` holds it;
-        None for nothing): "Continue from batch N" or "Fit again on the saved simulations", or "Resume the training"
-        with "Discard" beside it for the training the run kept; for a narrowing round it kept, "Resume the training"
-        alone, and under the page's sentence what that Resume loads and puts in use, as the round's row says it. A press
-        hands the offer to the window, as Home's button does; "Discard" deletes the kept training. A kept training, or a
-        kept round, that cannot be resumed is offered nothing: under the sentence, which says what the run kept then,
-        that it cannot be resumed now, why, and where it can be deleted. Until the page draws another run."""
+        None for nothing): "Resume the training" with "Discard" beside it for the training the run kept; for a narrowing
+        round it kept, "Resume the training" alone, and under the page's sentence what that Resume loads and puts in
+        use, when the offer says it. A press hands the offer to the window, as Home's button does; "Discard" deletes the
+        kept training. A kept training, or a kept round, that cannot be resumed is offered nothing: under the sentence,
+        which says what the run kept then, that it cannot be resumed now, why, and where it can be deleted. Until the
+        page draws another run."""
         self._past_offer = offer if offer is not None and not getattr(offer, "why_not", "") else None
         kind = getattr(self._past_offer, "kind", None)
-        if kind in ("continue", "fit_again"):
-            self.continue_button.setText(self._past_offer.button)
         if kind == "round" and getattr(self._past_offer, "loads", ""):
             self.notice.setText(self._past_offer.loads)
         if offer is not None and self._past_offer is None:
@@ -1222,8 +1220,7 @@ class RunView(QWidget):
         self.closing_line.setText(questions.CLOSING_SAVED_TEXT if keeps_open else questions.CLOSING_TEXT)
         failed = self._failed and self._mode == "ended"
         past = getattr(self._past_offer, "kind", None) if self._mode == "past" else None
-        continues = ((self._mode == "ended" and (self._continue_from is not None or self._continue_average))
-                     or past in ("continue", "fit_again"))
+        continues = self._mode == "ended" and (self._continue_from is not None or self._continue_average)
         # a kept narrowing round is resumed from here too, but deleted only on its row of the round's page, which asks
         resumes = (self._mode == "ended" and self._resumable) or past in ("resume", "round")
         main = "" if keeps else "primary"        # while Keep is asked, Keep is the main button and Resume beside it
@@ -1462,7 +1459,8 @@ class RunView(QWidget):
         if controller().is_live():
             self.say(LIVE_TEXT)
             return
-        question = questions.delete_kept_question(getattr(self._past_offer, "epoch", None))
+        question = questions.delete_kept_question(getattr(self._past_offer, "epoch", None),
+                                                  sets=getattr(self._past_offer, "sets", False))
         if not ask(self.window(), question.title, question.sentence, question.safe, question.other,
                    loses_work=question.loses_work):
             return

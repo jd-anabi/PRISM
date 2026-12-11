@@ -540,8 +540,8 @@ _RULE_TABLE = {
         _ROUND, {}, "training",
         ("done", "Done", "retrain_round, narrowed", "Done: retrain_round, narrowed", True, True),
         "Step 3, Training. Done: retrain_round, narrowed"),
-    "step 3, a posterior before a training that ended early": (
-        _TRAINED, {"kept": SimpleNamespace(kind="continue", batch=4)}, "training",
+    "step 3, a posterior before a kept training": (
+        _TRAINED, {"kept": SimpleNamespace(kind="resume", step="training", sets=True, epoch=4)}, "training",
         ("done", "Done", "retrain", "Done: retrain", True, True), "Step 3, Training. Done: retrain"),
     "step 3, a posterior with no prior in use": (
         {"draft": _DRAFT, "posterior": _POSTERIOR}, {}, "training",
@@ -550,14 +550,14 @@ _RULE_TABLE = {
         _MODEL, {}, "training",
         ("later", "To come", "Needs a prior", "Needs a prior", False, False),
         "Step 3, Training. To come: needs a prior"),
-    "step 3, a training that ended early": (
-        _WITH_PRIOR, {"kept": SimpleNamespace(kind="continue", batch=4)}, "training",
-        ("half", "Unfinished", "Simulations saved to batch 4", "Unfinished: batch 4", True, False),
-        "Step 3, Training. Unfinished: simulations saved to batch 4"),
-    "step 3, a training that ended early, its batch a large number": (
-        _WITH_PRIOR, {"kept": SimpleNamespace(kind="stopped", batch=9500)}, "training",
-        ("half", "Unfinished", "Simulations saved to batch 9,500", "Unfinished: batch 9,500", True, False),
-        "Step 3, Training. Unfinished: simulations saved to batch 9,500"),
+    "step 3, a kept training": (
+        _WITH_PRIOR, {"kept": SimpleNamespace(kind="resume", step="training", sets=True, epoch=4)}, "training",
+        ("half", "Unfinished", "Training kept after pass 4", "Unfinished: pass 4", True, False),
+        "Step 3, Training. Unfinished: training kept after pass 4"),
+    "step 3, a kept training, its pass a large number": (
+        _WITH_PRIOR, {"kept": SimpleNamespace(kind="resume", step="training", sets=True, epoch=9500)}, "training",
+        ("half", "Unfinished", "Training kept after pass 9,500", "Unfinished: pass 9,500", True, False),
+        "Step 3, Training. Unfinished: training kept after pass 9,500"),
     "step 3, in hand": (
         _WITH_PRIOR, {}, "training",
         ("now", "Now", "Setting up", "Now: setting up", True, False), "Step 3, Training. Now: setting up"),
@@ -774,7 +774,8 @@ def test_checks_is_in_hand_while_a_deciding_check_that_applies_is_open():
         assert [s.key for s in states if s.marker == "now"] == [in_hand], held
     states = chain.step_states(_session(**_WITH_PRIOR), live="training")
     assert chain.step_in_hand(states) == "training"
-    states = chain.step_states(_session(**_WITH_PRIOR), kept=SimpleNamespace(kind="continue", batch=4))
+    states = chain.step_states(_session(**_WITH_PRIOR),
+                               kept=SimpleNamespace(kind="resume", step="training", sets=True, epoch=4))
     assert chain.step_in_hand(states) == "training" and states[2].marker == "half"
     states = chain.step_states(_session(**_MODEL), pending=frozenset({"model"}))
     assert states[0].pending and [s.marker for s in states[:2]] == ["warn", "now"], (
@@ -789,14 +790,17 @@ def test_checks_is_in_hand_while_a_deciding_check_that_applies_is_open():
 
 
 def test_the_built_in_models_are_written_as_the_window_names_them():
-    """The three built-in models by their names on screen, a model of your own as it was stored, and the
-    window's table of names holds exactly the engine's built-in models (its list gains your own once loaded)."""
+    """The three built-in models by their names on screen, the typed three-dimensional model by its own, a model of
+    your own as it was stored, and the window's table of names holds exactly the engine's built-in models and the typed
+    model (its list gains your own once loaded)."""
     from core import config, registry
     assert chain.model_label("NADROWSKI") == "Nadrowski"
     assert chain.model_label("HOPF") == "Hopf"
     assert chain.model_label("BP") == "BP"
     assert chain.model_label("SHM") == "SHM"
-    assert sorted(chain._MODEL_NAMES) == sorted(m for m in config.VALID_MODELS if not registry.is_user_model(m))
+    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "Hair bundle, gating spring, 3D (typed)"
+    assert sorted(chain._MODEL_NAMES) == sorted([*(m for m in config.VALID_MODELS if not registry.is_user_model(m)
+                                                  and m != "HAIRBUNDLEGATINGSPRING3D"), "HAIRBUNDLEGATINGSPRING3D"])
     assert chain.model_label("") == chain.model_label(None) == chain.model_label(object()) == "unnamed"
 
 
@@ -807,9 +811,9 @@ _LIVE = ("and no other run can start until it ends. You can still move around an
 _LAST = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds="master_tier1.txt",
                         prior="20261001T222900", prior_words="the prior retrain_prior", posterior="20261003T031200",
                         posterior_words="the posterior retrain", plan="retrain")
-_LAST_SAID = ("Last time: the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file "
-              "master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain. Nothing is loaded "
-              "until you press the button.")
+_LAST_SAID = ("Last time: the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds "
+              "file master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain. Nothing is "
+              "loaded until you press the button.")
 
 
 def test_home_picks_its_one_next_step_in_order():
@@ -848,7 +852,7 @@ def test_home_picks_its_one_next_step_in_order():
         (_WITH_PRIOR, {}, None,
          ("Next: start a training", "The Training page says what it will cost before it starts.", "Set up training",
           "inference", "training", None)),
-        (_WITH_PRIOR, {"kept": SimpleNamespace(kind="continue", batch=4)}, None,
+        (_WITH_PRIOR, {"kept": SimpleNamespace(kind="resume", step="training", sets=True, epoch=4)}, None,
          ("Next: start a training", "The Training page says what it will cost before it starts.", "Set up training",
           "inference", "training", None)),
         (_TRAINED, {}, None,
@@ -904,28 +908,60 @@ def test_a_resumable_kept_set_training_makes_step_three_unfinished_after_its_pas
         "a kept training that cannot be resumed, or one of today's design, is offered to step 3")
 
 
+def test_the_rail_says_an_unfinished_averaged_training_by_its_training_and_pass():
+    """A kept training of an average says which training of how many it is and the pass it holds: step 3 "Training 2
+    of 3 kept after pass 41", in the rail "Unfinished: training 2 of 3, pass 41", and one of its own "Unfinished: pass
+    41"; a kept narrowing round of an average says it alike on step 6, "Training 2 of 3 of the narrowing round kept after
+    pass 41". Step 3 holding an average says "tier1_avg, average of 3", and a narrowed one ", narrowed" after it;
+    Checks holding the pass rule's count with none open says "Done: 3 of 3 designs passed"; and step 1 names the typed
+    three-dimensional model "Hair bundle, gating spring, 3D (typed)"."""
+    from core.gui.check_lineage import ChecksSummary
+    member = _offer("resume", kept="k", epoch=41, sets=True, member=2, trainings=3, average="tier1_avg")
+    state = chain.step_states(_session(**_MODEL), kept=member)[2]
+    assert (state.marker, state.detail, state.rail_words) == (
+        "half", "Training 2 of 3 kept after pass 41", "Unfinished: training 2 of 3, pass 41"), state
+    alone = _offer("resume", kept="k", epoch=41, sets=True)
+    state = chain.step_states(_session(**_MODEL), kept=alone)[2]
+    assert (state.detail, state.rail_words) == ("Training kept after pass 41", "Unfinished: pass 41"), state
+    kept_round = _offer("round", kept="r", epoch=41, sets=True, member=2, trainings=3, average="tier1_round",
+                        step="narrowing")
+    state = chain.step_states(_session(**_MODEL), kept_round=kept_round)[5]
+    assert (state.marker, state.detail, state.rail_words) == (
+        "half", "Training 2 of 3 of the narrowing round kept after pass 41", "Unfinished: training 2 of 3, pass 41"), (
+        state)
+    average = SimpleNamespace(name="tier1_avg", members=(1, 2, 3), region=None,
+                              posterior=SimpleNamespace(truncation=None))
+    state = chain.step_states(_session(**{**_TRAINED, "posterior": average}))[2]
+    assert (state.marker, state.rail_words) == ("done", "Done: tier1_avg, average of 3"), state
+    narrowed = SimpleNamespace(name="tier1_round", members=(1, 2, 3), region=SimpleNamespace(observation_digest="d"),
+                               posterior=SimpleNamespace(truncation=None))
+    states = chain.step_states(_session(**{**_TRAINED, "posterior": narrowed}))
+    assert (states[2].detail, states[5].detail) == ("tier1_round, average of 3, narrowed", "tier1_round"), states
+    summary = ChecksSummary(3, 3, False, False, False, True, "", "Passed at 3 of 3 designs", "",
+                            count_words="3 of 3 designs passed")
+    state = chain.step_states(_session(**_TRAINED), checks=summary)[3]
+    assert (state.marker, state.rail_words) == ("done", "Done: 3 of 3 designs passed"), state
+    assert chain.model_label("HAIRBUNDLEGATINGSPRING3D") == "Hair bundle, gating spring, 3D (typed)"
+    state = chain.step_states(_session(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D")))[0]
+    assert state.rail_words == "Done: Hair bundle, gating spring, 3D (typed)", state
+
+
 def test_a_kept_round_makes_step_six_unfinished_before_its_needs():
-    """A kept narrowing round that can be resumed turns step 6 to "Unfinished" after the epoch it holds, and a round
-    to continue after the batch its set holds, before what the step needs (a posterior, a prior, an observation), since
-    the press puts its own in use; it can start; step 3 is not touched by it, and step 6 holding a narrowed posterior
-    says that first."""
+    """A kept narrowing round on sets of recordings that can be resumed turns step 6 to "Unfinished" after the pass it
+    holds, before what the step needs (a posterior, a prior, an observation), since the press puts its own in use; it
+    can start; step 3 is not touched by it, and step 6 holding a narrowed posterior says that first."""
     from types import SimpleNamespace
-    for kept, want in ((_offer("round", kept="k", epoch=41, step="narrowing"),
-                        ("Narrowing round kept after epoch 41", "Unfinished: epoch 41")),
-                       (_offer("continue", run="r", batch=236, step="narrowing"),
-                        ("Simulations saved to batch 236", "Unfinished: batch 236"))):
-        for session in (_session(), _session(**_MODEL)):
-            states = chain.step_states(session, kept_round=kept)
-            state = states[5]
-            assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
-                "half", *want, True, False), (kept.kind, state)
-            assert states[2].marker != "half", "a kept round made step 3 unfinished"
-    for kind, held in (("round", dict(epoch=41)), ("continue", dict(batch=236))):
-        state = chain.step_states(_session(**_MODEL), kept=_offer(kind, step="narrowing", **held))[2]
-        assert state.marker != "half", kind
+    kept = _offer("round", kept="k", epoch=41, step="narrowing", sets=True)
+    for session in (_session(), _session(**_MODEL)):
+        states = chain.step_states(session, kept_round=kept)
+        state = states[5]
+        assert (state.marker, state.detail, state.rail_words, state.can_start, state.done) == (
+            "half", "Narrowing round kept after pass 41", "Unfinished: pass 41", True, False), state
+        assert states[2].marker != "half", "a kept round made step 3 unfinished"
+    state = chain.step_states(_session(**_MODEL), kept=kept)[2]
+    assert state.marker != "half", "a kept round handed to step 3 made it unfinished"
     narrowed = SimpleNamespace(name="retrain_round1", posterior=SimpleNamespace(truncation=object()))
-    state = chain.step_states(_session(**{**_TRAINED, "posterior": narrowed}),
-                              kept_round=_offer("round", kept="k", epoch=41, step="narrowing"))[5]
+    state = chain.step_states(_session(**{**_TRAINED, "posterior": narrowed}), kept_round=kept)[5]
     assert state.marker == "done", state
 
 
@@ -933,56 +969,46 @@ def test_home_picks_a_kept_round_in_its_order():
     """A kept round is one of the offers Home takes by their age: the newest offer that can be taken stands first,
     a kept round's like any other, above what was in use last time and the step in hand; one that cannot be resumed is
     passed over."""
-    last = SimpleNamespace(model="NADROWSKI", chi_mode=False, bounds=None, prior=None, posterior=None, plan=None,
-                           prior_words="", posterior_words="")
+    last = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds=None, prior=None,
+                           posterior=None, plan=None, prior_words="", posterior_words="")
     session = _session()
     states = chain.step_states(session)
-    kept_round = _offer("round", kept="k", epoch=41, label="retrain_round1", step="narrowing")
-    training = _offer("continue", run="r", batch=236)
+    kept_round = _offer("round", kept="k", epoch=41, label="retrain_round1", step="narrowing", sets=True)
+    training = _offer("resume", kept="t", epoch=7, label="retrain_3", sets=True)
     assert chain.next_step(session, states, picks=last, offers=(kept_round, training)).action == "open_round"
-    assert chain.next_step(session, states, picks=last, offers=(training, kept_round)).action == "continue_run"
-    refused = _offer("round", kept="k", epoch=41, step="narrowing", why_not="its code has changed")
+    assert chain.next_step(session, states, picks=last, offers=(training, kept_round)).action == "resume"
+    refused = _offer("round", kept="k", epoch=41, step="narrowing", sets=True, why_not="its code has changed")
     assert chain.next_step(session, states, picks=last, offers=(refused,)).action == "continue_with_these"
 
 
 def test_an_offers_action_is_read_from_its_kind_and_its_step():
     """What a button that takes an offer does is read from the offer's kind and the step whose page takes it, never
-    from its kind alone: a kept training resumes, a kept round opens its page, a round's history continues the round,
-    and a training's continues the training; anything else no button takes."""
-    for kind, step, want in (("resume", "training", "resume"), ("continue", "training", "continue_run"),
-                             ("fit_again", "training", "continue_run"), ("round", "narrowing", "open_round"),
-                             ("continue", "narrowing", "continue_round"), ("fit_again", "narrowing", "continue_round"),
-                             ("stopped", "training", None), ("stopped", "narrowing", None),
-                             ("round", "training", None), ("resume", "narrowing", None)):
+    from its kind alone: a kept training resumes and a kept round opens its page; an average to continue, which its
+    step's list continues, and the kinds of today's design, which the window offers no more, no button of Home's
+    takes."""
+    for kind, step, want in (("resume", "training", "resume"), ("round", "narrowing", "open_round"),
+                             ("average", "training", None), ("round", "training", None), ("resume", "narrowing", None),
+                             ("continue", "training", None), ("fit_again", "training", None),
+                             ("continue", "narrowing", None), ("stopped", "training", None)):
         assert chain.action_of(_offer(kind, step=step)) == want, (kind, step)
 
 
 def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
-    """The newest offer that can be taken stands above "Continue with these" and the step in hand: a training to
-    continue, a set to fit again, a kept training to resume by its name, a kept narrowing round by its name, opened on
-    the step that lists it with no command, a narrowing round to continue, an unnamed one by Records' label read as part
-    of the heading; a training stopped with its set unfinished, and a kept training that cannot be resumed, are passed
-    over, so Home stays ordinary after a stop."""
-    last = SimpleNamespace(model="NADROWSKI", chi_mode=False, bounds=None, prior=None, posterior=None, plan=None,
-                           prior_words="", posterior_words="")
+    """The newest offer that can be taken stands above "Continue with these" and the step in hand: a kept training to
+    resume by its name, a kept narrowing round by its name, opened on the step that lists it with no command, an unnamed
+    one by Records' label read as part of the heading; a kept training that cannot be resumed, and an offer of a kind
+    no button takes, are passed over, so Home stays ordinary."""
+    last = SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D", experiment="development", bounds=None, prior=None,
+                           posterior=None, plan=None, prior_words="", posterior_words="")
     session = _session()
     states = chain.step_states(session)
     for offer, want in (
-            (_offer("continue", run="r", batch=236), ("Next: continue the training", "what the continue says",
-                                                      "Continue from batch 236", "inference", "training",
-                                                      "continue_run")),
-            (_offer("fit_again", run="r", batch=10_000), ("Next: continue the training", "what the fit_again says",
-                                                          "Fit again on the saved simulations", "inference",
-                                                          "training", "continue_run")),
-            (_offer("resume", kept="k", epoch=41, label="retrain_3"), ("Next: resume the training retrain_3",
-                                                                       "what the resume says", "Resume", "inference",
-                                                                       "training", "resume")),
-            (_offer("round", kept="k", epoch=41, label="retrain_round1", step="narrowing"),
+            (_offer("resume", kept="k", epoch=41, label="retrain_3", sets=True),
+             ("Next: resume the training retrain_3", "what the resume says", "Resume", "inference", "training",
+              "resume")),
+            (_offer("round", kept="k", epoch=41, label="retrain_round1", step="narrowing", sets=True),
              ("Next: resume the narrowing round retrain_round1", "what the round says", "Open Narrowing round",
-              "inference", "narrowing", "open_round")),
-            (_offer("continue", run="r", batch=236, step="narrowing"),
-             ("Next: continue the narrowing round", "what the continue says", "Continue from batch 236", "inference",
-              "narrowing", "continue_round"))):
+              "inference", "narrowing", "open_round"))):
         found = chain.next_step(session, states, picks=last, offers=(offer,))
         assert (found.heading, found.sentence, found.button, found.part, found.page, found.action) == want, offer.kind
         assert found.offer is offer and found.link is None
@@ -990,7 +1016,7 @@ def test_home_names_the_newest_offer_above_what_was_in_use_last_time():
     unnamed = _offer("resume", kept="k", epoch=41, label="Unnamed unfinished training, 3 Oct 2026, 01:00", named=False)
     assert chain.next_step(session, states, picks=last, offers=(unnamed,)).heading == (
         "Next: resume the unnamed unfinished training, 3 Oct 2026, 01:00"), "an unnamed one's heading is no sentence"
-    passed = (_offer("stopped", run="r", batch=236), _offer("resume", kept="k", why_not="its set is gone"))
+    passed = (_offer("continue", run="r", batch=236), _offer("resume", kept="k", why_not="its record is torn"))
     found = chain.next_step(session, states, picks=last, offers=passed)
     assert (found.button, found.action, found.offer) == ("Continue with these", "continue_with_these", None)
     found = chain.next_step(session, states, offers=passed)
@@ -1006,25 +1032,19 @@ def test_the_next_step_of_a_failure_offers_the_button_and_a_link():
     for outcome, state in (("failed", "ended"), ("not seen to end", "not_seen")):
         status = RunStatus(state=state, word="Training", name="retrain_3", outcome=outcome, run=run,
                            place=("inference", "training"), sentence="It failed.")
-        own = _offer("continue", run=run, batch=236)
+        own = _offer("resume", run=run, kept="k", epoch=7, label="retrain_3", sets=True)
         found = chain.next_step(_session(), chain.step_states(_session()), run=status,
-                                offers=(_offer("resume", kept="k", run="another"), own))
+                                offers=(_offer("resume", kept="other", run="another", epoch=3, sets=True), own))
         assert (found.heading, found.button, found.action, found.link, found.run, found.offer) == (
-            "Next: see what happened to the training", "Continue from batch 236", "continue_run", "See what happened",
-            run, own), outcome
+            "Next: see what happened to the training", "Resume", "resume", "See what happened", run, own), outcome
         found = chain.next_step(_session(), chain.step_states(_session()), run=status,
-                                offers=(_offer("continue", run="another", batch=5),))
+                                offers=(_offer("resume", kept="other", run="another", epoch=3, sets=True),))
         assert (found.button, found.link, found.action) == ("See what happened", None, None), outcome
-        # a kept training of that run stays its own Resume
-        kept = _offer("resume", run=run, kept="k", epoch=7, label="retrain_3")
-        found = chain.next_step(_session(), chain.step_states(_session()), run=status, offers=(kept,))
-        assert (found.button, found.action, found.link, found.offer) == ("Resume", "resume", "See what happened",
-                                                                         kept), outcome
         # a kept narrowing round of a round's run opens its page and resumes nothing, as Home's button for one does
         round_run = "20261003T030211-narrowing-round"
         status = RunStatus(state=state, word="Narrowing round", name="retrain_round1", outcome=outcome, run=round_run,
                            place=("inference", "narrowing"), sentence="It failed.")
-        kept = _offer("round", run=round_run, kept="k", epoch=41, label="retrain_round1", step="narrowing")
+        kept = _offer("round", run=round_run, kept="k", epoch=41, label="retrain_round1", step="narrowing", sets=True)
         found = chain.next_step(_session(), chain.step_states(_session()), run=status, offers=(kept,))
         assert (found.heading, found.button, found.action, found.link, found.page, found.offer) == (
             "Next: see what happened to the narrowing round", "Open Narrowing round", "open_round",
@@ -1032,19 +1052,8 @@ def test_the_next_step_of_a_failure_offers_the_button_and_a_link():
     for outcome, button in (("stopped", "Go to the run"), ("finished", "See the result")):
         status = RunStatus(state="ended", word="Training", outcome=outcome, run=run, place=("inference", "training"))
         found = chain.next_step(_session(), chain.step_states(_session()), run=status,
-                                offers=(_offer("continue", run=run, batch=236),))
+                                offers=(_offer("resume", run=run, kept="k", epoch=7, sets=True),))
         assert (found.button, found.link) == (button, None), outcome
-
-
-def test_a_stopped_training_reads_unfinished_and_home_stays_ordinary():
-    """A training stopped with its set unfinished: step 3 reads "Unfinished: batch 236", and Home names the step in
-    hand, as after any stop."""
-    session = _session(**_WITH_PRIOR)
-    offers = (_offer("stopped", run="r", batch=236),)
-    states = chain.step_states(session, kept=offers[0])
-    assert states[2].rail_words == "Unfinished: batch 236"
-    found = chain.next_step(session, states, offers=offers)
-    assert (found.heading, found.button, found.offer) == ("Next: start a training", "Set up training", None)
 
 
 def test_the_first_time_holds_only_with_nothing_on_disk_and_nothing_loaded():
@@ -1113,28 +1122,31 @@ def test_a_live_run_and_an_unseen_end_come_before_continue_with_these():
 
 
 @pytest.mark.parametrize("picks, said", [
-    (dict(), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
-    (dict(experiment=None), "the model HAIRBUNDLEGATINGSPRING3D"),
-    (dict(experiment=""), "the model HAIRBUNDLEGATINGSPRING3D"),
+    (dict(), "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
+    (dict(experiment=None), "the model Hair bundle, gating spring, 3D (typed)"),
+    (dict(experiment=""), "the model Hair bundle, gating spring, 3D (typed)"),
     (dict(model="SHM"), "the model SHM, the experiment development"),
     (dict(model="NADROWSKI", experiment="largest", bounds="cell.txt"),
      "the model Nadrowski, the experiment largest, the bounds file cell.txt"),
     (dict(bounds="sub\\master_tier1.txt"),
-     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file sub/master_tier1.txt"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file "
+     "sub/master_tier1.txt"),
     (dict(bounds="master.txt", prior="p1", prior_words="the prior retrain_prior"),
-     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, the prior "
-     "retrain_prior"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file master.txt, "
+     "the prior retrain_prior"),
     (dict(bounds="master.txt", prior="p1", prior_words="the unnamed prior, 1 Oct 2026, 22:29", posterior="q1",
           posterior_words="the unnamed posterior, 3 Oct 2026, 03:12"),
-     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master.txt, the unnamed "
-     "prior, 1 Oct 2026, 22:29, the unnamed posterior, 3 Oct 2026, 03:12"),
-    (dict(plan="retrain"), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the plan retrain"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file master.txt, "
+     "the unnamed prior, 1 Oct 2026, 22:29, the unnamed posterior, 3 Oct 2026, 03:12"),
+    (dict(plan="retrain"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the plan retrain"),
     (dict(bounds="master_tier1.txt", prior="p1", prior_words="the prior retrain_prior",
           posterior="q1", posterior_words="the posterior retrain", plan="retrain"),
-     "the model HAIRBUNDLEGATINGSPRING3D, the experiment development, the bounds file master_tier1.txt, the "
-     "prior retrain_prior, the posterior retrain, the plan retrain"),
-    (dict(prior="p1", prior_words=""), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
-    (dict(posterior_words="the posterior retrain"), "the model HAIRBUNDLEGATINGSPRING3D, the experiment development"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development, the bounds file "
+     "master_tier1.txt, the prior retrain_prior, the posterior retrain, the plan retrain"),
+    (dict(prior="p1", prior_words=""), "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
+    (dict(posterior_words="the posterior retrain"),
+     "the model Hair bundle, gating spring, 3D (typed), the experiment development"),
 ], ids=["model and experiment", "no experiment", "a blank experiment", "a model of your own", "a built-in model's",
         "a sub-folder", "a prior", "unnamed records", "a plan", "everything", "a prior with no words",
         "words with no posterior"])
@@ -1228,8 +1240,8 @@ def _pressable(panel) -> list:
 
 
 def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_run, monkeypatch):
-    """No step is disabled. On four sessions -- an empty one; a model applied, as a chain of loads applies the
-    tiny run's model, which the first step's list holds while the step does; a configuration and a prior; and a
+    """No step is disabled. On four sessions -- an empty one; a draft of the tiny run's model held, a model of
+    today's design, as a test holds one (no press of the window applies one); a configuration and a prior; and a
     posterior with them, the tiny run's -- each of the six steps opens as the
     page shown, neither it nor the stack of the pages disabled, and the rail marks it; its main button is greyed
     exactly when the step cannot start, but that a rebuilt page may grey it for a reason of its own, which it says
@@ -1242,7 +1254,8 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     from core.gui import reported
     from core.gui.run.controller import RunController
     from core.gui.session import SbiSession
-    from tests._fixtures import all_asked, answer_chooser, build_window, forget_asked, install_config, qt_app
+    from tests._fixtures import (all_asked, answer_chooser, build_window, forget_asked, install_config, qt_app,
+                                 todays_draft)
     qt_app()
     started, raised = [], []
     # the controller's own start, which every page reaches whether or not its class goes through its base class's dispatch
@@ -1252,11 +1265,8 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     answer_chooser(monkeypatch, "")
     window = build_window()
     inference = window.part("inference")
-    first = inference.config_panel
     window.go_to("inference", "model")
-    assert first.apply_quietly("SBITEST", {})
-    draft = inference.session.draft
-    assert getattr(draft, "model", None) == "SBITEST" == first.model_combo.currentText(), "no model was applied"
+    draft = todays_draft("SBITEST")
     cfg = tiny_run.cfg.copy_for_run()
     cfg.clear_ground_truth()
 
@@ -1314,7 +1324,7 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(tiny_ru
     assert pressed, "no button of a step that cannot start was pressed"
 
 
-def test_refresh_gates_says_the_new_states_once_and_the_rail_and_home_hear_them(monkeypatch):
+def test_refresh_gates_says_the_new_states_once_and_the_rail_and_home_hear_them(monkeypatch, typed_listed):
     """One run of the gates runs every step's own gate first, in the steps' order, and then says the six steps'
     states once: the rules' own for the session, with the narrowing round's observation on offer as its held reading
     says. The rail's rows read them, and Home, in sight, reads its next step from them at once."""
@@ -1332,7 +1342,7 @@ def test_refresh_gates_says_the_new_states_once_and_the_rail_and_home_hear_them(
     window.setAttribute(Qt.WA_DontShowOnScreen)
     try:
         window.show()
-        inference.session = SbiSession(draft=SimpleNamespace(model="NADROWSKI"))
+        inference.session = SbiSession(draft=SimpleNamespace(model="HAIRBUNDLEGATINGSPRING3D"))
         heard.clear()
         inference.refresh_gates()
         states = chain.step_states(inference.session, label=record_words.label_of,
@@ -1413,8 +1423,9 @@ def test_home_says_check_the_posterior_with_the_headline():
         "1 of 3 deciding checks passed; 3 do not apply to this posterior")
     live = RunStatus(state="running", word="Check", name="Calibration", place=("inference", "checks"))
     assert chain.next_step(trained, states, run=live, checks=checks).heading == "Next: nothing until the check ends"
-    offer = _offer("continue", run="20261008T190211-training", batch=4, label="retrain")
-    assert chain.next_step(trained, states, offers=(offer,), checks=checks).heading == "Next: continue the training"
+    offer = _offer("resume", run="20261008T190211-training", kept="k", epoch=4, label="retrain", sets=True)
+    assert chain.next_step(trained, states, offers=(offer,), checks=checks).heading == (
+        "Next: resume the training retrain")
     passed = _summary(6, open_=False)
     assert chain.next_step(trained, chain.step_states(trained, checks=passed), checks=passed).heading == (
         "Next: run the posterior on a cell or on your recordings")

@@ -1962,9 +1962,13 @@ screen. [Browsing the store](getting-started.md#browsing-the-store) sets the two
 eight under `== <kind> ==` headings. The mode takes no flags.
 
 The columns are the window's, lower-cased: name and created for every kind; then progress and
-finished for a simulation cache, mode, width and amortized for a posterior, mode and width for an
-observation, variant for a diagnostic, and, for a kept training (`fit`), "for", passes and state;
-then the note. A directory with no usable manifest
+finished for a simulation cache, mode, design and amortized for a posterior, mode and design for an
+observation, check, design and result for a calibration and a diagnostic, and, for a kept training
+(`fit`), "for", passes and state; then the note. A record on sets of recordings says its mode as
+"sets", "sets, average of 3" or "sets, narrowed" and its design as the experiment it was made for (an
+observation's with its count of recordings, a check's as the design it was read at); a record of
+today's design shows its width as its design and a diagnostic of today's design its variant as its
+check. A directory with no usable manifest
 comes last, as `incomplete  <dir>  -- <reason>`. With no kind, the kinds that hold nothing are
 named on a trailing `nothing in:` line.
 

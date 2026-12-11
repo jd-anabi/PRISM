@@ -266,48 +266,18 @@ def _joined(words) -> str:
 def model_in_use(draft, units_said: str) -> tuple[str, str]:
     """What the first step holds, as "In use" says it: the model's name, and one sentence of the experiment it is
     trained for and what each recording is read by, then ``units_said``, the units and where they come from; ``("",
-    "")`` while it holds nothing. A draft a chain of today's design put in use, which names no experiment, says the
-    kind of observation and the rotation in place of the experiment. Read from the draft held, as a session's fields
-    are read: what it does not say is left out."""
+    "")`` while it holds nothing. Read from the draft held, as a session's fields are read: what it does not say is
+    left out."""
     if draft is None:
         return "", ""
     experiment = getattr(draft, "experiment", "")
-    if isinstance(experiment, str) and experiment:
-        parts = [TRAINED_FOR_TEXT.format(experiment, sets_words(getattr(draft, "sets", ()),
-                                                                getattr(draft, "learned", False) is True))]
-        if units_said:
-            parts.append(f"Units {units_said}.")
-        return model_label(getattr(draft, "model", None)), " ".join(parts)
     parts = []
-    numbers = [getattr(draft, name, None) for name in ("chi_n_freqs", "chi_k_pad", "chi_max_cycles")]
-    if getattr(draft, "chi_mode", None) is True:
-        if all(isinstance(number, (int, float)) and not isinstance(number, bool) for number in numbers):
-            parts.append(f"Frequency response, {numbers[0]} driven recordings in {numbers[1]} slots, lock-in limit "
-                         f"{numbers[2]:g} drive cycles.")
-        else:
-            parts.append("Frequency response.")
-    elif getattr(draft, "chi_mode", None) is False:
-        parts.append("Set by the bounds file.")
-    rotation = getattr(draft, "reparam_rotate", None)
-    if isinstance(rotation, bool):
-        parts.append("Rotation on." if rotation else "Rotation off.")
+    if isinstance(experiment, str) and experiment:
+        parts.append(TRAINED_FOR_TEXT.format(experiment, sets_words(getattr(draft, "sets", ()),
+                                                                    getattr(draft, "learned", False) is True)))
     if units_said:
         parts.append(f"Units {units_said}.")
     return model_label(getattr(draft, "model", None)), " ".join(parts)
-
-
-#: What step 1's "In use" adds after a Resume, while the session runs as the resumed training was kept.
-RESUMED_TEXT = "Runs on {} as the resumed training was kept{}, until step 1 or step 2 is applied again."
-RESUMED_WIDTH = ", {:,} simulations at a time"
-DEVICE_WORDS = {"cpu": "the processor", "cuda": "the graphics card"}
-
-
-def resumed_words(device: "str | None", width: "int | None") -> str:
-    """The sentence step 1's "In use" adds after a Resume: the device the session now uses, by the kind of device
-    ("cpu", "cuda"), and the width, when it is the kept training's own; "" for a device of no kind known."""
-    if device not in DEVICE_WORDS:
-        return ""
-    return RESUMED_TEXT.format(DEVICE_WORDS[device], RESUMED_WIDTH.format(width) if width else "")
 
 
 def model_facts(*, usable_reason: str, field_facts: Sequence[Fact], plan_lines: Sequence[Fact] = (),
@@ -1252,9 +1222,8 @@ ROUND_START_WORDS = "Start the narrowing round"
 REGION_WARN_BELOW = 0.99
 REGION_TEXT = "Tighter than {:g}. Narrowing removes part of the prior for good; no later round gets it back."
 DIRECTIONS_TEXT = "At most {0}: the model has {0} parameters."
-NETWORK_HELD_TEXT = "The posterior in use was trained at {} by {}."
-NETWORK_DIFFERS_TEXT = "The posterior in use was trained at {} by {}; this round trains {} by {}."
-ROTATION_REUSED_TEXT = "Rotation: the posterior's own is reused."
+#: What the Narrowing round step says of the trainings a round trains: the posterior in use's own count, never typed.
+ROUND_TRAININGS_TEXT = "Trainings: {}, as the posterior in use"
 CHANGED_TO_TEXT = "Changed to the observation just made, {}. Before: {}."
 #: Under the list while an observation a next step carried waits for the step's next reading of its list.
 CARRIED_TEXT = "The observation carried here, {}, is chosen once this step reads its list again."
@@ -1269,50 +1238,30 @@ NOT_OWN_PRIOR_TEXT = "This posterior was trained with {}; the prior in use is {}
 #: The same once that prior is no longer in Records: nothing that cannot be loaded is asked for.
 NOT_OWN_PRIOR_GONE_TEXT = ("This posterior was trained with a prior no longer in Records; the prior in use is {}. A "
                            "narrowing round refuses this pair.")
-ROUND_SIMULATIONS_TEXT = ("Simulates {:,} simulations in the round's own simulation set. A round never continues a "
-                          "training's simulations; if this same round was run before with the same settings, its saved "
-                          "simulations are continued.")
-ROUND_CONTINUES_TEXT = "Continues this round's simulation set from batch {:,}."
 ROUND_RESULT_TEXT = ("The posterior made here replaces the one in use in steps 3 to 5 and is valid only near this "
                      "observation.")
-NO_EARLIER_ROUND_TEXT = "There is no earlier narrowing round to estimate the fit's length from."
-ROUND_FIT_TEXT = "Fit: about {} epochs{}: {}."
 ROUND_IN_USE_TEXT = "In use from step 3 on: {}, narrowed around {}."
-ROUND_KEPT_TEXT = "The region kept {} % of the prior's draws."
 ROUND_CAME_FROM_TEXT = "The posterior it came from, {}, stays in Records; load it in step 3 to go back."
 CHECK_THIS_WORDS = "Check this posterior"
 SAME_OBSERVATION_WORDS = "Run inference on the same observation"
-NEW_SET_ROUND_TITLE = "Start the narrowing round beside a saved simulation set?"
-NEW_SET_ROUND_TEXT = "Starting now simulates this round from zero and leaves that set as it is."
-#: The question before a new narrowing round with the settings of a kept one: the kept one, then what each answer does.
-NEW_ROUND_TITLE = "Start a new narrowing round beside a kept one?"
-KEPT_ROUND_TEXT = "The narrowing round {} was kept after epoch {} with these settings."
-NEW_ROUND_TEXT = ("Resume it from the list on this page to train on from there. A new round starts its fit from the "
-                  "first epoch, leaves the kept one as it is, and takes its name.")
-#: The same, for a new round named otherwise than the kept one would name its posterior.
-NEW_ROUND_OWN_NAME_TEXT = ("Resume it from the list on this page to train on from there. A new round starts its fit "
-                           "from the first epoch and leaves the kept one as it is.")
-NEW_ROUND_OTHER = "Start a new round"
-
-
-def new_round_question(sentence: str, *, takes_name: bool = True) -> tuple[str, str, str, str]:
-    """The question before a narrowing round started with the settings of a kept one, ``sentence`` naming it: its
-    title, its text, the safe answer, preselected, and the other. The text says the new round takes the kept one's name
-    only when it does (``takes_name``): when the name typed is the name the kept round's posterior would take."""
-    return (NEW_ROUND_TITLE, f"{sentence} {NEW_ROUND_TEXT if takes_name else NEW_ROUND_OWN_NAME_TEXT}", CANCEL,
-            NEW_ROUND_OTHER)
+#: What a kept narrowing round's Resume does, as the step's list of kept rounds says it beneath them.
+ROUND_RESUME_TEXT = "Resume trains on in the region it was drawn in; the region is never drawn again."
 
 
 def round_uses(posterior: str, prior: str, observation: str, body) -> str:
     """What "Before you start" says the round uses: the posterior in use, its prior and the observation, by their
-    labels, and where the observation came from and its length, from its record's body."""
+    labels, and where the observation came from and its recordings' length, from its record's body, when every
+    recording is as long."""
     source = body.get("source") if isinstance(body, dict) else None
     source = source if isinstance(source, dict) else {}
     said = ROUND_SOURCE_WORDS.get(source.get("kind"), "")
-    try:
-        seconds = float(source.get("T_obs_s"))
-    except (TypeError, ValueError):
-        seconds = None
+    lengths = set()
+    for recording in source.get("recordings") or ():
+        try:
+            lengths.add(float(recording.get("length")))
+        except (AttributeError, TypeError, ValueError):
+            lengths.add(None)
+    seconds = lengths.pop() if len(lengths) == 1 else None
     tail = said.format(f"{seconds:g}") if said and seconds is not None and math.isfinite(seconds) else ""
     return ROUND_USES_TEXT.format(posterior, prior, observation, tail)
 
@@ -1321,38 +1270,27 @@ def narrows_around(posterior, digest) -> bool:
     """Whether a narrowing round from ``posterior``, the posterior in use as the session holds it (None for none), can
     be run around the observation whose digest is ``digest``: around any, unless the posterior was itself narrowed
     around one, and then around that one alone, by its digest. The round greys its list of observations by it, and an
-    inference's result offers to narrow around its observation by it."""
-    narrowed = getattr(getattr(posterior, "posterior", None), "x_obs_digest", None)
+    inference's result offers to narrow around its observation by it. A posterior trained on sets of recordings holds
+    that digest in its region, one of today's design in its posterior."""
+    narrowed = getattr(getattr(posterior, "region", None), "observation_digest", None)
+    if narrowed is None:
+        narrowed = getattr(getattr(posterior, "posterior", None), "x_obs_digest", None)
     return narrowed is None or digest == narrowed
 
 
-def round_how_long(expected, per_epoch=None) -> str:
-    """How long the round's fit should take, from the epochs the last narrowing round of this kind ran (``expected``,
-    its number and the words that say where it comes from, as the run's controller gives them) and the pace of an
-    epoch at this size (``per_epoch``, the run history's); with no earlier round, that there is none."""
-    try:
-        epochs, words = expected
-        epochs = int(epochs)
-    except (TypeError, ValueError):
-        return NO_EARLIER_ROUND_TEXT
-    source = str(words).split(": ", 1)[-1]
-    pace = _pace(per_epoch)
-    return ROUND_FIT_TEXT.format(epochs, f" of {about_words(pace[0])}" if pace else "", source)
-
-
-def round_facts(*, needs: Sequence[str] = (), uses: str = "", prior_own=None, simulations=None, continuing_from=None,
-                result: bool = True, checks: Sequence[Fact] = (), fit: str = "saved", how_long: str = "",
-                memory: str = "", others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
-                field_facts: Sequence[Fact] = (), plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
+def round_facts(*, needs: Sequence[str] = (), uses: str = "", prior_own=None, total: str = "", tight: bool = False,
+                result: bool = True, memory: str = "", uncommitted: Sequence[str] = (),
+                others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
+                plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the sixth step, in the order of its table, those that block first. ``needs``: what is missing of
     "posterior", "prior" and "observation", each blocking until a load or a run brings it. ``uses``: what the round
     uses. ``prior_own``: the prior in use by its label when it is the posterior's own, ``(the prior it was trained
     with, the prior in use)`` by their labels when it is not, which blocks, the first "" for a prior no longer in
-    Records, which a sentence of its own says; None when nothing can be said. ``simulations``: the
-    simulations the round makes, or with ``continuing_from`` the batch its own set is continued from. ``result``: that
-    the posterior made replaces the one in use. ``checks``: the two checks' line for the prior in use. ``fit``: "saved"
-    or "never", how a stop of the fit ends. Then how long, the memory, the other steps' changes not applied, the names',
-    the fields' and the plan's facts. Reads nothing."""
+    Records, which a sentence of its own says; None when nothing can be said. ``total``: how long the round's trainings
+    may take on the card. ``tight``: the region's level is under ``REGION_WARN_BELOW``, a warning that never blocks.
+    ``result``: that the posterior made replaces the one in use. Then the memory limit, each file under the model's
+    folder git does not hold as committed (``uncommitted``), a warning that never blocks, the other steps' changes not
+    applied, the names', the fields' and the plan's facts. Reads nothing."""
     blocks = {"posterior": (NEEDS_A_POSTERIOR, NEEDS_A_POSTERIOR_BLOCKS),
               "prior": (NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS),
               "observation": (NEEDS_AN_OBSERVATION, NEEDS_AN_OBSERVATION_BLOCKS)}
@@ -1365,16 +1303,15 @@ def round_facts(*, needs: Sequence[str] = (), uses: str = "", prior_own=None, si
         trained_with, in_use = prior_own
         facts.append(Fact("err", NOT_OWN_PRIOR_TEXT.format(trained_with, in_use, trained_with) if trained_with
                           else NOT_OWN_PRIOR_GONE_TEXT.format(in_use), OTHER_PRIOR_BLOCKS))
-    if continuing_from is not None and _whole(continuing_from) is not None:
-        facts.append(Fact("info", ROUND_CONTINUES_TEXT.format(continuing_from)))
-    elif _whole(simulations) is not None:
-        facts.append(Fact("info", ROUND_SIMULATIONS_TEXT.format(simulations)))
+    if total:
+        facts.append(Fact("info", total))
+    if tight:
+        facts.append(Fact("warn", REGION_TEXT.format(REGION_WARN_BELOW)))
     if result:
         facts.append(Fact("warn", ROUND_RESULT_TEXT))
-    facts += list(checks)
-    facts += [Fact("warn", FIT_LOST_TEXT)] if fit == "never" else [Fact("info", FIT_SAVED_TEXT),
-                                                                    Fact("info", READ_BACK_TEXT)]
-    facts += [Fact("info", said) for said in (how_long, memory) if said]
+    if memory:
+        facts.append(Fact("info", memory))
+    facts += [Fact("warn", UNCOMMITTED_TEXT.format(path)) for path in uncommitted]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))
 

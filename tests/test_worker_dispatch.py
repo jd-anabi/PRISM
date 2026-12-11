@@ -1544,11 +1544,11 @@ def test_columns_for_names_all_seven_kinds_after_name_and_created():
     assert set(at._EXTRA_COLUMNS) == set(KIND_DIRS), "a kind has no column list (or has a stale one)"
     assert columns_for("prior") == ("Name", "Created", "Note")
     assert columns_for("simulation") == ("Name", "Created", "Progress", "Finished", "Note")
-    assert columns_for("posterior") == ("Name", "Created", "Mode", "Width", "Amortized", "Note")
-    assert columns_for("observation") == ("Name", "Created", "Mode", "Width", "Note")
-    assert columns_for("calibration") == ("Name", "Created", "Note")
+    assert columns_for("posterior") == ("Name", "Created", "Mode", "Design", "Amortized", "Note")
+    assert columns_for("observation") == ("Name", "Created", "Mode", "Design", "Note")
+    assert columns_for("calibration") == ("Name", "Created", "Check", "Design", "Result", "Note")
     assert columns_for("inference") == ("Name", "Created", "Note")
-    assert columns_for("diagnostic") == ("Name", "Created", "Variant", "Note")
+    assert columns_for("diagnostic") == ("Name", "Created", "Check", "Design", "Result", "Note")
     assert columns_for("fit") == ("Name", "Created", "For", "Passes", "State", "Note")
     for kind in KIND_DIRS:
         cols = columns_for(kind)
@@ -1569,11 +1569,20 @@ def test_cells_for_renders_each_kind_from_the_summary_alone():
         assert cells[-1] == "a note", kind
     assert cells_for("prior", _row("prior")) == ("run-a", "2026-09-14T10:22:31", "a note")
     assert cells_for("calibration", _row("calibration", note="")) == (
-        "run-a", "2026-09-14T10:22:31", "")
+        "run-a", "2026-09-14T10:22:31", "", "", "", "")
+    # a record of today's design shows its width as its design, and a diagnostic its variant as its check
     assert cells_for("observation", _row("observation", mode="chi", width=18)) == (
         "run-a", "2026-09-14T10:22:31", "chi", "18", "a note")
     assert cells_for("diagnostic", _row("diagnostic", variant="laplace")) == (
-        "run-a", "2026-09-14T10:22:31", "laplace", "a note")
+        "run-a", "2026-09-14T10:22:31", "laplace", "", "", "a note")
+    # a record on sets of recordings: an average's count and its experiment, a narrowed one's, and a check by the
+    # Checks step's words for it, its design and whether it passed
+    assert cells_for("posterior", _row("posterior", mode="sets", members=3, design="development", amortized=True)) == (
+        "run-a", "2026-09-14T10:22:31", "sets, average of 3", "development", "amortized", "a note")
+    assert cells_for("posterior", _row("posterior", mode="sets", design="development", amortized=False))[2:5] == (
+        "sets, narrowed", "development", "narrowed")
+    assert cells_for("diagnostic", _row("diagnostic", check="step", design="bench", result="passed")) == (
+        "run-a", "2026-09-14T10:22:31", "Step check", "The bench design", "Passed", "a note")
     # ablation records variant=None deliberately (core/diagnostics/ablation.py:206): blank, not "None"
     assert cells_for("diagnostic", _row("diagnostic", variant=None))[2] == ""
     # an observation carries no amortization, so it gets no such column at all

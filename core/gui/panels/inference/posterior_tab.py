@@ -42,7 +42,7 @@ from core.artifacts import Accept, default_store
 from core.artifacts.provenance import uncommitted_under
 from core.refusals import Refusal
 
-from ... import check_lineage, continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
+from ... import continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
 from ...memory_limit import limit_words, memory_limit_in_force
 from ...remembered import SETS_POSTERIOR_KEY, TRAININGS_KEY, WALL_S_KEY, put_many
 from ...reported import reported
@@ -443,11 +443,6 @@ class PosteriorPanel(StepPage):
                                   others_pending=self._others_pending(), name_facts=names,
                                   field_facts=field_facts, plan_lines=self.plan_lines())
 
-    def _pre_run_rows(self) -> "tuple | None":
-        """The checks' rows for the prior in use alone, as the screen last read them; None before its first reading."""
-        rows = getattr(self._screen, "pre_run_rows", None)
-        return rows() if callable(rows) else None
-
     def _load_facts(self) -> tuple:
         """The facts of the load view: what blocks a load, the prior the posterior selected was trained with against the
         prior in use, the experiment it was trained for against step 1's, and what the pass rule said of it, as the
@@ -778,7 +773,7 @@ class PosteriorPanel(StepPage):
         if controller().is_live():
             return
         offer = next((offer for offer in self.kept_offers() if offer.kept == ident), None)
-        question = questions.delete_kept_question(getattr(offer, "epoch", None))
+        question = questions.delete_kept_question(getattr(offer, "epoch", None), sets=getattr(offer, "sets", False))
         if not ask(self, question.title, question.sentence, question.safe, question.other,
                    loses_work=question.loses_work):
             return
@@ -1046,15 +1041,6 @@ class PosteriorPanel(StepPage):
             return
         super()._refusal(exc)
 
-    def _compared_with(self, prior) -> dict:
-        """What a training's first total of unusable driven recordings is compared with, as its run is handed it: the
-        prior it trains on, by its id and as a sentence names it, and the audit of that prior that counts, as the
-        screen last read the checks (None before the first reading, or for none). Reads nothing."""
-        rows = self._pre_run_rows()
-        return {"audit": check_lineage.counted_audit(rows) if rows is not None else None,
-                "prior": getattr(prior, "id", None),
-                "prior_words": record_words.phrase_of("prior", prior) if prior is not None else ""}
-
     def expected(self) -> None:
         """The epochs a training started now is expected to run: none, since a training on sets of recordings is bound
         by its time and its passes, and the timing check gives its estimate. Reads nothing."""
@@ -1082,8 +1068,7 @@ class PosteriorPanel(StepPage):
                                      max_passes=kwargs.get("max_passes") or record.get("max_passes")
                                      or set_readings.MAX_PASSES,
                                      plan=(self._screen.plan_entry() if self._screen else None) if fresh else None,
-                                     settings=self.settings_entry(kwargs) if fresh else self._kept_settings(kwargs),
-                                     facts=self._compared_with(self._held()[1]))
+                                     settings=self.settings_entry(kwargs) if fresh else self._kept_settings(kwargs))
         if averaging is not None and fn is getattr(averaging, "average_sets", None):
             return RunSpec("Average", _PLACE, name=kwargs.get("name", ""), stop_button=STOP_AVERAGING,
                            kinds=("posterior",))

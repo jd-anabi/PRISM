@@ -25,8 +25,8 @@ files, whose files keep that order, and says why under itself; a build runs the 
 of the file selected (``set_records.twin_config``), and the prior it makes, like a saved one, made for the twin or for
 the model, comes into use read as the model's set training takes it (``set_records.load_training_prior``). The set path
 is imported only as such a build or load runs. The bounds file and the prior that came into use are remembered for the
-new design, a draft that trains for an experiment; a draft of today's design, which a chain of loads applies,
-remembers neither.
+new design, a draft that trains for an experiment; a draft of today's design, which no press of the window applies
+any more and only a test holds, remembers neither.
 """
 import math
 import sys
@@ -363,7 +363,7 @@ class PriorPanel(StepPage):
 
     def _of_the_new_design(self) -> bool:
         """Whether the draft applied trains for an experiment, as step 1's form applies it; a draft of today's design,
-        which a chain of loads applies, names none."""
+        which only a test holds now, names none."""
         experiment = getattr(self._draft(), "experiment", "")
         return isinstance(experiment, str) and bool(experiment)
 

@@ -13,13 +13,16 @@ from core.gui import chain, record_words
 from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
-from tests._fixtures import TYPED_MODEL, build_inference, build_window, hopf_listed, qt_app
+from tests._fixtures import (TYPED_MODEL, build_inference, build_window, hopf_listed, install_draft, qt_app,
+                             todays_draft)
 from tests._window_helpers import _apply, _line, _pick, _units_file
 
 #: Every test lists the typed model on step 1, as the window does once the models of one's own are
 #: registered.
 pytestmark = pytest.mark.usefixtures("typed_listed")
 
+#: The typed model as the window names it.
+TYPED_WORDS = "Hair bundle, gating spring, 3D (typed)"
 #: The pages of Parameter inference built on the step page, by their files beside it.
 REBUILT = ("config_tab.py", "prior_tab.py", "posterior_tab.py", "validate_tab.py", "infer_tab.py", "tsnpe_tab.py")
 #: The files of a check's page, its form and its result, beside the Checks list's.
@@ -308,7 +311,7 @@ def test_applying_remembers_the_model_and_the_experiment_and_nothing_else(monkey
     folder = TYPED_MODEL.lower()
     assert written == [[("inference_sets/model", TYPED_MODEL), ("inference_sets/experiment", "largest"),
                         (f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]]
-    screen.new_draft(todays_draft(chi_mode=True))
+    screen.new_draft(todays_draft())
     screen.new_draft(SimpleNamespace(model=TYPED_MODEL, experiment=7))
     assert written[1:] == [[("plans/last_used/nadrowski", ""), ("plans/last_used_at/nadrowski", "")],
                            [(f"plans/last_used/{folder}", ""), (f"plans/last_used_at/{folder}", "")]], written
@@ -350,8 +353,8 @@ def test_the_draft_builds_the_typed_models_configuration():
     from core.refusals import Refusal
     from tests._fixtures import sets_draft
     draft = sets_draft()
-    assert (draft.experiment, draft.sets, draft.learned, draft.chi_mode, draft.reparam_rotate) == (
-        "development", HYBRID, True, False, False)
+    assert (draft.experiment, draft.sets, draft.learned) == ("development", HYBRID, True)
+    assert not hasattr(draft, "chi_mode") and not hasattr(draft, "reparam_rotate"), draft
     path = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
     cfg = draft.make_config(str(path))
     named = [line.split(" in ")[0].strip() for line in path.read_text(encoding="utf-8").splitlines() if " in (" in line]
@@ -367,7 +370,7 @@ def test_the_draft_builds_the_typed_models_configuration():
         draft.make_config(str(own))
     assert refused.value.field == "bounds", refused.value
     assert str(refused.value) == (
-        f"{TYPED_MODEL} is configured on one of the Nadrowski model's bounds files: that model's stability screen, "
+        f"{TYPED_WORDS} is configured on one of the Nadrowski model's bounds files: that model's stability screen, "
         f"which screens this model's prior, takes the parameters by their place in its own order, which its files keep "
         f"and this model's own do not. {own} is not one of them.")
     typed = draft.make_config(bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict))
@@ -375,46 +378,21 @@ def test_the_draft_builds_the_typed_models_configuration():
                                                                                   None)
 
 
-def test_a_model_of_todays_design_a_chain_applies_stands_in_the_list_while_it_is_held():
-    """A chain of loads that resumes or continues a run of today's design applies its model and its options, which no
-    row shows: the model stands in the list as one more entry, chosen, while the step holds it, the rows of the new
-    design out of sight, and the step says it is held from that run; its draft holds the run's options, each the chain
-    gives as None at core/config.py's value. A change shown while it is held cannot be applied, and says why. Applying
-    the typed model from the form takes the entry away."""
-    from core import config
+def test_a_model_of_todays_design_is_never_applied_and_says_why():
+    """A model of today's design is no model of the step's: nothing applies it, neither the step's own press nor a chain
+    of loads, which says why in the words ``cannot_take`` gives; the list holds the models the new design trains alone,
+    and what the step holds stands as it was."""
     screen, page = _first_step()
-    assert page.cannot_take("NADROWSKI") == "" and page.cannot_take("NOT_A_MODEL") == (
-        "the model NOT_A_MODEL is not among the models")
-    assert page.apply_quietly("NADROWSKI", {"chi_mode": True, "chi_k_pad": None, "chi_max_cycles": None,
-                                            "reparam_rotate": None, "units_override": None})
-    draft = screen.session.draft
-    assert (draft.model, draft.experiment, draft.chi_mode, draft.chi_k_pad, draft.chi_max_cycles,
-            draft.reparam_rotate) == ("NADROWSKI", "", True, config.CHI_K_PAD, config.CHI_MAX_CYCLES,
-                                      bool(config.REPARAM_ROTATE))
-    combo = page.model_combo
-    assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL, "NADROWSKI"]
-    assert combo.currentText() == "NADROWSKI"
-    assert not page.form.rows["experiment"].is_shown() and not page.form.rows["sets"].is_shown()
-    foot = page.foot
-    said = [(fact.kind, fact.sentence.plain_text()) for fact in foot.facts.rows()]
-    assert said[0] == ("info", "Information. Nadrowski is held from a run of today's design. Its kind of observation, "
-                               "slots, lock-in limit and rotation are that run's; choose a model listed for the new "
-                               "design to apply one."), said
-    assert not foot.main_button.isEnabled() and foot.reason.text() == "Nothing to apply: these choices are in use."
-    assert page.in_use.line_text() == "In use: Nadrowski"
-    _pick(page.units_choice, "typed")
-    first = foot.facts.rows()[0]
-    assert (first.kind, first.sentence.plain_text()) == (
-        "err", "Error. Nadrowski is trained by today's design, from the command line: choose a model listed for the "
-               "new design.")
-    assert not foot.main_button.isEnabled()
-    assert foot.reason.text() == "Cannot start yet: this model is trained by today's design."
-    _pick(page.units_choice, "file")
-    _pick(combo, TYPED_MODEL)
-    assert _line(page, "model") == ("warn", "Changed, not applied. In use: Nadrowski.")
     _apply(page)
+    draft = screen.session.draft
+    assert page.cannot_take("NADROWSKI") == "the model Nadrowski is trained by today's design, from the command line"
+    assert page.cannot_take("NOT_A_MODEL") == "the model NOT_A_MODEL is not among the models"
+    assert page.cannot_take(TYPED_MODEL) == ""
+    assert not page.apply_quietly("NADROWSKI", {"units_override": None})
+    assert screen.session.draft is draft and draft.model == TYPED_MODEL
+    combo = page.model_combo
     assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
-    assert screen.session.draft.experiment == "development" and screen.session.draft.chi_mode is False
+    assert page.in_use.line_text() == f"In use: {TYPED_WORDS}", page.in_use.line_text()
 
 
 # ── "Changed, not applied" ──
@@ -439,11 +417,11 @@ def test_a_changed_choice_reads_changed_not_applied_and_names_what_is_in_use():
     assert _line(page, "experiment") == _line(page, "sets") == ("", "")
     assert page.in_use.pending.isHidden() and screen.pending() == frozenset()
     state = screen.step_states()[0]
-    assert (state.rail_words, state.pending) == (f"Done: {TYPED_MODEL}", False)
+    assert (state.rail_words, state.pending) == (f"Done: {TYPED_WORDS}", False)
 
 
 @pytest.mark.parametrize("key, change, words", [
-    ("model", lambda page: _pick(page.model_combo, "HOPF"), TYPED_MODEL),
+    ("model", lambda page: _pick(page.model_combo, "HOPF"), TYPED_WORDS),
     ("experiment", lambda page: _pick(page.experiment_choice, "acceptance"), "development"),
     ("sets", lambda page: page.sets_choice.learned_box.setChecked(False),
      "the generic numbers and the learned part"),
@@ -689,13 +667,13 @@ def test_a_choice_changed_tells_the_rail_once_and_a_redraw_tells_it_nothing():
     page.refresh_local_gates()
     _features(page, False)
     _pick(page.experiment_choice, "development")
-    assert heard == ["Changed, not applied", f"Done: {TYPED_MODEL}"], heard
+    assert heard == ["Changed, not applied", f"Done: {TYPED_WORDS}"], heard
 
 
 def test_a_page_on_a_session_of_stand_ins_reads_unchanged_and_raises_nothing():
     """Bare objects in every slot, and a draft that says only its model: nothing reads changed, the states are the
     chain's own for that session, and nothing the page draws raises."""
-    for draft in (object(), SimpleNamespace(model="NADROWSKI")):
+    for draft in (object(), SimpleNamespace(model=TYPED_MODEL)):
         session = SbiSession(draft=draft, cfg=object(), inf_prior=object(), posterior=object(), observation=object())
         screen, page = _first_step(session)
         assert screen.pending() == frozenset() and not any(row.changed() for row in page.selection_rows())
@@ -703,7 +681,7 @@ def test_a_page_on_a_session_of_stand_ins_reads_unchanged_and_raises_nothing():
         page.read_facts()
         assert screen.step_states() == chain.step_states(
             session, observation_on_offer=screen.tsnpe_panel.observation_on_offer(), label=record_words.label_of)
-        assert page.in_use_words()[0] in ("unnamed", "Nadrowski")
+        assert page.in_use_words()[0] in ("unnamed", TYPED_WORDS)
 
 
 # ── the rules ──
@@ -1164,7 +1142,7 @@ def test_a_units_file_holding_no_units_is_said_to_hold_none_when_a_chain_applies
     _apply(page)
     draft = screen.session.draft
     empty = _units_file(tmp_path / "rig", "rig units.txt", b"# Units\n")
-    assert not page.apply_quietly("NADROWSKI", {"chi_mode": False, "units_override": str(empty)})
+    assert not page.apply_quietly(TYPED_MODEL, {"units_override": str(empty)})
     assert screen.session.draft is draft, "a units file that holds no units was applied"
     said = ("err", "The file rig units.txt holds no units: a units file lists them under \"# Units\".")
     assert _line(page, "units") == said, _line(page, "units")
@@ -1189,7 +1167,7 @@ def test_a_units_library_error_with_no_words_still_refuses_a_units_file(tmp_path
     answer_chooser(monkeypatch, str(rig))
     page.choose_units_button.click()
     assert (page.units_choice.currentData(), _line(page, "units")) == ("file", said), _line(page, "units")
-    assert not page.apply_quietly("NADROWSKI", {"chi_mode": False, "units_override": str(rig)})
+    assert not page.apply_quietly(TYPED_MODEL, {"units_override": str(rig)})
     assert screen.session.draft is draft and _line(page, "units") == said, _line(page, "units")
 
 
@@ -1412,18 +1390,30 @@ def _held_records():
     return cfg, prior, posterior, observation
 
 
+def _hold_todays(monkeypatch, screen, model: str = "NADROWSKI") -> None:
+    """A draft of today's design held, ``model``'s, as a test holds one (no press of the window applies one), with
+    step 1's form showing that model: listed for the test beside the typed model and Hopf, and chosen, so that step 1
+    reads unchanged against it."""
+    hopf_listed(monkeypatch, *(() if model == "HOPF" else (model,)))
+    first = screen.config_panel
+    first.list_models()
+    _pick(first.model_combo, model)
+    install_draft(screen, todays_draft(model))
+
+
 @contextlib.contextmanager
 def _second_step(tmp_path, monkeypatch, *, held=True):
     """The second step in a whole window in sight, off the screen, on the test's own clock, its store the test's own:
-    the first step applied as a chain of today's design applies it, Nadrowski with the bounds file's kind; with
-    ``held``, a configuration, a prior, a posterior and an observation held; the master bounds file selected, the build
-    shown, a name and a note typed, and the stage's build a stand-in run: (window, screen, page, the stand-in run)."""
+    a draft of today's design held, Nadrowski's, as a test holds one, so that the step builds and loads the prior of a
+    model with no twin, by the prior stage alone; with ``held``, a configuration, a prior, a posterior and an
+    observation held; the master bounds file selected, the build shown, a name and a note typed, and the stage's build
+    a stand-in run: (window, screen, page, the stand-in run)."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, use_store
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        assert first.apply_quietly("NADROWSKI", {})
+        _hold_todays(monkeypatch, screen)
         if held:
             cfg, prior, posterior, observation = _held_records()
             screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
@@ -1791,7 +1781,7 @@ def _second_step_with_the_ring(tmp_path, monkeypatch):
         window.go_to("inference", "model")
         _settle()
         screen = window.part("inference")
-        assert screen.config_panel.apply_quietly("NADROWSKI", {})
+        _hold_todays(monkeypatch, screen)
         cfg, prior, posterior, observation = _held_records()
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
                                     observation=observation)
@@ -2078,7 +2068,7 @@ def test_a_load_by_the_keyboard_hands_it_on_to_training_and_one_by_the_mouse_doe
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        assert first.apply_quietly("NADROWSKI", {})
+        _hold_todays(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -2151,7 +2141,7 @@ def test_a_press_that_starts_nothing_hands_no_keyboard_to_a_later_load(tmp_path,
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        assert first.apply_quietly("NADROWSKI", {})
+        _hold_todays(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -2518,16 +2508,17 @@ def test_the_page_shown_again_during_a_run_reads_neither_list_until_it_ends(tmp_
 
 @pytest.mark.parametrize("then", ["another model applied", "a prior built for it on limits typed by hand"])
 def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_with(then, tmp_path, monkeypatch):
-    """The bounds file a draft of today's design, as a chain applies one, came into use on is held in this session with
+    """The bounds file a draft of today's design, as a test holds one, came into use on is held in this session with
     the model it came into use with. Another model applied after it, or a prior built for that model on limits typed by
     hand, change nothing of it: that model says nothing of the file, and the model the file came into use with gives it
-    back. Nothing of it is written, neither under the keys of the new design nor under those an older build's Prior
-    step wrote, so at the next launch neither model has it back."""
+    back. Nothing of it is written, neither under the keys of the new design, which the other model writes as its own,
+    nor under those an older build's Prior step wrote, so at the next launch the draft does not have it back."""
     from core.gui import settings as st
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
     from tests._look_helpers import _settle
     from tests._runs import turn_until
+    hopf_listed(monkeypatch)
     app = qt_app()
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         first = screen.config_panel
@@ -2541,7 +2532,7 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
         assert first.apply_quietly("HOPF", {})
         assert page.bounds_picker.key() == "" and page.gone_line.isHidden()
         if then == "another model applied":
-            assert first.apply_quietly("NADROWSKI", {})
+            _hold_todays(monkeypatch, screen)
             assert page.bounds_picker.key() == "master.txt", "the file a build came into use on was not given back"
             assert first.apply_quietly("HOPF", {})
         else:
@@ -2559,15 +2550,16 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
             turn_until(app, lambda: not controller().is_live(), 10.0)
         qs = st.settings()
         qs.sync()
-        assert [qs.value(key) for key in (SETS_MODEL_KEY, SETS_BOUNDS_KEY, SETS_PRIOR_KEY, "inference_prior/bounds",
-                                          "inference_prior/bounds_model", "inference_prior/prior")] == [None] * 6, (
-            "a draft of today's design wrote what the Prior step remembers")
+        written = [qs.value(key) for key in (SETS_MODEL_KEY, SETS_BOUNDS_KEY, SETS_PRIOR_KEY)]
+        assert written[0] == "HOPF" and written[1] != "master.txt" and written[2] != "p_new", (
+            "a draft of today's design wrote what the Prior step remembers", written)
+        assert [qs.value(key) for key in ("inference_prior/bounds", "inference_prior/bounds_model",
+                                          "inference_prior/prior")] == [None] * 3, "an older build's keys were written"
     again = build_inference()
     later = again.prior_panel
-    for model in ("HOPF", "NADROWSKI"):
-        assert again.config_panel.apply_quietly(model, {})
-        assert later.bounds_picker.key() == "" and later.gone_line.isHidden(), model
-        assert later.form.rows["bounds"].origin.text() == "", model
+    _hold_todays(monkeypatch, again)
+    assert later.bounds_picker.key() == "" and later.gone_line.isHidden()
+    assert later.form.rows["bounds"].origin.text() == ""
 
 
 def test_the_configuration_in_use_says_its_units_and_its_force_scale(tmp_path, monkeypatch):
@@ -2733,19 +2725,18 @@ def _held_posterior():
 
 @contextlib.contextmanager
 def _third_step(tmp_path, monkeypatch, *, held=True, name="retrain_2"):
-    """The third step in a whole window in sight, off the screen, on the test's own clock, its store the test's own: the
-    first step applied as a chain of today's design applies it, Nadrowski with the bounds file's kind; a real prior of
-    the master bounds file in use, with its configuration, the Prior page showing that file; with ``held``, a posterior
-    and an observation held too; a name and a note typed, the page read, and the stage's training a stand-in run:
-    (window, screen, page, the stand-in run). Its load view loads a posterior of today's design, as a chain of today's
-    design still has it load one."""
+    """The third step in a whole window in sight, off the screen, on the test's own clock, its store the test's own: a
+    draft of today's design held, Nadrowski's, as a test holds one; a real prior of the master bounds file in use, with
+    its configuration, the Prior page showing that file; with ``held``, a posterior and an observation held too; a name
+    and a note typed, the page read, and the stage's training a stand-in run: (window, screen, page, the stand-in run).
+    Its load view loads a posterior of today's design, as the page still loads one for such a draft."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, default_store, use_store
     from tests._fixtures import _nad_cfg, _prior_artifact
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        assert first.apply_quietly("NADROWSKI", {})
+        _hold_todays(monkeypatch, screen)
         cfg = _nad_cfg()
         made = _prior_artifact(default_store(), cfg, name="retrain_prior").id
         prior = default_store().load_prior(cfg, made)
@@ -3654,25 +3645,49 @@ def test_the_stop_and_end_of_a_posterior_load_say_what_is_true_of_the_page(tmp_p
             "as a record.")
 
 
+def _set_loaded(ident: str):
+    """The set posterior ``ident`` of the store in use as its load hands it back, read from its record: one training's,
+    and narrowed around the digest a set observation of the suites holds when its record holds a truncation."""
+    from core.artifacts import default_store
+    manifest = default_store().get("posterior", ident)
+    narrowed = manifest.body.get("truncation") is not None
+    return SimpleNamespace(kind="posterior", id=manifest.id, name=manifest.name, manifest=manifest, members=(),
+                           region=SimpleNamespace(observation_digest="0123456789abcdef") if narrowed else None,
+                           posterior=None)
+
+
+def _the_set_loads(monkeypatch) -> list:
+    """The load of a set posterior stood in for by a reading of its record (``_set_loaded``): what each call was
+    handed, in a list."""
+    from core.SBI import set_records
+    calls = []
+
+    def load(store, cfg, ref, **kwargs):
+        calls.append(((store, cfg, ref), kwargs))
+        return _set_loaded(ref)
+
+    monkeypatch.setattr(set_records, "load_set_posterior", load)
+    return calls
+
+
 def _a_narrowing_round_brings(window, screen, narrowed, monkeypatch, *, heard=None):
-    """Run the narrowing round of step 6 from its foot's button, its stage a stand-in that returns the saved posterior
-    ``narrowed``, loaded as the round's stage hands its posterior back, and turn until its run has ended; ``heard`` is
-    called each time the steps' states are worked out again while the run goes. The posterior returned."""
-    from core import orchestrator
-    from core.artifacts import Accept, default_store
-    from core.gui.panels.inference import tsnpe_tab
+    """Run the narrowing round of step 6 from its foot's button, around a saved observation on sets of recordings whose
+    load is stood in, its stage a stand-in that returns the saved set posterior ``narrowed`` as the round hands its
+    posterior back, and turn until its run has ended; ``heard`` is called each time the steps' states are worked out
+    again while the run goes. The posterior returned."""
+    from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import write_observation
+    from core.SBI import set_inference, set_rounds
+    from tests._fixtures import write_set_observation
     from tests._runs import StandIn, turn_until
     app = qt_app()
-    loaded = default_store().load_posterior(screen.session.cfg, narrowed, accept=Accept(truncated=True))
+    loaded = _set_loaded(narrowed)
     rounds = StandIn(word="Narrowing round")
-    monkeypatch.setattr(orchestrator, "tsnpe_round", rounds)
-    observation = SimpleNamespace(kind="observation", id="obs_round", name="cell_b")
-    monkeypatch.setattr(tsnpe_tab, "default_store",
-                        lambda: SimpleNamespace(load_observation=lambda cfg, ref: observation))
+    monkeypatch.setattr(set_rounds, "round_sets", rounds)
+    monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: SimpleNamespace(
+        kind="observation", id=ref, name="cell_b", manifest=None))
     round_page = screen.tsnpe_panel
-    observed = write_observation(default_store(), screen.session.cfg)
+    observed = write_set_observation(default_store(), screen.session.cfg, name="cell_round")
     window.go_to("inference", "narrowing")
     screen.refresh_gates()
     round_page.read_facts()
@@ -3695,12 +3710,15 @@ def _a_narrowing_round_brings(window, screen, narrowed, monkeypatch, *, heard=No
 
 def test_a_narrowed_posterior_in_use_says_it_came_from_a_narrowing_round_wherever_it_came_from(tmp_path, monkeypatch):
     """A posterior from a narrowing round in use, put there by the narrowing round's own run, says so in step 3's "In
-    use" as one loaded on step 3 does."""
-    with _third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        _trained, narrowed = _saved_posteriors(page)
+    use" as one loaded on step 3 does: "Narrowed", for its experiment and its prior."""
+    from core.gui.step_facts import SET_IN_USE_TEXT
+    with _set_third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        screen.session.posterior = _set_loaded(trained)
+        screen.refresh_gates()
         _a_narrowing_round_brings(window, screen, narrowed, monkeypatch)
         assert screen.session.posterior.id == narrowed
-        assert page.in_use.sentence.plain_text().endswith("From a narrowing round. Saved as a record.")
+        assert page.in_use.sentence.plain_text() == SET_IN_USE_TEXT.format("Narrowed", "development", "retrain_prior")
 
 
 @pytest.mark.parametrize("view", ["training", "load"])
@@ -3708,19 +3726,19 @@ def test_a_posterior_a_narrowing_round_brings_moves_the_list_and_leaves_nothing_
     """A posterior a narrowing round puts in use, by its own run, is what step 3 holds from then on: once the run has
     ended the list of saved posteriors stands on it, whichever view the Training page was in, so the rail, Home and the
     page say step 3 holds it with nothing changed, and "Load this posterior" is not offered for the posterior it
-    replaced. It is remembered as the posterior last in use. While the run is still live nothing is read, and the list
-    is not moved. A posterior chosen in the list after that is the person's choice, which the end of another run
+    replaced. It is remembered as the set posterior last in use. While the run is still live nothing is read, and the
+    list is not moved. A posterior chosen in the list after that is the person's choice, which the end of another run
     leaves as it is."""
     from core.gui import settings as st
     from core.gui.panels.inference_tabs import InferPanel
-    from core.gui.remembered import POSTERIOR_KEY
+    from core.gui.remembered import SETS_POSTERIOR_KEY
     from core.gui.run.controller import controller
     from tests._look_helpers import _settle
     from tests._runs import running, turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        trained, narrowed = _saved_posteriors(page)
-        calls = _the_stage_loads(monkeypatch)
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        calls = _the_set_loads(monkeypatch)
         _to_the_load_view(page)
         page.post_picker.restore_key(trained)
         page.read_facts()
@@ -3749,7 +3767,7 @@ def test_a_posterior_a_narrowing_round_brings_moves_the_list_and_leaves_nothing_
         assert page.foot.reason.text() == "Nothing to apply: these choices are in use."
         qs = st.settings()
         qs.sync()
-        assert qs.value(POSTERIOR_KEY) == narrowed
+        assert qs.value(SETS_POSTERIOR_KEY) == narrowed
         page.post_picker.restore_key(trained)
         page.read_facts()
         with running(window.panel(InferPanel)):
@@ -3937,7 +3955,7 @@ def test_a_bounds_file_in_a_subfolder_of_its_models_folder_is_selected_by_a_chai
     screen = build_inference()
     beneath, selected = os.path.join("sub", "x.txt"), []
     for named in ("master.txt", "sub/x.txt", "master.txt", beneath, "master.txt"):
-        screen.load_chain("NADROWSKI", {"chi_mode": False}, named, None)
+        screen.load_chain(TYPED_MODEL, {}, named, None)
         selected.append(screen.prior_panel.bounds_picker.key())
     forget_asked()
     home = build_inference()
@@ -4394,8 +4412,10 @@ def _inferred(page, runs, tmp_path, *, mode="cell", observation="cell_b", saved_
     """Run an inference on ``page`` in ``mode`` to its end, its stand-in run returning an inference saved as retrain_inf
     on an observation saved as ``saved_as`` (asked ``observation``) of digest ``digest``, whose record holds ``summary``
     (the page's own, the truth with ``truth``, by default) and its one recording read inside what the training saw. The
-    observation's id."""
+    observation's id. The observation saved is one on sets of recordings, as the inference on them saves one."""
+    from core.artifacts import default_store
     from core.gui.run.controller import controller
+    from tests._fixtures import write_set_observation
     from tests._runs import turn_until
     _ready(page, tmp_path, mode=mode)
     page.names.other_name.setText(observation)
@@ -4404,7 +4424,8 @@ def _inferred(page, runs, tmp_path, *, mode="cell", observation="cell_b", saved_
     stand_in = runs[mode]
     page._main_clicked()
     assert stand_in.started.wait(5), page.foot.reason.text()
-    made = _an_observation(saved_as or "unnamed_made_here")        # the observation the stage saves
+    made = write_set_observation(default_store(), page.session.cfg, name=saved_as or "unnamed_made_here",
+                                 digest=digest or "0123456789abcdef")        # the observation the stage saves
     runs["observations"][made] = _observation_read(made, saved_as, digest=digest)
     results = {"posterior_summary": _summary(page, truth=truth) if summary is None else summary, "n_samples": 1000,
                "recordings": [{"recording": 1, "outside": False, "past_range": []}]}
@@ -4506,9 +4527,11 @@ def test_narrow_around_this_observation_opens_the_round(tmp_path, monkeypatch):
     """"Narrow around this observation" opens the narrowing round with the observation just made chosen in its list,
     another observation listed before it; nothing is applied and no run starts. "Run another inference" stays on the
     page, its result, its names and its note emptied, and the check beneath the result put away."""
+    from core.artifacts import default_store
     from core.gui.run.controller import controller
+    from tests._fixtures import write_set_observation
     with _fifth_step(tmp_path, monkeypatch) as (window, screen, page, runs):
-        _an_observation("cell_a")
+        write_set_observation(default_store(), screen.session.cfg, name="cell_a")
         made = _inferred(page, runs, tmp_path)
         held = (screen.session.cfg, screen.session.inf_prior, screen.session.posterior, screen.session.observation)
         calls = len(runs["cell"].calls)
@@ -4631,38 +4654,38 @@ def test_an_inference_name_taken_meanwhile_empties_the_observations_name_and_say
 
 # ── the sixth step, the narrowing round ──
 @contextlib.contextmanager
-def _sixth_step(tmp_path, monkeypatch, *, narrowed=False, network=(256, 10), chi=False):
-    """The narrowing round in a whole window in sight, off the screen, on the test's own clock and store: the first step
-    applied; a real Nadrowski configuration of the master bounds file and a prior of it in use; two observations,
-    cell_a and cell_b, of other digests; a posterior trained with that prior at ``network`` held, narrowed around cell_a
-    with ``narrowed``; of the frequency response with ``chi``; the observation loaded at the press a stand-in of the one
-    chosen; the round's stage a stand-in run; the page read: (window, screen, page, the stand-in run, the observations'
-    ids by name)."""
-    from core import orchestrator
+def _sixth_step(tmp_path, monkeypatch, *, narrowed=False, members=0):
+    """The narrowing round in a whole window in sight, off the screen, on the test's own clock and store: step 1 holding
+    a draft of the typed model, its configuration on the twin's master bounds file and a real prior made for the twin in
+    use; two observations on sets of recordings, cell_a and cell_b, of other digests; a posterior on sets of recordings
+    trained with that prior held, the average of ``members`` trainings (none: a training of its own), narrowed around
+    cell_a with ``narrowed``; the observation read at the press a stand-in of the one chosen; the round's stage a
+    stand-in run; the page read: (window, screen, page, the stand-in run, the observations' ids by name)."""
+    from core import cli, config
     from core.artifacts import ArtifactStore, default_store, use_store
-    from tests._fixtures import _nad_cfg, _prior_artifact, write_observation
+    from core.SBI import set_inference, set_rounds
+    from tests._fixtures import write_set_observation
     from tests._runs import StandIn
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
-        window, screen, first = _shown_first_step(tmp_path)
-        assert first.apply_quietly("NADROWSKI", {"chi_mode": chi})
-        cfg = _nad_cfg(chi_mode=True) if chi else _nad_cfg()
-        prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
-        made = {name: write_observation(default_store(), cfg, name=name, digest=mark * 16)
+        window, screen, _first = _shown_first_step(tmp_path)
+        cfg, prior = _typed_held(screen)
+        made = {name: write_set_observation(default_store(), cfg, name=name, digest=mark * 16)
                 for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
         posterior = SimpleNamespace(
             kind="posterior", id="20261003T031200", name="retrain_posterior",
+            members=tuple(f"2026100{at}T031200" for at in range(1, members + 1)),
+            region=SimpleNamespace(observation_digest="a" * 16) if narrowed else None,
             manifest=SimpleNamespace(parents={"prior": prior.id, "observation": made["cell_a"] if narrowed else None},
-                                     body={"mode": cfg.observation_mode, "amortized": not narrowed,
-                                           "training": {"hidden_features": network[0], "num_transforms": network[1]}},
-                                     config={}, created="2026-10-03T03:12:00+00:00"),
-            posterior=SimpleNamespace(x_obs_digest="a" * 16 if narrowed else None, truncation=None))
+                                     body={"mode": "sets", "experiment": "development", "amortized": not narrowed},
+                                     config={}, created="2026-10-03T03:12:00+00:00"))
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior)
         screen.refresh_gates()
         window.go_to("inference", "narrowing")
         page = screen.tsnpe_panel
         run = StandIn(word="Narrowing round")
-        monkeypatch.setattr(orchestrator, "tsnpe_round", run)
-        monkeypatch.setattr(ArtifactStore, "load_observation", lambda store, cfg, ref: SimpleNamespace(
+        monkeypatch.setattr(set_rounds, "round_sets", run)
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: SimpleNamespace(
             kind="observation", id=ref, name=store.get("observation", ref).name))
         page.read_facts()
         yield window, screen, page, run, made
@@ -4681,13 +4704,42 @@ def _round_ends(run, payload=None) -> None:
     turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
 
 
-def _round_posterior(acceptance=0.12, ident="20261113T160000"):
-    """What a round around cell_a returns, as a stand-in that says what the pages read of a posterior from a narrowing
-    round."""
-    return SimpleNamespace(kind="posterior", id=ident, name="retrain_round1",
-                           manifest=SimpleNamespace(parents={}, body={"amortized": False, "training": {
-                               "tsnpe_acceptance": acceptance}}, config={}, created="2026-11-13T16:00:00+00:00"),
-                           posterior=SimpleNamespace(x_obs_digest="a" * 16, truncation=None))
+def _round_posterior(ident="20261113T160000"):
+    """What a round around cell_a returns, as a stand-in that says what the pages read of a posterior on sets of
+    recordings from a narrowing round: one training of its own, narrowed around cell_a's digest."""
+    return SimpleNamespace(kind="posterior", id=ident, name="retrain_round1", members=(),
+                           region=SimpleNamespace(observation_digest="a" * 16),
+                           manifest=SimpleNamespace(parents={}, body={"mode": "sets", "experiment": "development",
+                                                                      "amortized": False},
+                                                    config={}, created="2026-11-13T16:00:00+00:00"))
+
+
+def test_the_round_lists_the_observations_of_the_model_in_use_alone(tmp_path, monkeypatch):
+    """With Hopf's configuration in use beside the typed model's observations on sets of recordings none of them is
+    listed, an observation of another model being of no use to the round, and none is on offer; back to the typed
+    model's, they are listed again; with no configuration in use, every observation on sets of recordings is."""
+    from core import cli, registry
+    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
+    hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
+                               str(bounds_folder("hopf") / "cell.txt"))
+    with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
+        def listed():
+            combo = page.obs_picker.combo
+            return {combo.itemData(at) for at in range(combo.count())} - {None}
+
+        assert listed() == set(made.values()) and page.observation_on_offer()
+        typed = screen.session.cfg
+        screen.session.cfg = hopf
+        screen.refresh_gates()
+        page.read_facts()
+        assert listed() == set() and not page.observation_on_offer()
+        screen.session.cfg = typed
+        screen.refresh_gates()
+        page.read_facts()
+        assert listed() == set(made.values())
+        screen.session.cfg = None
+        page.read_facts()
+        assert listed() == set(made.values())
 
 
 @pytest.mark.parametrize("prior", ["in Records", "no longer in Records"])
@@ -4712,35 +4764,36 @@ def test_the_round_asks_for_the_posteriors_own_prior_only_while_it_can_be_loaded
         assert page.foot.reason.text().startswith("Cannot start yet:") and not page.foot.main_button.isEnabled()
 
 
-def test_the_round_passes_the_network_it_shows(tmp_path, monkeypatch):
-    """The round hands its stage the network the page shows, the width and the depth always, at their usual values as
-    typed ones, so that what is on the page is what trains; and the region's level and directions, the budget and the
-    fit's settings, each as an argument; the epoch limit only when one is typed."""
+def test_the_round_passes_the_settings_it_shows(tmp_path, monkeypatch):
+    """The round hands its stage the region's level and directions and each training's sizes the page shows, each as an
+    argument, at their usual values as typed ones, so that what is on the page is what trains; a seed drawn when none is
+    typed, so that its record names the one it ran with, and the typed one when one is; and never the trainings, which
+    are the posterior in use's own."""
+    from core.gui import set_readings
     from tests._runs import turn_until
     with _sixth_step(tmp_path, monkeypatch) as (_window, _screen, page, run, made):
         _ready_round(page, made)
         page._main_clicked()
         assert run.started.wait(5), page.foot.reason.text()
         args, kwargs = run.calls[-1]
-        assert args[3].id == made["cell_a"], args
-        handed = {key: kwargs.get(key) for key in ("hidden_features", "num_transforms", "level", "n_directions",
-                                                   "num_runs", "run_size_cap", "learning_rate", "stop_after_epochs",
-                                                   "checkpoint_every", "resume", "new_run", "if_name_taken", "name")}
-        assert handed == {"hidden_features": 128, "num_transforms": 8, "level": 0.999, "n_directions": 5,
-                          "num_runs": 5000, "run_size_cap": 0, "learning_rate": 0.001, "stop_after_epochs": 20,
-                          "checkpoint_every": 50, "resume": "auto", "new_run": False, "if_name_taken": "unnamed",
+        assert args[3].id == made["cell_a"] and args[1] is _screen.session.posterior, args
+        handed = {key: kwargs.get(key) for key in ("hpd_level", "n_directions", "wall_s", "pass_rows",
+                                                   "validation_rows", "max_passes", "device", "if_name_taken", "name")}
+        assert handed == {"hpd_level": 0.999, "n_directions": 5, "wall_s": set_readings.WALL_S,
+                          "pass_rows": set_readings.PASS_ROWS, "validation_rows": set_readings.VALIDATION_ROWS,
+                          "max_passes": set_readings.MAX_PASSES, "device": "cuda", "if_name_taken": "unnamed",
                           "name": "retrain_round1"}, handed
-        assert "max_num_epochs" not in kwargs
+        assert isinstance(kwargs["seed"], int) and "trainings" not in kwargs, kwargs
         _round_ends(run)
-        page.form.rows["hidden_features"].widget.setText("64")
-        page.form.rows["num_transforms"].widget.setText("4")
-        page.form.rows["max_num_epochs"].widget.set_value(30)
+        page.form.rows["pass_rows"].widget.setText("4096")
+        page.form.rows["max_passes"].widget.setText("30")
+        page.form.rows["seed"].widget.setText("7")
         page.names.name.setText("retrain_round2")
         count = len(run.calls)
         page._main_clicked()
         turn_until(qt_app(), lambda: len(run.calls) > count, 5.0)
         _args, kwargs = run.calls[-1]
-        assert (kwargs["hidden_features"], kwargs["num_transforms"], kwargs["max_num_epochs"]) == (64, 4, 30)
+        assert (kwargs["pass_rows"], kwargs["max_passes"], kwargs["seed"]) == (4096, 30, 7)
         _round_ends(run)
 
 
@@ -4773,21 +4826,6 @@ def test_no_widget_an_inferences_or_a_rounds_run_end_makes_is_shown_as_a_window_
     assert shown == [], f"{len(shown)} widgets were shown as windows of their own: {shown}"
 
 
-def test_the_network_of_the_posterior_in_use_is_said_and_marked_when_it_differs(tmp_path, monkeypatch):
-    """Under the network: the posterior in use's own, from its record, and marked "Attention." under the depth while the
-    round trains another."""
-    with _sixth_step(tmp_path, monkeypatch, network=(256, 10)) as (_window, _screen, page, _run, _made):
-        page.redraw()
-        line = page.form.rows["num_transforms"].line
-        assert (line.kind, line.words) == ("warn", "The posterior in use was trained at 256 by 10; this round trains "
-                                                   "128 by 8."), (line.kind, line.words)
-        page.form.rows["hidden_features"].widget.setText("256")
-        page.form.rows["num_transforms"].widget.setText("10")
-        page.redraw()
-        assert not page.form.rows["num_transforms"].line.says()
-        assert page.network_line.plain_text() == "The posterior in use was trained at 256 by 10."
-
-
 def test_a_region_level_below_the_engines_warning_is_said_before_the_run(tmp_path, monkeypatch):
     """A region level below the engine's warning is said under it before the run, and greys nothing: narrowing that
     tight removes part of the prior for good. The page's threshold is the engine's default less its margin."""
@@ -4807,26 +4845,23 @@ def test_a_region_level_below_the_engines_warning_is_said_before_the_run(tmp_pat
         assert not row.line.says()
 
 
-def test_the_rounds_fit_rows_are_held_to_the_rules_of_the_one_table(tmp_path, monkeypatch):
-    """The eight settings of a round's fit are held to the rules of the one table the step's facts read: a value out of
-    rule says, under its row, the line that table's rule gives in the row's own words."""
+def test_the_rounds_sizes_are_held_to_the_rules_of_a_training(tmp_path, monkeypatch):
+    """The sizes of each training a round trains are held to the rules the Training step's are: a value out of rule
+    says, under its row, the line the rule of a training's sizes gives in the row's own words."""
     from core.gui.panels.inference.tsnpe_tab import TSNPEPanel
-    from core.gui.step_facts import FIT_RULES, fit_row_problem
+    from core.gui.step_facts import set_row_problem
     from tests._fixtures import code_only
-    shared = ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate", "stop_after_epochs",
-              "max_num_epochs", "checkpoint_every")
-    assert set(shared) <= set(FIT_RULES)
-    assert "fit_row_problem" in code_only(TSNPEPanel.problems)
+    assert "set_row_problem" in code_only(TSNPEPanel._row_problem)
     with _sixth_step(tmp_path, monkeypatch) as (_window, _screen, page, _run, _made):
-        for key in shared:
+        for key in ("pass_rows", "validation_rows", "max_passes"):
             row = page.form.rows[key]
-            widget = row.widget
-            if hasattr(widget, "ticked_box"):
-                widget.ticked_box.setChecked(False)
-            (widget.field if hasattr(widget, "field") else widget).setText("-1" if key != "learning_rate" else "0")
+            row.widget.setText("0")
             page.redraw()
-            expected = fit_row_problem(key, row.value(), label=row.label_text(), reading=row.reading())
+            expected = set_row_problem(key, row.value(), label=row.label_text(), reading=row.reading())
             assert expected and row.line.words == expected[0], (key, row.line.words, expected)
+            row.widget.setText(str(row.usual()))
+            page.redraw()
+            assert not row.line.says(), (key, row.line.words)
 
 
 def test_a_new_observation_moves_the_list_and_says_so(tmp_path, monkeypatch):
@@ -4883,7 +4918,7 @@ def test_the_step_six_mark_follows_the_rounds_held_reading(tmp_path, monkeypatch
     round's own reading found them: with a posterior narrowed around an observation none listed is, it cannot."""
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, _made):
         assert page.observation_on_offer() and screen.step_states()[5].can_start
-        screen.session.posterior.posterior.x_obs_digest = "f" * 16
+        screen.session.posterior.region = SimpleNamespace(observation_digest="f" * 16)
         page.read_facts()
         screen.recompute_states()
         assert not page.observation_on_offer() and not screen.step_states()[5].can_start
@@ -4917,30 +4952,12 @@ def test_a_new_posterior_keeps_the_observation_and_a_new_prior_lets_it_go(tmp_pa
         assert screen.session.observation is None and screen.session.posterior is None
 
 
-def test_the_round_reads_the_model_in_use_alone(tmp_path, monkeypatch):
-    """With a Hopf configuration in use beside Nadrowski's observations none of them is listed, an observation of
-    another model's width being of no use to it; back to Nadrowski, they are listed again."""
-    from core import cli, registry
-    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
-    hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
-                               str(bounds_folder("hopf") / "cell.txt"))
-    with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
-        nadrowski = screen.session.cfg
-        screen.session.cfg = hopf
-        screen.refresh_gates()
-        page.read_facts()
-        assert page.obs_picker.combo.count() == 0 and not page.observation_on_offer()
-        screen.session.cfg = nadrowski
-        screen.refresh_gates()
-        page.read_facts()
-        assert {page.obs_picker.combo.itemData(at) for at in range(page.obs_picker.combo.count())} == set(made.values())
-
-
 def test_the_rounds_run_hands_its_history_plain_settings(tmp_path, monkeypatch):
-    """The round's run hands its history what it was started with as names and numbers alone: the model and its options,
-    the bounds file, the prior, the posterior it is drawn from and the observation by their ids, the region's level and
-    directions, the name, the note and each fit's setting."""
+    """The round's run hands its history what it was started with as names and numbers alone: the model and the
+    experiment step 1 holds, the prior, the posterior it is drawn from and the observation by their ids, the region's
+    level and directions, the trainings, the name, the note, the seed and a row for each setting of the round."""
     import json
+    from core.gui.panels.inference.tsnpe_tab import PLAN_ROWS
     from core.gui.run.controller import controller
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, run, made):
         _ready_round(page, made)
@@ -4948,15 +4965,14 @@ def test_the_rounds_run_hands_its_history_plain_settings(tmp_path, monkeypatch):
         assert run.started.wait(5), page.foot.reason.text()
         held = controller().model.spec.settings
         json.dumps(held)
-        assert {key: held[key] for key in ("prior", "parent_posterior", "observation", "level", "directions", "name")} == {
-            "prior": screen.session.inf_prior.id, "parent_posterior": "20261003T031200", "observation": made["cell_a"],
-            "level": 0.999, "directions": 5, "name": "retrain_round1"}, held
-        # what a Continue after a reopening fills step 1 and step 2 from: the model, its options and the bounds file
-        assert (held["model"], held["bounds"], sorted(held["options"])) == ("NADROWSKI", "master.txt", [
-            "chi_k_pad", "chi_max_cycles", "chi_mode", "chi_n_freqs", "reparam_rotate", "units_override"]), held
-        assert [row["name"] for row in held["rows"]] == ["num_runs", "run_size_cap", "hidden_features",
-                                                          "num_transforms", "learning_rate", "stop_after_epochs",
-                                                          "max_num_epochs", "checkpoint_every"]
+        assert {key: held[key] for key in ("model", "experiment", "prior", "parent_posterior", "observation", "level",
+                                           "directions", "trainings", "name")} == {
+            "model": TYPED_MODEL, "experiment": "development", "prior": screen.session.inf_prior.id,
+            "parent_posterior": "20261003T031200", "observation": made["cell_a"], "level": 0.999, "directions": 5,
+            "trainings": 1, "name": "retrain_round1"}, held
+        assert isinstance(held["seed"], int), held
+        assert [row["name"] for row in held["rows"]] == list(PLAN_ROWS) == [
+            "hpd_level", "n_directions", "wall_s", "pass_rows", "validation_rows", "max_passes"]
         _round_ends(run)
 
 
@@ -5012,18 +5028,17 @@ def test_the_controller_publishes_the_idle_state_before_the_run_ends(tmp_path, m
 
 
 def test_the_round_says_its_result_and_offers_check_this_posterior(tmp_path, monkeypatch):
-    """Once its run has ended the round says its posterior is in use from step 3 on, narrowed around its observation,
-    and how much of the prior's draws its region kept; that the posterior it came from stays in Records; and offers to
-    check the new posterior or run an inference on the same observation. The round's posterior is in use."""
+    """Once its run has ended the round says its posterior is in use from step 3 on, narrowed around its observation;
+    that the posterior it came from stays in Records; and offers to check the new posterior or run an inference on the
+    same observation. The round's posterior is in use."""
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, run, made):
         _ready_round(page, made)
         page._main_clicked()
         assert run.started.wait(5), page.foot.reason.text()
-        result = _round_posterior(acceptance=0.12)
+        result = _round_posterior()
         _round_ends(run, result)
         assert [(fact.kind, fact.sentence) for fact in page.result.sentences()] == [
-            ("info", "In use from step 3 on: retrain_round1, narrowed around cell_a. The region kept 12 % of the "
-                     "prior's draws."),
+            ("info", "In use from step 3 on: retrain_round1, narrowed around cell_a."),
             ("info", "The posterior it came from, retrain_posterior, stays in Records; load it in step 3 to go back.")]
         assert [(step.words, step.step) for step in page.result.next_steps()] == [
             ("Check this posterior", "checks"), ("Run inference on the same observation", "infer")]
@@ -5036,10 +5051,11 @@ def test_the_training_steps_list_moves_to_the_rounds_posterior_after_the_round_e
     standing on the round's posterior."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _posterior_artifact
+    from tests._fixtures import set_posterior_record
     with _sixth_step(tmp_path, monkeypatch) as (window, screen, page, run, made):
         training = screen.posterior_panel
-        saved = _posterior_artifact(default_store(), _nad_cfg(), name="round_saved").id
+        saved = set_posterior_record(default_store(), screen.session.cfg, prior=screen.session.inf_prior.id,
+                                     name="round_saved").id
         read = []
         real = training.read_disk
         monkeypatch.setattr(training, "read_disk", lambda: (read.append(controller().is_live()), real())[1])
@@ -5070,48 +5086,18 @@ def test_a_rounds_expected_epochs_are_said_as_the_last_narrowing_round_of_its_ki
     assert controller_module._expected(store, {"model": "NADROWSKI", "observation": "chi", "narrowed": False}) is None
 
 
-def test_a_failed_pre_run_check_asks_before_the_round_loads_or_starts_anything(tmp_path, monkeypatch):
-    """After the audit of the prior in use read "Failed", "Start the narrowing round" asks one question first, "Cancel"
-    preselected, before the observation is loaded or anything is dispatched: "Cancel" starts nothing; "Start the
-    narrowing round anyway" loads the observation and dispatches the round once."""
-    from core.artifacts import ArtifactStore
-    from tests._runs import at
-    with _sixth_step(tmp_path, monkeypatch, chi=True) as (window, screen, page, run, made):
-        loads = []
-        held = ArtifactStore.load_observation
-        monkeypatch.setattr(ArtifactStore, "load_observation",
-                            lambda store, cfg, ref: (loads.append(ref), held(store, cfg, ref))[1])
-        _an_audit(screen, created=at(3, 14, 40), masked_fraction=0.5)
-        window._store_changed()
-        _ready_round(page, made)
-        forget_asked()
-        choose(monkeypatch, default=True)
-        page._main_clicked()
-        question = asked()
-        assert (question.title, question.answers, question.default) == (
-            "Start the narrowing round although a check failed?", ("Start the narrowing round anyway", "Cancel"),
-            "Cancel"), question
-        assert (loads, run.calls, len(all_asked())) == ([], [], 1), "the round loaded or started before its question"
-        forget_asked()
-        choose(monkeypatch, words="Start the narrowing round anyway")
-        page._main_clicked()
-        assert run.started.wait(5), page.foot.reason.text()
-        assert (loads, len(run.calls), len(all_asked())) == ([made["cell_a"]], 1, 1), (loads, run.calls)
-        _round_ends(run)
-
-
 def test_a_carried_observation_not_listed_yet_is_held_and_chosen_at_the_next_reading(tmp_path, monkeypatch):
     """While a run is live a next step's observation is not looked for in the store: the page lists nothing, holds the
     id and says under the list that it is chosen once the step reads its list again; when the run has ended the round,
     in sight, reads, chooses it, and the line goes."""
     from core.artifacts import default_store
-    from tests._fixtures import write_observation
+    from tests._fixtures import write_set_observation
     from tests._runs import StandIn, start_run
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, made):
         page.obs_picker.restore_key(made["cell_a"])
         stand_in = StandIn(word="Other run")
         start_run(screen.prior_panel, stand_in)
-        carried = write_observation(default_store(), screen.session.cfg, name="cell_c", digest="c" * 16)
+        carried = write_set_observation(default_store(), screen.session.cfg, name="cell_c", digest="c" * 16)
         listed, real = [], page.obs_picker.refresh
         monkeypatch.setattr(page.obs_picker, "refresh", lambda: (listed.append(1), real())[1])
         page.take_carried({"observation": carried})
@@ -5125,9 +5111,8 @@ def test_a_carried_observation_not_listed_yet_is_held_and_chosen_at_the_next_rea
 
 
 def test_the_round_lets_go_of_what_it_was_started_with_once_it_is_over(tmp_path, monkeypatch):
-    """The objects a round was started with are kept only for the question the stage's refusal of a new simulation set
-    asks: let go at the end of a run that was not refused before anything was spent, and once that question is
-    answered."""
+    """The posterior and the observation a round was handed are kept only for the words of its result: let go at the
+    end of a run that returned its posterior, and of one its stage refused before anything was spent."""
     from core.gui.run.controller import controller
     from core.refusals import Refusal
     from tests._runs import turn_until
@@ -5135,20 +5120,18 @@ def test_the_round_lets_go_of_what_it_was_started_with_once_it_is_over(tmp_path,
         _ready_round(page, made)
         page._main_clicked()
         assert run.started.wait(5), page.foot.reason.text()
-        assert page._call is not None
+        assert page._handed is not None
         _round_ends(run)
-        assert page._call is None, "the objects of a round that ran were kept"
+        assert page._handed is None, "the objects of a round that ran were kept"
         page.names.name.setText("retrain_round2")
         count = len(run.calls)
         page._main_clicked()
         turn_until(qt_app(), lambda: len(run.calls) > count, 5.0)
-        forget_asked()
-        choose(monkeypatch, default=True)
-        run.fail(Refusal("A saved simulation set one setting away exists: n_runs is 40 there and 5000 here.",
-                         field="new_run"))
-        turn_until(qt_app(), lambda: not controller().is_live() and all_asked(), 10.0)
-        assert all_asked()[-1].title == "Start the narrowing round beside a saved simulation set?"
-        assert page._call is None, "the objects were kept after the question was answered"
+        assert page._handed is not None
+        run.fail(Refusal("The observation 'cell_a' was made for the experiment 'bench', but the posterior in use was "
+                         "trained for 'development'.", field="observation"))
+        turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
+        assert page._handed is None, "the objects of a refused round were kept"
 
 
 def test_the_inferences_run_names_what_it_runs_on_apart_from_any_observation(tmp_path, monkeypatch):
@@ -5166,27 +5149,26 @@ def test_the_inferences_run_names_what_it_runs_on_apart_from_any_observation(tmp
 
 # ── a kept narrowing round ──
 def _kept_rounds(store, *, passes=41, name="retrain_round1", **more) -> str:
-    """A kept narrowing round in ``store``, its parents a prior, a simulation set, the posterior it narrows and the
+    """A kept narrowing round on sets of recordings in ``store``, its parents a prior, the posterior it narrows and the
     observation it trains around, by ids of their own: its id."""
-    from tests._fixtures import build_fit_record, region_dict
-    return build_fit_record(store, passes=passes, posterior_name=name, region=region_dict(),
-                            parents={"prior": "20261002T101500", "simulation": "7c1e09aa2f31",
-                                     "parent_posterior": "20261002T120000", "observation": "20261002T130000"},
-                            **more)
+    from tests._fixtures import build_set_fit_record, set_region_dict
+    return build_set_fit_record(store, prior="20261002T101500", passes=passes, posterior_name=name,
+                                region=set_region_dict(), parents={"parent_posterior": "20261002T120000",
+                                                                   "observation": "20261002T130000"}, **more)
 
 
 def test_the_training_steps_list_holds_no_round(tmp_path, monkeypatch):
     """A kept narrowing round after a reopening is offered on the Narrowing round step alone: the Training step's list
     of kept trainings holds the ordinary ones, and its state says nothing of the round; the round's step says it. The
-    table's sentence for a training to resume stays the Training step's."""
+    table's sentence for a training to resume names both lists."""
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import fields
-    from tests._fixtures import build_fit_record, build_window
+    from tests._fixtures import build_set_fit_record, build_window
     from tests._runs import Clock, at, controller_on
     qt_app()
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         controller_on(tmp_path, Clock(at(8, 12, 4)))
-        ordinary = build_fit_record(default_store(), passes=3, posterior_name="retrain_1")
+        ordinary = build_set_fit_record(default_store(), passes=3, posterior_name="retrain_1")
         kept = _kept_rounds(default_store())
         window = build_window()
         screen = window.part("inference")
@@ -5195,8 +5177,10 @@ def test_the_training_steps_list_holds_no_round(tmp_path, monkeypatch):
             ordinary: ("resume", "training"), kept: ("round", "narrowing")}
         assert [offer.kept for offer in screen.posterior_panel.kept_offers()] == [ordinary]
         assert [offer.kept for offer, _parts in screen.posterior_panel._kept_rows] == [ordinary]
+        assert [offer.kept for offer in screen.tsnpe_panel.kept_offers()] == [kept]
         assert "narrowing" not in screen.step_states()[2].detail.lower()
-        assert fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
+        assert fields.CONTROL["resume_fit"] == ("Look at the kept trainings in step 3, Training, or the kept narrowing "
+                                                "rounds in step 6, Narrowing round.")
 
 
 def _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch):
@@ -5214,11 +5198,12 @@ def test_the_kept_rounds_list_reads_once_and_never_while_a_run_is_live(store, tm
     """The round page's list of kept rounds is read with the page's reading, once, by the screen's one reading of what
     is offered; drawing it again reads nothing; and while a run is live the page's reading reads none of it, the list
     showing what was read last."""
-    from core.SBI import fit_state
+    from core.SBI import set_fit_state
     from tests._runs import running
     _window, inference, page, kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
-    read, real = [], fit_state.kept_fits
-    monkeypatch.setattr(fit_state, "kept_fits", lambda *args, **kwargs: read.append(1) or real(*args, **kwargs))
+    read, real = [], set_fit_state.kept_set_fits
+    monkeypatch.setattr(set_fit_state, "kept_set_fits",
+                        lambda *args, **kwargs: read.append(1) or real(*args, **kwargs))
     page.read_facts()
     assert len(read) == 1, read
     page.redraw()
@@ -5233,19 +5218,21 @@ def test_the_kept_rounds_list_reads_once_and_never_while_a_run_is_live(store, tm
 
 def test_the_round_pages_reading_after_the_typing_stops_reads_nothing_kept(store, tmp_path, monkeypatch):
     """The reading the round page makes once the typing stops reads neither what is offered nor what the checks need,
-    as the Training page's does: typing makes no record. The kept trainings, the run histories the offers and the
-    checks read, and the checks' records are read at a showing of the page, and none of them at a typing pause."""
+    as the Training page's does: typing makes no record. The kept trainings of both designs, the run histories the
+    offers and the checks read, and the checks' records are read at a showing of the page, and none of them at a typing
+    pause."""
     from core.gui import check_lineage
     from core.gui.run import history
-    from core.SBI import fit_state
+    from core.SBI import fit_state, set_fit_state
     window, inference, page, _kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
     read = {}
-    for home, name in ((fit_state, "kept_fits"), (history, "runs_of"), (check_lineage, "read_records")):
+    for home, name in ((fit_state, "kept_fits"), (set_fit_state, "kept_set_fits"), (history, "runs_of"),
+                       (check_lineage, "read_records")):
         def counted(*args, _real=getattr(home, name), _name=name, **kwargs):
             read[_name] = read.get(_name, 0) + 1
             return _real(*args, **kwargs)
         monkeypatch.setattr(home, name, counted)
-    page.form.rows["num_runs"].widget.setText("12")
+    page.form.rows["pass_rows"].widget.setText("12")
     assert page.isVisible() and page.read_timer.isActive(), "the typing started no reading"
     page.read_timer.stop()
     page.read_timer.timeout.emit()
@@ -5255,59 +5242,49 @@ def test_the_round_pages_reading_after_the_typing_stops_reads_nothing_kept(store
     read.clear()
     window.go_to("inference", "narrowing")
     # the offers' and the checks' histories, once each
-    assert read == {"kept_fits": 1, "runs_of": 2, "read_records": 1}, read
+    assert read == {"kept_fits": 1, "kept_set_fits": 1, "runs_of": 2, "read_records": 1}, read
 
 
 def test_a_refused_resume_is_taken_back_at_the_next_reading(store, tmp_path, monkeypatch):
-    """A Resume refused before anything is read (here the graphics card gone) says why on the kept round's row, with
-    "Delete" alone; a reading after the typing stops leaves it said; once the cause is lifted, the page's next reading
-    takes it back and the row offers "Resume" again."""
-    from types import SimpleNamespace
-    from core import config
-    from tests._fixtures import _nad_cfg, region_dict, write_observation
-    from tests.test_shell import _a_kept_training, _a_launch_before, _home_of_last_time
-    held = _a_launch_before(store, tmp_path, monkeypatch)
-    observed = write_observation(store, _nad_cfg(), name="cell_b")
-    kept = _a_kept_training(store, held, name="retrain_round1", passes=41, region=region_dict(),
-                            config={"device": "cuda"}, parents={"parent_posterior": held.posterior,
-                                                                 "observation": observed})
-    monkeypatch.setattr(config, "detect_device", config.cpu_device)
-    window, _home = _home_of_last_time(tmp_path)
-    window.go_to("inference", "narrowing")
-    page = window.part("inference").tsnpe_panel
+    """A Resume refused before anything is read (here no model applied in step 1 since the reopening, and so no prior
+    loaded in step 2) says why on the kept round's row, every reason in turn, with "Delete" alone; a reading after the
+    typing stops leaves it said; the page's next reading takes it back and the row offers "Resume" again."""
+    from core.gui.panels.inference.resume import NO_MODEL_HELD_TEXT, NO_PRIOR_HELD_TEXT
+    from tests._fixtures import TYPED_MODEL
+    _window, _inference, page, kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
     (_offer, parts), = page._kept_rows
     parts["resume"].click()
     (_offer, parts), = page._kept_rows
-    said = "It was trained on the graphics card; this computer has none now."
+    said = f"{NO_MODEL_HELD_TEXT.format(TYPED_MODEL)} {NO_PRIOR_HELD_TEXT}"
+    assert said == (f"Apply its model, {TYPED_MODEL}, in step 1 first. "
+                    "Load the prior it was trained with in step 2 first.")
     assert (page.said_on_row(kept), parts["why"].text()) == (said, said)
     assert not parts["resume"].isVisibleTo(page.kept_block) and parts["delete"].isVisibleTo(page.kept_block)
-    page.form.rows["num_runs"].widget.setText("12")
+    page.form.rows["pass_rows"].widget.setText("12")
     page.read_timer.stop()
     page.read_timer.timeout.emit()
     assert page.said_on_row(kept) == said, "a reading after the typing stopped took the sentence back"
-    monkeypatch.setattr(config, "detect_device", lambda: SimpleNamespace(device=SimpleNamespace(type="cuda")))
     page.read_facts()
     (_offer, parts), = page._kept_rows
     assert page.said_on_row(kept) == "" and not parts["why"].isVisibleTo(page.kept_block)
-    assert parts["resume"].isVisibleTo(page.kept_block), "the cause lifted, the row offers no Resume"
+    assert parts["resume"].isVisibleTo(page.kept_block), "the row offers no Resume after the reading"
 
 
 def test_a_resume_refusal_is_said_on_the_row_that_was_pressed(store, tmp_path, monkeypatch):
     """A Resume the round refuses for its kept round (a race, a torn record, a process training it) is said on the row
     that was pressed alone, in place of its "Resume", beside its "Delete", the list read again first: no box tells it,
-    and nothing is said at the head. Its name taken meanwhile by another process is said there the same way, in the
-    window's words, and the next Resume asks for another name. With no row pressed, the box and the head point at the
-    kept narrowing rounds on this page; and a Continue refused under the policy that must continue points at the press
-    that starts a new round from its first batch. Each sentence under a refusal is the window's own table's."""
+    and nothing is said at the head; so is its name, taken meanwhile by another process. With no row pressed, the box
+    and the head point at the kept narrowing rounds on this page. Each sentence under a refusal is the window's own
+    table's."""
     from core.gui import fields
     from core.refusals import Refusal
-    from core.SBI import fit_state
+    from core.SBI import set_fit_state
     from tests._dialogs import forget_asked
-    from tests._fixtures import _nad_cfg, _posterior_artifact
-    _window, inference, page, kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
-    read, real = [], fit_state.kept_fits
-    monkeypatch.setattr(fit_state, "kept_fits", lambda *args, **kwargs: read.append(1) or real(*args, **kwargs))
-    page._resumed_row = kept
+    _window, _inference, page, kept = _a_round_page_with_a_kept_round(store, tmp_path, monkeypatch)
+    read, real = [], set_fit_state.kept_set_fits
+    monkeypatch.setattr(set_fit_state, "kept_set_fits",
+                        lambda *args, **kwargs: read.append(1) or real(*args, **kwargs))
+    page._last_resumed = kept
     forget_asked()
     said = "The kept training is being trained by another process."
     page._refusal(Refusal(said, field="resume_fit"))
@@ -5316,7 +5293,7 @@ def test_a_resume_refusal_is_said_on_the_row_that_was_pressed(store, tmp_path, m
     assert not parts["resume"].isVisibleTo(page.kept_block) and parts["delete"].isVisibleTo(page.kept_block)
     assert all_asked() == [] and page._head_fact is None, (all_asked(), page._head_fact)
     assert len(read) == 1, "the list was not read again"
-    assert page._resumed_row is None
+    assert page._last_resumed is None
     # no row pressed: the box, and the head, point at the list on this page
     page.read_facts()
     forget_asked()
@@ -5326,133 +5303,18 @@ def test_a_resume_refusal_is_said_on_the_row_that_was_pressed(store, tmp_path, m
     assert (asked.sentence, asked.beneath) == (said, fix) and fix == fields.fix_sentence("resume_fit", here="narrowing")
     assert page._head_fact.sentence == f"{said} {fix}" and page.said_on_row(kept) == ""
     assert fields.fix_sentence("resume_fit", here="training") == fields.CONTROL["resume_fit"]
-    # a Continue refused under the policy that must continue
-    page.read_facts()
-    forget_asked()
-    stage = "resume='require' but there is no resumable cache at the round's folder."
-    page._refusal(Refusal(stage, field="resume"))
-    asked, = all_asked()
-    fix = "Press 'Start the narrowing round' on this page to start a new round from its first batch."
-    assert (asked.sentence, asked.beneath) == (stage, fix) and fix == fields.fix_sentence("resume", here="narrowing")
-    assert page._head_fact.sentence == f"{stage} {fix}"
-    button = page.foot.main_button.text().replace("&", "")
-    assert f"Press '{button}' on this page" in fields.fix_sentence("resume", here="narrowing"), (
-        "the sentence names the round's main button by other words than the button reads", button)
     # the name taken meanwhile by another process
     page.read_facts()
-    _posterior_artifact(store, _nad_cfg(), name="retrain_round1", parents={})
-    page._resumed_row, page._resumed_name = kept, "retrain_round1"
+    page._last_resumed = kept
     forget_asked()
-    page._refusal(Refusal("Another artifact is named retrain_round1.", field="name"))
+    taken = "Another artifact is named retrain_round1."
+    page._refusal(Refusal(taken, field="name"))
     (_offer, parts), = page._kept_rows
-    taken = "The name 'retrain_round1' is taken by another posterior. Choose another name."
     assert (page.said_on_row(kept), parts["why"].text(), all_asked(), page._head_fact) == (taken, taken, [], None)
-    page.read_facts()
-    assert inference.resume_round(kept) is None
-    asked, = all_asked()
-    assert asked.title == "Name this narrowing round", asked.title
-
-
-def test_a_new_round_over_a_matching_kept_round_asks_first(tmp_path, monkeypatch):
-    """A narrowing round started with the settings of a kept one, its prior, the posterior it narrows, its
-    observation, its region's level, its budget and its network, asks first, naming the kept round and the epoch it was
-    kept after, "Cancel" preselected: "Cancel" starts nothing; "Start a new round" starts it. A round whose settings
-    differ asks nothing."""
-    from core.artifacts import ArtifactStore
-    from core.gui.continuing import Offer
-    from tests._dialogs import choose, forget_asked
-    from tests._fixtures import build_window
-    from tests._runs import Clock, at, controller_on
-    from tests.test_pages import _a_round_to_start
-    controller_on(tmp_path, Clock(at(8, 12, 4)))
-    window = build_window()
-    window.go_to("inference", "narrowing")
-    screen = window.part("inference")
-    page = screen.tsnpe_panel
-    _a_round_to_start(page)
-    monkeypatch.setattr(ArtifactStore, "load_observation", lambda _store, cfg, ref: SimpleNamespace(
-        kind="observation", id=ref, name="cell_a", manifest=None))
-    started = []
-    monkeypatch.setattr(page, "dispatch", lambda fn, *args, **kwargs: started.append(fn) or False)
-    knobs = page._read_knobs()
-    _cfg, prior, posterior = page._held()
-    match = (prior.id, posterior.id, page.obs_picker.key(), knobs["level"], knobs["num_runs"], knobs["run_size_cap"],
-             knobs["hidden_features"], knobs["num_transforms"])
-    kept = Offer("round", None, "20261003T130500", None, "", "", epoch=2, label="retrain_round1", step="narrowing",
-                 match=match)
-    # The press itself, past the reading that counts: the records the round was set up on stood in a store of their own.
-    screen.seed_offers((kept,))
-    forget_asked()
-    page.main_pressed()
-    asked, = all_asked()
-    assert (asked.title, asked.sentence, asked.answers, asked.default) == (
-        "Start a new narrowing round beside a kept one?",
-        "The narrowing round retrain_round1 was kept after epoch 2 with these settings. Resume it from the list on this "
-        "page to train on from there. A new round starts its fit from the first epoch, leaves the kept one as it is, "
-        "and takes its name.", ("Start a new round", "Cancel"), "Cancel")
-    assert started == []
-    choose(monkeypatch, other=True)
-    page.main_pressed()
-    assert len(started) == 1
-    screen.seed_offers((Offer("round", None, "20261003T130500", None, "", "", epoch=2, label="retrain_round1",
-                              step="narrowing", match=(*match[:4], knobs["num_runs"] + 1, *match[5:])),))
-    forget_asked()
-    page.main_pressed()
-    assert all_asked() == [] and len(started) == 2
-    # Another name typed: the new round does not take the kept one's, and the question says nothing of it.
-    screen.seed_offers((kept,))
-    page.names.name.setText("retrain_round9")
-    page.names.check_now()
-    forget_asked()
-    page.main_pressed()
-    asked, = all_asked()
-    assert asked.sentence == (
-        "The narrowing round retrain_round1 was kept after epoch 2 with these settings. Resume it from the list on this "
-        "page to train on from there. A new round starts its fit from the first epoch and leaves the kept one as it "
-        "is."), asked.sentence
-
-
-def test_a_kept_round_read_from_its_record_is_matched_by_the_forms_own_settings(store, tmp_path, monkeypatch):
-    """A kept narrowing round as its record holds it, read as every kept round is offered, with the prior, the posterior
-    it narrows, the observation, the region's level, the batches, the simulations per batch and the network of the
-    round the form would start: the press asks first, its question naming the kept round."""
-    from core.artifacts import ArtifactStore
-    from core.gui import continuing
-    from core.SBI import fit_state
-    from tests._dialogs import forget_asked
-    from tests._fixtures import _nad_cfg, build_window, region_dict
-    from tests._runs import Clock, at, controller_on
-    from tests.test_pages import _a_round_to_start
-    from tests.test_shell import _a_kept_training
-    controller_on(tmp_path, Clock(at(8, 12, 4)))
-    window = build_window()
-    window.go_to("inference", "narrowing")
-    screen = window.part("inference")
-    page = screen.tsnpe_panel
-    _a_round_to_start(page)
-    monkeypatch.setattr(ArtifactStore, "load_observation", lambda _store, cfg, ref: SimpleNamespace(
-        kind="observation", id=ref, name="cell_a", manifest=None))
-    started = []
-    monkeypatch.setattr(page, "dispatch", lambda fn, *args, **kwargs: started.append(fn) or False)
-    knobs = page._read_knobs()
-    _cfg, prior, posterior = page._held()
-    ident = _a_kept_training(store, SimpleNamespace(prior=prior.id), name="retrain_round1", passes=2, cfg=_nad_cfg(),
-                             region=region_dict(level=knobs["level"]),
-                             config={key: knobs[key] for key in ("num_runs", "run_size_cap", "hidden_features",
-                                                                 "num_transforms")},
-                             parents={"parent_posterior": posterior.id, "observation": page.obs_picker.key()})
-    offers = continuing.offers((), (fit_state.kept_fit(store, ident),), records_root=str(store.root),
-                               set_batches=lambda _folder: None)
-    assert [(offer.kind, offer.why_not) for offer in offers] == [("round", "")], offers
-    screen.seed_offers(offers)
-    forget_asked()
-    page.main_pressed()
-    asked, = all_asked()
-    assert asked.title == "Start a new narrowing round beside a kept one?" and started == [], (asked, started)
 
 
 def test_the_rails_step_six_opens_the_kept_rounds_row(store, tmp_path, monkeypatch):
-    """With a kept narrowing round offered, the rail's step 6 reads "Unfinished: epoch 41", and opening it from the rail,
+    """With a kept narrowing round offered, the rail's step 6 reads "Unfinished: pass 41", and opening it from the rail,
     by a click or by the keyboard, shows the round's page with the kept round's row whole in sight, the page scrolled
     away from it before, and the keyboard on its "Resume", resuming nothing."""
     from PySide6.QtCore import Qt
@@ -5465,7 +5327,7 @@ def test_the_rails_step_six_opens_the_kept_rounds_row(store, tmp_path, monkeypat
     window, _home = _home_of_last_time(tmp_path)
     inference = window.part("inference")
     inference.read_offers()
-    assert inference.step_states()[5].rail_words == "Unfinished: epoch 41"
+    assert inference.step_states()[5].rail_words == "Unfinished: pass 41"
     page = inference.tsnpe_panel
     with in_front(window):
         _scrolled_away(window, page)

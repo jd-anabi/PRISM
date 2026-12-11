@@ -22,7 +22,7 @@ is one.
 """
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -44,16 +44,8 @@ from ..widgets.adaptive_stack import AdaptiveStack
 
 #: A plan's setting of step 1 by its name in a draft, where the two differ.
 _DRAFT_NAMES = {"units": "units_override"}
-#: The question a Continue or a Resume asks when the session holds a record.
-CONTINUE_TITLE = "{}?"
-CONTINUE_LETS_GO_TEXT = "This lets go of {}. Nothing is deleted: each stays in Records."
-KEEP_SESSION = "Keep this session"
-CONTINUE_OTHER = "Continue and start a new session"
-FIT_AGAIN_OTHER = "Fit again and start a new session"
-RESUME_OTHER = "Resume and start a new session"
 RESUME_WORDS = "Resume"
-#: A kept narrowing round's Resume: its question when the session holds a record, and the name it asks for.
-ROUND_RESUME_TITLE = "Resume this narrowing round?"
+#: The name a kept narrowing round's Resume asks for.
 ROUND_NAME_TITLE = "Name this narrowing round"
 ROUND_NAME_TAKEN_TEXT = ("Its name, {}, has been taken by another posterior since it was kept. The posterior it makes "
                          "needs another.")
@@ -70,12 +62,6 @@ NO_PLAN_WORDS = "No plan"
 CHAIN_STOPPED_TEXT = "{} stopped at {}: {} was not {}. {} says why."
 #: Said so when step 1 cannot take the model the chain names, which the step never shows, and so cannot say why itself.
 CHAIN_CANNOT_TAKE_TEXT = "{} stopped at {}: {}."
-#: Said where "Continue from batch N" was pressed, when what it would load is gone: nothing is let go.
-CONTINUE_CANNOT_TEXT = "{} cannot start: {}."
-CONTINUE_PRIOR_GONE = "the prior it was trained with is no longer in Records"
-CONTINUE_BOUNDS_GONE = "the bounds file {} is no longer there"
-CONTINUE_PARENT_GONE = "the posterior it narrows is no longer in Records"
-CONTINUE_OBSERVATION_GONE = "the observation it was trained around is no longer in Records"
 
 
 @dataclass(frozen=True)
@@ -162,15 +148,16 @@ def _the_sets_training(simulation: "str | None") -> tuple:
     return None, bool(runs)
 
 
-def _a_set_fit(store, ident: str) -> bool:
-    """Whether the kept training ``ident`` is one of a training on sets of recordings, by the design its identity
-    names; False for one that cannot be read, which today's reading then refuses."""
+def _a_set_fit(store, ident: str) -> str:
+    """What the kept training ``ident`` is, by the design its identity names and the region it holds: "round" for a
+    kept narrowing round on sets of recordings, "training" for another kept training on sets of recordings, "" for one
+    of today's design; the store's own sentence for one that cannot be read, raised as it raises."""
     from core.SBI import set_fit_state
-    try:
-        identity = store.get("fit", ident).body.get("identity")
-    except Exception:                        # noqa: BLE001 -- gone or torn: today's reading says why
-        return False
-    return isinstance(identity, dict) and identity.get("design") == set_fit_state.DESIGN
+    body = store.get("fit", ident).body
+    identity = body.get("identity")
+    if not (isinstance(identity, dict) and identity.get("design") == set_fit_state.DESIGN):
+        return ""
+    return "round" if body.get("region") is not None else "training"
 
 
 def _name_trouble(store, typed: str) -> "str | None":
@@ -211,9 +198,6 @@ class InferenceScreen(QWidget):
         # A sentence said under the heading of one place, "home" or a step's key, until the next press or run: where a
         # chain of loads stopped, or why a press could not start one.
         self._notice = ("", "")
-        # The configuration a Resume put in use, with the device and the width it runs on: (the configuration, the kind
-        # of device, the kept training's width or None), until step 1 or step 2 is applied again.
-        self._resumed = None
         # What the run history and the kept trainings offer, as last read: none before the first reading, and the last
         # kept while a run is live.
         self._offers: tuple = ()
@@ -347,16 +331,6 @@ class InferenceScreen(QWidget):
             kept = check_lineage.set_rows(held, self.checks_held.records, self.checks_held.histories)
             self._set_rows_for = (held, kept)
         return kept
-
-    def pre_run_rows(self) -> "tuple | None":
-        """The checks' rows for what a training started now would use, from the last reading, reading nothing: the
-        prior in use alone, never the prior a posterior held beside it was trained on, so that the frequency band and
-        the audit said before a training are the configuration's and the prior's in use. None before the first
-        reading."""
-        if self.checks_held is None:
-            return None
-        held = replace(self._checks_in_use(), posterior=None, posterior_prior=None, simulation=None)
-        return check_lineage.rows(held, self.checks_held.records, self.checks_held.histories)
 
     def checks_summary(self) -> "check_lineage.ChecksSummary | None":
         """The checks' summary the chain of steps and Home read, worked out from the last reading with what the session
@@ -523,8 +497,8 @@ class InferenceScreen(QWidget):
         configuration comes into use in place only with its prior, through ``take_prior``.
 
         The model and the experiment for training applied are remembered here, in one write, as they come into use:
-        the next launch puts them back as choices. A draft of today's design, which a chain of loads that resumes or
-        continues a run of it applies, names no experiment and writes neither. A value the settings file could not give
+        the next launch puts them back as choices. A draft of today's design, which no press of the window applies any
+        more and only a test holds, names no experiment and writes neither. A value the settings file could not give
         back as it was written, from a draft that is not the window's own, is not written. The sentence a press left
         goes: step 1 applied is the next press, and a chain that applies it says where it stops after that.
         """
@@ -551,7 +525,7 @@ class InferenceScreen(QWidget):
         """A prior has come back from its run, made on ``cfg``, the very configuration the Prior step handed the run:
         what depended on the prior held is let go, the two come into use together, the bounds file and the prior are
         remembered as the picks last in use of the new design, a draft that trains for an experiment (a draft of today's
-        design, which a chain of loads applies, remembers neither, as it remembers no model), and the gates and the
+        design, which only a test holds now, remembers neither, as it remembers no model), and the gates and the
         states are worked out once. Called while the run is still live, so it writes the session and nothing else reads:
         the Prior step reads its lists again when the run has ended."""
         session = self.session
@@ -625,15 +599,6 @@ class InferenceScreen(QWidget):
         if getattr(status, "live", False):
             self.clear_notice()
 
-    def resumed_on(self) -> "tuple[str, int | None] | None":
-        """The kind of device ("cpu", "cuda") a Resume put the session on, and the kept training's width when it is
-        its own, while the configuration that Resume put in use is held: until step 1 or step 2 is applied again. None
-        else."""
-        held = self._resumed
-        if held is None or held[0] is not getattr(self.session, "cfg", None):
-            return None
-        return held[1], held[2]
-
     # ── what a reopened window offers ──
     def offers(self) -> tuple:
         """What the run history and the kept trainings offer, newest first, as last read (``read_offers``)."""
@@ -657,121 +622,31 @@ class InferenceScreen(QWidget):
         self.posterior_panel.redraw()
         self.tsnpe_panel.redraw()
 
-    def _lets_go(self, title: str, other: str) -> bool:
-        """Whether what the session holds may be let go for a Continue or a Resume: asked first, "Keep this session"
-        preselected, when the session holds a record; True with nothing held."""
-        held = self.session_contents()
-        if not held:
-            return True
-        from ..widgets.ask import ask
-        return ask(self, title, CONTINUE_LETS_GO_TEXT.format(", ".join(held)), KEEP_SESSION, other)
-
-    def _continue_problems(self, model: str, bounds: str, prior) -> list:
-        """What a Continue's chain would find gone, each in a few words: the run's prior, no longer in Records, and its
-        bounds file, no longer in the model's bounds folder (or where its path names it). Read with no run live."""
-        from core.artifacts import default_store
-        found = []
-        try:
-            if not isinstance(prior, str) or not prior:
-                raise LookupError(prior)
-            default_store().get("prior", prior)
-        except Exception:                    # noqa: BLE001 -- deleted, torn, or never named
-            found.append(CONTINUE_PRIOR_GONE)
-        path = Path(bounds) if Path(bounds).is_absolute() else config.bounds_folder(model) / bounds
-        if not path.is_file():
-            found.append(CONTINUE_BOUNDS_GONE.format(Path(bounds).name))
-        return found
-
-    def continue_round(self, offer, where: str = "home") -> "LoadChain | None":
-        """"Continue from batch N", or "Fit again on the saved simulations", for the narrowing round of the run
-        ``offer`` names, after a reopening: its history read again; what its chain
-        would find gone (its prior, its bounds file, the posterior it narrows, its observation) said under the
-        Narrowing round step's heading before anything is let go; asked first when the session holds a record; then step
-        1 applied with the model and the options the round was started with, the forms of what a round reads filled from
-        its settings once the model stands (its own fit's settings reach the round's form under its heading; every other
-        step's form stays as it is), its bounds file selected, and
-        its prior, the posterior it narrows and its observation loaded by their own steps' loads; once the observation
-        is loaded, the round's page set to continue: its level and its directions the run's, the name and the note blank
-        with the earlier name as the hint, the main button the offer's, and the next round handed the policy that must
-        continue. The chain is handed back; None when nothing started."""
-        from core.artifacts import default_store
-        from ..run import history
-        if controller().is_live() or offer is None or not offer.run:
-            return None
-        self.clear_notice()
-        record = history.read(controller().folder() / f"{offer.run}.json") or {}
-        settings_ = record.get("settings")
-        if not isinstance(settings_, dict) or not all(isinstance(settings_.get(key), str) and settings_.get(key)
-                                                      for key in ("model", "bounds", "parent_posterior",
-                                                                  "observation")):
-            return None
-        model = settings_["model"]
-        gone = self._continue_problems(model, settings_["bounds"], settings_.get("prior"))
-        for kind, key, said in (("posterior", "parent_posterior", CONTINUE_PARENT_GONE),
-                                ("observation", "observation", CONTINUE_OBSERVATION_GONE)):
-            try:
-                default_store().get(kind, settings_[key])
-            except Exception:                # noqa: BLE001 -- deleted, torn, or never named
-                gone.append(said)
-        if gone:
-            self.set_notice("narrowing", CONTINUE_CANNOT_TEXT.format(offer.button, "; and ".join(gone)))
-            if where == "home":
-                self.navigate.emit("inference", "narrowing")
-                self.tsnpe_panel.to_the_form()
-            return None
-        other = FIT_AGAIN_OTHER if offer.kind == "fit_again" else CONTINUE_OTHER
-        if not self._lets_go(CONTINUE_TITLE.format(offer.button), other):
-            return None
-        rows = settings_.get("rows") if isinstance(settings_.get("rows"), list) else []
-        values = {(window_plans.HEADING_OF["narrowing"], row["name"]): row.get("value") for row in rows
-                  if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        source = window_plans.PlanSource("run", str(record.get("name") or offer.run), None, "", controller().now(),
-                                         values, ident=offer.run)
-        options = settings_.get("options") if isinstance(settings_.get("options"), dict) else {}
-        options = {**options, "chi_mode": settings_.get("chi_mode") is True}
-        units = options.get("units_override")
-        options["units_override"] = (tuple(str(unit) for unit in units) if isinstance(units, list)
-                                     else units if isinstance(units, str) and units else None)
-
-        def fill() -> None:
-            # What the round reads alone: every other step's form, its remembered values among it, stays as it is.
-            self.config_panel.fill_with(source, headings=window_plans.READS["narrowing"])
-
-        loads = self.load_chain(model, options, settings_["bounds"], settings_.get("prior"),
-                                posterior=settings_["parent_posterior"], observation=settings_["observation"],
-                                fill=fill, press=offer.button, where="narrowing")
-        loads.finished.connect(lambda: self.tsnpe_panel.continue_run(offer, settings_))
-        self.navigate.emit("inference", "narrowing")
-        self.tsnpe_panel.to_the_form()
-        return loads
-
-    def resume_kept(self, ident: str) -> "LoadChain | None":
+    def resume_kept(self, ident: str) -> None:
         """"Resume" for the kept training ``ident``, from Home, the Training step's list or a past view. A kept training
-        on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``). A kept narrowing round of today's
-        design is resumed through the narrowing round alone. A kept training of today's design is the window's no more:
-        its row says so, and nothing starts. The step's form is in sight once it is shown, not the page of a run that is
-        over. The press is the next press: what an earlier press left under a heading goes first. The chain of loads a
-        round's Resume starts is handed back; None else."""
+        on sets of recordings is resumed in what steps 1 and 2 hold (``resume_set``), a kept narrowing round on sets of
+        recordings on the Narrowing round step (``resume_round``). A kept training of today's design, a narrowing
+        round's among them, is the window's no more: its row says so, and nothing starts. The step's form is in sight
+        once it is shown, not the page of a run that is over. The press is the next press: what an earlier press left
+        under a heading goes first."""
         from core.artifacts import default_store
-        from core.SBI import fit_state
         if controller().is_live():
             return None
         self.clear_notice()
         if self.posterior_panel._past_view is not None:
             self.posterior_panel.past_view.say("")       # what a press on a past view left there goes too
         store = default_store()
-        if _a_set_fit(store, ident):
-            self.resume_set(store, ident)
-            return None
         try:
-            kept = fit_state.kept_fit(store, ident)
+            held = _a_set_fit(store, ident)
         except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
             self._said_on_training(ident, str(getattr(error, "message", None) or error))
             return None
-        if getattr(kept, "region", None) is not None:
-            # A kept narrowing round is resumed through the narrowing round alone, never as a training.
-            return self.resume_round(kept.id)
-        self._said_on_training(ident, continuing.TODAYS_DESIGN_TEXT)
+        if held == "round":
+            self.resume_round(ident)
+        elif held:
+            self.resume_set(store, ident)
+        else:
+            self._said_on_training(ident, continuing.TODAYS_DESIGN_TEXT)
         return None
 
     def resume_set(self, store, ident: str) -> bool:
@@ -780,8 +655,8 @@ class InferenceScreen(QWidget):
         with); a name asked for when it is a training of its own whose record holds none, or whose name another
         posterior has taken since ("Cancel" starts nothing); then the averaged training resumed on its own record, its
         place in an average and its settings handed as its record holds them. A kept narrowing round of a posterior on
-        sets of recordings never comes here: the window lists none. Nothing held is let go: it is resumed in what the
-        session holds. True when its run was started."""
+        sets of recordings never comes here: it is resumed on the Narrowing round step (``resume_round``). Nothing held
+        is let go: it is resumed in what the session holds. True when its run was started."""
         from core.SBI import set_fit_state
         from ..widgets.ask import ask_text
         try:
@@ -817,63 +692,51 @@ class InferenceScreen(QWidget):
         self.posterior_panel.to_the_form()
         self.posterior_panel.say_on_row(ident, sentence)
 
-    def resume_round(self, kept) -> "LoadChain | None":
-        """"Resume" for the kept narrowing round ``kept`` (its id, or the record), from the round page's list or a past
-        view, never from Home: its record read again; what stops it said on its row before anything is read (the
-        record's own reason, a training's reasons, the posterior it narrows or its observation gone); a name asked for
-        when its record holds none, or another posterior has taken it since ("Cancel" starts nothing); asked first when
-        the session holds a record; then its model and options, its bounds file, its prior, the posterior it narrows
-        and its observation put in use from its record by a chain of loads, the prior on the configuration its record
-        rebuilds; and, once the observation is loaded, the round resumed on its own record through the narrowing round
-        alone. The page's form is in sight once it is shown. The chain is handed back; None when nothing started."""
-        from core import config as prism_config
+    def resume_round(self, kept) -> bool:
+        """"Resume" for the kept narrowing round on sets of recordings ``kept`` (its id, or the record), from Home, the
+        round step's list or a past view: its record read again; what stops it said on its row of the Narrowing round
+        step before anything is read (its own reason; a record its Resume loads gone, alone; else step 1's model and
+        step 2's prior against its own); a name asked for when it is a round of one training whose record holds
+        none, or whose name another posterior has taken since ("Cancel" starts nothing); then the round resumed in what
+        the session holds, in the region its rows were drawn in (``TSNPEPanel.resume_set``). The step's form is in
+        sight once it is shown. Nothing held is let go. True when its run was started."""
         from core.artifacts import default_store
-        from core.SBI import fit_state
+        from core.SBI import set_fit_state
         from ..widgets.ask import ask_text
         if controller().is_live():
-            return None
+            return False
         self.clear_notice()
-        page = self.tsnpe_panel
         ident = getattr(kept, "id", kept)
         store = default_store()
         try:
-            kept = fit_state.kept_fit(store, ident)
+            kept = set_fit_state.kept_set_fit(store, ident)
         except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
             self._said_on_the_round(ident, str(getattr(error, "message", None) or error))
-            return None
-        problems = (continuing.as_sentence(kept.why_not),) if not kept.can_resume else resuming.round_problems(
-            kept, device=prism_config.detect_device(), store=store)
+            return False
+        session = self.session
+        # A record its Resume loads gone is said alone, in the words its row says before any press: nothing held in
+        # steps 1 and 2 would let it be resumed.
+        problems = ((continuing.as_sentence(kept.why_not),) if not kept.can_resume
+                    else resuming.records_gone(kept, store.get) or resuming.set_round_problems(
+                        kept, draft=getattr(session, "draft", None), prior=getattr(session, "inf_prior", None),
+                        store=store))
         if problems:
             self._said_on_the_round(ident, " ".join(problems))
-            return None
+            return False
+        self.navigate.emit("inference", "narrowing")
+        self.tsnpe_panel.to_the_form()
         name = ""
+        alone = not isinstance((kept.config or {}).get("averaging"), dict)
         taken = bool(kept.posterior_name) and _name_trouble(store, kept.posterior_name) is not None
-        if not kept.posterior_name or taken:
+        if alone and (not kept.posterior_name or taken):
             from ..widgets.form import NAME_ID_TEXT, NAME_SHAPE_TEXT
             sentence = ROUND_NAME_TAKEN_TEXT.format(kept.posterior_name) if taken else ROUND_NAME_TEXT
             name = ask_text(self, ROUND_NAME_TITLE, sentence, "Name", RESUME_WORDS,
                             check=lambda typed: _name_trouble(store, typed),
                             room=(NAME_SHAPE_TEXT, NAME_ID_TEXT)) or ""
             if not name:
-                return None
-        if not self._lets_go(ROUND_RESUME_TITLE, RESUME_OTHER):
-            return None
-        record, parents = kept.config or {}, kept.parents or {}
-        options = {"chi_mode": bool(record.get("chi_mode")), "chi_k_pad": record.get("chi_k_pad"),
-                   "chi_max_cycles": record.get("chi_max_cycles"), "reparam_rotate": record.get("reparam_rotate"),
-                   "units_override": resuming.resume_draft(kept).units_override}
-        cfg = resuming.resume_config(kept)
-        width = record.get("run_size")
-        own = isinstance(width, int) and not isinstance(width, bool) and width > 0
-        self._resumed = (cfg, getattr(getattr(getattr(cfg, "hw", None), "device", None), "type", None),
-                         width if own else None)
-        loads = self.load_chain(record.get("model"), options, resuming.bounds_key(kept), parents.get("prior"),
-                                posterior=parents.get("parent_posterior"), observation=parents.get("observation"),
-                                candidate=cfg, press=RESUME_WORDS, where="narrowing")
-        loads.finished.connect(lambda: page.resume(kept, name or None))
-        self.navigate.emit("inference", "narrowing")
-        page.to_the_form()
-        return loads
+                return False
+        return self.tsnpe_panel.resume_set(kept, name)
 
     def _said_on_the_round(self, ident: str, sentence: str) -> None:
         """What stops a kept round's Resume, said on its row of the round's page, the page shown with its form."""
@@ -883,16 +746,15 @@ class InferenceScreen(QWidget):
 
     # ── a chain of loads ──
     def load_chain(self, model, options, bounds_file, prior, posterior=None, observation=None, *, fill=None,
-                   candidate=None, press: str = "", where: str = ""):
+                   press: str = "", where: str = ""):
         """Step 1 applied with ``model`` and ``options``, asking nothing (``ConfigPanel.apply_quietly``, which calls
         ``fill`` once the model stands on the form), ``bounds_file`` then selected in step 2's list when one is named,
         and the saved ``prior`` loaded by step 2's own "Load this prior", then, once it has returned its record, the
         saved ``posterior`` by step 3's, then, once that has returned its record, the saved ``observation`` by the
         narrowing round's load: a chain of loads, started and handed back. A load that does not start or does not finish
         ends the chain, and what came before it stays. A step 1 that cannot be applied, or a chain asked for while
-        another goes, starts nothing, and the chain stops at once. ``candidate``
-        is the configuration the prior is loaded with, when the caller holds one (a kept training's, rebuilt from its
-        record), else step 2 builds its own. With ``press``, the words of the button that asked for the chain, a chain
+        another goes, starts nothing, and the chain stops at once. With ``press``, the words of the button that asked
+        for the chain, a chain
         that stops before its end says so under the heading of ``where``, the place the press opened ("home", or a
         step's key), naming the step it stopped at and what was not loaded, until the next press or run; and for a model
         step 1 cannot take, which its page never shows, why."""
@@ -906,12 +768,10 @@ class InferenceScreen(QWidget):
                 loads.at = ("model", f"the model {chain.model_label(model)}", "applied")
                 loads.stopped.connect(lambda why: self._chain_stopped(loads, press, where, why, cannot))
         applied = not going and self.config_panel.apply_quietly(model, options, fill=fill)
-        if applied and (bounds_file or candidate is not None):
-            # A configuration handed in stands for bounds the list may not hold: the list then selects none. The file
-            # is named with forward slashes, the list's entries with the computer's own separator: one in a subfolder
-            # is found by its name.
-            entry = self.prior_panel.entry_named(bounds_file) if bounds_file else ""
-            self.prior_panel.bounds_picker.restore_key(entry)
+        if applied and bounds_file:
+            # The file is named with forward slashes, the list's entries with the computer's own separator: one in a
+            # subfolder is found by its name.
+            self.prior_panel.bounds_picker.restore_key(self.prior_panel.entry_named(bounds_file))
         links = [] if applied else [lambda: False]
 
         def at(step, kind, ref, call):
@@ -921,7 +781,7 @@ class InferenceScreen(QWidget):
             return link
 
         if applied and prior:
-            links.append(at("prior", "prior", prior, lambda: self.prior_panel.load_record(prior, candidate=candidate)))
+            links.append(at("prior", "prior", prior, lambda: self.prior_panel.load_record(prior)))
             if posterior:
                 links.append(at("training", "posterior", posterior,
                                 lambda: self.posterior_panel.load_record(posterior)))

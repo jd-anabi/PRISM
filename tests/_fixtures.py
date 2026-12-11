@@ -1093,6 +1093,36 @@ def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str
     return writer.id
 
 
+def write_set_observation(store, cfg, *, name: str = "", experiment: str = "development", recordings: int = 2,
+                          digest: str = "0123456789abcdef", kind: str = "experimental") -> str:
+    """One observation record on sets of recordings in ``store``, its manifest alone (no payload, so a loader refuses
+    it; the readers of manifests read it), as the set path writes one for ``experiment``: ``recordings`` recordings of
+    2 s at 1 ms, the first spontaneous and the rest driven, each listed in its source, ``digest`` its observation's
+    digest, its source ``kind`` ("experimental", or "simulated" for a simulated cell). Returns the record's id."""
+    listed = [{"path": f"cell_{at}.npy", "sha256": "0" * 64, "condition": "spontaneous" if at == 0 else "driven",
+               "channel": "x", "frame_interval": 0.001, "frames": 2000, "length": 2.0}
+              for at in range(recordings)]
+    with store.create("observation", cfg, name=name) as writer:
+        writer.fingerprints["x_obs"] = digest
+        writer.body = {"mode": "sets",
+                       "conditioning": {"experiment": experiment, "frame_interval": 0.001,
+                                        "channel": {"name": "x"}, "width": 64},
+                       "x_obs_digest": digest, "T_obs_cell": None, "n_obs": recordings, "forcing_vals": None,
+                       "chi_obs_freqs": None,
+                       "source": {"kind": kind, "experiment": experiment, "recordings": listed}}
+    return writer.id
+
+
+def set_region_dict(*, level: float = 0.999, n_directions: int = 5, digest: str = "0123456789abcdef",
+                    parent: str = "") -> dict:
+    """A narrowing round's region on sets of recordings as a kept round's record holds it: its level, its directions,
+    the observation's digest it was drawn around and the posterior it was drawn from; the box itself left out, which
+    the window never reads. For ``build_set_fit_record(region=)``."""
+    return {"basis": "principal", "orientation": None, "axes": [], "lo": [], "hi": [], "theta_mean": [],
+            "theta_std": [], "level": level, "n_directions": n_directions, "parent": parent,
+            "observation_digest": digest, "design": "round", "prior_fingerprint": "", "left_out": 0, "drawn": 0}
+
+
 def region_dict(dims=(0, 1), *, level: float = 0.9, n_latent: int = 4,
                 x_obs_digest: str = "0123456789abcdef") -> dict:
     """A narrowing round's region as ``region_to_json`` writes it into a posterior's record and a kept training's: the
@@ -1653,9 +1683,9 @@ def sets_draft(model: str = TYPED_MODEL, experiment: str = USUAL_EXPERIMENT, **o
 
 
 def todays_draft(model: str = "NADROWSKI", **over):
-    """A draft of step 1 of today's design, as a chain of loads that resumes or continues a run of it applies one:
-    ``model``, no experiment, the kind of observation the bounds file sets and no rotation, unless ``over`` says
-    otherwise (``chi_mode``, ``chi_k_pad``, ``chi_max_cycles``, ``reparam_rotate``, ``units_override``)."""
+    """A draft of step 1 that trains for no experiment, as a test holds one to see what a step does with a model whose
+    configuration the steps read but whose training the window does not start: ``model``, no experiment, the model's
+    own units, unless ``over`` says otherwise (``units_override``)."""
     from core.gui.session import ConfigDraft
     return ConfigDraft(model=model, experiment="", **over)
 
@@ -2042,10 +2072,12 @@ def _the_stand_in_page(step: str = "training"):
             self.kind_choice.addItem("Frequency response", True)
             form = self.form
             form.set_side_heading("This run")
-            form.add("num_runs", IntField(5000, grouped=True), "batches", usual=5000)
+            form.add("num_runs", IntField(5000, grouped=True), "batches", usual=5000, label="Batches")
             form.add("chi_mode", self.kind_choice, usual=False, label="Kind of observation")
-            form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True, help_text="How far a step goes.")
-            form.add("run_size_cap", TickedField(IntField("0", grouped=True), "Automatic", 0), usual=0, folded=True)
+            form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True, help_text="How far a step goes.",
+                     label="Learning rate")
+            form.add("run_size_cap", TickedField(IntField("0", grouped=True), "Automatic", 0), usual=0, folded=True,
+                     label="Simulations per batch")
             form.add("max_num_epochs", TickedField(IntField(None, grouped=True), "No limit", None), "epochs", usual=None,
                      folded=True, label="Epoch limit")
             self.use_names(NameAndNote("prior", required=True))
@@ -2180,7 +2212,7 @@ def stand_in_list_page(step: str = "checks"):
             self.form = Form()
             self.form.add("n_cal", IntField(2000, grouped=True), "datasets", usual=2000, label="Test datasets")
             self.form.add("cal_n_scales", IntField(200, grouped=True), "points", usual=200, label="Operating points")
-            self.form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True)
+            self.form.add("learning_rate", FloatField("0.0005"), usual=0.0005, folded=True, label="Learning rate")
             self.names = NameAndNote("calibration", required=False)
             self.form.add_name(self.names)
             box.addWidget(self.form)
@@ -2198,7 +2230,7 @@ def stand_in_list_page(step: str = "checks"):
             self.readings = self.pressed = 0
             self.said, self.held, self.words = (), ("", ""), "Run the calibration"
             self.own_form = self.form
-            self.own_form.add("num_runs", IntField(5000, grouped=True), "batches", usual=5000)
+            self.own_form.add("num_runs", IntField(5000, grouped=True), "batches", usual=5000, label="Batches")
             self.listing, self.detail = _Listing(), _Detail(self)
             self.detail.hide()
             self.list_detail = ListAndDetail(self.listing, beside_width=design.scaled(LISTED_BESIDE))

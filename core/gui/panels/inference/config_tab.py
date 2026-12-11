@@ -17,11 +17,9 @@ part) at every launch and is never remembered; a choice that reads nothing is re
 trainer refuses it. The model and the experiment are put back as they were last applied, as choices; nothing else is
 read from the settings file, and nothing is written but by applying.
 
-A chain of loads that resumes or continues a run of today's design applies that run's model and its options
-(``apply_quietly``): the model, which the list does not hold, stands in the list as one more entry while the step holds
-it, so that the step shows what it holds, and leaves it once the form applies another; its draft holds the run's kind
-of observation, slots, lock-in limit and rotation, which no draft the form makes holds. The rows of the new design stand
-only while a model of the new design is shown.
+A chain of loads, as Home's "Continue with these" starts one, applies its model and its options asking nothing
+(``apply_quietly``), a model the list holds alone; one it does not hold applies nothing, and the chain says why
+(``cannot_take``). The rows of the new design stand only while a model of the new design is shown.
 
 Plans stand under "Experiment for training", since a plan belongs to a model: the list of the model's plans, read again
 each time it opens and at the page's readings; what the plan shown holds, or why it cannot be used; and the three
@@ -52,9 +50,9 @@ from ...file_chooser import choose_file
 from ...remembered import EXPERIMENT_KEY, LAST_USED_AT_KEY, LAST_USED_KEY, SETS_MODEL_KEY, experiment_names
 from ...reported import reported
 from ...run.controller import controller
-from ...session import HYBRID, ConfigDraft, todays_rotation
+from ...session import HYBRID, ConfigDraft
 from ...step_facts import (NO_MODEL_BLOCKS, NOT_HELD, Fact, SelectionRow, family_words, held_value, model_facts,
-                           model_in_use, resumed_words, sets_words, units_words)
+                           model_in_use, sets_words, units_words)
 from ...widgets import labeled_inputs
 from ...widgets.artifact_picker import LIST_MOST
 from ...widgets.ask import ask, ask_text
@@ -103,15 +101,13 @@ BUILT_IN_TEXT = ("The built-in models, Nadrowski, Hopf and BP, are trained by to
 #: model.
 NO_MODEL_TEXT = ("No model can be trained here yet: a model of your own needs a built-in model it shares its "
                  "parameters with, and an experiment file at the top of its folder of experiments.")
-#: Said while the model shown is one of today's design a chain of loads put in use, which the list holds only while the
-#: step holds it: as information while the form shows what the step holds, else as what stops the press.
-HELD_TODAYS_TEXT = ("{} is held from a run of today's design. Its kind of observation, slots, lock-in limit and "
-                    "rotation are that run's; choose a model listed for the new design to apply one.")
+#: Said, and beside the main button, while the model shown is none the new design trains.
 TODAYS_TEXT = "{} is trained by today's design, from the command line: choose a model listed for the new design."
 TODAYS_BLOCKS = "this model is trained by today's design"
 #: Why the step cannot take a model a press names, which the form never shows: in words a sentence of the press
 #: carries, the model by its name.
 NOT_LISTED_WORDS = "the model {} is not among the models"
+TODAYS_WORDS = "the model {} is trained by today's design, from the command line"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
 #: The experiment for training: its family under it, or why it cannot be used.
@@ -525,13 +521,6 @@ class _SetsField:
         return sets_words(read, False) if read else NO_SETS_WORDS
 
 
-def _todays(model) -> bool:
-    """Whether ``model`` is one a run of today's design was made with, which a chain of loads that resumes or continues
-    one applies: a built-in model, or a model of one's own that parameter inference of today's design takes."""
-    return (isinstance(model, str) and model in VALID_MODELS
-            and (not registry.is_user_model(model) or registry.is_sbi_user_model(model)))
-
-
 class ConfigPanel(StepPage):
     """Step 1: a model and its options, held as a draft once applied. ``model_combo`` lists the models;
     ``experiment_choice`` the model's experiments; ``sets_choice`` what each recording is read by; ``units_choice`` and
@@ -554,7 +543,6 @@ class ConfigPanel(StepPage):
         self._gone = None                    # the plan the list showed until its file went, "No plan" shown since
         self._unlisted = False               # the list was set back to "No plan" by a change of model, not by a choice
         self._trainable = set_models.trainable_models()
-        self._applying = None                # the model of today's design a chain is applying, listed while it does
         self._experiments: dict = {}         # the experiments of the model shown, by name: (the experiment, or None,
                                              # and why it cannot be read)
         self._sets_origins = {"sets": "", "learned": ""}
@@ -614,12 +602,6 @@ class ConfigPanel(StepPage):
     def _shown_trainable(self) -> bool:
         """Whether the model shown is one the new design trains, whose rows of the new design stand."""
         return self.model_combo.currentText() in self._trainable
-
-    def _todays_held(self) -> bool:
-        """Whether the model shown is one of today's design the step holds, which a chain of loads put in use."""
-        draft, model = self._draft(), self.model_combo.currentText()
-        return (draft is not None and getattr(draft, "model", None) == model and model not in self._trainable
-                and not self._of_the_new_design(draft))
 
     def _experiment_shown(self) -> "str | None":
         """The experiment the list shows, by name; None while it shows none."""
@@ -703,44 +685,40 @@ class ConfigPanel(StepPage):
 
     def cannot_take(self, model) -> str:
         """Why ``apply_quietly`` would apply nothing for ``model`` before the model stands on the form, in words a
-        press's sentence carries: a model neither the new design trains nor a run of today's design was made with; ""
+        press's sentence carries: a model the new design does not train, a built-in model's by today's design; ""
         else, where what the step reads says why itself."""
         label = chain.model_label(model)
-        if isinstance(model, str) and (model in self._trainable or _todays(model)):
+        if isinstance(model, str) and model in self._trainable:
             return ""
         if isinstance(model, str) and model in VALID_MODELS and registry.is_user_model(model):
-            return (FORCING_WORDS if registry.user_model_has_forcing(model) else NO_PARAMETERS_WORDS).format(label)
+            if registry.user_model_has_forcing(model) or not registry.is_sbi_user_model(model):
+                return (FORCING_WORDS if registry.user_model_has_forcing(model) else NO_PARAMETERS_WORDS).format(label)
+        elif isinstance(model, str) and model in VALID_MODELS:
+            return TODAYS_WORDS.format(label)
         return NOT_LISTED_WORDS.format(label)
 
     # ── the models ──
     def list_models(self) -> None:
-        """The models the new design trains, read again, and listed with the model of today's design the step holds;
-        the selection stands while it is listed, and else the first is chosen and heard as a change of model."""
+        """The models the new design trains, read again: the selection stands while it is listed, and else the first is
+        chosen and heard as a change of model."""
         self._trainable = set_models.trainable_models()
         self.form.rows["model"].set_usual(self._trainable[0] if self._trainable else None)
         self._relist()
 
     def _relist(self) -> None:
-        """The list of models as the models read last and what the step holds make it, changed only when it differs;
-        reads nothing. A model of today's design the step holds, listed anew, is the one chosen, so that the step shows
-        what it holds."""
-        draft = self._draft()
-        held = getattr(draft, "model", None) if not self._of_the_new_design(draft) else None
-        extra = [name for name in (self._applying, held)
-                 if isinstance(name, str) and name and name not in self._trainable]
-        names = (*self._trainable, *dict.fromkeys(extra))
+        """The list of models as the models read last make it, changed only when it differs; reads nothing."""
+        names = tuple(self._trainable)
         combo = self.model_combo
         listed = tuple(combo.itemData(at) for at in range(combo.count()))
         if listed == names:
             return
         current = combo.currentText()
-        pick = held if held in extra and held not in listed else current
         combo.blockSignals(True)
         try:
             combo.clear()
             combo.addItems(names)
-            if pick in names:
-                combo.setCurrentText(pick)
+            if current in names:
+                combo.setCurrentText(current)
         finally:
             combo.blockSignals(False)
         self._say_the_models()
@@ -904,8 +882,7 @@ class ConfigPanel(StepPage):
 
     def facts_from_form(self) -> tuple:
         """Each rule broken, under its field and as a fact; where a value put back came from; why the model shown cannot
-        be applied, when it cannot, or that it is held from a run of today's design while the form shows what is held;
-        what applying does; and the units of the model's own file."""
+        be applied, when it cannot; what applying does; and the units of the model's own file."""
         found = self.problems()
         for key, row in self.form.rows.items():
             if row.widget is None or key == "plan":
@@ -915,9 +892,6 @@ class ConfigPanel(StepPage):
         self._draw_the_plans_block()
         model = self.model_combo.currentText()
         (reason, blocks), said = self._unusable(model), []
-        if self._todays_held() and not any(row.changed() for row in self.selection_rows()):
-            reason = ""
-            said.append(Fact("info", HELD_TODAYS_TEXT.format(chain.model_label(model))))
         experiment = self._experiment_shown()
         if not reason and self._shown_trainable() and experiment is not None:
             said.append(Fact("info", APPLYING_TEXT.format(experiment)))
@@ -929,28 +903,23 @@ class ConfigPanel(StepPage):
                            plan_lines=self.plan_lines())
 
     def in_use_words(self) -> tuple:
-        """What the step holds; after a Resume, while the session runs as the resumed training was kept, the device and
-        the width it runs on. A draft of the new design names its units only when they are not the model's own file."""
+        """What the step holds. A draft of the new design names its units only when they are not the model's own
+        file."""
         draft = self._draft()
         if draft is None:
             return "", NOTHING_YET
         override = getattr(draft, "units_override", None)
         units = ("" if self._of_the_new_design(draft) and override is None
                  else self._units_said(override, getattr(draft, "model", None)))
-        label, sentence = model_in_use(draft, units)
-        resumed = getattr(self._screen, "resumed_on", lambda: None)()
-        said = resumed_words(*resumed) if resumed is not None else ""
-        return label, f"{sentence} {said}".strip()
+        return model_in_use(draft, units)
 
     def main_pressed(self) -> None:
         self._build_config()
 
     def refresh_local_gates(self) -> None:
-        """What the step holds and what follows from it, and the way on to the next step once a model is applied: the
-        list of models with the model of today's design the step holds, and none it no longer holds. The units row
-        offers a units file other than the model's while it is the row's choice, the step's own or one chosen since,
-        which no reading puts out of its place; else the one the step holds, if it holds one."""
-        self._relist()
+        """What the step holds and what follows from it, and the way on to the next step once a model is applied. The
+        units row offers a units file other than the model's while it is the row's choice, the step's own or one chosen
+        since, which no reading puts out of its place; else the one the step holds, if it holds one."""
         if self.units_choice.currentData() != OWN_UNITS:
             held_units = held_value(self._draft(), "units_override")
             self._offer_own_units(str(held_units) if isinstance(held_units, (str, Path)) and str(held_units) in
@@ -1089,81 +1058,56 @@ class ConfigPanel(StepPage):
         return ConfigDraft(model=model, experiment=values["experiment"], sets=tuple(values["sets"]),
                            learned=bool(values["learned"]), units_override=values["units"])
 
-    @staticmethod
-    def _todays_draft(model: str, values: dict, options: dict) -> ConfigDraft:
-        """The draft of ``model`` of today's design a chain applies: the units the rules read, and the run's kind of
-        observation, its slots and lock-in limit with the frequency response, and its rotation, each the chain gives as
-        None at core/config.py's value."""
-        chi = bool(options.get("chi_mode"))
-
-        def given(name, usual):
-            value = options.get(name)
-            return usual if value is None else value
-
-        return ConfigDraft(model=model, experiment="", units_override=values["units"], chi_mode=chi,
-                           chi_k_pad=int(given("chi_k_pad", config.CHI_K_PAD)) if chi else None,
-                           chi_max_cycles=float(given("chi_max_cycles", config.CHI_MAX_CYCLES)) if chi else None,
-                           reparam_rotate=todays_rotation(options.get("reparam_rotate")))
-
     def apply_quietly(self, model: str, options: dict, *, fill=None) -> bool:
         """Apply ``model`` with ``options`` as "Apply model and options" does, asking nothing, for a caller that asked
-        its own question first or lets go of nothing held: the model on the form, listed while it is applied when it is
-        of today's design; then ``fill``, when handed, which fills the forms once the model stands, so that the plan it
-        fills is listed among that model's plans; then each setting of ``options`` by its name in a draft. For a model
-        of the new design: ``experiment``, the experiment by name, ``sets``, the statistic sets as a plan writes them or
-        as a draft holds them, and ``learned``; for one of today's design, the run's ``chi_mode``, ``chi_k_pad``,
-        ``chi_max_cycles`` and ``reparam_rotate``, which no row shows and the draft holds as given; and for both
-        ``units_override``, the units typed, None for the model's file, or the path of another units file, which the
-        units row offers as a third choice, by its name, and the draft holds. Every other setting of the step, and one
-        ``options`` gives as None, stands at its usual value; then the rules read the form as a press reads it, and a
-        value one refuses is told as a press's refusal is and nothing is applied. True when the draft is held. Nothing
-        while a run is live, or for a model neither the new design trains nor today's design was made with."""
-        trainable = model in self._trainable
-        if controller().is_live() or not (trainable or _todays(model)):
+        its own question first or lets go of nothing held: the model on the form; then ``fill``, when handed, which
+        fills the forms once the model stands, so that the plan it fills is listed among that model's plans; then each
+        setting of ``options`` by its name in a draft: ``experiment``, the experiment by name, ``sets``, the statistic
+        sets as a plan writes them or as a draft holds them, ``learned``, and ``units_override``, the units typed, None
+        for the model's file, or the path of another units file, which the units row offers as a third choice, by its
+        name, and the draft holds. Every other setting of the step, and one ``options`` gives as None, stands at its
+        usual value; any other setting ``options`` names is no setting of the step's and changes nothing. Then the rules
+        read the form as a press reads it, and a value one refuses is told as a press's refusal is and nothing is
+        applied. True when the draft is held. Nothing while a run is live, or for a model the list does not hold
+        (``cannot_take`` says why)."""
+        if controller().is_live() or model not in self._trainable:
             return False
-        self._applying = None if trainable else model
-        try:
-            if not trainable:
-                self._relist()
-            self.model_combo.setCurrentText(model)
-            if fill is not None:
-                fill()
-            if trainable:
-                rows = self.form.rows
-                experiment = options.get("experiment")
-                rows["experiment"].set_value(experiment if experiment else rows["experiment"].usual())
-                sets = options.get("sets")
-                self._fields["sets"].set_value(HYBRID if sets is None else sets)
-                learned = options.get("learned")
-                self._fields["learned"].set_value(True if learned is None else learned)
-            units = options.get("units_override")
-            units_file = str(units) if isinstance(units, (str, Path)) and str(units) else None
-            if units_file is not None:
-                try:
-                    units = self._file_units[units_file] = tuple(str(unit) for unit in
-                                                                 file_manager.parse_units_file(units_file))
-                except Exception as error:   # noqa: BLE001 -- a units file that cannot be read applies nothing
-                    self._refusal(Refusal(UNREADABLE_UNITS_TEXT.format(Path(units_file).name, error), field="units"))
-                    return False
-            was = self.units_choice.currentIndex()
-            if units_file is not None:
-                self._offer_own_units(units_file)
-                self.units_choice.setCurrentIndex(self.units_choice.findData(OWN_UNITS))
-            else:
-                self._units_field.set_value(None if units is None else " ".join(str(unit) for unit in units))
-            self._units_heard(was)
+        self.model_combo.setCurrentText(model)
+        if fill is not None:
+            fill()
+        rows = self.form.rows
+        experiment = options.get("experiment")
+        rows["experiment"].set_value(experiment if experiment else rows["experiment"].usual())
+        sets = options.get("sets")
+        self._fields["sets"].set_value(HYBRID if sets is None else sets)
+        learned = options.get("learned")
+        self._fields["learned"].set_value(True if learned is None else learned)
+        units = options.get("units_override")
+        units_file = str(units) if isinstance(units, (str, Path)) and str(units) else None
+        if units_file is not None:
             try:
-                values = self._read()
-            except Refusal as refused:
-                self._refusal(refused)
+                units = self._file_units[units_file] = tuple(str(unit) for unit in
+                                                             file_manager.parse_units_file(units_file))
+            except Exception as error:       # noqa: BLE001 -- a units file that cannot be read applies nothing
+                self._refusal(Refusal(UNREADABLE_UNITS_TEXT.format(Path(units_file).name, error), field="units"))
                 return False
-            draft = self._draft_of(model, values) if trainable else self._todays_draft(model, values, options)
-            if units_file is not None:
-                draft = replace(draft, units_override=units_file)
-            self._screen.new_draft(draft)
-            return True
-        finally:
-            self._applying = None
+        was = self.units_choice.currentIndex()
+        if units_file is not None:
+            self._offer_own_units(units_file)
+            self.units_choice.setCurrentIndex(self.units_choice.findData(OWN_UNITS))
+        else:
+            self._units_field.set_value(None if units is None else " ".join(str(unit) for unit in units))
+        self._units_heard(was)
+        try:
+            values = self._read()
+        except Refusal as refused:
+            self._refusal(refused)
+            return False
+        draft = self._draft_of(model, values)
+        if units_file is not None:
+            draft = replace(draft, units_override=units_file)
+        self._screen.new_draft(draft)
+        return True
 
     # ── plans ──
     def _build_the_plans_block(self) -> None:
@@ -1523,7 +1467,7 @@ class ConfigPanel(StepPage):
         """Fill every step with ``source``, a plan's (``plans.source_of``), as "Fill the forms from this plan" does
         and as Home's "Continue with these" does: the forms filled, then the list of plans read again and standing on
         the plan, which it holds as the plan shown, and the row drawn again, so that it says the plan shown is the plan
-        in use. A source that is no plan (a run's settings, as "Continue from batch N" fills them) leaves the list on
+        in use. A source that is no plan (a run's settings, which no press of the window fills any more) leaves the list on
         "No plan", and fills the steps of ``headings`` alone, what that run reads. ``keep_remembered`` leaves a value
         put back from last time as it is. False, and nothing changed, while a run is live."""
         if not plans.fill_forms(self._screen, source.values, source, keep_remembered=keep_remembered,

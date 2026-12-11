@@ -1438,3 +1438,131 @@ def test_the_lineage_button_is_disabled_without_a_complete_row(store):
     # back to the complete row re-enables it
     _select_ref(scr.table, p.id)
     assert scr.btn_lineage.isEnabled()
+
+
+# ── the records of the design on sets of recordings ──
+def _cells_of(table, ident) -> dict:
+    """The cells of the row of ``ident``, by the header's titles."""
+    _select_ref(table, ident)
+    item = table.currentItem()
+    head = table.headerItem()
+    return {head.text(c): item.text(c) for c in range(table.columnCount())}
+
+
+def _set_records(store):
+    """Records of the design on sets of recordings and of today's design in ``store``: a prior; a set posterior trained
+    for the experiment development, an average of three of them, and one narrowed around the observation cell_b of
+    two recordings; a posterior and an observation of today's design; a calibration and a predictive check at the
+    bench design, the first passed and the second flagged; a pass rule at two designs, a step check, a timing of a
+    short fit, and a calibration and a diagnostic of today's design: their ids by a word of each."""
+    from core.SBI.truncate import TruncationRegion
+    from tests._fixtures import (_posterior_artifact, averaged_record, build_pass_rule_record,
+                                 build_set_calibration_record, build_set_predictive_record, build_step_record,
+                                 build_timing_record, set_posterior_record, write_calibration, write_diagnostic,
+                                 write_observation, write_set_observation)
+    cfg = _nad_cfg()
+    prior = _prior_artifact(store, cfg, name="tier1_prior").id
+    ids = {"prior": prior, "one": set_posterior_record(store, cfg, prior=prior, name="dev_long").id}
+    members = [set_posterior_record(store, cfg, prior=prior, name=f"tier1_avg_{at}").id for at in (1, 2, 3)]
+    ids["average"] = averaged_record(store, cfg, prior=prior, members=members, name="tier1_avg").id
+    ids["observation"] = write_set_observation(store, cfg, name="cell_b", recordings=2)
+    ids["narrowed"] = set_posterior_record(
+        store, cfg, prior=prior, name="dev_round", parents={"parent_posterior": ids["one"],
+                                                            "observation": ids["observation"]},
+        amortized=False, region=TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.999, n_latent=4,
+                                                 x_obs_digest="0123456789abcdef")).id
+    ids["todays"] = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior}).id
+    ids["todays_observation"] = write_observation(store, cfg, name="todays_cell")
+    ids["calibration"] = build_set_calibration_record(store, cfg, posterior=ids["one"], prior=prior, design="bench")
+    ids["predictive"] = build_set_predictive_record(store, cfg, posterior=ids["one"], prior=prior, design="bench",
+                                                    flagged=40)
+    ids["pass_rule"] = build_pass_rule_record(store, cfg, posterior=ids["one"], prior=prior,
+                                              designs={"spontaneous-pair": True, "bench": False})
+    ids["step"] = build_step_record(store, cfg, posterior=ids["one"], prior=prior, design="largest")
+    ids["timing"] = build_timing_record(store, cfg, prior=prior)
+    ids["todays_calibration"] = write_calibration(store, cfg, posterior=ids["todays"], prior=prior)
+    ids["todays_diagnostic"] = write_diagnostic(store, cfg, diagnostic="laplace", variant="laplace",
+                                                parents={"posterior": ids["todays"], "prior": prior})
+    return ids
+
+
+def test_records_mode_names_an_average_and_a_narrowed_posterior(store):
+    """Records' posterior rows say their kind in Mode: "sets" for a training on sets of recordings of its own, "sets,
+    average of 3" for an average of three, "sets, narrowed" for a posterior from a narrowing round (amortized
+    "narrowed"); a posterior of today's design keeps its kind of observation."""
+    ids = _set_records(store)
+    scr = artifact_screen(store)
+    _show_kind(scr, "posterior")
+    assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
+        "Name", "Created", "Mode", "Design", "Amortized", "Note"]
+    assert _cells_of(scr.table, ids["one"])["Mode"] == "sets"
+    assert _cells_of(scr.table, ids["average"])["Mode"] == "sets, average of 3"
+    narrowed = _cells_of(scr.table, ids["narrowed"])
+    assert (narrowed["Mode"], narrowed["Amortized"]) == ("sets, narrowed", "narrowed")
+    todays = _cells_of(scr.table, ids["todays"])
+    assert todays["Mode"] == store.get("posterior", ids["todays"]).body["mode"] and todays["Mode"] != "sets"
+
+
+def test_records_design_reads_a_posteriors_experiment_and_an_observations_recordings(store):
+    """Records' Design column, where Width stood: a posterior's experiment, a narrowed one's too (its Mode says it is
+    narrowed), an observation's experiment and its recordings' count; a record of today's design its width, as
+    before."""
+    ids = _set_records(store)
+    scr = artifact_screen(store)
+    _show_kind(scr, "posterior")
+    assert _cells_of(scr.table, ids["one"])["Design"] == "development"
+    assert _cells_of(scr.table, ids["narrowed"])["Design"] == "development"
+    width = store.get("posterior", ids["todays"]).body["conditioning"]["width"]
+    assert _cells_of(scr.table, ids["todays"])["Design"] == str(width)
+    _show_kind(scr, "observation")
+    assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
+        "Name", "Created", "Mode", "Design", "Note"]
+    assert _cells_of(scr.table, ids["observation"])["Design"] == "development, 2 recordings"
+    width = store.get("observation", ids["todays_observation"]).body["conditioning"]["width"]
+    assert _cells_of(scr.table, ids["todays_observation"])["Design"] == str(width)
+
+
+def test_calibrations_and_diagnostics_show_their_check_and_design(store):
+    """Records' calibration and diagnostic rows show which check each is, the design it was read at and its result,
+    read from their results, in the Checks step's words: "Calibration", "The bench design", "Passed"; a predictive
+    check flagged, "Failed"; the pass rule at each of its designs; the step check at its design; the timing of a short
+    fit at its experiment. A check of today's design shows its own words where its record says them, and no result."""
+    ids = _set_records(store)
+    scr = artifact_screen(store)
+    _show_kind(scr, "calibration")
+    assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
+        "Name", "Created", "Check", "Design", "Result", "Note"]
+    cells = _cells_of(scr.table, ids["calibration"])
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Calibration", "The bench design", "Passed")
+    cells = _cells_of(scr.table, ids["predictive"])
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("Predictive check", "The bench design", "Failed")
+    cells = _cells_of(scr.table, ids["todays_calibration"])
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("", "", "")
+    _show_kind(scr, "diagnostic")
+    assert [scr.table.headerItem().text(c) for c in range(scr.table.columnCount())] == [
+        "Name", "Created", "Check", "Design", "Result", "Note"]
+    cells = _cells_of(scr.table, ids["pass_rule"])
+    assert (cells["Check"], cells["Design"], cells["Result"]) == (
+        "The pass rule", "Two spontaneous recordings, The bench design", "Failed")
+    cells = _cells_of(scr.table, ids["step"])
+    assert (cells["Check"], cells["Design"]) == ("Step check", "The largest design")
+    cells = _cells_of(scr.table, ids["timing"])
+    assert (cells["Check"], cells["Design"]) == ("Timing of a short fit", "development")
+    cells = _cells_of(scr.table, ids["todays_diagnostic"])
+    assert (cells["Check"], cells["Design"], cells["Result"]) == ("laplace", "", "")
+
+
+def test_todays_records_stay_listed_and_readable(store):
+    """Records of today's design stay listed beside the new design's, each kind's rows read with their detail pane:
+    the posterior and the observation of today's design, its calibration and its diagnostic each selected show their
+    manifest, as a record on sets of recordings does."""
+    ids = _set_records(store)
+    scr = artifact_screen(store)
+    for kind, keys in (("posterior", ("todays", "one")), ("observation", ("todays_observation", "observation")),
+                       ("calibration", ("todays_calibration", "calibration")),
+                       ("diagnostic", ("todays_diagnostic", "pass_rule"))):
+        _show_kind(scr, kind)
+        for key in keys:
+            summary = _select_ref(scr.table, ids[key])
+            assert summary.complete, (kind, key)
+            assert ids[key] in scr.detail.toPlainText(), (kind, key, scr.detail.toPlainText()[:300])

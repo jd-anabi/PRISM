@@ -66,11 +66,11 @@ KINDS = ("prior", "simulation", "posterior", "observation", "calibration", "infe
 COLUMNS = {
     "prior": ("name", "created", "note"),
     "simulation": ("name", "created", "progress", "finished", "note"),
-    "posterior": ("name", "created", "mode", "width", "amortized", "note"),
-    "observation": ("name", "created", "mode", "width", "note"),
-    "calibration": ("name", "created", "note"),
+    "posterior": ("name", "created", "mode", "design", "amortized", "note"),
+    "observation": ("name", "created", "mode", "design", "note"),
+    "calibration": ("name", "created", "check", "design", "result", "note"),
     "inference": ("name", "created", "note"),
-    "diagnostic": ("name", "created", "variant", "note"),
+    "diagnostic": ("name", "created", "check", "design", "result", "note"),
     "fit": ("name", "created", "for", "passes", "state", "note"),
 }
 
@@ -115,8 +115,23 @@ def _flat(text) -> str:
     return " ".join(str(text or "").split())
 
 
-def _width(s) -> str:
+def _design(s) -> str:
+    """The design a record was made at, as the store's row reads it from its record: a posterior's or an observation's
+    experiment on sets of recordings (a narrowed posterior's with the observation it was narrowed around, an
+    observation's with its recordings' count), a check's design; a record of today's design its width; "?" for none."""
+    if s.design:
+        return _flat(s.design)
     return "?" if s.width is None else str(s.width)
+
+
+def _mode(s) -> str:
+    """A record's kind of observation; for a posterior on sets of recordings, whether it was narrowed or averages
+    trainings, as the window's table says it: "sets", "sets, average of 3", "sets, narrowed"."""
+    if s.mode != "sets" or s.kind != "posterior":
+        return _flat(s.mode)
+    if s.amortized is False:
+        return "sets, narrowed"
+    return f"sets, average of {s.members}" if isinstance(s.members, int) and s.members > 1 else "sets"
 
 
 def _progress(s) -> str:
@@ -144,17 +159,20 @@ def _cells(kind: str, s) -> tuple:
     if kind == "simulation":
         return head + (_progress(s), "yes" if s.finished else "no", _flat(s.note))
     if kind == "posterior":
-        # The pickers' words for the same fact, "amortized" or "narrowed (TSNPE)", so the tool and
-        # the window never word amortization two ways; "?" when the manifest records neither.
-        amortized = "amortized" if s.amortized else ("narrowed (TSNPE)" if s.amortized is False
-                                                     else "?")
-        return head + (_flat(s.mode), _width(s), amortized, _flat(s.note))
+        # The pickers' words for the same fact, "amortized" or "narrowed (TSNPE)" ("narrowed" for one
+        # on sets of recordings), so the tool and the window never word amortization two ways; "?"
+        # when the manifest records neither.
+        narrowed = "narrowed" if s.mode == "sets" else "narrowed (TSNPE)"
+        amortized = "amortized" if s.amortized else (narrowed if s.amortized is False else "?")
+        return head + (_mode(s), _design(s), amortized, _flat(s.note))
     if kind == "observation":
-        return head + (_flat(s.mode), _width(s), _flat(s.note))
-    if kind == "diagnostic":
-        # A diagnostic records its kind under ``variant``, never ``mode``: the mode column would
-        # otherwise report a conditioning geometry that does not exist.
-        return head + (_flat(s.variant) or "-", _flat(s.note))
+        return head + (_mode(s), _design(s), _flat(s.note))
+    if kind in ("calibration", "diagnostic"):
+        # Which check a record is, the design it was read at and its result, from its results; a
+        # diagnostic of today's design by its ``variant``, never ``mode``: the mode column would
+        # otherwise report a conditioning geometry that does not exist. "-" for each it does not say.
+        check = s.check or (s.variant if kind == "diagnostic" else None)
+        return head + (_flat(check) or "-", _flat(s.design) or "-", _flat(s.result) or "-", _flat(s.note))
     if kind == "fit":
         # the posterior it is to write, the passes it holds and its state's word; "-" for each the
         # record does not say, as a diagnostic's missing variant reads

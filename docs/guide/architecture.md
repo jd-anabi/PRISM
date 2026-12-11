@@ -470,9 +470,10 @@ when it holds nothing but a docstring.
   `selection_rows`, `plan_fields`, `plan_read`); the base reads the saved records only when the page
   is shown, after a pause in typing, at a run's end, on a store change, on "Check again" and at the
   press, and never while a run is live.
-- `panels/inference/resume.py`: a kept training or a kept narrowing round after a reopening: the one
-  reading of the offers, what stops a Resume before anything is read, and the configuration, draft
-  and call made from the kept record, never from a form.
+- `panels/inference/resume.py`: a kept training or a kept narrowing round on sets of recordings after
+  a reopening: the one reading of the offers, what stops a Resume or a Continue before anything is
+  read (a record it names gone, another model held in step 1), and the call made from the kept
+  record, never from a form.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
   (the model's file, units typed, or a units file of any folder) and the plan row.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds
@@ -513,10 +514,12 @@ when it holds nothing but a docstring.
   says the result: each parameter's range, each recording inside or outside what the training saw,
   the next steps, and beneath them the observation's predictive check
   (`set_predictive.predictive_check_sets`), which informs.
-- `panels/inference/tsnpe_tab.py`: step 6, Narrowing round, which dispatches `tsnpe_round`: the
-  round's facts and form, the list of observations, the list of kept rounds with Delete, and Resume
-  when nothing stops it,
-  after a reopening, and the round's result and next steps.
+- `panels/inference/tsnpe_tab.py`: step 6, Narrowing round, which dispatches `set_rounds.round_sets`
+  around an observation on sets of recordings, as many trainings as the posterior in use averages:
+  the round's facts and form (the region's level and directions, the time for each training and the
+  Training step's sizes), the list of observations, the list of kept rounds with Resume (`resume_fit`)
+  when nothing stops it and Delete, a round of an average begun and not finished with its Continue,
+  and the round's result and next steps.
 - `panels/inference/help_text.py`: the steps' help text, keyed by field.
 - `run/controller.py`: the one run of the process (`controller()`): its start, its worker, the lock on
   every panel, its two files, its stop, its tries and its end.
@@ -584,10 +587,11 @@ when it holds nothing but a docstring.
 - `continuing.py`: what a reopened window can offer, from the run history and the kept trainings,
   with no toolkit, no engine and no reading of its own: Resume for a kept training on sets of
   recordings, named by which training of how many it is, Continue for an average begun and not
-  finished, a kept training of today's design with Delete alone; Continue from batch N and Fit again
-  on the saved simulations for a narrowing round, and Resume for a kept narrowing round with a
-  sentence of what it loads and puts in use, or, when a record it names is gone, the reason in its
-  place (`records_gone` in `panels/inference/resume.py`), which the Narrowing round step lists.
+  finished, a kept training or a kept narrowing round of today's design with Delete alone; and Resume
+  for a kept narrowing round on sets of recordings, with a sentence of what it trains around, or,
+  when a record it names is gone, the reason in its place (`records_gone` in
+  `panels/inference/resume.py`), which the Narrowing round step lists. No run history offers
+  anything to continue: a training on sets of recordings keeps no simulation set.
 - `load_chain.py`: a chain of loads, each started once the run of the one before has returned its
   record, stopped with a reason when one cannot go on.
 - `worker.py`: `Worker`, which runs a callable on the global thread pool with its output routed to Qt
@@ -768,17 +772,16 @@ them spends anything.
   observation.
 - `tsnpe_round`: `build_truncation_region`, then `build_posterior(truncation=region)` on the same
   prior; the proposal is the truncated prior, never the posterior.
-- Three readers serve the window, and a fourth once did; none is a public entry: they copy nothing
-  and write nothing.
-  `training_preview` behind the narrowing round's budget lines reports what `build_posterior` would
-  do at a budget (the width, the peak memory against the planner's budget, whether it resumes) and
-  never raises. `training_reading` is its half that asks the graphics card nothing: whether the
-  simulation cache would resume, the batches saved, the other saved sets and everything each differs
-  in (the same facts as `training_checkpoint.sibling_differences`, worked out from its two helpers); the Training step reads it as a person types, and
-  the preview calls it. `matching_fits` names the kept trainings `build_posterior` could resume
-  instead of the training at hand, from the same settings the stage compares, so that the page does
-  not copy that rule; it never raises. `fresh_run_near_misses` is the older reader of the near-miss
-  question of [The artifact store](#the-artifact-store); the window no longer calls it.
+- Four readers once served the window, and none does now, its steps training on sets of recordings;
+  none is a public entry: they copy nothing and write nothing.
+  `training_preview` reports what `build_posterior` would do at a budget (the width, the peak memory
+  against the planner's budget, whether it resumes) and never raises. `training_reading` is its half
+  that asks the graphics card nothing: whether the simulation cache would resume, the batches saved,
+  the other saved sets and everything each differs in (the same facts as
+  `training_checkpoint.sibling_differences`, worked out from its two helpers), and the preview calls
+  it. `matching_fits` names the kept trainings `build_posterior` could resume instead of the training
+  at hand, from the same settings the stage compares; it never raises. `fresh_run_near_misses` is the
+  older reader of the near-miss question of [The artifact store](#the-artifact-store).
 
 A composition looks its stages up in the module's globals at call time, so a patched stage takes
 effect inside it.
@@ -1139,17 +1142,15 @@ stage without freezing, shows its output and stops it.
   session's configuration, which is never written. The card test runs in a scratch store
   (`check_scratch`) and keeps a result in the run's history, never a record.
 - **Plans, Home's continuing and the offers.** A plan fills the forms of every step only when asked:
-  the plan row's fill, Home's "Continue with these" when a plan was in use last time, or a Continue
-  from batch N (or a fit again) of a narrowing round, which fills the settings that run
-  was started with from its history, in the forms that run reads; no plan is applied at launch and
-  only the name and time of the plan last used with each model are remembered. "Continue with these"
-  and the offers after a reopening apply step 1, then load the prior and, for Home's own press and a
-  narrowing round's offers, the posterior and the observation, through a `LoadChain`, which starts each link
-  once the run of the one before has returned its record and stops with a reason when one cannot go
-  on. The offers are worked out from the run histories and the kept trainings by `continuing.py` and
-  read, never while a run is live, by `resume.read_offers`. What a Resume runs is rebuilt from the kept
-  training's, or the kept round's, own record on its device, at its width and with its units file,
-  never from the forms.
+  the plan row's fill, or Home's "Continue with these" when a plan was in use last time; no plan is
+  applied at launch and only the name and time of the plan last used with each model are remembered.
+  "Continue with these" applies step 1, then loads the prior, the posterior and the observation
+  through a `LoadChain`, which starts each link once the run of the one before has returned its
+  record and stops with a reason when one cannot go on. The offers are worked out from the run
+  histories and the kept trainings by `continuing.py` and read, never while a run is live, by
+  `resume.read_offers`. A Resume or a Continue of a kept training or a kept narrowing round asks for
+  its model held in step 1, loads what its own record names, and runs with the settings that record
+  holds, never with the forms'.
 - **The memory limit and the keep-awake wish** are Settings' own, kept under this computer's name in
   `core/gui/memory_limit.py`. The limit is the one window setting that reaches a stage through
   `core.config` instead of an argument, because the planner reads it live; the wish is acted on by
@@ -1174,15 +1175,13 @@ stage without freezing, shows its output and stops it.
     run and close" stops the run, then closes the window and every figure window once the run has
     stopped; a run that fails instead leaves the window open.
   - A failure is a state of the run's page, never a box (`run/retry.py`). After the card ran out of
-    memory, a narrowing round of today's design is tried again, three times in a row at most, after
-    pauses of one, three and ten minutes, continuing its simulation set or resuming its kept training.
-    An averaged training the Training step starts on sets of recordings is tried again the same way,
-    each try training nothing again that it finished: the training it kept is resumed, or the
-    trainings left are continued after the last one finished, or, when it kept neither, its own call
-    is made once more; a round of an average is never tried again, and its failure is said at once.
-    The page of a narrowing round that failed or was stopped offers "Continue from batch N" or "Resume
-    the training"; an averaged training's offers "Resume the training" for the training it kept, or
-    "Continue" after its last finished training.
+    memory, an averaged training the Training step starts on sets of recordings is tried again, three
+    times in a row at most, after pauses of one, three and ten minutes, each try training nothing again
+    that it finished: the training it kept is resumed, or the trainings left are continued after the
+    last one finished, or, when it kept neither, its own call is made once more. A narrowing round,
+    and a round of an average, is never tried again, and its failure is said at once. The page of a
+    narrowing round that failed or was stopped, like an averaged training's, offers "Resume the
+    training" for the training it kept, or "Continue" after its last finished training.
   - When Windows asks to end the session, a close asks nothing and, with a run live, Windows is told
     that PRISM blocks the end. "Shut down anyway" stops the run as a person's stop would, its history
     saying that Windows shut down, and the window waits for the run's end
@@ -1651,15 +1650,24 @@ from a package names that module alone, so the tool's other modules, which take 
 the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
-trainer's call; so no file under `core/` but these imports the fused simulator. Three of the
-window's files enter the path of `core.drives`, each where a press runs: the Prior step through
+trainer's call; so no file under `core/` but these imports the fused simulator. Seven of the
+window's files enter the path of `core.drives`, each where a press runs: the card test of sets of
+recordings through `core/SBI/set_records.py` (the twin's configuration) and `core/tool/sets.py`
+(the command line's own run of it, in a scratch store); the Prior step through
 `core/SBI/set_records.py`, as its build or its load of the prior a set training draws from runs,
-which reads no drive for either; the Training step through `core/SBI/set_average.py` (its averaged
+which reads no drive for either; the Inference step through `core/SBI/set_inference.py` (its
+inference on recordings or on a simulated cell) and `core/SBI/set_predictive.py` (the predictive
+check of the observation it made); the Training step through `core/SBI/set_average.py` (its averaged
 training and its average of saved trainings), `core/SBI/set_records.py` (its load of a set
 posterior), and `core/SBI/set_rounds.py` with `core/SBI/set_inference.py` (the Continue of a
-narrowing round's unfinished average, which reads the observation it narrows around); and the
-reading of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages
-begun and not finished. The rest of the window reaches it through those.
+narrowing round's unfinished average, which reads the observation it narrows around); the reading
+of what a reopened window offers through `core/SBI/set_average.py`, which lists the averages begun
+and not finished; the Checks step through `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py` and
+`core/SBI/set_training.py` (the timing of a short fit); and the Narrowing round step through
+`core/SBI/set_rounds.py` (its round, and its kept rounds' Resume and Continue),
+`core/SBI/set_inference.py` (its load of the observation a round narrows around) and
+`core/SBI/set_records.py` (the load of the posterior a kept round narrows). The rest of the window
+reaches it through those.
 
 - **One thread a recording.** A thread reads its row's parameters, its start, its drive's settings
   and its row's recorded step into registers, and runs the whole record clock there

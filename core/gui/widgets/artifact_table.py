@@ -26,11 +26,14 @@ _LEADING = ("Name", "Created")
 _EXTRA_COLUMNS: dict[str, tuple[str, ...]] = {
     "prior": (),
     "simulation": ("Progress", "Finished"),
-    "posterior": ("Mode", "Width", "Amortized"),
-    "observation": ("Mode", "Width"),
-    "calibration": (),
+    # A posterior's and an observation's design: the experiment it was made for (a narrowed posterior's with the
+    # observation it was narrowed around, an observation's with its recordings' count); today's records their width.
+    "posterior": ("Mode", "Design", "Amortized"),
+    "observation": ("Mode", "Design"),
+    # A check's record says which check it is, the design it was read at and whether it passed, from its results.
+    "calibration": ("Check", "Design", "Result"),
     "inference": (),
-    "diagnostic": ("Variant",),
+    "diagnostic": ("Check", "Design", "Result"),
     # A kept training shows the posterior it is to write, the passes it holds and its state's word,
     # which says more than a Finished column could: whether a process is training it now, how it
     # stopped, and whether it can be resumed.
@@ -47,9 +50,18 @@ DEFAULT_SORT = (1, 1)
 # The columns whose cell STARTS with a number and must sort by that number. Sorting them as text
 # puts "10/12 batches" above "9/12", and "Points" is a column of exactly that shape -- so the key
 # lives here, named by column title, rather than in a per-kind branch that the next numeric column
-# would have to remember to join. "Width" and "Passes" are here for the same reason: "100" sorts
-# before "50" as text, and "10" before "9".
-NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Width", "Passes"})
+# would have to remember to join. "Design" and "Passes" are here for the same reason: a record of today's design
+# shows its width there, and "100" sorts before "50" as text, and "10" before "9"; a design by its name has no leading
+# number, so its text decides.
+NUMERIC_COLUMNS: frozenset = frozenset({"Progress", "Design", "Passes"})
+
+# The checks of a record on sets of recordings, and the designs they are read at, by the words the Checks step names
+# them with; a check or a design the window does not name is shown as its record names it.
+_CHECK_WORDS = {"calibration": "Calibration", "predictive": "Predictive check", "pass rule": "The pass rule",
+                "step": "Step check", "input use": "Use of each part of the input", "timing": "Timing of a short fit"}
+_DESIGN_WORDS = {"spontaneous-pair": "Two spontaneous recordings", "bench": "The bench design",
+                 "largest": "The largest design", "round": "At its round's design"}
+_RESULT_WORDS = {"passed": "Passed", "failed": "Failed"}
 
 _LEADING_NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)")
 
@@ -117,7 +129,39 @@ def _amortization(s) -> str:
     """
     if s.amortized is None:
         return ""
+    if s.mode == "sets":
+        return "amortized" if s.amortized else "narrowed"
     return "amortized" if s.amortized else "narrowed (TSNPE)"
+
+
+def _mode(s) -> str:
+    """A record's kind of observation; for a posterior on sets of recordings, whether it was narrowed or averages
+    trainings: "sets", "sets, average of 3", "sets, narrowed"."""
+    if s.mode != "sets" or s.kind != "posterior":
+        return s.mode or ""
+    if s.amortized is False:
+        return "sets, narrowed"
+    members = getattr(s, "members", None)
+    return f"sets, average of {members:,}" if isinstance(members, int) and members > 1 else "sets"
+
+
+def _design(s) -> str:
+    """The design a record was made at, as its row says it; a check's by the Checks step's words for it."""
+    held = getattr(s, "design", None) or ""
+    if s.kind in ("calibration", "diagnostic"):
+        return ", ".join(_DESIGN_WORDS.get(part, part) for part in held.split(", ")) if held else ""
+    if not held and s.mode != "sets" and s.width is not None:
+        return str(s.width)                  # a record of today's design: its width
+    return held
+
+
+def _check(s) -> str:
+    """Which check a calibration or a diagnostic is: a check on sets of recordings by the Checks step's words, one of
+    today's design by its variant."""
+    held = getattr(s, "check", None)
+    if held:
+        return _CHECK_WORDS.get(held, held)
+    return "" if s.kind == "calibration" else (s.variant or "")
 
 
 def cells_for(kind: str, s) -> tuple[str, ...]:
@@ -138,11 +182,11 @@ def cells_for(kind: str, s) -> tuple[str, ...]:
     if kind == "simulation":
         middle = (_progress(s), "yes" if s.finished else "no")
     elif kind == "posterior":
-        middle = (s.mode or "", "" if s.width is None else str(s.width), _amortization(s))
+        middle = (_mode(s), _design(s), _amortization(s))
     elif kind == "observation":
-        middle = (s.mode or "", "" if s.width is None else str(s.width))
-    elif kind == "diagnostic":
-        middle = (s.variant or "",)
+        middle = (_mode(s), _design(s))
+    elif kind in ("calibration", "diagnostic"):
+        middle = (_check(s), _design(s), _RESULT_WORDS.get(getattr(s, "result", None) or "", ""))
     elif kind == "fit":
         middle = (s.fit_for or "", "" if s.fit_passes is None else str(s.fit_passes), s.fit_state or "")
     return (s.label, s.created) + middle + (s.note or "",)

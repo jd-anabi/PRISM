@@ -18,19 +18,14 @@ class ConfigDraft:
 
     ``experiment`` is the experiment the posterior is trained for, by its file's stem in the model's folder of
     experiments; ``sets`` the statistic sets read, each a set's name and the numbers or groups chosen from it
-    (None for the whole set); ``learned`` whether the learned part is read. The last four are a run of today's
-    design: only a chain that resumes or continues one sets them (the kind of observation, its slots and its
-    lock-in limit, and the rotation); a draft the form makes holds them off.
+    (None for the whole set); ``learned`` whether the learned part is read. The configuration it makes is of the
+    design on sets of recordings: no frequency response and no rotation, which no draft holds.
     """
     model: str
     experiment: str = ""
     sets: tuple = HYBRID
     learned: bool = True
     units_override: Any = None          # units file path / token tuple; None => the per-model default
-    chi_mode: bool = False
-    chi_k_pad: Any = None               # probe-slot capacity; frozen into any posterior trained with it
-    chi_max_cycles: Any = None          # lock-in duration ceiling; also frozen into the artifact
-    reparam_rotate: bool = False
 
     def make_config(self, bounds_path: str = None, *, bounds_dicts=None, hw=None):
         """Turn this draft + a bounds source into a SimConfig (the Prior step's first act), with the model's own
@@ -60,23 +55,13 @@ class ConfigDraft:
         labels = list(spec.labels) if spec is not None else []
         return cli.make_sim_config(
             self.model, labels, registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
-            units_override=self.units_override, chi_mode=bool(self.chi_mode), chi_k_pad=self.chi_k_pad,
-            chi_max_cycles=self.chi_max_cycles, reparam_rotate=bool(self.reparam_rotate), hw=hw)
+            units_override=self.units_override, chi_mode=False, reparam_rotate=False, hw=hw)
 
     def read_experiment(self):
         """The experiment the draft trains for, read from its file at the top of the model's folder of experiments: an
         ``ExperimentRefusal``, under the experiment, for a file that cannot be read or holds a problem."""
         from core import config, experiments
         return experiments.read_experiment(config.experiments_folder(self.model) / f"{self.experiment}.json")
-
-
-def todays_rotation(value) -> bool:
-    """The rotation a run of today's design was made with, from the value its record holds: that value, or
-    core/config.py's when the record holds none (an older build's record may not), as the configuration's builder
-    reads a rotation it is not handed. Both drafts of today's design read it: the one a Resume makes from its record
-    and the one step 1 applies for a chain."""
-    from core import config                  # here, not at the head: this module loads no torch
-    return bool(config.REPARAM_ROTATE if value is None else value)
 
 
 @dataclass

@@ -40,6 +40,12 @@ SETS_OBSERVATION_KEY = "inference_sets/observation"
 #: step's boxes at the next launch: the trainings averaged, and the time for each in seconds.
 TRAININGS_KEY = "inference_sets/trainings"
 WALL_S_KEY = "inference_sets/wall_s"
+#: What the narrowing round started last started with, written once its run has been started and put back on the
+#: Narrowing round step at the next launch: the observation it was drawn around, by its id, and the time for each
+#: training in seconds. The keys an older build kept of today's narrowing round, under ``inference_tsnpe/``, are read by
+#: nothing but the observation of today's design below.
+ROUND_OBSERVATION_KEY = "inference_sets/round/observation"
+ROUND_WALL_S_KEY = "inference_sets/round/wall_s"
 #: The posterior of today's design that came into use last, written as it comes into use. A posterior trained on sets of
 #: recordings is remembered under ``SETS_POSTERIOR_KEY`` as it comes into use, by the press that checks it and by the
 #: press that infers with it, and that key is put back as the choice of the Training page's list of saved posteriors at
@@ -47,8 +53,7 @@ WALL_S_KEY = "inference_sets/wall_s"
 #: batches and the simulations per batch of a training of today's design, under ``inference_posterior/``, are read by
 #: nothing.
 POSTERIOR_KEY = "inference_posterior/posterior"
-#: The observation of today's design that came into use last, by its id: written as a load puts it in use and as a
-#: narrowing round starts with it; put back as the choice of the round's list of observations at the next launch. An
+#: The observation of today's design that came into use last, by its id: written as a load puts it in use. An
 #: observation of sets of recordings is remembered under ``SETS_OBSERVATION_KEY`` as it comes into use, as an
 #: inference's run returns it, and Home's "Continue with these" loads it.
 OBSERVATION_KEY = "inference_tsnpe/observation"

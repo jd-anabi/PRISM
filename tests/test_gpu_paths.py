@@ -115,16 +115,14 @@ def test_a_training_stopped_on_the_card_resumes_with_its_split_counters_and_opti
     assert r.store.list("fit") == []
 
 
-def test_a_kept_training_resumes_through_the_windows_call_with_a_posterior_held(tiny_run_cuda, monkeypatch, capsys):
-    """A training on the card, stopped after its first pass is saved, is resumed as the window's Resume resumes it: its
-    configuration rebuilt from the kept training's own record (on the device it was kept on), its prior loaded on that
-    configuration, and the window's call (the kept training named, a name taken while it trained dropped), while the
-    module's posterior stays held on the card. It finishes; the card's memory in use before and after is written to the
-    test's output; no line of the run says the card ran out of memory."""
+def test_a_kept_training_resumes_by_its_name_alone_with_a_posterior_held(tiny_run_cuda, monkeypatch, capsys):
+    """A training on the card, stopped after its first pass is saved, is resumed as the command line's resume resumes
+    it: its prior loaded again by its id, and the call naming the kept training and nothing it compares (a name taken
+    while it trained dropped), while the module's posterior stays held on the card. It finishes; the card's memory in
+    use before and after is written to the test's output; no line of the run says the card ran out of memory."""
     import logging
     import torch
     from core import orchestrator
-    from core.gui.panels.inference.resume import resume_call, resume_config, resume_problems
     from core.SBI import fit_state
     r = tiny_run_cuda
     held = r.posterior                                   # the module's posterior, on the card, held through the resume
@@ -137,9 +135,8 @@ def test_a_kept_training_resumes_through_the_windows_call_with_a_posterior_held(
                                          num_transforms=1, stop_after_epochs=3, max_num_epochs=4,
                                          checkpoint_every=1, new_run=True, fisher_points=1, fisher_m=4)
     kept, = [k for k in fit_state.kept_fits(r.store) if k.posterior_name == "window_resumed"]
-    assert kept.can_resume and resume_problems(kept, device=r.cfg.hw, store=r.store) == ()
-    cfg = resume_config(kept)
-    assert (cfg.hw.device.type, cfg.hw.batch_size) == ("cuda", kept.config["run_size"])
+    assert kept.can_resume and kept.config.get("device") == "cuda"
+    cfg = r.cfg
     prior = orchestrator.build_prior(cfg, r.prior.id, False, fig_sink=r.sink, store=r.store)
     lines = []
 
@@ -152,7 +149,7 @@ def test_a_kept_training_resumes_through_the_windows_call_with_a_posterior_held(
     torch.cuda.synchronize()
     before = torch.cuda.memory_allocated()
     try:
-        post = orchestrator.build_posterior(cfg, prior, None, True, **resume_call(kept), if_name_taken="unnamed",
+        post = orchestrator.build_posterior(cfg, prior, None, True, resume_fit=kept.id, if_name_taken="unnamed",
                                             fig_sink=r.sink, store=r.store)
     finally:
         logging.getLogger("core").removeHandler(heard)
@@ -166,15 +163,14 @@ def test_a_kept_training_resumes_through_the_windows_call_with_a_posterior_held(
     assert [k for k in fit_state.kept_fits(r.store) if k.id == kept.id] == []
 
 
-def test_a_kept_round_resumes_through_the_windows_call(tiny_run_cuda, monkeypatch, capsys):
+def test_a_kept_round_resumes_by_its_name_alone(tiny_run_cuda, monkeypatch, capsys):
     """A tiny narrowing round on the card, its first training ended by an error raised right after its second pass is
-    saved, is resumed as the window's Resume resumes it: its configuration rebuilt from the kept round's own record, its
-    prior, the posterior it narrows and its observation loaded by the ids the record names, and the window's call to
-    the narrowing round (the kept round named, nothing it compares). It finishes as a resumed fit; the kept round is
-    gone; the card's memory in use before and after is written to the test's output."""
+    saved, is resumed as the command line's resume resumes it: its prior, the posterior it narrows and its observation
+    loaded by the ids the record names, and the call to the narrowing round naming the kept round and nothing it
+    compares (no number of directions, no level: the round reads its region from the record). It finishes as a resumed
+    fit; the kept round is gone; the card's memory in use before and after is written to the test's output."""
     import torch
     from core import orchestrator
-    from core.gui.panels.inference.resume import resume_config, round_call, round_problems
     from core.SBI import fit_state
     r = tiny_run_cuda
     assert r.cfg.hw.device.type == "cuda"
@@ -188,15 +184,15 @@ def test_a_kept_round_resumes_through_the_windows_call(tiny_run_cuda, monkeypatc
                                      fig_sink=r.sink, store=r.store)
     kept, = [k for k in fit_state.kept_fits(r.store) if k.posterior_name == "round_resumed"]
     assert kept.region is not None and kept.can_resume and kept.passes == 2
-    assert round_problems(kept, device=r.cfg.hw, store=r.store) == ()
-    cfg = resume_config(kept)
+    assert {kept.parents.get(key) for key in ("parent_posterior", "observation")} == {r.posterior.id, observation.id}
+    cfg = r.cfg
     prior = orchestrator.build_prior(cfg, kept.parents["prior"], False, fig_sink=r.sink, store=r.store)
     parent = orchestrator.build_posterior(cfg, prior, kept.parents["parent_posterior"], False, fig_sink=r.sink,
                                           store=r.store)
     held = r.store.load_observation(cfg, kept.parents["observation"])
     torch.cuda.synchronize()
     before = torch.cuda.memory_allocated()
-    post = orchestrator.tsnpe_round(cfg, parent, prior, held, **round_call(kept), if_name_taken="unnamed",
+    post = orchestrator.tsnpe_round(cfg, parent, prior, held, resume_fit=kept.id, if_name_taken="unnamed",
                                     fig_sink=r.sink, store=r.store)
     torch.cuda.synchronize()
     after = torch.cuda.memory_allocated()

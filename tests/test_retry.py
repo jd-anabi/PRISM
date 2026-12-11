@@ -13,7 +13,6 @@ window's clock is moved by hand, and a pause runs out when the test moves the cl
 never by a real wait.
 """
 import gc
-import warnings
 import weakref
 from datetime import datetime
 from types import SimpleNamespace
@@ -743,7 +742,9 @@ def test_resume_on_the_run_page_repeats_the_call_with_the_kept_training_named(tm
     """An averaged training stopped inside a training it kept offers, until PRISM is closed, "Resume the training" on
     its page beside the question of keeping it, the pass kept said in passes; pressed, it starts the run's own call
     again with that training named (``resume_fit``) and no seed, as the run's next run. A narrowing round of an average
-    offers neither Resume nor Continue on its page."""
+    that failed in a training it kept is never tried again, and offers "Resume the training" on its page, not
+    "Continue": pressed, it starts the round's own call again with that training named and no seed, the seeds being its
+    record's."""
     from core.gui.panels.inference.base import set_training_spec
     app = qt_app()
     spec, call = _averaged_call(tmp_path, monkeypatch)
@@ -778,7 +779,12 @@ def test_resume_on_the_run_page_repeats_the_call_with_the_kept_training_named(tm
     rounded.fail(out_of_memory("a pass of the round"))
     _ended(app, held)
     assert (held.status.outcome, view.resume_button.isVisibleTo(view), view.continue_button.isVisibleTo(view),
-            len(rounded.calls)) == ("failed", False, False, 1), "a narrowing round of an average was offered or tried"
+            len(rounded.calls)) == ("failed", True, False, 1), "a narrowing round of an average was tried again"
+    view.resume_button.click()
+    turn_until(app, lambda: len(rounded.calls) == 2)
+    assert rounded.calls[1] == ((), {"seed": None, "resume_fit": kept}), rounded.calls[1]
+    rounded.release()
+    _ended(app, held)
 
 
 def test_a_stop_between_two_trainings_says_the_finished_ones_are_saved_and_offers_continue(tmp_path, monkeypatch):
@@ -1174,7 +1180,8 @@ def test_resume_the_training_repeats_the_runs_own_call_with_the_kept_training_na
         [box for box in all_asked() if box.title == "Stop training?"], "ended",
         f"The kept training {kept} cannot be resumed: the code that builds or trains the network has changed since. "
         f"{fix_sentence('resume_fit')}", True, False, True), "a refused resume was told in a box, or not on its page"
-    assert fix_sentence("resume_fit") == "Look at the kept trainings in step 3, Training."
+    assert fix_sentence("resume_fit") == ("Look at the kept trainings in step 3, Training, or the kept narrowing rounds "
+                                          "in step 6, Narrowing round.")
     view.back_button.click()
     assert host.results.currentWidget() is host.figures
     host.figure_stack.add_figure("opened after the refusal", b"")       # a figure of no run: a saved record's
@@ -1690,114 +1697,16 @@ def _round_history(run, day, outcome, **more):
     return _history(run, day, outcome, word="Narrowing round", **{"settings": _ROUND_SETTINGS, **more})
 
 
-def _offered(histories=(), kept=(), *, sets=None, root=_ROOT, set_rows=()):
-    """The offers of ``histories``, ``kept`` and the kept trainings on sets of recordings ``set_rows``, each set holding
-    what ``sets`` says by its folder's name (none: no set), the prior, the parent posterior and the observation of a
-    kept round named as Records would; and the folders' names whose count was read."""
-    import os
+def _offered(histories=(), kept=(), *, root=_ROOT, set_rows=()):
+    """The offers of ``histories``, ``kept`` and the kept trainings on sets of recordings ``set_rows``, the prior, the
+    parent posterior and the observation of a kept round named as Records would."""
     from core.gui import continuing
-    read, sets = [], sets or {}
-
-    def counted(folder):
-        name = os.path.basename(folder)
-        read.append(name)
-        return sets.get(name)
-
     names = {("prior", "20261002T101500"): "the prior retrain_prior",
              ("posterior", "20261002T120000"): "the posterior retrain_posterior",
              ("observation", "20261002T130000"): "the observation cell_b"}
-    found = continuing.offers(histories, kept, records_root=root, set_batches=counted,
-                              prior_label=lambda ident: names.get(("prior", ident)),
-                              label=lambda kind, ident: names.get((kind, ident)), set_rows=set_rows)
-    return found, read
-
-
-@pytest.mark.parametrize("case, want", [
-    ("failed", ("continue", 6150)), ("not seen to end", ("continue", 6150)), ("stopped", ("stopped", 6150)),
-    ("finished", None), ("running", None), ("a later round", None), ("a later round of another folder", ("continue", 6150)),
-    ("a later prior build", ("continue", 6150)), ("complete with no kept round", ("fit_again", 10_000)),
-    ("complete with a kept round on it", ("round", None)),
-    ("complete with a kept round on another set", ("fit_again", 10_000)),
-    ("complete with a kept round on it that cannot be resumed", ("fit_again", 10_000)),
-    ("complete, stopped", None), ("set gone", None),
-    ("set empty", None), ("another records folder", None), ("no settings", None), ("settings not a dict", None),
-    ("settings naming no bounds file", None), ("a training of today's design", None)])
-def test_the_offers_follow_the_rule_of_each_end(case, want):
-    """The newest narrowing round of the records folder in use offers, by how it ended and what its simulation set holds
-    now: failed or not seen to end with its set unfinished and its settings recorded, "Continue from batch N" at the
-    set's own count, whatever the history's two counts say; its set whole and no kept round to resume on it, "Fit
-    again"; stopped with its set unfinished, what only the steps say. A later round of that folder leaves it nothing; a
-    later run of another kind or another folder does not count. A history with no settings, or settings that name no
-    bounds file, a set gone or empty and another records folder offer nothing to press, nor does a training of today's
-    design, which the window no longer trains. A kept round on another set, or one on that set that cannot be resumed,
-    leaves "Fit again" standing."""
-    outcome = case if case in ("failed", "not seen to end", "stopped", "finished", "running") else "failed"
-    sets = {"eda5c2a1e468": 6150}
-    histories = [_round_history("20261003T120000-narrowing-round", 3, outcome)]
-    kept = []
-
-    def a_kept_round(saved, simulation="eda5c2a1e468", **more):
-        return _kept("20261003T130500", saved=saved, region={"lo": [0.0]},
-                     parents={**_ROUND_PARENTS, "simulation": simulation}, **more)
-
-    if case == "a later round":
-        histories.append(_round_history("20261005T120000-narrowing-round", 5, "finished", folder="0a1b2c3d4e5f"))
-    elif case == "a later round of another folder":
-        histories.append(_round_history("20261005T120000-narrowing-round", 5, "running", root="C:/records/elsewhere"))
-    elif case == "a later prior build":
-        histories.append(_history("20261005T120000-prior-build", 5, "finished", word="Prior build"))
-    elif case.startswith("complete"):
-        sets = {"eda5c2a1e468": 10_000}
-        if case == "complete, stopped":
-            histories = [_round_history("20261003T120000-narrowing-round", 3, "stopped")]
-        if case == "complete with a kept round on it":
-            kept = [a_kept_round("2026-10-03T19:30:00+00:00")]           # kept during the run, before its end
-        elif case == "complete with a kept round on another set":
-            kept = [a_kept_round("2026-10-03T12:30:00+00:00", simulation="0a1b2c3d4e5f")]
-        elif case == "complete with a kept round on it that cannot be resumed":
-            kept = [a_kept_round("2026-10-03T12:30:00+00:00", can_resume=False,
-                                 why_not="its simulation set eda5c2a1e468 has 9 committed batches, not 10")]
-    elif case == "set gone":
-        sets = {}
-    elif case == "set empty":
-        sets = {"eda5c2a1e468": 0}
-    elif case == "another records folder":
-        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", root="C:/records/elsewhere")]
-    elif case == "no settings":
-        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", settings=None)]
-    elif case == "settings not a dict":
-        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", settings="master.txt")]
-    elif case == "settings naming no bounds file":
-        histories = [_round_history("20261003T120000-narrowing-round", 3, "failed",
-                                    settings={**_ROUND_SETTINGS, "bounds": ""})]
-    elif case == "a training of today's design":
-        histories = [_history("20261003T120000-training", 3, "failed")]
-    found, _read = _offered(histories, kept, sets=sets)
-    pressable = [(offer.kind, offer.batch) for offer in found if not offer.why_not]
-    assert (pressable[0] if pressable else None) == want, found
-
-
-def test_the_offers_read_only_the_newest_rounds_set_and_name_it_by_its_end():
-    """Only the set of the newest narrowing round of the folder in use is read, and only for an end that can offer
-    something; the offer names that run, its batch is the set's own count, and its sentence says how and when it ended
-    and what is saved, at the set's count. A training of today's design, which the window no longer trains, has its set
-    read for nothing."""
-    histories = [_round_history("20261003T120000-narrowing-round", 3, "failed", folder="older"),
-                 _round_history("20261004T120000-narrowing-round", 4, "not seen to end"),
-                 _round_history("20261005T120000-narrowing-round", 5, "running", root="C:/records/elsewhere",
-                                folder="other")]
-    found, read = _offered(histories, sets={"eda5c2a1e468": 236, "older": 5})
-    assert read == ["eda5c2a1e468"], read
-    offer, = found
-    assert (offer.kind, offer.run, offer.batch, offer.button, offer.how) == (
-        "continue", "20261004T120000-narrowing-round", 236, "Continue from batch 236", "was not seen to end")
-    assert offer.sentence == ("The narrowing round narrowing round_4 was not seen to end on 4 Oct 2026, 13:00. The "
-                              "simulations up to batch 236 are saved."), offer.sentence
-    _found, read = _offered([_round_history("20261004T120000-narrowing-round", 4, "finished")],
-                            sets={"eda5c2a1e468": 236})
-    assert read == [], "a set was read for an end that offers nothing"
-    found, read = _offered([_history("20261004T120000-training", 4, "failed")], sets={"eda5c2a1e468": 236})
-    assert (found, read) == ((), []), "a training of today's design offered something, or had its set read"
+    return continuing.offers(histories, kept, records_root=root,
+                             prior_label=lambda ident: names.get(("prior", ident)),
+                             label=lambda kind, ident: names.get((kind, ident)), set_rows=set_rows)
 
 
 def test_a_kept_training_of_todays_design_is_listed_saying_how_and_offers_no_resume():
@@ -1816,7 +1725,7 @@ def test_a_kept_training_of_todays_design_is_listed_saying_how_and_offers_no_res
             _kept("20261003T160500", can_resume=False, why_not="its simulation set eda5c2a1e468 is not in the store",
                   saved="2026-10-06T10:00:00+00:00")]
     histories = [_history("20261003T120000-training", 3, "stopped", kept="20261003T130500")]
-    found, _read = _offered(histories, kept, sets={"eda5c2a1e468": 10_000})
+    found = _offered(histories, kept)
     assert [offer.kept for offer in found] == ["20261003T160500", "20261003T140500", "20261003T130500",
                                                "20261003T150500"], found
     gone, error, purpose, finished = found
@@ -1842,38 +1751,6 @@ _ROUND_SETTINGS = {**_SETTINGS, "parent_posterior": "20261002T120000", "observat
                    "level": 0.99, "directions": 3,
                    "rows": [{"step": "narrowing", "name": "num_runs", "label": "Batches", "value": 400,
                              "origin": "changed from the usual", "plan": None, "usual": 5000}]}
-
-
-def test_a_kept_round_is_offered_with_resume_and_no_command():
-    """A kept narrowing round is offered on its own step, the Narrowing round's, with "Resume", as a kept training is,
-    and no command line anywhere: its sentence in a round's words names how it stopped and when, its best loss, the
-    observation it trains around, the posterior it was narrowed from, its simulation set and its prior, and that a
-    resume reads the set back first. The steps' state of Training says nothing of it; the round's says it, and Home
-    names it."""
-    from datetime import datetime
-    from core.gui import continuing
-    from core.gui.texts import date_text
-    kept = _kept("20261003T130500", region={"lo": [0.0]}, config={"chi_mode": False, "device": "cpu"},
-                 saved="2026-10-03T10:12:00+00:00", passes=41, name="retrain_round1",
-                 inputs={"bounds": {"path": "Models/nadrowski/bounds/master weak.txt", "sha256": "0" * 64}},
-                 parents=_ROUND_PARENTS)
-    found, _read = _offered((), [kept])
-    offer, = found
-    assert (offer.kind, offer.step, offer.button, offer.why_not) == ("round", "narrowing", "Resume", "")
-    assert (continuing.for_home(found), continuing.for_the_steps(found), continuing.for_the_round(found)) == (
-        offer, None, offer)
-    saved = date_text(datetime.fromisoformat("2026-10-03T10:12:00+00:00").astimezone())
-    assert offer.sentence == (
-        f"It stopped unexpectedly after epoch 41, last saved {saved}. Best validation loss -3.10, 2 epochs ago. It "
-        "trains around the observation cell_b, narrowed from the posterior retrain_posterior, on the simulation set "
-        "7c1e09aa2f31 and the prior retrain_prior. Resuming first reads the simulation set back, about four minutes at "
-        "full size."), offer.sentence
-    assert not hasattr(offer, "command") and not hasattr(continuing, "round_command")
-    assert "--resume-fit" not in repr(found)
-    gone, _read = _offered((), [_kept("20261003T130500", region={"lo": [0.0]},
-                                      parents={**_ROUND_PARENTS, "observation": "o9", "parent_posterior": "p9"})])
-    assert "around an observation no longer in Records, narrowed from a posterior no longer in Records" in (
-        gone[0].sentence), gone[0].sentence
 
 
 def test_the_records_a_resume_loads_are_found_gone_by_the_presses_own_rule():
@@ -1906,193 +1783,6 @@ def test_the_records_a_resume_loads_are_found_gone_by_the_presses_own_rule():
         "Its record names no posterior it narrows.", "Its record names no observation it was trained around.")
 
 
-def test_a_kept_training_whose_records_are_gone_offers_no_resume_and_says_why():
-    """What the reading finds gone of the records a kept narrowing round's Resume loads (``gone``) is its offer's
-    reason, its sentences joined: no button, and Home, the Training step and the Narrowing round step pass it over. A
-    record that cannot be resumed for a reason of its own says that reason alone, as its press does."""
-    from core.gui import continuing
-    said = {"k1": ("The prior it was trained with is no longer in Records.",),
-            "k2": ("The posterior it narrows, 20261002T120000, is no longer in Records.",
-                   "The observation it was trained around is no longer in Records."),
-            "k3": ("The prior it was trained with is no longer in Records.",)}
-    kept = [_kept("k1", region={"lo": [0.0]}, parents=_ROUND_PARENTS, saved="2026-10-04T10:00:00+00:00"),
-            _kept("k2", region={"lo": [0.0]}, parents=_ROUND_PARENTS, saved="2026-10-05T10:00:00+00:00"),
-            _kept("k3", region={"lo": [0.0]}, parents=_ROUND_PARENTS, can_resume=False,
-                  why_not="its simulation set eda5c2a1e468 is not in the store", saved="2026-10-06T10:00:00+00:00")]
-    found = continuing.offers((), kept, records_root=_ROOT, set_batches=lambda _folder: None,
-                              gone=lambda row: said[row.id])
-    assert [(offer.kept, offer.why_not, offer.button) for offer in found] == [
-        ("k3", "Its simulation set eda5c2a1e468 is not in the store.", ""),
-        ("k2", "The posterior it narrows, 20261002T120000, is no longer in Records. The observation it was trained "
-               "around is no longer in Records.", ""),
-        ("k1", "The prior it was trained with is no longer in Records.", "")], found
-    assert (continuing.for_home(found), continuing.for_the_steps(found), continuing.for_the_round(found)) == (
-        None, None, None)
-    held = continuing.offers((), kept[:2], records_root=_ROOT, set_batches=lambda _folder: None)
-    assert [offer.why_not for offer in held] == ["", ""], "a record found nowhere gone is said to be"
-
-
-def test_a_rounds_history_offers_continue_from_batch_n():
-    """A narrowing round that failed, or was not seen to end, with its set unfinished and settings that name its bounds
-    file, the posterior it narrows and its observation, offers "Continue from batch N" on its own step, N the set's own
-    count whatever the history's counts say; its set whole, "Fit again"; Home names it in a round's words."""
-    from core.gui import continuing
-    for outcome in ("failed", "not seen to end"):
-        found, read = _offered([_history("20261003T120000-narrowing-round", 3, outcome, word="Narrowing round",
-                                         settings=_ROUND_SETTINGS)], sets={"eda5c2a1e468": 236})
-        offer, = found
-        assert (offer.kind, offer.step, offer.batch, offer.button) == (
-            "continue", "narrowing", 236, "Continue from batch 236"), outcome
-        assert offer.sentence.startswith("The narrowing round narrowing round_3 ") and offer.sentence.endswith(
-            "The simulations up to batch 236 are saved."), offer.sentence
-        assert continuing.for_the_round(found) is offer and continuing.for_the_steps(found) is None
-        assert read == ["eda5c2a1e468"]
-    whole, _read = _offered([_history("20261003T120000-narrowing-round", 3, "failed", word="Narrowing round",
-                                      settings=_ROUND_SETTINGS)], sets={"eda5c2a1e468": 10_000})
-    assert [(offer.kind, offer.step, offer.button) for offer in whole] == [
-        ("fit_again", "narrowing", "Fit again on the saved simulations")]
-
-
-@pytest.mark.parametrize("settings", [None, {key: value for key, value in _ROUND_SETTINGS.items()
-                                             if key != "parent_posterior"},
-                                      {key: value for key, value in _ROUND_SETTINGS.items() if key != "observation"}],
-                         ids=["no settings", "no parent posterior", "no observation"])
-def test_a_round_run_before_its_settings_were_kept_is_offered_no_continue(settings):
-    """A narrowing round whose history keeps no settings, or settings that name no parent posterior or no observation,
-    as a round run before its page handed them, is offered nothing to press: Home says how it ended."""
-    found, _read = _offered([_history("20261003T120000-narrowing-round", 3, "failed", word="Narrowing round",
-                                      settings=settings)], sets={"eda5c2a1e468": 236})
-    assert found == ()
-
-
-def test_a_training_after_a_round_leaves_the_rounds_offer_standing():
-    """A narrowing round offers by its own newest run: a training of today's design started after a round that failed
-    offers nothing and leaves the round's offer standing, which the Training step's state never says; a later round
-    leaves the earlier nothing."""
-    from core.gui import continuing
-    round_ = _round_history("20261003T120000-narrowing-round", 3, "failed")
-    training = _history("20261005T120000-training", 5, "failed", folder="0a1b2c3d4e5f")
-    found, _read = _offered([round_, training], sets={"eda5c2a1e468": 236, "0a1b2c3d4e5f": 700})
-    assert [(offer.kind, offer.step, offer.batch) for offer in found] == [("continue", "narrowing", 236)]
-    assert (continuing.for_the_steps(found), continuing.for_the_round(found).step) == (None, "narrowing")
-    later = _round_history("20261006T120000-narrowing-round", 6, "finished")
-    found, _read = _offered([round_, training, later], sets={"eda5c2a1e468": 236, "0a1b2c3d4e5f": 700})
-    assert found == ()
-
-
-def test_of_two_rounds_started_in_one_second_the_later_is_the_newest():
-    """Two narrowing rounds of one records folder started in one second: the second's id carries its count ("-2"), and
-    it is the newest, whatever order their files are listed in, so a stop of the second is said and the first's
-    finished end offers nothing."""
-    first = _round_history("20261003T120000-narrowing-round", 3, "finished")
-    second = {**_round_history("20261003T120000-narrowing-round-2", 3, "stopped"), "started": first["started"]}
-    for histories in ([first, second], [second, first]):
-        found, _read = _offered(histories, sets={"eda5c2a1e468": 300})
-        assert [(offer.kind, offer.run) for offer in found] == [("stopped", "20261003T120000-narrowing-round-2")], (
-            found)
-
-
-#: The configurations a kept training is rebuilt from in the test of its rebuild: its model, its bounds (a file of the
-#: model's folder, or "typed" for the limits of master.txt typed by hand with no forcing section), and its options.
-_REBUILT = {
-    "Nadrowski master.txt with the frequency response": ("NADROWSKI", "master.txt",
-                                                         dict(chi_mode=True, chi_k_pad=12, chi_max_cycles=8.0,
-                                                              reparam_rotate=True)),
-    "Nadrowski master.txt without it": ("NADROWSKI", "master.txt", dict(chi_mode=False, reparam_rotate=False)),
-    "Nadrowski master_tier1.txt, typed units": ("NADROWSKI", "master_tier1.txt",
-                                                dict(chi_mode=True, chi_k_pad=14, chi_max_cycles=6.5,
-                                                     units_override=("nm", "ms", "pN", "kHz"))),
-    "Hopf's first file": ("HOPF", None, dict(chi_mode=False)),
-    "limits typed by hand with no forcing section": ("NADROWSKI", "typed", dict(chi_mode=False)),
-    "Nadrowski master.txt, a width of its own": ("NADROWSKI", "master.txt", dict(chi_mode=False)),
-    "Nadrowski master.txt, a units file of its own": ("NADROWSKI", "master.txt",
-                                                      dict(chi_mode=False, units_override="a file of its own")),
-}
-
-
-@pytest.mark.parametrize("case", list(_REBUILT))
-def test_a_kept_training_is_rebuilt_as_its_set_was_made(case, store, monkeypatch, tmp_path):
-    """A kept training's configuration is rebuilt from its record alone as its simulation set was made: the identity
-    the training stage reads off it, the fingerprint of its units and its width among it, is the one the configuration
-    it was made with gives, for each configuration (the model's units file, a units file of its own whose bytes are not
-    the model's, or units typed; a bounds file or limits typed by hand with no forcing section; Nadrowski's and
-    Hopf's), on the device it was kept on whatever the device check says now, and its batch as wide as its set's."""
-    from pathlib import Path
-    from types import SimpleNamespace as held
-    import torch
-    from core import cli, config, registry
-    from core.artifacts import write_fit_manifest
-    from core.artifacts.identity import SimulationIdentity
-    from core.artifacts.manifest import config_from_cfg
-    from core.Helpers import file_manager
-    from core.SBI import fit_state
-    from core.gui.panels.inference.resume import resume_config, resume_draft
-    from tests._fixtures import _fit_body
-    model, bounds, options = _REBUILT[case]
-    if options.get("units_override") == "a file of its own":    # the model's units, a line of its own added
-        own = tmp_path / "units of its own.txt"
-        own.write_bytes(Path(cli.resolve_units_file(model)).read_bytes() + b"\n# the units of the lab's own rig\n")
-        options = {**options, "units_override": str(own)}
-    folder = config.bounds_folder(model)
-    labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(model)], registry.state_dep_drift(model)
-    if bounds == "typed":
-        params, rescale, _forcing, _ = file_manager.parse_bounds_file(str(folder / "master.txt"))
-        cfg = cli.make_sim_config(model, labels, drift, bounds_dicts=(params, rescale, {}), hw=config.cpu_device(),
-                                  **options)
-    else:
-        path = folder / bounds if bounds else sorted(folder.glob("*.txt"))[0]
-        cfg = cli.make_sim_config(model, labels, drift, str(path), hw=config.cpu_device(), **options)
-    width = 8 if case.endswith("a width of its own") else cfg.hw.batch_size
-    block = {**config_from_cfg(cfg), "num_runs": 4, "run_size": width, "run_size_cap": 0}
-    path = store.new_fit_dir()
-    path.mkdir(parents=True)
-    write_fit_manifest(path, body=_fit_body(), cfg=cfg, config=block, parents={"prior": "p", "simulation": "s"},
-                       hw=cfg.hw)
-    kept = next(row for row in fit_state.kept_fits(store) if Path(row.path) == path)
-    card = config.DeviceConfig(device=torch.device("cuda"), dtype=cfg.hw.dtype, batch_size=2 ** 11)
-    monkeypatch.setattr(config, "detect_device", lambda: card)
-    again, prior = resume_config(kept), held(fingerprint="0" * 16)
-    assert (again.hw.device.type, again.hw.batch_size) == ("cpu", width)
-    made = SimulationIdentity.from_cfg(cfg, prior, width, 4).to_dict()
-    rebuilt = SimulationIdentity.from_cfg(again, prior, again.hw.batch_size, 4).to_dict()
-    assert rebuilt == made, {key: (made[key], rebuilt.get(key)) for key in made if made[key] != rebuilt.get(key)}
-    units = options.get("units_override")
-    assert resume_draft(kept).units_override == (units if isinstance(units, str) else tuple(units) if units else None)
-
-
-def test_a_kept_training_whose_record_holds_no_rotation_resumes_with_the_usual_one(store):
-    """A kept training of today's design whose record holds no rotation, as a record an older build kept may, resumes
-    with core/config.py's rotation, as it was trained, whichever way its draft is made: from its record for its Resume
-    and its configuration rebuilt, or applied by its chain on step 1, which hands the record's value as it stands. The
-    two agree."""
-    from pathlib import Path
-    from core import cli, config, registry
-    from core.artifacts import write_fit_manifest
-    from core.artifacts.manifest import config_from_cfg
-    from core.SBI import fit_state
-    from core.gui.panels.inference.resume import resume_config, resume_draft
-    from tests._fixtures import _fit_body, build_inference
-    model = "NADROWSKI"
-    labels, drift = config.VALID_LABELS[config.VALID_MODELS.index(model)], registry.state_dep_drift(model)
-    cfg = cli.make_sim_config(model, labels, drift, str(config.bounds_folder(model) / "master.txt"),
-                              hw=config.cpu_device())
-    block = {**config_from_cfg(cfg), "num_runs": 4, "run_size": cfg.hw.batch_size, "run_size_cap": 0}
-    del block["reparam_rotate"]
-    path = store.new_fit_dir()
-    path.mkdir(parents=True)
-    write_fit_manifest(path, body=_fit_body(), cfg=cfg, config=block, parents={"prior": "p", "simulation": "s"},
-                       hw=cfg.hw)
-    kept = next(row for row in fit_state.kept_fits(store) if Path(row.path) == path)
-    assert "reparam_rotate" not in kept.config
-    usual = bool(config.REPARAM_ROTATE)
-    assert (resume_draft(kept).reparam_rotate, resume_config(kept).reparam_rotate) == (usual, usual)
-    qt_app()
-    screen = build_inference()
-    assert screen.config_panel.apply_quietly(model, {"chi_mode": False,
-                                                     "reparam_rotate": kept.config.get("reparam_rotate")}) is True
-    assert screen.session.draft.reparam_rotate == resume_draft(kept).reparam_rotate == usual
-
-
 def test_the_reopening_page_says_what_home_will_offer(tmp_path, store):
     """A narrowing round that only reopening PRISM can help says what the reopened window will offer, its own step's
     "Resume" and Home leading there, and shows no command line: its run's page holds no command and no stop of the Tab
@@ -2120,22 +1810,18 @@ def test_the_reopening_page_says_what_home_will_offer(tmp_path, store):
 
 
 def test_home_and_the_steps_take_the_newest_offer_each_can_say():
-    """Home names the newest offer that can be taken, passing over a narrowing round stopped with its set unfinished
-    and a kept training of today's design, which offers no Resume; the Training step's state says the newest kept
-    training on sets of recordings to resume, never a round's set to fit again, a round stopped or a kept round."""
+    """Home names the newest offer that can be taken, passing over a kept training of today's design, which offers no
+    Resume, and a narrowing round of today's design stopped with its set unfinished, which offers nothing; the Training
+    step's state says the newest kept training on sets of recordings to resume."""
     from core.gui import continuing
     from tests._fixtures import averaging_block
     stopped = _round_history("20261005T120000-narrowing-round", 5, "stopped")
     member = _kept("20261004T090000", saved="2026-10-04T10:00:00+00:00", config={"averaging": averaging_block(2, 3)})
-    found, _read = _offered([stopped], [_kept("20261003T130500", saved="2026-10-03T10:00:00+00:00")],
-                            sets={"eda5c2a1e468": 300}, set_rows=[member])
-    assert [(offer.kind, offer.step) for offer in found] == [("stopped", "narrowing"), ("resume", "training"),
-                                                             ("resume", "training")], found
+    found = _offered([stopped], [_kept("20261003T130500", saved="2026-10-03T10:00:00+00:00")], set_rows=[member])
+    assert [(offer.kind, offer.step, offer.button) for offer in found] == [("resume", "training", "Resume"),
+                                                                           ("resume", "training", "")], found
     assert (continuing.for_home(found).kept, continuing.for_the_steps(found).kept) == ("20261004T090000",) * 2
-    assert found[1].sets and found[1].headline == "Training 2 of 3 of 'tier1_avg', stopped unexpectedly after pass 41"
-    again, _read = _offered([_round_history("20261005T120000-narrowing-round", 5, "failed")],
-                            sets={"eda5c2a1e468": 10_000})
-    assert (continuing.for_home(again).kind, continuing.for_the_steps(again)) == ("fit_again", None)
+    assert found[0].sets and found[0].headline == "Training 2 of 3 of 'tier1_avg', stopped unexpectedly after pass 41"
 
 
 class _Unsaid(RuntimeError):
@@ -2143,255 +1829,6 @@ class _Unsaid(RuntimeError):
 
     def __str__(self):
         raise ValueError("this error's message cannot be had")
-
-
-# ── a kept narrowing round's Resume, after a reopening ──
-def _a_kept_round(store, tmp_path, monkeypatch, *, name="retrain_round1", cfg=None, config=None, parent=True):
-    """What a launch before this one left (``tests/test_shell.py``'s ``_a_launch_before``), a kept narrowing round of its
-    prior among it, narrowed from its posterior around an observation of the test's store (its record naming no
-    posterior it narrows when ``parent`` is False), on Nadrowski's master.txt unless ``cfg`` says otherwise; and the
-    window of this launch, on the test's own clock and folder of runs. (the launch's records, the round's id, the
-    observation's id, the window, its Parameter inference)."""
-    from tests._fixtures import _nad_cfg, region_dict, write_observation
-    from tests.test_shell import _a_kept_training, _a_launch_before, _home_of_last_time
-    held = _a_launch_before(store, tmp_path, monkeypatch)
-    observed = write_observation(store, _nad_cfg(), name="cell_b")
-    parents = {"parent_posterior": held.posterior, "observation": observed} if parent else {"observation": observed}
-    kept = _a_kept_training(store, held, name=name, cfg=cfg, config=config, region=region_dict(), parents=parents)
-    window, _home = _home_of_last_time(tmp_path)
-    return held, kept, observed, window, window.part("inference")
-
-
-def _nothing_started(monkeypatch) -> list:
-    """Every chain of loads and every run asked for from now on, none of them started: what was asked."""
-    from core.gui.run.controller import RunController
-    from core.gui.screens.inference_screen import InferenceScreen
-    asked = []
-    monkeypatch.setattr(InferenceScreen, "load_chain", lambda self, *args, **kwargs: asked.append(("chain", args)))
-    monkeypatch.setattr(RunController, "dispatch", lambda self, *args, **kwargs: asked.append(("run", args)) or False)
-    return asked
-
-
-@pytest.mark.parametrize("cause", ["parent posterior gone", "prior gone", "observation gone", "bounds file changed",
-                                   "card gone", "no parent posterior named", "a bounds line its reader refuses"])
-def test_a_kept_round_whose_records_have_moved_says_why_before_anything_is_read(cause, store, tmp_path, monkeypatch):
-    """A kept narrowing round whose world has moved since it was kept, each cause alone: its Resume says why on its row
-    of the round's page, as the row draws it, the page shown with its form, and nothing is read, applied, loaded or
-    started, and the store is as it was; nothing raises. A record that names no posterior it narrows says so in a
-    sentence of its own. A bounds file unchanged since the round was kept, holding a line its reader refuses, is read as
-    the configuration's builder reads it, and the reader's own sentence is said."""
-    import shutil
-    from core import cli, config, registry
-    cfg = None
-    if cause in ("bounds file changed", "a bounds line its reader refuses"):
-        copy = tmp_path / "bounds" / "master copy.txt"
-        copy.parent.mkdir()
-        shutil.copyfile(config.bounds_folder("nadrowski") / "master.txt", copy)
-        cfg = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
-                                  registry.state_dep_drift("NADROWSKI"), str(copy), hw=config.cpu_device())
-    if cause == "a bounds line its reader refuses":
-        # Before the record is written, so the record holds this file's hash: the file reads as unchanged.
-        copy.write_bytes(copy.read_bytes().replace(b"k in (0.01, 5)", b"k 0.01 5"))
-    held, kept, observed, window, inference = _a_kept_round(store, tmp_path, monkeypatch, cfg=cfg,
-                                                            config={"device": "cuda"} if cause == "card gone" else None,
-                                                            parent=cause != "no parent posterior named")
-    if cause == "parent posterior gone":
-        store.delete("posterior", held.posterior, force=True)
-    elif cause == "prior gone":
-        store.delete("prior", held.prior, force=True)
-    elif cause == "observation gone":
-        store.delete("observation", observed, force=True)
-    elif cause == "bounds file changed":
-        copy.write_bytes(copy.read_bytes() + b"\n")
-    elif cause == "card gone":
-        monkeypatch.setattr(config, "detect_device", config.cpu_device)
-    said = {"parent posterior gone": f"The posterior it narrows, {held.posterior}, is no longer in Records.",
-            "prior gone": "The prior it was trained with is no longer in Records.",
-            "observation gone": "The observation it was trained around is no longer in Records.",
-            "bounds file changed": "The bounds file master copy.txt has changed since this training began.",
-            "card gone": "It was trained on the graphics card; this computer has none now.",
-            "no parent posterior named": "Its record names no posterior it narrows.",
-            "a bounds line its reader refuses": ("The bounds file 'master copy.txt' cannot be read at line 2: "
-                                                 "'k 0.01 5' is not a parameter with its two limits, written as "
-                                                 "'name in (lower, upper)'.")}[cause]
-    asked = _nothing_started(monkeypatch)
-    kinds = ("prior", "simulation", "posterior", "observation", "fit")
-    records = {kind: sorted(s.id for s in store.list(kind)) for kind in kinds}
-    assert inference.resume_round(kept) is None
-    page = inference.tsnpe_panel
-    assert page.said_on_row(kept) == said, page.said_on_row(kept)
-    (offer, parts), = page._kept_rows
-    assert offer.kept == kept and parts["why"].text() == said, parts["why"].text()
-    assert parts["why"].isVisibleTo(page.kept_block) and not parts["resume"].isVisibleTo(page.kept_block)
-    assert asked == [] and inference.current_step() == "narrowing"
-    assert inference.session.draft is None, "something was applied"
-    assert {kind: sorted(s.id for s in store.list(kind)) for kind in kinds} == records, "the store changed"
-
-
-def test_a_kept_round_whose_name_was_taken_asks_for_a_name(store, tmp_path, monkeypatch):
-    """The same round started again from zero meanwhile takes the kept round's name for its posterior: the Resume asks
-    for another, "Name this narrowing round" with why; "Cancel" starts nothing; a name typed is handed to the round as
-    its name, and the Resume goes on."""
-    from core.gui.load_chain import LoadChain
-    from core.gui.screens.inference_screen import InferenceScreen
-    from tests._dialogs import answer_in_turn, forget_asked
-    from tests._fixtures import _nad_cfg, _posterior_artifact
-    held, kept, _observed, _window, inference = _a_kept_round(store, tmp_path, monkeypatch)
-    _posterior_artifact(store, _nad_cfg(), name="retrain_round1", parents={"prior": held.prior})
-    chains, resumed = [], []
-    monkeypatch.setattr(InferenceScreen, "load_chain",
-                        lambda self, *args, **kwargs: chains.append((args, kwargs)) or LoadChain(self))
-    monkeypatch.setattr(inference.tsnpe_panel, "resume", lambda record, name=None: resumed.append((record.id, name)))
-    forget_asked()
-    assert inference.resume_round(kept) is None and chains == []
-    asked, = all_asked()
-    assert (asked.title, asked.sentence) == (
-        "Name this narrowing round", "Its name, retrain_round1, has been taken by another posterior since it was kept. "
-        "The posterior it makes needs another.")
-    answer_in_turn(monkeypatch, ("Resume", "retrain_round1b"))
-    loads = inference.resume_round(kept)
-    assert loads is not None and len(chains) == 1
-    loads.finished.emit()
-    assert resumed == [(kept, "retrain_round1b")]
-
-
-def test_a_rounds_resume_goes_through_the_narrowing_round_alone(store, tmp_path, monkeypatch):
-    """A kept round's Resume starts the narrowing round on the records it put in use, handing it the kept round named
-    and the policy for a taken name, the figures' sink asked for with the dispatch, and nothing the round compares with
-    its record; the training stage is never started for it, its loads aside. A kept round handed to a training's
-    Resume goes the round's way."""
-    from core import orchestrator
-    from core.artifacts import ArtifactStore
-    from core.gui.run.controller import controller
-    from core.gui.screens.inference_screen import InferenceScreen
-    from tests._runs import StandIn, turn_until
-    from tests.test_shell import _the_loads
-    held, kept, observed, _window, inference = _a_kept_round(store, tmp_path, monkeypatch)
-    prior_load, posterior_load = _the_loads(monkeypatch, store, held)
-    monkeypatch.setattr(ArtifactStore, "load_observation", lambda _store, cfg, ref: SimpleNamespace(
-        kind="observation", id=ref, name="cell_b", manifest=None))
-    page, dispatched = inference.tsnpe_panel, []
-    real = page.dispatch
-    monkeypatch.setattr(page, "dispatch", lambda fn, *args, **kwargs: (
-        dispatched.append((fn, kwargs)), real(fn, *args, **kwargs))[1])
-    app = qt_app()
-    rounds = StandIn(word="Narrowing round")
-    rounds.release(SimpleNamespace(kind="posterior", id="20261008T150000", name="retrain_round1", manifest=None))
-    monkeypatch.setattr(orchestrator, "tsnpe_round", rounds)
-    loads = inference.resume_round(kept)
-    assert loads is not None
-    turn_until(app, lambda: not loads.is_going() and rounds.started.is_set() and not controller().is_live(), 10.0)
-    (args, kwargs), = rounds.calls
-    session = inference.session
-    assert (args[0], args[2]) == (session.cfg, session.inf_prior), "the round was not handed what was put in use"
-    assert (args[1].id, args[3].id) == (held.posterior, observed), (args[1], args[3])
-    assert set(kwargs) == {"resume_fit", "if_name_taken"}, kwargs
-    assert (kwargs["resume_fit"], kwargs["if_name_taken"]) == (kept, "unnamed")
-    handed = [given for fn, given in dispatched if fn is rounds]
-    assert len(handed) == 1 and handed[0]["provide_fig_sink"] is True, handed
-    assert all(call_args[3] is False for call_args, _kwargs in posterior_load.calls), "a Resume trained a posterior"
-    assert page._resumed_row is None, "the row of a Resume whose run has ended is still held"
-    # Its name taken by another posterior since, with records held: the name is asked first, then what is held is let
-    # go, and the name typed is handed to the round, with the kept round named, the policy and nothing else.
-    from tests._dialogs import answer_in_turn, forget_asked
-    from tests._fixtures import _nad_cfg, _posterior_artifact
-    _posterior_artifact(store, _nad_cfg(), name="retrain_round1", parents={"prior": held.prior})
-    prior_load.release(SimpleNamespace(kind="prior", id=held.prior, name="retrain_prior",
-                                       manifest=store.get("prior", held.prior)))
-    posterior_load.release(SimpleNamespace(kind="posterior", id=held.posterior, name="zz_trained",
-                                           manifest=store.get("posterior", held.posterior),
-                                           posterior=SimpleNamespace(truncation=None)))
-    rounds.release(SimpleNamespace(kind="posterior", id="20261008T150001", name="retrain_round1b", manifest=None))
-    answer_in_turn(monkeypatch, ("Resume", "retrain_round1b"), ("Resume and start a new session", None))
-    forget_asked()
-    loads = inference.resume_round(kept)
-    assert [one.title for one in all_asked()] == ["Name this narrowing round", "Resume this narrowing round?"], (
-        all_asked())
-    assert loads is not None
-    turn_until(app, lambda: not loads.is_going() and len(rounds.calls) == 2 and not controller().is_live(), 10.0)
-    _args, kwargs = rounds.calls[-1]
-    assert set(kwargs) == {"resume_fit", "if_name_taken", "name"}, kwargs
-    assert (kwargs["resume_fit"], kwargs["if_name_taken"], kwargs["name"]) == (kept, "unnamed", "retrain_round1b")
-    handed = [given for fn, given in dispatched if fn is rounds]
-    assert len(handed) == 2 and handed[-1]["provide_fig_sink"] is True, handed
-    trained = len(posterior_load.calls)
-    routed = []
-    monkeypatch.setattr(InferenceScreen, "resume_round", lambda self, ident: routed.append(ident))
-    inference.resume_kept(kept)
-    assert routed == [kept] and len(posterior_load.calls) == trained, "a kept round went the way of a training"
-
-
-def test_a_resume_the_round_refuses_is_said_on_its_row_once_its_run_has_ended(store, tmp_path, monkeypatch):
-    """A kept round's Resume that the round refuses before anything is spent, for that kept round: its run ends, and
-    the refusal, which comes after the end, is said on the row that was pressed alone, beside its "Delete", with no
-    box and nothing at the head; the page holds that row no longer."""
-    from core import orchestrator
-    from core.artifacts import ArtifactStore
-    from core.gui.run.controller import controller
-    from core.refusals import Refusal
-    from tests._dialogs import forget_asked
-    from tests._runs import StandIn, turn_until
-    from tests.test_shell import _the_loads
-    held, kept, _observed, _window, inference = _a_kept_round(store, tmp_path, monkeypatch)
-    _the_loads(monkeypatch, store, held)
-    monkeypatch.setattr(ArtifactStore, "load_observation", lambda _store, cfg, ref: SimpleNamespace(
-        kind="observation", id=ref, name="cell_b", manifest=None))
-    said = "The kept training is being trained by another process."
-    rounds = StandIn(word="Narrowing round")
-    rounds.fail(Refusal(said, field="resume_fit"))
-    monkeypatch.setattr(orchestrator, "tsnpe_round", rounds)
-    app = qt_app()
-    forget_asked()
-    loads = inference.resume_round(kept)
-    turn_until(app, lambda: not loads.is_going() and rounds.started.is_set() and not controller().is_live(), 10.0)
-    page = inference.tsnpe_panel
-    turn_until(app, lambda: page.said_on_row(kept) != "", 5.0)
-    (_offer, parts), = page._kept_rows
-    assert parts["why"].text() == said and not parts["resume"].isVisibleTo(page.kept_block)
-    assert parts["delete"].isVisibleTo(page.kept_block)
-    assert all_asked() == [] and page._head_fact is None, (all_asked(), page._head_fact)
-    assert page._resumed_row is None
-
-
-def test_resume_loads_the_parent_the_prior_and_the_observation_by_their_ids_first(store, tmp_path, monkeypatch):
-    """A kept round's Resume puts in use, by a chain of loads, its model and options, its bounds file and, by the ids
-    its record names, its prior, the posterior it narrows and its observation, the prior on the configuration its
-    record rebuilds; and only then starts the round."""
-    from core.gui.load_chain import LoadChain
-    from core.gui.screens.inference_screen import InferenceScreen
-    held, kept, observed, _window, inference = _a_kept_round(store, tmp_path, monkeypatch)
-    chains, resumed = [], []
-    monkeypatch.setattr(InferenceScreen, "load_chain",
-                        lambda self, *args, **kwargs: chains.append((args, kwargs)) or LoadChain(self))
-    monkeypatch.setattr(inference.tsnpe_panel, "resume", lambda record, name=None: resumed.append(record.id))
-    loads = inference.resume_round(kept)
-    (args, kwargs), = chains
-    assert (args[0], args[2], args[3]) == ("NADROWSKI", "master.txt", held.prior)
-    assert (kwargs["posterior"], kwargs["observation"], kwargs["where"]) == (held.posterior, observed, "narrowing")
-    assert kwargs["candidate"].model == "NADROWSKI" and resumed == []
-    loads.finished.emit()
-    assert resumed == [kept]
-
-
-def test_resume_asks_before_it_lets_go_of_what_is_held(store, tmp_path, monkeypatch):
-    """With a record held in the session, a kept round's Resume asks first, naming what it lets go, "Keep this session"
-    preselected: kept, nothing starts; the other answer goes on."""
-    from core.gui.load_chain import LoadChain
-    from core.gui.screens.inference_screen import InferenceScreen
-    from tests._dialogs import forget_asked
-    _held, kept, _observed, _window, inference = _a_kept_round(store, tmp_path, monkeypatch)
-    inference.session.inf_prior = SimpleNamespace(kind="prior", id="p", name="held_prior", manifest=None)
-    chains = []
-    monkeypatch.setattr(InferenceScreen, "load_chain",
-                        lambda self, *args, **kwargs: chains.append(args) or LoadChain(self))
-    forget_asked()
-    assert inference.resume_round(kept) is None and chains == []
-    asked, = all_asked()
-    assert (asked.title, asked.sentence, asked.answers, asked.default) == (
-        "Resume this narrowing round?", "This lets go of the prior held_prior. Nothing is deleted: each stays in "
-        "Records.", ("Resume and start a new session", "Keep this session"), "Keep this session")
-    choose(monkeypatch, other=True)
-    assert inference.resume_round(kept) is not None and len(chains) == 1
 
 
 # The last test of the file: a run whose end is held up stays live, and no run after it in this process could start.
