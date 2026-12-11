@@ -894,6 +894,20 @@ check_readings.first_masked("10:00:00 info [chi] masked probes: none counted, " 
 check_lineage.read_records(None)
 check_lineage.read_text("no folder here")
 check_catalogue.entry("band")
+rule = {"kind": "diagnostic", "id": "20261003T120001", "created": manifest["created"], "parents": {"posterior": "q"},
+        "body": {"diagnostic": "sets", "variant": "pass rule",
+                 "results": {"full_size": True, "designs": [{"name": "bench", "passes": True}]}}}
+records += (check_lineage.RecordRead("z", rule),)
+for one in (check_lineage.SetHeld(prior="p", posterior="q", members=3, experiment="development"),
+            check_lineage.SetHeld(prior="p", posterior="q", narrowed=True),
+            check_lineage.SetHeld(prior=None, posterior=None)):
+    rows = check_lineage.set_rows(one, records, history)
+    check_lineage.set_summary(rows, held=one)
+    check_lineage.design_readings(one, records)
+for key in ("step", "input_use", "timing"):
+    check_readings.read_set(key, {"body": {}})
+check_readings.design_figures("bench", None, None, None, None)
+check_catalogue.set_entry("step")
 roots = ("PySide6", "torch", "core.config", "core.SBI", "core.artifacts", "core.gui.record_words", "core.gui.design")
 bad = sorted(name for name in sys.modules if any(name == root or name.startswith(root + ".") for root in roots))
 sys.exit(repr(bad) if bad else 0)
@@ -907,8 +921,8 @@ def test_the_checks_rules_import_neither_the_toolkit_nor_torch(module):
     import statements name only the standard library and the window's own modules of rules and words; and a fresh
     interpreter that imports one of them first, alone, then the others, and calls every rule down its branches, holds
     none of them."""
-    allowed = {"collections.abc", "dataclasses", "datetime", "json", "pathlib", "re", "statistics", ".",
-               ".check_catalogue", ".check_readings", ".run", ".step_facts", ".texts"}
+    allowed = {"collections.abc", "dataclasses", "datetime", "json", "math", "pathlib", "re", "statistics", "types",
+               ".", ".check_catalogue", ".check_readings", ".run", ".set_readings", ".step_facts", ".texts"}
     path = REPO / (module.replace(".", "/") + ".py")
     named = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -4794,3 +4808,342 @@ def test_keep_training_is_not_asked_again_at_a_reopening(tmp_path):
         said = [fact.sentence for fact in page.check_pages["comparison"].result.sentences()]
         assert said == [f"You chose to keep training on {date_text(datetime.fromisoformat(kept).astimezone())}."]
         again.hide()
+
+
+# ── the checks of a posterior trained on sets of recordings ──
+_SET_PRIOR, _SET_POSTERIOR, _OTHER_SET_POSTERIOR = "20261208T080000", "20261208T090000", "20261208T090001"
+
+
+def _set_held(**changed):
+    return check_lineage.SetHeld(**{"prior": _SET_PRIOR, "posterior": _SET_POSTERIOR, **changed})
+
+
+def _set_rows(store, held=None, histories=()):
+    held = _set_held() if held is None else held
+    return {row.key: row for row in check_lineage.set_rows(held, check_lineage.read_records(store), histories)}
+
+
+def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_the_tool():
+    """The checks of a set posterior are the pass rule, a row a design, the rule's three and a narrowed posterior's
+    round's, each deciding and each read from the pass rule's record; then the step check, the use of each part of the
+    input and the timing of a short fit, which inform, each read from its own record; then the card test, a tool that
+    writes none. The designs are named as the engine names them, the predictive check's allowance and the step check's
+    errors are the engine's own, and one button runs the rule at all three designs."""
+    from core.gui import set_readings
+    from core.SBI import set_checks, set_pass_rule, set_predictive
+    listed = check_catalogue.SET_CHECKS
+    assert [(one.key, one.number, one.name, one.group, one.role) for one in listed] == [
+        ("pass_rule:spontaneous-pair", 1, "Two spontaneous recordings", "The pass rule", "Decides"),
+        ("pass_rule:bench", 2, "The bench design", "The pass rule", "Decides"),
+        ("pass_rule:largest", 3, "The largest design", "The pass rule", "Decides"),
+        ("pass_rule:round", 4, "At its round's design", "The pass rule", "Decides"),
+        ("step", 5, "Step check", "Informs, and a tool", "Informs"),
+        ("input_use", 6, "Use of each part of the input", "Informs, and a tool", "Informs"),
+        ("timing", 7, "Timing of a short fit", "Informs, and a tool", "Informs"),
+        ("card_test", 8, "The card test", "Informs, and a tool", "Tool")]
+    assert check_catalogue.SET_GROUPS == tuple(dict.fromkeys(one.group for one in listed))
+    assert check_catalogue.SET_DECIDING == ("pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest",
+                                            "pass_rule:round")
+    assert [(one.kind, one.diagnostic, one.variant) for one in listed] == [
+        *[("diagnostic", "sets", "pass rule")] * 4, ("diagnostic", "sets", "step"), ("diagnostic", "sets", "input use"),
+        ("diagnostic", "sets", "timing"), ("", None, None)]
+    assert [one.button for one in listed] == ["Run at this design"] * 4 + ["Run"] * 4
+    assert (check_catalogue.AGAIN_AT_THIS_DESIGN_WORDS, check_catalogue.ALL_THREE_WORDS) == (
+        "Run again at this design", "Run the pass rule at all three designs (about 50 minutes)")
+    assert [check_catalogue.design_of(one.key) for one in listed] == [
+        "spontaneous-pair", "bench", "largest", "round", None, None, None, None]
+    assert check_catalogue.design_of("pass_rule:other") is None and check_catalogue.design_of("band") is None
+    assert check_catalogue.set_entry("step") is listed[4]
+    with pytest.raises(KeyError, match="'band'"):
+        check_catalogue.set_entry("band")
+    assert check_catalogue.DESIGNS == set_readings.DESIGNS == set_pass_rule.DESIGNS
+    assert check_catalogue.ROUND == set_readings.ROUND == set_pass_rule.ROUND == check_readings.ROUND_DESIGN
+    assert check_readings.FLOOR_DESIGN == set_pass_rule.FLOOR_DESIGN
+    assert check_readings.PREDICTIVE_SHARE == set_predictive.PASS_SHARE
+    assert check_readings.STEP_ERRORS == set_checks.ERRORS
+    # what the list names stays apart from today's twelve, whose keys three of its rows share
+    assert check_catalogue.entry("input_use").variant is None and len(check_catalogue.CHECKS) == 12
+
+
+def test_a_design_reads_passed_only_from_a_full_size_pass_rule_record_that_says_so(tmp_path):
+    """A design reads Passed or Failed from the newest record of the pass rule read at the checks' full sizes that holds
+    it, for the posterior in use alone, and never from a record read smaller, whatever it says: that one is said as
+    reported, and the design is not run yet. A later full-size record decides over an earlier one, which the row says
+    when it came out otherwise; a design a record holds no verdict of does not pass."""
+    from core.artifacts import ArtifactStore
+    from tests._fixtures import build_pass_rule_record
+    store = ArtifactStore(tmp_path / "Artifacts")
+    first = build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR,
+                                   designs={"spontaneous-pair": True, "bench": False}, created=_at(8, 12, 41))
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": True},
+                           full_size=False, created=_at(8, 13, 0))
+    build_pass_rule_record(store, None, posterior=_OTHER_SET_POSTERIOR, prior=_SET_PRIOR,
+                           designs={"largest": True, "bench": True}, created=_at(8, 13, 5))
+    rows = _set_rows(store)
+    assert list(rows) == ["pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest", "step", "input_use",
+                          "timing", "card_test"]
+    pair, bench, largest = (rows[f"pass_rule:{design}"] for design in check_catalogue.DESIGNS)
+    assert (pair.state, pair.line, pair.record.manifest["id"]) == (
+        "Passed", f"Passed, {date_text(_at(8, 12, 41).astimezone())}.", first)
+    assert (bench.state, bench.record.manifest["id"]) == ("Failed", first)
+    assert (largest.state, largest.record, largest.line) == (
+        "Not run yet", None, f"Not run yet. {check_readings.REDUCED_RULE_TEXT}")
+    assert len(largest.earlier) == 1
+    # a later full-size reading decides, and says the earlier one came out otherwise
+    later = build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"bench": True},
+                                   created=_at(8, 14, 0))
+    rows = _set_rows(store)
+    bench = rows["pass_rule:bench"]
+    assert (bench.state, bench.record.manifest["id"], bench.earlier) == ("Passed", later, (first,))
+    assert bench.line == (f"Passed, {date_text(_at(8, 14, 0).astimezone())}. An earlier run failed "
+                          f"({date_text(_at(8, 12, 41).astimezone())}).")
+    assert rows["pass_rule:spontaneous-pair"].record.manifest["id"] == first
+    # a full-size record that states no verdict of a design does not pass it
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": None},
+                           created=_at(8, 15, 0))
+    assert _set_rows(store)["pass_rule:largest"].state == "Failed"
+    # with no posterior in use the designs wait for one, and with no prior either, for a prior
+    waiting = _set_rows(store, _set_held(posterior=None))
+    assert [waiting[key].state for key in check_catalogue.SET_DECIDING[:3]] == ["Waiting for a posterior"] * 3
+    assert {waiting[key].reason for key in check_catalogue.SET_DECIDING[:3]} == {check_lineage.NEEDS_POSTERIOR_TEXT}
+    nothing = _set_rows(store, _set_held(posterior=None, prior=None))
+    assert {nothing[key].state for key in nothing if key != "card_test"} == {"Waiting for a prior"}
+
+
+def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_check():
+    """Each design's block says three figures: the calibration's least coverage at 0.95 against its line; the floor's
+    narrowing against its bar where it is judged, reported where it is not, and where it is judged for a design read
+    elsewhere; and the cells its predictive check flagged against the most it may flag and pass."""
+    from core.gui import set_readings
+    least = {"level": 0.95, "parameter": "k_gs", "coverage": 0.948, "line": 0.922}
+    judged = {"spread": 0.655, "temperature": 1.0, "judged": True, "bar": 0.69, "holds": True}
+    assert check_readings.design_figures("spontaneous-pair", least, judged, 0, 100) == (
+        ("Calibration", "least coverage at 0.95", "0.948", "line 0.922"), ("Floor", "narrowing", "0.655", "at most 0.69"),
+        ("Predictive check", "cells flagged of 100", "0", "at most 4"))
+    over = {**judged, "spread": 0.72, "holds": False}
+    assert check_readings.design_figures("spontaneous-pair", least, over, 5, 100)[1:] == (
+        ("Floor", "narrowing", "0.720", "over 0.69"), ("Predictive check", "cells flagged of 100", "5", "at most 4"))
+    reported = {**judged, "spread": 0.645, "judged": False, "holds": None}
+    assert check_readings.design_figures("bench", least, reported, 0, 100)[1] == (
+        "Floor", "narrowing, reported: judged at two recordings", "0.645", "")
+    assert check_readings.design_figures("largest", None, None, None, None) == (
+        ("Calibration", "least coverage at 0.95", "no reading", ""), ("Floor", "judged at two recordings", "", ""),
+        ("Predictive check", "cells flagged", "no reading", ""))
+    assert check_readings.design_figures("spontaneous-pair", None, None, None, None)[1] == (
+        "Floor", "narrowing", "no reading", "")
+    assert check_readings.design_figures("round", None, None, None, None)[1] == (
+        "Floor", "not judged for a narrowed posterior", "", "")
+    assert [check_readings.flagged_at_most(read) for read in (100, 50, 24, 0)] == [4, 2, 0, 0]
+    # a reading of the pass rule hands its figures as the block reads them
+    reading = set_readings.DesignReading("bench", "Passed", "x", least, reported, 0, 100)
+    assert check_readings.design_figures(reading.design, reading.least, reading.floor, reading.flagged,
+                                         reading.read)[0] == ("Calibration", "least coverage at 0.95", "0.948",
+                                                              "line 0.922")
+    assert [check_readings.all_three_text(passed) for passed in (0, 1, 2)] == [
+        "The three designs run one after another.",
+        "The three designs run one after another; the one that passed is read again.",
+        "The three designs run one after another; the 2 that passed are read again."]
+
+
+def test_the_headline_counts_the_designs_passed(tmp_path):
+    """The headline says the designs passed of the three, and the rail the same count; a failed design fails the checks
+    and is named; one still open holds them open; all three passed, none is. The informing checks never fail the
+    posterior or ask for a closer look in the summary, whatever they read."""
+    from core.artifacts import ArtifactStore
+    from core.gui.chain import _counted
+    from tests._fixtures import build_pass_rule_record, build_step_record
+    store = ArtifactStore(tmp_path / "Artifacts")
+
+    def summary(held=None):
+        held = _set_held() if held is None else held
+        return check_lineage.set_summary(tuple(_set_rows(store, held).values()), held=held)
+
+    none = summary()
+    assert (none.passed, none.of, none.failed, none.look_closer, none.open, none.can_check) == (
+        0, 3, False, False, True, True)
+    assert (none.headline, none.sentence, none.second_line, none.count_words) == (
+        "The pass rule: passed at 0 of 3 designs", "Inference can be run now; 3 designs are still to pass.",
+        "3 not run yet", "0 of 3 designs passed")
+    build_step_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, accuracy=0.9, mean=-0.5)
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR,
+                           designs={"spontaneous-pair": True, "bench": True}, created=_at(8, 12, 0))
+    two = summary()
+    assert (two.passed, two.of, two.failed, two.look_closer, two.open) == (2, 3, False, False, True)
+    assert (two.headline, two.sentence, two.second_line) == (
+        "The pass rule: passed at 2 of 3 designs", "Inference can be run now; 1 design is still to pass.",
+        "1 not run yet")
+    assert _counted(two)[1] == "To come: 2 of 3 designs passed" and _counted(two)[3] == "2 of 3 designs passed"
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": False},
+                           created=_at(8, 13, 0))
+    failed = summary()
+    assert (failed.passed, failed.failed, failed.sentence, failed.second_line) == (
+        2, True, "Failed: 'The largest design'.", "1 failed")
+    assert _counted(failed)[1] == "Error: 2 of 3 designs passed"
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": True},
+                           created=_at(8, 14, 0))
+    passed = summary()
+    assert (passed.passed, passed.of, passed.failed, passed.open, passed.headline, passed.sentence) == (
+        3, 3, False, False, "The pass rule: passed at 3 of 3 designs",
+        "This posterior has passed the pass rule at every design.")
+    assert _counted(passed)[1] == "Done: 3 of 3 designs passed"
+    waiting = summary(_set_held(posterior=None))
+    assert (waiting.headline, waiting.sentence, waiting.second_line, waiting.can_check) == (
+        "The pass rule: passed at 0 of 3 designs", check_lineage.RULE_NEEDS_POSTERIOR_TEXT, "3 wait for step 3", True)
+    nothing = summary(_set_held(posterior=None, prior=None))
+    assert (nothing.sentence, nothing.can_check) == (check_lineage.NOTHING_YET_TEXT, False)
+
+
+def test_a_narrowed_posterior_is_decided_at_its_rounds_design(tmp_path):
+    """A narrowed posterior is checked at its round's design alone: the rule's three designs do not apply to it, even
+    where a record of its holds them, and the row at its round's design decides; the headline says whether it passed
+    there, and the step check is made at that design. An amortized posterior lists no row at a round's design."""
+    from core.artifacts import ArtifactStore
+    from tests._fixtures import build_pass_rule_record
+    store = ArtifactStore(tmp_path / "Artifacts")
+    narrowed = _set_held(narrowed=True)
+
+    def read():
+        rows = _set_rows(store, narrowed)
+        return rows, check_lineage.set_summary(tuple(rows.values()), held=narrowed)
+
+    rows, said = read()
+    assert list(rows) == ["pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest", "pass_rule:round",
+                          "step", "input_use", "timing", "card_test"]
+    assert [rows[key].state for key in check_catalogue.SET_DECIDING] == ["Does not apply"] * 3 + ["Not run yet"]
+    assert {rows[key].line for key in check_catalogue.SET_DECIDING[:3]} == {
+        "Does not apply. A narrowed posterior is checked at its round's design alone."}
+    assert rows["step"].line == f"Not run yet. {check_readings.STEP_RUNS_NARROWED_TEXT}"
+    assert (said.passed, said.of, said.open, said.headline, said.sentence, said.count_words) == (
+        0, 1, True, "The pass rule: not passed at its round's design",
+        "Inference can be run now; its round's design is still to pass.", "its round's design not passed")
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR,
+                           designs={"bench": True, "largest": True, "spontaneous-pair": True}, created=_at(8, 12, 0))
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"round": False},
+                           created=_at(8, 13, 0))
+    rows, said = read()
+    assert [rows[key].state for key in check_catalogue.SET_DECIDING] == ["Does not apply"] * 3 + ["Failed"]
+    assert (said.failed, said.headline, said.sentence) == (
+        True, "The pass rule: not passed at its round's design", "Failed: 'At its round's design'.")
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"round": True},
+                           created=_at(8, 14, 0))
+    rows, said = read()
+    assert rows["pass_rule:round"].state == "Passed"
+    assert (said.passed, said.of, said.failed, said.open, said.headline, said.sentence, said.count_words) == (
+        1, 1, False, False, "The pass rule: passed at its round's design",
+        "This posterior has passed the pass rule at its round's design.", "its round's design passed")
+    amortized = _set_rows(store)
+    assert "pass_rule:round" not in amortized and amortized["pass_rule:bench"].state == "Passed"
+    assert amortized["step"].line == f"Not run yet. {check_readings.STEP_RUNS_TEXT}"
+
+
+def test_informing_checks_read_done_or_look_closer_never_passed(tmp_path):
+    """The step check reads "Done", or "Look closer" when its classifier tells the two steps apart past chance or the
+    paired difference lies beyond three standard errors, with its figures; the use of each part of the input reads
+    "Done" for the posterior's one training or for each member of its average; the timing reads "Done" for the prior in
+    use and the experiment the Training step names, with one pass's seconds and the training's length; the card test is
+    a tool. None ever reads "Passed" or "Failed", a record whose figures cannot be read does not count, and no word of
+    the checks' rules says that more recordings or the drive sharpen the answer."""
+    from core.artifacts import ArtifactStore
+    from tests._fixtures import build_input_use_record, build_step_record, build_timing_record, write_diagnostic
+    store = ArtifactStore(tmp_path / "Artifacts")
+    rows = _set_rows(store, _set_held(members=3))
+    assert [rows[key].line for key in ("step", "input_use", "timing", "card_test")] == [
+        f"Not run yet. {check_readings.STEP_RUNS_TEXT}", "Not run yet. Runs on each of the average's 3 trainings.",
+        f"Not run yet. {check_readings.TIMING_RUNS_TEXT}",
+        "A tool. Trains, checks and infers at a small size on the graphics card."]
+    assert _set_rows(store)["input_use"].line == "Not run yet. Runs on the posterior's one training."
+    states = set()
+    for accuracy, mean, error, state, said in (
+            (0.5, -0.05, 0.04, "Done", "The classifier is at chance (0.50, line 0.515); the same cells read −0.05 "
+                                       "in log density at half the step, 1.2 errors, within 3."),
+            (0.9, -0.05, 0.04, "Look closer", "The classifier is past chance (0.90, line 0.515); the same cells read "
+                                              "−0.05 in log density at half the step, 1.2 errors, within 3."),
+            (0.5, -0.12, 0.035, "Look closer", "The classifier is at chance (0.50, line 0.515); the same cells read "
+                                               "−0.12 in log density at half the step, 3.4 errors, beyond 3."),
+            (None, 0.02, None, "Done", f"{check_readings.STEP_UNTRAINED_TEXT}; the same cells read +0.02 in log "
+                                       f"density at half the step.")):
+        made = build_step_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, accuracy=accuracy, mean=mean,
+                                 standard_error=error)
+        row = _set_rows(store)["step"]
+        assert (row.state, row.record.manifest["id"]) == (state, made), said
+        assert row.line.endswith(f". {said}"), row.line
+        states.add(row.state)
+    build_input_use_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR)
+    row = _set_rows(store)["input_use"]
+    assert row.state == "Done" and row.line.endswith(
+        ". The loss rises most with the part 'spontaneous' replaced by its mean: +0.1200."), row.line
+    build_input_use_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, rises={"driven": 0.3, "rest": 0.1},
+                           members=("20261208T085000", "20261208T085001", "20261208T085002"))
+    row = _set_rows(store, _set_held(members=3))["input_use"]
+    assert row.state == "Done" and row.line.endswith(
+        ". Read on each of the average's 3 trainings; the loss rises most with 'driven' in training 1 (+0.3000), "
+        "'driven' in training 2 (+0.3000), 'driven' in training 3 (+0.3000)."), row.line
+    states.add(row.state)
+    build_timing_record(store, None, prior=_OTHER_SET_POSTERIOR)
+    build_timing_record(store, None, prior=_SET_PRIOR, experiment="largest", pass_s=200.0)
+    assert _set_rows(store, _set_held(experiment="development"))["timing"].state == "Not run yet"
+    build_timing_record(store, None, prior=_SET_PRIOR, pass_s=74.2, minutes=360.4)
+    row = _set_rows(store, _set_held(experiment="development"))["timing"]
+    assert row.state == "Done" and row.line.endswith(". One pass 74 s; the training would run about 6 hours."), row.line
+    states.add(row.state)
+    histories = ({"word": "Card test", "check": {"key": "card_test"}, "outcome": "finished",
+                  "started": _at(8, 10, 0).isoformat()},)
+    tool = _set_rows(store, histories=histories)["card_test"]
+    assert (tool.state, tool.line) == ("A tool", "A tool. Trains, checks and infers at a small size on the graphics "
+                                                 f"card. It last finished on {date_text(_at(8, 10, 0).astimezone())}.")
+    # a torn record of an informing check does not count, and says so
+    write_diagnostic(store, None, diagnostic="sets", variant="step", parents={"posterior": _OTHER_SET_POSTERIOR},
+                     results={"mode": "sets"})
+    torn = _set_rows(store, _set_held(posterior=_OTHER_SET_POSTERIOR))["step"]
+    assert (torn.state, torn.line) == ("Not run yet", f"Not run yet. {check_readings.UNREADABLE_TEXT}")
+    for key in ("step", "input_use", "timing"):
+        assert check_readings.read_set(key, {"body": {"results": {}}}).counts is False
+    with pytest.raises(KeyError):
+        check_readings.read_set("pass_rule:bench", {})
+    assert states == {"Done", "Look closer"} and states <= set(check_readings.SET_STATES)
+    assert not {"Passed", "Failed"} & {row.state for row in _set_rows(store).values() if row.key in ("step",
+                                                                                                    "input_use",
+                                                                                                    "timing",
+                                                                                                    "card_test")}
+    for module in (check_catalogue, check_readings, check_lineage):
+        said = inspect.getsource(module).lower()
+        assert "sharpen" not in said and "more recordings" not in said, module.__name__
+
+
+def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monkeypatch):
+    """The card test of sets of recordings is the command line's, run on the configuration in use and its twin's, in a
+    scratch store of its own that is gone when the run ends, finished or failed: nothing it writes reaches the store in
+    use. Its result is its stages' seconds. The set path is loaded as the run starts, never as the window's module of
+    scratch stores is imported."""
+    from core.artifacts import default_store
+    from core.gui import check_scratch
+    from core.tool import sets
+    from tests._fixtures import models_of_your_own, typed_cfg, write_diagnostic
+    held = []
+
+    def smoke(cfg, twin, *, seed, device, store, **more):
+        held.append((cfg, twin, seed, device, store.root, more))
+        write_diagnostic(store, None, diagnostic="sets", variant="step", parents={"posterior": _SET_POSTERIOR})
+        assert store.list("diagnostic"), "the stand-in wrote nothing"
+        if seed == 13:
+            raise RuntimeError("the card failed")
+        return SimpleNamespace(seconds={"prior": 1.5, "train": 2.25, "bad": None}, records=[1], digest="d")
+
+    monkeypatch.setattr(sets, "smoke_sets", smoke)
+    before = list(default_store().list("diagnostic"))
+    with models_of_your_own():
+        cfg = typed_cfg()
+        done = check_scratch.set_card_check(cfg, seed=7)
+        assert done == check_scratch.CardCheck({"seconds": {"prior": 1.5, "train": 2.25},
+                                                "stages_run": ["prior", "train"]})
+        (given, twin, seed, device, root, more), = held
+        assert (given is cfg, twin.model, seed, device, more) == (True, "NADROWSKI", 7, "cpu", {})
+        assert not Path(root).exists(), root
+        with pytest.raises(RuntimeError, match="the card failed"):
+            check_scratch.set_card_check(cfg, seed=13)
+        assert not Path(held[-1][4]).exists()
+    assert list(default_store().list("diagnostic")) == before
+    code = ("import sys, core.gui.check_scratch; "
+            "print(sorted(name for name in sys.modules if name.startswith(('core.tool', 'core.SBI.set_'))))")
+    r = subprocess.run([sys.executable, "-c", code], cwd=str(REPO), capture_output=True, text=True, timeout=120)
+    assert (r.returncode, r.stdout.strip()) == (0, "[]"), r.stdout + r.stderr

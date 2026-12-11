@@ -86,10 +86,12 @@ def _state(key: str, marker: str, detail: str, rail_words: str, can_start: bool,
 def _counted(checks) -> "tuple[str | None, str, str, str, bool]":
     """What Checks says of the checks' summary ``checks``, read by its attributes: its marker, None while a deciding
     check that applies is open and none failed or needs a closer look; its words in the rail; its detail, the headline
-    with the summary's second line in brackets after it; its count, "2 of 6 passed"; and whether it may be the step in
-    hand. With none open, failed or to look closer at, a deciding check no run can pass for the posterior in use reads
-    "Attention" and leaves the step in hand to the next step: it is not passed, and no run of this step can pass it."""
-    count = f"{getattr(checks, 'passed', 0)} of {getattr(checks, 'of', 0)} passed"
+    with the summary's second line in brackets after it; its count, "2 of 6 passed", or the summary's own count where it
+    has one, "2 of 3 designs passed"; and whether it may be the step in hand. With none open, failed or to look closer
+    at, a deciding check no run can pass for the posterior in use reads "Attention" and leaves the step in hand to the
+    next step: it is not passed, and no run of this step can pass it."""
+    count = (getattr(checks, "count_words", "") or
+             f"{getattr(checks, 'passed', 0)} of {getattr(checks, 'of', 0)} passed")
     headline, second = getattr(checks, "headline", ""), getattr(checks, "second_line", "")
     detail = f"{headline} ({second})" if headline and second else str(headline or "")
     cannot = getattr(checks, "cannot_pass", 0)

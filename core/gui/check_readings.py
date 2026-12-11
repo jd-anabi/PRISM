@@ -1,7 +1,9 @@
 """How a check's record is read, as values: the state a record of each deciding check reads, by the rules a deciding
 check is judged by, and the comparison of the share of unusable driven recordings a training's simulation set holds
 with the audit of its prior; what each check's record says, in the window's words: the sentence its result begins
-with and its table; and what "Before you start" says of a check's run before it is started.
+with and its table; and what "Before you start" says of a check's run before it is started. The checks of a posterior
+trained on sets of recordings are read apart, at the end: the figures of each design of the pass rule, and the records
+of the checks that inform.
 
 The engine decides the frequency band and the calibration itself, and their records hold the verdict. The audit, the
 comparison, the use of each part of the input and the identifiability of the posterior are judged by rules that live
@@ -11,6 +13,7 @@ made at less than its check's usual size never decides, whichever way it came ou
 Nothing here imports the toolkit, torch or the engine's settings: only the window's table of the engine's lines, the
 twelve checks, its words for a date and a number and its table as words, beside the standard library.
 """
+import math
 import re
 import statistics
 from collections.abc import Mapping
@@ -1239,6 +1242,207 @@ def seconds_words(seconds: float) -> str:
 
 def _number(value) -> "float | None":
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+# ── the checks of a posterior trained on sets of recordings ──
+# The pass rule decides, a row a design, from its records read at the checks' full sizes alone
+# (``core.gui.set_readings``). The step check, the use of each part of the input and the timing of a short fit inform:
+# each record of theirs reads "Done", or for the step check "Look closer", never "Passed" or "Failed", since no bar of
+# theirs says whether a posterior can be trusted. The card test is a tool and keeps nothing but its run's result.
+
+#: Every state a row of a set posterior's checks can read.
+SET_STATES = ("Not run yet", "Running", "Passed", "Failed", "Look closer", "Done", "Does not apply",
+              "Waiting for a prior", "Waiting for a posterior", "A tool")
+#: The share of its observations the predictive check may flag and still pass: the set path's own, written here as a
+#: number because the module that holds it loads torch; a test holds the two equal.
+PREDICTIVE_SHARE = 0.04
+#: How many standard errors the step check's paired difference may lie from nought before it asks for a closer look:
+#: the set path's own, held equal by a test.
+STEP_ERRORS = 3
+#: The design whose floor is judged for an amortized posterior, as the pass rule's record names it.
+FLOOR_DESIGN = "spontaneous-pair"
+#: The design a narrowed posterior is checked at, as the pass rule's record names it.
+ROUND_DESIGN = "round"
+
+#: The sentences under the pass rule's headline: what decides, for an amortized posterior and for a narrowed one.
+RULE_SENTENCE = ("A design passes when its calibration and its predictive check pass, and at two spontaneous "
+                 "recordings its floor too; the posterior passes when all three designs do.")
+NARROWED_RULE_SENTENCE = ("A narrowed posterior is checked at its round's design alone, where it passes when its "
+                          "calibration and its predictive check pass.")
+#: What the one button that runs the pass rule at every design does, said beside it: the designs that passed are read
+#: again with the others.
+ALL_THREE_TEXT = "The three designs run one after another."
+ALL_THREE_AGAIN_TEXT = "The three designs run one after another; the {} that passed are read again."
+ALL_THREE_ONE_AGAIN_TEXT = "The three designs run one after another; the one that passed is read again."
+#: What the result page of a design says of its predictive check, which is not sharp, and of its references.
+NOT_SHARP_TEXT = ("This check is not sharp. In development it never flagged white noise or cells outside the box, and "
+                  "a pure tone only sometimes.")
+REFERENCES_TEXT = "Its references are reported, not judged."
+#: What a design's row says of a pass-rule record read at less than the checks' full sizes.
+REDUCED_RULE_TEXT = "Read only at a reduced size, which does not decide; its figures are reported."
+
+#: A design's figures, a row each: what is read, how, the reading, and what it is held against.
+CALIBRATION_WORDS = "Calibration"
+FLOOR_WORDS = "Floor"
+PREDICTIVE_WORDS = "Predictive check"
+LEAST_COVERAGE_WORDS = "least coverage at {:g}"
+LINE_WORDS = "line {:.3f}"
+NO_READING_WORDS = "no reading"
+NARROWING_WORDS = "narrowing"
+FLOOR_HELD_WORDS = "at most {:g}"
+FLOOR_OVER_WORDS = "over {:g}"
+FLOOR_REPORTED_WORDS = "narrowing, reported: judged at two recordings"
+FLOOR_ELSEWHERE_WORDS = "judged at two recordings"
+FLOOR_NARROWED_WORDS = "not judged for a narrowed posterior"
+FLAGGED_WORDS = "cells flagged of {:,}"
+FLAGGED_NOTHING_WORDS = "cells flagged"
+AT_MOST_WORDS = "at most {:,}"
+#: The level a design's least coverage is said at.
+LEAST_LEVEL = 0.95
+
+#: What the step check's record says, and what its row says before one exists.
+STEP_CHANCE_TEXT = "The classifier is {} chance ({:.2f}, line {:.3f})"
+PAST_WORDS, AT_WORDS = "past", "at"
+#: What it says with no classifier trained, and of its paired difference.
+STEP_UNTRAINED_TEXT = "The classifier was not trained: too few observations were read at both steps"
+STEP_DENSITY_TEXT = "the same cells read {} in log density at half the step, {:.1f} errors, {} {}"
+STEP_DENSITY_ALONE_TEXT = "the same cells read {} in log density at half the step"
+STEP_NO_DENSITY_TEXT = "the log densities at the two steps could not be compared"
+BEYOND_WORDS, WITHIN_WORDS = "beyond", "within"
+#: What the step check's row says before a record of it exists, at the bench design or at a round's.
+STEP_RUNS_TEXT = "Simulates observations at the bench design, at the step and at half the step."
+STEP_RUNS_NARROWED_TEXT = "Simulates observations at its round's design, at the step and at half the step."
+#: What the record of the use of each part of the input says, and what its row says before one exists.
+INPUT_USE_ONE_TEXT = "The loss rises most with the part '{}' replaced by its mean: {}."
+INPUT_USE_EACH_TEXT = "Read on each of the average's {} trainings; the loss rises most with {}."
+INPUT_USE_MEMBER_TEXT = "'{}' in training {} ({})"
+INPUT_USE_NONE_TEXT = "No part's rise could be read."
+INPUT_USE_RUNS_EACH_TEXT = "Runs on each of the average's {} trainings."
+INPUT_USE_RUNS_ONE_TEXT = "Runs on the posterior's one training."
+#: What the timing's record says, and what its row says before one exists.
+TIMING_TEXT = "One pass {:,} s; the training would run about {}."
+TIMING_RUNS_TEXT = "Times one pass for the experiment the Training step names, with its settings."
+#: What the card test's row says.
+CARD_TOOL_TEXT = "Trains, checks and infers at a small size on the graphics card."
+
+
+def _signed(value: float, spec: str) -> str:
+    """A signed number as a reading says it, its minus a minus sign."""
+    return format(value, "+" + spec).replace("-", "−")
+
+
+def flagged_at_most(read: int) -> int:
+    """The most of ``read`` observations the predictive check may flag and still pass: the engine passes a count of at
+    most the share times the observations read, so the whole part of that product."""
+    return math.floor(PREDICTIVE_SHARE * read)
+
+
+def design_figures(design: str, least, floor, flagged, read) -> tuple[tuple[str, str, str, str], ...]:
+    """A design's three figures as its block says them, a row each of what is read, how, the reading and what it is held
+    against: the calibration's least coverage at 0.95 against its line (``least``, as the pass rule's record holds it);
+    the floor's narrowing (``floor``) against its bar where it is judged, reported where it is not; and the cells the
+    predictive check ``flagged`` of those it ``read`` against the most it may. "no reading" for each the design holds
+    none of; a design whose floor is judged elsewhere says where."""
+    coverage, line = (least or {}).get("coverage"), (least or {}).get("line")
+    if _number(coverage) is None:
+        calibration = (CALIBRATION_WORDS, LEAST_COVERAGE_WORDS.format(LEAST_LEVEL), NO_READING_WORDS, "")
+    else:
+        level = _number((least or {}).get("level")) or LEAST_LEVEL
+        calibration = (CALIBRATION_WORDS, LEAST_COVERAGE_WORDS.format(level), f"{coverage:.3f}",
+                       LINE_WORDS.format(line) if _number(line) is not None else "")
+    spread = _number((floor or {}).get("spread"))
+    if floor is None or (spread is None and not floor.get("judged")):
+        if design == ROUND_DESIGN:
+            held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS, "", "")
+        elif design == FLOOR_DESIGN:
+            held = (FLOOR_WORDS, NARROWING_WORDS, NO_READING_WORDS, "")
+        else:
+            held = (FLOOR_WORDS, FLOOR_ELSEWHERE_WORDS, "", "")
+    elif floor.get("judged") is True:
+        bar = _number(floor.get("bar"))
+        words = FLOOR_HELD_WORDS if floor.get("holds") is True else FLOOR_OVER_WORDS
+        against = "" if bar is None else words.format(bar)
+        held = (FLOOR_WORDS, NARROWING_WORDS, NO_READING_WORDS if spread is None else f"{spread:.3f}", against)
+    else:
+        held = (FLOOR_WORDS, FLOOR_NARROWED_WORDS if design == ROUND_DESIGN else FLOOR_REPORTED_WORDS,
+                f"{spread:.3f}", "")
+    if _is_whole(flagged) and _is_whole(read):
+        predictive = (PREDICTIVE_WORDS, FLAGGED_WORDS.format(read), f"{flagged:,}",
+                      AT_MOST_WORDS.format(flagged_at_most(read)))
+    else:
+        predictive = (PREDICTIVE_WORDS, FLAGGED_NOTHING_WORDS, NO_READING_WORDS, "")
+    return calibration, held, predictive
+
+
+def all_three_text(passed: int) -> str:
+    """What is said beside the button that runs the pass rule at every design, when ``passed`` of them have passed."""
+    if passed <= 0:
+        return ALL_THREE_TEXT
+    return ALL_THREE_ONE_AGAIN_TEXT if passed == 1 else ALL_THREE_AGAIN_TEXT.format(passed)
+
+
+def _step_reading(results: Mapping) -> Reading:
+    """The step check's record: "Look closer" when its classifier tells the two steps apart past chance or its paired
+    difference lies beyond ``STEP_ERRORS`` standard errors, else "Done"; its figures after."""
+    told, density = results["classifier"], results["log_density"]
+    if told is None:
+        said, past = STEP_UNTRAINED_TEXT, False
+    else:
+        past = told["past_chance"] is True
+        said = STEP_CHANCE_TEXT.format(PAST_WORDS if past else AT_WORDS, _real(told["accuracy"]), _real(told["line"]))
+    mean, errors, beyond = density.get("mean"), density.get("errors"), density.get("beyond") is True
+    if _number(mean) is None:
+        then = STEP_NO_DENSITY_TEXT
+    elif _number(errors) is None:
+        then = STEP_DENSITY_ALONE_TEXT.format(_signed(mean, ".2f"))
+    else:
+        then = STEP_DENSITY_TEXT.format(_signed(mean, ".2f"), abs(errors), BEYOND_WORDS if beyond else WITHIN_WORDS,
+                                        STEP_ERRORS)
+    return Reading("Look closer" if past or beyond else "Done", f"{said}; {then}.")
+
+
+def _most_risen(parts) -> "tuple[str, float] | None":
+    """The part whose replacement raises the loss most, with its rise; None when no part's rise was read."""
+    read = [(entry["part"], _real(entry["rise"])) for entry in parts if _number(entry.get("rise")) is not None]
+    return max(read, key=lambda one: one[1]) if read else None
+
+
+def _input_use_reading(results: Mapping) -> Reading:
+    """The use of each part of the input: "Done", for one training or for each member of an average, with the part
+    whose replacement raises the loss most."""
+    members = results.get("members")
+    if isinstance(members, list):
+        if not members:
+            raise ValueError("an average's record names no member")
+        most = [(entry["member"], _most_risen(entry["parts"])) for entry in members]
+        said = [INPUT_USE_MEMBER_TEXT.format(found[0], member, _signed(found[1], ".4f"))
+                for member, found in most if found is not None]
+        return Reading("Done", INPUT_USE_EACH_TEXT.format(len(members), ", ".join(said)) if said
+                       else INPUT_USE_NONE_TEXT)
+    found = _most_risen(results["parts"])
+    return Reading("Done", INPUT_USE_NONE_TEXT if found is None
+                   else INPUT_USE_ONE_TEXT.format(found[0], _signed(found[1], ".4f")))
+
+
+def _timing_reading(results: Mapping) -> Reading:
+    """The timing of a short fit: "Done", with one pass's seconds and how long the training would run."""
+    seconds, minutes = _real(results["seconds"]["pass"]), _real(results["estimate"]["minutes"])
+    return Reading("Done", TIMING_TEXT.format(round(seconds), duration_text(minutes * MINUTE_S)))
+
+
+#: How each informing check's record is read, by its key.
+_SET_READERS = {"step": _step_reading, "input_use": _input_use_reading, "timing": _timing_reading}
+
+
+def read_set(key: str, manifest: Mapping) -> Reading:
+    """The reading of one record of the informing check ``key`` of a set posterior (the step check, the use of each
+    part of the input, the timing), from its manifest as the store wrote it. Never "Passed" or "Failed"; never raises
+    on what a manifest holds: one whose figures cannot be read does not count. KeyError for a key of no such check."""
+    reader = _SET_READERS[key]
+    try:
+        return reader(manifest["body"]["results"])
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return Reading("Not run yet", UNREADABLE_TEXT, counts=False)
 
 
 def _network_said(network) -> str:

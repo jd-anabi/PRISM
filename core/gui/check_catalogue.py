@@ -1,6 +1,8 @@
 """What each of the twelve checks is, as values: its key and number, the name the window calls it by and the sentence
 under that name, its group and its role, the words of its button and of its stop button, the kind of record it writes
-and, for a check record, which check and which form of it.
+and, for a check record, which check and which form of it. The checks of a posterior trained on sets of recordings are
+listed apart, by the same entries: the pass rule a row a design, which decides, then the checks that inform and the
+tool.
 
 Nothing here imports the toolkit, torch or the engine's settings, so the chain of steps, Home and the pages read it with
 no window. Every entry is built positionally, and every function here takes a check's key positionally.
@@ -93,3 +95,78 @@ def entry(key: str) -> CheckEntry:
     if key not in _BY_KEY:
         raise KeyError(f"no check has the key {key!r}")
     return _BY_KEY[key]
+
+
+# ── the checks of a posterior trained on sets of recordings ──
+#: The pass rule's designs, in their order, as its record names them, and the design a narrowed posterior is checked
+#: at: the round's own.
+DESIGNS = ("spontaneous-pair", "bench", "largest")
+ROUND = "round"
+#: How a design's row is keyed: the pass rule, at that design.
+DESIGN_KEY = "pass_rule:{}"
+#: The two parts of the list: the pass rule, which decides a row a design, and the checks that inform with the tool.
+SET_GROUPS = ("The pass rule", "Informs, and a tool")
+#: The words of a design's button before a record of it exists and after; of an informing check's before; of the one
+#: button that runs the pass rule at every design, one after another; and of the button that stops the pass rule.
+AT_THIS_DESIGN_WORDS = "Run at this design"
+AGAIN_AT_THIS_DESIGN_WORDS = "Run again at this design"
+RUN_WORDS = "Run"
+ALL_THREE_WORDS = "Run the pass rule at all three designs (about 50 minutes)"
+STOP_THE_RULE_WORDS = "Stop the pass rule…"
+
+#: The checks of a set posterior, in the list's order: the pass rule at each of its three designs, and at a narrowed
+#: posterior's round's design, which alone decides for it; then the step check, the use of each part of the input and
+#: the timing of a short fit, which inform; and the card test, a tool.
+SET_CHECKS: tuple[CheckEntry, ...] = (
+    CheckEntry(DESIGN_KEY.format("spontaneous-pair"), 1, "Two spontaneous recordings",
+               "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
+               "observation's, at two spontaneous recordings with no drive?",
+               "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
+               "pass rule"),
+    CheckEntry(DESIGN_KEY.format("bench"), 2, "The bench design",
+               "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
+               "observation's, at the bench design of spontaneous and driven recordings?",
+               "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
+               "pass rule"),
+    CheckEntry(DESIGN_KEY.format("largest"), 3, "The largest design",
+               "Is the posterior honest about its uncertainty, and do its draws simulate recordings like the "
+               "observation's, at the largest design its training read?",
+               "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
+               "pass rule"),
+    CheckEntry(DESIGN_KEY.format(ROUND), 4, "At its round's design",
+               "Is the narrowed posterior honest about its uncertainty, and do its draws simulate recordings like the "
+               "observation's, at the design of the observation its round narrowed it on?",
+               "The pass rule", "Decides", AT_THIS_DESIGN_WORDS, STOP_THE_RULE_WORDS, "diagnostic", "sets",
+               "pass rule"),
+    CheckEntry("step", 5, "Step check",
+               "Do the recordings the posterior reads come out alike when they are simulated at half the step?",
+               "Informs, and a tool", "Informs", RUN_WORDS, STOP_THIS_WORDS, "diagnostic", "sets", "step"),
+    CheckEntry("input_use", 6, "Use of each part of the input",
+               "How much does the network's loss rise when each part of an observation is replaced by its mean?",
+               "Informs, and a tool", "Informs", RUN_WORDS, STOP_THIS_WORDS, "diagnostic", "sets", "input use"),
+    CheckEntry("timing", 7, "Timing of a short fit",
+               "How long does one pass of the training take on this computer, and so how long would the training run?",
+               "Informs, and a tool", "Informs", RUN_WORDS, STOP_THIS_WORDS, "diagnostic", "sets", "timing"),
+    CheckEntry("card_test", 8, "The card test",
+               "Trains, checks and infers at a small size on the graphics card.",
+               "Informs, and a tool", "Tool", RUN_WORDS, STOP_THIS_WORDS, "", None, None),
+)
+#: The keys of the rows that decide: the three designs of an amortized posterior, and the round's of a narrowed one.
+SET_DECIDING: tuple[str, ...] = tuple(one.key for one in SET_CHECKS if one.role == "Decides")
+#: Each of them by its key.
+_SET_BY_KEY = {one.key: one for one in SET_CHECKS}
+
+
+def set_entry(key: str) -> CheckEntry:
+    """The entry of the check of a set posterior whose key is ``key``; KeyError, naming it, for a key that is no such
+    check's."""
+    if key not in _SET_BY_KEY:
+        raise KeyError(f"no check of a set posterior has the key {key!r}")
+    return _SET_BY_KEY[key]
+
+
+def design_of(key: str) -> "str | None":
+    """The design a row of the pass rule is keyed by, as the rule's record names it; None for a key of no design's
+    row."""
+    head, _, design = key.partition(":")
+    return design if head == "pass_rule" and design in DESIGNS + (ROUND,) else None

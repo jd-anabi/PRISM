@@ -1804,6 +1804,67 @@ def build_pass_rule_record(store, cfg, *, posterior: str, prior: str, designs: d
                             created=created)
 
 
+def build_step_record(store, cfg, *, posterior: str, prior: str, design: str = "bench", accuracy: "float | None" = 0.5,
+                      line: float = 0.515, mean: "float | None" = -0.05, standard_error: "float | None" = 0.04,
+                      created=None) -> str:
+    """A step check's record in ``store`` as the set path writes one, of the posterior ``posterior`` trained from the
+    prior ``prior``, at ``design``: its classifier's ``accuracy`` against its chance ``line`` (no classifier when
+    ``accuracy`` is None), and the paired difference of the log densities, ``mean`` with its ``standard_error``, beyond
+    three of them as the set path judges it; made at ``created`` (now when None). Returns its id."""
+    classifier = None if accuracy is None else {
+        "pairs": 1000, "left_out": 0, "scored": 500, "right": round(accuracy * 500), "accuracy": accuracy, "line": line,
+        "past_chance": accuracy > line, "ways": 5}
+    errors = mean / standard_error if mean is not None and standard_error else None
+    beyond = None if standard_error is None or mean is None else abs(mean) > 3 * standard_error
+    return write_diagnostic(store, cfg, diagnostic="sets", variant="step",
+                            parents={"posterior": posterior, "prior": prior},
+                            settings={"design": design, "observations": 2000, "seed": 1},
+                            results={"mode": "sets", "what": "set step", "design": {"name": design, "sha256": "0" * 64},
+                                     "seed": 1, "step_divisor": 2,
+                                     "observations": {"simulated": 2000, "read": 2000, "left_out": 0},
+                                     "classifier": classifier,
+                                     "log_density": {"observations": 2000, "left_out": 0, "mean": mean,
+                                                     "standard_error": standard_error, "errors": errors,
+                                                     "beyond": beyond}},
+                            created=created)
+
+
+def build_input_use_record(store, cfg, *, posterior: str, prior: str, rises: "dict | None" = None,
+                           members: "tuple | None" = None, created=None) -> str:
+    """A record of the use of each part of the input in ``store`` as the set path writes one, of the posterior
+    ``posterior`` trained from the prior ``prior``: each part's rise of the loss (``rises``, by part); for an average
+    the same for each of its ``members`` (the ids of its trainings); made at ``created`` (now when None). Returns its
+    id."""
+    rises = {"spontaneous": 0.12, "driven": 0.03} if rises is None else rises
+    parts = [{"part": part, "rise": rise, "standard_error": 0.01, "rows": 8192, "left_out": 0}
+             for part, rise in rises.items()]
+    results = {"mode": "sets", "what": "set input use", "seed": 1, "rows": {"drawn": 8192, "read": 8192, "left_out": 0}}
+    if members:
+        results["members"] = [{"member": k + 1, "posterior": member, "loss": 1.5, "parts": parts}
+                              for k, member in enumerate(members)]
+    else:
+        results.update(loss=1.5, parts=parts)
+    return write_diagnostic(store, cfg, diagnostic="sets", variant="input use",
+                            parents={"posterior": posterior, "prior": prior}, settings={"rows": 8192, "seed": 1},
+                            results=results, created=created)
+
+
+def build_timing_record(store, cfg, *, prior: str, experiment: str = "development", pass_s: float = 74.0,
+                        minutes: float = 360.0, created=None) -> str:
+    """A timing of a short fit's record in ``store`` as the set path writes one, made from the prior ``prior`` for the
+    experiment ``experiment``: one pass of ``pass_s`` seconds, and a training of about ``minutes``; made at ``created``
+    (now when None). Returns its id."""
+    return write_diagnostic(store, cfg, diagnostic="sets", variant="timing", parents={"prior": prior},
+                            settings={"experiment": experiment, "seed": 1, "wall_s": 21600.0},
+                            results={"mode": "sets", "what": "set timing",
+                                     "experiment": {"name": experiment, "sha256": "0" * 64}, "seed": 1,
+                                     "seconds": {"preparation": 30.0, "scaling": 5.0, "pass": pass_s,
+                                                 "validation": 4.0},
+                                     "estimate": {"wall_s": 21600.0, "max_passes": 1000, "passes": 280,
+                                                  "stop": "wall_clock", "minutes": minutes, "rows_an_hour": 1.0e6}},
+                            created=created)
+
+
 # The class of a bare run host, made the first time one is asked for (``run_host_class``).
 _RUN_HOST: list = []
 

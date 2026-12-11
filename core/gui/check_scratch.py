@@ -1,10 +1,10 @@
 """The scratch store of the two checks that keep nothing but their result, the timing of a short fit and the card
-test: a store of their own, in a folder of the computer's temporary files made for the one run, handed to the stage
-as its store and removed however the run ends. The process's store is never swapped for it, since every page reads
-that one, and nothing either check makes reaches the records in use.
+test, and of the card test of sets of recordings: a store of their own, in a folder of the computer's temporary files
+made for the one run, handed to the stage as its store and removed however the run ends. The process's store is never
+swapped for it, since every page reads that one, and nothing any of them makes reaches the records in use.
 
 What a check's run reads of its own records it reads as they are said, by a handler on the engine's logger that only
-notes; what it hands back is its result as names and numbers, which its run's history keeps. Both calls run on the
+notes; what it hands back is its result as names and numbers, which its run's history keeps. Every call runs on the
 worker's thread.
 """
 import gc
@@ -224,3 +224,20 @@ def card_check(cfg, *, cell: str, t_obs_s: float, seed: int, num_runs: int, run_
     return CardCheck({"seconds": seconds, "stages_run": ran,
                       "unusable": masked[0] / masked[1] if masked is not None and masked[1] else None,
                       "split": len(noted.split)})
+
+
+def set_card_check(cfg, *, seed: int, store_factory=scratch_store) -> CardCheck:
+    """The card test of sets of recordings on ``cfg``, a configuration of a model of one's own over its twin's box, in
+    a scratch store: the command line's run of it, a prior built for the twin, a training, its checks, its inferences
+    and a narrowing round at small sizes, from the seed ``seed`` and the seeds after it, on the configuration's card.
+    Nothing it makes outlives the run. Its result: each stage's seconds and the stages that ran. The set path is
+    imported here, as the run starts, never as the window opens."""
+    from core.SBI import set_records
+    from core.tool.sets import smoke_sets
+    hardware = getattr(cfg, "hw", None)
+    device = str(getattr(hardware, "device", "cuda"))
+    with store_factory() as store:
+        done = smoke_sets(cfg, set_records.twin_config(cfg), seed=seed, device=device, store=store)
+        seconds = card_test_seconds(getattr(done, "seconds", None))
+        del done                             # its records go with their folder: nothing of them is held on to
+    return CardCheck({"seconds": seconds, "stages_run": list(seconds)})
