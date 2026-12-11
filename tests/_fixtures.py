@@ -1530,9 +1530,11 @@ def readings_of_a_run(monkeypatch) -> list:
     every record of its kind; a list of the kept trainings or of the simulation sets, which reads every manifest of what
     a run may be writing; the epochs a run is expected to take, which reads the store's posteriors, counted only while
     a run is live, for a run's own start asks it just before; a record's manifest read whole, a posterior's, a prior's,
-    an observation's or a simulation set's, and the search for a prior by its fingerprint, which reads every prior's;
+    an observation's or a simulation set's, by the store or, a saved posterior's, from the folder the store's listing
+    names, and the search for a prior by its fingerprint, which reads every prior's;
     the plans: a model's folder listed, a plan read and checked, the file of the plan in use read for its hash, a name
-    looked for among the plans and a plan written; and the checks' records: every check record's manifest, a list of
+    looked for among the plans and a plan written; and the checks' records: every check record's manifest, the pass
+    rule's records of the saved posteriors, each read from its folder, a list of
     the check records, which a check's run writes, a record's text by the store, which reads every manifest of its
     kind, and a record's figures, read as its result is made; a cell file's check against the configuration in use; and each
     observation's digest, read from its record; the kept trainings on sets of recordings, the averages begun and not
@@ -1546,7 +1548,7 @@ def readings_of_a_run(monkeypatch) -> list:
     from core.SBI import fit_state, training_checkpoint
     from core.gui import check_lineage, plans
     from core.gui.run import history
-    from core.gui.panels.inference import tsnpe_tab
+    from core.gui.panels.inference import posterior_tab, tsnpe_tab
     from core.gui.run.controller import RunController
     from core.gui.widgets.result_region import ResultRegion
     from core.gui.session import ConfigDraft
@@ -1577,6 +1579,8 @@ def readings_of_a_run(monkeypatch) -> list:
     counted(RunController, "expected_epochs", "expected_epochs", lambda held, _spec: held.is_live())
     counted(ArtifactStore, "get", "a record's manifest",
             lambda _store, kind, *_args, **_kwargs: kind in ("posterior", "prior", "observation", "simulation"))
+    counted(posterior_tab, "saved_manifest", "a record's manifest", lambda row: row.kind == "posterior")
+    counted(posterior_tab, "saved_manifest", "a pass rule's record", lambda row: row.kind != "posterior")
     counted(ArtifactStore, "find_prior_by_fingerprint", "find_prior_by_fingerprint")
     counted(ResultRegion, "set_pictures", "a record's figures", lambda _region, pictures: bool(pictures))
     counted(ConfigDraft, "read_experiment", "an experiment's file")

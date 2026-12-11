@@ -10,16 +10,18 @@ of the model in use with their kind and what the pass rule said of each, says of
 and compares the prior it was trained with to the prior in use, and loads it; a posterior from a narrowing round asks
 first, "Cancel" preselected, and the consent holds for that load alone. Under the list, "Average saved trainings" offers
 the finished single trainings of the experiment step 1 holds, two to eight of which ticked are averaged into a posterior
-of their own. A draft of today's design, which only a chain of today's narrowing round applies, lists today's
-posteriors there and loads them as today's stage does; its training view says that it needs an experiment.
+of their own. A record the view cannot read, a saved posterior's or a check's, is said in "Before you start" by its
+folder, and every record that can be read stays listed. A draft of today's design, which only a chain of today's
+narrowing round applies, lists today's posteriors there and loads them as today's stage does; its training view says
+that it needs an experiment.
 
 The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
 for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
 recorded). "Before you start" says the prior and the experiment it trains for with its family, how long its trainings
-may take on the card, the memory limit, what the checks of the prior read, and, as a warning that never blocks, each
-file under the model's folder git does not hold as committed, since the run's records are then stamped as made from a
-changed tree. A start after the frequency band or the audit of the prior in use read "Failed" asks once whether to
-start anyway, "Cancel" preselected.
+may take on the card, the memory limit, and, as a warning that never blocks, each file under the model's folder git
+does not hold as committed, since the run's records are then stamped as made from a changed tree. No check of the
+prior is asked about before a start: the two checks made before today's training read the frequency response, which no
+training on sets of recordings reads.
 
 The kept trainings are listed under what the step holds: each kept training on sets of recordings, with which training
 of how many of its average it is, with Resume and Delete; each average begun and not finished whose next training is not
@@ -33,13 +35,16 @@ into use is remembered as it comes, and is put back as the list's choice at the 
 """
 import sys
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core import config, orchestrator, rng
-from core.artifacts import Accept, default_store
+from core.artifacts import Accept, ManifestError, default_store
+from core.artifacts.manifest import from_json_text
 from core.artifacts.provenance import uncommitted_under
+from core.artifacts.store import MANIFEST, NO_MANIFEST_REASON
 from core.refusals import Refusal
 
 from ... import continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
@@ -117,6 +122,12 @@ RULE_NONE_TEXT = "The pass rule has not been read of it at its full size."
 SAVED_LINE = "Made {}: {}, for the experiment {}."
 #: The same of a record whose moment cannot be read.
 SAVED_LINE_UNDATED = "{}, for the experiment {}."
+#: What the load view says of what its reading could not read: a record, by its folder, with why; and a kind it could
+#: not list.
+POSTERIOR_UNREAD_TEXT = "A saved posterior cannot be read, so it is not listed: {} ({})."
+RULE_UNREAD_TEXT = "A check's record cannot be read, so what it says is left out: {} ({})."
+POSTERIORS_UNLISTED_TEXT = "The saved posteriors cannot be listed: {}."
+RULES_UNLISTED_TEXT = "The checks' records cannot be listed, so what the pass rule said is left out: {}."
 
 # THE SETTINGS A TRAINING READS, in the order the stage checks them.
 _SIZES = ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes")
@@ -124,6 +135,21 @@ _SIZES = ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes")
 _TRAINING_ROWS = (*_SIZES, "seed")
 # Where the window shows this step's runs: Parameter inference, its step Training.
 _PLACE = ("inference", "training")
+
+
+def saved_manifest(row):
+    """The manifest of the record the store's listing found at ``row`` (its ``Summary``), read once from the folder the
+    listing names and checked as the store checks it; raises what the reading raises, for a record torn or removed
+    since it was listed."""
+    held = from_json_text((Path(row.path) / MANIFEST).read_text(encoding="utf-8"))
+    if held.kind != row.kind:
+        raise ManifestError(f"manifest declares kind {held.kind!r}")
+    return held
+
+
+def _why(error) -> str:
+    """An error as the load view says why: its kind and its message."""
+    return f"{type(error).__name__}: {error}"
 
 
 def _made(created) -> str:
@@ -188,6 +214,7 @@ class PosteriorPanel(StepPage):
         self._saved_ids = None               # their ids, which the list offers; None before the first reading: every
                                              # set posterior
         self._rules: list = []               # the pass rule's records, as last read
+        self._unread: list = []              # what the last reading of them could not read, each as a sentence
         self._experiment = None              # the experiment step 1 holds, as the last reading read it
         self._experiment_error = ""          # why it could not be read
         self._uncommitted: tuple = ()        # the files under the model's folder git does not hold as committed
@@ -446,7 +473,7 @@ class PosteriorPanel(StepPage):
     def _load_facts(self) -> tuple:
         """The facts of the load view: what blocks a load, the prior the posterior selected was trained with against the
         prior in use, the experiment it was trained for against step 1's, and what the pass rule said of it, as the
-        last reading read its record."""
+        last reading read its record; then, as Attention, each record that reading could not read."""
         for key, row in self.form.rows.items():
             if row.widget is not None and key not in ("name", "note"):
                 row.set_origin(KEPT if row.kept else "")
@@ -468,7 +495,7 @@ class PosteriorPanel(StepPage):
                             else Fact("warn", OTHER_EXPERIMENT_TEXT.format(trained_for, held)))
             more.append(Fact("info", self._rule_words(record.get("rule"))))
             facts = (*facts, *more)
-        return facts
+        return (*facts, *(Fact("warn", said) for said in self._unread))
 
     def _rule_words(self, reading) -> str:
         """What the pass rule said of a posterior, in a sentence of the load view, with when its newest deciding record
@@ -529,27 +556,57 @@ class PosteriorPanel(StepPage):
         """The saved set posteriors of the model in use, newest first, with their kind, their experiment and what the
         pass rule said of each; the finished single trainings of step 1's experiment that can be averaged; the list of
         saved posteriors read again, keeping the one selected; and its record, as the line under the list says it and
-        the load's facts read it. What cannot be read is said, never raised."""
+        the load's facts read it. Each kind is listed once, and each record of it read once, from the folder its
+        listing names: the posteriors of the model in use, then the pass rule's records of those alone. What cannot be
+        read is said, never raised, record by record: a kind that cannot be listed, and each record whose manifest
+        cannot be read, torn when it was listed or since; every record that can be read stays listed."""
         store = default_store()
         draft = self._draft()
-        self._saved, self._rules = [], []
+        self._saved, self._rules, self._unread = [], [], []
         if self._new_design():
             model = str(getattr(draft, "model", "")).upper()
-            try:
-                rows = [row for row in store.list("posterior") if row.finished and row.mode == "sets"]
-                manifests = [store.get("posterior", row.id) for row in rows]
-                self._rules = [store.get("diagnostic", row.id) for row in store.list("diagnostic")
-                               if row.complete and row.variant == set_readings.VARIANT]
-            except Exception:                # noqa: BLE001 -- a store that cannot be read lists nothing
-                manifests = []
-            self._saved = sorted((m for m in manifests if str((m.config or {}).get("model", "")).upper() == model),
+            listed = self._listing(store, "posterior", POSTERIORS_UNLISTED_TEXT, POSTERIOR_UNREAD_TEXT)
+            own = [row for row in listed
+                   if row.finished and row.mode == "sets" and str(row.model or "").upper() == model]
+            self._saved = sorted((m for m in self._each_read(own, POSTERIOR_UNREAD_TEXT)
+                                  if str((m.config or {}).get("model", "")).upper() == model),
                                  key=lambda m: str(m.created), reverse=True)
+            ids = {m.id for m in self._saved}
+            if ids:
+                checks = self._listing(store, "diagnostic", RULES_UNLISTED_TEXT, RULE_UNREAD_TEXT)
+                self._rules = self._each_read([row for row in checks if row.complete
+                                               and row.variant == set_readings.VARIANT
+                                               and (row.parents or {}).get("posterior") in ids], RULE_UNREAD_TEXT)
         self._saved_ids = frozenset(m.id for m in self._saved)
         self._fill_the_table()
         self._fill_the_average()
         self.post_picker.refresh()
         self._select_in_table(self.post_picker.key())
         self._read_the_record()
+
+    def _listing(self, store, kind: str, unlisted: str, torn: str) -> list:
+        """The store's listing of ``kind``; empty when it cannot be listed, which is said (``unlisted``), and each
+        folder it lists whose manifest cannot be read said too (``torn``): one that holds none is a record being
+        written or left unfinished by a run, not one that cannot be read."""
+        try:
+            rows = store.list(kind)
+        except Exception as error:           # noqa: BLE001 -- a kind that cannot be listed is said, never raised
+            self._unread.append(unlisted.format(_why(error)))
+            return []
+        self._unread.extend(torn.format(row.dir_name, row.reason) for row in rows
+                            if not row.complete and row.reason != NO_MANIFEST_REASON)
+        return rows
+
+    def _each_read(self, rows, torn: str) -> list:
+        """The manifest of each record of ``rows``, read once from its folder; one that cannot be read is left out and
+        said (``torn``), and the others are kept."""
+        found = []
+        for row in rows:
+            try:
+                found.append(saved_manifest(row))
+            except Exception as error:       # noqa: BLE001 -- a record that cannot be read is said, never raised
+                self._unread.append(torn.format(row.dir_name, _why(error)))
+        return found
 
     def _fill_the_table(self) -> None:
         rows = []

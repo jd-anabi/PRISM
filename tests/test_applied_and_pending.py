@@ -5679,6 +5679,57 @@ def test_the_saved_view_lists_set_posteriors_with_their_kind_and_the_pass_rule(t
         assert kwargs["accept"] == Accept() and kwargs["spec"].loads_only
 
 
+@pytest.mark.parametrize("when", ["before the listing", "after the listing"])
+@pytest.mark.parametrize("torn", ["posterior", "diagnostic"])
+def test_a_saved_record_that_cannot_be_read_is_said_and_every_other_stays_listed(torn, when, tmp_path, monkeypatch):
+    """One record whose manifest cannot be read, a saved posterior's or a pass rule's, torn before the store lists it or
+    between its listing and its reading, as another program rewriting it can leave it: every other record stays listed,
+    in the saved table, in the list of saved posteriors and among the trainings to average, with what the pass rule
+    said of it; and the one that cannot be read is said under "Before you start", by its folder."""
+    from core.artifacts import ArtifactStore, default_store
+    from tests._fixtures import build_pass_rule_record, set_posterior_record
+    with training_of_the_typed_model(tmp_path, monkeypatch, view="load") as (screen, page, cfg, prior):
+        store = default_store()
+        one = set_posterior_record(store, cfg, prior=prior.id, name="dev_s1").id
+        two = set_posterior_record(store, cfg, prior=prior.id, name="dev_s2").id
+        three = set_posterior_record(store, cfg, prior=prior.id, name="dev_s3").id
+        build_pass_rule_record(store, cfg, posterior=one, prior=prior.id, designs={"bench": True})
+        rule_two = build_pass_rule_record(store, cfg, posterior=two, prior=prior.id, designs={"bench": False})
+        folder = store.path("posterior", three) if torn == "posterior" else store.path("diagnostic", rule_two)
+        manifest = folder / "manifest.json"
+        whole = manifest.read_text(encoding="utf-8")
+        if when == "before the listing":
+            manifest.write_text("{ torn", encoding="utf-8")
+        else:
+            real = ArtifactStore.list
+
+            def listing(held, kind):
+                # whole while the store lists it, torn as soon as it has
+                if kind == torn:
+                    manifest.write_text(whole, encoding="utf-8")
+                try:
+                    return real(held, kind)
+                finally:
+                    if kind == torn:
+                        manifest.write_text("{ torn", encoding="utf-8")
+
+            monkeypatch.setattr(ArtifactStore, "list", listing)
+        page.read_facts()
+        table = page.saved_table.view.model()
+        shown = {table.item(row, 0).text(): table.item(row, 4).text() for row in range(table.rowCount())}
+        listed = {page.post_picker.combo.itemData(at) for at in range(page.post_picker.combo.count())} - {None, ""}
+        boxes = {ident for ident, _box in page.average_boxes}
+        if torn == "posterior":
+            want = {"dev_s1": "Passed at 1 of 3 designs", "dev_s2": "Passed at 0 of 3 designs"}
+            kept, said = {one, two}, "Attention. A saved posterior cannot be read, so it is not listed: "
+        else:
+            want = {"dev_s1": "Passed at 1 of 3 designs", "dev_s2": "Not checked", "dev_s3": "Not checked"}
+            kept, said = {one, two, three}, "Attention. A check's record cannot be read, so what it says is left out: "
+        assert (shown, listed, boxes) == (want, kept, kept), (shown, listed, boxes)
+        facts = [words for kind, words in _facts(page) if kind == "warn" and words.startswith(said)]
+        assert len(facts) == 1 and facts[0].startswith(said + folder.name + " ("), _facts(page)
+
+
 def test_averaging_saved_trainings_takes_two_to_eight_finished_trainings_of_one_experiment(tmp_path, monkeypatch):
     """"Average saved trainings" offers the finished single trainings of the experiment step 1 holds, newest first, and
     no training of another experiment, no average and no narrowed posterior; it averages only from two to eight
