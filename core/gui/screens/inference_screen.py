@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from core import config
 
-from .. import chain, check_lineage, check_readings, continuing, keys, record_words, remembered
+from .. import chain, check_lineage, check_readings, continuing, keys, record_words, remembered, set_readings
 from .. import plans as window_plans
 from ..load_chain import LoadChain
 from ..panels.inference import resume as resuming
@@ -80,9 +80,12 @@ CONTINUE_OBSERVATION_GONE = "the observation it was trained around is no longer 
 
 @dataclass(frozen=True)
 class ChecksHeld:
-    """The screen's last reading of what the checks need: what was in use then, every check record read, the run
-    history of the records folder in use, oldest first, each check's row and the summary, when it was read, and the
-    text of each record whose result reads its text, by the record's folder (what the observations can pin down)."""
+    """The screen's last reading of what the checks need: what was in use then, as today's rules read it, every check
+    record read, the run history of the records folder in use, oldest first, each of today's checks' row and their
+    summary, when it was read, and the text of each record whose result reads its text, by the record's folder (what
+    the observations can pin down); and what was in use then as the checks of a set posterior read it, their rows and
+    their summary, which the Checks step, the chain of steps and Home show. Today's rows stand for the frequency band
+    and the audit that today's narrowing round says before it starts."""
     held: check_lineage.Held
     records: tuple
     histories: tuple
@@ -90,6 +93,9 @@ class ChecksHeld:
     summary: check_lineage.ChecksSummary
     read_at: datetime
     texts: Mapping = field(default_factory=dict)
+    set_held: "check_lineage.SetHeld | None" = None
+    set_rows: tuple = ()
+    set_summary: "check_lineage.ChecksSummary | None" = None
 
 
 def _ident(record) -> "str | None":
@@ -216,7 +222,7 @@ class InferenceScreen(QWidget):
         # last worked out, with what was in use for them.
         self.checks_held: ChecksHeld | None = None
         self._cfg_words: tuple = (None, None, None)
-        self._rows_for: tuple = (None, None)
+        self._set_rows_for: tuple = (None, None)
 
         self.config_panel = ConfigPanel(self)
         self.prior_panel = PriorPanel(self)
@@ -303,9 +309,12 @@ class InferenceScreen(QWidget):
         # holds enough cycles: the text of the record that decides it, read by its folder.
         texts = {row.record.folder: check_lineage.read_text(row.record.folder) for row in rows
                  if row.key in TEXT_READ and row.record is not None}
+        set_held = self.set_in_use()
+        set_rows = check_lineage.set_rows(set_held, records, histories)
         self.checks_held = ChecksHeld(held, records, histories, rows, check_lineage.summary(rows, held=held),
-                                      controller().now(), texts)
-        self._rows_for = (held, rows)
+                                      controller().now(), texts, set_held, set_rows,
+                                      check_lineage.set_summary(set_rows, held=set_held))
+        self._set_rows_for = (set_held, set_rows)
         self.recompute_states()
 
     def checks_in_use(self) -> check_lineage.Held:
@@ -313,17 +322,30 @@ class InferenceScreen(QWidget):
         the prior it was trained on when the posterior is the one it read; reads nothing."""
         return self._checks_in_use()
 
+    def set_in_use(self) -> check_lineage.SetHeld:
+        """What is in use, as the checks of a set posterior read it: the prior and the posterior held, the posterior only
+        when it was trained on sets of recordings, whether it was narrowed, how many trainings it averages, and the
+        experiment step 1 holds. Reads nothing."""
+        session = self.session
+        prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
+        manifest = getattr(posterior, "manifest", None)
+        sets = posterior is not None and set_readings.is_sets(manifest)
+        experiment = getattr(getattr(session, "draft", None), "experiment", "")
+        return check_lineage.SetHeld(prior=_ident(prior), posterior=_ident(posterior) if sets else None,
+                                     narrowed=sets and set_readings.is_narrowed(manifest),
+                                     members=set_readings.members_of(manifest) if sets else 0,
+                                     experiment=experiment if isinstance(experiment, str) else "")
+
     def check_rows(self) -> "tuple | None":
-        """Each check's row, from the last reading with what the session holds now, reading nothing: the counts of the
-        posterior's set and the engine's word on the prior with it are kept from the last reading for the same records,
-        else not known. None before the first reading."""
+        """Each check's row of a set posterior, from the last reading with what the session holds now, reading nothing.
+        None before the first reading."""
         if self.checks_held is None:
             return None
-        held = self._checks_in_use()
-        kept_for, kept = self._rows_for
+        held = self.set_in_use()
+        kept_for, kept = self._set_rows_for
         if kept_for != held:
-            kept = check_lineage.rows(held, self.checks_held.records, self.checks_held.histories)
-            self._rows_for = (held, kept)
+            kept = check_lineage.set_rows(held, self.checks_held.records, self.checks_held.histories)
+            self._set_rows_for = (held, kept)
         return kept
 
     def pre_run_rows(self) -> "tuple | None":
@@ -338,9 +360,9 @@ class InferenceScreen(QWidget):
 
     def checks_summary(self) -> "check_lineage.ChecksSummary | None":
         """The checks' summary the chain of steps and Home read, worked out from the last reading with what the session
-        holds now, reading nothing; None before the first reading."""
+        holds now, reading nothing: the designs of the pass rule passed. None before the first reading."""
         found = self.check_rows()
-        return None if found is None else check_lineage.summary(found, held=self._checks_in_use())
+        return None if found is None else check_lineage.set_summary(found, held=self.set_in_use())
 
     def _cfg_checks(self, cfg) -> tuple:
         """The fields of the configuration block a record made on ``cfg`` holds, by the engine's own writer, and the
@@ -550,15 +572,18 @@ class InferenceScreen(QWidget):
 
     def take_posterior(self, loaded) -> None:
         """A posterior has come back from its run, a training's, a load's or a narrowing round's, made with the
-        configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, it
-        is remembered as the posterior last in use, and the gates and the states are worked out once. Called while the
+        configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, one
+        of today's design is remembered as the posterior last in use (a set posterior is remembered by the press that
+        checks it, the one writer of its key), and the gates and the states are worked out once. Called while the
         run is still live, so it writes the session and nothing else reads: the Training step reads, and moves its list
         to the posterior, when the run has ended. The posterior held before stays in use through the run."""
         session = self.session
         session.reset_downstream("posterior")
         session.posterior = loaded
         ident = getattr(loaded, "id", None)
-        picks = [(remembered.POSTERIOR_KEY, ident)] if isinstance(ident, str) and ident else []
+        # A set posterior is remembered by the press that checks it, the one writer of its key; today's here.
+        todays = not set_readings.is_sets(getattr(loaded, "manifest", None))
+        picks = [(remembered.POSTERIOR_KEY, ident)] if todays and isinstance(ident, str) and ident else []
         remembered.put_many(picks + self.last_used(getattr(getattr(session, "draft", None), "model", None)))
         self.refresh_gates()
 

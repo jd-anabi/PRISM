@@ -1154,8 +1154,9 @@ def test_the_chain_follows_the_session_and_the_run(tmp_path):
     observation on offer when its list holds one and each held record by its label: at the window's start, after
     a config is installed, after a prior with no name is held, after a posterior is held (the narrowing round can
     then start, the store holding an observation), while a step's run is live (that step reads Now) and after it
-    ends, which reads the checks: Checks then reads its count. ``step_states`` is what was last worked out, and the
-    rail shows it."""
+    ends, which reads the checks: Checks then reads the pass rule's count, its designs waiting for a posterior of step
+    3 while the posterior held is one of today's design. ``step_states`` is what was last worked out, and the rail
+    shows it."""
     from core import config
     from core.artifacts import ArtifactStore, use_store
     from core.gui.session import SbiSession
@@ -1197,8 +1198,7 @@ def test_the_chain_follows_the_session_and_the_run(tmp_path):
             assert spoken()[2] == "Step 3, Training. Now: running"
         assert inference.step_states() == rules() and spoken() == [state.spoken for state in rules()]
         assert inference.checks_summary() is not None and spoken()[3] == (
-            "Step 4, Checks. Now: 0 of 3 deciding checks passed; 3 do not apply to this posterior (1 not run yet)"), (
-            spoken()[3])
+            "Step 4, Checks. Now: the pass rule: passed at 0 of 3 designs (3 wait for step 3)"), spoken()[3]
 
 
 def test_the_narrowing_round_reads_an_observation_written_after_the_window_opened(tmp_path):
@@ -8114,7 +8114,9 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     prior and then the posterior, each by its own step's load: the configuration in use is the one the Prior step built
     on the bounds file, the prior and the posterior the records of last time. A load writes no history, leaves nothing
     to acknowledge, and Home shows the real next step. What comes into use is remembered as it comes, as the press
-    writes it, over what was written otherwise before. With no plan, step 1's list of plans shows none."""
+    writes it, over what was written otherwise before; the posterior, one trained on sets of recordings, is left to the
+    press that checks it, so its key keeps the posterior of last time and today's key the posterior it held. With no
+    plan, step 1's list of plans shows none."""
     from pathlib import Path
     from core.gui import remembered, settings
     from tests._fixtures import TYPED_MODEL
@@ -8139,19 +8141,19 @@ def test_one_press_applies_step_one_and_loads_the_prior_and_the_posterior(store,
     assert (status.live, status.unacknowledged_end, status.state) == (False, False, "idle"), status
     assert not (tmp_path / "runs").exists() or list((tmp_path / "runs").iterdir()) == [], "a load wrote a history"
     assert (home.next_heading.label.text(), home._next_sentence.plain_text(), home.next_button.text()) == (
-        "Next: check the posterior", "0 of 3 deciding checks passed; 3 do not apply to this posterior",
-        "&Open Checks")
+        "Next: check the posterior", "The pass rule: passed at 0 of 3 designs", "&Open Checks")
     first = inference.config_panel
     assert (first.plan_choice.currentText(), first.form.rows["plan"].line.words, first.fill_button.text()) == (
         "No plan", "", "Return the forms to the usual values")
     qs = settings.settings()
     assert {key: settings.get_str(qs, key, "") for key in (
         remembered.SETS_MODEL_KEY, remembered.EXPERIMENT_KEY, remembered.SETS_BOUNDS_KEY, remembered.SETS_PRIOR_KEY,
-        remembered.POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder), "inference_prior/bounds",
-        "inference_prior/bounds_model", "inference_prior/prior")} == {
+        remembered.POSTERIOR_KEY, remembered.SETS_POSTERIOR_KEY, remembered.LAST_USED_KEY.format(folder),
+        "inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior")} == {
         remembered.SETS_MODEL_KEY: TYPED_MODEL, remembered.EXPERIMENT_KEY: "development",
         remembered.SETS_BOUNDS_KEY: "master.txt", remembered.SETS_PRIOR_KEY: held.sets_prior,
-        remembered.POSTERIOR_KEY: held.sets_posterior, remembered.LAST_USED_KEY.format(folder): "",
+        remembered.POSTERIOR_KEY: held.posterior, remembered.SETS_POSTERIOR_KEY: held.sets_posterior,
+        remembered.LAST_USED_KEY.format(folder): "",
         "inference_prior/bounds": "", "inference_prior/bounds_model": "", "inference_prior/prior": ""}
 
 

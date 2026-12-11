@@ -1430,8 +1430,9 @@ def test_a_check_runs_history_holds_its_entry_as_names_and_numbers(tmp_path):
 
 
 def test_a_check_that_writes_no_record_keeps_its_result_in_the_run_history(tmp_path):
-    """A check that keeps nothing but its result hands it back as it returns, and its history's check entry keeps it,
-    made plain, names and numbers; it names no record, and its run's end names none either."""
+    """A check that keeps nothing but its result, the card test of sets of recordings, hands it back as it returns, and
+    its history's check entry keeps it, made plain, names and numbers; it names no record, and its run's end names none
+    either."""
     from core.gui.run import history
     from core.gui.run.controller import controller
     from core.gui.panels.inference import check_forms
@@ -1439,18 +1440,17 @@ def test_a_check_that_writes_no_record_keeps_its_result_in_the_run_history(tmp_p
     from tests._runs import Clock, StandIn, at, controller_on, start_run, turn_until
     app = qt_app()
     held = controller_on(tmp_path, Clock(at(8, 12, 0)))
-    sizes = {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[256, 10], [128, 8]]}
-    spec = check_forms.check_spec("timing", sizes=sizes)
+    sizes = {}
+    spec = check_forms.check_spec("card_test", sizes=sizes)
     stand_in = StandIn(word="Check")
     start_run(build_run_host(), stand_in, spec=spec)
     assert stand_in.started.wait(5)
     run = held.status.run
-    handed = {"network": (256, 10), "simulations": 40_960, "epochs": 10, "span": 74.0, "per_epoch": 7.4,
-              "median_epoch": 7.3, "press": "a1b2"}
+    handed = {"seconds": {"prior": 12.5, "train": 61.0}, "stages_run": ("prior", "train")}
     stand_in.release(SimpleNamespace(check_result=handed))
     turn_until(app, lambda: not controller().is_live(), 10.0)
     record = history.read(tmp_path / "runs" / f"{run}.json")
-    assert record["check"]["result"] == {**handed, "network": [256, 10]}, record["check"]
+    assert record["check"]["result"] == {**handed, "stages_run": ["prior", "train"]}, record["check"]
     assert record["check"]["sizes"] == sizes and record["result"] is None
     assert held.status.records == () and held.status.kinds == ()
 

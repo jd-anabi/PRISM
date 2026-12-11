@@ -582,15 +582,15 @@ def out_of_memory(what: str = "the simulation of batch 237"):
 
 
 def the_most_rows_in_error(page, *, fold_open: bool = False) -> None:
-    """The Checks list with the page of its check of the most rows open, the card test, beside the list or in its place
-    as the width says, its fold opened first with ``fold_open``, and its recording length emptied, in error under its
-    field."""
-    page.open_check("card_test")
+    """The Checks page with every row of its form in error under its field, the step check's observations and the use of
+    each part of the input's rows emptied, its fold, which holds them, opened first with ``fold_open``."""
     if fold_open:
         page.form.fold.set_open(True)
-    page.form.rows["t_obs"].widget.setText("")
+    for key in ("observations", "rows"):
+        page.form.rows[key].widget.setText("")
     page.redraw()
-    assert page.form.rows["t_obs"].in_error(), page.form.rows["t_obs"].line.words
+    for key in ("observations", "rows"):
+        assert page.form.rows[key].in_error(), page.form.rows[key].line.words
 
 
 def build_tiny_run(store, hw=None):
@@ -1783,20 +1783,80 @@ def build_set_fit_record(store, *, model: str = TYPED_MODEL, prior: str = "20261
                               parents={"prior": prior, **(parents or {})}).id
 
 
+#: The levels a set calibration reads each parameter's coverage at, and the parameters its records name in the suites:
+#: the temperature, which the floor leaves out, last.
+SET_LEVELS = (0.5, 0.8, 0.9, 0.95)
+SET_PARAMETERS = ("k_gs", "x_c", "temp")
+
+
+def build_set_calibration_record(store, cfg, *, posterior: str, prior: str, design: str = "bench",
+                                 passes: bool = True, spread: float = 0.645, created=None) -> str:
+    """A calibration of a set posterior's record in ``store`` as the set path writes one, of the posterior ``posterior``
+    trained from the prior ``prior``, at ``design``: each of ``SET_PARAMETERS`` covered at each of ``SET_LEVELS`` a
+    little over its level, against a line under it, with a narrowing of 0.6 (``passes`` False puts the first parameter's
+    coverage at 0.95 under its line); its floor, the narrowing averaged over every parameter but the temperature,
+    ``spread``; made at ``created`` (now when None). Returns its id."""
+    parameters = []
+    for at, name in enumerate(SET_PARAMETERS):
+        coverage = [{"level": level, "coverage": round(level + 0.003, 3), "line": round(level - 0.03, 3), "holds": True}
+                    for level in SET_LEVELS]
+        if not passes and at == 0:
+            coverage[-1] = {"level": 0.95, "coverage": 0.81, "line": 0.92, "holds": False}
+        parameters.append({"name": name, "coverage": coverage, "holds": all(one["holds"] for one in coverage),
+                           "rank_histogram": [10] * 20, "mean_coverage_error": 0.003, "narrowing": 0.6})
+    results = {"mode": "sets", "check": "calibration", "design": {"name": design, "sha256": "0" * 64}, "seed": 1,
+               "n_samples": 1000, "observations": {"simulated": 200, "read": 200, "left_out": 0,
+                                                   "time_scales_redrawn": 0},
+               "parameters": parameters, "passes": passes,
+               "floor": {"parameters": list(SET_PARAMETERS[:-1]), "spread": spread, "temperature": 0.97},
+               "non_finite_draws": {"draws": 0, "observations": 0, "unranked": 0}}
+    return write_calibration(store, cfg, posterior=posterior, prior=prior, results=results, created=created)
+
+
+def build_set_predictive_record(store, cfg, *, posterior: str, prior: str, design: str = "bench", flagged: int = 0,
+                                read: int = 100, references: "dict | None" = None, first: int = 1,
+                                most_flagged: int = 7, created=None) -> str:
+    """A predictive check of a set posterior's record in ``store`` as the set path writes one, of the posterior
+    ``posterior`` trained from the prior ``prior``, at ``design``: ``flagged`` of the ``read`` simulated cells flagged;
+    its references, each flagged of 100 read (``references`` by its key, white noise, a pure tone and cells outside the
+    box: none, three and none unless it says otherwise); and the figures of its ``first`` cell and its most flagged,
+    each statistic's, as the set path titles them; made at ``created`` (now when None). Returns its id."""
+    hits = {"white_noise": 0, "pure_tone": 3, "outside_the_box": 0, **(references or {})}
+    reference = {key: {"observations": 100, "read": 100, "flagged": hit, "unreachable": 0, "share": hit / 100}
+                 for key, hit in hits.items()}
+    reference["pure_tone"]["frequency"] = 31.64
+    reference["outside_the_box"]["past_the_guard"] = 0
+    results = {"mode": "sets", "check": "predictive", "design": {"name": design, "sha256": "0" * 64}, "seed": 1,
+               "draws": 200, "tests": 6, "level": 0.9, "statistics": {"names": ["spectrum", "amplitude", "increments"]},
+               "observations": {"simulated": read, "read": read, "left_out": 0, "time_scales_redrawn": 0},
+               "per_observation": [], "flagged": flagged, "unreachable": 0,
+               "passes": flagged <= 0.04 * read, "references": reference,
+               "figures": {"first": first, "most_flagged": most_flagged}}
+    titles = [f"Observation {number}, {kind}" for number in dict.fromkeys((first, most_flagged))
+              for kind in ("spectrum", "amplitude", "increments")]
+    return write_calibration(store, cfg, posterior=posterior, prior=prior, results=results, figures=titles,
+                             created=created)
+
+
 def build_pass_rule_record(store, cfg, *, posterior: str, prior: str, designs: dict, full_size: bool = True,
-                           created=None) -> str:
+                           created=None, records: "dict | None" = None) -> str:
     """A pass rule's record in ``store`` as the set path writes one, of the posterior ``posterior`` trained from the
     prior ``prior``: for each design ``designs`` names (by its name, the rule's three or its round's, "round") whether
-    it passed, with its least coverage at 0.95, its floor and its flagged count; read at the checks' full sizes unless
-    ``full_size`` is False; made at ``created`` (now when None). Returns its id."""
-    entries = [{"name": name, "sha256": "0" * 64, "calibration": "", "predictive": "", "coverage_holds": passed,
+    it passed, with its least coverage at 0.95, its floor and its flagged count, and the ids of the calibration's and
+    the predictive check's records it wrote there, by the design in ``records`` (a pair; none unless named); read at the
+    checks' full sizes unless ``full_size`` is False; made at ``created`` (now when None). Returns its id."""
+    records = records or {}
+    entries = [{"name": name, "sha256": "0" * 64, "calibration": records.get(name, ("", ""))[0],
+                "predictive": records.get(name, ("", ""))[1], "coverage_holds": passed,
                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.95 if passed else 0.81,
                                    "line": 0.9},
                 "floor": {"spread": 0.1, "temperature": 1.0, "judged": True, "bar": 0.2, "holds": passed},
                 "flagged": 0 if passed else 2, "predictive_read": 50, "predictive_passes": passed, "passes": passed}
                for name, passed in designs.items()]
+    linked = {f"{kind}_{name}": ref for name, pair in records.items()
+              for kind, ref in zip(("calibration", "predictive"), pair) if ref}
     return write_diagnostic(store, cfg, diagnostic="sets", variant="pass rule",
-                            parents={"posterior": posterior, "prior": prior},
+                            parents={"posterior": posterior, "prior": prior, **linked},
                             settings={"designs": list(designs), "observations": 200, "n_samples": 1000,
                                       "predictive_observations": 50, "seed": 1},
                             results={"mode": "sets", "what": "set pass rule", "full_size": full_size, "seed": 1,

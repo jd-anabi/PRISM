@@ -486,18 +486,23 @@ when it holds nothing but a docstring.
   table of the model's set posteriors with what the pass rule said of each, the load of one by
   `set_records.load_set_posterior`, and the average of saved trainings (`set_average.average_sets`),
   importing the set path only as such a run starts.
-- `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`): the list of the twelve
-  checks in four groups under the headline, one page for each check beside the list or in its place
-  (`widgets/list_detail.py`), and the starts of the checks: each check's press hands its stage the
-  session's configuration or, for a check that simulates from a cell or in another kind of
-  observation, one of its own made at the press, and dispatches its stage (`validate_calibration`,
-  the `probes`, `ablation`, `identifiability` and `sbc` functions, or `check_scratch`'s two).
-- `panels/inference/check_page.py`: one check's page: its name and sentence, its state line, its
-  result, its earlier runs and its form. Made inside the list's page, out of sight until opened, and
-  reading nothing.
-- `panels/inference/check_forms.py`: each check's form as a table keyed by the check's key, the
-  reading of its rows through the rules the check's stage applies again, what a form hands its
-  stage by the stage's own argument names, and the run a press starts.
+- `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`), the checks of a posterior
+  trained on sets of recordings: the pass rule's headline over a block for each of its three designs
+  (side by side while the width holds them, one above another when it does not; a narrowed
+  posterior's round design in a block of its own), the table of the checks that inform and the
+  tool, a design's result page in the step's place, and the starts of the checks: each press hands
+  its stage the session's configuration and dispatches it (`set_pass_rule.pass_rule_sets`,
+  `set_checks.step_check_sets` and `input_use_sets`, `set_training.time_sets` at the Training
+  step's settings, or `check_scratch.set_card_check`), importing the set path only as such a run
+  starts. A check's press of the posterior remembers it, for the Training step's list and Home's
+  "Continue with these".
+- `panels/inference/check_page.py`: a design's block and its result page: the calibration's coverage
+  at four levels and the narrowing of each parameter, the floor, the predictive check with its
+  references and its figures. Made inside the step's page, out of sight until opened, and reading
+  nothing.
+- `panels/inference/check_forms.py`: the step's two sizes (the step check's observations at each
+  step and the input use's held-out rows), read through the rules their stages apply again, what a
+  press hands its stage by the stage's own argument names, and the run a press starts.
 - `panels/inference/check_results.py`: a check's result as a widget, from its record's manifest and
   its folder, or from its run in the history: the verdict, the table and the figures, each captioned
   in the window's words.
@@ -539,25 +544,27 @@ when it holds nothing but a docstring.
   beside the main button, where a field's value came from, how long something takes, and the words
   of each step's facts. A fact that blocks and a marker that says it does not agree are refused as
   the fact is made.
-- `check_catalogue.py`: what each of the twelve checks is, as values: its key and place in the list,
-  its name and sentence, its group and role, the words of its buttons and the kind of record it
-  writes. It and the next two import no toolkit, no torch and no engine setting.
+- `check_catalogue.py`: what each check is, as values (today's twelve, which the window no longer
+  runs, and the eight of a set posterior): its key and place, its name and sentence, its group and
+  role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
-  newest that counts decides), the state each check's row reads, the headline over the six deciding
-  checks, and the line "Before you start" says of the two checks made before a training; with the
-  two readings of the disk the screen makes.
+  newest that counts decides), the state each check's row reads, the headline over the deciding
+  checks (a set posterior's designs, or today's six), and the line "Before you start" says of the
+  two checks made before a training; with the two readings of the disk the screen makes.
 - `check_readings.py`: how a check's record is read: the state each deciding check's record reads,
   by the rules each is judged by (the engine decides the frequency band and the calibration; the
   others are judged here, each number a named constant), the comparison of the share of unusable
   driven recordings a training's set holds with the audit, and the sentence and table of each
-  check's result.
+  check's result; and of a set posterior's: each design's figures and each section of its result
+  page.
 - `set_readings.py`: how the Training step reads a posterior trained on sets of recordings, with no
   toolkit and no torch: its kind (one training, an average of several, narrowed), the experiment it
   was trained for, its place in an average, the window's built-in sizes of a training, and what the
   pass rule's newest records at full size say of it at each design (a narrowed posterior's round
   design alone decides).
-- `check_scratch.py`: the temporary store of the two checks that keep nothing but a result (the
-  timing of a short fit and the card test), made for the one run and removed however it ends, so
+- `check_scratch.py`: the temporary store of the checks that keep nothing but a result (today's
+  timing of a short fit and card test, and the card test of sets of recordings), made for the one
+  run and removed however it ends, so
   that the process's store is never swapped and nothing either check makes reaches the records in
   use.
 - `plans.py`: plans in the window: a model's plans listed, one read with the two checks its reader
@@ -627,8 +634,7 @@ when it holds nothing but a docstring.
 - `widgets/message_row.py`: a message row: a marker and one sentence in the book face.
 - `widgets/rule_table.py`: a table with three ruled lines, and none between its rows or columns.
 - `widgets/list_detail.py`: a list and the detail of one of its items: the list alone, the detail
-  beside it while the page is wide enough for both, or in its place with a link back to the list. The
-  Checks step's list and a check's page.
+  beside it while the page is wide enough for both, or in its place with a link back to the list.
 - `widgets/result_region.py`: what a page says after its run: a verdict, sentences, a ruled table,
   captioned pictures, lines to copy and up to two next-step buttons that carry what the step they
   open is to take. Hidden while it holds nothing.
@@ -1119,13 +1125,11 @@ stage without freezing, shows its output and stops it.
   form that differs from what the step holds is said "Changed, not applied" and tells the rail
   (`pending`). A refusal the engine gives at a press is shown on its row and blocks the start until the
   facts are next read, since what cures it may be on another page.
-- **Checks.** Step 4 reads what the twelve checks need once, at the page's reading, and works every
-  row from it (`check_lineage`): a check's page and its result are made then, from the record that
-  counts, and never while a run is live. A check that simulates from a cell, or in a kind of
-  observation other than the session's, runs on a configuration of its own, made at the press from
-  the step 1 settings applied and the bounds in use; the session's configuration is never written. The
-  timing of a short fit and the card test run in a scratch store (`check_scratch`) and keep a result
-  in the run's history, never a record.
+- **Checks.** Step 4 reads what a set posterior's checks need once, at the page's reading, and
+  works every block and row from it (`check_lineage`): a design's result page is made then, from the
+  newest records at full size that count, and never while a run is live. Every check runs on the
+  session's configuration, which is never written. The card test runs in a scratch store
+  (`check_scratch`) and keeps a result in the run's history, never a record.
 - **Plans, Home's continuing and the offers.** A plan fills the forms of every step only when asked:
   the plan row's fill, Home's "Continue with these" when a plan was in use last time, or a Continue
   from batch N (or a fit again) of a narrowing round, which fills the settings that run

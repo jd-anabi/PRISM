@@ -1,12 +1,16 @@
-"""The checks: what each of the twelve is, how a record of a deciding check is read, which records count for what is in
-use, the headline over the six deciding checks and the summary the chain and Home read, the comparison of the unusable
-driven recordings a training simulated with its prior's audit, and the line "Before you start" says of the two checks
-made before a training; then the Checks list, a check's page and the result of every check, and what a check's page
-never shows.
+"""The checks. Today's twelve, which the Checks step no longer lists but whose rules the narrowing round of today's design
+still reads (the frequency band and the audit it says before it starts) and the run of today's training compares (the
+unusable driven recordings with its prior's audit): what each is, how a record of a deciding check is read, which
+records count for what is in use, the headline over the six deciding checks and the summary, the comparison, and the
+line "Before you start" says of the two checks made before a training; the scratch store of the checks that keep
+nothing. Then the checks of a posterior trained on sets of recordings: what each is, how the pass rule's record decides
+a design and how the informing checks read, the headline over the designs and the summary the chain and Home read, the
+card test in a scratch store; and the Checks step's page, its dispatch of each check, a design's result page and its
+form.
 
 The rules are pure functions over plain values, handed records as the store writes them, either read back from the
-test's own store or written out here as the engine writes them; the list and its pages are read in a whole window shown
-off the screen, over records written in the test's own store.
+test's own store or written out here as the engine writes them; the page is read in the inference screen, built off the
+screen, over records written in the test's own store.
 """
 import ast
 import contextlib
@@ -15,22 +19,16 @@ import itertools
 import json
 import subprocess
 import sys
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
 
 from core.gui import check_catalogue, check_lineage, check_readings
 from core.gui.check_lineage import CheckRow, Held, RecordRead
 from core.gui.check_readings import Reading
-from core.gui.run.controller import controller
 from core.gui.texts import date_text
-from tests._fixtures import qt_app
-from tests._look_helpers import _settle, text_size
 from tests._runs import SCOPE_PROCESS as PROCESS
 from tests._runs import SCOPE_WHOLE as WHOLE
 
@@ -1095,286 +1093,6 @@ def test_the_pre_run_fact_for_each_state():
 
 
 # ── the Checks list and a check's page ──
-@contextlib.contextmanager
-def _checks_page(tmp_path, *, chi=True, prior=True, posterior=True, records=None, size=(1300, 820), shown=True,
-                 model="NADROWSKI", **made):
-    """The Checks page in a whole window, in sight off the screen at ``size`` when ``shown``, on the test's own clock and
-    store: the configuration of the master bounds file, with the frequency response or without it (``chi``), the first
-    step holding it as a chain of loads of a run of today's design applies it, a real prior of it in use with ``prior`` and with ``posterior`` a stand-in posterior trained on
-    it that says what the checks read of it (``_held_posterior``'s keywords in ``made``), the records ``records`` writes
-    first (handed the store, the configuration, the prior's id and the posterior's), and the page read:
-    (window, screen, page, store)."""
-    from core.artifacts import ArtifactStore, use_store
-    from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_window, qt_app
-    from tests._look_helpers import _settle
-    from tests._runs import Clock, at, controller_on
-    from tests._window_helpers import shown_off_screen
-    qt_app()
-    store = ArtifactStore(tmp_path / "Artifacts")
-    with use_store(store):
-        controller_on(tmp_path, Clock(at(8, 12, 4)))
-        window = build_window()
-        screen = window.part("inference")
-        cfg = _nad_cfg(chi_mode=chi)
-        if model != "NADROWSKI":
-            cfg.model = model
-        held = store.load_prior(cfg, _prior_artifact(store, cfg, name="retrain_prior").id) if prior else None
-        loaded = _held_posterior(tmp_path, prior=held, **made) if prior and posterior else None
-        if records is not None:
-            records(store, cfg, getattr(held, "id", None), getattr(loaded, "id", None))
-        # step 1 applied as a chain of loads applies a run of today's design, so that it holds what it shows
-        assert screen.config_panel.apply_quietly("NADROWSKI", {"chi_mode": chi})
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=held, posterior=loaded)
-        screen.prior_panel.bounds_picker.restore_key("master.txt")
-        screen.refresh_gates()
-        if shown:
-            shown_off_screen(window, *size)
-            window.go_to("inference", "checks")
-            _settle()
-        try:
-            yield window, screen, screen.validate_panel, store
-        finally:
-            window.hide()
-
-
-def _held_posterior(tmp_path, *, prior, ident=POSTERIOR, name="retrain", simulation=None, rotated=True,
-                    other_prior=False, narrowed=False, text=""):
-    """A posterior in use as a stand-in that says what the checks read of it: trained on ``prior``, with the network's
-    own prior that prior's or another (``other_prior``), its simulation set ``simulation`` (None: not kept), the
-    rotation or not, narrowed in a round or not, and the text of its record (``text``) in a folder of its own."""
-    import torch
-    from torch.distributions import Categorical, MixtureSameFamily, Normal
-    folder = tmp_path / f"posterior_{ident}"
-    folder.mkdir(exist_ok=True)
-    (folder / "log.txt").write_bytes(text.encode("utf-8"))
-    parents = {"prior": prior.id, **({"simulation": simulation} if simulation else {})}
-    manifest = SimpleNamespace(parents=parents, body={"transform": {"V": [[1.0]] if rotated else None}},
-                               created="2026-10-03T09:00:00+00:00")
-    own = (MixtureSameFamily(Categorical(torch.ones(2)), Normal(torch.tensor([0.0, 9.0]), torch.ones(2)))
-           if other_prior else prior.prior)
-    network = SimpleNamespace(latent=SimpleNamespace(prior=own), truncation=object() if narrowed else None)
-    return SimpleNamespace(kind="posterior", id=ident, name=name, path=folder, manifest=manifest, posterior=network)
-
-
-def _shown_rows(page) -> list:
-    """The whole table's rows as they are drawn: each row's cells' words, a heading's alone."""
-    model = page.listing.whole.view.model()
-    return [tuple(str(model.data(model.index(row, column)) or "") for column in range(model.columnCount()))
-            for row in range(model.rowCount())]
-
-
-def _texts(widget) -> list:
-    """Every label's words in ``widget`` that stands in sight, in the order they were made."""
-    from PySide6.QtWidgets import QLabel
-    return [label.text() for label in widget.findChildren(QLabel) if label.isVisibleTo(widget) and label.text()]
-
-
-def test_the_list_shows_twelve_checks_in_four_groups_with_role_state_and_last_run(tmp_path):
-    """One ruled table, its columns "Check", "Role", "State" and "Last run": the four groups' headings as rows across it,
-    each check under its group in the list's order, with its role, the state its row reads and the date of the record
-    that decides it. Before the checks are first read the names stand alone."""
-    def records(store, cfg, prior, posterior):
-        from tests._fixtures import write_calibration
-        write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(12, 14, 5))
-
-    with _checks_page(tmp_path, records=records) as (_window, screen, page, _store):
-        table = page.listing.whole.view
-        assert [table.model().headerData(at, Qt.Horizontal) for at in range(4)] == ["Check", "Role", "State",
-                                                                                  "Last run"]
-        shown = _shown_rows(page)
-        groups = [row[0] for at, row in enumerate(shown) if at in page.listing.headings]
-        assert groups == list(check_catalogue.GROUPS) and len(shown) == 16
-        for at in page.listing.headings:
-            assert table.columnSpan(at, 0) == 4, at
-        rows = {row.key: row for row in screen.check_rows()}
-        for one in check_catalogue.CHECKS:
-            cells = shown[page.listing.row_of[one.key]]
-            assert cells[:3] == (one.name, one.role, rows[one.key].state), one.key
-        assert shown[page.listing.row_of["calibration"]][3] == _said(_at(12, 14, 5))
-        assert shown[page.listing.row_of["band"]][3] == ""
-        order = [page.listing.key_at[at] for at in sorted(page.listing.key_at)]
-        assert order == [one.key for group in check_catalogue.GROUPS for one in check_catalogue.CHECKS
-                         if one.group == group]
-    from core.gui.panels.inference.validate_tab import _Listing
-    from tests._fixtures import qt_app
-    qt_app()
-    bare = _Listing()
-    try:
-        model = bare.whole.view.model()
-        assert [str(model.data(model.index(bare.row_of["band"], column)) or "") for column in range(4)] == [
-            "Frequency band", "Decides", "", ""], "a state was drawn before the checks were read"
-    finally:
-        bare.deleteLater()
-
-
-@pytest.mark.parametrize("held", ["nothing", "a prior", "a prior, the frequency response off", "a posterior",
-                                  "a posterior trained without the frequency response", "a posterior of another prior"])
-def test_the_heading_sentence_and_in_use_follow_what_is_held(held, tmp_path):
-    """The heading names the posterior in use, or, with a prior alone, the prior a training would be made on, or neither;
-    the sentence under it counts the deciding checks that apply to the posterior, all six with no posterior whatever
-    the frequency response; and "In use" names the posterior and the prior it was trained on, or both when the prior
-    in use is another, or the prior alone."""
-    chi = held not in ("a posterior trained without the frequency response", "a prior, the frequency response off")
-    with _checks_page(tmp_path, chi=chi, prior=held != "nothing", posterior=held.startswith("a posterior"),
-                      shown=False) as (_window, screen, page, _store):
-        if held == "a posterior of another prior":
-            screen.session.posterior.manifest.parents["prior"] = OTHER_PRIOR
-            page.refresh_local_gates()
-        want = {"nothing": ("Checks", "A posterior passes when all six deciding checks have passed.",
-                            "In use: nothing yet."),
-                "a prior": ("Checks before training on retrain_prior", "A posterior passes when all six deciding "
-                            "checks have passed.", "In use: prior retrain_prior"),
-                "a prior, the frequency response off": (
-                    "Checks before training on retrain_prior", "A posterior passes when all six deciding checks have "
-                    "passed.", "In use: prior retrain_prior"),
-                "a posterior": ("Checks of retrain", "A posterior passes when all six deciding checks have passed.",
-                                "In use: posterior retrain, trained on prior retrain_prior"),
-                "a posterior trained without the frequency response": (
-                    "Checks of retrain", "A posterior passes when the three deciding checks that apply to it have "
-                    "passed.", "In use: posterior retrain, trained on prior retrain_prior"),
-                "a posterior of another prior": ("Checks of retrain", "A posterior passes when all six deciding "
-                                                 "checks have passed.", "In use: posterior retrain and prior "
-                                                                        "retrain_prior")}[held]
-        assert (page.head.title.text(), page.head.sentence.plain_text(), page.in_use.line_text()) == want
-
-
-def _label_size(label) -> float:
-    """How large a label's words are set: its font's pixels, or its points."""
-    font = label.font()
-    return font.pixelSize() if font.pixelSize() > 0 else font.pointSizeF()
-
-
-def test_the_headline_is_the_pages_only_large_line(tmp_path):
-    """With no check open, the headline is the one line of the page's body set in the heading's type, its size and its
-    weight, the count of the deciding checks passed, and the sentence under it is in the book face; the page's own
-    heading stands above the body. Before the checks are first read there is no headline."""
-    from PySide6.QtWidgets import QLabel
-    from core.gui import fonts
-    from core.gui.widgets.page import Sentence
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        heading = fonts.inter("head")
-        big = heading.pixelSize() if heading.pixelSize() > 0 else heading.pointSizeF()
-        large = [label for label in page.scroller.body.findChildren(QLabel)
-                 if label.isVisibleTo(page) and label.text() and _label_size(label) >= big
-                 and label.font().weight() >= heading.weight()]
-        assert large == [page.headline], [label.text() for label in large]
-        assert page.headline.text() == screen.checks_summary().headline == "0 of 6 deciding checks passed"
-        assert isinstance(page.headline_sentence, Sentence) and page.headline_sentence.isVisibleTo(page)
-        assert page.headline_sentence.plain_text() == screen.checks_summary().sentence
-        assert page.headline_sentence.font().weight() < heading.weight()
-        screen.checks_held = None
-        page.refresh_local_gates()
-        assert page.headline_block.isHidden() and page.headline.text() == ""
-
-
-def _row_point(view, row: int):
-    """The middle of the row ``row`` of ``view``, in its viewport."""
-    return view.visualRect(view.model().index(row, 0)).center()
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_choosing_a_check_opens_its_page_beside_the_list_or_in_its_place(factor, tmp_path):
-    """A click on a check's row, Space or Enter on it, opens its page: beside the list, the list told narrow to its name
-    and its state, where the page's body is at least the width the page names, grown with the text; in the list's place
-    under "All checks" where it is narrower; the switch reading the width alone. The calibration's first setting takes
-    the keyboard, and "All checks" on a check with no setting; "All checks" brings the whole list back, the keyboard on
-    the row of the check left. A group's heading opens nothing."""
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
-    from core.gui import design
-    from tests._look_helpers import _settle, text_size
-    from tests._window_helpers import in_front
-    with text_size(factor), _checks_page(tmp_path, size=(design.scaled(1400), design.scaled(600))) as (
-            window, _screen, page, _store):
-        assert page.list_detail.beside_width == design.scaled(890)
-        calibration = page.check_pages["calibration"]
-        with in_front(window):
-            view = page.listing.whole.view
-            QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=_row_point(view, page.listing.headings[1]))
-            _settle()
-            assert page.open_key is None, "a group's heading opened a check"
-            QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=_row_point(view, page.listing.row_of["calibration"]))
-            _settle()
-            assert (page.open_key, page.list_detail.beside(), page.listing.narrowed) == ("calibration", True, True)
-            assert page.listing.narrow.isVisibleTo(page) and not page.listing.whole.isVisibleTo(page), (
-                "beside a check's page the whole table stayed in sight")
-            assert [column.wrap for column in page.listing.narrow.view._columns] == [False, True], (
-                "the narrow table's state does not wrap")
-            assert page.listing.width() == design.scaled(436), (factor, page.listing.width())
-            page.read_facts()
-            assert (page.listing.narrow.selected_row(), page.listing.narrow.view.currentIndex().row()) == (
-                page.listing.row_of["calibration"],) * 2, "a reading lost the open check's row"
-            assert page.list_detail.detail is calibration and calibration.isVisibleTo(page)
-            assert QApplication.focusWidget() is calibration.form.rows["n_cal"].widget
-            assert page.form is calibration.form, "the foot was not handed the check's form"
-            narrow = page.listing.narrow.view
-            narrow.setFocus(Qt.TabFocusReason)
-            narrow.setCurrentIndex(narrow.model().index(page.listing.row_of["band"], 0))
-            QTest.keyClick(narrow, Qt.Key_Return)
-            _settle()
-            assert page.open_key == "band" and page.list_detail.detail is page.check_pages["band"]
-            narrow.setFocus(Qt.TabFocusReason)
-            narrow.setCurrentIndex(narrow.model().index(page.listing.row_of["audit"], 0))
-            QTest.keyClick(narrow, Qt.Key_Space)
-            _settle()
-            assert page.open_key == "audit"
-            window.resize(design.scaled(900), design.scaled(800))
-            _settle()
-            assert page.open_key == "audit" and not page.list_detail.beside()
-            assert not page.listing.isVisibleTo(page) and page.list_detail.back.isVisibleTo(page)
-            assert page.check_pages["audit"].isVisibleTo(page)
-            page.list_detail.back.setFocus(Qt.TabFocusReason)
-            QTest.keyClick(page.list_detail.back, Qt.Key_Space)
-            _settle()
-            assert page.open_key is None and page.list_detail.detail is None and page.form is page._own_form
-            assert page.listing.isVisibleTo(page) and not page.listing.narrowed
-            whole = page.listing.whole.view
-            assert QApplication.focusWidget() is whole and whole.currentIndex().row() == page.listing.row_of["audit"]
-            page.open_check("calibration")
-            _settle()
-            assert QApplication.focusWidget() is calibration.form.rows["n_cal"].widget
-            page.open_check("comparison")
-            _settle()
-            assert QApplication.focusWidget() is page.list_detail.back, "a check with no setting left the keyboard"
-        with pytest.raises(KeyError):
-            page.open_check("calibrate")
-
-
-def test_a_checks_page_reads_name_sentence_state_result_earlier_runs_and_form_in_that_order(tmp_path):
-    """A check's page, top to bottom: its name, the sentence under it, its state line with its state's marker, the
-    result of the record that decides it, its earlier runs newest first, each with its state and its date, a run at a
-    reduced size said not to count, and its form."""
-    from core.gui.check_readings import STATE_MARKERS
-
-    def records(store, cfg, prior, posterior):
-        from tests._fixtures import check_results, write_calibration
-        write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(10, 15, 0),
-                          results=check_results("calibration", n_cal=40)["results"])
-        write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(11, 9, 30),
-                          results=check_results("calibration", passed=False)["results"])
-        write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(12, 14, 5),
-                          results=_calibration_of(["k", "x_scale", "t_scale"], ks=[0.5] * 3))
-
-    with _checks_page(tmp_path, records=records) as (_window, _screen, page, _store):
-        page.open_check("calibration")
-        one = page.check_pages["calibration"]
-        parts = [one.heading, one.sentence, one.state_line, one.result, one.earlier_head, one.earlier, one.form]
-        assert all(part.isVisibleTo(page) for part in parts), [part.isVisibleTo(page) for part in parts]
-        tops = [part.mapTo(one, part.rect().topLeft()).y() for part in parts]
-        assert tops == sorted(tops) and len(set(tops)) == len(tops), tops
-        assert (one.heading.text(), one.sentence.plain_text()) == (
-            "Calibration", "Is the posterior honest about its uncertainty?")
-        assert one.state_line.sentence.plain_text() == (f"Passed, {_said(_at(12, 14, 5))}. An earlier run failed "
-                                                        f"({_said(_at(11, 9, 30))}).")
-        assert one.state_line.kind == STATE_MARKERS["Passed"] == "fine"
-        assert one.result.verdict.sentence.plain_text().startswith("Calibration: passed.")
-        assert one.earlier_head.text() == "Earlier runs"
-        assert one.earlier.text().split("\n") == [f"Failed, {_said(_at(11, 9, 30))}",
-                                                  f"Run at a reduced size, {_said(_at(10, 15, 0))}; does not count"]
-        assert list(one.form.rows) == ["n_cal", "cal_n_scales", "num_posterior_samples", "seed", "name", "note"]
-        assert [row[:2] for row in one.result.table_words().rows[:3]] == [("k", ""), ("x_scale", "nm"),
-                                                                         ("t_scale", "ms")], "the units were not read"
 
 
 #: Each check's greyed button, as values: the check, what is in use that holds it there, the facts that grey it and
@@ -1447,33 +1165,6 @@ _BLOCK_WORDS = (("Needs a prior", "needs a prior", "Cannot start yet:"),
                 ("Does not apply with", "it does not apply with the frequency response", "Cannot start:"))
 
 
-@pytest.mark.parametrize("model, bounds, applies", [
-    ("NADROWSKI", "master.txt", {"pin_down": True, "drive_study": True, "across_prior": True}),
-    ("HOPF", "cell.txt", {"pin_down": False, "drive_study": True, "across_prior": True}),
-    ("NADROWSKI", "master_spont.txt", {"pin_down": False, "drive_study": False, "across_prior": False})],
-    ids=["Nadrowski with its forcing section", "Hopf", "Nadrowski with no forcing section"])
-def test_the_checks_read_the_model_and_the_forcing_section_of_the_configuration_in_use(model, bounds, applies, tmp_path):
-    """What the checks are told of the configuration in use is read off the configuration itself, as the screen reads
-    the checks: another model than Nadrowski's makes "What the observations can pin down" not apply, and a bounds file
-    with no forcing section makes it, the drive study and identifiability across the prior not apply, each in its row's
-    words; with Nadrowski's master bounds file each applies."""
-    from core import cli, config, registry
-    from core.gui.session import SbiSession
-    folder = {"NADROWSKI": "nadrowski", "HOPF": "hopf"}[model]
-    cfg = cli.make_sim_config(model, config.VALID_LABELS[config.VALID_MODELS.index(model)],
-                              registry.state_dep_drift(model), str(config.bounds_folder(folder) / bounds))
-    cfg.hw = config.cpu_device()
-    with _checks_page(tmp_path, chi=False, shown=False) as (_window, screen, _page, _store):
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=screen.session.inf_prior,
-                                    posterior=screen.session.posterior)
-        screen.read_checks()
-        rows = {row.key: row for row in screen.check_rows()}
-        said = {key: (rows[key].state != "Does not apply", rows[key].reason) for key in applies}
-        why = {"pin_down": check_lineage.NEEDS_FORCING_TEXT if model == "NADROWSKI" else check_lineage.NADROWSKI_ONLY_TEXT,
-               "drive_study": check_lineage.NEEDS_FORCING_TEXT, "across_prior": check_lineage.NEEDS_FORCING_TEXT}
-        assert said == {key: (on, "" if on else why[key]) for key, on in applies.items()}, said
-
-
 @pytest.mark.parametrize("case", list(_GREYED))
 def test_each_checks_button_is_greyed_with_the_reason_of_its_table(case):
     """Each check's button is greyed by the reason its row gives, each in its table's exact words: a block a load lifts,
@@ -1493,647 +1184,6 @@ def test_each_checks_button_is_greyed_with_the_reason_of_its_table(case):
         assert fact.blocks == words, (fact.sentence, fact.blocks)
         assert reason_beside((fact,), live=False, nothing_to_apply=False) == f"{lead} {words}.", fact
     assert reason_beside(made, live=True, nothing_to_apply=False) == "A run is live. Only one runs at a time."
-
-
-@pytest.mark.parametrize("pair", ["the posterior's own prior", "another prior, its record kept",
-                                  "another prior, its record gone", "a prior of another id and the same fingerprint"])
-def test_the_prior_pair_greys_the_calibration_by_the_engines_guard_and_names_the_posteriors_prior(pair, tmp_path):
-    """On the page, the calibration's button is greyed for the prior in use only where the engine's own guard refuses
-    the pair, by the prior's fingerprint: greyed beside a posterior trained on another prior, which is named when its
-    record is in the store and said without its name when it is gone; live beside its own prior, and beside a prior of
-    another id with the same fingerprint, which the engine takes."""
-    from tests._fixtures import _prior_artifact, check_results, write_diagnostic
-    kept = {}
-
-    def records(store, cfg, prior, posterior):
-        kept["older"] = store.load_prior(cfg, _prior_artifact(store, cfg, name="older_prior", seed=5).id)
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": kept["older"].id},
-                         **check_results("audit"))
-
-    with _checks_page(tmp_path, records=records) as (_window, screen, page, store):
-        held = screen.session.inf_prior
-        if pair != "the posterior's own prior":
-            older = kept["older"]
-            screen.session.posterior = _held_posterior(tmp_path, prior=older)
-            if pair == "a prior of another id and the same fingerprint":
-                screen.session.posterior.posterior.latent.prior = held.prior
-            if pair == "another prior, its record gone":
-                store.delete("prior", older.id, force=True)
-        page.read_facts()
-        page.open_check("calibration")
-        live = pair in ("the posterior's own prior", "a prior of another id and the same fingerprint")
-        assert page.foot.main_button.isEnabled() == live, (pair, page.foot.reason.text())
-        assert page.foot.reason.text() == ("" if live else "Cannot start yet: the prior in use is not the posterior's "
-                                                           "own.")
-        facts = [fact.sentence for fact in page.facts_from_form()]
-        # a prior gone from Records cannot be loaded, and its sentence asks for nothing
-        sentence = ("The prior in use is not the one this posterior was trained on, and that prior is no longer in "
-                    "Records." if pair == "another prior, its record gone" else
-                    "The prior in use is not the one this posterior was trained on (older_prior). Load it in step 2.")
-        assert (sentence in facts) == (not live), facts
-        if pair == "another prior, its record kept":
-            audit = page.check_pages["audit"].result.verdict.sentence.plain_text()
-            assert "simulated from the prior older_prior were unusable" in audit, audit
-
-
-def test_the_foot_with_no_check_open_offers_the_next_check(tmp_path):
-    """With no check open the foot's main button opens the first deciding check that applies, has not passed, does not
-    wait for a posterior or for the simulations, and that a run can still pass, named for it; when only checks that
-    wait for those are left, before a training, it reads "Go to Training" and opens step 3; and it goes to Inference
-    once none is left. It says no fact of its own, and with no prior in use it is greyed with the reason of a step not
-    done. A check open reads its own button's words, and "Run again" once a record of it exists; on the page of a check
-    with no button of its own, the comparison's, the foot passes over that check, which stands open already, to the
-    next, to Training or to Inference."""
-    from tests._fixtures import check_results, write_diagnostic
-    from tests._runs import masked_none
-    nothing_counted = f"10:00:00 info {masked_none(WHOLE)}\n"     # a posterior whose set counted no driven recording
-    with _checks_page(tmp_path, prior=False) as (_window, _screen, page, _store):
-        assert (page.foot.main_button.text().replace("&", ""), page.foot.main_button.isEnabled(),
-                page.foot.reason.text()) == ("Open Frequency band", False, "Cannot start yet: needs a prior.")
-        assert [(fact.kind, fact.sentence) for fact in page.facts_from_form()] == [
-            ("lock", "Needs a prior: build or load one in step 2, Prior.")]
-    with _checks_page(tmp_path / "held", posterior=False) as (window, screen, page, store):
-        assert page.foot.main_button.text().replace("&", "") == "Open Frequency band"
-        assert page.foot.main_button.isEnabled() and page.facts_from_form() == ()
-        page.foot.main_button.click()
-        assert page.open_key == "band" and page.list_detail.detail is page.check_pages["band"]
-        page.open_check(None)
-        prior = screen.session.inf_prior.id
-        write_diagnostic(store, screen.session.cfg, diagnostic="probes", variant="band",
-                         cell=str(_cell_file()), **check_results("band"))
-        write_diagnostic(store, screen.session.cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-        page.read_facts()
-        # before a training, what is left waits for a posterior or for the simulations, which step 3 makes
-        assert [(row.key, row.state) for row in screen.check_rows() if row.key in check_catalogue.DECIDING
-                and row.state != "Passed"] == [("comparison", "Waiting for the simulations"),
-                                               ("calibration", "Waiting for a posterior"),
-                                               ("input_use", "Waiting for a posterior"),
-                                               ("identifiability", "Waiting for a posterior")]
-        assert page.foot.main_button.text().replace("&", "") == "Go to Training", "a check that waits was offered"
-        page.open_check("comparison")
-        assert page.foot.main_button.text().replace("&", "") == "Go to Training", (
-            "the comparison's page offered a check that waits for training")
-        page.foot.main_button.click()
-        assert window.current_place() == ("inference", "training")
-        window.go_to("inference", "checks")
-        page.open_check(None)
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, text=nothing_counted)
-        page.read_facts()
-        assert _row(screen.check_rows(), "comparison").state == "Not compared"
-        assert page.foot.main_button.text().replace("&", "") == "Open Calibration", (
-            "a check no run can pass was offered next")
-        page.open_check("comparison")
-        assert page.foot.main_button.text().replace("&", "") == "Open Calibration", (
-            "the comparison's page offered itself")
-        page.open_check(None)
-        page.foot.main_button.click()
-        assert page.open_key == "calibration"
-        assert page.foot.main_button.text().replace("&", "") == "Run the calibration"
-        page.open_check(None)
-        for key, made in (("calibration", None), ("input_use", None), ("identifiability", None)):
-            posterior = screen.session.posterior.id
-            if key == "calibration":
-                from tests._fixtures import write_calibration
-                write_calibration(store, screen.session.cfg, posterior=posterior, prior=prior)
-            else:
-                one = check_catalogue.entry(key)
-                write_diagnostic(store, screen.session.cfg, diagnostic=one.diagnostic, variant=one.variant,
-                                 parents={"posterior": posterior, "prior": prior}, **check_results(key))
-        page.read_facts()
-        page.open_check("calibration")
-        assert page.foot.main_button.text().replace("&", "") == "Run again"
-        page.open_check(None)
-        assert page.foot.main_button.text().replace("&", "") == "Go to Inference"
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior)    # counts not read
-        page.read_facts()
-        assert _row(screen.check_rows(), "comparison").line == (
-            "Not compared: the counts of unusable driven recordings could not be read.")
-        assert page.foot.main_button.text().replace("&", "") == (
-            "Open Unusable driven recordings: simulation set against the audit"), "counts not read closed the step"
-        page.open_check("comparison")
-        assert page.foot.main_button.text().replace("&", "") == "Go to Inference"
-        page.foot.main_button.click()
-        assert window.current_place() == ("inference", "infer")
-
-
-def _cell_file() -> Path:
-    """A cell file the store can record a record was made on: the master's spontaneous cell, read and never written."""
-    from core import config
-    return config.cells_folder("NADROWSKI") / "master_spont.txt"
-
-
-#: The fields a record holds the engine's own words in: its verdicts and readings, its reasons, summary and caveats,
-#: the calibration's caveat and description, the repeated calibration's scope, the drive study's notes and the audit's
-#: dominant cause.
-_OWN_WORDS = ("verdict", "reading", "reasons", "summary", "caveats", "caveat", "description", "scope", "note", "notes",
-              "dominant_cause")
-#: The checks whose records hold none of the engine's own words: the engine writes only numbers and names for them.
-_NO_OWN_WORDS = ("pin_down", "across_prior")
-
-
-def _own_words(found, said: set) -> set:
-    """Every string a record holds under one of ``_OWN_WORDS``, at any depth: in a list under such a field, or in a
-    field of that name inside any other, the calibration's verdict holding its caveat."""
-    if isinstance(found, dict):
-        for name, value in found.items():
-            if name in _OWN_WORDS:
-                for one in (value if isinstance(value, list) else [value]):
-                    if isinstance(one, str) and one:
-                        said.add(one)
-            _own_words(value, said)
-    elif isinstance(found, list):
-        for one in found:
-            _own_words(one, said)
-    return said
-
-
-def _block_words(region) -> list:
-    """Every word a result region says: its verdict, its sentences, each cell of its table, its caption and its footnote,
-    and its pictures' captions."""
-    words = [region.verdict.sentence.plain_text()] if region.verdict is not None else []
-    words += [fact.sentence for fact in region.sentences()]
-    table = region.table_words()
-    if table is not None:
-        words += [cell for row in table.rows for cell in row] + [table.caption, table.footnote]
-    words += [caption.text() for caption, _picture in region.pictures]
-    return [word for word in words if word]
-
-
-#: Each check's result from the record each fixture writes by default, the sentence it begins with.
-_RESULT_SENTENCES = {
-    "band": "Frequency band: passed for cell master_spont. Every frequency inside the band (0.03 to 0.3 times the "
-            "cell's own) can be measured at every recording length tried, and the drive amplitude 0.15 does not take "
-            "over the cell.",
-    "audit": "Unusable driven recordings, audit: passed. 37.9 % of 22,400 driven recordings simulated from the prior "
-             "retrain_prior were unusable. The expected share is 37 %; within 8 points is fine. Every one was too "
-             "short or too slow to hold two cycles of the drive.",
-    "calibration": "Calibration: passed. All 2 parameters pass the rank test, and the joint coverage test passes. Made "
-                   "on 2,000 test datasets at 200 operating points (pairs of time scale and recording length), seed "
-                   "1840273.",
-    "input_use": "Use of each part of the input: passed. The network responds to 50 of the 50 parts of an "
-                 "observation's summary; every part varies in the training simulations; none is invisible to it.",
-    "identifiability": "Identifiability of the posterior: passed. The record holds how strongly each of the 6 "
-                       "directions is pinned down: the strongest 333 times the weakest. This check passes when those "
-                       "figures are on record; the table says what they are.",
-    "pin_down": "What the observations can pin down: done. At 4.5 s, every parameter has local information and no "
-                "pair moves an observation alike.",
-    "fixed_number": "Calibration repeated at fixed numbers of driven recordings: done. With the number of driven "
-                    "recordings mixed, as in training, 10 of 10 repeats pass the rank test. This is the rank half "
-                    "only; the joint coverage test is Calibration's.",
-    "drive_study": "Drive study: done. The cell keeps its own oscillation up to a drive of 0.3 pN and is captured from "
-                   "1.6 pN.",
-    "across_prior": "Identifiability across the prior: done, at 6 points across the prior. The table gives each "
-                    "parameter's spread at each point and the share of points where recordings pin it down.",
-}
-
-
-@pytest.mark.parametrize("key", [one.key for one in check_catalogue.CHECKS])
-def test_every_result_block_says_its_record_in_the_windows_words(key, tmp_path):
-    """Each check's result begins with its sentence in the window's words, a message row with the marker of the state
-    its record reads: of a record, from its manifest and its folder; of the comparison, from the counts; of a check that
-    keeps nothing but its result, from its run in the history. No string of the record's own verdicts, readings or
-    reasons stands in it, and a string of several words of them nowhere within its words. Each record holds such
-    words in every field the engine writes them in, so that a result that said them would be seen."""
-    from PySide6.QtWidgets import QWidget
-    from core.artifacts import ArtifactStore
-    from core.gui.panels.inference import check_results as blocks
-    from tests._fixtures import check_results, qt_app, write_calibration, write_diagnostic
-    qt_app()
-    host = QWidget()                                 # what a check's page is to its result
-    if key == "comparison":
-        compared = check_readings.compare(unusable=8_412, total=22_144, scope=WHOLE, audit_fraction=0.3789,
-                                          batches=100)
-        region = blocks.comparison_block(check_readings.compared_sentence(compared, unusable=8_412, total=22_144,
-                                                                          audit_fraction=0.3789), compared.state,
-                                         parent=host)
-        said = ("Unusable driven recordings, simulation set against the audit: passed. 38.0 % in the simulation set; "
-                "the audit read 37.9 %. The difference is 0.1 points: within 3 is fine, up to 5 look closer, beyond 5 "
-                "stop.")
-        assert (region.verdict.kind, region.verdict.sentence.plain_text()) == ("fine", said)
-        host.deleteLater()
-        return
-    if key in ("timing", "card_test"):
-        for outcome, marker, word in (("finished", "done", "done"), ("failed", "err", "failed")):
-            region = blocks.history_block(key, {"check": {"key": key}, "outcome": outcome}, parent=host)
-            assert (region.verdict.kind, region.verdict.sentence.plain_text()) == (
-                marker, f"{check_catalogue.entry(key).name}: {word}."), outcome
-        host.deleteLater()
-        return
-    store = ArtifactStore(tmp_path / "Artifacts")
-    one = check_catalogue.entry(key)
-    if key == "calibration":
-        ident = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR)
-    else:
-        variant = "pooled" if key == "fixed_number" else one.variant
-        ident = write_diagnostic(store, None, diagnostic=one.diagnostic, variant=variant, parents={"prior": PRIOR},
-                                 cell=str(_cell_file()) if key == "band" else None, **check_results(key))
-    folder = store.path(one.kind, ident)
-    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    region = blocks.result_block(key, manifest, folder, parent=host, prior_words="the prior retrain_prior",
-                                 force_unit="pN")
-    try:
-        state = check_readings.read(key, manifest).state
-        assert region.verdict.kind == check_readings.STATE_MARKERS[state]
-        assert region.verdict.sentence.plain_text() == _RESULT_SENTENCES[key]
-        words = _block_words(region)
-        own = _own_words(manifest, set())
-        assert bool(own) == (key not in _NO_OWN_WORDS), (key, own)
-        assert not [mine for mine in own if mine.lower() in {word.lower() for word in words}], own
-        assert not [mine for mine in own if " " in mine and any(mine.lower() in word.lower() for word in words)]
-    finally:
-        host.deleteLater()
-
-
-def _calibration_of(names, *, ks, assumed=(), seed=1840273, tarp=0.5, accepted=()):
-    """A calibration's results as the stage writes them, over the parameters ``names`` with the rank tests' p-values
-    ``ks``, by the engine's own verdict."""
-    from core import config, orchestrator
-    return {"sbc": {"per_param": [{"name": name, "ks_p": p, "c2st_ranks": 0.5, "c2st_dap": 0.5}
-                                  for name, p in zip(names, ks)]},
-            "tarp": {"atc": 0.0123, "ks_p": tarp, "num_bins": config.TARP_NUM_BINS},
-            "informativeness": {"total_nats": 2.31, "sem_nats": 0.05, "per_param": None, "per_direction": None,
-                                "n_used": 2000, "n_dropped": 0, "description": "the engine's own description"},
-            "kept_fraction": None, "n_cal": 2000, "cal_n_scales": 200, "num_posterior_samples": 1000,
-            "verdict": orchestrator.calibration_verdict(ks, names, list(assumed), tarp), "seed": seed,
-            "accepted": list(accepted)}
-
-
-def test_the_calibrations_result_names_its_verdict_and_its_seed(tmp_path):
-    """The calibration's result: its sentence names how many parameters pass the rank test, whether the joint coverage
-    test passes, its sizes and the seed it was drawn with; its table holds a row for each parameter with its unit, its
-    p-value, its result and the window's remark for an assumed input and for the time scale, then "All together" and the
-    reading of what it learned; the footnote says the rank test's threshold from the record's own count of parameters
-    and level, never a fixed number; and its three pictures are captioned in the window's words. A failed one names the
-    parameters that fail, and one made in a narrowed region says so."""
-    from core.artifacts import ArtifactStore
-    from core.gui.panels.inference.check_results import FIGURE_CAPTIONS, result_block
-    from core.artifacts.store import slug
-    from PySide6.QtWidgets import QWidget
-    from tests._fixtures import qt_app, write_calibration
-    qt_app()
-    host = QWidget()                                 # what the calibration's page is to its result
-    store = ArtifactStore(tmp_path / "Artifacts")
-    names = ["k", "lam", "f_max", "tau", "tau_c", "s", "a", "b", "c", "d", "x_scale", "t_scale", "T"]
-    ident = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR,
-                              results=_calibration_of(names, ks=[0.5] * 13, assumed=["T"]),
-                              figures=("SBC ranks (CDF)", "SBC ranks (histogram)", "TARP coverage"))
-    folder = store.path("calibration", ident)
-    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    region = result_block("calibration", manifest, folder, parent=host,
-                          units={"x_scale": "nm", "t_scale": "ms", "T": "K"})
-    try:
-        assert region.verdict.sentence.plain_text() == (
-            "Calibration: passed. All 13 parameters pass the rank test, and the joint coverage test passes. Made on "
-            "2,000 test datasets at 200 operating points (pairs of time scale and recording length), seed 1840273.")
-        table = region.table_words()
-        assert table.columns == ("Parameter", "Unit", "p-value", "Result", "Remark") and table.right == {2}
-        assert [row[0] for row in table.rows] == [*names, "All together", "A reading, not a test", "Information "
-                                                  "gained", "Its standard error"]
-        assert table.rows[0] == ("k", "", "0.5", "Passes", "")
-        assert table.rows[names.index("t_scale")] == (
-            "t_scale", "ms", "0.5", "Passes", "Rests on the operating points, not the datasets, so it has less power")
-        assert table.rows[names.index("T")] == ("T", "K", "0.5", "Passes", "An assumed input")
-        assert table.rows[13] == ("All together", "", "0.5", "Passes", "The joint coverage test; it passes at p = 0.05 "
-                                                                      "or more")
-        assert table.rows[15:] == (("Information gained", "nats", "2.31", "", ""),
-                                   ("Its standard error", "nats", "0.05", "", "")) and 14 in table.headings
-        assert table.footnote == "Rank test: a parameter passes at p = 0.0038 or more (0.05 divided by 13)."
-        assert [caption.text() for caption, _picture in region.pictures] == [
-            "Rank test, cumulative", "Rank test, histogram", "Joint coverage test"]
-        assert set(FIGURE_CAPTIONS) == {slug("SBC ranks (CDF)"), slug("SBC ranks (histogram)"), slug("TARP coverage")}
-    finally:
-        region.deleteLater()
-    twelve = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR, created=_at(13, 9, 0),
-                               results=_calibration_of(names[:12], ks=[0.5] * 10 + [0.001, 0.002], tarp=0.01,
-                                                       accepted=["truncated"]),
-                               figures=("SBC ranks (CDF)", "another figure"))
-    folder = store.path("calibration", twelve)
-    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    region = result_block("calibration", manifest, folder, parent=host)
-    try:
-        assert region.verdict.sentence.plain_text() == (
-            "Calibration: failed. 2 of 12 parameters fail the rank test: x_scale, t_scale; the joint coverage test "
-            "fails. Made on 2,000 test datasets at 200 operating points (pairs of time scale and recording length), "
-            "seed 1840273. It was made inside the region its posterior was narrowed to.")
-        assert region.verdict.kind == "err"
-        assert region.table_words().footnote == ("Rank test: a parameter passes at p = 0.0042 or more (0.05 divided "
-                                                 "by 12).")
-        assert [caption.text() for caption, _picture in region.pictures] == ["Rank test, cumulative",
-                                                                             "Calibration, figure 2"]
-    finally:
-        host.deleteLater()
-
-
-def test_a_checks_result_is_made_at_the_pages_reading_and_never_as_it_draws(tmp_path, monkeypatch):
-    """A check's result, figures and all, is made at the page's own reading of the disk, never as the page draws: a
-    calibration written while the page is out of sight and read by the screen shows no result and reads no figure when
-    the page is drawn; the page's reading makes it, its figures read; drawn again, or the check opened, it is the same
-    result, kept, and no figure is read again."""
-    from tests._fixtures import readings_of_a_run, write_calibration
-    with _checks_page(tmp_path) as (window, screen, page, store):
-        window.go_to("inference", "prior")
-        _settle()
-        write_calibration(store, screen.session.cfg, posterior=screen.session.posterior.id,
-                          prior=screen.session.inf_prior.id,
-                          figures=("SBC ranks (CDF)", "SBC ranks (histogram)", "TARP coverage"))
-        screen.read_checks()
-        calls = readings_of_a_run(monkeypatch)
-        page.refresh_local_gates()
-        one = page.check_pages["calibration"]
-        assert _row(screen.check_rows(), "calibration").state == "Passed"
-        assert one.result is None and "a record's figures" not in calls, calls
-        window.go_to("inference", "checks")
-        _settle()
-        page.read_facts()
-        assert one.result is not None and len(one.result.pictures) == 3, "the page's reading made no result"
-        made, read = one.result, calls.count("a record's figures")
-        assert read >= 1, calls
-        page.refresh_local_gates()
-        page.open_check("calibration")
-        page.redraw()
-        assert one.result is made and calls.count("a record's figures") == read, calls
-
-
-def test_no_result_is_ever_a_window_of_its_own(tmp_path, monkeypatch):
-    """STANDING. Every result a reading makes, of each check that has one, a record's, the comparison's and a run's from
-    the history, is made inside its check's page, and each check's form stands inside its page before it is shown:
-    none is a window of its own at any moment it is shown, as a widget made with no parent is, shown on the screen as a
-    window as its first words are said. A result that is a verdict alone, the comparison's and a run's, stands in sight
-    on its page."""
-    from core.gui.run import history
-    from core.gui.widgets.form import Form
-    from core.gui.widgets.result_region import ResultRegion
-    from tests._fixtures import write_simulation_set
-    shown, forms = [], []
-    real, real_form = ResultRegion.setVisible, Form.setVisible
-
-    def recorded(region, visible):
-        if visible:
-            shown.append(region.isWindow())
-        real(region, visible)
-
-    def recorded_form(form, visible):
-        if visible:
-            forms.append(form.isWindow())
-        real_form(form, visible)
-
-    monkeypatch.setattr(ResultRegion, "setVisible", recorded)
-    monkeypatch.setattr(Form, "setVisible", recorded_form)
-    with _checks_page(tmp_path, records=_every_record) as (_window, screen, page, store):
-        folder = write_simulation_set(store.kind_dir("simulation"), {"a set of": "the comparison"}, 100,
-                                      complete=True, chi_masked=[(84, 221)] * 100)
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, simulation=folder.name)
-        for at, key in enumerate(("timing", "card_test")):
-            history.write(tmp_path / "runs", {"id": f"2026100812000{at}-check", "word": "Check", "name": "",
-                                              "place": ["inference", "checks"], "records_root": str(store.root),
-                                              "started": _at(8, 12, at), "ended": _at(8, 12, at + 1),
-                                              "outcome": "finished", "check": {"key": key}})
-        page.read_facts()
-        made = sorted(key for key, one in page.check_pages.items() if one.result is not None)
-        decided = [row.key for row in screen.check_rows() if row.record is not None]
-        assert len(decided) >= 6 and made == sorted([*decided, "comparison", "timing", "card_test"]), made
-        assert shown and not any(shown), f"{shown.count(True)} results were shown as windows of their own"
-        assert forms and not any(forms), f"{forms.count(True)} forms were shown as windows of their own"
-        for key in ("comparison", "timing", "card_test"):
-            page.open_check(key)
-            _settle()
-            one = page.check_pages[key]
-            assert one.result.verdict is not None and one.result.isVisibleTo(page), key
-
-
-def test_a_kept_result_is_made_again_when_its_words_would_change(tmp_path, monkeypatch):
-    """A result is kept while it would say the same, and made again at the next reading when what its words say beside
-    its record moved: the calibration's count of the other deciding checks still open, after one of them passed, its
-    figures read again then and only then."""
-    from tests._fixtures import check_results, readings_of_a_run, write_calibration, write_diagnostic
-
-    def records(store, cfg, prior, posterior):
-        write_calibration(store, cfg, posterior=posterior, prior=prior, figures=("SBC ranks (CDF)",))
-        write_diagnostic(store, cfg, diagnostic="probes", variant="band", cell=str(_cell_file()),
-                         **check_results("band"))
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-
-    alone = "Calibration alone does not show that the posterior is sound: {}"
-    with _checks_page(tmp_path, chi=False, records=records, simulation=SET) as (_window, screen, page, store):
-        one = page.check_pages["calibration"]
-        assert one.result.verdict.sentence.plain_text().endswith(alone.format("2 deciding checks are still open."))
-        calls = readings_of_a_run(monkeypatch)
-        page.read_facts()
-        assert calls.count("a record's figures") == 0, "a result that would say the same was made again"
-        posterior, prior = screen.session.posterior.id, screen.session.inf_prior.id
-        entry = check_catalogue.entry("identifiability")
-        write_diagnostic(store, screen.session.cfg, diagnostic=entry.diagnostic, variant=entry.variant,
-                         parents={"posterior": posterior, "prior": prior}, **check_results("identifiability"))
-        page.read_facts()
-        assert one.result.verdict.sentence.plain_text().endswith(alone.format("1 deciding check is still open.")), (
-            one.result.verdict.sentence.plain_text())
-        assert calls.count("a record's figures") == 1, calls
-
-
-def test_a_kept_result_is_made_again_when_the_units_in_use_change(tmp_path):
-    """A record's result says each parameter's unit and the cell's unit of force as the configuration in use names
-    them, so it is kept only while those stay: once the units in use change, the next reading makes the result again in
-    the new ones, and one that would say the same is kept."""
-    from tests._fixtures import check_results, write_calibration, write_diagnostic
-
-    def records(store, cfg, prior, posterior):
-        write_calibration(store, cfg, posterior=posterior, prior=prior,
-                          results=_calibration_of(["k", "x_scale", "t_scale"], ks=[0.5] * 3))
-        write_diagnostic(store, cfg, diagnostic="probes", variant="drive", cell=str(_cell_file()),
-                         **check_results("drive_study"))
-
-    with _checks_page(tmp_path, records=records) as (_window, screen, page, _store):
-        calibration, drive = page.check_pages["calibration"], page.check_pages["drive_study"]
-        made = (calibration.result, drive.result)
-        assert [row[:2] for row in calibration.result.table_words().rows[:2]] == [("k", ""), ("x_scale", "nm")]
-        said = drive.result.verdict.sentence.plain_text()
-        assert screen.session.cfg.force_unit in said, said
-        screen.session.cfg.length_unit, screen.session.cfg.force_unit = "um", "nN"
-        page.read_facts()
-        assert calibration.result is not made[0] and drive.result is not made[1], "a result kept in the old units"
-        assert [row[:2] for row in calibration.result.table_words().rows[:2]] == [("k", ""), ("x_scale", "um")]
-        assert "nN" in drive.result.verdict.sentence.plain_text(), drive.result.verdict.sentence.plain_text()
-        made = (calibration.result, drive.result)
-        page.read_facts()
-        assert (calibration.result, drive.result) == made, "a result that would say the same was made again"
-
-
-def test_the_comparison_is_read_afterwards_from_the_sets_counts_or_the_log(tmp_path, monkeypatch):
-    """With no run live, the comparison after simulating is worked out afresh from the posterior's simulation set: the
-    counts its saved state holds for each batch, summed while there is one pair for each batch done; else, with the set
-    gone, the first total of unusable driven recordings in the posterior's own text. Its page says the two shares and
-    their difference; for a posterior from a narrowing round, that the audit measured the whole prior. While a run is
-    live nothing of the set is read: the page shows what it read last, and while a training is live, that the
-    comparison is counted when its simulation ends."""
-    from core.artifacts import default_store
-    from tests._fixtures import check_results, readings_of_a_run, write_diagnostic, write_simulation_set
-    from tests._look_helpers import _settle
-    from tests._runs import StandIn, masked_line, start_run, training_spec, turn_until
-
-    def records(store, cfg, prior, posterior):
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-
-    app = qt_app()
-    with _checks_page(tmp_path, records=records) as (window, screen, page, store):
-        folder = write_simulation_set(store.kind_dir("simulation"), {"a set of": "the comparison"}, 100,
-                                      complete=True, chi_masked=[(84, 221)] * 100)
-        prior = screen.session.inf_prior
-        screen.session.posterior = _held_posterior(tmp_path, prior=prior, simulation=folder.name, text=(
-            f"10:00:00 info {masked_line(8_400, 20_000, 100, WHOLE)}\n"))
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        assert _row(screen.check_rows(), "comparison").state == "Passed"
-        assert one.result.verdict.sentence.plain_text() == (
-            "Unusable driven recordings, simulation set against the audit: passed. 38.0 % in the simulation set; the "
-            "audit read 37.9 %. The difference is 0.1 points: within 3 is fine, up to 5 look closer, beyond 5 stop.")
-        assert one.result.sentences() == (), "a posterior trained on the whole prior was said to be narrowed"
-        import shutil
-        shutil.rmtree(folder)
-        page.read_facts()
-        assert _row(screen.check_rows(), "comparison").state == "Look closer"
-        assert one.result.verdict.sentence.plain_text().startswith(
-            "Unusable driven recordings, simulation set against the audit: look closer. 42.0 % in the simulation set; "
-            "the audit read 37.9 %. The difference is 4.1 points"), "the posterior's text was not read with the set gone"
-        assert _row(screen.check_rows(), "comparison").state == "Look closer"
-        screen.session.posterior = _held_posterior(tmp_path, prior=prior, ident=OTHER_POSTERIOR, narrowed=True,
-                                                   text=f"10:00:00 info {masked_line(8_400, 22_144, 100, WHOLE)}\n")
-        page.read_facts()
-        assert [fact.sentence for fact in one.result.sentences()] == [
-            "The audit measured the whole prior; this round simulated inside a narrowed region."]
-        calls = readings_of_a_run(monkeypatch)
-        stand_in = StandIn(word="Other run")
-        start_run(window.part("inference").tsnpe_panel, stand_in)
-        shown = one.result
-        page.read_facts()
-        page.stale_store()
-        screen.read_checks()
-        page.refresh_local_gates()
-        _settle()
-        assert calls == [] and one.result is shown, f"read while a run is live: {calls}"
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        _settle()
-        calls.clear()                        # what the run's end read, as the end of every run reads
-        training = StandIn(word="Training")
-        start_run(window.part("inference").tsnpe_panel, training, spec=training_spec(place=("inference", "narrowing")))
-        page.refresh_local_gates()
-        _settle()
-        assert one.result.verdict.sentence.plain_text() == "Counted when simulation ends.", (
-            "the comparison was worked out while a training is live")
-        assert calls == [], f"read while a training is live: {calls}"
-        training.release()
-        turn_until(app, lambda: not controller().is_live())
-
-
-def test_check_3_is_counted_later_only_where_it_applies(tmp_path):
-    """While a training is live, the comparison after simulating says on its page it is counted when the simulation
-    ends only where the check applies: with the frequency response off it does not apply and its page says nothing
-    more."""
-    from tests._runs import StandIn, start_run, training_spec, turn_until
-    app = qt_app()
-    with _checks_page(tmp_path, chi=False) as (window, _screen, page, _store):
-        training = StandIn(word="Training")
-        start_run(window.part("inference").tsnpe_panel, training, spec=training_spec(place=("inference", "narrowing")))
-        page.refresh_local_gates()
-        _settle()
-        one = page.check_pages["comparison"]
-        assert one.state_line.sentence.plain_text().startswith("Does not apply.")
-        assert one.result is None, one.result.verdict.sentence.plain_text()
-        training.release()
-        turn_until(app, lambda: not controller().is_live())
-
-
-def test_check_3_waiting_for_the_audit_says_which_check_to_run(tmp_path):
-    """With the posterior's set counted and no audit of its prior that counts, the comparison after simulating says on
-    its page, with no run live, that there is no audit to compare with, the set's share, and which check of the list to
-    run; not the run's own words for after its end."""
-    from tests._fixtures import write_simulation_set
-    with _checks_page(tmp_path) as (_window, screen, page, store):
-        folder = write_simulation_set(store.kind_dir("simulation"), {"a set of": "the comparison"}, 100,
-                                      complete=True, chi_masked=[(84, 221)] * 100)
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, simulation=folder.name)
-        page.read_facts()
-        assert _row(screen.check_rows(), "comparison").state == "Waiting for the audit"
-        one = page.check_pages["comparison"]
-        assert one.result.verdict.sentence.plain_text() == (
-            "There is no audit of the prior retrain_prior to compare with. The simulation set holds 38.0 % unusable "
-            "driven recordings; run \"Unusable driven recordings: audit\" in this list to compare them.")
-
-
-def test_check_3_is_counted_later_during_a_narrowing_round(tmp_path):
-    """While a narrowing round is live, the comparison after simulating says on its page it is counted when the round's
-    simulation ends, as during a training, and nothing is worked out from the counts read before."""
-    from tests._fixtures import check_results, write_diagnostic, write_simulation_set
-    from tests._runs import StandIn, start_run, training_spec, turn_until
-
-    def records(store, cfg, prior, posterior):
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-
-    app = qt_app()
-    with _checks_page(tmp_path, records=records) as (window, screen, page, store):
-        folder = write_simulation_set(store.kind_dir("simulation"), {"a set of": "the comparison"}, 100,
-                                      complete=True, chi_masked=[(84, 221)] * 100)
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, simulation=folder.name)
-        page.read_facts()
-        one = page.check_pages["comparison"]
-        assert one.result.verdict.sentence.plain_text().startswith(
-            "Unusable driven recordings, simulation set against the audit: passed.")
-        round_ = StandIn(word="Narrowing round")
-        start_run(window.part("inference").tsnpe_panel, round_, spec=training_spec("Narrowing round", place=("inference", "narrowing")))
-        page.refresh_local_gates()
-        _settle()
-        assert one.result.verdict.sentence.plain_text() == "Counted when simulation ends."
-        round_.release()
-        turn_until(app, lambda: not controller().is_live())
-
-
-def _heading_labels(widget) -> list:
-    """Every label in ``widget`` set as a heading: by the heading's class, or at its size or larger."""
-    from PySide6.QtWidgets import QLabel
-    from core.gui import fonts
-    heading = fonts.inter("head")
-    big = heading.pixelSize() if heading.pixelSize() > 0 else heading.pointSizeF()
-    return [label for label in widget.findChildren(QLabel)
-            if label.property("cls") == "head" or (_label_size(label) >= big and label.font().weight() >= heading.weight())]
-
-
-def _every_record(store, cfg, prior, posterior) -> None:
-    """A passing record of each check that writes one, made for what is in use."""
-    from tests._fixtures import check_results, write_calibration, write_diagnostic
-    write_calibration(store, cfg, posterior=posterior, prior=prior,
-                      figures=("SBC ranks (CDF)", "SBC ranks (histogram)", "TARP coverage"))
-    for one in check_catalogue.CHECKS:
-        if one.kind != "diagnostic":
-            continue
-        parents = ({"prior": prior} if one.key == "audit" else {"posterior": posterior, "prior": prior}
-                   if one.key in ("input_use", "identifiability", "fixed_number", "across_prior") else {})
-        write_diagnostic(store, cfg, diagnostic=one.diagnostic,
-                         variant="pooled" if one.key == "fixed_number" else one.variant, parents=parents,
-                         cell=str(_cell_file()) if one.key in ("band", "pin_down", "drive_study") else None,
-                         **check_results(one.key))
-
-
-def test_a_checks_verdict_is_a_message_row_never_a_heading(tmp_path):
-    """STANDING. No check's verdict is a heading, boxed or coloured: with a passing record of every check, no label of
-    the page set as a heading holds "PASS" or "Passed", on the list or on any check's page; each verdict is the first
-    message row of its result, its sentence beginning with the check's name."""
-    from core.gui.widgets.message_row import MessageRow
-    with _checks_page(tmp_path, records=_every_record) as (_window, _screen, page, _store):
-        for key in [None, *(one.key for one in check_catalogue.CHECKS)]:
-            page.open_check(key)
-            loud = [label.text() for label in _heading_labels(page) if label.isVisibleTo(page)
-                    and ("PASS" in label.text() or "Passed" in label.text())]
-            assert loud == [], (key, loud)
-        for key, one in page.check_pages.items():
-            if one.result is None:
-                continue
-            assert isinstance(one.result.verdict, MessageRow), key
-            assert one.result.verdict.sentence.plain_text().startswith(check_readings.said_name(key)), key
 
 
 def test_no_sentence_says_a_posterior_passed_below_every_check_that_applies():
@@ -2157,1305 +1207,7 @@ def test_no_sentence_says_a_posterior_passed_below_every_check_that_applies():
         assert ("passed every deciding check" in sentence) == every, (states, posterior, chi, sentence)
 
 
-@pytest.mark.parametrize("others", [0, 1, 2, "one no run can pass"])
-def test_a_passed_calibration_with_others_open_says_it_alone_is_not_enough(others, tmp_path):
-    """Under a passed calibration, while other deciding checks that apply are still open, its result says the
-    calibration alone does not show the posterior is sound, counting them; with none open it says nothing of it; a
-    check no run can pass for the posterior, its input use when it was trained without keeping its simulations, is not
-    counted among them; a failed calibration never says it."""
-    never = others == "one no run can pass"
-    written = 0 if never else 2 - others
-    from tests._fixtures import check_results, write_calibration, write_diagnostic
-
-    def records(store, cfg, prior, posterior):
-        write_calibration(store, cfg, posterior=posterior, prior=prior)
-        write_diagnostic(store, cfg, diagnostic="probes", variant="band", cell=str(_cell_file()),
-                         **check_results("band"))
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-        for key in ("input_use", "identifiability")[:written]:
-            one = check_catalogue.entry(key)
-            write_diagnostic(store, cfg, diagnostic=one.diagnostic, variant=one.variant,
-                             parents={"posterior": posterior, "prior": prior}, **check_results(key))
-
-    with _checks_page(tmp_path, chi=False, records=records, simulation=None if never else SET) as (
-            _window, screen, page, _store):
-        assert [_row(screen.check_rows(), key).state for key in check_catalogue.DECIDING[3:]].count("Passed") == (
-            1 if never else 3 - others)
-        assert check_lineage.no_run_passes(_row(screen.check_rows(), "input_use"), held=screen.checks_in_use()) is never
-        said = page.check_pages["calibration"].result.verdict.sentence.plain_text()
-        alone = {0: "", 1: " Calibration alone does not show that the posterior is sound: 1 deciding check is still "
-                           "open.",
-                 2: " Calibration alone does not show that the posterior is sound: 2 deciding checks are still open."}
-        assert said == ("Calibration: passed. All 2 parameters pass the rank test, and the joint coverage test passes. "
-                        "Made on 2,000 test datasets at 200 operating points (pairs of time scale and recording "
-                        "length), seed 1840273." + alone[1 if never else others])
-    failed = check_readings.verdict_sentence("calibration", {"body": check_results("calibration", passed=False)},
-                                             others_open=2)
-    assert "alone does not show" not in failed
-
-
-def test_no_passed_or_failed_for_an_informing_check_a_tool_or_a_reduced_record(tmp_path):
-    """STANDING. An informing check or a tool reads "Done" once run, and its result says "done", never "Passed",
-    "Failed", "passed" or "failed", whatever its record holds; a record made at a reduced size is no pass nor failure:
-    its row reads "Not run yet" with why, its page shows no result for it, and its sentence says it does not count."""
-    from tests._fixtures import check_results, write_calibration
-
-    def records(store, cfg, prior, posterior):
-        _every_record(store, cfg, prior, posterior)
-        write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(30, 9, 0),
-                          results=check_results("calibration", n_cal=40, passed=False)["results"])
-
-    informing = [one.key for one in check_catalogue.CHECKS if one.role != "Decides"]
-    with _checks_page(tmp_path, chi=False, records=records) as (_window, screen, page, _store):
-        rows = {row.key: row for row in screen.check_rows()}
-        for key in informing:
-            assert rows[key].state in ("Done", "Not run yet", "Does not apply"), (key, rows[key])
-            one = page.check_pages[key]
-            if one.result is not None:
-                said = one.result.verdict.sentence.plain_text()
-                assert ": done" in said and not {"passed", "failed", "Passed", "Failed"} & set(
-                    said.replace(".", " ").replace(",", " ").split()), (key, said)
-        assert rows["calibration"].state == "Passed", "the older record that counts no longer decided"
-    with _checks_page(tmp_path / "reduced", records=lambda store, cfg, prior, posterior: write_calibration(
-            store, cfg, posterior=posterior, prior=prior,
-            results=check_results("calibration", n_cal=40, passed=False)["results"])) as (_window, screen, page, _s):
-        row = _row(screen.check_rows(), "calibration")
-        assert (row.state, row.record) == ("Not run yet", None)
-        assert row.line == ("Not run yet. Run only at a reduced size (40 test datasets; the usual is 2,000), which "
-                            "does not count.")
-        assert page.check_pages["calibration"].result is None, "a reduced record's result was shown"
-        assert page.check_pages["calibration"].earlier.text().endswith("; does not count")
-    reduced = check_readings.verdict_sentence("calibration", {"body": check_results("calibration", n_cal=40)})
-    assert reduced == ("Calibration: not run yet. Run only at a reduced size (40 test datasets; the usual is 2,000), "
-                       "which does not count.")
-
-
-def test_the_engines_verdict_line_is_shown_only_in_the_full_text(tmp_path, monkeypatch):
-    """STANDING. The engine's verdict line of a calibration, "[verdict] PASS: ...", is never one of the window's words:
-    while the calibration runs and after it, no label of the window and no message of the run's page holds "PASS",
-    and the run's full text holds the line as the engine wrote it."""
-    from PySide6.QtWidgets import QLabel
-    from core import orchestrator
-    from tests._runs import RunText, StandIn, say, turn_until
-    verdict = ("[verdict] PASS: every parameter's rank test at KS p >= 0.05/13 = 0.003846 and the joint coverage test "
-               "at KS p >= 0.05 (calibration seed 1840273)")
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-
-    def shown(window, page) -> list:
-        """Every label of the window in sight that holds "PASS", and every line of the run's page but its full text's."""
-        labels = [label.text() for label in window.findChildren(QLabel)
-                  if label.isVisible() and "PASS" in label.text()
-                  and not page.run_view.full_text.isAncestorOf(label)]
-        return labels
-
-    with _checks_page(tmp_path) as (window, _screen, page, _store):
-        text = RunText(controller())
-        page.open_check("calibration")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        say(app, stand_in, text, verdict)
-        _settle()
-        assert page.results.currentWidget() is page.run_view
-        assert shown(window, page) == [], shown(window, page)
-        assert any(verdict in line for line in page.run_view.full_text.lines()), "the full text lost the line"
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        _settle()
-        assert shown(window, page) == [], shown(window, page)
-
-
-def test_a_record_that_moves_or_cannot_be_read_is_said_and_raises_nothing(tmp_path):
-    """A record that moves under the page, or cannot be read, is read again when Records changes the store, said in
-    words, and raises nothing, the drawing guard silent: a calibration renamed still counts, by its id; a torn manifest
-    is said on the list as a record that counts for no check; a calibration whose manifest holds no results, and one of
-    an older shape, read "Not run yet" saying their record cannot be read; the posterior in use whose record went from
-    under it is checked with what is read, its counts not; and with no posterior every row waits for one."""
-    from core.gui import reported
-    from tests._fixtures import write_calibration
-    kept = {}
-
-    def records(store, cfg, prior, posterior):
-        kept["calibration"] = write_calibration(store, cfg, posterior=posterior, prior=prior, created=_at(12, 14, 5),
-                                                name="first_try")
-
-    with _checks_page(tmp_path, records=records) as (window, screen, page, store):
-        reported.forget()
-        store.rename("calibration", kept["calibration"], "renamed_since")
-        window._store_changed()
-        assert _row(screen.check_rows(), "calibration").state == "Passed", "a renamed record no longer counted"
-        torn = write_calibration(store, screen.session.cfg, posterior=POSTERIOR, prior=PRIOR, created=_at(13, 9, 0))
-        torn_folder = store.path("calibration", torn)
-        (torn_folder / "manifest.json").write_bytes(b'{"kind": "calibration", "id": ')
-        window._store_changed()
-        said = [fact.sentence for fact in page.facts_from_form()]
-        assert f"The record {torn_folder.name} cannot be read, so it counts for no check." in said, said
-        assert _row(screen.check_rows(), "calibration").state == "Passed"
-        for minute, shape in ((0, {"results": {"n_cal": 2000, "cal_n_scales": 200, "num_posterior_samples": 1000}}),
-                              (1, {"verdict": "PASS", "seed": 1})):
-            ident = write_calibration(store, screen.session.cfg, posterior=screen.session.posterior.id,
-                                      prior=screen.session.inf_prior.id, created=_at(14, 9, minute))
-            folder = store.path("calibration", ident)
-            manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-            manifest["body"] = shape
-            (folder / "manifest.json").write_bytes(json.dumps(manifest).encode("utf-8"))
-            window._store_changed()
-            row = _row(screen.check_rows(), "calibration")
-            assert row.state == "Passed", "a record that cannot be read decided"
-            assert f"Its record cannot be read, {_said(_at(14, 9, minute))}; does not count" in (
-                page.check_pages["calibration"].earlier.text().splitlines())
-        posterior = screen.session.posterior
-        import shutil
-        shutil.rmtree(posterior.path)
-        window._store_changed()
-        assert _row(screen.check_rows(), "comparison").line == (
-            "Not compared: the counts of unusable driven recordings could not be read.")
-        screen.session.posterior = None
-        screen.refresh_gates()
-        window._store_changed()
-        assert {row.state for row in screen.check_rows() if row.key in ("calibration", "input_use",
-                                                                         "identifiability")} == {"Waiting for a posterior"}
-        page.open_check("calibration")
-        page.redraw()
-        assert reported.ERRORS == [] and reported.COUNTS == {}, reported.ERRORS
-
-
-def test_the_calibrations_stop_asks_with_keep_it_running_preselected(tmp_path, monkeypatch):
-    """The calibration started from its page is a check's run named for it: its stop button reads "Stop the
-    calibration…", and pressed it asks before it stops anything, "Keep it running" preselected, the other answer drawn
-    as losing work, saying a check writes its record only when it finishes; kept running, nothing stops. The figure it
-    draws stands on its run's page alone: once it is over the page shows no figure area of its own."""
-    from core import orchestrator
-    from tests._dialogs import asked
-    from tests._runs import StandIn, turn_until
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        page.open_check("calibration")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        _settle()
-        stop = page.run_view.stop_button
-        assert stop.text().replace("&", "") == "Stop the calibration…"
-        stop.click()
-        _settle()
-        question = asked()
-        assert (question.title, question.sentence, question.safe, question.loses_work) == (
-            "Stop the calibration?", "A check writes its record only when it finishes, so nothing of this one is kept.",
-            "Keep it running", True)
-        assert question.answers == ("Stop and discard it", "Keep it running") and question.default == "Keep it running"
-        assert controller().is_live() and stand_in.stopped_at is None
-        stand_in.figure("SBC ranks (CDF)")
-        turn_until(app, lambda: page.figure_stack.count() == 1)
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        _settle()
-        assert page.scroller.isAncestorOf(page.figure_stack) and page.figure_stack.count() == 1
-        assert not page.figure_stack.isVisibleTo(page), "the run's figure stood on the page after its run"
-
-
-def test_the_checks_page_writes_nothing_to_the_settings_file(tmp_path, monkeypatch):
-    """STANDING. The Checks page remembers nothing: shown, read, a check opened, its form edited, a check run and the
-    window closed, the keys written are exactly those a session that never opens the Checks page writes, whatever their
-    group: no key of its own, and nothing of a check's form, the calibration's sizes included."""
-    from tests._window_helpers import shown_off_screen
-    from PySide6.QtCore import QSettings
-    from core import orchestrator
-    from tests._runs import StandIn, turn_until
-    written = []
-    real = QSettings.setValue
-    monkeypatch.setattr(QSettings, "setValue", lambda held, key, value: (written.append(key), real(held, key, value)))
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path / "without", shown=False) as (window, _screen, _page, _store):
-        shown_off_screen(window, 1300, 820)
-        window.go_to("inference", "prior")
-        _settle()
-        window._save_state()
-    without, written[:] = set(written), []
-    with _checks_page(tmp_path / "with") as (window, _screen, page, _store):
-        page.open_check("calibration")
-        page.form.rows["n_cal"].widget.setText("40")
-        page.open_check("band")
-        page.open_check("calibration")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        window._save_state()
-    assert without and set(written) == without, (sorted(set(written) - without), sorted(without - set(written)))
-
-
-def test_a_checks_form_is_locked_while_a_run_is_live_whichever_is_in_sight(tmp_path):
-    """STANDING. While a run is live every check's form is locked, the one in sight and every other, a check opened
-    during the run shows its form locked, and the table can still be read and a check opened; when the run ends every
-    form is unlocked, the one in sight at its start included."""
-    from tests._runs import StandIn, start_run, turn_until
-    app = qt_app()
-    with _checks_page(tmp_path) as (window, _screen, page, _store):
-        page.open_check("calibration")
-        stand_in = StandIn(word="Other run")
-        start_run(window.part("inference").tsnpe_panel, stand_in)
-        _settle()
-        assert not any(one.form.isEnabled() for one in page.check_pages.values())
-        assert page.listing.isEnabled() and page.list_detail.isEnabled()
-        page.open_check(None)
-        page.open_check("audit")
-        page.open_check("calibration")
-        assert not page.form.isEnabled() and not page.check_pages["calibration"].form.rows["n_cal"].widget.isEnabled()
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        _settle()
-        assert all(one.form.isEnabled() for one in page.check_pages.values())
-        assert page.check_pages["calibration"].form.rows["n_cal"].widget.isEnabled()
-
-
-def test_the_checks_page_says_the_earlier_steps_changes_not_applied(tmp_path):
-    """A choice of step 2 not applied is said on the list's facts and in the calibration's "Before you start" as a
-    warning naming what the run uses, and the calibration's button stays live: a check reads what the earlier steps
-    hold."""
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        assert [fact for fact in page.facts_from_form() if fact.kind == "warn"] == []
-        prior_page = screen.prior_panel
-        prior_page.bounds_picker.restore_key("master_tier1.txt")
-        prior_page._edited()
-        assert "prior" in screen.pending()
-        sentence = "Step 2, Prior, has changes that are not applied. This run uses what is in use: retrain_prior."
-        assert [(fact.kind, fact.sentence) for fact in page.facts_from_form()] == [("warn", sentence)]
-        page.open_check("calibration")
-        page.redraw()
-        assert ("warn", sentence) in [(fact.kind, fact.sentence) for fact in page.facts_from_form()]
-        assert page.foot.main_button.isEnabled() and page.foot.reason.text() == ""
-
-
-@pytest.mark.parametrize("in_use", ["HOPF", "NADROWSKI"])
-def test_the_checks_read_the_records_of_the_model_in_use_alone(in_use, tmp_path):
-    """The frequency band's and the audit's records count for the model they were made on alone: Nadrowski's records
-    count nothing while another model's configuration and prior are in use, and the other model's count nothing while
-    Nadrowski's are; each row then reads as it reads with no record."""
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import _nad_cfg, check_results, write_diagnostic
-    other = ArtifactStore(tmp_path / "elsewhere")
-
-    def records(store, cfg, prior, posterior):
-        made_on = _nad_cfg(chi_mode=True)
-        if in_use == "NADROWSKI":
-            made_on.model = "HOPF"
-            prior = "20261001T000001"
-        else:
-            cfg.model = "HOPF"
-        write_diagnostic(store, made_on, diagnostic="probes", variant="band", cell=str(_cell_file()),
-                         **check_results("band"))
-        write_diagnostic(store, made_on, diagnostic="probes", variant="mask",
-                         parents={"prior": prior if in_use == "NADROWSKI" else "20261001T000002"},
-                         **check_results("audit"))
-
-    with _checks_page(tmp_path, records=records, posterior=False) as (_window, screen, page, _store):
-        rows = {row.key: row for row in screen.check_rows()}
-        assert (rows["band"].state, rows["band"].line, rows["audit"].state, rows["audit"].line) == (
-            "Not run yet", "Not run yet.", "Not run yet", "Not run yet."), (rows["band"], rows["audit"])
-        assert screen.checks_summary().passed == 0
-    del other
-
-
-def test_a_checks_run_hands_its_plan_and_no_settings(tmp_path, monkeypatch):
-    """The calibration's run is handed the calibration's call, the configuration, the posterior and the prior in use
-    and the form's sizes with a seed drawn afresh at each press; its run is a check named for the calibration, writing
-    one calibration record, and keeps the plan in use and the check's key and sizes, and no settings."""
-    import random
-    from core import orchestrator
-    from core.gui import plans
-    from core.gui.run.controller import RunController
-    seen = {}
-    monkeypatch.setattr(RunController, "dispatch", lambda held, fn, *args, **kwargs: seen.update(
-        fn=fn, args=args, kwargs=kwargs) or True)
-    drawn = iter((1840273, 77))
-    monkeypatch.setattr(random, "randrange", lambda top: next(drawn) if top == 2 ** 31 else 0)
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        screen.plan_source = plans.PlanSource("record", "retrain_prior", None, "", None, {}, ident=PRIOR)
-        page.open_check("calibration")
-        page.form.rows["n_cal"].widget.setText("2500")
-        page._main_clicked()
-        spec = seen["kwargs"]["spec"]
-        assert seen["fn"] is orchestrator.validate_calibration
-        assert seen["args"] == (screen.session.cfg, screen.session.posterior, screen.session.inf_prior)
-        assert (seen["kwargs"]["n_cal"], seen["kwargs"]["cal_n_scales"]) == (2500, 200)
-        assert seen["kwargs"]["seed"] == 1840273 and seen["kwargs"]["provide_fig_sink"] is True
-        assert (spec.word, spec.place, spec.name, spec.stop_button, spec.kinds) == (
-            "Check", ("inference", "checks"), "Calibration", "Stop the calibration…", ("calibration",))
-        assert spec.plan == {"kind": "record", "id": PRIOR, "name": "retrain_prior"} == screen.plan_entry()
-        assert spec.settings is None
-        assert spec.check == {"key": "calibration", "sizes": {"n_cal": 2500, "cal_n_scales": 200,
-                                                              "num_posterior_samples": 1000}}
-        page._main_clicked()
-        assert seen["kwargs"]["seed"] == 77, "the seed of the press before was handed again"
-
-
-def test_a_check_no_run_can_pass_no_longer_holds_the_step_open(tmp_path):
-    """A deciding check that no run can pass for the posterior in use, the input use of a posterior trained without
-    keeping its simulations, the identifiability of one trained without the rotation and the comparison not compared,
-    is shown not passed with its reason and counts in the headline's denominator, but no longer holds the step open:
-    with every other deciding check passed the rail reads "Attention" with the count, Checks is no longer the step in
-    hand and Home goes on to Inference, the headline's sentence names what no run can pass, and the foot goes to
-    Inference. A check a load, a run or a reading can still lift holds the step open as before: the prior of another, a
-    record at a reduced size, one that cannot be read, a comparison waiting for the audit, a comparison whose counts
-    could not be read, a posterior just come into use."""
-    from core.gui import chain
-    from tests._fixtures import check_results, write_calibration, write_diagnostic
-    from tests._runs import masked_none
-    nothing_counted = f"10:00:00 info {masked_none(WHOLE)}\n"     # a posterior whose set counted no driven recording
-
-    def records(store, cfg, prior, posterior):
-        write_diagnostic(store, cfg, diagnostic="probes", variant="band", cell=str(_cell_file()),
-                         **check_results("band"))
-        write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                         **check_results("audit"))
-        write_calibration(store, cfg, posterior=posterior, prior=prior)
-        one = check_catalogue.entry("identifiability")
-        write_diagnostic(store, cfg, diagnostic=one.diagnostic, variant=one.variant,
-                         parents={"posterior": posterior, "prior": prior}, **check_results("identifiability"))
-
-    with _checks_page(tmp_path, records=records, text=nothing_counted) as (window, screen, page, _store):
-        rows = {row.key: row for row in screen.check_rows()}
-        assert (rows["comparison"].state, rows["input_use"].state) == ("Not compared", "Not run yet")
-        assert rows["comparison"].line == "Not compared: no driven recordings were counted."
-        summary = screen.checks_summary()
-        assert (summary.passed, summary.of, summary.open, summary.cannot_pass) == (4, 6, False, 2)
-        assert summary.headline == "4 of 6 deciding checks passed"
-        assert summary.sentence == ("Inference can be run now; no run can pass 'Unusable driven recordings: "
-                                    "simulation set against the audit' or 'Use of each part of the input' for this "
-                                    "posterior.")
-        assert summary.second_line == "2 that no run can pass"
-        checks = screen.step_states()[3]
-        assert (checks.marker, checks.rail_words, checks.done) == ("warn", "Attention: 4 of 6 passed", False)
-        assert chain.step_in_hand(screen.step_states()) == "infer"
-        nxt = chain.next_step(screen.session, screen.step_states(), checks=summary)
-        assert (nxt.heading, nxt.button) == ("Next: run the posterior on a cell or on your recordings", "Open Inference")
-        assert page.foot.main_button.text().replace("&", "") == "Go to Inference"
-        page.open_check("input_use")
-        assert page.check_pages["input_use"].state_line.sentence.plain_text() == (
-            "Not run yet. This posterior was trained without keeping its simulations, and this check reads them.")
-        held = screen.checks_in_use()
-        for lifted in (replace(rows["calibration"], state="Not run yet", record=None,
-                               reason=check_lineage.OTHER_PRIOR_GONE_TEXT),
-                       replace(rows["calibration"], state="Not run yet", record=None,
-                               line="Not run yet. Run only at a reduced size (40 test datasets; the usual is 2,000), "
-                                    "which does not count."),
-                       replace(rows["calibration"], state="Not run yet", record=None,
-                               line=f"Not run yet. {check_readings.UNREADABLE_TEXT}"),
-                       replace(rows["comparison"], state="Waiting for the audit")):
-            assert not check_lineage.no_run_passes(lifted, held=held), lifted
-            found = tuple(lifted if row.key == lifted.key else row for row in screen.check_rows())
-            assert check_lineage.summary(found, held=held).open is True, lifted
-        for unread in (replace(held, set_read=False), replace(held, posterior=None), replace(held, set_counts=None)):
-            assert not check_lineage.no_run_passes(rows["comparison"], held=unread)
-        kept = screen.session.posterior
-        screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, ident=OTHER_POSTERIOR,
-                                                   text=nothing_counted)
-        screen.refresh_gates()
-        assert screen.checks_in_use().set_read is False, "a posterior just come into use was taken for read"
-        assert not check_lineage.no_run_passes(_row(screen.check_rows(), "comparison"), held=screen.checks_in_use())
-        screen.read_checks()
-        assert screen.checks_in_use().set_read is True
-        assert check_lineage.no_run_passes(_row(screen.check_rows(), "comparison"), held=screen.checks_in_use())
-        screen.session.posterior = kept
-        screen.read_checks()
-        window.go_to("home", None)
-        _settle()
-        home = window.part("home")
-        assert home.next_heading.label.text() == "Next: run the posterior on a cell or on your recordings"
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_keyboards_row_of_the_list_stays_in_view(factor, tmp_path):
-    """At the window's least size the list of sixteen rows is higher than the page's view: the row the keyboard moves
-    to, from the first check down to the last and back up, passing over the groups' headings, stands whole in the view
-    with its ring's room, and so does the row it stands on when the Tab key brings the keyboard back to the list."""
-    from PySide6.QtTest import QTest
-    from core.gui import design
-    from core.gui.widgets.page import _ring_room
-    from tests._window_helpers import in_front
-    with text_size(factor), _checks_page(tmp_path, size=(design.scaled(900), design.scaled(600))) as (
-            window, _screen, page, _store):
-        view, port = page.listing.whole.view, page.scroller.viewport()
-        assert view.height() > port.height(), "the list was not higher than its view"
-
-        def row_in_view() -> bool:
-            room = _ring_room()
-            rect = view.visualRect(view.currentIndex()).adjusted(0, -room, 0, room)
-            top = view.viewport().mapTo(port, rect.topLeft()).y()
-            return 0 <= top and top + rect.height() <= port.height()
-
-        checks = len(check_catalogue.CHECKS)
-        with in_front(window):
-            view.setFocus(Qt.TabFocusReason)
-            view.setCurrentIndex(view.model().index(page.listing.row_of[check_catalogue.CHECKS[0].key], 0))
-            _settle()
-            for _ in range(checks - 1):
-                QTest.keyClick(view, Qt.Key_Down)
-                _settle()
-                assert view.currentIndex().row() in page.listing.key_at, "the keyboard stopped on a heading"
-                assert row_in_view(), view.currentIndex().row()
-            assert view.currentIndex().row() == view.model().rowCount() - 1
-            for _ in range(checks - 1):
-                QTest.keyClick(view, Qt.Key_Up)
-                _settle()
-                assert view.currentIndex().row() in page.listing.key_at, "the keyboard stopped on a heading"
-                assert row_in_view(), view.currentIndex().row()
-            assert view.currentIndex().row() == page.listing.row_of[check_catalogue.CHECKS[0].key]
-            view.setCurrentIndex(view.model().index(view.model().rowCount() - 1, 0))
-            page.help_button.setFocus(Qt.TabFocusReason)
-            page.scroller.verticalScrollBar().setValue(0)
-            _settle()
-            QTest.keyClick(page.help_button, Qt.Key_Tab)
-            _settle()
-            assert QApplication.focusWidget() is view and row_in_view()
-
-
-def test_a_groups_heading_is_no_row_a_click_or_the_keyboard_stops_on(tmp_path):
-    """A group's heading stands in the list as its heading and nothing more: a click on it selects nothing and moves no
-    ring onto it, and the arrow keys and Home pass over it to a check's row; Space and Enter act on a check's row."""
-    from PySide6.QtTest import QTest
-    from tests._window_helpers import in_front
-    with _checks_page(tmp_path) as (window, _screen, page, _store):
-        view, headings, rows = page.listing.whole.view, page.listing.headings, page.listing.row_of
-        with in_front(window):
-            view.setFocus(Qt.TabFocusReason)
-            view.setCurrentIndex(view.model().index(rows["calibration"], 0))
-            page.listing.whole.select_row(None)
-            QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=_row_point(view, headings[1]))
-            _settle()
-            assert page.open_key is None and page.listing.whole.selected_row() is None
-            assert view.currentIndex().row() == rows["calibration"], "a click put the ring on a heading"
-            first = rows[check_catalogue.CHECKS[0].key]
-            view.setCurrentIndex(view.model().index(first, 0))
-            QTest.keyClick(view, Qt.Key_Up)
-            assert view.currentIndex().row() == first, "Up stopped on the first group's heading"
-            QTest.keyClick(view, Qt.Key_Home, Qt.ControlModifier)
-            assert view.currentIndex().row() == first, "Home stopped on the first group's heading"
-            last = max(key_row for key_row in page.listing.key_at if key_row < headings[1])
-            view.setCurrentIndex(view.model().index(last, 0))
-            QTest.keyClick(view, Qt.Key_Down)
-            assert view.currentIndex().row() == headings[1] + 1, "Down stopped on a heading"
-            QTest.keyClick(view, Qt.Key_Up)
-            assert view.currentIndex().row() == last, "Up stopped on a heading"
-            QTest.keyClick(view, Qt.Key_Return)
-            _settle()
-            assert page.open_key == page.listing.key_at[last]
-
-
-def test_a_groups_heading_is_drawn_as_a_heading_over_its_checks(tmp_path, monkeypatch):
-    """Each group's heading ("Before the run", "After simulating", "After the fit", "Tools") is drawn as a heading in
-    the whole table and in the narrow one: set as the table's header sets its words, small and semibold, with a little
-    space above it, so that its row stands taller than a check's row of one line by that space; none of its cells can
-    be chosen, so that neither a click nor the arrow keys stop on it; and a check's row is drawn in the body's type."""
-    from PySide6.QtCore import QRect
-    from PySide6.QtGui import QImage, QPainter
-    from PySide6.QtWidgets import QStyleOptionViewItem
-    from core.gui import design
-    from core.gui.widgets import rule_table as rt
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        page.open_check("band")
-        _settle()
-        real = rt._face
-        for table in (page.listing.whole, page.listing.narrow):
-            view, model = table.view, table.view.model()
-            one_line = view.rowHeight(page.listing.row_of["card_test"])          # "Card test": one line anywhere
-            for at in page.listing.headings:
-                cell = model.index(at, 0).data(Qt.UserRole)
-                assert isinstance(cell, rt.TextCell) and cell.heading, (at, cell)
-                assert view.rowHeight(at) == one_line + design.scaled(design.GAP["head_table"]), (
-                    at, view.rowHeight(at))
-                assert all(model.flags(model.index(at, column)) == Qt.NoItemFlags
-                           for column in range(model.columnCount())), at
-            for row, faces in ((page.listing.headings[0], ["title"]), (page.listing.row_of["card_test"], ["text"])):
-                asked = []
-                monkeypatch.setattr(rt, "_face", lambda part, asked=asked: asked.append(part) or real(part))
-                image = QImage(600, 80, QImage.Format_ARGB32)
-                painter = QPainter(image)
-                try:
-                    option = QStyleOptionViewItem()
-                    option.rect = QRect(0, 0, 600, view.rowHeight(row))
-                    view.itemDelegate().paint(painter, option, model.index(row, 0))
-                finally:
-                    painter.end()
-                monkeypatch.setattr(rt, "_face", real)
-                assert asked == faces, (row, asked)
-
-
-def _a_failed_band(store, cfg, _prior, _posterior) -> None:
-    """A frequency band that failed for the master's spontaneous cell: its result is long, its table of every
-    frequency among it."""
-    from tests._fixtures import check_results, write_diagnostic
-    write_diagnostic(store, cfg, diagnostic="probes", variant="band", cell=str(_cell_file()),
-                     **check_results("band", band_holds=False))
-
-
-def _top_in(widget, body) -> int:
-    """Where ``widget``'s top stands in ``body``, the page's scrolling body."""
-    from PySide6.QtCore import QPoint
-    return widget.mapTo(body, QPoint(0, 0)).y()
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_beside_a_long_result_the_list_stands_at_the_top_and_each_row_is_as_tall_as_its_words(factor, tmp_path):
-    """At the window's opening size, beside a check's page whose result is long (a frequency band that failed, its
-    table of every frequency among it), the list of checks stands at the top of its column, level with the page beside
-    it, whatever that page holds. Every row of the list a check's page stands beside is as tall as its words take as
-    they are drawn, the name of a row that is not selected in the body's weight: no row keeps the room of a line its
-    words do not take."""
-    from core.gui import design
-    from core.gui.widgets import rule_table as rt
-    with text_size(factor), _checks_page(tmp_path, posterior=False, records=_a_failed_band,
-                                         size=(design.scaled(1300), design.scaled(820))) as (_window, _screen, page,
-                                                                                            _store):
-        page.open_check("band")
-        _settle()
-        detail, body, table = page.check_pages["band"], page.scroller.body, page.listing.narrow
-        assert page.list_detail.beside() and detail.height() > table.height(), (
-            "the band's page did not stand beside the list, taller than it")
-        assert abs(_top_in(table, body) - _top_in(detail, body)) <= 4, (
-            factor, _top_in(table, body), _top_in(detail, body))
-        view = page.listing.narrow.view
-        line, pad = design.scaled(design.TYPE["body"][1]), design.scaled(design.SIZE["table_pad"])
-        marker = design.scaled(design.SIZE["marker"]) + design.scaled(design.SIZE["state_gap"])
-        count = view.model().columnCount()
-        for row, key in page.listing.key_at.items():
-            if row == page.listing.row_of["band"]:
-                continue                     # the open check's row, its name set semibold
-            name, state = (view.model().index(row, column).data(Qt.UserRole) for column in range(2))
-            lead, gap = rt._pads(0, count)
-            lines = rt._wrapped(name.text, rt._face("text"), view.columnWidth(0) - lead - gap, line)[1]
-            if isinstance(state, rt.StateCell):
-                lead, gap = rt._pads(1, count)
-                lines = max(lines, rt._wrapped(state.word, rt._face("word"), view.columnWidth(1) - lead - gap - marker,
-                                               line)[1])
-            want = max(lines * line + 2 * pad, design.scaled(design.SIZE["table_row"]))
-            assert view.rowHeight(row) == want, (factor, key, view.rowHeight(row), want)
-
-
-def test_a_drawing_keeps_the_keyboards_row_and_the_open_checks_row(tmp_path):
-    """The list drawn again, at a reading or as the page draws, keeps the row the keyboard is on, by its check, in the
-    whole list and beside a check's page; and beside a check's page the open check's row stays selected."""
-    from tests._window_helpers import in_front
-    with _checks_page(tmp_path, size=(1400, 820)) as (window, _screen, page, _store):
-        whole, rows = page.listing.whole.view, page.listing.row_of
-        with in_front(window):
-            whole.setFocus(Qt.TabFocusReason)
-            whole.setCurrentIndex(whole.model().index(rows["identifiability"], 0))
-            page.read_facts()
-            page.refresh_local_gates()
-            assert whole.currentIndex().row() == rows["identifiability"], "a drawing dropped the keyboard's row"
-            page.open_check("calibration")
-            _settle()
-            narrow = page.listing.narrow
-            narrow.view.setFocus(Qt.TabFocusReason)
-            narrow.view.setCurrentIndex(narrow.view.model().index(rows["band"], 0))
-            page.read_facts()
-            assert narrow.view.currentIndex().row() == rows["band"], "a drawing dropped the keyboard's row"
-            assert narrow.selected_row() == rows["calibration"], "a drawing dropped the open check's row"
-
-
-def test_the_tab_key_follows_a_checks_page_moved_by_a_resize(tmp_path):
-    """A check opened, then the window made narrower and wider across the width where its page moves between beside the
-    list and its place: each time the Tab key goes from the heading's button on as the page now stands, to "All
-    checks" with the page in the list's place, to the list beside the page."""
-    from PySide6.QtTest import QTest
-    from core.gui import design
-    from tests._window_helpers import in_front
-    with _checks_page(tmp_path, size=(design.scaled(1400), design.scaled(820))) as (window, _screen, page, _store):
-        page.open_check("band")
-        _settle()
-        assert page.list_detail.beside()
-        with in_front(window):
-            for width, beside, after in ((900, False, page.list_detail.back), (1400, True, page.listing.narrow.view),
-                                         (900, False, page.list_detail.back)):
-                window.resize(design.scaled(width), design.scaled(820))
-                _settle()
-                assert page.list_detail.beside() is beside, width
-                page.help_button.setFocus(Qt.TabFocusReason)
-                QTest.keyClick(page.help_button, Qt.Key_Tab)
-                _settle()
-                assert QApplication.focusWidget() is after, (width, QApplication.focusWidget())
-
-
-def test_a_checks_button_reads_run_again_once_any_record_of_it_exists(tmp_path):
-    """The calibration's button reads "Run again" once a record of it exists, one at a reduced size that does not count
-    among them; with none, its own words."""
-    from tests._fixtures import check_results, write_calibration
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        page.open_check("calibration")
-        assert page.foot.main_button.text().replace("&", "") == "Run the calibration"
-
-    def records(store, cfg, prior, posterior):
-        write_calibration(store, cfg, posterior=posterior, prior=prior,
-                          results=check_results("calibration", n_cal=40)["results"])
-
-    with _checks_page(tmp_path / "reduced", records=records) as (_window, screen, page, _store):
-        assert _row(screen.check_rows(), "calibration").state == "Not run yet"
-        page.open_check("calibration")
-        assert page.foot.main_button.text().replace("&", "") == "Run again"
-
-
-def test_a_checks_page_tells_its_form_the_width_it_stands_in(tmp_path):
-    """A check's page, told the width it stands in beside the list or in its place, tells its form the same, so that a
-    form that lays itself out by its width is laid out for it."""
-    from core.gui import design
-    with _checks_page(tmp_path, size=(design.scaled(1400), design.scaled(820))) as (window, _screen, page, _store):
-        one = page.check_pages["calibration"]
-        told, page_fit = [], one.fit
-        one.fit = lambda width: (told.append(width), page_fit(width))[1]
-        page.open_check("calibration")
-        _settle()
-        assert told and one.form._width == told[-1], (told, one.form._width)
-        window.resize(design.scaled(900), design.scaled(820))
-        _settle()
-        assert one.form._width == told[-1] == page.list_detail._width, (told, one.form._width)
-
-
-def test_the_two_readings_of_the_checks_are_made_only_where_they_are_needed(tmp_path, monkeypatch):
-    """At a reading, the label of the prior the posterior was trained on is read only when the engine refuses the pair,
-    and of the checks' records only the text of the one that decides what the observations can pin down is read."""
-    from core.gui import check_lineage as lineage
-    from core.gui.screens import inference_screen
-    with _checks_page(tmp_path, records=_every_record) as (_window, screen, page, _store):
-        labels, texts = [], []
-        real_label, real_text = inference_screen.prior_label, lineage.read_text
-        monkeypatch.setattr(inference_screen, "prior_label", lambda *args: (labels.append(args), real_label(*args))[1])
-        monkeypatch.setattr(lineage, "read_text", lambda folder: (texts.append(folder), real_text(folder))[1])
-        page.read_facts()
-        decides = _row(screen.check_rows(), "pin_down").record.folder
-        records = {record.folder for record in screen.checks_held.records}
-        assert labels == [], "the label was read with the pair taken"
-        assert [folder for folder in texts if folder in records] == [decides], texts
-
-
-def test_each_checks_page_is_made_inside_the_list_out_of_sight_and_reading_nothing(tmp_path, monkeypatch):
-    """The twelve check pages are made with the list, each its page's child from the start and out of sight until it
-    is opened, with a form of its own, in sight only while it holds rows; the list's own form holds nothing and stands
-    out of sight; and building the page reads nothing and starts no timer."""
-    from PySide6.QtCore import QTimer
-    from core.gui.panels.inference.check_page import CheckPage
-    from core.gui.panels.inference.validate_tab import ValidatePanel
-    from tests._fixtures import build_step_page, build_window, qt_app, readings_of_a_run
-    qt_app()
-    window = build_window()
-    window.part("inference")
-    calls = readings_of_a_run(monkeypatch)
-    page = build_step_page(ValidatePanel, window=window, step="checks")
-    _settle()
-    assert calls == [] and not [timer for timer in page.findChildren(QTimer) if timer.isActive()]
-    assert list(page.check_pages) == [one.key for one in check_catalogue.CHECKS]
-    for key, one in page.check_pages.items():
-        assert isinstance(one, CheckPage) and one.parent() is page and one.isHidden(), key
-        assert one.form.isHidden() == (not one.form.rows), key
-    assert not page._own_form.rows and page._own_form.isHidden()
-
-
-#: The walk of the Checks list at the larger size, run alone in a process of its own.
-CHECKS_WALKED_ALONE = ("tests/test_pages.py::test_tab_walks_the_page_in_view_at_every_size"
-                       "[(1300, 820)-1.0-checks-the calibration open-fold shut]")
-
-
-def test_the_checks_lists_walk_run_alone_ends_its_process_cleanly(tmp_path):
-    """The walk of the Checks list with the calibration's page open beside it, run alone in a process of its own, ends
-    that process as a test run ends. Twelve check pages, each with a form, stand in the window: a page with a form made
-    with no parent and never shown, standing while the program's style sheet was changed and put back and let go after
-    its window, once corrupted the process's memory as the test ended (the exit 0xC0000374). The process sees the card
-    as the run that starts it does. It is a canary of that crash and no more: it does not make the crash happen, and
-    the rule that every check's page is made inside the list is held by the test of how the pages are made."""
-    import os
-    import subprocess
-    root = Path(__file__).resolve().parents[1]
-    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "KMP_DUPLICATE_LIB_OK": "TRUE",
-                   "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
-    for name in ("PRISM_VRAM_CEILING_GIB", "PYTEST_CURRENT_TEST", "PYTEST_ADDOPTS"):
-        environment.pop(name, None)
-    (tmp_path / "Artifacts").mkdir()
-    child = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", CHECKS_WALKED_ALONE],
-                           cwd=root, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=300)
-    code = child.returncode & 0xFFFFFFFF
-    assert code == 0, (f"the process ended with 0x{code:08X}" + (", a corrupted heap" if code == 0xC0000374 else ""),
-                       child.stdout[-2000:], child.stderr[-2000:])
-    assert "1 passed" in child.stdout, child.stdout[-2000:]
-
-
 # ── the forms and runs of the checks ──
-#: The cell file a check that reads one is given, in the model's own folder: one that loads on the master bounds file.
-CELL_KEY = "master_spont.txt"
-#: What a dispatch is handed that is the controller's and no argument of the stage.
-_CONTROLLERS = ("spec", "host", "on_result", "provide_fig_sink")
-#: Each check whose form is built: its stage by the module that holds it and its name there, and what the stage is
-#: handed at the form's usual values (the calibration's seed, left blank, drawn) and at changed ones, each by the
-#: stage's own name, the cell typed and the name and note as a press hands them.
-_HANDED = {
-    "band": (("core.diagnostics.probes", "probe_band"), {"lengths": None, "repeats": 24, "seed": 0},
-             {"probe_lengths": "1, 2.5", "band_repeats": "30", "probe_seed": "7"},
-             {"lengths": [1.0, 2.5], "repeats": 30, "seed": 7}),
-    "audit": (("core.diagnostics.probes", "probe_mask"), {"num_runs": 100, "run_size": 32, "seed": 0},
-              {"mask_num_runs": "120", "mask_run_size": "16", "probe_seed": "3"},
-              {"num_runs": 120, "run_size": 16, "seed": 3}),
-    "calibration": (("core.orchestrator", "validate_calibration"),
-                    {"n_cal": 2000, "cal_n_scales": 200, "num_posterior_samples": 1000, "seed": 1840273},
-                    {"n_cal": "2500", "cal_n_scales": "150", "num_posterior_samples": "500", "seed": "11"},
-                    {"n_cal": 2500, "cal_n_scales": 150, "num_posterior_samples": 500, "seed": 11}),
-    "input_use": (("core.diagnostics.ablation", "channel_ablation"), {"rows": 200_000, "n_sweep": 33},
-                  {"rows": "1000", "n_sweep": "5"}, {"rows": 1000, "n_sweep": 5}),
-    "identifiability": (("core.diagnostics.identifiability", "identifiability_rotation"), {"n_worst": 3, "top_n": 4},
-                        {"n_worst": "2", "top_n": "6"}, {"n_worst": 2, "top_n": 6}),
-}
-
-
-def _engine(where):
-    import importlib
-    module, name = where
-    return getattr(importlib.import_module(module), name)
-
-
-def _ready(page, key) -> None:
-    """The check ``key`` open, its form at its usual values but a cell chosen where it reads one."""
-    from core.gui.panels.inference import check_forms
-    page.open_check(key)
-    picker = check_forms.cell_picker(page.check_pages[key].form)
-    if picker is not None:
-        picker.restore_key(CELL_KEY)
-    page.redraw()
-
-
-def _tripwire(monkeypatch) -> dict:
-    """The run controller's start, recording what it is handed and starting nothing."""
-    from core.gui.run.controller import RunController
-    seen = {"calls": 0}
-
-    def started(held, fn, *args, **kwargs):
-        seen.update(fn=fn, args=args, kwargs=kwargs, calls=seen["calls"] + 1)
-        return True
-    monkeypatch.setattr(RunController, "dispatch", started)
-    return seen
-
-
-@pytest.mark.parametrize("key", list(_HANDED))
-def test_each_deciding_check_hands_its_stage_the_forms_arguments(key, tmp_path, monkeypatch):
-    """A press of a deciding check hands its own stage, by the stage's own names, what its form holds: at the usual
-    values and at changed ones, with the record's name and note, the figures' sink asked for, and the configuration,
-    the posterior and the prior as the stage takes them; no setting of the engine is written."""
-    import random
-    from core import config
-    from core.gui.panels.inference import check_forms
-    seen = _tripwire(monkeypatch)
-    monkeypatch.setattr(random, "randrange", lambda top: 1840273 if top == 2 ** 31 else 0)
-    where, usual, typed, changed = _HANDED[key]
-    settings = {name: repr(value) for name, value in vars(config).items() if name.isupper()}
-    with _checks_page(tmp_path, simulation=SET) as (_window, screen, page, _store):
-        session = screen.session
-        _ready(page, key)
-        for values, wanted in ((None, usual), (typed, changed)):
-            form = page.check_pages[key].form
-            if values is not None:
-                for setting, text in values.items():
-                    form.rows[setting].widget.setText(text)
-                form.names.name.setText("a_check")
-                form.names.note.setText("why it was run")
-            page._main_clicked()
-            assert seen["fn"] is _engine(where), (key, seen.get("fn"))
-            handed = {name: value for name, value in seen["kwargs"].items() if name not in _CONTROLLERS}
-            named = ("a_check", "why it was run") if values is not None else ("", "")
-            assert handed == {**wanted, "name": named[0], "note": named[1]}, (key, handed)
-            assert seen["kwargs"]["spec"].check == {"key": key, "sizes": check_forms.sizes_of(key, form)}, key
-            assert seen["kwargs"]["provide_fig_sink"] is True
-            given = {"band": 1, "audit": 2, "calibration": 3, "input_use": 2, "identifiability": 2}[key]
-            assert len(seen["args"]) == given, seen["args"]
-            if key in ("band", "audit"):
-                assert seen["args"][0] is not session.cfg and seen["args"][0].chi_mode is True
-            else:
-                assert seen["args"][0] is session.cfg
-            assert seen["args"][1:] == {"band": (), "audit": (session.inf_prior,),
-                                        "calibration": (session.posterior, session.inf_prior),
-                                        "input_use": (session.posterior,),
-                                        "identifiability": (session.posterior,)}[key]
-    assert {name: repr(value) for name, value in vars(config).items() if name.isupper()} == settings
-
-
-@pytest.mark.parametrize("limits", ["a bounds file", "limits typed by hand"])
-def test_a_check_builds_its_own_configuration_and_never_writes_the_sessions(limits, tmp_path, monkeypatch):
-    """The frequency band, the audit and the drive study run on a configuration of their own, made as the session's was,
-    from the step 1 settings applied and the bounds file in use or the limits typed by hand, the first two with the
-    frequency response and the drive study without it, on the session configuration's device: the cell is loaded on it
-    alone, the audit's holds none, and the session's configuration and its step 1 settings are as they were."""
-    from collections import OrderedDict
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        held = screen.session.cfg
-        if limits == "limits typed by hand":
-            held = screen.session.draft.make_config(bounds_dicts=tuple(
-                OrderedDict((name, (None, ends)) for name, (_value, ends) in section.items())
-                for section in (held.params_dict, held.rescale_params, held.force_params_dict)), hw=held.hw)
-            screen.session.cfg = held
-            assert "bounds" not in held.sources
-        before = {name: repr(getattr(held, name)) for name in (
-            "sources", "params_dict", "rescale_params", "force_params_dict", "chi_mode", "T_obs")}
-        draft, drafted = screen.session.draft, repr(screen.session.draft)
-        for key in ("band", "audit", "drive_study"):
-            _ready(page, key)
-            page._main_clicked()
-            made = seen["args"][0]
-            assert made is not held and made.chi_mode is (key != "drive_study"), key
-            assert made.hw.device == held.hw.device, key
-            assert [(name, ends) for name, (_v, ends) in made.params_dict.items()] == [
-                (name, ends) for name, (_v, ends) in held.params_dict.items()], key
-            assert made.sources.get("bounds") == held.sources.get("bounds"), key
-            assert (made.sources.get("cell") is not None) == (key != "audit"), (key, made.sources)
-        assert {name: repr(getattr(held, name)) for name in before} == before
-        assert screen.session.draft is draft and repr(draft) == drafted, "the step 1 settings were written"
-
-
-def test_the_calibrations_seed_left_blank_is_drawn_and_named_in_its_result(tmp_path, monkeypatch):
-    """The calibration's seed opens blank: a press draws one afresh and hands it, so that its record names it, and the
-    next press draws another; a seed typed is handed as typed."""
-    import random
-    seen = _tripwire(monkeypatch)
-    drawn = iter((1840273, 77))
-    monkeypatch.setattr(random, "randrange", lambda top: next(drawn) if top == 2 ** 31 else 0)
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        _ready(page, "calibration")
-        assert page.form.rows["seed"].widget.text() == "" and page.form.rows["seed"].at_usual()
-        page._main_clicked()
-        assert seen["kwargs"]["seed"] == 1840273
-        page._main_clicked()
-        assert seen["kwargs"]["seed"] == 77
-        page.form.rows["seed"].widget.setText("5")
-        page._main_clicked()
-        assert seen["kwargs"]["seed"] == 5
-    region = check_results_block(tmp_path, seed=1840273)
-    assert ", seed 1840273" in region, region
-
-
-def check_results_block(tmp_path, *, seed) -> str:
-    """The verdict of a calibration's result whose record holds ``seed``."""
-    from core.gui.check_readings import verdict_sentence
-    return verdict_sentence("calibration", {"body": {"results": _calibration_of(["k"], ks=[0.5], seed=seed)}})
-
-
-#: Every number of the deciding checks' forms that a rule holds, with what it is typed as, the line under its field and
-#: what a press would be refused with: blank, below its least and, for a seed, beyond the one rule of a seed.
-#: What each kind of field is typed with that a rule refuses: a whole number blank and one below its least; a real
-#: number blank, at 0 and below; a list of numbers holding a word, a 0, a number below 0 and a separator alone; a seed
-#: blank (but the calibration's, which a press draws), below 0 and beyond the largest the rule takes.
-_TYPED = {"whole": lambda one: ("", str(one.least - 1)), "epochs": lambda one: ("", str(one.least - 1)),
-          "number": lambda one: ("", "0", "-1"),
-          "lengths": lambda one: ("x", "0", "-1", ","), "seed": lambda one: ("", "-1", str(2 ** 64)),
-          "blank_seed": lambda one: ("-1", str(2 ** 64))}
-_BROKEN = [(key, one.setting, text)
-           for key, rows in __import__("core.gui.panels.inference.check_forms", fromlist=["FORMS"]).FORMS.items()
-           for one in rows if one.kind in _TYPED for text in _TYPED[one.kind](one)]
-
-
-def _broken_line(one, text, *, added=0) -> str:
-    """The line under the field of the row ``one`` typed with ``text``, in the window's words from its label."""
-    from core.gui import fields as gui_fields
-    from core.rng import SEED_MAX
-    label = one.label or gui_fields.label(one.setting)
-    if one.kind == "lengths":
-        return (f"{label} must be numbers separated by commas or spaces." if text in ("x", ",")
-                else f"{label} must each be greater than 0.")
-    if not text:
-        return "Type a recording length." if one.setting == "t_obs" else f"{label} is blank."
-    if "seed" in one.kind:
-        return f"{label} must be a whole number from 0 to {SEED_MAX - added}."
-    if one.kind == "number":
-        return f"{label} must be greater than 0."
-    return f"{label} must be at least {one.least}."
-
-
-@pytest.mark.parametrize("key, setting, text", _BROKEN, ids=[f"{key}-{setting}-{text or 'blank'}"
-                                                             for key, setting, text in _BROKEN])
-def test_a_blank_or_bad_number_is_said_under_its_field_and_blocks(key, setting, text, tmp_path, monkeypatch):
-    """Every number, list of numbers and seed of every check's form, blank or breaking its stage's rule (the least read
-    from its row), is said under its field in the window's words, from its row's label, the rule decided by the stage's
-    own (``require_at_least``, ``require_positive``, ``require_seed``); the button is greyed "Cannot start yet: a setting
-    cannot be used."; a press dispatches nothing, and a start reached all the same is refused under the field's key in
-    the stage's own sentence, or, for a list that holds no numbers, which no rule of the stage can be handed, in the
-    line's."""
-    from core.gui.panels.inference import check_forms
-    seen = _tripwire(monkeypatch)
-    refused = []
-    # with the frequency response, but for identifiability across the prior, which does not apply with it
-    with _checks_page(tmp_path, chi=key != "across_prior", simulation=SET) as (_window, _screen, page, _store):
-        _ready(page, key)
-        if setting != "t_obs" and "t_obs" in page.form.rows:
-            _typed_into(page.form, {"t_obs": "2.5"})
-        one = next(row for row in check_forms.FORMS[key] if row.setting == setting)
-        row = page.form.rows[setting]
-        row.widget.setText(text)
-        page.redraw()
-        repeats = page.form.rows["repeats"].value() - 1 if one.adds else 0
-        line = _broken_line(one, text, added=repeats)
-        assert (row.line.kind, row.line.words) == ("err", line), (row.line.kind, row.line.words)
-        assert not page.foot.main_button.isEnabled()
-        assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
-        page._main_clicked()
-        assert seen["calls"] == 0
-        page._refusal = refused.append
-        getattr(page, f"_start_{key}")()
-        assert seen["calls"] == 0 and len(refused) == 1 and refused[0].field == setting, refused
-        if one.kind == "lengths" and text in ("x", ","):
-            assert refused[0].message == line
-        else:
-            assert refused[0].message != line and refused[0].message.startswith("The "), refused[0].message
-
-
-def test_the_repeated_calibrations_largest_seed_leaves_room_for_every_repeat(tmp_path, monkeypatch):
-    """The calibration repeated at fixed numbers seeds its repeat r at its seed and r, so its seed is held to the one
-    rule of a seed for its last repeat too, the engine's own rule called on that one: at 10 repeats the largest seed
-    that passes is nine below the largest the rule takes, and the line under the field says the bound the repeats leave;
-    at one repeat the largest itself passes."""
-    from core.rng import SEED_MAX
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path, simulation=SET) as (_window, _screen, page, _store):
-        _ready(page, "fixed_number")
-        row = page.form.rows["seed"]
-        row.widget.setText(str(SEED_MAX - 8))
-        page.redraw()
-        assert (row.line.kind, row.line.words) == ("err", f"Seed must be a whole number from 0 to {SEED_MAX - 9}.")
-        page._main_clicked()
-        assert seen["calls"] == 0
-        row.widget.setText(str(SEED_MAX - 9))
-        page._main_clicked()
-        assert seen["calls"] == 1 and seen["kwargs"]["seed"] == SEED_MAX - 9
-        page.form.rows["repeats"].widget.setText("1")
-        row.widget.setText(str(SEED_MAX))
-        page._main_clicked()
-        assert seen["calls"] == 2 and seen["kwargs"]["seed"] == SEED_MAX
-
-
-#: What "Before you start" says of each deciding check at its usual sizes, after its time and with the memory lines
-#: where the check simulates on the graphics card.
-_COUNTS = {"band": "Simulates 24 recordings at each recording length and frequency of the band: five lengths chosen "
-                   "for this cell.",
-           "audit": "Simulates 100 batches of 32, as training would: 3,200 simulations.",
-           "calibration": "Simulates 200 batches, holding 2,000 test datasets, then draws 1,000 samples for each.",
-           "input_use": "Reads records and simulates nothing; takes seconds.",
-           "identifiability": "Reads records and simulates nothing; takes seconds.",
-           "pin_down": "Simulates 32 recordings for each comparison and 128 for the noise level.",
-           "fixed_number": "Runs 10 calibrations of 2,000 test datasets each, about 10 times the calibration's time.",
-           "drive_study": "Simulates 16 recordings at each of 17 strengths.",
-           "across_prior": "Simulates at 6 points across the prior, at each as the check of what the observations can "
-                           "pin down does at one."}
-
-
-@pytest.mark.parametrize("key", list(_COUNTS))
-def test_before_you_start_says_the_counts_the_time_the_memory_and_what_is_written(key):
-    """In its order: what the run simulates or reads, in counts; how long it took here last at these sizes, or that it
-    was not timed here; the memory limit and the last run, for a check that simulates on the card and for no other;
-    that nothing else can run meanwhile; and the one record it writes."""
-    from core.gui.panels.inference import check_forms
-    sizes = {one.setting: one.usual for one in check_forms.FORMS[key] if one.kind not in check_forms.NOT_SIZES}
-    memory = ("Memory limit: none.", "The last run on this computer ran with no limit.")
-    said = check_forms.before_you_start(key, sizes=sizes, last=None, memory=memory)
-    card = key not in ("input_use", "identifiability")
-    assert [(fact.kind, fact.sentence) for fact in said] == [
-        ("info", _COUNTS[key]), ("info", "Not timed on this computer yet."),
-        *([("info", " ".join(memory))] if card else []),
-        ("info", "Nothing else can run until it ends."), ("info", "One record, under Records.")]
-    last = {"check": {"key": key, "sizes": sizes, "seconds": 43 * 60 + 20}}
-    assert check_forms.before_you_start(key, sizes=sizes, last=last, memory=())[1].sentence == (
-        "Took 43 minutes here last time at these sizes.")
-    if key == "band":
-        typed = check_forms.before_you_start(key, sizes={**sizes, "probe_lengths": [1.0, 2.0, 3.0]}, last=None,
-                                             memory=())
-        assert typed[0].sentence == ("Simulates 24 recordings at each recording length and frequency of the band: 3 "
-                                     "recording lengths.")
-
-
-def test_a_checks_time_is_this_computers_own_from_the_history(tmp_path, monkeypatch):
-    """How long a check took is read from this computer's finished runs of it, held from the page's reading: two runs at
-    two sizes on this computer, and the form edited from one to the other, says each its own time, reading nothing at
-    the edit; at a third size, and for a run on another computer only, it was not timed here."""
-    from core.gui.memory_limit import computer
-    from core.gui.run import history
-    from tests._fixtures import readings_of_a_run
-    here = computer()
-
-    def ran(at, n_cal, seconds, on):
-        history.write(tmp_path / "runs", {
-            "id": f"2026100812000{at}-check", "word": "Check", "name": "Calibration", "place": ["inference", "checks"],
-            "records_root": str(tmp_path / "Artifacts"), "started": _at(8, 12, at), "ended": _at(8, 13, at),
-            "outcome": "finished", "memory_limit": {"gib": None, "source": "none", "computer": on},
-            "check": {"key": "calibration", "sizes": {"n_cal": n_cal, "cal_n_scales": 200,
-                                                      "num_posterior_samples": 1000}, "seconds": seconds}})
-
-    ran(1, 2000, 43 * 60, here)
-    ran(2, 1000, 20 * 60, here)
-    ran(3, 3000, 90 * 60, "another computer")
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        page.open_check("calibration")
-        page.read_facts()
-
-        def time_said():
-            return next(fact.sentence for fact in page.facts_from_form()
-                        if "here last time" in fact.sentence or fact.sentence.startswith("Not timed"))
-
-        assert time_said() == "Took 43 minutes here last time at these sizes."
-        calls = readings_of_a_run(monkeypatch)
-
-        def edited(text):
-            """``n_cal`` typed, and a reading the edit started fired at once rather than after its pause."""
-            page.form.rows["n_cal"].widget.setText(text)
-            if page.read_timer.isActive():
-                page.read_timer.timeout.emit()
-            return time_said()
-
-        assert edited("1000") == "Took 20 minutes here last time at these sizes."
-        assert edited("3000") == "Not timed on this computer yet."
-        assert edited("1500") == "Not timed on this computer yet."
-        _settle()
-        assert calls == [], calls
-
-
-def test_the_input_use_refusals_are_shown_as_refusals_naming_the_saved_posterior(tmp_path, monkeypatch):
-    """A refusal the input-use check gives under the posterior's key is shown as every refusal is: "Check your inputs",
-    the engine's sentence, and where to fix it, "Saved posterior" in step 3; the run's page says no failure, and the
-    check's state is as it was."""
-    from core.diagnostics import ablation
-    from core.refusals import Refusal
-    from tests._dialogs import asked
-    from tests._runs import StandIn, turn_until
-    sentence = "Posterior 'retrain' names no simulation cache, so checkpointing was off for its training run."
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(ablation, "channel_ablation", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path, simulation=SET) as (_window, screen, page, _store):
-        before = _row(screen.check_rows(), "input_use").state
-        _ready(page, "input_use")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        stand_in.fail(Refusal(sentence, field="posterior"))
-        turn_until(app, lambda: not controller().is_live())
-        _settle()
-        box = asked()
-        assert (box.kind, box.title, box.sentence, box.beneath) == (
-            "refusal", "Check your inputs", sentence, "Set it in 'Saved posterior' in step 3, Training.")
-        assert controller().status.outcome is None, "the refusal was told as a failed run"
-        page.read_facts()
-        assert _row(screen.check_rows(), "input_use").state == before
-
-
-@pytest.mark.parametrize("ending", ["refused", "failed", "stopped", "pressed twice"])
-def test_a_check_that_ends_any_way_but_well_leaves_the_state_as_it_was(ending, tmp_path, monkeypatch):
-    """A check refused, failed or stopped, or pressed twice as it starts, keeps nothing and starts no second run: one
-    dispatch, no record written, its row's state and the headline as they were."""
-    from core import orchestrator
-    from core.refusals import Refusal
-    from tests._dialogs import answer_in_turn
-    from tests._runs import StandIn, turn_until
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path) as (_window, screen, page, store):
-        before = (_row(screen.check_rows(), "calibration").state, screen.checks_summary().headline)
-        _ready(page, "calibration")
-        page._main_clicked()
-        if ending == "pressed twice":
-            page._main_clicked()
-        assert stand_in.started.wait(5)
-        if ending == "refused":
-            stand_in.fail(Refusal("The number of calibration datasets must be at least 1; got 0.", field="n_cal"))
-        elif ending == "failed":
-            stand_in.fail(RuntimeError("the simulation broke"))
-        elif ending == "stopped":
-            answer_in_turn(monkeypatch, ("Stop and discard it", None))
-            page.run_view.stop_button.click()
-        else:
-            stand_in.release()
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        _settle()
-        page.read_facts()
-        assert len(stand_in.calls) == 1, stand_in.calls
-        assert [summary.id for summary in store.list("calibration")] == []
-        assert (_row(screen.check_rows(), "calibration").state, screen.checks_summary().headline) == before
-
-
-@pytest.mark.parametrize("key, words", [("calibration", "Stop the calibration"), ("audit", "Stop the audit"),
-                                        ("band", "Stop this check")])
-def test_a_checks_stop_asks_with_keep_it_running_preselected(key, words):
-    """A check's stop asks its own question: its title the stop button's words asked, that a check writes its record
-    only when it finishes, "Keep it running" the safe answer, and "Stop and discard it" drawn as losing work."""
-    from core.gui.panels.inference import check_forms
-    from core.gui.run import questions
-    from core.gui.run.model import RunModel
-    spec = check_forms.check_spec(key, sizes={})
-    assert spec.stop_button == f"{words}…"
-    asked = questions.stop_question(None, RunModel(spec, clock=lambda: _at(8)))
-    assert (asked.title, asked.sentence, asked.safe, asked.other, asked.loses_work) == (
-        f"{words}?", "A check writes its record only when it finishes, so nothing of this one is kept.",
-        "Keep it running", "Stop and discard it", True)
-
-
-def test_the_calibrations_stages_begin_at_their_lines():
-    """The calibration's four stages begin at their lines, in order: its test datasets simulated from the start and
-    counted by the bar of the simulation, the rank test at the line that ends it, the joint coverage test and the
-    saving at the readings that begin them; every other check has one stage, "Measuring"."""
-    from core.gui import vt
-    from core.gui.panels.inference import check_forms
-    from core.gui.run.model import RunModel
-    from tests._runs import CALIBRATION_LINES
-    model = RunModel(check_forms.check_spec("calibration", sizes={}), clock=lambda: _at(8))
-    frame, *lines = CALIBRATION_LINES
-    model.rows([vt.parse_bar(("err", 0), 0, frame)])
-    began = [model.stage]
-    assert model.doing() == "Simulating, batch 3 of 10", model.doing()
-    for line in lines:
-        model.feed([(line, "info")])
-        began.append(model.stage)
-    assert began == ["Simulating the test datasets", "Rank test", "Joint coverage test", "Saving"], began
-    assert [stage.name for stage in check_forms.check_spec("band", sizes={}).stages] == ["Measuring"]
-
-
-def test_every_check_form_row_is_named_from_the_control_table(tmp_path):
-    """STANDING. Every row of every check's form whose setting the table of controls names is labelled with that key's
-    one label, but a row that hands a label of its own, which no key of the table holds (a check's own "Epochs"), and
-    a row that is only shown, which says its words whole and names no control (the networks a check fits); read on
-    each check's page as it opens."""
-    from core.gui import fields as gui_fields
-    from core.gui.panels.inference import check_forms
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        for key, rows in check_forms.FORMS.items():
-            page.open_check(key)
-            for one in rows:
-                said = page.form.rows[one.setting].label_text()
-                if one.kind == "network":
-                    assert page.form.rows[one.setting].widget is None and one.setting not in gui_fields.CONTROL, key
-                    assert said.startswith(("Networks: ", "Network: ")), (key, said)
-                elif one.label is None:
-                    assert said == gui_fields.label(one.setting), (key, one.setting, said)
-                else:
-                    assert not isinstance(gui_fields.CONTROL.get(one.setting), tuple), (key, one.setting)
-                    assert said == one.label, (key, one.setting, said)
-
-
-def test_the_check_forms_remember_nothing(tmp_path, monkeypatch):
-    """STANDING. A check's form keeps nothing between launches: every form edited and a check run, the window closed
-    and built again, each row of each check opens at its usual value, and nothing of a check is written."""
-    from PySide6.QtCore import QSettings
-    from core import orchestrator
-    from core.gui.panels.inference import check_forms
-    from tests._runs import StandIn, turn_until
-    written = []
-    real = QSettings.setValue
-    monkeypatch.setattr(QSettings, "setValue", lambda held, key, value: (written.append(key), real(held, key, value)))
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path / "untouched") as (window, _screen, page, _store):
-        window._save_state()
-    untouched, written[:] = set(written), []
-    with _checks_page(tmp_path) as (window, _screen, page, _store):
-        for key, rows in check_forms.FORMS.items():
-            page.open_check(key)
-            for one in rows:
-                widget = page.form.rows[one.setting].widget
-                if hasattr(widget, "setText"):
-                    widget.setText("7")
-            if page.form.names is not None:          # a check that keeps nothing names no record
-                page.form.names.name.setText("kept_nowhere")
-        page.open_check("calibration")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        stand_in.release()
-        turn_until(app, lambda: not controller().is_live())
-        window._save_state()
-    with _checks_page(tmp_path / "again") as (_window, _screen, page, _store):
-        for key, rows in check_forms.FORMS.items():
-            form = page.check_pages[key].form
-            settings = [one for one in rows if one.kind not in ("cell", "network")]
-            assert [(one.setting, form.rows[one.setting].at_usual()) for one in settings] == [
-                (one.setting, True) for one in settings], key
-            assert form.names is None or (form.names.name_value(), form.names.note_value()) == ("", ""), key
-            assert (form.names is None) == (key in check_readings.KEEPS_NOTHING), key
-    assert set(written) <= untouched, sorted(set(written) - untouched)
-
-
-def test_every_check_form_row_is_a_keyword_of_the_function_its_check_starts(tmp_path, monkeypatch):
-    """STANDING. Each row of a check's form hands the stage its check's start dispatches a keyword that stage takes, by
-    the stage's own name for it: read off that function's signature, a row's argument, or its setting where the stage
-    names it so, is a parameter passed by its keyword; a cell file is no argument, loaded on the check's own
-    configuration. Each check's press is followed to the function it dispatches. And each row opens at the default of
-    that parameter, but the few whose usual value is the window's own, each with its reason: the audit's batches, at
-    the least that counts; the two calibrations' sizes the stage takes from the settings when it is handed none, as the
-    window opens them; the timing's batches and epochs, the retraining runbook's, and the card test's sizes, the engine's
-    card test's own (held to them in its own test), which their calls have no default for. A row that is only shown
-    hands nothing by its own name: the timing's networks are handed as a network's width and depth. The card test's
-    cell is handed by its path, since the engine's card test reads it itself."""
-    import inspect
-    from core import config
-    from core.gui.panels.inference import check_forms
-    own = {("audit", "mask_num_runs"): check_readings.AUDIT_LEAST_BATCHES,
-           ("calibration", "n_cal"): config.SBC_N_CAL, ("calibration", "cal_n_scales"): config.CAL_N_SCALES,
-           ("fixed_number", "cal_n_scales"): config.CAL_N_SCALES,
-           ("timing", "num_runs"): check_forms.TIMING_BATCHES, ("timing", "epochs"): check_forms.TIMING_EPOCHS,
-           **{("card_test", setting): usual for setting, usual in (
-               ("t_obs", check_forms.CARD_LENGTH_S), ("num_runs", check_forms.CARD_BATCHES),
-               ("run_size_cap", check_forms.CARD_PER_BATCH), ("n_cal", check_forms.CARD_DATASETS),
-               ("epochs", check_forms.CARD_EPOCHS), ("hidden_features", check_forms.BUILT_IN_NETWORK[0]),
-               ("num_transforms", check_forms.BUILT_IN_NETWORK[1]), ("seed", 0))}}
-    seen = _tripwire(monkeypatch)
-    pressed = set()
-    for chi in (True, False):
-        with _checks_page(tmp_path / str(chi), chi=chi, simulation=SET) as (_window, _screen, page, _store):
-            for key, rows in check_forms.FORMS.items():
-                if key in pressed or (key == "across_prior") == chi or (key in ("band", "audit") and not chi):
-                    continue
-                seen.pop("fn", None)
-                _ready(page, key)
-                _typed_into(page.form, {"t_obs": "2.5"} if "t_obs" in page.form.rows else {})
-                page._main_clicked()
-                assert "fn" in seen, (key, page.foot.reason.text())
-                pressed.add(key)
-                taken = inspect.signature(seen["fn"]).parameters
-                for one in rows:
-                    if one.kind == "cell":            # the card test reads its cell itself, handed by its path
-                        assert one.argument == "" and (one.setting in seen["kwargs"]) == (key == "card_test"), key
-                        continue
-                    if one.kind == "network":
-                        assert one.setting not in seen["kwargs"] and {"hidden_features", "num_transforms"} <= set(
-                            seen["kwargs"]) <= set(taken) | set(_CONTROLLERS), key
-                        continue
-                    name = one.argument or one.setting
-                    assert name in taken and taken[name].kind in (inspect.Parameter.KEYWORD_ONLY,
-                                                                  inspect.Parameter.POSITIONAL_OR_KEYWORD), (key, name)
-                    assert name in seen["kwargs"], (key, name)
-                    usual = own.get((key, one.setting), taken[name].default)
-                    assert one.usual == usual, (key, one.setting, one.usual, taken[name].default)
-    assert pressed == set(check_forms.FORMS), sorted(set(check_forms.FORMS) - pressed)
-
-
-def test_a_drawing_of_the_list_never_scrolls_the_page(tmp_path):
-    """The list keeps the row the keyboard is on through a drawing, and a drawing never scrolls the page: the page left
-    where the person scrolled it with the wheel, the row the keyboard is on out of sight, stays there through every
-    drawing and reading; a move of the keyboard brings its row into view."""
-    from PySide6.QtTest import QTest
-    from tests._window_helpers import in_front
-    with _checks_page(tmp_path, size=(900, 600)) as (window, _screen, page, _store):
-        view, bar = page.listing.view(), page.scroller.verticalScrollBar()
-        assert bar.maximum() > 0, "the page does not scroll at this size"
-        with in_front(window):
-            view.setFocus(Qt.TabFocusReason)
-            view.setCurrentIndex(view.model().index(page.listing.row_of["drive_study"], 0))
-            _settle()
-            bar.setValue(0)
-            _settle()
-            for redraw in (page.refresh_local_gates, page.read_facts, page.redraw):
-                redraw()
-                _settle()
-                assert bar.value() == 0, (redraw.__name__, bar.value())
-                assert view.currentIndex().row() == page.listing.row_of["drive_study"], redraw.__name__
-            QTest.keyClick(view, Qt.Key_Up)
-            _settle()
-            assert bar.value() > 0, "a move of the keyboard left its row out of view"
 
 
 def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before(monkeypatch):
@@ -3474,477 +1226,9 @@ def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before
 
 
 # ── the forms and runs of the informing checks and the tools ──
-#: Each informing check and tool with a form: whether its window has the frequency response, its stage, what a press
-#: hands at its form's usual values with only what must be typed typed (a cell, a recording length) and at changed
-#: ones, by the stage's own names, and how many of the call's first arguments are the stage's.
-_HANDED_TOOLS = {
-    "pin_down": (True, ("core.diagnostics.identifiability", "identifiability_jacobian"), {"t_obs": "2.5"},
-                 {"t_obs_s": 2.5, "m": 32, "m_noise": 128, "rel": 0.02, "seed": 0},
-                 {"t_obs": "4", "m": "20", "m_noise": "50", "rel": "0.05", "seed": "9"},
-                 {"t_obs_s": 4.0, "m": 20, "m_noise": 50, "rel": 0.05, "seed": 9}),
-    "fixed_number": (True, ("core.diagnostics.sbc", "sbc_repeats"), {},
-                     {"chi_k_fixed": None, "repeats": 10, "n_cal": 2000, "cal_n_scales": 200,
-                      "num_posterior_samples": 1000, "seed": 0},
-                     {"chi_k_fixed": "3", "repeats": "4", "n_cal": "500", "cal_n_scales": "50",
-                      "num_posterior_samples": "200", "seed": "8"},
-                     {"chi_k_fixed": 3, "repeats": 4, "n_cal": 500, "cal_n_scales": 50, "num_posterior_samples": 200,
-                      "seed": 8}),
-    "drive_study": (True, ("core.diagnostics.probes", "probe_drive"), {},
-                    {"t_obs_s": 5.0, "repeats": 16, "detune": 1.4, "strengths": None, "seed": 0},
-                    {"drive_t_obs": "3", "drive_repeats": "8", "drive_detune": "1.6", "drive_strengths": "0.1 0.5 2",
-                     "probe_seed": "4"},
-                    {"t_obs_s": 3.0, "repeats": 8, "detune": 1.6, "strengths": [0.1, 0.5, 2.0], "seed": 4}),
-    "across_prior": (False, ("core.diagnostics.identifiability", "identifiability_laplace"), {"t_obs": "2.5"},
-                     {"t_obs_s": 2.5, "n_points": 6, "m": 32, "m_noise": 128, "rel": 0.02, "seed": 0},
-                     {"t_obs": "3", "n_points": "4", "m": "16", "m_noise": "40", "rel": "0.01", "seed": "2"},
-                     {"t_obs_s": 3.0, "n_points": 4, "m": 16, "m_noise": 40, "rel": 0.01, "seed": 2}),
-}
-
-
-def _typed_into(form, values) -> None:
-    """Type ``values`` into ``form``, by field key: a fixed number of driven recordings unticked first."""
-    for setting, text in values.items():
-        widget = form.rows[setting].widget
-        if hasattr(widget, "ticked_box"):
-            widget.ticked_box.setChecked(False)
-            widget = widget.field
-        widget.setText(text)
-
-
-@pytest.mark.parametrize("key", list(_HANDED_TOOLS))
-def test_each_informing_check_and_tool_hands_its_stage_the_forms_arguments(key, tmp_path, monkeypatch):
-    """A press of an informing check or a tool hands its own stage, by the stage's own names, what its form holds: at
-    the usual values, but what must be typed, and at changed ones, with the record's name and note and the figures'
-    sink asked for; what the observations can pin down and the drive study on a configuration of their own (the drive
-    study's without the frequency response, as its stage drives the cell itself), the calibration repeated on the
-    session's with the posterior and the prior, identifiability across the prior on its own with the posterior; no
-    setting of the engine is written."""
-    from core import config
-    from core.gui.panels.inference import check_forms
-    seen = _tripwire(monkeypatch)
-    chi, where, needed, usual, typed, changed = _HANDED_TOOLS[key]
-    settings = {name: repr(value) for name, value in vars(config).items() if name.isupper()}
-    with _checks_page(tmp_path, chi=chi, simulation=SET) as (_window, screen, page, _store):
-        session = screen.session
-        _ready(page, key)
-        form = page.check_pages[key].form
-        _typed_into(form, needed)
-        for values, wanted in ((None, usual), (typed, changed)):
-            if values is not None:
-                _typed_into(form, values)
-                form.names.name.setText("a_tool")
-            page._main_clicked()
-            assert seen.get("fn") is _engine(where), (key, page.foot.reason.text())
-            handed = {name: value for name, value in seen["kwargs"].items() if name not in _CONTROLLERS}
-            assert handed == {**wanted, "name": "a_tool" if values is not None else "", "note": ""}, (key, handed)
-            assert seen["kwargs"]["spec"].check == {"key": key, "sizes": check_forms.sizes_of(key, form)}, key
-            assert seen["kwargs"]["provide_fig_sink"] is True
-            made, *rest = seen["args"]
-            if key == "fixed_number":
-                assert made is session.cfg and rest == [session.posterior, session.inf_prior]
-            else:
-                assert made is not session.cfg and made.sources.get("cell") is not None, key
-                assert made.chi_mode is (False if key == "drive_study" else chi), key
-                assert rest == ([session.posterior] if key == "across_prior" else []), key
-            seen.pop("fn")
-    assert {name: repr(value) for name, value in vars(config).items() if name.isupper()} == settings
-
-
-@pytest.mark.parametrize("key", ["pin_down", "across_prior"])
-def test_the_recording_length_of_the_two_identifiability_checks_opens_blank_and_blocks(key, tmp_path, monkeypatch):
-    """The recording length of what the observations can pin down and of identifiability across the prior opens blank,
-    says "Type a recording length." under its field and blocks, so that the stage's own fallback is never used; a length
-    typed lets the press through."""
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path, chi=key == "pin_down") as (_window, _screen, page, _store):
-        _ready(page, key)
-        row = page.form.rows["t_obs"]
-        assert row.widget.text() == "" and row.unit.text() == "s"
-        assert (row.line.kind, row.line.words) == ("err", "Type a recording length.")
-        assert not page.foot.main_button.isEnabled()
-        assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
-        page._main_clicked()
-        assert seen["calls"] == 0
-        row.widget.setText("2.5")
-        page._main_clicked()
-        assert seen["calls"] == 1 and seen["kwargs"]["t_obs_s"] == 2.5
-
-
-def test_mixed_as_in_training_sends_no_fixed_number_and_a_number_is_held_to_the_slots(tmp_path, monkeypatch):
-    """The fixed number of driven recordings opens ticked "Mixed, as in training", which sends none; unticked, a whole
-    number from 1 to the slots of the configuration in use, said under its field otherwise, and blocked; a number with
-    no frequency response in use is greyed, which waiting will not lift."""
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        _ready(page, "fixed_number")
-        row = page.form.rows["chi_k_fixed"]
-        assert row.widget.is_ticked() and row.widget.ticked_box.text() == "Mixed, as in training"
-        page._main_clicked()
-        assert seen["kwargs"]["chi_k_fixed"] is None
-        slots = screen.session.cfg.chi_k_pad
-        for text, line in (("0", f"Fixed number of driven recordings must be a whole number from 1 to {slots}."),
-                           (str(slots + 1), f"Fixed number of driven recordings must be a whole number from 1 to "
-                                            f"{slots}."), (str(slots), "")):
-            _typed_into(page.form, {"chi_k_fixed": text})
-            page.redraw()
-            assert row.line.words == line, (text, row.line.words)
-            assert page.foot.main_button.isEnabled() == (not line), text
-        page._main_clicked()
-        assert seen["kwargs"]["chi_k_fixed"] == slots
-    with _checks_page(tmp_path / "without", chi=False) as (_window, _screen, page, _store):
-        _ready(page, "fixed_number")
-        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
-        _typed_into(page.form, {"chi_k_fixed": "2"})
-        page.redraw()
-        assert page.foot.reason.text() == "Cannot start: it applies only with the frequency response."
-
-
-@pytest.mark.parametrize("key, chi", [("pin_down", True), ("fixed_number", True), ("across_prior", False)])
-def test_every_seed_a_stage_does_not_refuse_is_held_to_the_one_rule_of_a_seed(key, chi, tmp_path, monkeypatch):
-    """A seed no stage refuses itself is held by the window to the engine's one rule of a seed, called, not copied:
-    the largest it takes passes (for the repeated calibration, the largest its last repeat's seed leaves), and the random
-    generator runs at the largest; one beyond, one below 0 and a number with a fraction are said under the field, in the
-    window's words from its label, and block; nothing is dispatched."""
-    import torch
-    from core.rng import SEED_MAX, seeded
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path, chi=chi, simulation=SET) as (_window, _screen, page, _store):
-        _ready(page, key)
-        _typed_into(page.form, {"t_obs": "2.5"} if key != "fixed_number" else {})
-        row = page.form.rows["seed"]
-        bound = SEED_MAX - (page.form.rows["repeats"].value() - 1 if key == "fixed_number" else 0)
-        for text, line in ((str(bound + 1), f"Seed must be a whole number from 0 to {bound}."),
-                           ("-1", f"Seed must be a whole number from 0 to {bound}."),
-                           ("2.5", "Seed must be a whole number; got '2.5'.")):
-            row.widget.setText(text)
-            page.redraw()
-            assert (row.line.kind, row.line.words) == ("err", line), (text, row.line.words)
-            page._main_clicked()
-            assert seen["calls"] == 0, text
-        largest = SEED_MAX - (page.form.rows["repeats"].value() - 1 if key == "fixed_number" else 0)
-        row.widget.setText(str(largest))
-        page._main_clicked()
-        assert seen["calls"] == 1 and seen["kwargs"]["seed"] == largest
-    with seeded(SEED_MAX, torch.device("cpu")):
-        torch.rand(1)
-
-
-def test_the_repeated_calibrations_stage_line_says_no_progress_is_reported():
-    """The calibration repeated at fixed numbers has one stage, "Measuring", said in other words while it ranks a
-    repeat: from the line that ends a repeat's simulation to the line that ends the repeat, which repeat of how many,
-    that no progress is reported then and that a stop waits for its end; between two, its own name again."""
-    from core.gui.panels.inference import check_forms
-    from core.gui.run.model import RunModel
-    from tests._runs import CALIBRATION_LINES
-    spec = check_forms.check_spec("fixed_number", sizes={"repeats": 10, "n_cal": 2000})
-    model = RunModel(spec, clock=lambda: _at(8))
-    simulated = CALIBRATION_LINES[1]
-    ranking = ("Ranking repeat {} of 10: no progress is reported during this part, and Stop takes effect when it "
-               "ends")
-    said = []
-    for repeat in (1, 2, 3):
-        model.feed([("[sbc] probe-count stratum: POOLED over the training mixture", "info")] if repeat == 1 else [])
-        said.append(model.doing())
-        model.feed([(simulated, "info")])
-        said.append(model.doing())
-        model.feed([(f"[sbc] repeat {repeat}/10: n_valid=1995  worst KS p=0.0123", "info")])
-    said.append(model.doing())
-    assert said == ["Measuring", ranking.format(1), "Measuring", ranking.format(2), "Measuring", ranking.format(3),
-                    "Measuring"], said
-    assert [stage.name for stage in spec.stages] == ["Measuring"]
-
-
-def test_the_drive_studys_forcing_lines_can_be_copied(tmp_path):
-    """The drive study's result shows the Forcing sections its record suggests, as lines a cell file and a bounds file
-    take, in the fixed face and selectable, with "Copy" beside them, which puts them on the clipboard exactly; the
-    clipboard is put back as it was."""
-    from core.gui import fonts
-    from tests._fixtures import check_results, write_diagnostic
-    app = qt_app()
-    suggested = {"free_running": {"amp": 0.25, "freq": 0.0316, "phase": 0.0, "offset": 0.0},
-                 "captured": {"amp": 1.5, "freq": 0.0316, "phase": 0.0, "offset": 0.0},
-                 "box": {"amp": [0.0, 4.5], "freq": [0.003, 0.3], "phase": [0.0, 6.28319], "offset": [-50.0, 50.0]}}
-
-    def records(store, cfg, prior, posterior):
-        body = check_results("drive_study")
-        body["results"]["suggested_forcing"] = suggested
-        write_diagnostic(store, cfg, diagnostic="probes", variant="drive", cell=str(_cell_file()), **body)
-
-    clipboard = app.clipboard()
-    before = clipboard.text()
-    try:
-        with _checks_page(tmp_path, records=records) as (_window, _screen, page, _store):
-            page.open_check("drive_study")
-            region = page.check_pages["drive_study"].result
-            lines = ("# Forcing Parameters: the strongest drive that keeps the cell's own oscillation\namp = 0.25\n"
-                     "freq = 0.0316\nphase = 0\noffset = 0\n\n"
-                     "# Forcing Parameters: the weakest drive that captures the cell\namp = 1.5\nfreq = 0.0316\n"
-                     "phase = 0\noffset = 0\n\n"
-                     "# Forcing Parameters of a bounds file\namp in (0, 4.5)\nfreq in (0.003, 0.3)\n"
-                     "phase in (0, 6.28319)\noffset in (-50, 50)")
-            assert region.lines.text() == lines and region.lines.isVisibleTo(page)
-            assert region.lines.font().fixedPitch() and region.lines.font().families() == fonts.fixed().families()
-            assert region.lines.textInteractionFlags() & Qt.TextSelectableByMouse
-            assert region.copy_button.text() == "Copy" and region.copy_button in region.stops()
-            region.copy_button.click()
-            assert clipboard.text() == lines
-    finally:
-        clipboard.setText(before)
-
-
-def test_an_informing_check_or_a_tool_reads_done_once_run(tmp_path):
-    """Each of the four reads "Done" once a record of it counts, never "Passed", and its button "Run again"."""
-    from tests._fixtures import check_results, write_diagnostic
-    keys = ("pin_down", "fixed_number", "drive_study", "across_prior")
-
-    def records(store, cfg, prior, posterior):
-        for key in keys:
-            one = check_catalogue.entry(key)
-            parents = {"posterior": posterior, "prior": prior} if key in ("fixed_number", "across_prior") else None
-            write_diagnostic(store, cfg, diagnostic=one.diagnostic, variant=one.variant or "pooled",
-                             cell=str(_cell_file()), **({"parents": parents} if parents else {}),
-                             **check_results(key))
-
-    for chi, held in ((True, keys[:3]), (False, keys[3:])):
-        with _checks_page(tmp_path / str(chi), chi=chi, records=records) as (_window, screen, page, _store):
-            for key in held:
-                assert _row(screen.check_rows(), key).state == "Done", (key, _row(screen.check_rows(), key))
-                page.open_check(key)
-                assert page.foot.main_button.text().replace("&", "") == "Run again", key
-
-
-def test_a_tools_greyed_reasons_follow_the_model_the_mode_and_the_bounds_file(tmp_path):
-    """On the page, an informing check's or a tool's button is greyed for what it cannot apply to, each beside it as
-    "Cannot start:", which waiting will not lift: what the observations can pin down of a model not Nadrowski's, or with
-    neither the frequency response nor a forcing section; the drive study and identifiability across the prior with no
-    forcing section; identifiability across the prior with the frequency response; a fixed number of driven recordings
-    without it."""
-    cases = (("pin_down", dict(nadrowski=False), "Cannot start: it applies only to the Nadrowski model."),
-             ("pin_down", dict(chi=False, forcing=False), "Cannot start: the bounds file has no forcing section."),
-             ("drive_study", dict(forcing=False), "Cannot start: the bounds file has no forcing section."),
-             ("across_prior", dict(chi=True), "Cannot start: it does not apply with the frequency response."),
-             ("across_prior", dict(chi=False, forcing=False), "Cannot start: the bounds file has no forcing section."))
-    with _checks_page(tmp_path, chi=False) as (_window, screen, page, _store):
-        real = screen._checks_in_use
-        for key, over, beside in cases:
-            screen._checks_in_use = lambda *args, over=over, **kwargs: replace(real(*args, **kwargs), **over)
-            _ready(page, key)
-            _typed_into(page.form, {"t_obs": "2.5"} if "t_obs" in page.form.rows else {})
-            page.redraw()
-            assert page.foot.reason.text() == beside, (key, over, page.foot.reason.text())
-        screen._checks_in_use = real
-        _ready(page, "fixed_number")
-        _typed_into(page.form, {"chi_k_fixed": "2"})
-        page.redraw()
-        assert page.foot.reason.text() == "Cannot start: it applies only with the frequency response."
 
 
 # ── the forms' rules, the audit's greying and the result's width ──
-#: The Forcing sections a drive study's record suggests, as a record of the engine holds them.
-_SUGGESTED = {"free_running": {"amp": 0.25, "freq": 0.0316, "phase": 0.0, "offset": 0.0},
-              "captured": {"amp": 1.5, "freq": 0.0316, "phase": 0.0, "offset": 0.0},
-              "box": {"amp": [0.0, 4.5], "freq": [0.003, 0.3], "phase": [0.0, 6.28319], "offset": [-50.0, 50.0]}}
-
-
-def _a_drive_study(store, cfg, prior, posterior) -> None:
-    """A drive study's record that suggests ``_SUGGESTED``."""
-    from tests._fixtures import check_results, write_diagnostic
-    body = check_results("drive_study")
-    body["results"]["suggested_forcing"] = _SUGGESTED
-    write_diagnostic(store, cfg, diagnostic="probes", variant="drive", cell=str(_cell_file()), **body)
-
-
-def test_the_audit_is_greyed_while_its_record_could_not_count(tmp_path, monkeypatch):
-    """With a posterior in use trained on another prior than the prior in use, the audit's button is greyed with the
-    very reason the calibration gives in that state, by the same reading of the engine's guard, the posterior's own
-    prior named: its row counts only audits of that prior, and a press would audit the prior in use. With no posterior
-    in use it audits the prior in use."""
-    from core.diagnostics import probes
-    from tests._fixtures import _prior_artifact
-    seen = _tripwire(monkeypatch)
-    kept = {}
-
-    def records(store, cfg, prior, posterior):
-        kept["older"] = store.load_prior(cfg, _prior_artifact(store, cfg, name="older_prior", seed=5).id)
-
-    sentence = "The prior in use is not the one this posterior was trained on (older_prior). Load it in step 2."
-    with _checks_page(tmp_path, records=records) as (_window, screen, page, _store):
-        screen.session.posterior = _held_posterior(tmp_path, prior=kept["older"])
-        page.read_facts()
-        for key in ("audit", "calibration"):
-            page.open_check(key)
-            assert page.foot.reason.text() == "Cannot start yet: the prior in use is not the posterior's own.", key
-            assert sentence in [fact.sentence for fact in page.facts_from_form()], key
-        page.open_check("audit")
-        page._main_clicked()
-        assert seen["calls"] == 0
-        screen.session.posterior = None
-        page.read_facts()
-        page.open_check("audit")
-        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
-        page._main_clicked()
-        assert seen["fn"] is probes.probe_mask and seen["args"][1] is screen.session.inf_prior
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_drive_studys_result_stands_inside_the_page_at_the_least_size(factor, tmp_path):
-    """At the window's least size, at the ordinary text and at one and a half times it, the drive study's result holds
-    its page's width: the body is no wider than what shows it, and the lines to copy and "Copy" stand wholly inside it,
-    a line too long for the column wrapped on the page and copied whole."""
-    from PySide6.QtCore import QPoint, QRect
-    from core.gui import design
-    with text_size(factor):
-        with _checks_page(tmp_path, records=_a_drive_study, size=(design.scaled(900), design.scaled(600))) as (
-                _window, _screen, page, _store):
-            page.open_check("drive_study")
-            _settle()
-            region = page.check_pages["drive_study"].result
-            port = page.scroller.viewport()
-            assert region is not None and region.lines.isVisibleTo(page)
-            assert page.scroller.widget().width() <= port.width(), (page.scroller.widget().width(), port.width())
-            assert page.scroller.horizontalScrollBar().maximum() == 0
-            for part in (region.lines, region.copy_button):
-                edge = QRect(part.mapTo(port, QPoint(0, 0)), part.size())
-                assert 0 <= edge.left() and edge.right() < port.width(), (type(part).__name__, edge, port.width())
-            assert region.lines.text().split("\n")[0] == ("# Forcing Parameters: the strongest drive that keeps the "
-                                                          "cell's own oscillation")
-
-
-def test_a_list_of_numbers_holds_numbers_and_a_size_in_error_says_no_count(tmp_path, monkeypatch):
-    """Only a truly blank list of numbers means the engine's own choice: one that holds separators and no number is a
-    bad list, said under its field, and blocks; "2,5" is two numbers. While a size a count reads is in error, "Before you
-    start" says no count of it: the line under its field says what is wrong."""
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        _ready(page, "band")
-        lengths = page.form.rows["probe_lengths"]
-        for text in (",", " , ", ", ,"):
-            lengths.widget.setText(text)
-            page.redraw()
-            assert lengths.line.words == "Recording lengths must be numbers separated by commas or spaces.", text
-            assert not [fact for fact in page.facts_from_form() if fact.sentence.startswith("Simulates")], text
-            assert not page.foot.main_button.isEnabled(), text
-        lengths.widget.setText("2,5")
-        page.redraw()
-        assert ("Simulates 24 recordings at each recording length and frequency of the band: 2 recording lengths."
-                in [fact.sentence for fact in page.facts_from_form()])
-        page._main_clicked()
-        assert seen["kwargs"]["lengths"] == [2.0, 5.0]
-        _ready(page, "calibration")
-        page.form.rows["n_cal"].widget.setText("0")
-        page.redraw()
-        assert page.form.rows["n_cal"].line.words == "Test datasets must be at least 1."
-        assert not [fact for fact in page.facts_from_form() if fact.sentence.startswith("Simulates")]
-
-
-@pytest.mark.parametrize("raised, told", [(OSError("no such file"), "bounds"), (ValueError("not a cell"), "cell"),
-                                          (RuntimeError("a fault of the program"), "bug")])
-def test_a_checks_own_configuration_that_fails_is_told_as_what_failed(raised, told, tmp_path, monkeypatch):
-    """A check's own configuration that cannot be made is told as what failed: a bounds file or a cell file that cannot be
-    read, as a refusal of its field, "Check your inputs" with where to fix it; any other failure as the fault of the
-    program it is, as every page tells one; nothing is dispatched either way."""
-    from core import cli
-    from core.gui import fields as gui_fields
-    from core.gui.session import ConfigDraft
-    from tests._dialogs import asked
-
-    def failing(*_args, **_kwargs):
-        raise raised
-
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        _ready(page, "band")
-        monkeypatch.setattr(cli if told == "cell" else ConfigDraft,
-                            "load_and_validate_gt" if told == "cell" else "make_config", failing)
-        page._main_clicked()
-        box = asked()
-        if told == "bug":
-            assert (box.kind, box.title, box.marker) != ("refusal", "Check your inputs", "warn"), box
-            assert "a fault of the program" in box.sentence, box
-        else:
-            what = "bounds file" if told == "bounds" else "cell file"
-            assert (box.kind, box.title) == ("refusal", "Check your inputs"), box
-            assert box.sentence.startswith(f"The {what} cannot be read: {type(raised).__name__}: "), box.sentence
-            assert box.beneath == gui_fields.fix_sentence(told, here="checks"), box.beneath
-        assert seen["calls"] == 0
-
-
-def test_before_you_start_stands_in_its_order_on_a_checks_page(tmp_path):
-    """A check's "Before you start" in its order: what the run does, its time, the memory lines, that nothing else can
-    run meanwhile and what it writes; the earlier steps' changes not applied; the name's and the note's facts; the
-    greyed reasons; then a setting in error; and last what it says of the plan in use."""
-    from core.gui.widgets.form import NAME_SHAPE_TEXT
-    with _checks_page(tmp_path, posterior=False) as (_window, screen, page, _store):
-        page.open_check("calibration")
-        prior_page = screen.prior_panel
-        prior_page.bounds_picker.restore_key("master_tier1.txt")
-        prior_page._edited()
-        page.form.names.name.setText("not a name!")
-        page.form.names.check_now()
-        page.form.rows["n_cal"].widget.setText("0")
-        page.redraw()
-        facts = page.facts_from_form()
-        assert [fact.kind for fact in facts] == ["info"] * 4 + ["warn", "err", "lock", "err", "info"], facts
-        assert (facts[0].sentence, facts[2].sentence, facts[3].sentence) == (
-            "Not timed on this computer yet.", "Nothing else can run until it ends.", "One record, under Records.")
-        assert facts[1].sentence.endswith("No run on this computer has been recorded yet."), facts[1].sentence
-        assert facts[4].sentence.startswith("Step 2, Prior, has changes that are not applied.")
-        assert (facts[5].sentence, facts[6].sentence, facts[7].sentence) == (
-            NAME_SHAPE_TEXT, "Needs a posterior: train one in step 3, or load a saved one.",
-            "Test datasets must be at least 1.")
-        assert facts[8].sentence.startswith("No plan."), facts[8].sentence
-
-
-def test_before_the_history_is_read_no_time_is_said(tmp_path):
-    """Until the page has read this computer's run history, "Before you start" says nothing of how long a check took:
-    neither a time nor that it was not timed; once read, it says one."""
-    with _checks_page(tmp_path, shown=False) as (_window, _screen, page, _store):
-        page.open_check("calibration")
-        page.redraw()
-        said = [fact.sentence for fact in page.facts_from_form()]
-        assert not [one for one in said if "here last time" in one or one.startswith("Not timed")], said
-        page.read_facts()
-        assert "Not timed on this computer yet." in [fact.sentence for fact in page.facts_from_form()]
-
-
-def test_a_checks_page_says_the_memory_lines_for_a_check_on_the_card_alone(tmp_path):
-    """On a check's page, "Before you start" says the memory limit in force and the last run on this computer, as the
-    page's reading found them, for a check that simulates on the graphics card, and nothing of them for one that reads
-    records and simulates nothing."""
-    from core.gui.memory_limit import limit_words, memory_limit_in_force
-    from core.gui.run.ends import NO_LAST_RUN_TEXT
-    memory = f"{limit_words(memory_limit_in_force())} {NO_LAST_RUN_TEXT}"
-    with _checks_page(tmp_path, simulation=SET) as (_window, _screen, page, _store):
-        for key, card in (("calibration", True), ("input_use", False)):
-            page.open_check(key)
-            page.redraw()
-            assert (memory in [fact.sentence for fact in page.facts_from_form()]) == card, (key, page.facts_from_form())
-
-
-def test_no_widget_a_checks_reading_or_a_runs_end_makes_is_shown_as_a_window_of_its_own(tmp_path, monkeypatch):
-    """STANDING, beside the builders' guard. What the Checks page makes after it is built, every check's result at a
-    reading with a record of each kind and again at a check's run's end, is made inside its page: none is shown as a
-    window of its own, but the window itself and the questions the dialogs' guard records."""
-    from core import orchestrator
-    from tests._runs import StandIn, turn_until
-    from tests._window_helpers import shown_off_screen, windows_of_their_own
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "validate_calibration", stand_in)
-    app = qt_app()
-    with _checks_page(tmp_path, records=_every_record, shown=False) as (window, _screen, page, _store):
-        with windows_of_their_own(monkeypatch) as shown:
-            shown_off_screen(window, 1300, 820)
-            window.go_to("inference", "checks")           # the page's first reading, which makes every result
-            _settle()
-            made = sum(1 for one in page.check_pages.values() if one.result is not None)
-            _ready(page, "calibration")
-            page._main_clicked()
-            assert stand_in.started.wait(5)
-            stand_in.release()
-            turn_until(app, lambda: not controller().is_live())
-            _settle()
-    assert made >= 6, made
-    assert shown == [], f"{len(shown)} widgets were shown as windows of their own: {shown}"
 
 
 # ── the two checks that keep nothing but their result ──
@@ -4073,331 +1357,10 @@ def test_the_short_fits_span_runs_from_the_end_of_generation_to_the_posteriors_c
     assert fit(created="2026-10-08T19:11:14+00:00", epochs=0).check_result["per_epoch"] is None
 
 
-@pytest.mark.parametrize("ending", ["finished", "stopped", "failed", "refused", "a run live by then",
-                                    "a stop taken too late", "a close"])
-def test_the_timing_is_one_run_of_the_built_in_network(ending, tmp_path, monkeypatch):
-    """The Training step trains on sets of recordings and holds no network: one press of the timing of a short fit
-    starts one run, of the built-in network, with its own history, whether it finishes, is stopped, fails or is
-    refused, is asked to stop and finishes all the same, the stop taken too late, is asked to stop by the window's
-    close, or ends with another run live. The page holds no configuration and no prior of the press once no fit of it
-    is to come."""
-    import tempfile
-    from core import orchestrator
-    from core.gui.run import history
-    from core.gui.run.model import RunSpec
-    from core.refusals import Refusal
-    from tests._dialogs import answer_in_turn, asked
-    from tests._fixtures import build_run_host
-    from tests._runs import Clock, StandIn, at, controller_on, start_run, turn_until
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    late = ending in ("a stop taken too late", "a close")
-    stand_in, other = StandIn(word="Check", takes_stops=not late), StandIn(word="Run")
-    monkeypatch.setattr(orchestrator, "build_posterior", stand_in)
-    app = qt_app()
-    order = []
-    held = controller()
-
-    def heard(status) -> None:
-        order.append(("ended", status.word, status.outcome))
-        if ending == "a run live by then" and len(order) == 2:
-            start_run(build_run_host(), other, spec=RunSpec("Run", None))
-
-    try:
-        with _checks_page(tmp_path) as (_window, screen, page, store):
-            # heard after the page's own, so that another run starts between its end and the turn its second would
-            # start in
-            held.run_ended.connect(heard)
-            clock = Clock(at(8, 12, 5))
-            controller_on(tmp_path, clock)
-            real = page._time_a_fit
-            page._time_a_fit = lambda network: (order.append(("fit", tuple(network), held.status.state)),
-                                                real(network))[1]
-            page.open_check("timing")
-            page._main_clicked()
-            assert stand_in.started.wait(5)
-            if ending == "stopped":
-                answer_in_turn(monkeypatch, ("Stop and discard it", None))
-                page.run_view.stop_button.click()
-            elif ending == "failed":
-                stand_in.fail(RuntimeError("the fit broke"))
-            elif ending == "refused":
-                stand_in.fail(Refusal("The number of training batches must be at least 1; got 0.", field="num_runs"))
-            elif late:
-                held.request_stop(closing=ending == "a close")
-                turn_until(app, lambda: held.status.stop_requested)
-                stand_in.release(_a_posterior())
-            else:
-                clock.advance(90)
-                stand_in.release(_a_posterior())
-            if ending == "a run live by then":
-                turn_until(app, lambda: other.started.is_set(), 10.0)
-                _settle()                            # the turn the second would have started in has passed
-                other.release(None)
-            turn_until(app, lambda: not held.is_live(), 10.0)
-            _settle()
-            if ending == "refused":
-                assert asked().kind == "refusal"
-            runs = [one for one in history.runs_of(tmp_path / "runs", records_root=str(store.root))
-                    if (one.get("check") or {}).get("key") == "timing"]
-            kept = [name for name, value in vars(page).items() if value is screen.session.inf_prior or (
-                isinstance(value, dict) and any(isinstance(one, tuple) and screen.session.inf_prior in one
-                                                for one in value.values()))]
-    finally:
-        held.run_ended.disconnect(heard)
-    assert kept == [], f"the page holds the press's prior: {kept}"
-    networks = [(kwargs["hidden_features"], kwargs["num_transforms"]) for _args, kwargs in stand_in.calls]
-    assert networks == [(128, 8)], networks
-    assert [step for step in order if step[0] == "fit"] == [order[0]], order
-    assert len(runs) == (0 if ending == "refused" else 1), runs
-    if runs:
-        assert runs[0]["check"]["sizes"] == {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[128, 8]]}
-    if late:
-        assert runs[0]["outcome"] == "finished", "the stop was not taken too late"
-    assert [path.name for path in tmp_path.glob("prism_check_*")] == [], "a scratch folder was left"
-
-
-def test_the_timings_time_last_time_is_found_at_the_same_sizes(tmp_path):
-    """"Before you start" of the timing says how long its last press took on this computer at the sizes its form holds,
-    with the built-in network at today's sizes, though its result names the press that the sizes never hold; at other
-    sizes it was not timed here; a newer press whose fit did not finish is passed over. It trains one short fit, of the
-    built-in network, and keeps nothing but the result."""
-    from core.gui.memory_limit import computer
-    from tests._fixtures import write_history
-    sizes = {"num_runs": 20, "epochs": 10, "run_size_cap": 0, "network": [[128, 8]]}
-
-    def ran(at, seconds, press, network, outcome="finished"):
-        write_history(tmp_path / "runs", id=f"2026100812{at:02d}00-check", word="Check", started=_at(8, 12, at),
-                      outcome=outcome, memory_limit={"gib": None, "source": "none", "computer": computer()},
-                      check={"key": "timing", "sizes": sizes, "seconds": seconds, "stages": {},
-                             "result": {"network": network, "press": press}})
-
-    ran(1, 30.0, "first", [128, 8])
-    ran(2, 180.0, "second", [128, 8])
-    ran(3, 5.0, "third", [128, 8], outcome="failed")
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        page.open_check("timing")
-        page.read_facts()
-        said = [fact.sentence for fact in page.facts_from_form()]
-        assert said[:2] == ["Trains one short fit, on 20 batches for 10 epochs; it computes its own rotation first.",
-                            "Took 3 minutes here last time at these sizes."], said
-        assert said[said.index("Nothing else can run until it ends.") + 1] == "Nothing is kept but the result.", said
-        page.form.rows["epochs"].widget.setText("12")
-        assert "Not timed on this computer yet." in [fact.sentence for fact in page.facts_from_form()]
-        assert page.form.rows["network"].label_text() == "Network: 128 by 8, the built-in one."
-
-
-def _timing_runs(per_epoch=(7.4, 5.2)) -> list:
-    """The two runs of one press of the timing, as their histories hold them: step 3's network, then the built-in."""
-    return [{"id": f"2026100812{at}000-check", "outcome": "finished",
-             "check": {"key": "timing", "seconds": 90.0,
-                       "result": {"network": network, "simulations": 40_960, "epochs": 10, "span": pace * 10,
-                                  "per_epoch": pace, "median_epoch": pace - 0.1, "press": "one"}}}
-            for at, (network, pace) in enumerate((([256, 10], per_epoch[0]), ([128, 8], per_epoch[1])), start=1)]
-
-
-def test_the_timings_result_reads_both_runs_and_projects_with_trainings_expected_epochs(tmp_path):
-    """The timing's result reads the two runs of its newest press: each network's time per epoch on the simulations
-    timed, a row for each in its table, and the projection for the training step 3's form holds, by the retraining
-    runbook's rule (seconds per epoch times the simulations planned over those timed, times the epochs expected),
-    naming where its epochs came from; with no epochs expected, as the Training step on sets of recordings gives
-    none, it says why there is no projection."""
-    from core.gui.check_readings import NO_EPOCHS_TEXT, newest_press, timing_words
-    from core.gui.panels.inference.check_results import timing_block
-    runs = _timing_runs()
-    last = (130, "about 130 epochs: the last training of this kind, retrain_aug, ran 130")
-    sentence, table, projection = timing_words(runs, expected=last, planned=20_480_000)
-    assert sentence == ("Timing of a short fit: done. One epoch of the 256 × 10 network took 7.4 s on 40,960 "
-                        "simulations; of the 128 × 8 network, 5.2 s.")
-    assert (table.columns, table.rows) == (
-        ("Network", "Epochs timed", "Span", "Seconds per epoch", "Median epoch"),
-        (("256 × 10", "10", "1 min 14 s", "7.4", "7.3 s"), ("128 × 8", "10", "52.0 s", "5.2", "5.1 s")))
-    assert projection == ("About 134 hours of fitting, if the fit takes 130 epochs (the last training of this kind, "
-                          "retrain_aug).")
-    assert timing_words(runs, expected=None, planned=20_480_000)[2] == NO_EPOCHS_TEXT == (
-        "There is no epoch count to project with: the Training step trains on sets of recordings, which a short fit "
-        "does not time.")
-    older = [{**one, "check": {**one["check"], "result": {**one["check"]["result"], "press": "older"}}}
-             for one in runs[:1]]
-    assert newest_press([*older, *runs], "timing") == tuple(runs)
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        region = timing_block(runs, parent=page, expected=last, planned=20_480_000)
-        assert [fact.sentence for fact in region.sentences()] == [projection]
-        assert region.verdict.sentence.plain_text() == sentence
-        assert screen.posterior_panel.expected() is None, "the Training step gives an epoch count again"
-        region = timing_block(runs, parent=page, expected=None, planned=20_480_000)
-        assert [fact.sentence for fact in region.sentences()] == [NO_EPOCHS_TEXT]
-
-
-def test_the_not_kept_message_is_not_shown_for_a_check_that_keeps_nothing():
-    """A check that keeps nothing but its result keeps no training, so its run's page says nothing of a training not
-    kept as it goes; a training's run says it."""
-    from core.gui.panels.inference import check_forms
-    from core.gui.run.model import RunModel
-    from tests._runs import NOT_SAVED, training_spec
-    not_kept = ("[fit] the simulation set is not kept (checkpointing off), so this training is not saved as it goes "
-                "and cannot be resumed.")
-    timing = RunModel(check_forms.check_spec("timing", sizes={"epochs": 10}), clock=lambda: _at(8))
-    training = RunModel(training_spec(), clock=lambda: _at(8))
-    for model in (timing, training):
-        model.feed([(not_kept, "info"), (NOT_SAVED, "info")])
-    assert timing.messages() == ()
-    assert [message.kind for message in training.messages()] == ["info", "info"]
-
-
 def _a_card_result(**seconds):
     """What the engine's card test hands back, as a card test reads it: each stage's seconds and the stages run."""
     seconds = seconds or {"prior": 118.0, "posterior": 150.0, "validate": 40.0, "infer": 28.0}
     return SimpleNamespace(seconds=seconds, stages_run=tuple(seconds), prior=object(), posterior=object())
-
-
-def test_the_card_test_hands_its_one_call_the_forms_arguments_and_a_scratch_store(tmp_path, monkeypatch):
-    """A press of the card test hands its one call what its form holds, by the call's own names, on a configuration of
-    its own made as the session's, with no cell loaded on it, the cell chosen handed by its path, and the page's own
-    way of hearing its stages; the call hands the engine's card test those, its epoch limit one less than its epochs,
-    nothing kept or saved by a name, and a store of its own. The form's usual sizes are the engine's card test's own."""
-    import inspect
-    from core import diagnostics
-    from core.diagnostics.card import card_test
-    from core.gui import check_scratch
-    from core.gui.panels.inference import check_forms
-    seen = _tripwire(monkeypatch)
-    with _checks_page(tmp_path) as (_window, screen, page, _store):
-        _ready(page, "card_test")
-        form = page.check_pages["card_test"].form
-        cell = check_forms.cell_picker(form).selected_path()
-        for typed, changed in (({}, {}), ({"t_obs": "2", "n_cal": "20", "seed": "5"},
-                                          {"t_obs_s": 2.0, "n_cal": 20, "seed": 5})):
-            _typed_into(form, typed)
-            page._main_clicked()
-            assert seen["fn"] is check_scratch.card_check, page.foot.reason.text()
-            handed = {name: value for name, value in seen["kwargs"].items() if name not in _CONTROLLERS}
-            assert handed == {"cell": cell, "t_obs_s": 1.0, "seed": 0, "num_runs": 4, "run_size_cap": 32, "n_cal": 40,
-                              "epochs": 6, "hidden_features": 128, "num_transforms": 8,
-                              "on_stage": page._card_stages.tell, **changed}, handed
-            made, = seen["args"]
-            assert made is not screen.session.cfg and made.sources.get("cell") is None
-            assert made.chi_mode is screen.session.cfg.chi_mode
-            assert seen["kwargs"]["spec"].check == {"key": "card_test", "sizes": check_forms.sizes_of("card_test",
-                                                                                                      form)}
-    called, stores = [], []
-    monkeypatch.setattr(diagnostics, "card_test", lambda *args, **kwargs: (called.append((args, kwargs)),
-                                                                           _a_card_result())[1])
-    cfg, hear, sink = object(), print, object()
-    made = check_scratch.card_check(cfg, cell="c.txt", t_obs_s=1.0, seed=0, num_runs=4, run_size_cap=32, n_cal=40,
-                                    epochs=6, hidden_features=128, num_transforms=8, on_stage=hear, fig_sink=sink,
-                                    store_factory=lambda: _a_store_of_its_own(tmp_path, stores))
-    (args, kwargs), = called
-    assert args == (cfg,) and kwargs == {"cell": "c.txt", "t_obs_s": 1.0, "seed": 0, "num_runs": 4, "run_size_cap": 32,
-                                         "n_cal": 40, "max_num_epochs": 5, "hidden_features": 128,
-                                         "num_transforms": 8, "checkpoint": False, "save": False, "on_stage": hear,
-                                         "fig_sink": sink, "store": stores[0]}, kwargs
-    assert made.check_result == {"seconds": {"prior": 118.0, "posterior": 150.0, "validate": 40.0, "infer": 28.0},
-                                 "stages_run": ["prior", "posterior", "validate", "infer"], "unusable": None,
-                                 "split": 0}
-    usual = inspect.signature(card_test).parameters
-    assert (check_forms.CARD_BATCHES, check_forms.CARD_PER_BATCH, check_forms.CARD_DATASETS,
-            check_forms.CARD_EPOCHS - 1) == tuple(usual[name].default for name in (
-                "num_runs", "run_size_cap", "n_cal", "max_num_epochs")) and usual["seed"].default == 0
-
-
-def test_a_scratch_check_writes_nothing_in_the_real_store(tmp_path, monkeypatch):
-    """STANDING. The timing of a short fit and the card test, each run through the window with a stage of the engine's
-    standing in that writes into the store it is handed, write nothing into the store in use: every call is handed a
-    store of its own among the computer's temporary files, which is gone when the run has ended, and the process's
-    store is never swapped."""
-    import tempfile
-    from core import diagnostics, orchestrator
-    from core.artifacts import store as artifact_store
-    from core.artifacts.store import KIND_DIRS
-    from tests._runs import StandIn, turn_until
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
-    (tmp_path / "temp").mkdir()
-    app = qt_app()
-    handed = []
-
-    def writing(stand_in):
-        def stage(*args, **kwargs):
-            folder = Path(kwargs["store"].root)
-            handed.append(folder)
-            (folder / "made_here.txt").write_text("a record of its own", encoding="utf-8")
-            return stand_in(*args, **kwargs)
-        return stage
-
-    fit, card = StandIn(word="Check"), StandIn(word="Check")
-    monkeypatch.setattr(orchestrator, "build_posterior", writing(fit))
-    monkeypatch.setattr(diagnostics, "card_test", writing(card))
-    with _checks_page(tmp_path) as (_window, _screen, page, store):
-        def listing():
-            return {kind: sorted(summary.id for summary in store.list(kind)) for kind in KIND_DIRS}
-        before = listing()
-
-        def never(*_args, **_kwargs):
-            raise AssertionError("the process's store was swapped")
-        for module in (artifact_store, __import__("core.artifacts", fromlist=["use_store"])):
-            monkeypatch.setattr(module, "use_store", never)
-            monkeypatch.setattr(module, "set_default_store", never)
-        for key, stand_in, result in (("timing", fit, _a_posterior()), ("card_test", card, _a_card_result())):
-            _ready(page, key)
-            page._main_clicked()
-            assert stand_in.started.wait(5), (key, page.foot.reason.text())
-            stand_in.release(result)
-            turn_until(app, lambda: not controller().is_live(), 10.0)
-            _settle()
-        assert listing() == before
-    assert len(handed) == 2 and all(folder.parent == tmp_path / "temp" and folder != Path(store.root)
-                                    for folder in handed), handed
-    assert list((tmp_path / "temp").iterdir()) == [], "a scratch folder was left"
-
-
-def test_the_card_tests_stage_line_follows_its_stages(tmp_path, monkeypatch):
-    """The card test's stages, told by the engine on the worker's thread, are heard on the window's: each begun
-    begins on the run's page in its words, in turn, the one before it done; each event is kept as it was told."""
-    import threading
-    from core import diagnostics
-    from core.gui.run.view import RunView
-    from tests._runs import StandIn, turn_until
-    stand_in = StandIn(word="Check")
-    monkeypatch.setattr(diagnostics, "card_test", stand_in)
-    threads = []
-    real = RunView.set_stage
-    monkeypatch.setattr(RunView, "set_stage", lambda view, name: (threads.append(threading.current_thread()),
-                                                                  real(view, name))[1])
-    app = qt_app()
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        _ready(page, "card_test")
-        page._main_clicked()
-        assert stand_in.started.wait(5)
-        said = []
-        for stage, words in (("prior", "Prior"), ("posterior", "Training"), ("validate", "Calibration"),
-                             ("infer", "Inference")):
-            stand_in.stage(stage, "started")
-            turn_until(app, lambda: controller().model.stage == words)
-            said.append([(word.name, word.marker) for word in controller().model.stage_line()])
-            stand_in.stage(stage, "finished", 2.0)
-        stand_in.release(_a_card_result())
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        heard = list(page.card_heard)
-    names = ["Prior", "Training", "Calibration", "Inference"]
-    assert said == [[(name, "now" if at == now else "done" if at < now else "later") for at, name in enumerate(names)]
-                    for now in range(4)], said
-    assert [(stage, event) for stage, event, _seconds in heard] == [
-        (stage, event) for stage in ("prior", "posterior", "validate", "infer") for event in ("started", "finished")]
-    assert len(threads) == 4 and all(thread is threading.main_thread() for thread in threads), threads
-
-
-def test_the_card_tests_page_hears_any_order_of_its_stages_and_never_raises(tmp_path):
-    """What the card test's run is handed to tell its stages only says them, and never raises, whatever it is told and
-    in whatever order, with no run of the page's own live: the page keeps each, and begins nothing on the run's page
-    but for a run of its own."""
-    told = (("infer", "finished", 1.0), ("prior", "started", None), ("prior", "started", None),
-            ("no such stage", "failed", "not a number"), (None, 3, object()))
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        before = page.run_view.stage_line.words()
-        for one in told:
-            page._card_stages.tell(*one)
-        _settle()
-        assert [event[:2] for event in page.card_heard] == [(str(stage), str(event)) for stage, event, _ in told]
-        assert page.run_view.stage_line.words() == before
 
 
 def _card_run(at, outcome, *, seconds=None, stage=None, stages=None, unusable=None, split=0):
@@ -4438,376 +1401,7 @@ def test_the_card_tests_own_reading_of_its_training(tmp_path, monkeypatch):
                                                    "share within about 10 points of 37 % says nothing either way.")
 
 
-def test_the_card_tests_result_says_done_or_where_it_failed(tmp_path):
-    """The card test's result says every stage ran on the card and in how long, or the stage it failed in; its table
-    gives each stage's seconds beside the last finished run's; it says the share of unusable driven recordings its
-    training simulated, with what that share means at this size, the batches split for lack of memory, and what the
-    test shows; its calibration's verdict never. Its row reads "Done" only from a run that finished."""
-    from core.gui.panels.inference.check_results import card_block
-    earlier = _card_run(1, "finished", seconds={"prior": 120.0, "posterior": 160.0, "validate": 41.0, "infer": 30.0})
-    done = _card_run(2, "finished", seconds={"prior": 118.0, "posterior": 150.0, "validate": 40.0, "infer": 28.0},
-                     unusable=0.412, split=0)
-    failed = _card_run(3, "failed", stage="Training", stages={"Prior": 118.0, "Training": 30.5})
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        region = card_block(done, parent=page, earlier=earlier)
-        assert (region.verdict.kind, region.verdict.sentence.plain_text()) == (
-            "done", "Card test: done. Every stage ran on the graphics card in 5 min 36 s.")
-        assert region.table_words().rows == (("Prior", "1 min 58 s", "2 min"), ("Training", "2 min 30 s", "2 min 40 s"),
-                                             ("Calibration", "40.0 s", "41.0 s"), ("Inference", "28.0 s", "30.0 s"))
-        assert [fact.sentence for fact in region.sentences()] == [
-            "Unusable driven recordings in its training: 41.2 %. At this size a share within about 12 points of 37 % "
-            "says nothing either way.", "Batches split for lack of memory: 0.",
-            "This shows that the chain runs. It says nothing about calibration: at these sizes the test has no power."]
-        region = card_block(failed, parent=page, earlier=done)
-        assert (region.verdict.kind, region.verdict.sentence.plain_text()) == ("err", "Card test: failed in Training.")
-        assert region.table_words().rows[:2] == (("Prior", "1 min 58 s", "1 min 58 s"),
-                                                 ("Training", "30.5 s", "2 min 30 s"))
-        assert not any("calibrat" in word.lower() and "passed" in word.lower() for word in _block_words(region))
-    for histories, state in (((failed,), "Not run yet"), ((done, failed), "Done")):
-        assert _row(check_lineage.rows(_held(), (), histories), "card_test").state == state, histories
-
-
-def test_the_card_tests_before_you_start_says_its_four_stages_its_time_and_the_memory():
-    """"Before you start" of the card test says, in one sentence, that it builds its prior at full size and runs three
-    small stages after it on the card, how long it took here last time, or that it has not run here, and that nothing
-    else can run and nothing is kept; then the memory lines. Before the history is read, no time is said."""
-    from core.gui.panels.inference import check_forms
-    memory = ("Memory limit: none.", "The last run on this computer ran with no limit.")
-    head = ("This builds a prior at full size and then trains a small posterior, calibrates it and runs one inference "
-            "on a simulated cell: four real stages, the last three at very small sizes, on the graphics card. It takes "
-            "minutes")
-    tail = ". Nothing else can run meanwhile, and nothing it makes is kept."
-    for last, read, words in ((None, True, "; it has not run on this computer yet"),
-                              ({"check": {"seconds": 336.0}}, True, " (5 min 36 s here last time)"),
-                              ({"check": {"seconds": 336.0}}, False, "")):
-        said = check_forms.before_you_start("card_test", sizes={}, last=last, memory=memory, read=read)
-        assert [(fact.kind, fact.sentence) for fact in said] == [("info", head + words + tail),
-                                                                 ("info", " ".join(memory))], said
-
-
-def test_no_check_says_it_cannot_be_run_from_the_window(tmp_path):
-    """STANDING. Every check with a button has its form and its start, and none says it cannot be run from the window:
-    its words are gone from the window's code, and each check's page opens with its main button named."""
-    from core.gui.check_catalogue import CHECKS
-    from core.gui.panels.inference import check_forms, validate_tab
-    buttons = {one.key for one in CHECKS if one.button}
-    assert buttons == set(check_forms.FORMS) == set(validate_tab._STARTS), sorted(buttons ^ set(check_forms.FORMS))
-    assert not hasattr(check_forms, "NOT_BUILT_TEXT")
-    said = [path.name for path in (REPO / "core" / "gui").rglob("*.py")
-            if "cannot be run from the window" in path.read_text(encoding="utf-8")]
-    assert said == [], said
-    with _checks_page(tmp_path) as (_window, _screen, page, _store):
-        for key in sorted(buttons):
-            page.open_check(key)
-            assert page.foot.main_button.text().replace("&", "") in (check_catalogue.entry(key).button,
-                                                                    check_catalogue.AGAIN_WORDS), key
-            assert not any("cannot be run" in fact.sentence for fact in page.facts_from_form()), key
-
-
 # ── the comparison after simulating: its answers ──
-#: The training that made the posterior's simulation set, as its history file is named.
-_TRAINED = "20261002T081000-training"
-
-
-def _an_audit(store, cfg, prior, _posterior, *, fraction=0.379) -> None:
-    from tests._fixtures import check_results, write_diagnostic
-    write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": prior},
-                     **check_results("audit", masked_fraction=fraction))
-
-
-def _audit_ids(store) -> list:
-    """The audits the store holds, oldest first."""
-    return [summary.id for summary in reversed(store.list("diagnostic"))]
-
-
-def _a_set_of(tmp_path, store, screen, *, masked=92, named=True, compared=None, comparison=True) -> Path:
-    """The posterior in use trained on a simulation set whose batches each counted ``masked`` of 221 driven
-    recordings unusable (92: 41.6 %, 3.7 points from the audit's 37.9 %), and, when ``named``, the history of the
-    training that made it, which keeps ``compared`` as its comparison with the audit (none at all without
-    ``comparison``, as a history written before runs kept one)."""
-    from core.gui.run import history
-    from tests._fixtures import write_history, write_simulation_set
-    folder = write_simulation_set(store.kind_dir("simulation"), {"a set of": "the comparison"}, 100, complete=True,
-                                  chi_masked=[(masked, 221)] * 100)
-    screen.session.posterior = _held_posterior(tmp_path, prior=screen.session.inf_prior, simulation=folder.name)
-    if named:
-        entry = {name: None for name in history.COMPARISON_FIELDS}
-        entry.update({"unusable": masked * 100, "total": 22_100, "scope": WHOLE, "batches": 100, "batch_median": 41.0,
-                      "batch_low": 35.5, "batch_high": 47.2, "state": "Look closer", **(compared or {})})
-        from core.gui.panels.inference.base import TRAINING_STAGES
-        write_history(tmp_path / "runs", id=_TRAINED, word="Training", started=_at(2, 8, 10), ended=_at(3, 9),
-                      outcome="finished", records_root=str(store.root), simulation_set={"folder": str(folder)},
-                      stages=[[stage.name, list(stage.begins), stage.counts] for stage in TRAINING_STAGES],
-                      health={"failed": 0, "simulated": 22_100, **({"comparison": entry} if comparison else {})})
-    return folder
-
-
-def test_an_acceptance_is_written_into_the_training_history_during_and_after_the_run(tmp_path):
-    """A difference to look closer at shows the comparison's table and "Accept this difference". Pressed after the
-    training, it writes the acceptance, with its moment, the audit it is of and the difference, into the history of the
-    training that made the posterior's set; from then the check reads "Passed" and its state line and its sentence say
-    the difference was accepted, and when. Pressed while a training is live, its run is answered so, the run's history
-    keeps it, and its page reads the same words."""
-    from core.gui.run import history
-    from core.gui.texts import date_text
-    from tests._runs import StandIn, masked_line, start_run, training_spec, turn_until
-    app = qt_app()
-    with _checks_page(tmp_path, records=_an_audit) as (window, screen, page, store):
-        audit, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, compared={"audit": audit, "audit_fraction": 0.379})
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        assert _row(screen.check_rows(), "comparison").state == "Look closer"
-        assert one.result.table_words().rows[0] == ("Simulation set", "41.6 %", "22,100", "100", "41.0 %",
-                                                    "35.5 to 47.2 %")
-        assert one.result.table_words().rows[1][:2] == ("The audit", "37.9 %")
-        button, = one.result.actions()
-        assert (button.text(), button.isEnabled()) == ("Accept this difference", True)
-        button.click()
-        accepted = history.read(tmp_path / "runs" / f"{_TRAINED}.json")["health"]["comparison"]["accepted"]
-        assert (accepted["at"], accepted["audit"], round(accepted["difference"], 2)) == (
-            _at(8, 12, 4).isoformat(), audit, 3.73), accepted
-        said = f"A difference of 3.7 points was accepted on {date_text(_at(8, 12, 4).astimezone())}."
-        row = _row(screen.check_rows(), "comparison")
-        assert row.state == "Passed" and row.line.endswith(said), row.line
-        assert one.result.verdict.sentence.plain_text().endswith(said)
-        assert one.result.actions() == [], "a difference accepted asked to be accepted again"
-        training = StandIn(word="Training")
-        start_run(window.part("inference").tsnpe_panel, training, spec=training_spec(
-            place=("inference", "narrowing"), facts={"model": "NADROWSKI", "observation": "chi", "narrowed": False,
-                                                    "network": (256, 10), "cadence": 50,
-                                                    "audit": {"id": audit, "fraction": 0.379, "batches": 100}}))
-        assert training.started.wait(5)
-        run = controller().status.run
-        training.say(masked_line(4163, 10_000, 3, WHOLE))
-        turn_until(app, lambda: controller().model.comparison() is not None)
-        page.refresh_local_gates()
-        assert one.result.verdict.sentence.plain_text().endswith("up to 5 is a reason to look closer.")
-        button, = one.result.actions()
-        button.click()
-        assert "accepted" in controller().model.answers()
-        assert one.result.verdict.sentence.plain_text().endswith(said)
-        assert history.read(tmp_path / "runs" / f"{run}.json")["health"]["comparison"]["accepted"]["audit"] == audit
-        training.release()
-        turn_until(app, lambda: not controller().is_live())
-
-
-def test_while_a_training_is_live_the_comparisons_page_gives_one_answer(tmp_path):
-    """While a training is live, the comparison after simulating answers once on its page: the list's row (in the whole
-    table and the narrow one), the page's state line and the result under them are all the running training's, from its
-    run's model in memory: "Running" until its simulation ends, then its own comparison, here a difference to look
-    closer at, though the records read before it began say "Passed". The headline still counts the records."""
-    from tests._runs import StandIn, masked_line, start_run, training_spec, turn_until
-    app = qt_app()
-    with _checks_page(tmp_path, records=_an_audit) as (window, screen, page, store):
-        audit, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, masked=86, compared={"audit": audit, "audit_fraction": 0.379,
-                                                                 "state": "Passed"})
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        assert _row(screen.check_rows(), "comparison").state == "Passed"
-        headline = page.headline.text()
-
-        def said() -> tuple:
-            at = page.listing.row_of["comparison"]
-            whole = page.listing.whole.view.model().index(at, 2).data(Qt.UserRole)
-            narrow = page.listing.narrow.view.model().index(at, 1).data(Qt.UserRole)
-            return (whole.word, narrow.word, one.state_line.sentence.plain_text(),
-                    one.result.verdict.sentence.plain_text())
-
-        training = StandIn(word="Training")
-        start_run(window.part("inference").tsnpe_panel, training, spec=training_spec(
-            place=("inference", "narrowing"), facts={"model": "NADROWSKI", "observation": "chi", "narrowed": False,
-                                                    "network": (256, 10), "cadence": 50,
-                                                    "audit": {"id": audit, "fraction": 0.379, "batches": 100}}))
-        assert training.started.wait(5)
-        page.refresh_local_gates()
-        assert said() == ("Running", "Running", "Running.", "Counted when simulation ends."), said()
-        training.say(masked_line(4163, 10_000, 3, WHOLE))
-        turn_until(app, lambda: controller().model.comparison() is not None)
-        page.refresh_local_gates()
-        whole, narrow, line, verdict = said()
-        assert (whole, narrow, line) == ("Look closer", "Look closer", "Look closer."), said()
-        assert verdict.endswith("up to 5 is a reason to look closer."), verdict
-        assert page.headline.text() == headline == screen.checks_summary().headline, "the headline left the records"
-        assert _row(screen.check_rows(), "comparison").state == "Passed", "the reading's row was changed"
-        training.release()
-        turn_until(app, lambda: not controller().is_live())
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_comparisons_table_beside_the_list_keeps_its_row_names_whole(factor, tmp_path):
-    """At the window's opening size, at both text sizes, the comparison's page of a difference to look closer at stands
-    beside the list, and its table's first column, which names each row ("Simulation set", "The audit"), is at least as
-    wide as its longest word: the table keeps its row names whole and, where its block is narrower than the table,
-    scrolls sideways inside it rather than crush them. The table's block stands within the page."""
-    from PySide6.QtCore import QPoint
-    from PySide6.QtGui import QFontMetricsF
-    from core.gui import design
-    from core.gui.widgets import rule_table as rt
-    with text_size(factor), _checks_page(tmp_path, records=_an_audit,
-                                         size=(design.scaled(1300), design.scaled(820))) as (_window, screen, page,
-                                                                                            store):
-        audit, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, compared={"audit": audit, "audit_fraction": 0.379})
-        page.read_facts()
-        page.open_check("comparison")
-        _settle()
-        one = page.check_pages["comparison"]
-        view = one.result.table.view
-        lead, gap = rt._pads(0, view.model().columnCount())
-        words = [word for row in one.result.table_words().rows for word in row[0].split()]
-        widest = max(QFontMetricsF(rt._face("text")).horizontalAdvance(word) for word in words)
-        assert view.columnWidth(0) - lead - gap >= widest, (factor, view.columnWidth(0) - lead - gap, widest)
-        assert page.list_detail.beside(), (factor, "the comparison's page left the list's side")
-        block = one.result.table_block
-        assert block.isVisibleTo(one) and block.mapTo(one, QPoint(block.width(), 0)).x() <= one.width(), (
-            factor, block.width(), one.width())
-
-
-def _tab_walk(window, start, steps=80) -> list:
-    """Where the Tab key takes the keyboard, press after press, from ``start``, the window in front: each stop once, in
-    the order it is reached."""
-    from PySide6.QtTest import QTest
-    from tests._window_helpers import in_front
-    walked = []
-    with in_front(window):
-        start.setFocus(Qt.TabFocusReason)
-        _settle()
-        for _ in range(steps):
-            QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
-            _settle()
-            found = QApplication.focusWidget()
-            if found is start or found in walked:
-                break
-            walked.append(found)
-    return walked
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_comparisons_table_block_is_a_stop_of_the_tab_key_where_the_page_is_read(factor, tmp_path):
-    """The comparison's page opened beside the list in a wide window, where its table fits its block, and the window
-    then made as small as its opening size, where the table scrolls sideways in its block and the page still stands
-    beside the list: at both text sizes, the block is a stop of the Tab key in the order the page is read, after the
-    list, before the result's own button and before the foot, though it did not scroll when the check was opened and
-    the order set."""
-    from core.gui import design
-    with text_size(factor), _checks_page(tmp_path, records=_an_audit,
-                                         size=(design.scaled(2400), design.scaled(820))) as (window, screen, page,
-                                                                                            store):
-        audit, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, compared={"audit": audit, "audit_fraction": 0.379})
-        page.read_facts()
-        page.open_check("comparison")
-        _settle()
-        one = page.check_pages["comparison"]
-        block, accept = one.result.table_block, one.result.actions()[0]
-        assert page.list_detail.beside() and not block.scrolls(), (
-            factor, "the table does not fit, so this says nothing")
-        window.resize(design.scaled(1300), design.scaled(820))
-        _settle()
-        assert page.list_detail.beside() and block.scrolls() and accept.isEnabled(), (
-            factor, "the table fits its block, or nothing follows it, so this says nothing")
-        walked = _tab_walk(window, page.help_button)
-        foot = [walked.index(stop) for stop in (page.foot.facts.scroller, *page.foot.stops()) if stop in walked]
-        assert block in walked and foot, (factor, [type(stop).__name__ for stop in walked])
-        assert walked.index(page.listing.narrow.view) < walked.index(block) < walked.index(accept) < min(foot), (
-            factor, [type(stop).__name__ for stop in walked])
-
-
-def test_an_acceptance_lapses_when_another_audit_counts(tmp_path):
-    """An acceptance is of the audit it names: once another audit counts for the prior, the check reads the difference
-    from that audit again, to look closer at, and says no acceptance."""
-    with _checks_page(tmp_path, records=_an_audit) as (_window, screen, page, store):
-        first, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, compared={
-            "audit": first, "audit_fraction": 0.379,
-            "accepted": {"at": _at(3, 9, 14).isoformat(), "audit": first, "difference": 3.73}})
-        page.read_facts()
-        assert _row(screen.check_rows(), "comparison").state == "Passed"
-        _an_audit(store, screen.session.cfg, screen.session.inf_prior.id, None, fraction=0.375)
-        page.read_facts()
-        row = _row(screen.check_rows(), "comparison")
-        assert row.state == "Look closer" and "accepted" not in row.line, row.line
-
-
-def test_accept_is_greyed_for_a_set_with_no_history(tmp_path):
-    """For a simulation set no run history names, made outside the window, "Accept this difference" is greyed, and the
-    page says why: there is no run history to keep the acceptance in."""
-    from core.gui.check_readings import NO_HISTORY_TEXT
-    with _checks_page(tmp_path, records=_an_audit) as (_window, screen, page, store):
-        _a_set_of(tmp_path, store, screen, named=False)
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        button, = one.result.actions()
-        assert not button.isEnabled() and NO_HISTORY_TEXT in _texts(one.result)
-        assert NO_HISTORY_TEXT == ("This simulation set was made outside the window: there is no run history to keep "
-                                   "the acceptance in.")
-        assert one.result.table_words().rows[0][4:] == ("", ""), "the set's figures by batch were made up"
-
-
-def test_accept_is_greyed_for_a_set_whose_trainings_kept_no_comparison(tmp_path):
-    """For a simulation set the run history names, whose trainings ran before the window kept their comparison with the
-    audit, "Accept this difference" is greyed with a sentence true of that set: there is no comparison to accept into.
-    Its table claims no figure by batch the history does not hold."""
-    from core.gui.check_readings import NO_COMPARISON_TEXT, NO_HISTORY_TEXT
-    with _checks_page(tmp_path, records=_an_audit) as (_window, screen, page, store):
-        _a_set_of(tmp_path, store, screen, comparison=False)
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        button, = one.result.actions()
-        said = _texts(one.result)
-        assert not button.isEnabled() and NO_COMPARISON_TEXT in said and NO_HISTORY_TEXT not in said, said
-        assert one.result.table_words().rows[0][4:] == ("", "")
-
-
-def test_the_answer_to_keep_training_is_shown_on_the_comparisons_page(tmp_path):
-    """The answer "Keep training" beyond the last band is said on the comparison's page with its moment; it changes no
-    state: the check still reads "Failed"."""
-    from core.gui.texts import date_text
-    with _checks_page(tmp_path, records=_an_audit) as (_window, screen, page, store):
-        audit, = _audit_ids(store)
-        kept = "2026-10-02T09:14:00-07:00"
-        _a_set_of(tmp_path, store, screen, masked=100, compared={"audit": audit, "state": "Failed",
-                                                                  "kept_training": kept})
-        page.read_facts()
-        page.open_check("comparison")
-        one = page.check_pages["comparison"]
-        assert _row(screen.check_rows(), "comparison").state == "Failed"
-        assert [fact.sentence for fact in one.result.sentences()] == [
-            f"You chose to keep training on {date_text(datetime.fromisoformat(kept).astimezone())}."]
-
-
-def test_keep_training_is_not_asked_again_at_a_reopening(tmp_path):
-    """A training whose history keeps the answer "Keep training", its window closed and opened again: nothing asks for
-    the answer again, on the run's past view (no "Keep training", no stop beside it), in the status that Home and the
-    rail's foot read, or anywhere; the comparison's page names the answer and its moment."""
-    from core.gui.texts import date_text
-    from tests._fixtures import build_window
-    from tests._runs import masked_line
-    kept = "2026-10-02T09:14:00-07:00"
-    with _checks_page(tmp_path, records=_an_audit) as (_window, screen, page, store):
-        audit, = _audit_ids(store)
-        _a_set_of(tmp_path, store, screen, masked=100, compared={"audit": audit, "audit_fraction": 0.379,
-                                                                  "state": "Failed", "kept_training": kept})
-        (tmp_path / "runs" / f"{_TRAINED}.txt").write_text(
-            f"2026-10-02 09:10:00 info {masked_line(22_100, 49_000, 100, WHOLE)}\n", encoding="utf-8")
-        again = build_window()
-        assert controller().status.needs_you is None
-        host = again.part("inference").posterior_panel
-        assert controller().show_past(_TRAINED, host)
-        past = host.past_view
-        assert past.answers.isHidden() and not past.keep_training_button.isVisibleTo(past), "the past asked"
-        assert [row.state for row in past._model.health() if row.measure == "Unusable driven recordings"] == ["Failed"]
-        page.read_facts()
-        page.open_check("comparison")
-        said = [fact.sentence for fact in page.check_pages["comparison"].result.sentences()]
-        assert said == [f"You chose to keep training on {date_text(datetime.fromisoformat(kept).astimezone())}."]
-        again.hide()
 
 
 # ── the checks of a posterior trained on sets of recordings ──
@@ -4849,7 +1443,7 @@ def test_the_checks_are_the_pass_rule_by_design_then_the_informing_checks_and_th
         ("diagnostic", "sets", "timing"), ("", None, None)]
     assert [one.button for one in listed] == ["Run at this design"] * 4 + ["Run"] * 4
     assert (check_catalogue.AGAIN_AT_THIS_DESIGN_WORDS, check_catalogue.ALL_THREE_WORDS) == (
-        "Run again at this design", "Run the pass rule at all three designs (about 50 minutes)")
+        "Run again at this design", "Run the pass rule at all three designs")
     assert [check_catalogue.design_of(one.key) for one in listed] == [
         "spontaneous-pair", "bench", "largest", "round", None, None, None, None]
     assert check_catalogue.design_of("pass_rule:other") is None and check_catalogue.design_of("band") is None
@@ -4940,9 +1534,9 @@ def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_chec
                                          reading.read)[0] == ("Calibration", "least coverage at 0.95", "0.948",
                                                               "line 0.922")
     assert [check_readings.all_three_text(passed) for passed in (0, 1, 2)] == [
-        "The three designs run one after another.",
-        "The three designs run one after another; the one that passed is read again.",
-        "The three designs run one after another; the 2 that passed are read again."]
+        "The three designs run one after another, in about 50 minutes.",
+        "The three designs run one after another, in about 50 minutes; the one that passed is read again.",
+        "The three designs run one after another, in about 50 minutes; the 2 that passed are read again."]
 
 
 def test_the_headline_counts_the_designs_passed(tmp_path):
@@ -5147,3 +1741,360 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
             "print(sorted(name for name in sys.modules if name.startswith(('core.tool', 'core.SBI.set_'))))")
     r = subprocess.run([sys.executable, "-c", code], cwd=str(REPO), capture_output=True, text=True, timeout=120)
     assert (r.returncode, r.stdout.strip()) == (0, "[]"), r.stdout + r.stderr
+
+# ── the Checks step's page on the new design ──
+@contextlib.contextmanager
+def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=()):
+    """The Checks step of the inference screen on its own store, the typed model's draft and configuration held, a
+    prior made for its twin and a set posterior trained from it held as a load holds one (narrowed in a round with
+    ``narrowed``; an average of ``members`` when they are named), then read: (screen, page, cfg, prior, posterior)."""
+    from core.artifacts import default_store
+    from tests._fixtures import averaged_record, set_posterior_record, training_of_the_typed_model
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
+        store = default_store()
+        if narrowed:
+            from core.SBI.truncate import TruncationRegion
+            shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
+                                                                    n_latent=4, x_obs_digest="0123456789abcdef")}
+        else:
+            shape = {}
+        if members:
+            ident = averaged_record(store, cfg, prior=prior.id, members=members, name="dev_avg").id
+        else:
+            ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", **shape).id
+        posterior = SimpleNamespace(kind="posterior", id=ident, name="dev_avg" if members else "dev_long",
+                                    manifest=store.get("posterior", ident))
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.validate_panel
+        page.read_facts()
+        yield screen, page, cfg, prior, posterior
+
+
+def _the_calls(seen) -> list:
+    """Each run asked for, as its stage's name, its arguments and the keywords a check's press hands it, with the key its
+    run's description keeps."""
+    handed = []
+    for fn, args, kwargs in seen:
+        own = {key: value for key, value in kwargs.items() if key not in ("spec", "host", "on_result",
+                                                                          "provide_fig_sink")}
+        handed.append((fn.__name__, args, own, kwargs["spec"].check["key"]))
+    return handed
+
+
+def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkeypatch):
+    """Each design's button runs the pass rule of the posterior in use at that design, and the foot's button at every
+    design, one run; a narrowed posterior's round's button and the foot's both run it with no design named, which is its
+    round's. The step check runs at the bench design (a narrowed posterior's at its round's), the use of each part of the
+    input on the posterior, each at the form's size; the timing on the prior and the experiment step 1 holds with the
+    Training step's settings and a seed; the card test on the configuration in use. Every check runs on the card, and
+    a press of a check of the posterior remembers it as the posterior last checked."""
+    from core import experiments
+    from core.gui import remembered, settings as st
+    from core.SBI import set_checks, set_pass_rule, set_training
+    from tests._fixtures import recording_dispatch
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        seen = recording_dispatch(monkeypatch)
+        assert [key for key, block in page.blocks.items() if block.isVisibleTo(page)] == [
+            "pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest"]
+        for key in ("pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest"):
+            assert page.blocks[key].button.isEnabled(), key
+            page.blocks[key].button.click()
+        assert page.foot.main_button.text().replace("&", "") == check_catalogue.ALL_THREE_WORDS
+        page._main_clicked()
+        for key in ("step", "input_use", "timing", "card_test"):
+            assert page.informing[key].button.isEnabled(), key
+            page.informing[key].button.click()
+        calls = _the_calls(seen)
+        rule = [(name, args, own, key) for name, args, own, key in calls if name == "pass_rule_sets"]
+        assert rule == [("pass_rule_sets", (cfg, posterior), {"design": name, "device": "cuda"}, f"pass_rule:{name}")
+                        for name in ("spontaneous-pair", "bench", "largest")] + [
+            ("pass_rule_sets", (cfg, posterior), {"design": None, "device": "cuda"}, "pass_rule")]
+        assert all(fn is set_pass_rule.pass_rule_sets for fn, _args, _kwargs in seen[:4])
+        (step_fn, step_args, step_kwargs), (use_fn, use_args, use_kwargs) = seen[4], seen[5]
+        assert (step_fn, step_args[:2], _the_calls([seen[4]])[0][2]) == (
+            set_checks.step_check_sets, (cfg, posterior), {"observations": 2000, "device": "cuda"})
+        bench = step_args[2]
+        assert isinstance(bench, experiments.Experiment) and bench.name == "bench"
+        assert (use_fn, use_args, _the_calls([seen[5]])[0][2]) == (
+            set_checks.input_use_sets, (cfg, posterior), {"rows": 8192, "device": "cuda"})
+        timing_fn, timing_args, _kwargs = seen[6]
+        timed = _the_calls([seen[6]])[0][2]
+        draft = screen.session.draft
+        rows = screen.posterior_panel.form.rows
+        assert (timing_fn, timing_args[:2], timing_args[2].name) == (set_training.time_sets, (cfg, prior),
+                                                                      "development")
+        assert {key: timed[key] for key in ("sets", "learned", "device", "wall_s", "pass_rows", "validation_rows",
+                                            "max_passes")} == {
+            "sets": draft.sets, "learned": draft.learned, "device": "cuda",
+            **{key: rows[key].value() for key in ("wall_s", "pass_rows", "validation_rows", "max_passes")}}
+        assert isinstance(timed["seed"], int) and 0 <= timed["seed"] < 2 ** 31
+        card_fn, card_args, _kwargs = seen[7]
+        assert (card_fn.__name__, card_args, sorted(_the_calls([seen[7]])[0][2])) == ("set_card_check", (cfg,),
+                                                                                       ["seed"])
+        assert [key for *_rest, key in calls[4:]] == ["step", "input_use", "timing", "card_test"]
+        specs = [kwargs["spec"] for _fn, _args, kwargs in seen]
+        assert [(spec.word, spec.place, spec.name, spec.check["sizes"]) for spec in specs] == [
+            ("Check", ("inference", "checks"), name, sizes) for name, sizes in (
+                ("Two spontaneous recordings", {}), ("The bench design", {}), ("The largest design", {}),
+                ("The pass rule", {}), ("Step check", {"observations": 2000}),
+                ("Use of each part of the input", {"rows": 8192}), ("Timing of a short fit", {}),
+                ("The card test", {}))]
+        assert [spec.kinds for spec in specs[:5]] == [("calibration", "diagnostic")] * 4 + [("diagnostic",)]
+        assert [bool(spec.facts.get("keeps_nothing")) for spec in specs] == [False] * 6 + [True, True]
+        assert st.settings().value(remembered.SETS_POSTERIOR_KEY) == posterior.id
+    with _checks_of_a_set_posterior(tmp_path / "narrowed", monkeypatch, narrowed=True) as (
+            screen, page, cfg, _prior, posterior):
+        seen = recording_dispatch(monkeypatch)
+        round_design = SimpleNamespace(name="round")
+        monkeypatch.setattr(set_pass_rule, "round_design", lambda held: round_design if held is posterior else None)
+        shown = [key for key, block in page.blocks.items() if block.isVisibleTo(page)]
+        assert shown == ["pass_rule:spontaneous-pair", "pass_rule:bench", "pass_rule:largest", "pass_rule:round"]
+        assert [page.blocks[key].button.isVisibleTo(page) for key in shown] == [False, False, False, True]
+        assert [page.blocks[key].state_line.sentence.plain_text() for key in shown[:3]] == [
+            f"Does not apply. {check_lineage.ROUND_ONLY_TEXT}"] * 3
+        page.blocks["pass_rule:round"].button.click()
+        assert page.foot.main_button.text().replace("&", "") == "Run the pass rule at its round's design"
+        page._main_clicked()
+        page.informing["step"].button.click()
+        calls = _the_calls(seen)
+        assert calls[:2] == [("pass_rule_sets", (cfg, posterior), {"design": None, "device": "cuda"},
+                              "pass_rule:round")] * 2
+        assert calls[2] == ("step_check_sets", (cfg, posterior, round_design), {"observations": 2000, "device": "cuda"},
+                            "step")
+
+
+def test_a_press_with_no_set_posterior_runs_nothing_and_says_why(tmp_path, monkeypatch):
+    """With no posterior in use, or one not trained on sets of recordings, the foot's button is greyed with the reason,
+    every check of the posterior is greyed, and a press starts nothing; the timing and the card test, which read no
+    posterior, stay pressable. A size of the form that breaks its rule is said under its field and refuses its own
+    check's press under its own key, and the pass rule's button is not greyed for it."""
+    from core.refusals import Refusal
+    from tests._fixtures import recording_dispatch
+    from core.gui import fields as gui_fields
+    from core.SBI import set_checks
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
+        seen = recording_dispatch(monkeypatch)
+        refused = []
+        monkeypatch.setattr(type(page), "_refusal", lambda self, error: refused.append(error))
+        for key, typed, line, check in (
+                ("observations", "3", "Observations at each step must be at least 4.", "step"),
+                ("observations", "", "Observations at each step is blank.", "step"),
+                ("rows", "1", "Held-out rows must be at least 2.", "input_use")):
+            row = page.form.rows[key]
+            row.widget.setText(typed)
+            page.redraw()
+            assert (row.line.kind, row.line.words) == ("err", line), (key, typed)
+            assert page.foot.main_button.isEnabled(), "a size of another check greyed the pass rule"
+            refused.clear()
+            page.informing[check].button.click()
+            assert seen == [] and [(type(one), one.field) for one in refused] == [(Refusal, key)], (key, typed)
+            if typed:
+                with pytest.raises(Refusal) as stage:
+                    set_checks._at_least(key, int(typed), *{"observations": (4, 2000), "rows": (2, 8192)}[key])
+                assert refused[0].message == stage.value.message, "the press did not refuse as the stage does"
+            else:
+                assert refused[0].message == line
+            assert gui_fields.fix_sentence(key) == f"Set it in the '{gui_fields.label(key)}' box in step 4, Checks."
+            row.set_value(row.usual())
+        page.redraw()
+        assert [row.line.kind for row in page.form.rows.values()] == ["", ""]
+        screen.session.posterior = None
+        screen.refresh_gates()
+        page.redraw()
+        assert not page.foot.main_button.isEnabled()
+        assert any(check_lineage.RULE_NEEDS_POSTERIOR_TEXT in row.sentence.plain_text()
+                   for row in page.foot.facts.rows())
+        assert [block.button.isEnabled() for block in page.blocks.values()] == [False] * 4
+        assert [page.informing[key].button.isEnabled() for key in ("step", "input_use", "timing", "card_test")] == [
+            False, False, True, True]
+        page.main_pressed()
+        assert seen == []
+        screen.session.posterior = SimpleNamespace(kind="posterior", id="20261003T031200", name="todays",
+                                                   manifest=SimpleNamespace(body={"amortized": True}, parents={},
+                                                                            created="2026-10-03T03:12:00+00:00"))
+        screen.refresh_gates()
+        page.redraw()
+        assert not page.foot.main_button.isEnabled()
+        from core.gui.panels.inference.validate_tab import TODAYS_POSTERIOR_TEXT
+        assert any(TODAYS_POSTERIOR_TEXT in row.sentence.plain_text() for row in page.foot.facts.rows())
+        page.main_pressed()
+        page.informing["input_use"].button.click()
+        assert seen == []
+
+
+def test_the_result_page_reports_the_references_and_says_the_check_is_not_sharp(tmp_path, monkeypatch):
+    """A design's name opens its result page in the page's place, once a full-size record decides it: its state in the
+    heading, its experiment's sentence and when it was read for the posterior in use; the calibration's coverage of each
+    parameter at its four levels against its line, with its narrowing; the floor, reported at any design but two
+    spontaneous recordings; and the predictive check's flagged count against what passes, its references reported and
+    never judged, the sentence that the check is not sharp, and the figures of its first and its most flagged cell.
+    "All checks" goes back. A design no record decides opens nothing. The three records are made in one second, as the
+    rule makes them, so the rule's own record carries the calibration's id: each is found by its kind too."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_set_calibration_record, build_set_predictive_record, write_diagnostic
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, cfg, prior, posterior):
+        store = default_store()
+        made = datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc)
+        calibration = build_set_calibration_record(store, cfg, posterior=posterior.id, prior=prior.id, created=made)
+        predictive = build_set_predictive_record(store, cfg, posterior=posterior.id, prior=prior.id, flagged=0,
+                                                 read=100, created=made)
+        entry = {"name": "bench", "sha256": "0" * 64, "calibration": calibration, "predictive": predictive,
+                 "coverage_holds": True,
+                 "least_coverage": {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92},
+                 "floor": {"spread": 0.645, "temperature": 0.97, "judged": False, "bar": 0.69, "holds": None},
+                 "flagged": 0, "predictive_read": 100, "predictive_passes": True, "passes": True}
+        rule = write_diagnostic(store, cfg, diagnostic="sets", variant="pass rule",
+                                parents={"posterior": posterior.id, "prior": prior.id, "calibration_bench": calibration,
+                                         "predictive_bench": predictive},
+                                results={"mode": "sets", "what": "set pass rule", "full_size": True, "seed": 1,
+                                         "designs": [entry], "passes": True}, created=made)
+        assert rule == calibration and predictive == f"{calibration}-2", (rule, calibration, predictive)
+        page.read_facts()
+        bench, largest = page.blocks["pass_rule:bench"], page.blocks["pass_rule:largest"]
+        assert bench.name_link.isVisibleTo(page) and not largest.name_link.isVisibleTo(page)
+        assert bench.about.plain_text().startswith("A design of the development family, the typical bench design")
+        bench.name_link.click()
+        assert page.open_key == "pass_rule:bench"
+        assert page.design_page.isVisibleTo(page) and not page.overview.isVisibleTo(page)
+        assert page.back.isVisibleTo(page) and page.back.text() == "All checks"
+        said = page.design_page.words()
+        assert said[0] == "The bench design: Passed"
+        assert said[1].startswith(bench.about.plain_text()) and "Read for dev_long on " in said[1]
+        assert "Calibration: Passed. The least coverage at 0.95 is 0.953, against its line of 0.920." in said
+        assert ["Parameter", "Coverage at 0.5", "at 0.8", "at 0.9", "at 0.95", "Narrowing"] == [
+            words for words in said if words in ("Parameter", "Coverage at 0.5", "at 0.8", "at 0.9", "at 0.95",
+                                                  "Narrowing")]
+        table = page.design_page.calibration.table_words()
+        assert table.rows[0] == ("k_gs", "0.503 (0.470)", "0.803 (0.770)", "0.903 (0.870)", "0.953 (0.920)", "0.60")
+        assert [row[0] for row in table.rows] == ["k_gs", "x_c", "temp"]
+        assert ("The floor: Reported. Narrowing averaged over the 2 parameters but temp: 0.645. It is judged at two "
+                "spontaneous recordings; here it is reported, not judged.") in said
+        assert "Predictive check: Passed. 0 of 100 simulated cells flagged (at most 4 pass)." in said
+        references = page.design_page.predictive.table_words()
+        assert (references.columns, references.rows) == (
+            ("Reference, reported, not judged", "Flagged"),
+            (("White noise", "0 of 100"), ("A pure tone", "3 of 100"), ("Cells outside the box", "0 of 100")))
+        facts = page.design_page.predictive.sentences()
+        assert [(fact.kind, fact.sentence) for fact in facts] == [
+            ("info", "Its references are reported, not judged."),
+            ("warn", "This check is not sharp. In development it never flagged white noise or cells outside the box, "
+                     "and a pure tone only sometimes.")]
+        captions = [caption.text() for caption, _picture in page.design_page.predictive.pictures]
+        assert captions == [f"{cell}: its {kind}. The draws' 5 to 95 % band against the observed."
+                            for cell in ("The first cell", "The most flagged cell")
+                            for kind in ("spectrum", "amplitude", "increments")]
+        assert not any("sharpen" in words.lower() or "more recordings" in words.lower() for words in said)
+        page.back.click()
+        assert page.open_key is None and page.overview.isVisibleTo(page) and not page.design_page.isVisibleTo(page)
+        assert not page.blocks["pass_rule:largest"].name_link.isVisibleTo(page)
+
+
+def test_the_page_says_the_headline_the_blocks_and_the_informing_rows(tmp_path, monkeypatch):
+    """The page says the pass rule's headline over the designs with the rule under it, the posterior in use as the
+    Training step names it, each design's state and figures, and each check that informs with its state and its
+    reading, the card test a tool with the marker of no state; and beside the foot's button what it runs, the memory
+    limit and that nothing else can run meanwhile. No word on the page says that more recordings or the drive sharpen
+    the answer."""
+    from core.artifacts import default_store
+    from tests._fixtures import build_pass_rule_record
+    with _checks_of_a_set_posterior(tmp_path, monkeypatch, members=("20261208T070000", "20261208T070001",
+                                                                    "20261208T070002")) as (
+            screen, page, cfg, prior, posterior):
+        build_pass_rule_record(default_store(), cfg, posterior=posterior.id, prior=prior.id,
+                               designs={"spontaneous-pair": True, "bench": True})
+        page.read_facts()
+        assert page.headline.text() == "The pass rule: passed at 2 of 3 designs"
+        assert page.headline_sentence.plain_text() == "Inference can be run now; 1 design is still to pass."
+        assert page.verdict_marker.kind == "half"
+        label, sentence = page.in_use_words()
+        assert (label, sentence) == screen.posterior_panel.in_use_words() and "dev_avg" in label
+        assert "Average of 3" in sentence and "development" in sentence and "tier1_prior" in sentence, sentence
+        assert (page.in_use.line_text(), page.in_use.sentence.plain_text()) == (f"In use: {label}", sentence)
+        states = {key: block.state_line.sentence.plain_text().split(",")[0].split(".")[0]
+                  for key, block in page.blocks.items() if block.isVisibleTo(page)}
+        assert states == {"pass_rule:spontaneous-pair": "Passed", "pass_rule:bench": "Passed",
+                          "pass_rule:largest": "Not run yet"}
+        assert page.blocks["pass_rule:bench"].button.text() == "Run again at this design"
+        assert page.blocks["pass_rule:largest"].button.text() == "Run at this design"
+        lines = {key: (line.state.text(), line.reading.plain_text(), line.marker.kind)
+                 for key, line in page.informing.items()}
+        assert lines == {
+            "step": ("Not run yet", check_readings.STEP_RUNS_TEXT, "later"),
+            "input_use": ("Not run yet", "Runs on each of the average's 3 trainings.", "later"),
+            "timing": ("Not run yet", check_readings.TIMING_RUNS_TEXT, "later"),
+            "card_test": ("A tool", check_readings.CARD_TOOL_TEXT, "none")}
+        facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
+        assert any(check_readings.ALL_THREE_AGAIN_TEXT.format(2) in fact for fact in facts)
+        assert any(check_readings.ONE_AT_A_TIME_TEXT in fact for fact in facts)
+        from PySide6.QtWidgets import QAbstractButton, QLabel
+        shown = " ".join([label.text() for label in page.findChildren(QLabel)]
+                         + [button.text() for button in page.findChildren(QAbstractButton)]).lower()
+        assert "sharpen" not in shown and "more recordings" not in shown
+
+
+def test_the_checks_sizes_are_the_set_paths_own():
+    """The two sizes the Checks step's form opens at, and the fewest each takes, are the set path's own, which the form
+    and the plan reader write as numbers because that module loads torch."""
+    from core import plans
+    from core.gui.panels.inference import check_forms
+    from core.SBI import set_checks
+    assert (check_forms.STEP_OBSERVATIONS, check_forms.STEP_FEWEST, check_forms.INPUT_USE_ROWS,
+            check_forms.INPUT_USE_FEWEST) == (set_checks.OBSERVATIONS, set_checks.FEWEST_PAIRS, set_checks.ROWS,
+                                              set_checks.FEWEST_ROWS)
+    assert (plans._FLOORS["observations"], plans._FLOORS["rows"]) == (set_checks.FEWEST_PAIRS, set_checks.FEWEST_ROWS)
+    assert [(one.setting, one.check, one.usual, one.least) for one in check_forms.ROWS] == [
+        ("observations", "step", set_checks.OBSERVATIONS, set_checks.FEWEST_PAIRS),
+        ("rows", "input_use", set_checks.ROWS, set_checks.FEWEST_ROWS)]
+
+
+def test_the_designs_and_their_result_page_are_made_inside_the_page_out_of_sight_and_reading_nothing(monkeypatch):
+    """A design's block, each of the four, and the result page are made with the Checks page, each inside it from the
+    start; the round's block and the result page are out of sight until a narrowed posterior or an opening shows them;
+    and building the page reads nothing and starts no timer."""
+    from PySide6.QtCore import QTimer
+    from core.gui.panels.inference.check_page import DesignBlock, DesignPage
+    from core.gui.panels.inference.validate_tab import ValidatePanel
+    from tests._fixtures import build_step_page, build_window, qt_app, readings_of_a_run
+    from tests._look_helpers import _settle
+    qt_app()
+    window = build_window()
+    window.part("inference")
+    calls = readings_of_a_run(monkeypatch)
+    page = build_step_page(ValidatePanel, window=window, step="checks")
+    _settle()
+    assert calls == [] and not [timer for timer in page.findChildren(QTimer) if timer.isActive()]
+    assert list(page.blocks) == [check_catalogue.DESIGN_KEY.format(name)
+                                 for name in (*check_catalogue.DESIGNS, check_catalogue.ROUND)]
+    for key, block in page.blocks.items():
+        assert isinstance(block, DesignBlock) and page.isAncestorOf(block) and block.key == key, key
+    assert page.blocks["pass_rule:round"].isHidden()
+    assert isinstance(page.design_page, DesignPage) and page.design_page.parent() is page.overview.parent()
+    assert page.isAncestorOf(page.design_page) and page.design_page.isHidden() and page.back.isHidden()
+
+
+#: The walk of the Checks page with a design's result page open, at the larger size, run alone in a process of its own.
+CHECKS_WALKED_ALONE = ("tests/test_pages.py::test_tab_walks_the_page_in_view_at_every_size"
+                       "[(1300, 820)-1.0-checks-a design open-fold shut]")
+
+
+def test_the_checks_walk_run_alone_ends_its_process_cleanly(tmp_path):
+    """The walk of the Checks page with a design's result page open in its place, run alone in a process of its own,
+    ends that process as a test run ends. A page made with no parent and never shown, standing while the program's
+    style sheet was changed and put back and let go after its window, once corrupted the process's memory as the test
+    ended (the exit 0xC0000374). The process sees the card as the run that starts it does. It is a canary of that crash
+    and no more: it does not make the crash happen, and the rule that a design's result page is made inside the page
+    is held by the test of how the page is made."""
+    import os
+    root = Path(__file__).resolve().parents[1]
+    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "KMP_DUPLICATE_LIB_OK": "TRUE",
+                   "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
+    for name in ("PRISM_VRAM_CEILING_GIB", "PYTEST_CURRENT_TEST", "PYTEST_ADDOPTS"):
+        environment.pop(name, None)
+    (tmp_path / "Artifacts").mkdir()
+    child = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", CHECKS_WALKED_ALONE],
+                           cwd=root, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    code = child.returncode & 0xFFFFFFFF
+    assert code == 0, (f"the process ended with 0x{code:08X}" + (", a corrupted heap" if code == 0xC0000374 else ""),
+                       child.stdout[-2000:], child.stderr[-2000:])
+    assert "1 passed" in child.stdout, child.stdout[-2000:]

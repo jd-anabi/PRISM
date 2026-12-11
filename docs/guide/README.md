@@ -33,11 +33,11 @@ PRISM has two front ends over one core.
   twin of the Records screen.
 
 Both front ends call the same stages (`core.orchestrator`) and the same diagnostics
-(`core.diagnostics`). The window lists the diagnostics and the calibration, with three checks of its
-own (the comparison of a training's unusable driven recordings with the audit, the timing of a short
-fit, and the card test, the end-to-end run that `smoke` also makes), in one list, step 4, Checks; the
-tool reaches all but the comparison and the timing, as `validate`, `sbc`, `identifiability`,
-`ablation`, `probes` and `smoke`. Every setting either front end offers reaches its stage
+(`core.diagnostics`). The window's step 4, Checks, runs the checks of a posterior trained on sets of
+recordings: the pass rule at each of its designs, the step check, the use of each part of the input,
+the timing of a short fit and the card test, as the tool's `sets pass-rule`, `sets step`, `sets
+input-use`, `sets timing` and `sets smoke` do; today's checks (`validate`, `sbc`, `identifiability`,
+`ablation`, `probes` and `smoke`) the tool alone reaches. Every setting either front end offers reaches its stage
 as an argument, never as an edit to
 `core.config`, except the window's memory limit. That one is kept in the window's Settings, under This
 computer, is remembered for the computer it was set on, and changes only how a batch is planned in

@@ -2903,12 +2903,14 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
     """The press holds nothing new: the posterior held stays in use through the run. The posterior the run returns comes
     into use while the run is still live, made with the very configuration and prior the press handed the run, for the
     experiment step 1 holds: what depended on the posterior held goes with it, the states are said once, on the window's
-    thread, it is remembered as the posterior last in use, and the observation held stays. At the run's end the name and
-    the note are emptied, "In use" names the new posterior from its record, and the way to Checks stands."""
+    thread, and the observation held stays. The run remembers nothing of it: a posterior trained on sets of recordings
+    is remembered by the press that checks it, the one writer of its key, and not as today's posterior last in use. At
+    the run's end the name and the note are emptied, "In use" names the new posterior from its record, and the way to
+    Checks stands."""
     import threading
     from core.artifacts import default_store
     from core.gui import settings as st
-    from core.gui.remembered import POSTERIOR_KEY
+    from core.gui.remembered import POSTERIOR_KEY, SETS_POSTERIOR_KEY
     from core.gui.run import retry
     from core.gui.run.controller import controller
     from tests._fixtures import set_posterior_record
@@ -2944,7 +2946,7 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
         assert set(threads) == {threading.main_thread()}
         qs = st.settings()
         qs.sync()
-        assert qs.value(POSTERIOR_KEY) == ident
+        assert (qs.value(POSTERIOR_KEY), qs.value(SETS_POSTERIOR_KEY)) == (None, None)
         assert page.in_use.line_text() == "In use: retrain_2"
         assert page.in_use.sentence.plain_text() == (
             "One training, for the experiment development, trained with retrain_prior. Saved as a record.")
@@ -3771,15 +3773,15 @@ def test_a_posterior_saved_while_the_page_is_hidden_is_listed_when_it_is_shown(t
 
 @pytest.mark.parametrize("gone", [False, True], ids=["still listed", "no longer listed"])
 def test_the_posterior_last_in_use_comes_back_as_the_lists_choice(gone, tmp_path, monkeypatch):
-    """The posterior that came into use last is put back at the next launch as the choice of the list of saved
-    posteriors, never loaded, and said kept from last time until it is touched; one no longer listed selects nothing and
-    is not said to be kept."""
+    """The posterior trained on sets of recordings a check was last started on is put back at the next launch as the
+    choice of the list of saved posteriors, never loaded, and said kept from last time until it is touched; one no
+    longer listed selects nothing and is not said to be kept."""
     import shutil
     from core.artifacts import default_store
-    from core.gui.remembered import POSTERIOR_KEY, put
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        trained, _narrowed = _saved_posteriors(page)
-        put(POSTERIOR_KEY, trained)
+    from core.gui.remembered import SETS_POSTERIOR_KEY, put
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
+        trained, _narrowed = _saved_set_posteriors(page)
+        put(SETS_POSTERIOR_KEY, trained)
         if gone:
             shutil.rmtree(next(summary.path for summary in default_store().list("posterior") if summary.id == trained))
         from core.gui.panels.inference.posterior_tab import PosteriorPanel
@@ -3961,16 +3963,22 @@ def test_the_screen_reads_a_sets_counts_from_its_state_else_from_the_posteriors_
     driven recordings from the set's saved state when that holds one pair for each batch done, else the first total in
     the posterior's own text, else none; and asks the engine whether the prior in use is the one the posterior was
     trained with, keeping its sentence; and when the set was completed, its making and the seconds it took. Between
-    readings these are kept for the same records, and are not known for another posterior until the next reading. The
-    state kept from before the newest, read when the newest cannot be, is never taken for the whole set's counts."""
+    readings these are kept for the same records, and are not known for another posterior until the next reading, as
+    today's rules read what is in use. The state kept from before the newest, read when the newest cannot be, is never
+    taken for the whole set's counts."""
     import json
     from datetime import datetime, timezone
     import torch
     from torch.distributions import Categorical, MixtureSameFamily, Normal
     from core.artifacts import ArtifactStore, use_store
+    from core.gui import check_lineage
     from core.gui.check_readings import WHOLE_SET_SCOPES
     from tests._fixtures import write_simulation_set
     from tests._runs import masked_line, scope_part
+
+    def todays_rows():
+        held = screen.checks_held
+        return check_lineage.rows(screen.checks_in_use(), held.records, held.histories)
 
     def mixture(shift):
         return MixtureSameFamily(Categorical(torch.ones(2)), Normal(torch.tensor([0.0, shift]), torch.ones(2)))
@@ -4000,12 +4008,12 @@ def test_the_screen_reads_a_sets_counts_from_its_state_else_from_the_posteriors_
         held = screen.checks_held.held
         assert (held.set_counts, held.set_done, held.pair_refused) == ((6, 12, 3, WHOLE_SET_SCOPES[0]), True, ""), held
         assert held.set_when == datetime(2026, 10, 3, 9, 0, tzinfo=timezone.utc), "the set's making taken as its end"
-        assert screen.check_rows()[2].state == "Waiting for the audit"
+        assert todays_rows()[2].state == "Waiting for the audit"
         screen.session.posterior = SimpleNamespace(**{**posterior.__dict__, "id": "20261003T031201"})
-        assert screen.check_rows()[2].line == ("Not compared: the counts of unusable driven recordings could not be "
-                                              "read."), "another posterior's counts were taken as read"
+        assert todays_rows()[2].line == ("Not compared: the counts of unusable driven recordings could not be "
+                                         "read."), "another posterior's counts were taken as read"
         screen.session.posterior = posterior
-        assert screen.check_rows()[2].state == "Waiting for the audit", "the counts read were not kept"
+        assert todays_rows()[2].state == "Waiting for the audit", "the counts read were not kept"
         prior.prior = mixture(2.0)
         torch.save({"batches_done": 3, "complete": True, "rng": None, "chi_masked": [[1, 4], [2, 4]]},
                    folder / "state.pt")
@@ -4030,11 +4038,12 @@ def test_the_screen_reads_a_sets_counts_from_its_state_else_from_the_posteriors_
             "the counts of the state kept from before the newest were taken for the whole set")
 
 
-def test_the_checks_list_reads_once_and_never_while_a_run_is_live(tmp_path, monkeypatch):
-    """The Checks list reads what the checks need once at each moment, by its own reading, the screen leaving it to the
-    page while the page is in sight: at its first showing, at a store change, on "Check again", at a run's end; a check
-    opened or the page drawn again reads nothing; and while a run is live nothing of the checks, the run history or a
-    simulation set is read, whatever is shown, opened, pressed or worked out, the page showing what it read last."""
+def test_the_checks_page_reads_once_and_never_while_a_run_is_live(tmp_path, monkeypatch):
+    """The Checks page reads what the checks need once at each moment, by its own reading, the screen leaving it to the
+    page while the page is in sight: at its first showing, at a store change, on "Check again", at a run's end; a
+    design's result page opened or shut, or the page drawn again, reads nothing; and while a run is live nothing of the
+    checks, the run history or a simulation set is read, whatever is shown, opened, pressed or worked out, the page
+    showing what it read last."""
     from core.artifacts import ArtifactStore, use_store
     from core.gui.run.controller import controller
     from tests._fixtures import build_window, readings_of_a_run
@@ -4056,15 +4065,15 @@ def test_the_checks_list_reads_once_and_never_while_a_run_is_live(tmp_path, monk
 
         window.go_to("inference", "checks")
         _settle()
-        assert read() == 1, "the list's first showing"
+        assert read() == 1, "the page's first showing"
         calls.clear()
-        page.open_check("calibration")
+        page.open_check("pass_rule:bench")
         page.open_check(None)
         page.refresh_local_gates()
         window.part("inference").refresh_gates()
-        assert read() == 0, "opening a check or drawing the page read the checks"
+        assert read() == 0, "opening a design's result page or drawing the page read the checks"
         window._store_changed()
-        assert read() == 1, "a store change with the list in sight"
+        assert read() == 1, "a store change with the page in sight"
         calls.clear()
         page.foot.check_again.click()
         assert read() == 1, "Check again"
@@ -4075,8 +4084,8 @@ def test_the_checks_list_reads_once_and_never_while_a_run_is_live(tmp_path, monk
         _settle()
         window.go_to("inference", "checks")
         _settle()
-        shown = page.listing.whole.view.model().rowCount()
-        page.open_check("audit")
+        shown = (page.headline.text(), page.headline_sentence.plain_text())
+        page.open_check("pass_rule:bench")
         page.foot.check_again.click()
         page.read_facts()
         page.stale_store()
@@ -4085,11 +4094,11 @@ def test_the_checks_list_reads_once_and_never_while_a_run_is_live(tmp_path, monk
         page.refresh_local_gates()
         _settle()
         assert calls == [], f"read while a run is live: {calls}"
-        assert page.listing.whole.view.model().rowCount() == shown
+        assert (page.headline.text(), page.headline_sentence.plain_text()) == shown
         stand_in.release()
         turn_until(app, lambda: not controller().is_live())
         _settle()
-        assert read() == 1, "the run's end with the list in sight"
+        assert read() == 1, "the run's end with the page in sight"
         window.hide()
 
 

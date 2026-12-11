@@ -1,130 +1,180 @@
-"""A check's result as a widget: from its record's manifest and its folder, or, for a check that keeps nothing but its
-result, from its run in the run history. The verdict sentence with the marker of its state, the table, and the figures
-the record holds, each captioned in the window's words, in a result region; the engine's own sentences and words are
-never shown. A check's page shows it; Records can host the same block.
+"""What the result page of a design says, as words with no widget: from the pass rule's record of the posterior in use,
+its entry for the design, and the two records the rule wrote there, the calibration's and the predictive check's. The
+calibration's coverage of each parameter at its four levels, each against its line, and its narrowing; the floor,
+judged at two spontaneous recordings and reported at every other design; the predictive check's flagged count, its
+references reported and never judged, and the figures it drew of two of its cells.
 
-A block reads the record's figures from its folder as it is made, so it is made only while no run is live: the Checks
-page makes its blocks in its reading of the disk, never as it draws its facts. A block is made inside its check's page
-(``parent``) before anything fills it: one made with no parent would be a window of its own, shown as its first words
-are said.
+The words are made from the records' manifests alone, which the page's reading holds: nothing here reads the disk but
+the figures' files, which the page shows once a reading has found them.
 """
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from PySide6.QtWidgets import QPushButton
-
-from core.artifacts.store import slug
-
 from ... import check_readings
-from ...check_catalogue import entry
-from ...step_facts import Fact
-from ...widgets.result_region import ResultRegion
+from ...step_facts import TableWords
 
-#: The calibration's three figures by the engine's titles, each made a file name as the store makes one, and the words
-#: the window captions it with.
-FIGURE_CAPTIONS: dict[str, str] = {slug("SBC ranks (CDF)"): "Rank test, cumulative",
-                                   slug("SBC ranks (histogram)"): "Rank test, histogram",
-                                   slug("TARP coverage"): "Joint coverage test"}
-#: A figure the window has no words for, captioned by its check and its place among the record's figures.
-FIGURE_TEXT = "{}, figure {}"
-#: The number the store adds to a figure's file name when the record holds another of the same title.
-_AGAIN = re.compile(r"-\d+$")
+#: The section of each of the design's checks, by its title, with the state it reads.
+CALIBRATION_TITLE = "Calibration"
+FLOOR_TITLE = "The floor"
+PREDICTIVE_TITLE = "Predictive check"
+SECTION_TEXT = "{}: {}."
+#: The states a section reads: a deciding check's, and the floor's where it is reported, not judged.
+REPORTED = "Reported"
+#: The coverage table: its columns, a coverage with its line, and the caption above it.
+COVERAGE_COLUMNS = ("Parameter", "Coverage at {:g}", "at {:g}", "at {:g}", "at {:g}", "Narrowing")
+COVERAGE_CELL = "{:.3f} ({:.3f})"
+NO_FIGURE = "-"
+COVERAGE_CAPTION = ("Coverage, its line in brackets. Each line lies four binomial errors under its level, and a "
+                    "coverage under its line fails the calibration. Narrowing is the posterior's spread as a share of "
+                    "the prior's.")
+#: The calibration's sentence: its least coverage at the highest level, against its line.
+LEAST_TEXT = "The least coverage at {:g} is {:.3f}, against its line of {:.3f}."
+NO_CALIBRATION_TEXT = "Its calibration's record is not among the records read."
+#: The floor's sentences: judged at two spontaneous recordings, reported at any other design.
+FLOOR_READ_TEXT = "Narrowing averaged over the {} parameters but {}: {:.3f}."
+FLOOR_JUDGED_TEXT = "It is judged here, where it must be at most {:g}."
+FLOOR_REPORTED_TEXT = "It is judged at two spontaneous recordings; here it is reported, not judged."
+FLOOR_ROUND_TEXT = "A narrowed posterior's floor is reported, not judged."
+FLOOR_NONE_TEXT = "Its narrowing could not be read."
+#: The predictive check's sentence, its references' table and the words of each reference.
+FLAGGED_TEXT = "{:,} of {:,} simulated cells flagged (at most {:,} pass)."
+NO_PREDICTIVE_TEXT = "Its predictive check's record is not among the records read."
+REFERENCES_COLUMNS = ("Reference, reported, not judged", "Flagged")
+REFERENCE_WORDS = {"white_noise": "White noise", "pure_tone": "A pure tone", "outside_the_box": "Cells outside the box"}
+REFERENCE_CELL = "{:,} of {:,}"
+#: The figures of the predictive check: each by the cell it shows and what it shows of it, and the caption under both.
+FIRST_CELL = "The first cell"
+MOST_FLAGGED_CELL = "The most flagged cell"
+FIRST_AND_MOST_CELL = "The first cell, also the most flagged"
+FIGURE_CAPTION = "{}: its {}. The draws' 5 to 95 % band against the observed."
+#: A figure of the predictive check's record, as the store names its file from its title: "observation_3_spectrum".
+_FIGURE = re.compile(r"^observation_(\d+)_([a-z]+)(?:-\d+)?$")
 
 
-def figures_of(key: str, manifest: Mapping, folder: "Path | str") -> list:
-    """Each figure the record holds, as ``(its caption, its path)``, in the record's order: a figure of the
-    calibration by its words, any other by its check's name and its place."""
-    listed = manifest.get("figures")
+def _results(manifest: "Mapping | None") -> Mapping:
+    body = manifest.get("body") if isinstance(manifest, Mapping) else None
+    results = body.get("results") if isinstance(body, Mapping) else None
+    return results if isinstance(results, Mapping) else {}
+
+
+def _real(value) -> "float | None":
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _whole(value) -> "int | None":
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _state(passes) -> str:
+    return "Passed" if passes is True else "Failed"
+
+
+def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str, str, "TableWords | None"]:
+    """The calibration's section: its state (the rule's entry's word on its coverage), its sentence, and the coverage of
+    each parameter at each level against its line, with its narrowing, from the calibration's record (``manifest``,
+    None when it was not read)."""
+    state = _state(entry.get("coverage_holds"))
+    least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), Mapping) else {}
+    level, coverage, line = (_real(least.get(name)) for name in ("level", "coverage", "line"))
+    said = LEAST_TEXT.format(level, coverage, line) if None not in (level, coverage, line) else ""
+    parameters = _results(manifest).get("parameters")
+    if not isinstance(parameters, list) or not parameters:
+        return state, " ".join(part for part in (said, NO_CALIBRATION_TEXT) if part), None
+    levels = [one.get("level") for one in parameters[0].get("coverage") or () if isinstance(one, Mapping)]
+    rows = []
+    for parameter in parameters:
+        cells = [str(parameter.get("name", ""))]
+        by_level = {one.get("level"): one for one in parameter.get("coverage") or () if isinstance(one, Mapping)}
+        for at in levels:
+            held = by_level.get(at, {})
+            share, its_line = _real(held.get("coverage")), _real(held.get("line"))
+            cells.append(COVERAGE_CELL.format(share, its_line) if None not in (share, its_line) else NO_FIGURE)
+        narrowing = _real(parameter.get("narrowing"))
+        cells.append(NO_FIGURE if narrowing is None else f"{narrowing:.2f}")
+        rows.append(tuple(cells))
+    columns = (COVERAGE_COLUMNS[0], *(title.format(at) for title, at in zip(COVERAGE_COLUMNS[1:], levels)),
+               COVERAGE_COLUMNS[-1])
+    table = TableWords(columns, tuple(rows), right=frozenset(range(1, len(columns))), caption=COVERAGE_CAPTION)
+    return state, said, table
+
+
+def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
+    """The floor's section: its state (Passed or Failed where it is judged, else Reported) and its sentence, its
+    narrowing averaged over every parameter but the temperature."""
+    floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
+    spread = _real(floor.get("spread"))
+    held = _results(manifest).get("floor")
+    held = held if isinstance(held, Mapping) else {}
+    counted = held.get("parameters") if isinstance(held.get("parameters"), list) else []
+    named = [one.get("name") for one in _results(manifest).get("parameters") or () if isinstance(one, Mapping)]
+    left = [name for name in named if name not in counted]
+    read = (FLOOR_READ_TEXT.format(len(counted), ", ".join(map(str, left)), spread)
+            if spread is not None and counted and left else "" if spread is None else f"{spread:.3f}.")
+    if floor.get("judged") is True:
+        bar = _real(floor.get("bar"))
+        judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
+        return _state(floor.get("holds")), " ".join(part for part in (read or FLOOR_NONE_TEXT, judged) if part)
+    reported = FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else FLOOR_REPORTED_TEXT
+    return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported) if part)
+
+
+def predictive_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str, str, "TableWords | None"]:
+    """The predictive check's section: its state (the rule's entry's word on it), how many simulated cells it flagged
+    of those it read against the most that pass, and its references, each flagged of those read, reported and never
+    judged (None for a record that holds none)."""
+    state = _state(entry.get("predictive_passes"))
+    flagged, read = _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))
+    said = (FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read)) if None not in (flagged, read)
+            else "")
+    if manifest is None:
+        return state, " ".join(part for part in (said, NO_PREDICTIVE_TEXT) if part), None
+    references = _results(manifest).get("references")
+    if not isinstance(references, Mapping) or not references:
+        return state, said, None
+    rows = []
+    for key, words in REFERENCE_WORDS.items():
+        held = references.get(key)
+        if not isinstance(held, Mapping):
+            continue
+        hit, of = _whole(held.get("flagged")), _whole(held.get("read"))
+        rows.append((words, REFERENCE_CELL.format(hit, of) if None not in (hit, of) else NO_FIGURE))
+    table = TableWords(REFERENCES_COLUMNS, tuple(rows), right=frozenset({1})) if rows else None
+    return state, said, table
+
+
+def predictive_figures(manifest: "Mapping | None", folder: "Path | str | None") -> list:
+    """Each figure of the predictive check's record, as ``(its caption, its path)``, in the record's order: each names
+    the cell it shows, the first or the most flagged, and what it shows of it."""
+    if manifest is None or folder is None:
+        return []
+    shown = _results(manifest).get("figures")
+    shown = shown if isinstance(shown, Mapping) else {}
+    first, most = _whole(shown.get("first")), _whole(shown.get("most_flagged"))
     found = []
-    for at, name in enumerate(listed if isinstance(listed, list) else (), start=1):
+    for name in manifest.get("figures") or ():
         if not isinstance(name, str):
             continue
-        stem = _AGAIN.sub("", Path(name).stem)
-        found.append((FIGURE_CAPTIONS.get(stem, FIGURE_TEXT.format(entry(key).name, at)), Path(folder) / name))
+        matched = _FIGURE.match(Path(name).stem)
+        if matched is None:
+            continue
+        number, kind = int(matched.group(1)), matched.group(2)
+        cell = (FIRST_AND_MOST_CELL if number == first and number == most else FIRST_CELL if number == first
+                else MOST_FLAGGED_CELL if number == most else f"Cell {number}")
+        found.append((FIGURE_CAPTION.format(cell, kind), Path(folder) / name))
     return found
 
 
-def result_block(key: str, manifest: Mapping, folder: "Path | str", *, parent, units: Mapping[str, str] = {},
-                 force_unit: str = "", others_open: int = 0, prior_words: str = "",
-                 text: "str | None" = None) -> ResultRegion:
-    """The result of the record of the check ``key`` whose manifest is ``manifest``, in the folder ``folder``: its
-    verdict sentence as a message row with the marker of the state the record reads, its table, and its figures,
-    captioned. ``units``, each parameter's unit by its name; ``force_unit``, the cell's unit of force; ``others_open``,
-    for a passed calibration, how many other deciding checks that apply have not passed; ``prior_words``, the audit's
-    prior as a sentence names it; ``text``, the record's text, for what the observations can pin down; made inside
-    ``parent``."""
-    region = ResultRegion(parent)
-    state = check_readings.read(key, manifest).state
-    region.set_verdict(check_readings.STATE_MARKERS.get(state, "later"),
-                       check_readings.verdict_sentence(key, manifest, others_open=others_open,
-                                                       prior_words=prior_words, force_unit=force_unit))
-    region.set_table(check_readings.table_words(key, manifest, units=units, force_unit=force_unit, text=text))
-    if key == "drive_study":
-        region.set_lines(check_readings.forcing_lines(manifest))
-    region.set_pictures(figures_of(key, manifest, folder))
-    return region
+def record_of(records: Sequence, ident: "str | None"):
+    """The calibration record read whose id is ``ident``, as its manifest says it, or None: the calibration's and the
+    predictive check's records are both of that kind, and an id is one kind's alone, so the pass rule's own record,
+    made in the same second, may carry the same id."""
+    if not isinstance(ident, str) or not ident:
+        return None
+    return next((record for record in records if isinstance(record.manifest, Mapping)
+                 and record.manifest.get("kind") == "calibration" and record.manifest.get("id") == ident), None)
 
 
-def history_block(key: str, entry_: Mapping, *, parent) -> ResultRegion:
-    """The result of a check that keeps nothing but its result, from its run ``entry_`` in the run history: its name and
-    how the run ended, with the marker of a check done, or of a run that did not finish; made inside ``parent``."""
-    region = ResultRegion(parent)
-    finished = isinstance(entry_, Mapping) and entry_.get("outcome") == "finished"
-    region.set_verdict("done" if finished else "err", check_readings.run_sentence(key, entry_))
-    return region
-
-
-def timing_block(runs, *, parent, expected=None, planned: "int | None" = None) -> ResultRegion:
-    """The result of the timing of a short fit, from the runs of one press in the run history, oldest first: from those
-    that finished, each network's time per epoch, the table and the projection for the training step 3's form holds,
-    at ``planned`` simulations for ``expected`` epochs (with where they come from); when none finished, how the last
-    run ended. Made inside ``parent``."""
-    finished = [one for one in runs if isinstance(one, Mapping) and one.get("outcome") == "finished"
-                and ((one.get("check") or {}).get("result") or {})]
-    if not finished:                         # none finished, or one written before a check kept its result
-        return history_block("timing", runs[-1], parent=parent)
-    sentence, table, projection = check_readings.timing_words(finished, expected=expected, planned=planned)
-    region = ResultRegion(parent)
-    region.set_verdict("done", sentence)
-    region.set_table(table)
-    if projection:
-        region.set_sentences((Fact("info", projection),))
-    return region
-
-
-def card_block(run: Mapping, *, parent, earlier: "Mapping | None" = None) -> ResultRegion:
-    """The result of a card test, from its ``run`` in the run history beside ``earlier``, the run of it that finished
-    before: done in how long, or the stage it failed in, each stage's seconds beside the last time's, and what it read
-    of its training; never its calibration's verdict. Made inside ``parent``."""
-    marker, sentence, table, lines = check_readings.card_words(run, earlier)
-    region = ResultRegion(parent)
-    region.set_verdict(marker, sentence)
-    region.set_table(table)
-    region.set_sentences(tuple(Fact("info", line) for line in lines))
-    return region
-
-
-def comparison_block(sentence: str, state: str, *, parent, narrowed: bool = False, table=None, accept=None,
-                     accept_greyed: str = "", kept: str = "") -> ResultRegion:
-    """The comparison after simulating, which writes no record: its sentence with the marker of its state; for a
-    posterior from a narrowing round, that the audit measured the whole prior; ``kept``, the answer to keep training
-    beyond the last band, with its moment ("" for none); its ``table``, the set's and the audit's shares (None for
-    none); and in the band to look closer at, "Accept this difference", pressed into ``accept``, or greyed with why,
-    ``accept_greyed`` (for a set no run history names, or one whose trainings kept no comparison). Made inside
-    ``parent``."""
-    region = ResultRegion(parent)
-    region.set_verdict(check_readings.STATE_MARKERS.get(state, "later"), sentence)
-    said = ([Fact("info", check_readings.NARROWED_COMPARISON_TEXT)] if narrowed else []) + (
-        [Fact("info", kept)] if kept else [])
-    if said:
-        region.set_sentences(tuple(said))
-    if table is not None:
-        region.set_table(table)
-    if accept is not None or accept_greyed:
-        button = QPushButton(check_readings.ACCEPT_WORDS, region)
-        if accept is not None:
-            button.clicked.connect(accept)
-        button.setEnabled(accept is not None)
-        region.add_action(button, "" if accept is not None else accept_greyed)
-    return region
+def section_text(title: str, state: str) -> str:
+    """A section's opening: its title and its state."""
+    return SECTION_TEXT.format(title, state)

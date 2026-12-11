@@ -1455,20 +1455,13 @@ _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "orchest
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_records.load_training_prior"),
                ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "orchestrator.tsnpe_round"),
                ("core/gui/panels/inference/tsnpe_tab.py", "TSNPEPanel", "ArtifactStore.load_observation"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "orchestrator.validate_calibration"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "probes.probe_band"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "probes.probe_mask"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "ablation.channel_ablation"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel",
-                "identifiability.identifiability_rotation"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel",
-                "identifiability.identifiability_jacobian"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "sbc.sbc_repeats"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "probes.probe_drive"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel",
-                "identifiability.identifiability_laplace"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "check_scratch.short_fit"),
-               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "check_scratch.card_check")}
+               # the checks of a set posterior: the pass rule at a design or at all three, the step check, the use of
+               # each part of the input, the timing of a short fit and the card test
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_pass_rule.pass_rule_sets"),
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_checks.step_check_sets"),
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_checks.input_use_sets"),
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "set_training.time_sets"),
+               ("core/gui/panels/inference/validate_tab.py", "ValidatePanel", "check_scratch.set_card_check")}
 
 
 def _entries(path) -> list:
@@ -1834,19 +1827,19 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     import ast
     from core import config, orchestrator
     from core.artifacts import ArtifactStore
-    from core.diagnostics import ablation, identifiability, probes, sbc
     from core.gui import check_scratch
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
     from core.gui import set_readings
-    from core.SBI import set_average, set_records, set_rounds
+    from core.SBI import set_average, set_checks, set_pass_rule, set_records, set_rounds, set_training
     from tests import _runs
     from tests._fixtures import build_window, qt_app
     qt_app()
-    entry_of = {"calibration": "calibration", "frequency band": "band", "audit": "audit", "input use": "input_use",
-                "identifiability": "identifiability", "pin down": "pin_down", "fixed number": "fixed_number",
-                "drive study": "drive_study", "across the prior": "across_prior", "timing": "timing",
-                "card test": "card_test"}
+    entry_of = {"pass rule at a design": "pass_rule:bench", "pass rule at every design": "pass_rule",
+                "pass rule of a narrowed posterior": "pass_rule:round", "step check": "step",
+                "input use": "input_use", "timing": "timing", "card test": "card_test"}
+    amortized = SimpleNamespace(manifest=SimpleNamespace(body={"mode": "sets", "amortized": True}))
+    narrowed = SimpleNamespace(manifest=SimpleNamespace(body={"mode": "sets", "amortized": False}))
     found, forwards = set(), []
     for path in sorted((REPO / "core" / "gui").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1898,36 +1891,28 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                              ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
         "set posterior loaded": (inference.posterior_panel, set_records.load_set_posterior, (None, cfg, "q1"), {},
                                  ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
-        "calibration": (inference.validate_panel, orchestrator.validate_calibration, (cfg, None, None), {},
-                        ("Check", ("inference", "checks"), "Stop the calibration…", ("calibration",), no, yes, no,
-                         yes)),
-        "frequency band": (inference.validate_panel, probes.probe_band, (cfg,), {},
-                           ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no,
-                            yes)),
-        "audit": (inference.validate_panel, probes.probe_mask, (cfg, None), {},
-                  ("Check", ("inference", "checks"), "Stop the audit…", ("diagnostic",), no, yes, no, yes)),
-        "input use": (inference.validate_panel, ablation.channel_ablation, (cfg, None), {},
+        "pass rule at a design": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, amortized),
+                                  {"design": "bench", "device": "cuda"},
+                                  ("Check", ("inference", "checks"), "Stop the pass rule…", ("calibration", "diagnostic"),
+                                   no, yes, no, yes)),
+        "pass rule at every design": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, amortized),
+                                      {"design": None, "device": "cuda"},
+                                      ("Check", ("inference", "checks"), "Stop the pass rule…",
+                                       ("calibration", "diagnostic"), no, yes, no, yes)),
+        "pass rule of a narrowed posterior": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, narrowed),
+                                              {"design": None, "device": "cuda"},
+                                              ("Check", ("inference", "checks"), "Stop the pass rule…",
+                                               ("calibration", "diagnostic"), no, yes, no, yes)),
+        "step check": (inference.validate_panel, set_checks.step_check_sets, (cfg, amortized, None),
+                       {"observations": 2000, "device": "cuda"},
+                       ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
+        "input use": (inference.validate_panel, set_checks.input_use_sets, (cfg, amortized),
+                      {"rows": 8192, "device": "cuda"},
                       ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
-        "identifiability": (inference.validate_panel, identifiability.identifiability_rotation, (cfg, None), {},
-                            ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no,
-                             yes)),
-        "pin down": (inference.validate_panel, identifiability.identifiability_jacobian, (cfg,), {},
-                     ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
-        "fixed number": (inference.validate_panel, sbc.sbc_repeats, (cfg, None, None), {"repeats": 10},
-                         ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no,
-                          yes)),
-        "drive study": (inference.validate_panel, probes.probe_drive, (cfg,), {},
-                        ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no,
-                         yes)),
-        "across the prior": (inference.validate_panel, identifiability.identifiability_laplace, (cfg, None), {},
-                             ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes,
-                              no, yes)),
-        "timing": (inference.validate_panel, check_scratch.short_fit, (cfg, None),
-                   {"num_runs": 20, "run_size_cap": 0, "epochs": 10, "hidden_features": 256, "num_transforms": 10},
-                   ("Check", ("inference", "checks"), "Stop this check…", (), no, yes, no, yes)),
-        "card test": (inference.validate_panel, check_scratch.card_check, (cfg,),
-                      {"cell": "a.txt", "t_obs_s": 1.0, "seed": 0, "num_runs": 4, "run_size_cap": 32, "n_cal": 40,
-                       "epochs": 6, "hidden_features": 128, "num_transforms": 8, "on_stage": print},
+        "timing": (inference.validate_panel, set_training.time_sets, (cfg, None, None),
+                   {"sets": (("generic", None),), "learned": True, "seed": 3, "device": "cuda", "wall_s": 7200.0},
+                   ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
+        "card test": (inference.validate_panel, check_scratch.set_card_check, (cfg,), {"seed": 0},
                       ("Check", ("inference", "checks"), "Stop this check…", (), no, yes, no, yes)),
         "inference, simulated": (inference.infer_panel, orchestrator.simulated_inference, (cfg, None, 1.5), {},
                                  ("Inference", ("inference", "infer"), "Stop the inference…",
@@ -1956,27 +1941,19 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         averaged = kind in ("averaged training", "a round of an average continued")
         assert (spec.simulation_set, spec.stages == _TRAINING) == (trains, trains), kind
         if spec.word == "Check":
-            stages = (check_forms.CALIBRATION_STAGES if kind == "calibration" else check_forms.REPEATED_STAGES
-                      if kind == "fixed number" else check_forms.TIMING_STAGES if kind == "timing"
-                      else check_forms.CARD_STAGES if kind == "card test" else (Stage(check_forms.MEASURING),))
-            facts = ({"network": (256, 10), "rotated": True, "keeps_nothing": True} if kind == "timing"
-                     else {"keeps_nothing": True} if kind == "card test" else {})
-            assert (spec.stages, spec.facts, spec.check["key"]) == (stages, facts, entry_of[kind]), kind
-            if kind == "timing":
-                assert spec.check["sizes"] == {"num_runs": 20, "epochs": 10, "run_size_cap": 0,
-                                               "network": [[256, 10]]}, spec.check
-                assert (spec.patience, spec.epoch_limit) == (config.TRAINING_STOP_AFTER_EPOCHS, 9)
-                assert [stage.begins for stage in spec.stages] == [stage.begins for stage in _TRAINING[:3]]
-            if kind == "card test":
-                assert spec.check["sizes"] == {"t_obs": 1.0, "num_runs": 4, "run_size_cap": 32, "n_cal": 40,
-                                               "epochs": 6, "network": [128, 8]}, spec.check
-                assert [stage.name for stage in spec.stages] == ["Prior", "Training", "Calibration", "Inference"]
+            facts = {"keeps_nothing": True} if kind in ("timing", "card test") else {}
+            assert (spec.stages, spec.facts, spec.check["key"]) == ((Stage(check_forms.MEASURING),), facts,
+                                                                    entry_of[kind]), kind
+            sizes = {"step check": {"observations": 2000}, "input use": {"rows": 8192}}.get(kind, {})
+            assert spec.check["sizes"] == sizes, (kind, spec.check)
         elif averaged:
             assert spec.stages == () and spec.patience == set_readings.STOP_AFTER, kind
         elif not trains:
             assert (spec.stages, spec.facts) == ((), {}), kind
         assert spec.records == (), kind
-    assert specs["calibration"].name == "Calibration"
+    assert [specs[kind].name for kind in ("pass rule at a design", "pass rule at every design",
+                                          "pass rule of a narrowed posterior")] == [
+        "The bench design", "The pass rule", "At its round's design"]
     # an averaged training: the trainings it trains in turn, each for up to its time and its passes; a round of an
     # average continued, as its record holds it, here none: one training, the usual time and passes
     for kind, (members, wall_s, passes) in (("averaged training", (3, 7200.0, 400)), (
@@ -5884,8 +5861,8 @@ def _in_the_look_at(room, tmp_path, place):
 
 
 @pytest.mark.parametrize("step", ["the stand-in", "Prior", "Training", "a list beside its detail",
-                                  "a list with its detail in its place", "the Checks list beside a check",
-                                  "the Checks list with a check in its place", "the Narrowing round", "Inference"])
+                                  "a list with its detail in its place", "the Checks page, every row in error",
+                                  "the Narrowing round", "Inference"])
 @pytest.mark.parametrize("factor, room", [(1.0, _LARGE_SCREEN), (1.5, _LARGE_SCREEN), (1.5, _SMALL_SCREEN)],
                          ids=["text 1.0", "text 1.5", "text 1.5 on a small screen"])
 def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room, step, tmp_path):
@@ -5896,9 +5873,8 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
     the Training page and the Narrowing round, each with its fold open and a name typed; on Inference in its longest
     form, your own recordings of a frequency response, twelve driven recordings, one in error, its fold open and its
     names typed; and on a list with a detail open, beside it at the
-    opening width or in its place at the least, which the run's page hides as it stood; and on the Checks list with the
-    page of its check of the most rows open, its fold open and a row in error, beside it or in its place the same way.
-    The window is made as narrow as it can be and as
+    opening width or in its place at the least, which the run's page hides as it stood; and on the Checks page with its
+    fold open and every row of its form in error. The window is made as narrow as it can be and as
     wide as the screen, then narrow again. Back at the list after the run, its detail stands as the width says, the page
     no wider than what shows it."""
     from core.gui import design
@@ -5909,10 +5885,10 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
     from tests._runs import Clock, StandIn, start_run, turn_until
     from tests._window_helpers import shown_off_screen
     app = qt_app()
-    checks = step.startswith("the Checks list")
-    listed = step.startswith("a list") or checks
-    in_its_place = step in ("a list with its detail in its place", "the Checks list with a check in its place")
-    place = ("inference", "prior") if step == "Prior" else ("inference", "checks") if listed else (
+    checks = step.startswith("the Checks page")
+    listed = step.startswith("a list")
+    in_its_place = step == "a list with its detail in its place"
+    place = ("inference", "prior") if step == "Prior" else ("inference", "checks") if listed or checks else (
         _ROUND if step == "the Narrowing round" else ("inference", "infer") if step == "Inference" else (
             "inference", "training"))
     word = "Prior build" if step == "Prior" else "Check" if checks else (
@@ -5964,7 +5940,6 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
             _settle()
             the_most_rows_in_error(host, fold_open=True)
             _settle()
-            as_the_width_says("opened")
         elif listed:
             _settle()
             host.open_detail()
@@ -6349,19 +6324,20 @@ for name, host in (("rebuilt", rebuilt), ("checks", checks), ("listed", None), (
         host.form.rows["t_obs"].widget.setText("0")
         host.redraw()
         settle()
-    if name in ("checks", "listed"):
-        if name == "listed":
-            host = build_step_page(stand_in_list_page(), window=window, step="checks")
+    if name == "checks":
         window.resize(1300, 820)
         window.go_to("inference", "checks")
         settle()
-        if name == "checks":
-            host.open_check("card_test")
-            host.form.fold.set_open(True)
-            host.form.rows["t_obs"].widget.setText("")
-            host.redraw()
-        else:
-            host.open_detail()
+        host.form.fold.set_open(True)
+        host.form.rows["observations"].widget.setText("")
+        host.redraw()
+        settle()
+    if name == "listed":
+        host = build_step_page(stand_in_list_page(), window=window, step="checks")
+        window.resize(1300, 820)
+        window.go_to("inference", "checks")
+        settle()
+        host.open_detail()
         settle()
         report[f"{name}_beside"] = host.list_detail.beside()
     stand_in = StandIn()
@@ -6373,7 +6349,7 @@ for name, host in (("rebuilt", rebuilt), ("checks", checks), ("listed", None), (
     report[name] = measured(host)
     stand_in.release()
     turn_until(app, lambda: not held.is_live(), 30)
-    if name in ("checks", "listed"):
+    if name == "listed":
         report[f"{name}_after"] = []
         for width in (900, 1300):
             window.resize(width, 600)
@@ -6387,10 +6363,10 @@ QThreadPool.globalInstance().waitForDone(10000)
 
 def test_nothing_of_the_run_page_is_hidden_at_150_percent_display_scaling(tmp_path):
     """The same measure at one and a half times the display's scaling, in a process of its own, for a process has one
-    scaling, set before its application exists: on a page whose stack takes the form's place, on a list whose detail
-    stood beside it as the run began, the Checks list with the calibration's page open and the stand-in list, on
-    Inference with its fold open and a field in error, and last on the Narrowing round, the same. The window is told the
-    width in its own pixels, which the scaling does not change."""
+    scaling, set before its application exists: on a page whose stack takes the form's place, on the Checks page with
+    its fold open and a row in error, on the stand-in list whose detail stood beside it as the run began, on Inference
+    with its fold open and a field in error, and last on the Narrowing round, the same. The window is told the width in
+    its own pixels, which the scaling does not change."""
     import json
     import os
     import subprocess
@@ -6406,7 +6382,7 @@ def test_nothing_of_the_run_page_is_hidden_at_150_percent_display_scaling(tmp_pa
     assert report["ratio"] == 1.5, "the scaling was not in force"
     assert len(report["rebuilt"]) == len(report["checks"]) == len(report["listed"]) == len(report["inference"]) == len(
         report["narrowing"]) == 9, "a leg measured nothing"
-    for name in ("checks", "listed"):
+    for name in ("listed",):
         assert report[f"{name}_beside"], (name, "the list's detail did not stand beside it as the run began")
         after = report[f"{name}_after"]
         assert [beside for _width, beside, _wide, _shows in after] == [False, True], (
@@ -6897,10 +6873,10 @@ def test_the_comparison_is_made_only_for_a_training_or_a_round(tmp_path):
     training's simulation among them, make none, and its run's page shows no such table."""
     from core.gui.panels.inference import check_forms
     from tests._fixtures import build_run_host, qt_app
-    from tests._runs import CALIBRATION_LINES, SCOPE_WHOLE, Clock, StandIn, masked_line, start_run, turn_until
+    from tests._runs import CALIBRATION_LINES, SCOPE_WHOLE, Clock, RunText, StandIn, masked_line, start_run, turn_until
     clock = _Clock(_at(8, 19, 2, 11))
     line = masked_line(1201, 3000, 3, SCOPE_WHOLE)
-    for spec in (check_forms.check_spec("calibration", sizes={}), check_forms.check_spec("timing", sizes={}),
+    for spec in (check_forms.check_spec("pass_rule:bench", sizes={}), check_forms.check_spec("timing", sizes={}),
                  check_forms.check_spec("card_test", sizes={}), RunSpec("Inference", ("inference", "infer"))):
         run = RunModel(spec, clock=clock)
         run.rows([_frame(3, 10)])
@@ -6913,12 +6889,13 @@ def test_the_comparison_is_made_only_for_a_training_or_a_round(tmp_path):
     app = qt_app()
     held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
     host, stand_in = build_run_host(), StandIn(word="Check")
-    start_run(host, stand_in, spec=check_forms.check_spec("calibration", sizes={}))
+    text = RunText(held)
+    start_run(host, stand_in, spec=check_forms.check_spec("pass_rule:bench", sizes={}))
     assert stand_in.started.wait(5)
     stand_in.row(SIMULATION_ROW, 3, 10)
     for said in (*CALIBRATION_LINES[1:], line):
         stand_in.say(said)
-    turn_until(app, lambda: held.model.stage == "Saving")
+    turn_until(app, lambda: line in text.texts())
     assert held.model.health() == () and host.run_view.health_head.isHidden() and host.run_view.health.isHidden()
     stand_in.release(None)
     turn_until(app, lambda: not held.is_live(), 10.0)
@@ -7133,29 +7110,6 @@ def test_the_comparison_asks_for_no_one_while_its_run_stops(tmp_path):
     turn_until(app, lambda: not held.is_live(), 10.0)
 
 
-def test_a_check_that_keeps_nothing_says_nothing_of_a_saved_network(tmp_path):
-    """The end of a timing's fit, which its epoch limit ends, says the epochs it ran and nothing of a saved network: a
-    check that keeps nothing kept none."""
-    from core.gui.panels.inference import check_forms
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, start_run, turn_until
-    app = qt_app()
-    held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
-    spec = check_forms.check_spec("timing", sizes={"num_runs": 20, "epochs": 10, "run_size_cap": 0,
-                                                   "network": [[256, 10]]}, facts={"network": (256, 10)})
-    stand_in = StandIn(word="Check")
-    start_run(build_run_host(), stand_in, spec=spec)
-    assert stand_in.started.wait(5)
-    for epoch in range(1, 11):
-        stand_in.say(_epoch(epoch, took=7.4))
-    turn_until(app, lambda: len(held.model.epochs()) == 10)
-    assert held.model.fit_ended_by() == "limit"
-    stand_in.release(None)
-    turn_until(app, lambda: not held.is_live(), 10.0)
-    said = held.status.sentence
-    assert said.endswith("The fit ran 10 epochs.") and "saved network" not in said, said
-
-
 def _past(tmp_path, run, line, **record) -> RunModel:
     """The past view's model of the run ``run``, its history ``record`` and its text the one ``line``."""
     from tests._fixtures import build_run_host, write_history
@@ -7178,7 +7132,8 @@ def test_the_past_view_reads_the_comparison_and_what_is_kept_from_the_history(tm
     from tests._runs import SCOPE_WHOLE, masked_line
     stages = [[stage.name, list(stage.begins), stage.counts] for stage in _TRAINING]
     timing = _past(tmp_path, "20261002T081000-check", _LINES["fit_not_kept"], word="Check",
-                   stages=[[stage.name, list(stage.begins), stage.counts] for stage in check_forms.TIMING_STAGES],
+                   stages=[[stage.name, list(stage.begins), stage.counts]
+                           for stage in check_forms.check_spec("timing", sizes={}).stages],
                    check={"key": "timing", "sizes": {}, "seconds": 90.0, "stages": {}, "result": {}})
     assert timing.messages() == ()
     older = _past(tmp_path, "20261002T081000-training", masked_line(401, 1000, 3, SCOPE_WHOLE), word="Training",

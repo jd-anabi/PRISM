@@ -61,7 +61,7 @@ NUMBER_FORM = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
 # The statistic sets' word for no set at all.
 NO_SETS = "none"
 
-HEADINGS: tuple[str, ...] = ("About this plan", "Model and options", "Prior", "Training", "Calibration",
+HEADINGS: tuple[str, ...] = ("About this plan", "Model and options", "Prior", "Training", "Checks",
                              "Inference", "Narrowing round")
 _ABOUT, _OPTIONS = HEADINGS[:2]
 
@@ -76,7 +76,9 @@ ALLOWED: dict[str, tuple[str, ...]] = {
               "min_cluster_size", "min_samples"),
     # an averaged training on sets of recordings: its count of trainings, the time of each, and its sizes
     "Training": ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"),
-    "Calibration": ("n_cal", "cal_n_scales", "num_posterior_samples"),
+    # the checks of a set posterior: the observations of the step check at each step, and the rows the use of each
+    # part of the input reads; the pass rule's sizes are none of a plan's, since only its full sizes decide a design
+    "Checks": ("observations", "rows"),
     "Inference": ("n_samples",),
     "Narrowing round": ("n_directions", "hpd_level", *_FIT),
 }
@@ -105,18 +107,20 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is a setting of today's design, which the window no longer trains": (
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
         # the rotation's three and the expected epochs of today's training
-        "fisher_m", "fisher_dz", "fisher_points", "expected_epochs"),
+        "fisher_m", "fisher_dz", "fisher_points", "expected_epochs",
+        # today's calibration, which the Checks step no longer runs
+        "n_cal", "cal_n_scales", "num_posterior_samples"),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
-    "it is a setting of a check on sets of recordings, which no step of the window runs yet": (
-        "observations", "draws",
-        # the observations each predictive check of the pass rule simulates
-        "predictive_observations"),
+    "it is a size of the pass rule's checks, which decide a design only at their full sizes": (
+        # the draws a predictive check takes of each observation, and the observations each predictive check of the
+        # pass rule simulates
+        "draws", "predictive_observations"),
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder
         "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
         # the diagnostics and the probe checks; the drive check's own knobs are not a recording's drive
-        "repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "rel", "min_valid", "rows", "n_sweep",
+        "repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "rel", "min_valid", "n_sweep",
         "chi_k_fixed", "probe_seed", "probe_lengths", "probe_multipliers", "probe_drives", "band_repeats",
         "probe_cycle_caps", "cv_max", "phase_max", "snr_min", "sup_min", "band_peak_window", "mask_num_runs",
         "mask_run_size", "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths", "free_min",
@@ -129,8 +133,10 @@ _SWITCHES = ("learned",)
 _NUMBERS = ("learning_rate", "walk_step", "stability_units", "hpd_level", "wall_s")
 # The most trainings an averaged training averages (core/SBI/set_average.py's, which this module may not import).
 MOST_TRAININGS = 8
-# The least a whole number may be, where that is not 1.
-_FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2}
+# The least a whole number may be, where that is not 1: the step check's fewest observations and the fewest rows the use
+# of each part of the input reads among them (core/SBI/set_checks.py's, which this module may not import).
+_FLOORS = {"run_size_cap": 0, "checkpoint_every": 0, "sweep_batch": 0, "min_cluster_size": 2, "observations": 4,
+           "rows": 2}
 
 _BY_CASE = {heading.lower(): heading for heading in HEADINGS}
 _FILE_ORDER = {pair: place for place, pair in enumerate(

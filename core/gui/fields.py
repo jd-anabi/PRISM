@@ -24,8 +24,9 @@ Three shapes of entry:
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
   checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
   observation, its driven recordings, the rotation, the choice of continuing a simulation set and the expected
-  epochs), the frames of a training on sets of recordings, which are measured on the card, and the settings of
-  inferring on and checking sets of recordings that only the command line runs yet.
+  epochs) or checks (today's checks' sizes), the frames of a training on sets of recordings, which are measured on the
+  card, the pass rule's sizes, which only its full sizes decide, and the settings of inferring on sets of recordings
+  that only the command line runs yet.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; today's resume policy, expected epochs and
@@ -37,9 +38,7 @@ parameter's name, every value whole.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several
 are joined as ``keys.places_words`` joins them, so a place is named in one table and its joining is
-written in one place. ``num_runs`` and ``run_size_cap`` sit in the narrowing round and on a check's form with
-the same label, so their place is a tuple of both and the sentence names each: one place would send a user refused
-on a check's form to the narrowing round. The three drive keys
+written in one place. The three drive keys
 are static strings built exactly as the Inference page builds its drive's rows (``labels.gui_forcing_label``
 with ``config.FORCING_DISPLAY_UNITS``); the page makes a row for each forcing name of the configuration
 in use, so a model with an ``amp_y`` or ``offset`` drive shows rows this table does not name.
@@ -70,9 +69,9 @@ def _in(place) -> str:
 
 CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # the observation and the training budget
-    "t_obs": (("checks", "infer"), "Recording length"),
-    "num_runs": (("checks", "narrowing"), "Batches"),
-    "run_size_cap": (("checks", "narrowing"), "Simulations per batch"),
+    "t_obs": ("infer", "Recording length"),
+    "num_runs": ("narrowing", "Batches"),
+    "run_size_cap": ("narrowing", "Simulations per batch"),
     "checkpoint_every": ("narrowing", "Save the simulations every … batches"),
     # the choice of continuing a saved simulation set: a training on sets of recordings keeps none
     "resume": None,
@@ -93,10 +92,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "n_directions": ("narrowing", "Directions narrowed"),
     "hpd_level": ("narrowing", "Region level"),
     "observation": ("narrowing", "Observation"),
-    # calibration and inference sizes
-    "n_cal": ("checks", "Test datasets"),
-    "cal_n_scales": ("checks", "Operating points"),
-    "num_posterior_samples": ("checks", "Samples per dataset"),
+    # today's calibration, which the Checks step no longer runs, and the inference's size
+    "n_cal": None, "cal_n_scales": None, "num_posterior_samples": None,
     "n_samples": ("infer", "Posterior draws"),
     # the prior sweep
     "num_iterations": ("prior", "Sweep rounds"),
@@ -107,8 +104,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "min_cluster_size": ("prior", "Smallest cluster"),
     "min_samples": ("prior", "Cluster density"),
     # the flow and the Fisher rotation
-    "hidden_features": (("checks", "narrowing"), "Network width"),
-    "num_transforms": (("checks", "narrowing"), "Network depth"),
+    "hidden_features": ("narrowing", "Network width"),
+    "num_transforms": ("narrowing", "Network depth"),
     "learning_rate": ("narrowing", "Learning rate"),
     "stop_after_epochs": ("narrowing", "End the fit after … epochs without improvement"),
     "max_num_epochs": ("narrowing", "Epoch limit"),
@@ -131,7 +128,7 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # inputs. ``units`` is NOT widened -- one units control exists in the whole application (the choice of step 1);
     # everywhere else the units file is resolved from the model and there is no control to name.
     "bounds": ("prior", "Bounds file"),
-    "cell": (("checks", "infer"), "Cell file"),
+    "cell": ("infer", "Cell file"),
     "units": ("model", "Units"),
     "model": ("model", "Model"),
     "device": None,
@@ -159,9 +156,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "experiment": ("model", "Experiment for training"),
     "sets": ("model", "Statistic sets"),
     "learned": ("model", "Statistic sets"),
-    # the random seed of a training's or a check's run; the probe checks refuse theirs under a key of their own, under
-    # the same label, and no check's form holds both
-    "seed": (("training", "checks"), "Seed"),
+    # the random seed of a training's run; a check's run draws its own, which its record names
+    "seed": ("training", "Seed"),
     # the model builder, in Your own models. The parameter rows repeat per parameter, so the label is
     # the row's own ("value" / "min" / "max") and the message names which parameter.
     "param_value": ("models", "value"),
@@ -170,36 +166,25 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "init": ("models", "init"),
     "x_scale": ("models", "x_scale (nm)"),
     "t_scale": ("models", "t_scale (s)"),
-    # the checks' own settings, on each check's form
-    "rows": ("checks", "Simulations read"),
-    "n_sweep": ("checks", "Points per sweep"),
-    "n_worst": ("checks", "Weakest directions totalled"),
-    "top_n": ("checks", "Largest contributions shown"),
-    "probe_seed": ("checks", "Seed"),
-    "probe_lengths": ("checks", "Recording lengths"),
-    "band_repeats": ("checks", "Simulations per point"),
-    "mask_num_runs": ("checks", "Batches to audit"),
-    "mask_run_size": ("checks", "Simulations per batch"),
-    "m": ("checks", "Simulations per comparison"),
-    "m_noise": ("checks", "Simulations for the noise level"),
-    "rel": ("checks", "Step, as a share of each range"),
-    "repeats": ("checks", "Repeats"),
-    "chi_k_fixed": ("checks", "Fixed number of driven recordings"),
-    "n_points": ("checks", "Points across the prior"),
-    # the drive study's recording length reads as the recording length does, on a form that holds no other
-    "drive_t_obs": ("checks", "Recording length"),
-    "drive_repeats": ("checks", "Simulations per strength"),
-    "drive_detune": ("checks", "Drive frequency, × the cell's own"),
-    "drive_strengths": ("checks", "Strengths"),
+    # the checks' own settings, on the Checks step's form: the step check's observations at each step, and the rows
+    # the use of each part of the input reads
+    "observations": ("checks", "Observations at each step"),
+    "rows": ("checks", "Held-out rows"),
+    # today's checks' settings, which the Checks step no longer runs
+    "n_sweep": None, "n_worst": None, "top_n": None, "probe_seed": None, "probe_lengths": None, "band_repeats": None,
+    "mask_num_runs": None, "mask_run_size": None, "m": None, "m_noise": None, "rel": None, "repeats": None,
+    "chi_k_fixed": None, "n_points": None, "drive_t_obs": None, "drive_repeats": None, "drive_detune": None,
+    "drive_strengths": None,
     # the checks' settings no form offers: what decides a check's verdict
     "min_valid": None, "probe_multipliers": None, "probe_drives": None, "probe_cycle_caps": None, "cv_max": None,
     "phase_max": None, "snr_min": None, "sup_min": None, "band_peak_window": None, "free_min": None,
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
-    # the frames of a training on sets of recordings, measured on the card; and inferring on and checking sets of
-    # recordings, which only the command line runs yet
+    # the frames of a training on sets of recordings, measured on the card; inferring on sets of recordings, which only
+    # the command line runs yet; the design a check is read at, which the Checks step names itself; and the pass rule's
+    # sizes, which only its full sizes decide
     "batch_frames": None, "call_frames": None, "recording": None,
     "recording_condition": None, "recordings": None, "recording_length": None, "recording_interval": None,
-    "frame_interval": None, "design": None, "observations": None, "draws": None, "predictive_observations": None,
+    "frame_interval": None, "design": None, "draws": None, "predictive_observations": None,
 }
 
 
@@ -218,9 +203,10 @@ ON_THIS_PAGE: dict[str, str] = {
     "resume_fit": "Look at the kept narrowing rounds on this page.",
 }
 #: The steps whose own question or box a sentence of ``ON_THIS_PAGE`` answers: on another page the table's sentence,
-#: which names the step, is said. The name and the note stand on the five steps that make a record; the kept narrowing
-#: rounds are listed on the Narrowing round step, the kept trainings on Training, whose sentence is the table's.
-_RECORDED = ("prior", "training", "checks", "infer", "narrowing")
+#: which names the step, is said. The name and the note stand on the four steps that make a record a person names (a
+#: check's record is never named in the window); the kept narrowing rounds are listed on the Narrowing round step, the
+#: kept trainings on Training, whose sentence is the table's.
+_RECORDED = ("prior", "training", "infer", "narrowing")
 ASKED_ON = {"new_run": ("narrowing",), "accept_truncated": ("training",),
             "accept_other_observation": ("infer",), "name": _RECORDED, "note": _RECORDED, "resume_fit": ("narrowing",)}
 #: What a part says of a setting it holds itself, where the table's sentence lists every place that holds it.

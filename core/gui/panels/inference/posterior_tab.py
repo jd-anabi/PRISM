@@ -44,7 +44,7 @@ from core.refusals import Refusal
 
 from ... import check_lineage, continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
 from ...memory_limit import limit_words, memory_limit_in_force
-from ...remembered import POSTERIOR_KEY, TRAININGS_KEY, WALL_S_KEY, put_many
+from ...remembered import SETS_POSTERIOR_KEY, TRAININGS_KEY, WALL_S_KEY, put_many
 from ...reported import reported
 from ...run import questions
 from ...run.controller import controller
@@ -1187,10 +1187,10 @@ class PosteriorPanel(StepPage):
     # ── what is remembered ──
     def restore_settings(self, qs) -> None:
         """The trainings and the time for each the last training started with, put back in their boxes, never read
-        anywhere else, and the posterior that came into use last, put back as the list's choice, never loaded; each
-        marked kept from last time until it is touched. A count that is no whole number from 1 to 8, a time that is no
-        positive number of seconds, and a posterior no longer listed, are passed over."""
-        posterior = settings.get_str(qs, POSTERIOR_KEY, "")
+        anywhere else, and the posterior last checked, which Home's "Continue with these" loads too, put back as the
+        list's choice, never loaded; each marked kept from last time until it is touched. A count that is no whole number
+        from 1 to 8, a time that is no positive number of seconds, and a posterior no longer listed, are passed over."""
+        posterior = settings.get_str(qs, SETS_POSTERIOR_KEY, "")
         self.post_picker.restore_key(posterior)
         self.form.rows["posterior"].kept = bool(posterior) and self.post_picker.key() == posterior
         raw = settings.get_str(qs, TRAININGS_KEY, "").strip()

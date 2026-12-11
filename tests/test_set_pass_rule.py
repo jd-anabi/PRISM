@@ -19,7 +19,7 @@ On the processor, the two checks standing in, each writing its record as the che
       one seed; the rule's record names the posterior, its prior and every check's record as its parents, under keys
       the store knows, so that no check it names is deleted under it; every refusal comes before any check runs.
 On the card: a tiny pass rule of a fresh posterior at the spontaneous pair, 8 observations of 50 draws each and 2
-predictive observations.
+predictive observations; and one of a tiny round's narrowed posterior, at the same sizes, judged at its round's design.
 
 Everything is written to a store of the module's own; the models are registered from their files and taken out again.
 """
@@ -32,14 +32,15 @@ import pytest
 import torch
 
 from core import cli, config, experiments, registry, rng
-from core.artifacts import ArtifactStore
+from core.artifacts import Accept, ArtifactStore
 from core.artifacts.store import _PARENT_KEYS, StoreError
-from core.experiments import read_experiment
+from core.experiments import Box, Recording, read_experiment
 from core.Helpers import file_manager
 from core.refusals import Refusal
 from core.SBI import (design_draws, set_calibration, set_inference, set_pass_rule, set_predictive, set_records,
-                      set_training, statistic_sets)
+                      set_rounds, set_training, statistic_sets)
 from core.SBI.set_encoder import flags_of
+from core.SBI.set_inference import GivenRecording
 from tests._fixtures import _prior_artifact
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -458,4 +459,71 @@ def test_a_tiny_pass_rule_runs_on_the_card(held):
     assert rule.manifest.parents == {"posterior": posterior.id, "prior": held.prior.id,
                                      "calibration_spontaneous-pair": entry["calibration"],
                                      "predictive_spontaneous-pair": entry["predictive"]}
+    json.dumps(results, allow_nan=False)
+
+
+def _a_narrowed_posterior(cfg, store):
+    """A tiny training of the development family cut to recordings of 1 to 2 s (a pass of 64 rows, a validation of 32,
+    two passes), a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a round of two
+    passes on it, all in ``store``: the round's posterior and the prior."""
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
+    experiment = replace(experiment, recordings=tuple(replace(one, length=1.0) for one in experiment.recordings),
+                         family=replace(experiment.family, length=Box(1.0, 2.0, "log")))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    tiny = dict(pass_rows=64, validation_rows=32, max_passes=2, batch_frames=2 ** 17, call_frames=2 ** 19)
+    parent = set_training.train_sets(cfg, prior, experiment, seed=11, store=store, **tiny)
+    card = _config("cuda")
+    loaded = set_records.load_set_posterior(store, card, parent.id)
+    (tone,) = experiment.conditions
+    design = replace(experiment, name="design", recordings=(Recording(None, 1.0), Recording(tone.name, 1.0)))
+    designs = set_calibration.design_of(card, loaded, design)
+    simulated = set_calibration.simulated_observations(
+        card, loaded, set_records.load_training_prior(store, card, prior.id), designs, count=1, name="observation",
+        seed=5, device="cuda")
+    traces = {}
+    for group in simulated.batch.groups:
+        raw = group.traces.double() * torch.exp(group.log_scale.double())[:, None] + group.offset.double()[:, None]
+        traces.update(zip(group.slot.tolist(), raw))
+    observed = []
+    for slot, recording in enumerate(design.recordings):
+        frames = int(traces[slot].shape[0])
+        given = GivenRecording(f"simulated recording {slot + 1}", recording.condition, design.frame_interval)
+        observed.append(set_inference.Observed(
+            given=given, label=f"Recording {slot + 1}", trace=traces[slot],
+            condition=None if recording.condition is None else tone, frames=frames,
+            length=frames * design.frame_interval, file={"path": given.path, "sha256": None}))
+    ref = set_inference.write_set_observation(store, card, design, observed, width=loaded.encoder.width,
+                                              truth=simulated.physical[0].double())
+    observation = set_inference.load_set_observation(store, card, ref)
+    narrowed = set_rounds.round_sets(cfg, parent, prior, observation, seed=12, store=store, **tiny)
+    return narrowed, prior
+
+
+@pytest.mark.gpu
+def test_a_tiny_pass_rule_of_a_narrowed_posterior_runs_on_the_card(cfg, tmp_path):
+    """A tiny round's narrowed posterior read back on the card, with the consent, and judged with no design named: 8
+    observations of 50 draws each for the calibration, 2 for the predictive check, at its round's design alone, whose
+    recordings are the round's. Its one entry is at that design and names its two checks' records, which the rule's
+    record names as its parents; the rule is stated, for every design the posterior has ran; the record is not full
+    size; the floor is reported, not judged, and the record holds the consent it was read under."""
+    store = ArtifactStore(tmp_path / "Artifacts")
+    narrowed, prior = _a_narrowed_posterior(cfg, store)
+    card = _config("cuda")
+    posterior = set_records.load_set_posterior(store, card, narrowed.id, accept=Accept(truncated=True))
+    rule = set_pass_rule.pass_rule_sets(card, posterior, observations=8, n_samples=50, predictive_observations=2,
+                                        seed=3, store=store)
+    results = rule.results
+    (entry,) = results["designs"]
+    assert entry["name"] == set_pass_rule.ROUND == "round"
+    assert results["passes"] is not None and results["passes"] == entry["passes"]
+    assert results["full_size"] is False and results["accepted"] == ["truncated"]
+    assert entry["floor"]["judged"] is False and entry["floor"]["holds"] is None
+    calibration = store.load_calibration(entry["calibration"]).results
+    predictive = store.load_calibration(entry["predictive"]).results
+    assert (calibration["observations"]["simulated"], calibration["n_samples"]) == (8, 50)
+    assert predictive["observations"]["simulated"] == 2
+    assert entry["coverage_holds"] == calibration["passes"] and entry["predictive_passes"] == predictive["passes"]
+    assert rule.manifest.parents == {"posterior": posterior.id, "prior": prior.id,
+                                     "calibration_round": entry["calibration"],
+                                     "predictive_round": entry["predictive"]}
     json.dumps(results, allow_nan=False)

@@ -469,8 +469,8 @@ What the window remembers, and why, is in
   releases anything ([The dialogs](window.md#the-dialogs)). Pinned by
   `tests/test_nav_and_gating.py::test_apply_confirms_before_it_discards_the_session`.
 - **Pickers follow the built configuration's model.** A picker on the wrong model's folder offers
-  cells or bounds for another parameter set. Guard: `InferPanel.read_disk` repoints the cell picker
-  (and `ValidatePanel` those of the checks), and `PriorPanel.on_draft_set` the bounds picker. Pinned by
+  cells or bounds for another parameter set. Guard: `InferPanel.read_disk` repoints the cell picker,
+  and `PriorPanel.on_draft_set` the bounds picker. Pinned by
   `tests/test_nav_and_gating.py::test_inference_pickers_repoint_from_draft_and_config`.
 - **A model trained on sets of recordings is configured on its twin's bounds files.** The prior such
   a training draws from is made for the built-in model it shares its parameters with, today

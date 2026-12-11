@@ -130,10 +130,10 @@ and the session guards).
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
-    `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 1 in
+    `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`
     and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 206 in all, in twenty-three
+    ([The representation's card tests](#the-representations-card-tests)); 207 in all, in twenty-three
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -159,11 +159,12 @@ and the session guards).
   says before it starts, as values) and `tests/test_applied_and_pending.py` (what a step holds against
   what its page shows, the load view, the kept trainings and the kept narrowing rounds, Continue and
   Resume, and the Inference and Narrowing round steps' forms and results). Step 4 has a suite of its
-  own, `tests/test_checks.py`: what each of the twelve checks is, how a record of a deciding check is
-  read, which records count for what is in use, the headline and the summary the chain and Home read,
-  the comparison of the unusable driven recordings with the audit, then the list, a check's page and
-  the result of every check, the scratch store of the two checks that keep nothing, and what a check's
-  page never shows. The shared stand-ins and builders are
+  own, `tests/test_checks.py`: what each check is, today's twelve and a set posterior's, how a record
+  of a deciding check is read, which records count for what is in use, the headline and the summary
+  the chain and Home read, the comparison of the unusable driven recordings with the audit, the
+  scratch store of the checks that keep nothing; then the page on sets of recordings: the headline,
+  each design's block and its result page, the table of the checks that inform, what each press
+  dispatches and remembers, the two sizes, how the page is made, and what it never says. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
   `tests/_runs.py` (the stand-in run and the window's clock moved by hand), `tests/_dialogs.py` (the
   record of every question, plain Windows message, file chooser and opening),
@@ -517,7 +518,7 @@ and the session guards).
   step check of 8 observations at a design of a spontaneous recording and a tone, and an input use
   of 64 rows of each draw; and an input use of an average of it and a second training, 64 rows of each
   draw read by each member.
-  `tests/test_set_pass_rule.py` (8 tests, 1 of them on the card): the pass rule of a set posterior,
+  `tests/test_set_pass_rule.py` (9 tests, 2 of them on the card): the pass rule of a set posterior,
   which the command line's [sets pass-rule](command-line.md#sets-pass-rule) runs
   ([The pass rule](science.md#the-pass-rule)), for a set posterior of the typed 3D model's
   development family, its networks fresh: on the processor, the calibration and the predictive check
@@ -530,7 +531,8 @@ and the session guards).
   it refused; each check's record written unnamed from one seed, and the rule's naming them as
   parents under keys the store will not delete them under; and every refusal before any check runs.
   On the card, a tiny pass rule of the posterior at the spontaneous pair, 8 observations of 50 draws
-  and 2 predictive observations.
+  and 2 predictive observations; and a tiny pass rule of a tiny round's narrowed posterior at its
+  round's design, at the same sizes.
   `tests/test_set_rounds.py` (41 tests, 4 of them on the card): the narrowing round of a set
   posterior, which the command line's [sets round](command-line.md#sets-round) runs
   ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)), for a set posterior of the
@@ -786,14 +788,15 @@ and the session guards).
 - **The two child canaries**, each a test that runs one walk of the window alone in a process of its
   own and requires that process to end as a test run ends:
   `tests/test_pages.py::test_the_walk_of_the_whole_list_run_alone_ends_its_process_cleanly` and
-  `tests/test_checks.py::test_the_checks_lists_walk_run_alone_ends_its_process_cleanly`. A check's page
+  `tests/test_checks.py::test_the_checks_walk_run_alone_ends_its_process_cleanly`. A check's page
   made with no parent, standing while the program's style sheet was changed and let go after its window,
   once corrupted the process's memory as it ended (the exit code `0xC0000374`). The child sees the
   graphics card as the run that starts it does, and the fault showed only with the card visible: with
   the card hidden (`CUDA_VISIBLE_DEVICES=-1`) these two pass whether or not the fault is there, so they
   watch for it only in a run with the card visible, as the recorded fast gate is. Each is a canary of
-  that crash and no more: it does not make the crash happen, and the rule that every check's page is
-  made inside the list's page is held by the test of how the pages are made.
+  that crash and no more: it does not make the crash happen, and the rule that every page a step shows
+  in its own place, a design's result page among them, is made inside the step's page is held by the
+  test of how the pages are made.
 
 ## The card smoke gate
 
@@ -1149,7 +1152,7 @@ trained on sets of recordings and run nothing on the card but the prior stage's 
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 113 gpu-marked tests of their sixteen suites, the card test's own among them, which run
+tests are the 114 gpu-marked tests of their sixteen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the eighteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
@@ -1276,11 +1279,15 @@ which they run on the card, run them alone, from the repository root:
   its design, its networks from another seed and its own z-scoring, averaged and read back on the
   card: an input use of 64 held-out rows read by each member, each member named by its place and its
   id with a finite loss and every part its encoder reads, each with a finite rise.
-- `tests/test_set_pass_rule.py`, 1: a set posterior of the development family, its networks fresh,
+- `tests/test_set_pass_rule.py`, 2: a set posterior of the development family, its networks fresh,
   read back on the card and judged at the spontaneous pair alone: a calibration of 8 observations of
   50 draws and a predictive check of 2 observations, each written as its own record and named by the
   rule's as its parent, the floor judged on the tier-1 box, the design's verdict its checks' and the
-  floor's, the rule unstated and not full size.
+  floor's, the rule unstated and not full size. And a tiny training's posterior cut to recordings of
+  1 to 2 s, a simulated observation at a design of a spontaneous recording and a tone of 1 s, and a
+  round of two passes on it, its narrowed posterior read back on the card and judged at the same
+  sizes with no design named: its one entry at the round's design, its two checks' records named,
+  and the rule stated.
 - `tests/test_set_rounds.py`, 3: a tiny training's posterior, as above, a simulated observation at a
   design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
   rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the

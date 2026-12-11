@@ -50,9 +50,9 @@ from .widgets.form import TickedField
 #: (``model_folder``): the folder of every model's inputs. A test hands the screen a folder of its own, and the suites'
 #: session binds this one to a folder of their own.
 PLAN_FOLDER: Path = config.MODELS_PATH
-#: The heading of a plan each step's form takes its values from, by the step's key: the checks' form a plan fills is the
-#: calibration's.
-HEADING_OF = {"model": "Model and options", "prior": "Prior", "training": "Training", "checks": "Calibration",
+#: The heading of a plan each step's form takes its values from, by the step's key: the checks' form a plan fills holds
+#: the sizes of the step check and of the use of each part of the input.
+HEADING_OF = {"model": "Model and options", "prior": "Prior", "training": "Training", "checks": "Checks",
               "infer": "Inference", "narrowing": "Narrowing round"}
 #: The headings a fill reaches, in their order: every heading of settings a plan holds.
 FILLED = tuple(HEADING_OF.values())
@@ -63,7 +63,7 @@ READS: dict[str, tuple[str, ...]] = {
     "model": ("Model and options",),
     "prior": ("Model and options", "Prior"),
     "training": ("Model and options", "Prior", "Training"),
-    "checks": ("Model and options", "Prior", "Calibration"),
+    "checks": ("Model and options", "Prior", "Checks"),
     "infer": ("Model and options", "Prior", "Inference"),
     "narrowing": ("Model and options", "Prior", "Narrowing round"),
 }

@@ -856,7 +856,7 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
     built = {"MainWindow", "InferenceScreen", "ModelBuilderScreen", "ArtifactScreen", "ConfigPanel", "PriorPanel",
              "PosteriorPanel", "ValidatePanel", "InferPanel", "TSNPEPanel",
              "HomeScreen", "SettingsScreen", "Shell", "HelpScreen",
-             "ModelsScreen", "PartError", "RunView", "StepPage", "CheckPage"}
+             "ModelsScreen", "PartError", "RunView", "StepPage"}
     # The list is kept closed over the program. Every class with a base that a file of the window's own
     # folder, of its screens, of its panels or of its runs defines under a public name is named above, or here among
     # those a suite still builds itself, or among the classes of the window's folder that are no window,
@@ -865,7 +865,9 @@ def test_no_suite_builds_a_window_a_part_or_a_step_by_hand():
     by_hand_still = set()                    # none today
     no_window = {"Place", "Claim", "WorkerCancelled", "PrismStyle", "FocusRing",
                  "FocusFollower", "Appearance", "WorkerSignals", "Worker", "RunController", "LossCurve",
-                 "FigureNotShown", "SessionWatch", "LoadChain"}
+                 "FigureNotShown", "SessionWatch", "LoadChain",
+                 # a design's block on the Checks page and its result page, which the page builds inside itself
+                 "DesignBlock", "DesignPage"}
     placed = built | by_hand_still | no_window
     gui = Path(__file__).resolve().parents[1] / "core" / "gui"
     folders = sorted(p.name for p in gui.iterdir() if p.is_dir() and p.name != "__pycache__")
@@ -1317,6 +1319,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
     from core.gui import settings as st
     from core.gui import set_readings
     from core.SBI import truncate as _tr
+    from core.gui.panels.inference import check_forms
     from tests._fixtures import qt_app
 
     qt_app()
@@ -1333,7 +1336,7 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
             "pass_rows": set_readings.PASS_ROWS, "validation_rows": set_readings.VALIDATION_ROWS,
             "max_passes": set_readings.MAX_PASSES}),
         ("inference_validate", "validate_panel", {
-            "cal_n": config.SBC_N_CAL, "cal_scales": config.CAL_N_SCALES}),
+            "observations": check_forms.STEP_OBSERVATIONS, "rows": check_forms.INPUT_USE_ROWS}),
         ("inference_tsnpe", "tsnpe_panel", {
             "hpd_level": _tr.DEFAULT_HPD, "n_directions": _tr.DEFAULT_N_DIRECTIONS}),
     )
@@ -1343,12 +1346,8 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
         return str(default + 1) if isinstance(default, int) else str(default / 2)
 
     def box(inf, attr, key):
-        """The knob's box: the panel's attribute, or the field of a page's form row, a ticked field's own box; the
-        calibration's sizes on its check's page's form, by the stage's names for the keys an older build wrote."""
+        """The knob's box: the panel's attribute, or the field of a page's form row, a ticked field's own box."""
         panel = getattr(inf, attr)
-        if attr == "validate_panel":
-            widget = panel.check_pages["calibration"].form.rows[{"cal_n": "n_cal", "cal_scales": "cal_n_scales"}[key]]
-            return getattr(widget.widget, "field", widget.widget)
         rows = getattr(getattr(panel, "form", None), "rows", None)
         if rows is None:
             return getattr(panel, key)
@@ -1379,6 +1378,9 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
         qs.setValue(f"inference_posterior/{old}", "7")
     for old in ("hpd", "n_dirs"):
         qs.setValue(f"inference_tsnpe/{old}", "0.5")
+    # the sizes of today's calibration, which an older Checks step's boxes wrote
+    for old in ("cal_n", "cal_scales"):
+        qs.setValue(f"inference_validate/{old}", "7")
     qs.setValue("inference_prior/bounds_source", "direct")
     qs.setValue("inference_sets/bounds", "stale_bounds.txt")
     qs.setValue("inference_posterior/num_runs", "1234")

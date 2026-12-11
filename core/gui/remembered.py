@@ -40,9 +40,11 @@ SETS_OBSERVATION_KEY = "inference_sets/observation"
 #: step's boxes at the next launch: the trainings averaged, and the time for each in seconds.
 TRAININGS_KEY = "inference_sets/trainings"
 WALL_S_KEY = "inference_sets/wall_s"
-#: The posterior that came into use last, written as it comes into use and put back as the choice of the Training
-#: page's list of saved posteriors at the next launch. The keys an older build kept of the batches and the simulations
-#: per batch of a training of today's design, under ``inference_posterior/``, are read by nothing.
+#: The posterior of today's design that came into use last, written as it comes into use. A posterior trained on sets of
+#: recordings is remembered under ``SETS_POSTERIOR_KEY`` by the press that checks it, and that key is put back as the
+#: choice of the Training page's list of saved posteriors at the next launch. The keys an older build kept of the
+#: batches and the simulations per batch of a training of today's design, under ``inference_posterior/``, are read by
+#: nothing.
 POSTERIOR_KEY = "inference_posterior/posterior"
 #: The observation that came into use last, by its id: written as an inference's run returns it, as a load puts it in
 #: use and as a narrowing round starts with it; put back as the choice of the round's list of observations at the next

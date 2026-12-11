@@ -206,12 +206,12 @@ trainings = 5                  # Trainings to average
 wall_s = 21600                 # Time for each training
 ```
 
-- **The headings** are About this plan, Model and options, Prior, Training, Calibration, Inference
+- **The headings** are About this plan, Model and options, Prior, Training, Checks, Inference
   and Narrowing round, and each setting stands under its own: a name under another heading is a
   problem. Each name is a setting's key in the refusal registry (`core.refusals.FIELDS`), the same key
-  that names the setting in a refusal. The window fills each heading into its own step: Calibration
-  into the calibration's form on Checks, Inference into its posterior draws, Narrowing round into the
-  round's form. **Save as a plan…** writes the settings of every step, with no description, so saving
+  that names the setting in a refusal. The window fills each heading into its own step: Checks into
+  the step check's observations at each step and the input use's held-out rows (`observations`,
+  `rows`), Inference into its posterior draws, Narrowing round into the round's form. **Save as a plan…** writes the settings of every step, with no description, so saving
   over a plan that holds one drops it, after asking.
 - **Values.** A setting the file does not hold means the built-in value. A switch, such as `learned`
   (whether the learned part is read), takes `on` or `off`; `experiment` is the name of an experiment
@@ -232,10 +232,10 @@ wall_s = 21600                 # Time for each training
   is fixed by measurement (the chi band and drive), belongs to this computer (the device), to one
   run (the name, the note, the seed), is a consent, is a pick of a record or a recording and not a
   setting, is the folder the plan stands in (the model), is a setting of today's design, which the window no
-  longer trains (the kind of observation, the driven recordings' settings, the rotation and the
-  expected epochs), is measured on the card for each training on sets of recordings (the frames of a
-  call), is a setting of a check on sets of recordings, which no step of the window runs yet, or is no
-  setting of the inference steps. A plan that holds `sets = none` with
+  longer trains or checks (the kind of observation, the driven recordings' settings, the rotation, the
+  expected epochs and today's calibration's sizes), is measured on the card for each training on sets
+  of recordings (the frames of a call), is a size of the pass rule's checks, which decide a design
+  only at their full sizes, or is no setting of the inference steps. A plan that holds `sets = none` with
   `learned = off` reads nothing and is refused.
 - **Checked beyond the file.** The window also checks what the reader cannot: that the bounds file is
   in the folder of bounds files the model is configured from, with the same capitals, that the experiment is at the top of the
@@ -469,8 +469,8 @@ store refuses a mismatch when it loads one. The command-line tool and the `probe
 `core/config.py`'s values.
 
 A preparation whose oscillation is much sharper or noisier than the master cells' may not share
-these values. The `probes` checks measure whether it does, from the Checks step of the window or
-the command line; they
+these values. The `probes` checks measure whether it does, from the command line (the window's
+Checks step checks a posterior trained on sets of recordings and runs none of them); they
 replaced the scripts that first measured the values
 ([Where the old scripts went](command-line.md#where-the-old-scripts-went)). Each takes the cell file
 that describes your preparation, or, for `mask`, a prior. The file names below are the master

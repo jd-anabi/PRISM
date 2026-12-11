@@ -44,7 +44,7 @@ session holds what it needs, and hovering over a greyed tab says what is missing
 | Config | records the model-level choices (the model, the experiment its posterior is trained for, the statistic sets and the learned part, the units) and applies them with **Apply model and options** | always |
 | Prior | picks the bounds file, which builds the configuration and selects the observation mode, then builds or loads the prior with **Build / Load prior**; for a model trained on sets of recordings, from its twin's folder of bounds files, the prior built for the twin and screened by its stability screen | a model has been applied |
 | Posterior | trains or loads a posterior with **Train / Load posterior** | **Build / Load prior** has built the configuration; training also needs a loaded prior, loading a saved posterior does not |
-| Validate | calibrates the posterior with **Run calibration** | a posterior and the prior loaded on the Prior tab |
+| Validate | checks a posterior trained on sets of recordings: the pass rule at each design, and the checks that inform | a prior; a posterior trained on sets of recordings for the pass rule and the two checks of it |
 | Infer | runs the posterior on a simulated cell or on recordings with **Run inference**, and records the observation | a posterior |
 | TSNPE | a narrowing round around one observation with **Run TSNPE round** | as for Validate; the button also needs an observation in the tab's Observation picker, which lists the store's observation records (the Infer tab writes one each time it runs) |
 
@@ -135,9 +135,9 @@ kept in the folder `runs` beside the settings file.
   long it has run, its pace and when it should end, those to come up to their time and when they
   begin. Its plot is the validation loss of the training in progress by pass, with the best an
   earlier training reached as a dotted line.
-- **Validate** draws a fresh seed for each run (`ValidatePanel._validate`) and the calibration record
-  keeps it; there is no Seed box, and the window remembers no seed. To repeat a calibration set, pass
-  its recorded seed to the command line's `validate --seed N`
+- **Validate** draws a fresh seed for each check's run, and the check's record keeps it; there is no
+  Seed box, and the window remembers no seed. To repeat a calibration of today's design, which only
+  the command line runs, pass its recorded seed to the command line's `validate --seed N`
   ([validate](command-line.md#validate)). The log ends on the stage's `[verdict]` record: a head line
   with PASS or FAIL, the rule and the seed; one row per inferred parameter with its rank test's KS p
   and whether it passes, temperature marked "(assumed input)" on a box that declares temperature
@@ -192,9 +192,11 @@ simulation cache instead of resuming the old one.
 | Posterior | Ensemble per perturbation | `--fisher-m` | `build_posterior(fisher_m=)` | 48 | The ensemble per latent perturbation in the Fisher estimate; its cost is linear in this. Ignored on a resumed run ([below](#the-fisher-settings-on-a-resumed-run)). |
 | Posterior | Central-difference step | `--fisher-dz` | `build_posterior(fisher_dz=)` | 0.1 | The latent central-difference step of the Fisher's Jacobian. Ignored on a resumed run. |
 | Posterior | Operating points | `--fisher-points` | `build_posterior(fisher_points=)` | 8 | The operating points the Fisher is averaged over. Averaging is what makes one linear rotation valid across the whole prior. Ignored on a resumed run. |
-| Validate | Test datasets | `--n-cal` | `validate_calibration(n_cal=)` | 2000 | The datasets drawn from the prior and simulated for the rank test (SBC) and the joint coverage test (TARP). |
-| Validate | Operating points | `--cal-n-scales` | `validate_calibration(cal_n_scales=)` | 200 | t_scale's effective sample size in the calibration. Not a speed dial. |
-| Validate | none: drawn for each run | `--seed` | `validate_calibration(seed=)` | one is drawn and recorded | The calibration set's seed. On one device the same seed repeats the calibration: bit for bit on the CPU, not bitwise on a CUDA card. |
+| Validate | Observations at each step | `sets step --observations` | `step_check_sets(observations=)` | 2000 | The observations the step check reads at each step. |
+| Validate | Held-out rows | `sets input-use --rows` | `input_use_sets(rows=)` | 8192 | The held-out rows the use of each part of the input reads. |
+| command line only | none | `--n-cal` | `validate_calibration(n_cal=)` | 2000 | The datasets drawn from the prior and simulated for the rank test (SBC) and the joint coverage test (TARP). |
+| command line only | none | `--cal-n-scales` | `validate_calibration(cal_n_scales=)` | 200 | t_scale's effective sample size in the calibration. Not a speed dial. |
+| command line only | none | `--seed` | `validate_calibration(seed=)` | one is drawn and recorded | The calibration set's seed. On one device the same seed repeats the calibration: bit for bit on the CPU, not bitwise on a CUDA card. |
 | Infer | Mode | `--cell` or `--spont` | `simulated_inference` or `experimental_inference` | Simulated (cell ground truth) | Simulated re-simulates a cell's ground truth; Experimental data takes your recordings, in the shape the configuration's observation mode asks for ([Observation modes](recordings.md#observation-modes)). |
 | Infer | Cell | `--cell` | `simulated_inference(cell=)`; with **Edit values**, `gt_values=` | none | The cell whose ground truth is simulated. The picker lists the configured model's cells and checks a picked cell against the bounds file at once; **Run inference** stays greyed while it does not fit. |
 | Infer | Recording length, its unit s beside it, one box on each page | `--t-obs` | `simulated_inference(T_obs_s)`; `RecordingSet(T_obs_s=)` | window: 1; tool: none, it must be given | The observation length in seconds: the length the cell is re-simulated at, or your recordings' length ([Recording length](recordings.md#recording-length)). |
@@ -262,7 +264,7 @@ or the measurement. [The prior](science.md#the-prior) and
   HDBSCAN's density estimate is, and so how many points it calls noise and how many clusters it
   finds; the mixture itself is then fitted to every accepted point, noise included. A different
   component count is a different prior, not a faster one.
-- **The (t_scale, T_obs) operating points** (Validate tab, `--cal-n-scales`). Every calibration
+- **The (t_scale, T_obs) operating points** (`validate --cal-n-scales`). Every calibration
   dataset in one batch shares that batch's t_scale, so the rank test for t_scale rests on as many
   independent values as there are operating points (200 by default), not on the 2,000 datasets. This
   number is t_scale's effective sample size: lowering it does not buy the same calibration faster,
@@ -310,8 +312,8 @@ an older build wrote and this one does not read is ignored, never restored.
 |---|---|---|
 | Config | the model; the experiment for training | the statistic sets and the learned part; the units source and the typed units; the VRAM ceiling |
 | Prior | the Bounds and Prior pickers, as they came into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`; a model a Resume or a Continue of today's design applies remembers neither) | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
-| Posterior | the Posterior picker; Trainings to average and Time for each training, as an averaged training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
-| Validate | nothing | both boxes; the seed is drawn for each run |
+| Posterior | the Posterior picker, at the posterior a check was last started on (`inference_sets/posterior`); Trainings to average and Time for each training, as an averaged training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
+| Validate | the posterior a check of it was last started on, as its press starts it (`inference_sets/posterior`) | both boxes; the seed is drawn for each run |
 | Infer | the mode; the Cell picker; the three T_obs boxes; the Spontaneous, Forced and Passive paths; Drive F₀ (N) | the drive boxes and the probe table, which are built from the configuration; the cell's value grid; **Run on a different observation** |
 | TSNPE | the Observation picker; Batches; Max rows per batch | HPD level and Directions truncated; the new-simulation tick |
 | Artifacts | the kind and the table's sort | nothing |

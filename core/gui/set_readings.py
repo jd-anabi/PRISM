@@ -54,6 +54,11 @@ def _members(manifest) -> "int | None":
     return len(members) if isinstance(members, list) else None
 
 
+def members_of(manifest) -> int:
+    """How many trainings a set posterior's record averages; 0 for a record of one training."""
+    return _members(manifest) or 0
+
+
 def is_narrowed(manifest) -> bool:
     """Whether a posterior's record says a narrowing round made it: its truncation held, or it is not amortized."""
     body = getattr(manifest, "body", None)

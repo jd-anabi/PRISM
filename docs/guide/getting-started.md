@@ -189,29 +189,23 @@ NAME" after a Continue).
    each with its kind, its experiment and what the pass rule said of it, and **Load this posterior**
    loads one; **Average saved trainings** there averages two to eight finished trainings of the
    experiment step 1 holds into a posterior of their own.
-4. **Checks.** One list of twelve checks, in four groups named by when each is made (before the run,
-   after simulating, after the fit, and tools). Each row gives the check's role (it decides whether
-   the posterior passes, it informs, or it is a tool), its state and when it last ran, and a headline
-   over the list counts how many of the six deciding checks have passed. The group names are headings,
-   not rows. A click, Space or Enter on a check's row opens that check's page, beside the list on a
-   wide window and in its place on a narrow one (**All checks** goes back to the list): what the check
-   asks, its state, the result of the record that counts for what is in use, its earlier runs and its
-   settings. A record counts only for what it was made for, matched by id: a check of the posterior
-   for that posterior, the audit for that prior,
-   so a renamed record still counts and a record of another posterior does not; a check made on a
-   cell counts for the same model and ranges. The foot's main button runs the check that is open; with
-   none open it opens the next deciding check a run can still pass. The calibration, which tests the
-   posterior against data simulated from its own prior, is the fourth check, and the one that writes
-   a record of kind `calibration`; every other check that keeps a record writes a `diagnostic`.
-   Some checks apply only with the frequency response, only without it, or only to the Nadrowski
-   model, and a row says what it waits for (a prior, a posterior, the simulations, the audit) or why
-   it does not apply. The comparison after
-   simulating has no button: it is worked out from the training's own run and the audit of its prior,
-   and while a training is live its row and state line are the running training's, though the
-   headline counts the records. A result's table scrolls sideways in its own block rather than
-   crush its row names.
-   The timing of a short fit and the card test keep nothing in the store; their results stay in the
-   run's history.
+4. **Checks.** The checks of a posterior trained on sets of recordings; one of today's design, or none,
+   leaves the page saying why and runs nothing. The pass rule decides: a headline over it says at how
+   many of its three designs it has passed ("The pass rule: passed at 2 of 3 designs"), and a block for
+   each design (two spontaneous recordings, the bench design, the largest design the training read)
+   says its state, what was read at its newest record at full size and **Run at this design**. A
+   narrowed posterior is decided at its round's design alone, in a block of its own. The foot's main
+   button runs the rule at all three designs (about 50 minutes), or at the round's design for a
+   narrowed posterior; each design writes its calibration's record, its predictive check's and the
+   rule's own. A block opens its design's result page (**All checks** goes back): the coverage at
+   four levels against its line, the narrowing of each parameter, the floor (judged, or reported), the
+   predictive check's flagged count with its references, reported and not judged, and its figures,
+   and the plain sentence that this check is not sharp. Under the designs, a table of the checks
+   that inform, and a tool: the step check (its **Observations at each step**), the use of each part
+   of the input (its **Held-out rows**), the timing of a short fit, at the Training step's settings,
+   and the card test, each with **Run**. The two sizes are the page's only settings; the pass rule's
+   sizes are its own and cannot be set, since it decides a design only at them. A record counts only for the posterior it was made for, matched by id. The timing writes a
+   diagnostic record; the card test keeps nothing but its result, in the run's history.
 5. **Inference.** Choose what to run the posterior on. "A simulated cell" takes a cell file of the
    model, or its values typed by hand. "Your own recordings" shows the form the posterior in use
    reads: a spontaneous recording only; a spontaneous recording and one driven recording with its

@@ -837,12 +837,14 @@ FINAL = ("this model cannot be used", "no model can be trained", "the bounds fil
          "it applies only to the Nadrowski model", "the bounds file has no forcing section",
          "it does not apply with the frequency response", "the experiment cannot be read")
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
-#: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded.
+#: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
+#: trained on sets of recordings in place of one of today's design, for the Checks step).
 YET = ("a setting cannot be used", "this model is trained by today's design", "the limits typed cannot be used", "the last start was refused", "needs a model",
        "no bounds file is chosen", "no saved prior is chosen", "no prior is saved yet", "needs a prior",
        "a saved simulation set would be continued", "no saved posterior is chosen", "no posterior is saved yet",
        "the name cannot be used", "a name is needed", "the note cannot be used",
-       "the units file chosen cannot be used", "needs a posterior", "the prior in use is not the posterior's own",
+       "the units file chosen cannot be used", "needs a posterior",
+       "the posterior in use is not one of sets of recordings", "the prior in use is not the posterior's own",
        "the cell does not fit", "too many driven recordings", "the values cannot be used", "the drive is not complete",
        "a driven recording cannot be used", "no cell file is chosen", "no recording length is typed",
        "no spontaneous recording is chosen", "no driven recording is chosen", "no driven recording is added",

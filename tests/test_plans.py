@@ -56,7 +56,7 @@ EXAMPLE_REMARKS = {("Model and options", "experiment"): "Experiment for training
                    ("Narrowing round", "num_transforms"): "Network depth"}
 
 OPTIONS = "# Model and options\n"
-THE_HEADINGS = ("The headings are: About this plan, Model and options, Prior, Training, Calibration, Inference, "
+THE_HEADINGS = ("The headings are: About this plan, Model and options, Prior, Training, Checks, Inference, "
                 "Narrowing round.")
 
 
@@ -329,14 +329,15 @@ def _bytes(folder, data) -> Path:
     # the finished training of an average an averaged training continues after, a pick
     ("continue_after", "it is a pick, not a setting"),
     ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
-    # a calibration of a set posterior at a design, which only the command line runs: the design is an experiment
+    # a calibration of a set posterior at a design: the design is an experiment
     ("design", "it is a pick, not a setting"),
-    ("observations", "it is a setting of a check on sets of recordings, which no step of the window runs yet"),
-    # a predictive check of a set posterior, which only the command line runs: the draws each observation takes
-    ("draws", "it is a setting of a check on sets of recordings, which no step of the window runs yet"),
-    # the pass rule of a set posterior, which only the command line runs: its predictive checks' observations
-    ("predictive_observations",
-     "it is a setting of a check on sets of recordings, which no step of the window runs yet"),
+    # a predictive check's draws of each observation, and the pass rule's predictive checks' observations: the pass
+    # rule decides a design only at its full sizes
+    ("draws", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
+    ("predictive_observations", "it is a size of the pass rule's checks, which decide a design only at their full sizes"),
+    # today's calibration, which the Checks step no longer runs
+    ("n_cal", "it is a setting of today's design, which the window no longer trains"),
+    ("num_posterior_samples", "it is a setting of today's design, which the window no longer trains"),
 ])
 def test_what_a_plan_may_not_hold_is_refused_with_its_reason(tmp_path, key, reason):
     """A registered name that is no plan setting is told apart from a misspelt one: it says why, and the
@@ -370,29 +371,29 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "Prior": ("bounds", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
                   "min_cluster_size", "min_samples"),
         "Training": ("trainings", "wall_s", "pass_rows", "validation_rows", "max_passes"),
-        "Calibration": ("n_cal", "cal_n_scales", "num_posterior_samples"),
+        "Checks": ("observations", "rows"),
         "Inference": ("n_samples",),
         "Narrowing round": ("n_directions", "hpd_level", "num_runs", "run_size_cap", "hidden_features",
                             "num_transforms", "learning_rate", "stop_after_epochs", "max_num_epochs",
                             "checkpoint_every")}
     assert tuple(ALLOWED) == HEADINGS[1:]
-    assert [len(ALLOWED[heading]) for heading in HEADINGS[1:]] == [4, 8, 5, 3, 1, 10]
-    assert sum(len(held) for held in ALLOWED.values()) == 31 and len(names) == 31
+    assert [len(ALLOWED[heading]) for heading in HEADINGS[1:]] == [4, 8, 5, 2, 1, 10]
+    assert sum(len(held) for held in ALLOWED.values()) == 30 and len(names) == 30
     reasons = {}
     for key, reason in CLASSES.items():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
         "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
         "it is a consent": 4, "it is a pick, not a setting": 21, "it is the folder the plan stands in": 1,
-        "it is a setting of today's design, which the window no longer trains": 9,
+        "it is a setting of today's design, which the window no longer trains": 12,
         "it is measured on the card for each training on sets of recordings": 2,
-        "it is a setting of a check on sets of recordings, which no step of the window runs yet": 3,
-        "it is not a setting of the inference steps": 40}
+        "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
+        "it is not a setting of the inference steps": 39}
     assert reasons["it is a setting of today's design, which the window no longer trains"] == {
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "fisher_m", "fisher_dz",
-        "fisher_points", "expected_epochs"}
-    assert reasons["it is a setting of a check on sets of recordings, which no step of the window runs yet"] == {
-        "observations", "draws", "predictive_observations"}
+        "fisher_points", "expected_epochs", "n_cal", "cal_n_scales", "num_posterior_samples"}
+    assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
+        "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
         "prior", "posterior", "observation", "cell", "resume_fit", "t_obs", "chi_f0_si", "recording_spont",
         "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency", "drive_phase",
@@ -414,8 +415,8 @@ ONE_VALUE_EACH = {
     "walk_step": 1e-05, "stability_units": 1000.0, "min_cluster_size": 2, "min_samples": 1, "num_runs": 1,
     "run_size_cap": 0, "hidden_features": 1, "num_transforms": 1, "learning_rate": 0.001, "stop_after_epochs": 1,
     "max_num_epochs": 2147483647, "checkpoint_every": 0, "trainings": 8, "wall_s": 60.0, "pass_rows": 1,
-    "validation_rows": 1, "max_passes": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1,
-    "n_directions": 1, "hpd_level": 0.999}
+    "validation_rows": 1, "max_passes": 1, "observations": 4, "rows": 2, "n_samples": 1, "n_directions": 1,
+    "hpd_level": 0.999}
 PAIRS = [(heading, name) for heading, names in ALLOWED.items() for name in names]
 DESCRIPTION = "The first line of a description.\nIts second line, with a = sign, is still free text."
 
@@ -438,7 +439,7 @@ LEAST = {
     "num_iterations": 1, "sweep_batch": 0, "max_sets": 1, "min_cluster_size": 2,
     "min_samples": 1, "num_runs": 1, "run_size_cap": 0, "hidden_features": 1, "num_transforms": 1,
     "stop_after_epochs": 1, "max_num_epochs": 1, "checkpoint_every": 0, "pass_rows": 1, "validation_rows": 1,
-    "max_passes": 1, "n_cal": 1, "cal_n_scales": 1, "num_posterior_samples": 1, "n_samples": 1, "n_directions": 1}
+    "max_passes": 1, "observations": 4, "rows": 2, "n_samples": 1, "n_directions": 1}
 
 
 @pytest.mark.parametrize("pair", [pair for pair in PAIRS if pair[1] in LEAST], ids=lambda pair: f"{pair[0]}: {pair[1]}")
@@ -554,11 +555,11 @@ def test_what_would_not_read_back_is_said_in_the_order_of_the_file():
     """Several values that would read back as something else are told as the reader tells its problems, top of the
     file first, in whatever order they were handed in."""
     with pytest.raises(PlanRefusal) as refused:
-        plan_text({("Calibration", "n_cal"): "5", BOUNDS: None, UNITS: None})
+        plan_text({("Checks", "observations"): "5", BOUNDS: None, UNITS: None})
     assert [(problem.key, problem.message) for problem in refused.value.problems] == [
         ("units", f"{_what('units')} would not read back as it was given; got None."),
         ("bounds", f"{_what('bounds')} would not read back as it was given; got None."),
-        ("n_cal", f"{_what('n_cal')} would not read back as it was given; got '5'.")]
+        ("observations", f"{_what('observations')} would not read back as it was given; got '5'.")]
 
 
 def test_a_refusal_at_the_saving_says_the_readers_sentence_with_no_line():
@@ -866,8 +867,7 @@ ELSEWHERE = {("model", "experiment"): "acceptance", ("model", "sets"): "generic=
              ("prior", "min_cluster_size"): 60, ("prior", "min_samples"): 12, ("training", "trainings"): 5,
              ("training", "wall_s"): 7200.0, ("training", "pass_rows"): 8192, ("training", "validation_rows"): 2048,
              ("training", "max_passes"): 9500,
-             ("checks", "n_cal"): 500, ("checks", "cal_n_scales"): 150, ("checks", "num_posterior_samples"): 800,
-             ("infer", "n_samples"): 1500,
+             ("checks", "observations"): 1000, ("checks", "rows"): 4096, ("infer", "n_samples"): 1500,
              ("narrowing", "hpd_level"): 0.99, ("narrowing", "n_directions"): 3, ("narrowing", "num_runs"): 4000,
              ("narrowing", "run_size_cap"): 1024, ("narrowing", "hidden_features"): 96,
              ("narrowing", "num_transforms"): 4, ("narrowing", "learning_rate"): 0.003,
@@ -878,18 +878,17 @@ BREAK = "​"
 
 
 def _usual() -> dict:
-    """The usual value of every row of the six steps but the bounds file, which has none: core/config.py's, the
-    calibration's least number of samples that counts, the inference's own number of draws and the region's, and the
-    averaged training's own."""
+    """The usual value of every row of the six steps but the bounds file, which has none: core/config.py's, the checks'
+    own sizes, the inference's own number of draws and the region's, and the averaged training's own."""
     from core import config
-    from core.gui import check_readings, set_readings
+    from core.gui import set_readings
+    from core.gui.panels.inference import check_forms
     from core.SBI import truncate
     fit = {"num_runs": config.TRAINING_NUM_RUNS, "run_size_cap": config.TRAINING_RUN_SIZE,
            "hidden_features": config.NSF_HIDDEN_FEATURES, "num_transforms": config.NSF_NUM_TRANSFORMS,
            "learning_rate": config.TRAINING_LEARNING_RATE, "stop_after_epochs": config.TRAINING_STOP_AFTER_EPOCHS,
            "max_num_epochs": None, "checkpoint_every": config.TRAINING_CHECKPOINT_EVERY}
-    later = {("checks", "n_cal"): config.SBC_N_CAL, ("checks", "cal_n_scales"): config.CAL_N_SCALES,
-             ("checks", "num_posterior_samples"): check_readings.CALIBRATION_LEAST_SAMPLES,
+    later = {("checks", "observations"): check_forms.STEP_OBSERVATIONS, ("checks", "rows"): check_forms.INPUT_USE_ROWS,
              ("infer", "n_samples"): 1000, ("narrowing", "hpd_level"): truncate.DEFAULT_HPD,
              ("narrowing", "n_directions"): truncate.DEFAULT_N_DIRECTIONS,
              **{("narrowing", name): value for name, value in fit.items()}}
@@ -981,9 +980,8 @@ def _values(screen) -> dict:
 
 def _origins(screen) -> dict:
     """Where every row a plan fills says its value came from, by its step and its field: read off the row the page
-    hands, which on Checks stands on the calibration's form, whichever check is open; or, for a field the page hands
-    in place of its row (the units, the statistic sets and the learned part), off the row of the page's form that holds
-    it (the learned part's the statistic sets')."""
+    hands; or, for a field the page hands in place of its row (the units, the statistic sets and the learned part), off
+    the row of the page's form that holds it (the learned part's the statistic sets')."""
     return {(step, key): (row if hasattr(row, "origin") else page.form.rows[page.ROW_OF.get(key, key)]).origin.text()
             .replace(BREAK, "") for step, page in _pages(screen).items() for key, row in page.plan_fields().items()}
 
@@ -1251,8 +1249,7 @@ def test_one_press_fills_every_step(tmp_path, monkeypatch, store):
     stood: off its usual value and off the plan's, or put back from last time. The bounds file is selected in the model
     applied, its limits no longer typed. Nothing is said to be kept any longer, and the plan line under each heading,
     in the steps' order, names the plan, and once step 1 is applied, no change from it. On Checks the fill reaches the
-    calibration's three rows, whichever check is open: another check's form, which holds settings of the same names,
-    keeps every value it held."""
+    form's two sizes, folded as they stand."""
     from core.gui import plans as window_plans
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
@@ -1262,18 +1259,13 @@ def test_one_press_fills_every_step(tmp_path, monkeypatch, store):
     prior.typed_tick.setChecked(True)
     training.form.rows["trainings"].kept = True
     screen.tsnpe_panel.form.rows["run_size_cap"].kept = True
-    checks.open_check("fixed_number")
-    other = checks.check_pages["fixed_number"].form.rows
-    for key, value in (("n_cal", 300), ("cal_n_scales", 120), ("num_posterior_samples", 600), ("repeats", 4)):
-        other[key].set_value(value)
-    held = {key: row.value() for key, row in other.items()}
+    assert set(checks.plan_fields()) == {"observations", "rows"}
     assert _values(screen) == {**ELSEWHERE, ("prior", "bounds"): window_plans.TYPED}
     _press_fill(page, monkeypatch, answer="Fill the forms")
     usual = _usual()
     wanted = {pair: FILLED.get(pair, usual.get(pair)) for pair in ELSEWHERE}
     assert _values(screen) == wanted
     assert [pair for pair in ELSEWHERE if wanted[pair] == ELSEWHERE[pair]] == [], "a row was not moved by the fill"
-    assert {key: row.value() for key, row in other.items()} == held, "the fill reached another check's form"
     assert not prior.typed_tick.isChecked() and prior.bounds_picker.key() == "master_tier1.txt"
     assert not any(row.kept for one in screen.step_pages() for row in one.plan_fields().values())
     assert (screen.plan_source.kind, screen.plan_source.name) == ("plan", "retrain")
@@ -1320,6 +1312,48 @@ def test_a_plan_fills_the_experiment_and_the_statistic_sets_only_on_a_press(tmp_
         "largest", (("generic", ("spectrum", "peak")), ("features", None)), False)
     _press_fill(page, monkeypatch, "two_groups")
     assert sets.groups.count() == listed + 1, "the plan's groups were listed twice"
+
+
+#: A plan of the Checks step alone: the step check's observations and the rows the use of each part of the input reads.
+CHECKS_SIZES = """# Checks
+observations = 1000            # Observations at each step
+rows = 4096                    # Held-out rows
+"""
+
+
+def test_a_plan_fills_the_checks_sizes_only_on_a_press(tmp_path, monkeypatch, store):
+    """A plan's sizes of the Checks step come onto its form only when the fill is pressed: chosen in the list, the plan
+    changes neither row. Filled, the step check's observations and the use of each part of the input's rows are the
+    plan's, each said to be from the plan, and are what those checks are handed; nothing starts. The pass rule's sizes
+    are none of a plan's, since it decides a design only at its full sizes, and today's calibration's sizes are gone
+    from the step: a plan that holds one is refused with its reason, and fills nothing."""
+    from core.gui.panels.inference import check_forms
+    from tests._fixtures import recording_dispatch
+    window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch, {"checks_sizes": CHECKS_SIZES})
+    seen = recording_dispatch(monkeypatch)
+    checks = screen.validate_panel
+    rows = checks.form.rows
+    assert (rows["observations"].value(), rows["rows"].value()) == (2000, 8192)
+    _choose(page, "checks_sizes")
+    assert (rows["observations"].value(), rows["rows"].value()) == (2000, 8192), "a choice in the list filled the form"
+    _press_fill(page, monkeypatch, "checks_sizes")
+    assert (rows["observations"].value(), rows["rows"].value()) == (1000, 4096)
+    assert {key: origin for (step, key), origin in _origins(screen).items() if step == "checks"} == {
+        "observations": "from plan checks_sizes", "rows": "from plan checks_sizes"}
+    assert (check_forms.call_arguments(checks.form, "step"), check_forms.call_arguments(checks.form, "input_use")) == (
+        {"observations": 1000}, {"rows": 4096})
+    assert seen == [], "a fill started a run"
+    for held, reason in (("draws = 50", "it is a size of the pass rule's checks, which decide a design only at their "
+                                        "full sizes"),
+                         ("n_cal = 500", "it is a setting of today's design, which the window no longer trains")):
+        name = held.split(" ")[0]
+        _plan(folder, f"# Checks\nobservations = 600\n{held}\n", f"with_{name}")
+        _choose(page, f"with_{name}")
+        assert [_said(line) for line in page.plan_problems if not line.isHidden()] == [
+            f"line 3: {_what(name)} cannot be set by a plan: {reason}."]
+        assert not page.fill_button.isEnabled()
+        page._fill_pressed()
+        assert rows["observations"].value() == 1000, "a plan with problems filled the form"
 
 
 def test_a_fill_starts_nothing_applies_nothing_and_replaces_no_session(tmp_path, monkeypatch, store):
@@ -1445,14 +1479,14 @@ def test_return_to_the_usual_values_resets_every_step(tmp_path, monkeypatch, sto
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     page.foot.main_button.click()
     _press_fill(page, monkeypatch, answer="Fill the forms")
-    _set(screen, {("training", "max_passes"): 9500, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500})
+    _set(screen, {("training", "max_passes"): 9500, ("checks", "observations"): 1000, ("infer", "n_samples"): 1500})
     assert page.fill_button.text() == "Fill the forms from this plan"
     _choose(page, None)
     assert page.fill_button.text() == "Return the forms to the usual values"
     asked = _press_fill(page, monkeypatch, None, answer="Return to the usual values")
     assert [(one.title, one.sentence, one.items, one.answers, one.default) for one in asked] == [(
         "Return the forms to the usual values?", "This sets every setting a plan can hold to its usual value.",
-        ("Most passes: 9,500 becomes 1,000", "Test datasets: 500 becomes 2,000",
+        ("Most passes: 9,500 becomes 1,000", "Observations at each step: 1,000 becomes 2,000",
          "Posterior draws: 1,500 becomes 1,000"),
         ("Return to the usual values", "Keep what is there"), "Keep what is there")]
     usual = _usual()
@@ -1506,22 +1540,20 @@ def test_each_step_counts_the_departures_of_what_its_run_reads(tmp_path, monkeyp
     check, an inference and a narrowing round read the model and its options and the prior as their steps hold them,
     then their own form, and none reads Training's. A change on Training's form is a departure of a training alone, and
     one on a later step's form a departure of that step alone, in its plan line and in "Before you start" (on Checks,
-    the calibration's, with the calibration open: another check's run reads none of its sizes, so its "Before you
-    start" names the departures of the model and the prior alone, while the line under the heading counts all)."""
+    the step check's and the use of each part of the input's sizes, the pass rule's being none of a plan's)."""
     from core.gui import plans as window_plans
     assert window_plans.HEADING_OF == {"model": "Model and options", "prior": "Prior", "training": "Training",
-                                       "checks": "Calibration", "infer": "Inference", "narrowing": "Narrowing round"}
+                                       "checks": "Checks", "infer": "Inference", "narrowing": "Narrowing round"}
     assert window_plans.FILLED == tuple(window_plans.HEADING_OF.values())
     assert window_plans.READS == {
         "model": ("Model and options",), "prior": ("Model and options", "Prior"),
         "training": ("Model and options", "Prior", "Training"),
-        "checks": ("Model and options", "Prior", "Calibration"), "infer": ("Model and options", "Prior", "Inference"),
+        "checks": ("Model and options", "Prior", "Checks"), "infer": ("Model and options", "Prior", "Inference"),
         "narrowing": ("Model and options", "Prior", "Narrowing round")}
     assert {step: window_plans.headings_to(step) for step in window_plans.READS} == window_plans.READS
     assert window_plans.headings_to("home") == ()
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch)
     page.foot.main_button.click()
-    screen.validate_panel.open_check("calibration")
     screen.take_plan(window_plans.PlanSource("plan", "retrain", None, "", None, {}))
     _set(screen, {("training", "max_passes"): 9500})
     screen.refresh_gates()
@@ -1531,24 +1563,15 @@ def test_each_step_counts_the_departures_of_what_its_run_reads(tmp_path, monkeyp
         "training": ("Plan: retrain, 1 change",
                      "Information. Plan retrain, with 1 change: Most passes 9,500 (usual 1,000)."),
         "checks": ("Plan: retrain", usual), "infer": ("Plan: retrain", usual), "narrowing": ("Plan: retrain", usual)}
-    _set(screen, {("training", "max_passes"): 1000, ("checks", "n_cal"): 500, ("infer", "n_samples"): 1500,
+    _set(screen, {("training", "max_passes"): 1000, ("checks", "observations"): 1000, ("infer", "n_samples"): 1500,
                   ("narrowing", "num_runs"): 4000})
     screen.refresh_gates()
     assert {one.step: _plan_fact(one) for one in screen.step_pages()} == {
         "model": usual, "prior": usual, "training": usual,
-        "checks": "Information. Plan retrain, with 1 change: Test datasets 500 (usual 2,000).",
+        "checks": "Information. Plan retrain, with 1 change: Observations at each step 1,000 (usual 2,000).",
         "infer": "Information. Plan retrain, with 1 change: Posterior draws 1,500 (usual 1,000).",
         "narrowing": "Information. Plan retrain, with 1 change: Batches 4,000 (usual 5,000)."}
-    # the calibration's sizes are the calibration's alone: another check's facts do not name them, though the line
-    # under the heading counts them
-    checks = screen.validate_panel
-    checks.open_check("band")
-    screen.refresh_gates()
-    assert (_said(checks.plan_line), _plan_fact(checks)) == ("Plan: retrain, 1 change", usual), (
-        "the frequency band's facts named a departure its run never reads")
-    checks.open_check("calibration")
-    screen.refresh_gates()
-    assert _plan_fact(checks) == "Information. Plan retrain, with 1 change: Test datasets 500 (usual 2,000)."
+    assert _said(screen.validate_panel.plan_line) == "Plan: retrain, 1 change"
 
 
 def test_the_plan_facts_come_from_values_not_widgets(tmp_path, monkeypatch, store):
@@ -1603,20 +1626,21 @@ def test_a_fill_that_would_replace_a_later_steps_kept_value_asks_first(tmp_path,
     and fills nothing, and the other answer fills them."""
     from tests._dialogs import choose
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    _set(screen, {("checks", "n_cal"): 500, ("infer", "n_samples"): 1500, ("narrowing", "num_transforms"): 4})
+    _set(screen, {("checks", "observations"): 1000, ("infer", "n_samples"): 1500, ("narrowing", "num_transforms"): 4})
     kept = screen.tsnpe_panel.form.rows["num_runs"]
     kept.set_value(4000)
     kept.kept = True
     before = _values(screen)
     asked = _press_fill(page, monkeypatch)
     assert [(one.title, one.items) for one in asked] == [(
-        "Fill the forms from plan retrain?", ("Test datasets: 500 becomes 2,000", "Posterior draws: 1,500 becomes "
-                                              "1,000", "Batches: 4,000 becomes 5,000", "Network depth: 4 becomes 10"))]
+        "Fill the forms from plan retrain?", ("Observations at each step: 1,000 becomes 2,000", "Posterior draws: 1,500 "
+                                              "becomes 1,000", "Batches: 4,000 becomes 5,000",
+                                              "Network depth: 4 becomes 10"))]
     assert _values(screen) == before and screen.plan_source is None
     choose(monkeypatch, other=True)
     page.fill_button.click()
     values = _values(screen)
-    assert [values[pair] for pair in (("checks", "n_cal"), ("infer", "n_samples"), ("narrowing", "num_runs"),
+    assert [values[pair] for pair in (("checks", "observations"), ("infer", "n_samples"), ("narrowing", "num_runs"),
                                       ("narrowing", "num_transforms"))] == [2000, 1000, 5000, 10]
     assert not kept.kept and screen.plan_source.name == "retrain"
 
@@ -1627,18 +1651,17 @@ def test_saving_writes_the_later_headings_departures(tmp_path, monkeypatch, stor
     saved is then in use on every step."""
     from tests._dialogs import answer_in_turn
     window, screen, page, folder, _clock = _the_window(tmp_path, monkeypatch)
-    _set(screen, {("narrowing", "num_runs"): 4000, ("infer", "n_samples"): 1500,
-                  ("checks", "num_posterior_samples"): 800})
+    _set(screen, {("narrowing", "num_runs"): 4000, ("infer", "n_samples"): 1500, ("checks", "rows"): 4096})
     _shown_again(window)
     assert page.save_button.isEnabled(), page.save_reason.text()
     answer_in_turn(monkeypatch, ("Save", "zz_later"))
     page.save_button.click()
     written = (folder / "zz_later.txt").read_bytes().decode("utf-8")
     assert [line.split(" # ", 1)[0].strip() for line in written.splitlines() if line.strip()] == [
-        "# Calibration", "num_posterior_samples = 800", "# Inference", "n_samples = 1500", "# Narrowing round",
+        "# Checks", "rows = 4096", "# Inference", "n_samples = 1500", "# Narrowing round",
         "num_runs = 4000"], written
     assert read_plan(folder / "zz_later.txt").values == {
-        ("Calibration", "num_posterior_samples"): 800, ("Inference", "n_samples"): 1500,
+        ("Checks", "rows"): 4096, ("Inference", "n_samples"): 1500,
         ("Narrowing round", "num_runs"): 4000}
     assert [_said(one.plan_line) for one in screen.step_pages()] == ["Plan: zz_later"] * 6
 
@@ -1646,9 +1669,8 @@ def test_saving_writes_the_later_headings_departures(tmp_path, monkeypatch, stor
 def test_a_plan_chosen_and_not_filled_says_so_on_every_step(tmp_path, monkeypatch, store):
     """A plan chosen in the list and not filled is in use on no step: step 1's row says it is not filled yet and that no
     plan is in use, and every step, the three later ones among them, says under its heading and in "Before you start"
-    that no plan is in use (on Checks, a check's own, with the check open)."""
+    that no plan is in use."""
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
-    screen.validate_panel.open_check("calibration")
     _choose(page, "retrain")
     assert page.form.rows["plan"].line.words == "Not filled yet. In use: no plan."
     screen.refresh_gates()
@@ -2172,7 +2194,7 @@ def test_a_later_steps_run_keeps_the_plan_in_use(tmp_path, monkeypatch, store):
     a training does; the round's settings keep, for each of the fit's settings, where its value came from and the
     plan's value where the plan holds it. Read off each page's spec as its press would make it."""
     from core import orchestrator
-    from core.gui.panels.inference import check_forms
+    from core.SBI import set_checks
     from tests._fixtures import _nad_cfg
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
@@ -2181,9 +2203,7 @@ def test_a_later_steps_run_keeps_the_plan_in_use(tmp_path, monkeypatch, store):
     assert entry["kind"] == "plan" and entry["name"] == "retrain"
     cfg = _nad_cfg()
     checks = screen.validate_panel
-    assert checks.run_spec(orchestrator.validate_calibration, cfg, None, None,
-                           **check_forms.call_arguments("calibration", checks.check_pages["calibration"].form)
-                           ).plan == entry
+    assert checks.run_spec(set_checks.step_check_sets, cfg, None, None, observations=2000).plan == entry
     assert screen.infer_panel.run_spec(orchestrator.simulated_inference, cfg, None, 1.0).plan == entry
     spec = screen.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg, None, None, None, num_runs=4000)
     assert spec.plan == entry
@@ -2475,7 +2495,7 @@ def _a_changed_row(screen) -> None:
 
 
 def _the_later_steps(screen) -> None:
-    _set(screen, {("training", "max_passes"): 7000, ("checks", "n_cal"): 500, ("checks", "cal_n_scales"): 150,
+    _set(screen, {("training", "max_passes"): 7000, ("checks", "observations"): 1000, ("checks", "rows"): 4096,
                   ("infer", "n_samples"): 1500, ("narrowing", "hpd_level"): 0.99, ("narrowing", "num_runs"): 4000,
                   ("narrowing", "num_transforms"): 10})
 
@@ -2497,10 +2517,11 @@ SAVED = [
      ["Experiment for training (experiment): largest"],
      "Saved as the forms show them, though not applied: Experiment for training."),
     ("the later steps", _the_later_steps, {
-        ("Training", "max_passes"): 7000, ("Calibration", "n_cal"): 500, ("Calibration", "cal_n_scales"): 150,
+        ("Training", "max_passes"): 7000, ("Checks", "observations"): 1000, ("Checks", "rows"): 4096,
         ("Inference", "n_samples"): 1500, ("Narrowing round", "hpd_level"): 0.99,
         ("Narrowing round", "num_runs"): 4000, ("Narrowing round", "num_transforms"): 10},
-     ["Most passes (max_passes): 7,000", "Test datasets (n_cal): 500", "Operating points (cal_n_scales): 150",
+     ["Most passes (max_passes): 7,000", "Observations at each step (observations): 1,000",
+      "Held-out rows (rows): 4,096",
       "Posterior draws (n_samples): 1,500", "Region level (hpd_level): 0.99", "Batches (num_runs): 4,000",
       "Network depth (num_transforms): 10"], ""),
 ]

@@ -1253,6 +1253,9 @@ def _number(value) -> "float | None":
 #: Every state a row of a set posterior's checks can read.
 SET_STATES = ("Not run yet", "Running", "Passed", "Failed", "Look closer", "Done", "Does not apply",
               "Waiting for a prior", "Waiting for a posterior", "A tool")
+#: The marker beside each of those states: a tool's is the marker of no state, as a check that does not apply.
+SET_STATE_MARKERS = {**{state: STATE_MARKERS[state] for state in SET_STATES if state in STATE_MARKERS},
+                     "A tool": "none"}
 #: The share of its observations the predictive check may flag and still pass: the set path's own, written here as a
 #: number because the module that holds it loads torch; a test holds the two equal.
 PREDICTIVE_SHARE = 0.04
@@ -1271,9 +1274,11 @@ NARROWED_RULE_SENTENCE = ("A narrowed posterior is checked at its round's design
                           "calibration and its predictive check pass.")
 #: What the one button that runs the pass rule at every design does, said beside it: the designs that passed are read
 #: again with the others.
-ALL_THREE_TEXT = "The three designs run one after another."
-ALL_THREE_AGAIN_TEXT = "The three designs run one after another; the {} that passed are read again."
-ALL_THREE_ONE_AGAIN_TEXT = "The three designs run one after another; the one that passed is read again."
+ALL_THREE_TEXT = "The three designs run one after another, in about 50 minutes."
+ALL_THREE_AGAIN_TEXT = ("The three designs run one after another, in about 50 minutes; the {} that passed are read "
+                        "again.")
+ALL_THREE_ONE_AGAIN_TEXT = ("The three designs run one after another, in about 50 minutes; the one that passed is "
+                            "read again.")
 #: What the result page of a design says of its predictive check, which is not sharp, and of its references.
 NOT_SHARP_TEXT = ("This check is not sharp. In development it never flagged white noise or cells outside the box, and "
                   "a pure tone only sometimes.")

@@ -275,10 +275,10 @@ def test_a_tsnpe_posterior_cannot_be_saved_as_amortized(store):
 
 
 def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
-    """Prior and the calibration gained fields. Each must reach its orchestrator function as an ARGUMENT --
-    orchestrator snapshots those constants at import, so writing them would be a silent no-op and the
-    run would use the defaults with nothing to say so. The Training page's call is held whole by its
-    own test, its every argument from its form."""
+    """Prior gained fields. Each must reach its orchestrator function as an ARGUMENT -- orchestrator snapshots those
+    constants at import, so writing them would be a silent no-op and the run would use the defaults with nothing to
+    say so. The Training page's call and the Checks step's are each held whole by their own tests, every argument from
+    their forms."""
     from core.gui.session import SbiSession
     from core import config as _cfg
 
@@ -287,17 +287,7 @@ def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
                                              posterior=_posterior_stub()))
 
     cap = {}
-    for panel in (inf.prior_panel, inf.validate_panel):
-        panel.dispatch = lambda fn, *a, **k: cap.update(fn=fn, args=a, kwargs=k)
-
-    checks = inf.validate_panel
-    checks.open_check("calibration")
-    rows = checks.check_pages["calibration"].form.rows
-    rows["n_cal"].widget.setText("77")
-    rows["cal_n_scales"].widget.setText("11")
-    checks._main_clicked()
-    assert cap["kwargs"]["n_cal"] == 77 and cap["kwargs"]["cal_n_scales"] == 11, cap["kwargs"]
-    assert _cfg.SBC_N_CAL != 77, "the panel wrote the config constant instead of passing an argument"
+    inf.prior_panel.dispatch = lambda fn, *a, **k: cap.update(fn=fn, args=a, kwargs=k)
 
     # Prior: the seven settings of a build reach the stage as its arguments, through the page's own press, each typed
     # one step off the usual, with the name and the note typed: "Automatic" sends 0, and a number typed in its place
@@ -1181,14 +1171,14 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         None entry says nothing and has no label; no sentence names a tab or a screen; and none of the three ever
         raises from fix_sentence, which runs while a refusal is being shown;
     (c) every sentence a user can read under a refusal, verbatim, in one table: one for each key the
-        window has a control for, among them each way places are joined (one step, two steps, one part)
+        window has a control for, among them each way places are joined (one step, several steps, one part)
         and the consents, which quote
         their controls' own text (posterior_tab.py:232, tsnpe_tab.py:102, the Inference page's main button), so a
         reworded label, a renamed place or a place moved in a list is seen as a change of what a person
         reads;
     (d) the keys with no window control are exactly the settings the window does not expose (the device), the
-        experiment file, which no control chooses yet, and the checks' settings no check's form offers, so a key with
-        no control renders no window sentence;
+        settings of today's design, its checks' among them, which the window no longer trains or checks, the pass
+        rule's sizes, and the checks' settings no form offers, so a key with no control renders no window sentence;
     (e) the three drive labels are built exactly as the Inference page builds its drive's rows
         (labels.gui_forcing_label with config.FORCING_DISPLAY_UNITS, which cli.INFERENCE_PROMPT_UNITS aliases), so the
         read-back over the built step 5 can find them.
@@ -1276,10 +1266,10 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
 
     # (c) verbatim: every sentence a user can read under a refusal, in the table's order
     sentences = {
-        # one step; two steps, the second beginning with its own number
-        "t_obs": "Set it in the 'Recording length' box in step 4, Checks, or step 5, Inference.",
-        "num_runs": "Set it in the 'Batches' box in step 4, Checks, or step 6, Narrowing round.",
-        "run_size_cap": "Set it in the 'Simulations per batch' box in step 4, Checks, or step 6, Narrowing round.",
+        # one step
+        "t_obs": "Set it in the 'Recording length' box in step 5, Inference.",
+        "num_runs": "Set it in the 'Batches' box in step 6, Narrowing round.",
+        "run_size_cap": "Set it in the 'Simulations per batch' box in step 6, Narrowing round.",
         # the consents and the dialogs quote their controls' own text: a training on sets of recordings simulates
         # afresh at every pass, so only the narrowing round asks to start on a new simulation set
         "new_run": ("Answer 'Start the narrowing round' in the question that 'Start the narrowing round' asks in "
@@ -1295,30 +1285,11 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "n_directions": "Set it in the 'Directions narrowed' box in step 6, Narrowing round.",
         "hpd_level": "Set it in the 'Region level' box in step 6, Narrowing round.",
         "observation": "Set it in the 'Observation' box in step 6, Narrowing round.",
-        "n_cal": "Set it in the 'Test datasets' box in step 4, Checks.",
-        "cal_n_scales": "Set it in the 'Operating points' box in step 4, Checks.",
-        "num_posterior_samples": "Set it in the 'Samples per dataset' box in step 4, Checks.",
-        # the checks' own settings, each on its check's form
-        "rows": "Set it in the 'Simulations read' box in step 4, Checks.",
-        "n_sweep": "Set it in the 'Points per sweep' box in step 4, Checks.",
-        "n_worst": "Set it in the 'Weakest directions totalled' box in step 4, Checks.",
-        "top_n": "Set it in the 'Largest contributions shown' box in step 4, Checks.",
-        "probe_seed": "Set it in the 'Seed' box in step 4, Checks.",
-        "probe_lengths": "Set it in the 'Recording lengths' box in step 4, Checks.",
-        "band_repeats": "Set it in the 'Simulations per point' box in step 4, Checks.",
-        "mask_num_runs": "Set it in the 'Batches to audit' box in step 4, Checks.",
-        "mask_run_size": "Set it in the 'Simulations per batch' box in step 4, Checks.",
-        "seed": "Set it in the 'Seed' box in step 3, Training, or step 4, Checks.",
-        "m": "Set it in the 'Simulations per comparison' box in step 4, Checks.",
-        "m_noise": "Set it in the 'Simulations for the noise level' box in step 4, Checks.",
-        "rel": "Set it in the 'Step, as a share of each range' box in step 4, Checks.",
-        "repeats": "Set it in the 'Repeats' box in step 4, Checks.",
-        "chi_k_fixed": "Set it in the 'Fixed number of driven recordings' box in step 4, Checks.",
-        "n_points": "Set it in the 'Points across the prior' box in step 4, Checks.",
-        "drive_t_obs": "Set it in the 'Recording length' box in step 4, Checks.",
-        "drive_repeats": "Set it in the 'Simulations per strength' box in step 4, Checks.",
-        "drive_detune": "Set it in the 'Drive frequency, × the cell's own' box in step 4, Checks.",
-        "drive_strengths": "Set it in the 'Strengths' box in step 4, Checks.",
+        # the checks' own settings, on the Checks step's form
+        "observations": "Set it in the 'Observations at each step' box in step 4, Checks.",
+        "rows": "Set it in the 'Held-out rows' box in step 4, Checks.",
+        # a training's seed; a check's run draws its own
+        "seed": "Set it in the 'Seed' box in step 3, Training.",
         "num_iterations": "Set it in the 'Sweep rounds' box in step 2, Prior.",
         "sweep_batch": "Set it in the 'Candidates per round' box in step 2, Prior.",
         "max_sets": "Set it in the 'Stable sets to collect' box in step 2, Prior.",
@@ -1326,8 +1297,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "stability_units": "Set it in the 'Stability test length' box in step 2, Prior.",
         "min_cluster_size": "Set it in the 'Smallest cluster' box in step 2, Prior.",
         "min_samples": "Set it in the 'Cluster density' box in step 2, Prior.",
-        "hidden_features": "Set it in the 'Network width' box in step 4, Checks, or step 6, Narrowing round.",
-        "num_transforms": "Set it in the 'Network depth' box in step 4, Checks, or step 6, Narrowing round.",
+        "hidden_features": "Set it in the 'Network width' box in step 6, Narrowing round.",
+        "num_transforms": "Set it in the 'Network depth' box in step 6, Narrowing round.",
         "learning_rate": "Set it in the 'Learning rate' box in step 6, Narrowing round.",
         "stop_after_epochs": ("Set it in the 'End the fit after … epochs without improvement' box in step 6, Narrowing "
                               "round."),
@@ -1342,7 +1313,7 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "artifact": "Select an artifact in the list in Records.",
         "note": "Change it in 'Note' in step 5, Inference, or in the Note box in Records.",
         "bounds": "Set it in the 'Bounds file' box in step 2, Prior.",
-        "cell": "Set it in the 'Cell file' box in step 4, Checks, or step 5, Inference.",
+        "cell": "Set it in the 'Cell file' box in step 5, Inference.",
         "units": "Set it in the 'Units' box in step 1, Model and options.",
         "model": "Set it in the 'Model' box in step 1, Model and options.",
         "prior": "Set it in the 'Saved prior' box in step 2, Prior.",
@@ -1377,8 +1348,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     differ = {key: (rendered.get(key), sentences.get(key)) for key in sorted(rendered.keys() | sentences.keys())
               if rendered.get(key) != sentences.get(key)}
     assert not differ, f"(as rendered, as written here): {differ}"
-    # the budget boxes sit in two steps, and a refusal raised in either must name the one the user is in
-    assert gui_fields.CONTROL["num_runs"] == (("checks", "narrowing"), "Batches")
+    # the budget boxes sit on the narrowing round alone, now that no check's form holds them
+    assert gui_fields.CONTROL["num_runs"] == ("narrowing", "Batches")
 
     # (d) no window control: the settings the window does not expose, and the tool-only set
     assert gui_fields.ON_TRAINING_ALONE == set()
@@ -1390,14 +1361,19 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the checks' settings no form offers: what decides a check's verdict
         "min_valid", "probe_multipliers", "probe_drives", "probe_cycle_caps", "cv_max", "phase_max", "snr_min",
         "sup_min", "band_peak_window", "free_min", "captured_max", "drive_peak_window", "clarity_min",
+        # today's calibration and today's other checks, which the Checks step no longer runs
+        "n_cal", "cal_n_scales", "num_posterior_samples", "n_sweep", "n_worst", "top_n", "probe_seed", "probe_lengths",
+        "band_repeats", "mask_num_runs", "mask_run_size", "m", "m_noise", "rel", "repeats", "chi_k_fixed",
+        "n_points", "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths",
         # the choice of continuing a saved simulation set, the expected epochs and the rotation's settings: of today's
         # training, which the window no longer starts
         "resume", "expected_epochs", "fisher_m", "fisher_dz", "fisher_points",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
-        # inferring on and checking sets of recordings, which only the command line runs yet
+        # inferring on sets of recordings, which only the command line runs yet; the design a check is read at, which
+        # the Checks step names itself; and the pass rule's sizes, which only its full sizes decide
         "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
-        "design", "observations", "draws", "predictive_observations"}
+        "design", "draws", "predictive_observations"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
     # (e) the drive labels, as the Inference step builds them
@@ -2039,69 +2015,6 @@ def test_a_list_read_again_keeps_its_selection_and_never_falls_to_the_first_file
     assert today.combo.currentIndex() == 0
 
 
-def test_a_blank_or_bad_calibration_size_is_said_under_its_field_and_blocks():
-    """The calibration's two sizes are read through the stage's own rule, at least 1, and never clamped: a 1 operating
-    point is a DIFFERENT measurement, not a smaller one, since the operating points are t_scale's effective sample
-    size, which is why the stage refuses a 0 instead of clamping it. A blank or bad size is said under its field, the
-    page's main button greyed with the words of a setting that cannot be used, and NOTHING is dispatched; pressed
-    anyway, the stage's own sentence is the refusal, naming the default and the field on this page. A size in rule
-    reaches validate_calibration as an int, and 1 operating point is allowed: it is a choice, not a typo."""
-    from core import config, orchestrator
-    from core.gui import fields as gui_fields
-    from core.gui.session import SbiSession
-    from core.refusals import Refusal
-    from tests._fixtures import qt_app
-
-    qt_app()
-    inf = build_inference(session=SbiSession(cfg=object(), inf_prior=_prior_stub(),
-                                             posterior=_posterior_stub()))
-    page = inf.validate_panel
-    sent, refused = {}, []
-    page.dispatch = lambda fn, *a, **k: sent.update(fn=fn, args=a, kwargs=k)
-    page._refusal = lambda exc: refused.append(exc)
-    page._on_error = lambda exc, tb: pytest.fail(f"a refused size reached _on_error: {exc!r}")
-    page.open_check("calibration")
-    rows = page.check_pages["calibration"].form.rows
-
-    def typed(cal_n, cal_scales):
-        rows["n_cal"].widget.setText(cal_n)
-        rows["cal_n_scales"].widget.setText(cal_scales)
-        sent.clear()
-        refused.clear()
-
-    for cal_n, cal_scales, field, line, rule in (
-            ("", "200", "n_cal", "Test datasets is blank.", "is blank"),
-            ("0", "200", "n_cal", "Test datasets must be at least 1.", "must be at least 1; got 0"),
-            ("2000", "", "cal_n_scales", "Operating points is blank.", "is blank"),
-            ("2000", "0", "cal_n_scales", "Operating points must be at least 1.", "must be at least 1; got 0"),
-            ("2000", "-3", "cal_n_scales", "Operating points must be at least 1.", "must be at least 1; got -3")):
-        typed(cal_n, cal_scales)
-        page.redraw()
-        assert (rows[field].line.kind, rows[field].line.words) == ("err", line), (cal_n, cal_scales)
-        assert not page.foot.main_button.isEnabled()
-        assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used.", page.foot.reason.text()
-        page._main_clicked()
-        assert sent == {} and refused == [], (cal_n, cal_scales, sent, refused)
-        page._start_calibration()
-        assert sent == {}, f"a calibration was dispatched with cal_n={cal_n!r} cal_scales={cal_scales!r}: {sent}"
-        assert len(refused) == 1 and isinstance(refused[0], Refusal), refused
-        e = refused[0]
-        assert e.field == field and rule in str(e), (e.field, str(e))
-        default = config.SBC_N_CAL if field == "n_cal" else config.CAL_N_SCALES
-        assert f"(default {default})" in str(e), str(e)
-        fix = gui_fields.fix_sentence(e.field)
-        assert gui_fields.label(field) in fix and "in step 4, Checks" in fix, fix
-
-    typed("2000", "1")
-    page.redraw()
-    assert page.foot.main_button.isEnabled() and rows["cal_n_scales"].line.words == ""
-    page._main_clicked()
-    assert refused == [] and sent["fn"] is orchestrator.validate_calibration, (refused, sent)
-    assert sent["kwargs"]["n_cal"] == 2000 and sent["kwargs"]["cal_n_scales"] == 1, sent["kwargs"]
-    seed = sent["kwargs"]["seed"]
-    assert type(seed) is int and 0 <= seed < 2 ** 31
-
-
 def test_too_many_directions_are_refused_as_they_are_typed(monkeypatch):
     """The round's rows are judged as they are typed, in the window's words under each field, by the engine's own rules,
     and greys the start: directions more than the model's parameters ("At most 13: the model has 13 parameters."), and
@@ -2211,16 +2124,13 @@ def test_the_narrowing_rounds_rows_are_named_from_the_control_table():
 
 def test_the_window_says_recording_length_and_operating_points():
     """A row names a setting in words, its unit beside its field and never in its label: the recording length is
-    "Recording length" wherever it stands, and the calibration's operating points "Operating points". On the tier-1 box
-    T is also temperature, so the help that says what an operating point is names the recording length T_obs wherever
-    it pairs it with t_scale: the operating points' help and the training batches'."""
+    "Recording length" wherever it stands. On the tier-1 box T is also temperature, so the help that says what an
+    operating point is names the recording length T_obs wherever it pairs it with t_scale: the training batches'."""
     from core.gui import fields as gui_fields
     from core.gui.panels.inference.help_text import HELP
     assert gui_fields.label("t_obs") == "Recording length"
-    assert gui_fields.label("cal_n_scales") == "Operating points"
-    assert HELP["cal_scales"].startswith("(t_scale, T_obs) operating points")
     assert "(t_scale, T_obs)" in HELP["num_runs"]
-    assert "(t_scale, T)" not in HELP["cal_scales"] + HELP["num_runs"]
+    assert "(t_scale, T)" not in HELP["num_runs"]
 
 
 def test_every_help_entry_of_parameter_inference_stands_beside_a_control_or_is_kept_by_name():
@@ -2714,7 +2624,7 @@ def test_each_identity_row_names_the_step_where_its_settings_are_changed():
 def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
     """STANDING. No string the four rebuilt pages show names a place of the old pages, a tab by its old name or the
     word "tab": every widget's words and tips in each view, with records held and saved, a posterior from a narrowing
-    round listed and selected, and the Checks list with each check's page open; every question and refusal the
+    round listed and selected, and the Checks page; every question and refusal the
     Training page asks, as they are asked; every fix sentence a refusal on the page gives; and every string the modules
     that make the four pages, the checks' pages and their facts hold, which is every question's and fact's words,
     whether or not a state here shows it. The scan is held to finding the old words where they are planted, so that a
@@ -2792,10 +2702,8 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
                                                        *said.answers)]
         window.go_to("inference", "checks")
         checks = screen.validate_panel
-        for key in [None, *checks.check_pages]:
-            checks.open_check(key)
-            checks.read_facts()
-            seen += _on_screen(checks)
+        checks.read_facts()
+        seen += _on_screen(checks)
         window.go_to("inference", "infer")
         for mode in ("recordings", "simulated"):
             screen.infer_panel.modes.set_value(mode)
@@ -2845,10 +2753,11 @@ def _refusal_keys(*names) -> set:
     from core import orchestrator
     from core.artifacts import store as store_module
     from core.diagnostics import ablation, identifiability, probes, sbc
-    from core.SBI import set_average, set_fit_state, set_records, set_rounds, set_training
+    from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_pass_rule, set_predictive,
+                          set_records, set_rounds, set_training)
     trees = {}
     for module in (orchestrator, store_module, ablation, identifiability, probes, sbc, set_average, set_training,
-                   set_fit_state, set_records, set_rounds):
+                   set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 trees.setdefault(node.name, node)
@@ -2875,9 +2784,10 @@ def _refusal_keys(*names) -> set:
 def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     """STANDING. Every refusal key a stage started from the five pages that start one can give, read off the engine's own
     text, has a row or a sentence on the page that started it: what a refusal says under its message there is never
-    empty, but for the device and the frames a set simulation makes at a call, which the window never exposes, and the
-    checks' settings and the narrowing round's rotation settings no form offers, which a check or the round hands its
-    stage at the stage's own usual value, never refused. The
+    empty, but for the device and the frames a set simulation makes at a call, which the window never exposes; the
+    design a check is read at and the pass rule's sizes, which the Checks page hands its stage itself (a design of the
+    model's own folder of experiments, the rule's sizes its full ones), never typed; and the narrowing round's rotation
+    settings no form offers, which the round hands its stage at the stage's own usual value, never refused. The
     Training page starts the averaged training, the average of saved trainings, the load of a posterior on sets of
     recordings and the continuing of a narrowing round's average; a posterior of today's design it only loads, which
     refuses only the posterior, its consent and its prior. The key set read is held to the keys each stage is known to
@@ -2886,13 +2796,9 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     from core.refusals import FIELDS
     built = _refusal_keys("build_prior")
     trained = _refusal_keys("train_averaged_sets", "average_sets", "load_set_posterior", "round_sets")
-    checked = _refusal_keys("validate_calibration", "probe_band", "probe_mask", "channel_ablation",
-                            "identifiability_rotation", "identifiability_jacobian", "sbc_repeats", "probe_drive",
-                            "identifiability_laplace")
-    assert {"n_cal", "cal_n_scales", "num_posterior_samples", "prior", "name", "probe_seed", "band_repeats",
-            "mask_num_runs", "mask_run_size", "rows", "n_sweep", "n_worst", "top_n", "posterior", "m", "m_noise",
-            "rel", "repeats", "chi_k_fixed", "n_points", "t_obs", "drive_t_obs", "drive_repeats", "drive_detune"
-            } <= checked, sorted(checked)
+    checked = _refusal_keys("pass_rule_sets", "step_check_sets", "input_use_sets", "time_sets")
+    assert {"design", "observations", "draws", "predictive_observations", "posterior", "prior", "experiment", "name",
+            "wall_s", "pass_rows", "validation_rows", "max_passes", "sets", "learned"} <= checked, sorted(checked)
     assert {"num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units", "min_cluster_size",
             "min_samples", "name"} <= built, sorted(built)
     assert {"trainings", "wall_s", "pass_rows", "validation_rows", "max_passes", "seed", "continue_after",
@@ -2909,9 +2815,8 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
             "new_run", "posterior", "prior"} <= narrowed, sorted(narrowed)
     assert {step for _file, step in step_pages().values()} == {"model", "prior", "training", "checks", "infer",
                                                                "narrowing"}, "a page whose stage is not read here"
-    # The checks' settings no form offers, each at the stage's own usual value, which the stage never refuses.
-    unoffered = {"cv_max", "snr_min", "sup_min", "phase_max", "band_peak_window", "probe_multipliers", "probe_drives",
-                 "probe_cycle_caps", "min_valid", "free_min", "captured_max", "drive_peak_window", "clarity_min"}
+    # The design a check is read at and the pass rule's sizes, which the Checks page hands its stage itself, never typed.
+    unoffered = {"design", "draws", "predictive_observations"}
     # The rotation's settings, which the narrowing round hands its stage at the stage's own usual value: no form offers
     # them since the Training step trains on sets of recordings.
     rotation = {"fisher_m", "fisher_dz", "fisher_points"}
@@ -2996,18 +2901,11 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         return in_sight[0]
 
     def read(name) -> list:
-        """The labels shown at the place ``name`` once the window has moved there; at Checks, those of each check's
-        form, read on its own page as it opens."""
+        """The labels shown at the place ``name`` once the window has moved there."""
         panel = at(name)
         if name == "models":
             return shown(panel) + [lab.text() for row in panel.findChildren(LabeledFieldRow)
                                    for lab in row.findChildren(QLabel)]
-        if name == "checks":
-            found = []
-            for key in panel.check_pages:
-                panel.open_check(key)
-                found += shown(panel)
-            return found
         return shown(panel)
 
     tuples = {k: e for k, e in gui_fields.CONTROL.items() if isinstance(e, tuple)}
@@ -3017,7 +2915,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     # No exemptions: every entry is read back at its place.
     seen, missing = {}, []
     for key, (place, text) in tuples.items():
-        for name in (place if isinstance(place, tuple) else (place,)):   # the budget boxes name two steps
+        for name in (place if isinstance(place, tuple) else (place,)):   # a box may stand at several places
             if name not in seen:
                 seen[name] = read(name)
             if labels.pretty_gui(text) not in seen[name]:
@@ -3027,7 +2925,6 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     labels_today = {
         "t_obs": "Recording length", "num_runs": "Batches", "run_size_cap": "Simulations per batch",
         "n_directions": "Directions narrowed", "hpd_level": "Region level", "observation": "Observation",
-        "n_cal": "Test datasets", "cal_n_scales": "Operating points",
         "num_iterations": "Sweep rounds", "sweep_batch": "Candidates per round",
         "max_sets": "Stable sets to collect", "walk_step": "Random-walk step",
         "stability_units": "Stability test length", "min_cluster_size": "Smallest cluster",
@@ -3045,15 +2942,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "sets": "Statistic sets", "learned": "Statistic sets",
         "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
         "t_scale": "t_scale (s)",
-        "num_posterior_samples": "Samples per dataset", "rows": "Simulations read", "n_sweep": "Points per sweep",
-        "n_worst": "Weakest directions totalled", "top_n": "Largest contributions shown", "probe_seed": "Seed",
-        "probe_lengths": "Recording lengths", "band_repeats": "Simulations per point",
-        "mask_num_runs": "Batches to audit", "mask_run_size": "Simulations per batch", "seed": "Seed",
-        "m": "Simulations per comparison", "m_noise": "Simulations for the noise level",
-        "rel": "Step, as a share of each range", "repeats": "Repeats", "chi_k_fixed": "Fixed number of driven recordings",
-        "n_points": "Points across the prior", "drive_t_obs": "Recording length",
-        "drive_repeats": "Simulations per strength", "drive_detune": "Drive frequency, × the cell's own",
-        "drive_strengths": "Strengths",
+        "observations": "Observations at each step", "rows": "Held-out rows", "seed": "Seed",
     }
     said = {key: text for key, (place, text) in tuples.items()}
     differ = {key: (said.get(key), labels_today.get(key)) for key in sorted(said.keys() | labels_today.keys())

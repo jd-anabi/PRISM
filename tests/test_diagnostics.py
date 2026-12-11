@@ -513,18 +513,14 @@ def test_a_repeated_calibration_says_each_repeat_and_takes_a_stop_between_its_ca
     the window is taken at a line said: so a stop asked for while a repeat's calibration set is drawn is taken before
     its ranks, and one asked for while the ranks are made is taken before the check, never at the repeat's end, and
     nothing is written. The ranks and the check stay one call each. The window's table of the engine's lines reads
-    none of the three, so none is a repeat's end there or moves what the repeated calibration's run says it is doing."""
+    none of the three, so none is a repeat's end there."""
     import logging
-    from datetime import datetime
     from matplotlib import pyplot as plt
     from core import orchestrator as orch
     from core.diagnostics import sbc_repeats
-    from core.gui.panels.inference import check_forms
     from core.gui.run import readings
-    from core.gui.run.model import RunModel
     from core.gui.streams import CancelToken, WorkerCancelled
     from tests._fixtures import stub_calibration_battery
-    from tests._runs import CALIBRATION_LINES
     seen = stub_calibration_battery(monkeypatch)
     events, stop = [], {"during": None, "token": CancelToken()}
 
@@ -574,15 +570,6 @@ def test_a_repeated_calibration_says_each_repeat_and_takes_a_stop_between_its_ca
         read = [[None if readings.read(line, "info") is None else readings.read(line, "info").name for line in four]
                 for four in lines]
         assert read == [[None, None, None, "sbc_repeat"]] * 2, read
-        model = RunModel(check_forms.check_spec("fixed_number", sizes={"repeats": 2, "n_cal": 8}),
-                         clock=lambda: datetime(2026, 11, 19, 12).astimezone())
-        doing = []
-        for begun, ranking, checking, ended in lines:
-            for line in (begun, CALIBRATION_LINES[1], ranking, checking, ended):
-                model.feed([(line, "info")])
-                doing.append(model.doing())
-        ranked = [check_forms.RANKING_WORDS.format(done=k, of=2) for k in (1, 2)]
-        assert doing == ["Measuring", *[ranked[0]] * 3, "Measuring", "Measuring", *[ranked[1]] * 3, "Measuring"], doing
 
         before = {s.id for s in store.list("diagnostic")}
         for during, ran in ((("_draw_calibration_set", 2), {"run_sbc": 1, "check_sbc": 1}),

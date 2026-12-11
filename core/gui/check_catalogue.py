@@ -111,7 +111,7 @@ SET_GROUPS = ("The pass rule", "Informs, and a tool")
 AT_THIS_DESIGN_WORDS = "Run at this design"
 AGAIN_AT_THIS_DESIGN_WORDS = "Run again at this design"
 RUN_WORDS = "Run"
-ALL_THREE_WORDS = "Run the pass rule at all three designs (about 50 minutes)"
+ALL_THREE_WORDS = "Run the pass rule at all three designs"
 STOP_THE_RULE_WORDS = "Stop the pass rule…"
 
 #: The checks of a set posterior, in the list's order: the pass rule at each of its three designs, and at a narrowed

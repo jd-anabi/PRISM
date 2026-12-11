@@ -43,13 +43,11 @@ BLOCKS = "the name cannot be used"
 #: pages of the window.
 PAGES = {"the stand-in": None, "Model and options": ConfigPanel, "Prior": PriorPanel, "Training": PosteriorPanel,
          "Checks": ValidatePanel, "Inference": InferPanel, "Narrowing round": TSNPEPanel}
-#: A field of each page an edit is typed into, by the page's class: of a page that shows a form only for what it has
-#: open, the form of what ``OPENED`` opens on it; of the first step, which has no field to type into, the edit itself.
+#: A field of each page an edit is typed into, by the page's class; of the first step, which has no field to type into,
+#: the edit itself.
 EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_box.setChecked(True),
-          PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "n_cal", InferPanel: "t_obs",
+          PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "observations", InferPanel: "t_obs",
           TSNPEPanel: "num_runs"}
-#: What a page opens to show the form an edit is typed into: on the Checks list, the calibration's page.
-OPENED = {ValidatePanel: lambda page: page.open_check("calibration")}
 #: A record's name of the length the store lets stand, which no line of an origin holds at the window's least width.
 LONG_NAME = "retrain_narrowing_round_of_the_second_of_november"
 
@@ -433,9 +431,9 @@ def test_a_row_hides_whole_and_comes_back():
     showed comes back with it, a unit it never had not among that."""
     form = _the_form()
     field = IntField(6)
-    row = form.add("n_cal", field, "datasets")
-    other = form.add("cal_n_scales", IntField(12))
-    said = form.add_sentence("Operating points: the scales the calibration is read at.", under="n_cal")
+    row = form.add("observations", field, "observations")
+    other = form.add("rows", IntField(12))
+    said = form.add_sentence("Held-out rows: the rows the check reads.", under="observations")
     row.set_line("warn", "Changed, not applied.")
     row.set_shown(False)
     assert all(part.isHidden() for part in (row.label, field, row.unit, row.origin, row.line, said))
@@ -493,7 +491,7 @@ def test_the_fold_counts_its_settings_and_those_not_usual():
     single.add("learning_rate", FloatField(1.0), usual=1.0, folded=True)
     assert single.fold.button.text() == "Rarely changed (1 setting)"
     many = _the_form()
-    for key in ("n_cal", "cal_n_scales", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
+    for key in ("observations", "rows", "num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
                 "min_cluster_size", "min_samples", "hidden_features", "num_transforms"):
         many.add(key, IntField(1), usual=1, folded=True)
     assert many.fold.button.text() == "Rarely changed (11 settings)"
@@ -618,8 +616,8 @@ def test_a_long_origin_wraps_and_stays_on_the_page(name, key, tmp_path):
 def test_a_row_off_the_page_reads_as_nothing_wrong():
     """A blank field a model does not use is no fault: a page need not remember to ask whether the row stands."""
     form = _the_form()
-    row = form.add("n_cal", IntField(None))
-    assert row.reading() == "Test datasets is blank."
+    row = form.add("observations", IntField(None))
+    assert row.reading() == "Observations at each step is blank."
     row.set_shown(False)
     assert row.reading() is None
 
@@ -629,7 +627,7 @@ def test_the_first_control_of_a_form_is_the_first_a_person_reads():
     form = _the_form()
     form.add_name(build_part(NameAndNote, kind="prior", required=True))
     folded = IntField(1)
-    form.add("n_cal", folded, usual=1, folded=True)
+    form.add("observations", folded, usual=1, folded=True)
     field = IntField(1)
     form.add("num_runs", field)
     assert form.first_control() is field
@@ -647,7 +645,8 @@ def test_the_form_says_every_edit_of_every_kind_of_field():
     form = _the_form()
     number, choice, tick, ticked, line = IntField(1), Choice(), QCheckBox(), TickedField(IntField(1), "Automatic", 0), QLineEdit()
     choice.addItems(["a", "b"])
-    for key, widget in (("n_cal", number), ("chi_mode", choice), ("units", tick), ("run_size_cap", ticked), ("name", line)):
+    for key, widget in (("observations", number), ("chi_mode", choice), ("units", tick), ("run_size_cap", ticked),
+                        ("name", line)):
         form.add(key, widget, label=key)
     heard = []
     form.edited.connect(lambda: heard.append(1))
@@ -1197,13 +1196,13 @@ def _every_round_fact(page) -> None:
 
 
 #: The pages the foot is held over at the smallest window, by a name: the stand-in, a table of rows on a page of the later
-#: steps, a list with a detail open, the Checks list with its check of the most rows open, Inference with twelve
-#: driven recordings, one in error, and the Narrowing round with every fact it says; each with the class's maker (or the
+#: steps, a list with a detail open, the Checks page with every row of its form in error, Inference with twelve driven
+#: recordings, one in error, and the Narrowing round with every fact it says; each with the class's maker (or the
 #: class), the step it stands on, and what is done to it.
 FOOT_PAGES = {"the stand-in": (None, "training", None),
               "a table of rows": ("stand_in_table_page", "infer", _twelve_rows_one_in_error),
               "a list with a detail open": ("stand_in_list_page", "checks", _a_detail_open),
-              "the Checks list, the check of the most rows open": (ValidatePanel, "checks", the_most_rows_in_error),
+              "the Checks page, every row in error": (ValidatePanel, "checks", the_most_rows_in_error),
               "Inference, twelve driven recordings, one in error": (InferPanel, "infer",
                                                                      _twelve_driven_recordings_one_in_error),
               "the Narrowing round, every fact it says": (TSNPEPanel, "narrowing", _every_round_fact)}
@@ -1221,8 +1220,8 @@ def test_the_foot_stays_over_nothing_at_the_smallest_window(held, factor, count,
     Read in the window's own coordinates, and asked of the toolkit at each edge, for a part drawn over another or cut by a
     parent reads right by its edges alone. The facts open in the same region, and their growing moves nothing out of the
     window. On the stand-in page, on a page with a table of twelve rows, one with a reading in error, on a list with
-    a detail open, on the Checks list with the page of its check of the most rows open, its fold open and a row in
-    error, on Inference with twelve driven recordings, and on the Narrowing round saying every fact it says."""
+    a detail open, on the Checks page with its fold open and every row of its form in error, on Inference with twelve
+    driven recordings, and on the Narrowing round saying every fact it says."""
     from tests import _fixtures
     maker, step, shaped = FOOT_PAGES[held]
     with text_size(factor), _the_look(False):
@@ -1613,7 +1612,6 @@ def test_no_reading_happens_between_a_runs_start_and_its_end(left_for, page_clas
         monkeypatch.setattr(page, "read_disk" if name == "readings" else "main_pressed",
                             lambda name=name, kept=kept: (counted.__setitem__(name, counted[name] + 1), kept())[1])
     readings = 0
-    OPENED.get(page_class, lambda page: None)(page)
     edit = EDITED[page_class]
     edit(page) if callable(edit) else page.form.rows[edit].widget.setText("7")
     stand_in = StandIn(word="Other run")
@@ -3046,7 +3044,7 @@ def test_a_reason_that_waiting_will_not_lift_reads_cannot_start(tmp_path, monkey
         stand_in.release()
         turn_until(qt_app(), lambda: not controller().is_live())
         window.hide()
-    _the_checks_lists_blocks(tmp_path / "checks")
+    _the_checks_blocks(tmp_path / "checks")
     _the_inference_blocks(tmp_path / "inference", monkeypatch)
     _the_rounds_blocks(tmp_path / "narrowing")
 
@@ -3139,44 +3137,38 @@ def _the_inference_blocks(tmp_path, monkeypatch) -> None:
     window.hide()
 
 
-def _the_checks_lists_blocks(tmp_path) -> None:
-    """The Checks list's own blocks, each in the state that makes it, read beside its main button: no prior, a posterior
-    needed, no cell file chosen, the prior in use not the posterior's own, a setting blank, each a load or an edit
-    lifts; one a posterior trained without what it reads cannot run, which waiting will not lift; a run live, said
-    alone."""
+def _the_checks_blocks(tmp_path) -> None:
+    """The Checks page's own blocks, each in the state that makes it, read beside its main button: no prior, a posterior
+    needed, and a posterior of today's design in use, each lifted by a load; a size of the form in error, which stops
+    its own check alone and leaves the pass rule's button as it was; a run live, said alone."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, prior_stub
+    from tests._fixtures import prior_stub
     window, page = _a_stand_in(tmp_path, ValidatePanel, "checks")
     screen = page._screen
     held = prior_stub(name="retrain_prior")
-    posterior = SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
-                                manifest=SimpleNamespace(parents={"prior": held.id}, body={"transform": {"V": None}}),
-                                posterior=None)
 
-    def beside(session, key) -> str:
+    def posterior(mode) -> SimpleNamespace:
+        return SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
+                               manifest=SimpleNamespace(parents={"prior": held.id}, created="2026-10-03T03:12:00+00:00",
+                                                        body={"mode": mode, "amortized": True}), posterior=None)
+
+    def beside(session) -> str:
         screen.session = session
-        screen.read_checks()
-        page.open_check(key)
         page.read_facts()
         return page.foot.reason.text()
 
-    cfg = _nad_cfg(chi_mode=True)
-    assert beside(SbiSession(), None) == "Cannot start yet: needs a prior."
-    assert beside(SbiSession(cfg=cfg, inf_prior=held), "calibration") == "Cannot start yet: needs a posterior."
-    beside(SbiSession(cfg=cfg, inf_prior=held, posterior=posterior), "band")
-    check_forms.cell_picker(page.form).restore_key("")
+    assert beside(SbiSession()) == "Cannot start yet: needs a prior."
+    assert beside(SbiSession(inf_prior=held)) == "Cannot start yet: needs a posterior."
+    assert beside(SbiSession(inf_prior=held, posterior=posterior("chi"))) == (
+        "Cannot start yet: the posterior in use is not one of sets of recordings.")
+    assert beside(SbiSession(inf_prior=held, posterior=posterior("sets"))) == ""
+    assert page.foot.main_button.isEnabled()
+    page.form.rows["observations"].widget.setText("")
     page.redraw()
-    assert page.foot.reason.text() == "Cannot start yet: no cell file is chosen."
-    assert beside(SbiSession(cfg=cfg, inf_prior=held, posterior=posterior), "identifiability") == (
-        "Cannot start: the posterior was trained without the rotation.")
-    beside(SbiSession(cfg=cfg, inf_prior=held, posterior=posterior), "calibration")
-    page.form.rows["n_cal"].widget.setText("")
-    assert page.foot.reason.text() == "Cannot start yet: a setting cannot be used."
-    page.form.rows["n_cal"].widget.setText("2000")
-    screen.checks_held = replace(screen.checks_held, held=replace(screen.checks_held.held, pair_refused="refused"))
-    page.refresh_local_gates()
-    assert page.foot.reason.text() == "Cannot start yet: the prior in use is not the posterior's own."
+    assert page.foot.reason.text() == "" and page.foot.main_button.isEnabled(), "a size of another check stopped the rule"
+    assert page.form.rows["observations"].in_error()
+    page.form.rows["observations"].widget.setText("2000")
     stand_in = StandIn(word="Other run")
     start_run(window.part("inference").tsnpe_panel, stand_in)
     _settle()
@@ -3575,42 +3567,53 @@ def _a_plan_shown(page) -> None:
     page.plan_choice.setCurrentIndex(page.plan_choice.findData("walked"))
 
 
-def _a_check_open(key: "str | None"):
-    """What opens the check ``key`` on the Checks list, beside the list or in its place as the width says, or the whole
-    list with None."""
-    def opened(page) -> None:
-        page.open_check(key)
-        page.read_facts()
-    return opened
+def _a_set_posterior_held(page) -> None:
+    """A prior and a posterior trained on sets of recordings from it held, as a load holds them, standing in: nothing is
+    written to the process's store, whose posteriors other walks list. The page read. The designs' buttons and those of
+    the checks of the posterior stand; the timing's and the card test's, which read an experiment step 1 holds, stay
+    greyed."""
+    from types import SimpleNamespace
+    from core.gui.session import SbiSession
+    from tests._fixtures import prior_stub
+    held = prior_stub(id_="20261001T222935", name="retrain_prior")
+    posterior = SimpleNamespace(kind="posterior", id="20261003T031200", name="dev_long", manifest=SimpleNamespace(
+        parents={"prior": held.id}, created="2026-10-03T03:12:00+00:00", body={"mode": "sets", "amortized": True}))
+    page._screen.session = SbiSession(inf_prior=held, posterior=posterior)
+    page.read_facts()
 
 
-def _the_check_list_or_back(page) -> list:
-    """The heading's button, then the list told narrow beside a check's page, or the way back to it above a check's page
-    in its place."""
-    return [page.help_button, page.listing.narrow.view if page.list_detail.beside() else page.list_detail.back]
+def _a_design_open(page) -> None:
+    """The bench design's result page open, a set posterior held."""
+    _a_set_posterior_held(page)
+    page.open_check("pass_rule:bench")
+    page.read_facts()
 
 
-#: The Checks list's shapes, as ``WALKED`` reads them: no prior in use, so the foot's main button is greyed and its one
-#: fact says why, whatever the window's height.
+def _the_checks_buttons(page) -> list:
+    """The heading's button, then each design's button and the buttons of the two checks of the posterior."""
+    return [page.help_button, *(page.blocks[f"pass_rule:{name}"].button for name in ("spontaneous-pair", "bench",
+                                                                                     "largest")),
+            page.informing["step"].button, page.informing["input_use"].button]
+
+
+def _the_checks_sizes(page) -> list:
+    return [page.form.rows["observations"].widget, page.form.rows["rows"].widget]
+
+
+#: The Checks page's shapes, as ``WALKED`` reads them: nothing in use, so every button of a check and the foot's main
+#: button are greyed and its first fact says why, whatever the window's height; a set posterior held; and a design's
+#: result page open in the page's place.
 WALKED_CHECKS = {
-    "the whole list": (_a_check_open(None), lambda page: [page.help_button, page.listing.whole.view],
-                       lambda page: [], lambda page: None, lambda page: [],
-                       lambda page, small: [page.foot.check_again]),
-    "the calibration open": (_a_check_open("calibration"), _the_check_list_or_back,
-                             lambda page: [page.form.rows["n_cal"].widget, page.form.rows["cal_n_scales"].widget],
-                             lambda page: [page.form.rows["num_posterior_samples"].widget,
-                                           page.form.rows["seed"].widget],
-                             lambda page: [page.names.name, page.names.note],
-                             lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again]),
-    "the check of the most rows open": (
-        _a_check_open("card_test"), _the_check_list_or_back,
-        lambda page: [page.form.rows["cell"].widget, page.form.rows["t_obs"].widget],
-        lambda page: [page.form.rows[key].widget for key in ("num_runs", "run_size_cap", "n_cal", "epochs",
-                                                             "hidden_features", "num_transforms", "seed")],
-        lambda page: [],
-        lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again]),
-    "a check with no setting open": (_a_check_open("comparison"), _the_check_list_or_back, lambda page: [],
-                                     lambda page: None, lambda page: [], lambda page, small: [page.foot.check_again]),
+    "nothing in use": (lambda page: page.read_facts(), lambda page: [page.help_button], _the_checks_sizes,
+                       lambda page: None, lambda page: [],
+                       lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again]),
+    "a set posterior held": (_a_set_posterior_held, _the_checks_buttons, _the_checks_sizes, lambda page: None,
+                             lambda page: [], lambda page, small: [*([page.foot.more] if small else []),
+                                                                   page.foot.check_again, page.foot.main_button]),
+    "a design open": (_a_design_open, lambda page: [page.help_button, page.back, page.design_page.again],
+                      _the_checks_sizes, lambda page: None, lambda page: [],
+                      lambda page, small: [*([page.foot.more] if small else []), page.foot.check_again,
+                                           page.foot.main_button]),
 }
 
 
@@ -4292,7 +4295,7 @@ def test_the_walk_during_a_run_on_another_page_reaches_the_way_to_it(tmp_path):
 def test_a_row_added_after_the_first_show_takes_its_place_in_the_walk(tmp_path):
     window, page, _clock = _a_page(tmp_path)
     late = IntField(1)
-    page.form.add("n_cal", late, usual=1)
+    page.form.add("observations", late, usual=1)
     _settle()
     with in_front(window):
         page.help_button.setFocus(Qt.TabFocusReason)
@@ -4322,7 +4325,7 @@ def test_a_control_that_makes_its_fields_again_says_so_and_they_take_their_place
     window, page, _clock = _a_page(tmp_path)
     grid = Grid()
     grid.load(1)
-    page.form.add("n_cal", grid, label="Bounds")
+    page.form.add("observations", grid, label="Bounds")
     _settle()
     gone = grid.fields
     grid.load(3)
@@ -4351,15 +4354,17 @@ def test_a_refusal_marks_its_row_and_gives_it_the_keyboard(tmp_path):
     sentence away. A folded row opens its fold for it."""
     from core.refusals import Refusal
     window, page, _clock = _a_page(tmp_path, step="checks")
-    field = page.form.rows["num_runs"].widget
+    field = IntField(2000, grouped=True)
+    page.form.add("observations", field, usual=2000)
+    _settle()
     with in_front(window):
-        page._refusal(Refusal("The number of simulation batches must be at least 1; got 0.", field="num_runs"))
+        page._refusal(Refusal("Observations at each step must be at least 4; got 0.", field="observations"))
         said = asked()
         assert (said.title, said.sentence, said.beneath, said.answers, said.marker) == (
-            "Check your inputs", "The number of simulation batches must be at least 1; got 0.",
-            "Set it in 'Batches' on this page.", ("OK",), "warn")
-        row = page.form.rows["num_runs"]
-        assert row.line.label.text() == "The number of simulation batches must be at least 1; got 0."
+            "Check your inputs", "Observations at each step must be at least 4; got 0.",
+            "Set it in 'Observations at each step' on this page.", ("OK",), "warn")
+        row = page.form.rows["observations"]
+        assert row.line.label.text() == "Observations at each step must be at least 4; got 0."
         assert field.error() == row.line.label.text() and QApplication.focusWidget() is field
         field.setText("3")
         assert row.line.isHidden() and field.error() == ""
@@ -4750,10 +4755,10 @@ def test_a_training_resumed_from_its_page_starts_on_that_page(tmp_path):
 def test_the_fix_sentence_names_this_page_or_the_steps_that_show_the_setting():
     """Each form of the sentence, and the table's own for every key at no page, which the old pages keep, but for the
     settings of the Training page alone, for which a page of the old kind names no box."""
-    assert fields.fix_sentence("num_runs", here="checks") == "Set it in 'Batches' on this page."
+    assert fields.fix_sentence("observations", here="checks") == "Set it in 'Observations at each step' on this page."
     assert fields.fix_sentence("num_runs", here="narrowing") == "Set it in 'Batches' on this page."
     assert fields.fix_sentence("num_runs", here="training") == fields.fix_sentence("num_runs", here="prior") == (
-        "Set it in 'Batches' in step 4, Checks, or step 6, Narrowing round.")
+        "Set it in 'Batches' in step 6, Narrowing round.")
     assert fields.fix_sentence("trainings", here="training") == "Set it in 'Trainings to average' on this page."
     assert fields.fix_sentence("bounds", here="training") == "Set it in 'Bounds file' in step 2, Prior."
     assert fields.fix_sentence("new_run", here="narrowing") == (
@@ -4788,10 +4793,10 @@ def test_a_refusal_on_the_run_page_of_a_rebuilt_page_says_what_the_page_says(tmp
     stand_in = StandIn()
     _start(page, stand_in)
     stand_in.solver(3)
-    stand_in.fail(Refusal("The number of simulation batches must be at least 1; got 0.", field="num_runs"))
+    stand_in.fail(Refusal("Observations at each step must be at least 4; got 0.", field="observations"))
     turn_until(app, lambda: not controller().is_live())
     _settle()
-    assert page.run_view.failure_message.text().endswith("Set it in 'Batches' on this page."), (
+    assert page.run_view.failure_message.text().endswith("Set it in 'Observations at each step' on this page."), (
         page.run_view.failure_message.text())
     page.run_view.back_button.click()
     panel = window.part("inference").tsnpe_panel
@@ -5037,21 +5042,21 @@ def test_the_rounds_buttons_stand_inside_the_smallest_window_with_real_metrics(t
 
 
 @pytest.mark.display
-def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(tmp_path):
+def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(tmp_path, typed_listed):
     """Needs QT_QPA_PLATFORM=windows (the root conftest defaults to offscreen, where this is skipped). With the real
     platform's fonts and their metrics, at the least size the window takes on the screen it stands on, at the ordinary
-    text size and at one and a half times it, the Checks list's main button and the words beside it stand inside the
-    window with nothing drawn over them: with the longest words its button has, the next check the comparison after
-    simulating (a posterior in use whose training's counts cannot be read, so that the comparison still holds the step
-    open); and with a check open in the list's place whose three blocks are said beside the greyed button. The window
-    is laid out where no screen shows it and is never shown or brought to the front: the window in front stays in
-    front."""
+    text size and at one and a half times it, the Checks page's main button and the words beside it stand inside the
+    window with nothing drawn over them: with a posterior trained on sets of recordings in use, its button's words the
+    longest it has, running the pass rule at all three designs; and with a posterior of today's design in use, the
+    greyed button beside the sentence that says why. The window is laid out where no screen shows it and is never shown
+    or brought to the front: the window in front stays in front."""
     import ctypes
     from types import SimpleNamespace
     from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtGui import QGuiApplication
+    from core.gui import check_catalogue
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, check_results, prior_stub, write_diagnostic
+    from tests._fixtures import prior_stub, set_posterior_record, typed_cfg
     from core.artifacts import ArtifactStore, use_store
     app = QApplication.instance() or QApplication([])
     if QGuiApplication.platformName() != "windows":
@@ -5072,31 +5077,26 @@ def test_the_checks_buttons_stand_inside_the_smallest_window_with_real_metrics(t
             window.resize(*least)
             window.show()
             screen = window.part("inference")
-            cfg = _nad_cfg(chi_mode=True)
             held = prior_stub(id_="20261001T222935", name="retrain_prior")
-            write_diagnostic(store, cfg, diagnostic="probes", variant="band", **check_results("band"))
-            write_diagnostic(store, cfg, diagnostic="probes", variant="mask", parents={"prior": held.id},
-                             **check_results("audit"))
-            # Before a training the button passes over the checks that wait for one; with a posterior in use whose
-            # training's counts cannot be read, the comparison after simulating is still the next check.
-            posterior = SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
-                                        manifest=SimpleNamespace(parents={"prior": held.id},
-                                                                 body={"transform": {"V": None}}), posterior=None)
-            screen.session = SbiSession(cfg=cfg, inf_prior=held, posterior=posterior)
+            ident = set_posterior_record(store, typed_cfg(), prior=held.id, name="dev_long").id
+            trained = SimpleNamespace(kind="posterior", id=ident, name="dev_long",
+                                      manifest=store.get("posterior", ident))
+            todays = SimpleNamespace(kind="posterior", id="20261003T031200", name="retrain", path=tmp_path,
+                                     manifest=SimpleNamespace(parents={"prior": held.id}, body={"mode": "chi"},
+                                                              created="2026-10-03T03:12:00+00:00"), posterior=None)
+            screen.session = SbiSession(inf_prior=held, posterior=trained)
             screen.refresh_gates()
             window.go_to("inference", "checks")
             page = screen.validate_panel
             page.read_facts()
             words = page.foot.main_button.text().replace("&", "")
-            assert words == "Open Unusable driven recordings: simulation set against the audit", words
-            for state in ("the longest words", "a check open in the list's place"):
+            assert words == check_catalogue.ALL_THREE_WORDS, words
+            for state in ("the longest words", "a posterior of today's design"):
                 if state != "the longest words":
-                    # identifiability across the prior: it does not apply with the frequency response, and its
-                    # cell file and its recording length, which open blank (Inference's list holds no cell until one
-                    # is chosen), are in error
-                    page.open_check("across_prior")
+                    screen.session = SbiSession(inf_prior=held, posterior=todays)
+                    page.read_facts()
                     assert page.foot.reason.text() == (
-                        "Cannot start: it does not apply with the frequency response, and 2 more above.")
+                        "Cannot start yet: the posterior in use is not one of sets of recordings.")
                 for _ in range(5):
                     app.processEvents()
                 inside = QRect(0, 0, window.width(), window.height())
