@@ -91,14 +91,15 @@ rules:
   5 in `tests/test_cpu_kernel.py`, 17 in `tests/test_recordings.py`, 8 in `tests/test_statistic_sets.py`,
   5 in `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
   `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`, 10 in
-  `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 1 in `tests/test_set_inference.py`, 1 in
-  `tests/test_set_calibration.py`, 1 in `tests/test_set_predictive.py`, 1 in `tests/test_set_checks.py`, 2
-  in `tests/test_set_rounds.py`, 1 in `tests/test_set_average.py` and 1 in `tests/test_set_card.py`; 198 in
-  all), but they are not a substitute: today's simulator's run nothing at real size and read no real
-  bounds or cell files; the fused simulator's read the shipped files, at small sizes; the hybrid
-  representation's run its statistic sets at a real size and its trainer only at small sizes; the set
-  path's run its trainer, its inference, its checks, its narrowing round and its average only at small
-  sizes. After touching code that moves tensors, run the
+  `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 2 in `tests/test_set_inference.py`, 2 in
+  `tests/test_set_calibration.py`, 1 in `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2
+  in `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py` and 1
+  in `tests/test_set_card.py`; 207 in all), but they are not a substitute: today's simulator's run nothing
+  at real size and read no real bounds or cell files; the fused simulator's read the shipped files, at
+  small sizes; the hybrid representation's run its statistic sets at a real size and its trainer only at
+  small sizes; the set path's run its trainer, its inference, its checks, its pass rule, its narrowing
+  round and its average only at small sizes, and no suite runs the window's steps on the card. After
+  touching code that moves tensors, run the
   card smoke gate — five command lines, then run 5's resume drill (`tests/_fit_drill.py`, which ends a
   training like a power cut right after a chosen pass is saved), from the repo root — and check
   `$LASTEXITCODE` after each one; after a change under `core/diagnostics` that moves tensors, also run
