@@ -473,7 +473,8 @@ when it holds nothing but a docstring.
 - `panels/inference/resume.py`: a kept training or a kept narrowing round on sets of recordings after
   a reopening: the one reading of the offers, what stops a Resume or a Continue before anything is
   read (a record it names gone, another model held in step 1), and the call made from the kept
-  record, never from a form.
+  record, never from a form; the one Continue of an average begun and not finished, which the
+  Training step's list and the Narrowing round step's both press.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
   (the model's file, units typed, or a units file of any folder) and the plan row.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds

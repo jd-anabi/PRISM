@@ -482,35 +482,12 @@ class TSNPEPanel(StepPage):
         """"Continue" on a round of an average begun and not finished: its last finished training's record read again;
         what stops it (step 1's model, step 2's prior) said on its row; then the round continued after it, handed the
         posterior it narrows and the observation its record names, read first, and the level, the directions and the
-        sizes it was trained with. True when its run was started."""
-        if controller().is_live():
-            return False
-        store = default_store()
+        sizes it was trained with: the Training step's own Continue (``resume.continue_an_average``). True when its run
+        was started."""
         cfg, prior, _posterior = self._held()
-        try:
-            manifest = store.get("posterior", ident)
-        except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
-            self.say_on_row(ident, str(getattr(error, "message", None) or error))
-            return False
-        problems = resume.continue_problems(manifest, draft=self._draft(), prior=prior, store=store)
-        if problems:
-            self.say_on_row(ident, " ".join(problems))
-            return False
-        from core.SBI import set_inference, set_records, set_rounds
-        self._last_resumed = ident
-        try:
-            parents = manifest.parents or {}
-            parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
-            observation = set_inference.load_set_observation(store, cfg, parents["observation"])
-        except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said on the row
-            self.say_on_row(ident, str(getattr(error, "message", None) or error))
-            return False
-        started = self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, seed=None, device="cuda",
-                                if_name_taken="unnamed", on_result=self._on_round,
-                                **resume.set_continue_call(manifest, "round"))
-        if started:
-            self._handed = (parent, observation)
-        return started
+        return resume.continue_an_average(self, ident, cfg=cfg, prior=prior, on_result=self._on_round,
+                                          handed=lambda parent, observation: setattr(self, "_handed",
+                                                                                      (parent, observation)))
 
     # ── what a page answers ──
     def main_words(self) -> str:

@@ -62,7 +62,7 @@ from ...widgets.labeled_inputs import IntField
 from ...widgets.rule_table import Column, RuleTable, TextCell
 from .base import set_training_spec
 from .prior_tab import recorded_file
-from .resume import continue_problems, set_continue_call, set_resume_call
+from .resume import continue_an_average, set_continue_call, set_resume_call
 from .step_page import StepPage
 
 TITLE = "Training"
@@ -845,34 +845,21 @@ class PosteriorPanel(StepPage):
         """"Continue" on an average begun and not finished: its last finished training's record read again; what stops
         it (step 1's model or experiment, step 2's prior) said on its row; then the route its record names continued
         after it: the averaged training, or for a narrowing round of an average the round, handed the posterior it
-        narrows and the observation its record names, read first. True when its run was started."""
-        if controller().is_live():
-            return False
-        store = default_store()
+        narrows and the observation its record names, read first (``continue_an_average``, the Narrowing round step's
+        Continue too). True when its run was started."""
+        cfg, prior = self._held()
+        return continue_an_average(self, ident, cfg=cfg, prior=prior, on_result=self._on_posterior,
+                                   otherwise=self._continue_the_average)
+
+    def _continue_the_average(self, manifest) -> bool:
+        """An averaged training continued after its last finished training, ``manifest``, with the experiment step 1
+        holds, read from its file now; a file that cannot be read said on its row. True when its run was started."""
+        from core.SBI import set_average
         cfg, prior = self._held()
         try:
-            manifest = store.get("posterior", ident)
-        except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
-            self.say_on_row(ident, str(getattr(error, "message", None) or error))
-            return False
-        problems = continue_problems(manifest, draft=self._draft(), prior=prior, store=store)
-        if problems:
-            self.say_on_row(ident, " ".join(problems))
-            return False
-        from core.SBI import set_average
-        self._last_resumed = ident
-        try:
-            if set_average.continued_as(manifest) == "round":
-                from core.SBI import set_inference, set_records, set_rounds
-                parents = manifest.parents or {}
-                parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
-                observation = set_inference.load_set_observation(store, cfg, parents["observation"])
-                return self.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, seed=None, device="cuda",
-                                     if_name_taken="unnamed", on_result=self._on_posterior,
-                                     **set_continue_call(manifest, "round"))
             experiment = self._experiment_for_a_run()
-        except Exception as error:           # noqa: BLE001 -- a record or a file that cannot be read is said on the row
-            self.say_on_row(ident, str(getattr(error, "message", None) or error))
+        except Exception as error:           # noqa: BLE001 -- a file that cannot be read is said on the row
+            self.say_on_row(manifest.id, str(getattr(error, "message", None) or error))
             return False
         return self.dispatch(set_average.train_averaged_sets, cfg, prior, experiment, device="cuda",
                              if_name_taken="unnamed", on_result=self._on_posterior, **set_continue_call(manifest))

@@ -3251,6 +3251,51 @@ def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region
         assert screen.offers() and not any(key in handed for key in ("trainings", "name", "continue_after"))
 
 
+def test_continue_on_a_rounds_unfinished_average_on_its_step_dispatches_the_round(tmp_path, monkeypatch):
+    """A narrowing round of an average begun and not finished stands on the Narrowing round step with Continue, reading
+    "Training 1 of 3 of the round 'x' finished; 2 to come", as on the Training step's list; its Continue is the Training
+    step's: it hands the round the posterior it narrows and the observation its record names, read first, continued
+    after its finished training at the level, the directions and the sizes its record holds, with no seed, on the
+    card, as a narrowing round of three trainings. An averaged training's unfinished average is not listed there."""
+    from types import SimpleNamespace
+    from core.artifacts import default_store
+    from core.SBI import set_inference, set_records, set_rounds
+    from tests._fixtures import averaging_block, recording_dispatch, set_posterior_record
+    with _round_on_sets(tmp_path, monkeypatch, members=3) as (_screen, page, cfg, prior, posterior, cells):
+        store = default_store()
+        rounds = set_posterior_record(
+            store, cfg, prior=prior.id, name="x_1",
+            parents={"parent_posterior": posterior.id, "observation": cells["cell_b"]},
+            over={("amortized",): False, ("truncation",): {"kind": "sets"},
+                  ("config", "averaging"): averaging_block(1, 3, "x"), ("config", "hpd_level"): 0.999,
+                  ("config", "n_directions"): 5,
+                  ("training",): {"recipe": {"wall_s": 3600.0}, "pass_rows": 8192, "validation_rows": 1024,
+                                  "max_passes": 300}}).id
+        set_posterior_record(store, cfg, prior=prior.id, name="y_1",
+                             over={("config", "averaging"): averaging_block(1, 2, "y")})
+        page.read_facts()
+        (offer, parts), = page._kept_rows
+        assert (offer.kept, offer.kind) == (rounds, "average")
+        assert parts["label"].text() == "Training 1 of 3 of the round 'x' finished; 2 to come"
+        assert parts["resume"].text() == "Continue" and parts["delete"].isHidden()
+        parent_read = SimpleNamespace(id=posterior.id, members=posterior.members)      # the average of three, as read
+        observation_read, read = object(), []
+        monkeypatch.setattr(set_records, "load_set_posterior", lambda st, c, ref, **_kw: (
+            read.append(("posterior", ref)), parent_read)[1])
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda st, c, ref: (
+            read.append(("observation", ref)), observation_read)[1])
+        seen = recording_dispatch(monkeypatch)
+        parts["resume"].click()
+        assert read == [("posterior", posterior.id), ("observation", cells["cell_b"])]
+        ((fn, args, handed),) = _round_calls(seen)
+        assert fn is set_rounds.round_sets and args == (cfg, parent_read, prior, observation_read)
+        assert handed == {"continue_after": rounds, "seed": None, "device": "cuda", "if_name_taken": "unnamed",
+                          "hpd_level": 0.999, "n_directions": 5, "wall_s": 3600.0, "pass_rows": 8192,
+                          "validation_rows": 1024, "max_passes": 300}, handed
+        spec = seen[0][2]["spec"]
+        assert (spec.word, spec.members, spec.retries) == ("Narrowing round", 3, False)
+
+
 def test_a_kept_round_of_one_training_with_no_name_or_a_name_taken_since_asks_for_one_and_an_averages_does_not(
         tmp_path, monkeypatch):
     """A kept narrowing round of one training whose record holds no name asks for one at its Resume, under "Name this

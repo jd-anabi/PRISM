@@ -6,7 +6,8 @@ its experiment the ones step 1 holds, its prior the one in use, each checked bef
 (``set_resume_problems``); its call hands the averaged training every setting its record holds (``set_resume_call``),
 since the trainer compares them with its record. A kept narrowing round is resumed the same way on the Narrowing round
 step, in the region its rows were drawn in (``set_round_problems``, ``set_round_resume_call``). An average begun and not
-finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``). A
+finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
+one press on either step's list (``continue_an_average``). A
 kept training of today's design is listed, to be deleted, and resumed by the command line alone.
 """
 from pathlib import Path
@@ -332,3 +333,44 @@ def continue_problems(manifest, *, draft, prior, store) -> tuple[str, ...]:
     if isinstance(named, str) and named and experiment and named != experiment:
         found.append(OTHER_EXPERIMENT_TEXT.format(named, experiment))
     return tuple(found)
+
+
+def continue_an_average(page, ident: str, *, cfg, prior, on_result, handed=None, otherwise=None) -> bool:
+    """"Continue" on an average begun and not finished, the same press on the Training step's list and on the
+    Narrowing round step's (``page``, which says on its rows and dispatches): the record of its last finished training,
+    ``ident``, read again; what stops it (step 1's model or experiment, step 2's prior) said on its row; then the route
+    its record names continued after it. A narrowing round of an average is the round, handed the posterior it narrows
+    and the observation its record names, read first, with no seed, on the card, its result to ``on_result`` and, once
+    started, what it was handed to ``handed``; an averaged training is ``otherwise(manifest)``, which only the Training
+    step gives. The page's ``_last_resumed`` is the record's id before anything is dispatched, so a refusal of the call
+    is said on its row. A record or a file that cannot be read is said there too. True when its run was started."""
+    from core.artifacts import default_store
+    from core.SBI import set_average, set_inference, set_records, set_rounds
+    from ...run.controller import controller
+    if controller().is_live():
+        return False
+    store = default_store()
+    try:
+        manifest = store.get("posterior", ident)
+    except Exception as error:           # noqa: BLE001 -- gone or torn since the list was read
+        page.say_on_row(ident, str(getattr(error, "message", None) or error))
+        return False
+    problems = continue_problems(manifest, draft=page._draft(), prior=prior, store=store)
+    if problems:
+        page.say_on_row(ident, " ".join(problems))
+        return False
+    page._last_resumed = ident
+    if otherwise is not None and set_average.continued_as(manifest) != "round":
+        return otherwise(manifest)
+    try:
+        parents = manifest.parents or {}
+        parent = set_records.load_set_posterior(store, cfg, parents["parent_posterior"])
+        observation = set_inference.load_set_observation(store, cfg, parents["observation"])
+    except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said on the row
+        page.say_on_row(ident, str(getattr(error, "message", None) or error))
+        return False
+    started = page.dispatch(set_rounds.round_sets, cfg, parent, prior, observation, seed=None, device="cuda",
+                            if_name_taken="unnamed", on_result=on_result, **set_continue_call(manifest, "round"))
+    if started and handed is not None:
+        handed(parent, observation)
+    return started
