@@ -1941,7 +1941,15 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         averaged = kind in ("averaged training", "a round of an average continued")
         assert (spec.simulation_set, spec.stages == _TRAINING) == (trains, trains), kind
         if spec.word == "Check":
+            from core.gui import check_readings
             facts = {"keeps_nothing": True} if kind in ("timing", "card test") else {}
+            # what a stop keeps, where it is not every check's: the card test's, and the pass rule's, with its answer
+            if kind == "card test":
+                facts["stop_keeps"] = check_readings.CARD_STOP_TEXT
+            if kind.startswith("pass rule"):
+                facts.update(stop_keeps=(check_readings.PASS_RULE_STOP_TEXT if kind == "pass rule at every design"
+                                         else check_readings.PASS_RULE_ONE_STOP_TEXT),
+                             stop_answer=check_readings.PASS_RULE_STOP_ANSWER)
             assert (spec.stages, spec.facts, spec.check["key"]) == ((Stage(check_forms.MEASURING),), facts,
                                                                     entry_of[kind]), kind
             sizes = {"step check": {"observations": 2000}, "input use": {"rows": 8192}}.get(kind, {})

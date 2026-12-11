@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PureWindowsPath
 
-from .check_catalogue import entry
+from .check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY, entry
 from .run import readings
 from .step_facts import Fact, TableWords
 from .texts import date_text, duration_text, number_text
@@ -1279,6 +1279,33 @@ ALL_THREE_AGAIN_TEXT = ("The three designs run one after another, in about 50 mi
                         "again.")
 ALL_THREE_ONE_AGAIN_TEXT = ("The three designs run one after another, in about 50 minutes; the one that passed is "
                             "read again.")
+#: What a stop of the pass rule keeps, as its stop's question, the close's question, the reason Windows is given at the
+#: end of a session and its run's end say it: each design's calibration and its predictive check write their records
+#: as each finishes, and the rule's own record, the one that decides, is written last; at every design, and at one.
+#: And the other answer of its stop, which stops the rule and discards none of the records already written.
+PASS_RULE_DECIDES_TEXT = ("The pass rule's own record, which alone decides, is written only when it finishes: a stopped "
+                          "rule decides no design, and must be run again to decide.")
+PASS_RULE_STOP_TEXT = ("The calibration and the predictive check of each design already finished stay in Records. "
+                       + PASS_RULE_DECIDES_TEXT)
+PASS_RULE_ONE_STOP_TEXT = ("A calibration or a predictive check already finished at this design stays in Records. "
+                           + PASS_RULE_DECIDES_TEXT)
+PASS_RULE_STOP_ANSWER = "Stop the pass rule"
+#: What a stop of the card test keeps: it works in a scratch store that goes when it ends, and only a finished test
+#: keeps its result, in its run's history.
+CARD_STOP_TEXT = ("The card test works in a scratch store that goes with it, and only a finished test keeps its "
+                  "result, in the run's history: nothing of this one is kept.")
+
+
+def stop_kept_text(key) -> "str | None":
+    """What a stop of the check ``key`` keeps, where it is not what every check's stop keeps (a check writes its record
+    only when it finishes): the pass rule's, at every design or at one, and the card test's; None for any other."""
+    if key == ALL_DESIGNS_KEY:
+        return PASS_RULE_STOP_TEXT
+    if isinstance(key, str) and key.startswith(DESIGN_KEY.format("")):
+        return PASS_RULE_ONE_STOP_TEXT
+    return CARD_STOP_TEXT if key == "card_test" else None
+
+
 #: What the result page of a design says of its predictive check, which is not sharp, and of its references.
 NOT_SHARP_TEXT = ("This check is not sharp. In development it never flagged white noise or cells outside the box, and "
                   "a pure tone only sometimes.")

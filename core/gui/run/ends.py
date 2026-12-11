@@ -12,7 +12,7 @@ tested with no window.
 """
 from datetime import datetime
 
-from ..check_readings import KEEPS_NOTHING
+from ..check_readings import KEEPS_NOTHING, stop_kept_text
 from ..texts import date_text, duration_text, is_size, number_text
 from .model import OUTCOMES, RunStatus, _gib
 from .questions import TRAINING_WORDS, what_a_stop_keeps
@@ -215,11 +215,14 @@ def _fit_ended(record: dict) -> list[str]:
 
 
 def _stop_kept(record: dict) -> str:
-    """What a stopped run kept: a training's by the stage it was stopped in, any other run's what its stop keeps. A
-    training whose end PRISM did not write (Windows ended PRISM first) kept what it had saved by then."""
+    """What a stopped run kept: a training's by the stage it was stopped in, any other run's what its stop keeps (a
+    check's by its key where its stop keeps other than every check's). A training whose end PRISM did not write
+    (Windows ended PRISM first) kept what it had saved by then."""
     word = str(record.get("word") or "")
     if word not in TRAINING_WORDS:
-        return what_a_stop_keeps(word, str(record.get("name") or ""))
+        check = record.get("check") if isinstance(record.get("check"), dict) else {}
+        own = stop_kept_text(check.get("key")) if word == "Check" else None
+        return own or what_a_stop_keeps(word, str(record.get("name") or ""))
     if not _end_written(record):
         return SAVED_BY_THEN_TEXT
     stage, fit = record.get("stage"), record.get("fit") if isinstance(record.get("fit"), dict) else {}

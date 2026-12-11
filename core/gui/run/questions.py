@@ -108,17 +108,19 @@ def stop_question(status, model) -> "Question | None":
         return _training_question(spec, model)
     if spec.word == "Check":
         return check_stop_question(spec)
-    title, kept, safe, other = _OTHERS.get(spec.word, _ANY)
-    return Question(title, _kept(spec, kept), "", safe, other, True)
+    title, _kept_words, safe, other = _OTHERS.get(spec.word, _ANY)
+    return Question(title, _stop_kept(spec), "", safe, other, True)
 
 
 def check_stop_question(spec) -> Question:
-    """The question a check's stop button asks: its title the button's own words asked ("Stop the audit?"), that a
-    check writes its record only when it finishes, "Keep it running" the safe answer and the other drawn as losing
+    """The question a check's stop button asks: its title the button's own words asked ("Stop the audit?"), what its
+    stop keeps (that a check writes its record only when it finishes, unless its page handed its run its own words),
+    "Keep it running" the safe answer and the other, the page's own words where it handed some, drawn as losing
     work."""
-    _title, kept, safe, other = _OTHERS["Check"]
+    _title, _kept_words, safe, other = _OTHERS["Check"]
     words = spec.stop_button.rstrip().removesuffix("\u2026").rstrip()
-    return Question(f"{words}?" if words else _title, _kept(spec, kept), "", safe, other, True)
+    return Question(f"{words}?" if words else _title, _stop_kept(spec), "", safe,
+                    spec.facts.get("stop_answer") or other, True)
 
 
 def close_question(status, model) -> Question:
@@ -143,7 +145,7 @@ def close_question(status, model) -> Question:
     loses = False
     if stop is not None:
         spec = model.spec
-        kept = stop.sentence if spec.word in TRAINING_WORDS else _kept(spec, _OTHERS.get(spec.word, _ANY)[1])
+        kept = stop.sentence if spec.word in TRAINING_WORDS else _stop_kept(spec)
         beneath += [kept] + ([stop.beneath] if stop.beneath else [])
         loses = stop.loses_work
     return Question(CLOSE_TITLE, f"{who} is running.", " ".join(beneath), KEEP_RUNNING, STOP_AND_CLOSE, loses)
@@ -254,7 +256,7 @@ def shutdown_reason(status, model) -> str:
             kept, lost = set_stop_words(model)
             return f"{who} is running. Shutting down stops it. {KEPT_LEAD} {kept} {LOST_LEAD} {lost}"
         return f"{who} is running. Shutting down stops it. {_training_question(spec, model).sentence}"
-    kept = _kept(spec, _OTHERS.get(spec.word, _ANY)[1]) if spec.stop_asks else ""
+    kept = _stop_kept(spec) if spec.stop_asks else ""
     return f"{who} is running. Shutting down stops it." + (f" {kept}" if kept else "")
 
 
@@ -322,6 +324,12 @@ def _training_question(spec, model) -> "Question | None":
 def _kept(spec, kept: str) -> str:
     """What the stop of a run of another kind keeps, its record named where the sentence names one."""
     return kept.replace("{name}", f"{spec.name} " if spec.name else "")
+
+
+def _stop_kept(spec) -> str:
+    """What the stop of a run that is no training keeps: the words its page handed its run (``facts["stop_keeps"]``),
+    else its kind's."""
+    return spec.facts.get("stop_keeps") or _kept(spec, _OTHERS.get(spec.word, _ANY)[1])
 
 
 def _where(model) -> str:

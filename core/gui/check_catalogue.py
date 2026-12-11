@@ -102,8 +102,10 @@ def entry(key: str) -> CheckEntry:
 #: at: the round's own.
 DESIGNS = ("spontaneous-pair", "bench", "largest")
 ROUND = "round"
-#: How a design's row is keyed: the pass rule, at that design.
+#: How a design's row is keyed: the pass rule, at that design; and how the one run of the pass rule at every design is
+#: kept in the run history, beside each design's own.
 DESIGN_KEY = "pass_rule:{}"
+ALL_DESIGNS_KEY = "pass_rule"
 #: The two parts of the list: the pass rule, which decides a row a design, and the checks that inform with the tool.
 SET_GROUPS = ("The pass rule", "Informs, and a tool")
 #: The words of a design's button before a record of it exists and after; of an informing check's before; of the one

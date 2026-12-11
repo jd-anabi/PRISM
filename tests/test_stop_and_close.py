@@ -15,6 +15,7 @@ from datetime import datetime
 import pytest
 
 from core.gui import this_computer
+from core.gui.panels.inference import check_forms
 from core.gui.run import questions
 from core.gui.run.model import SILENCE_NEEDS_YOU_S, RunSpec
 from core.gui.step_facts import LIVE_TEXT
@@ -33,6 +34,17 @@ _COMPLETE = (f"[checkpoint] complete: 10000 batches in {_FOLDER}. Safe to delete
              f"it lets you retrain the flow without re-simulating.")
 # what the stop of a training in its fit says while it is pending, an epoch having taken 63 minutes
 _STOPPING_FIT = "Stopping: takes effect when this epoch ends, up to about 63 minutes."
+# What a stop of a check keeps: the pass rule writes each check's record as it finishes and its own, which alone
+# decides, last; the card test works in a scratch store; every other check writes its one record at its end.
+_RULE_DECIDES = ("The pass rule's own record, which alone decides, is written only when it finishes: a stopped rule "
+                 "decides no design, and must be run again to decide.")
+_ALL_KEPT = ("The calibration and the predictive check of each design already finished stay in Records. "
+             + _RULE_DECIDES)
+_ONE_KEPT = ("A calibration or a predictive check already finished at this design stays in Records. "
+             + _RULE_DECIDES)
+_CARD_KEPT = ("The card test works in a scratch store that goes with it, and only a finished test keeps its result, "
+              "in the run's history: nothing of this one is kept.")
+_A_CHECK_KEPT = "A check writes its record only when it finishes, so nothing of this one is kept."
 
 
 def _say(app, stand_in, text, *lines, level="info") -> None:
@@ -119,6 +131,21 @@ _CASES = {
         RunSpec("Check", ("inference", "checks"), name="Calibration", stop_button="Stop the calibration…"), None,
         ("Stop the calibration?", "A check writes its record only when it finishes, so nothing of this one is kept.",
          "", "Stop and discard it", "Keep it running", True)),
+    "the pass rule at all three designs": (
+        check_forms.check_spec(check_forms.ALL_DESIGNS_KEY, sizes={}), None,
+        ("Stop the pass rule?", _ALL_KEPT, "", "Stop the pass rule", "Keep it running", True)),
+    "the pass rule at one design": (
+        check_forms.check_spec("pass_rule:bench", sizes={}), None,
+        ("Stop the pass rule?", _ONE_KEPT, "", "Stop the pass rule", "Keep it running", True)),
+    "the pass rule at a narrowed posterior's round's design": (
+        check_forms.check_spec("pass_rule:round", sizes={}), None,
+        ("Stop the pass rule?", _ONE_KEPT, "", "Stop the pass rule", "Keep it running", True)),
+    "the card test": (
+        check_forms.check_spec("card_test", sizes={}), None,
+        ("Stop this check?", _CARD_KEPT, "", "Stop and discard it", "Keep it running", True)),
+    "the step check, which writes its one record at its end": (
+        check_forms.check_spec("step", sizes={"observations": 2000}), None,
+        ("Stop this check?", _A_CHECK_KEPT, "", "Stop and discard it", "Keep it running", True)),
     "inference": (
         RunSpec("Inference", ("inference", "infer"), stop_button="Stop the inference…"), None,
         ("Stop the inference?", "The inference is not kept. An observation it has already written stays in Records.",
@@ -169,6 +196,31 @@ def test_the_stop_button_names_the_run_and_asks_what_its_stage_keeps(case, tmp_p
         1, True, False, False), "the stop asked more than once, or stopped the run with no answer"
     stand_in.release()
     _ended(app, held)
+
+
+@pytest.mark.parametrize("key, kept", [(check_forms.ALL_DESIGNS_KEY, _ALL_KEPT), ("pass_rule:largest", _ONE_KEPT),
+                                       ("pass_rule:round", _ONE_KEPT), ("card_test", _CARD_KEPT),
+                                       ("input_use", _A_CHECK_KEPT), ("timing", _A_CHECK_KEPT)])
+def test_what_a_stop_of_a_check_keeps_is_said_alike_wherever_a_stop_is_said(key, kept):
+    """What a stop of a check the Checks step starts keeps is said in the same words wherever a stop is said: the
+    question the window's close asks while it runs, the reason Windows is given at the end of a session, and the run's
+    end once it was stopped. The pass rule's: the calibrations and the predictive checks already finished stay in
+    Records, and its own record, which alone decides, is written only when it finishes, so a stopped rule decides no
+    design; the card test's: nothing, its scratch store going with it; any other check's: nothing, its one record
+    written at its end."""
+    from datetime import timedelta
+    from core.gui.run import ends
+    from core.gui.run.model import RunModel, RunStatus
+    moment = _at(8, 19, 2, 11)
+    spec = check_forms.check_spec(key, sizes={})
+    run = RunModel(spec, clock=lambda: moment)
+    status = RunStatus(state="running", word=spec.word, name=spec.name)
+    assert questions.close_question(status, run).beneath == f"It has been running for less than a minute. {kept}"
+    assert questions.shutdown_reason(status, run) == f"Check {spec.name} is running. Shutting down stops it. {kept}"
+    record = {"word": spec.word, "name": spec.name, "outcome": "stopped", "started": moment.isoformat(),
+              "ended": (moment + timedelta(minutes=12)).isoformat(), "check": {"key": key, "sizes": {}}}
+    said, kept_said = ends.words(record, moment + timedelta(minutes=13))
+    assert kept_said == kept and said.startswith("Check was stopped on ") and said.endswith(f". {kept}")
 
 
 # ── stopping, and withdrawing a stop ──

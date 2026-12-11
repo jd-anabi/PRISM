@@ -121,7 +121,9 @@ class RunSpec:
     what is known before the run says it ("rotated": False for a training with no rotation; "memory_limit": the graphics
     card's limit in GiB; "memory_source": where that limit was set, as the history keeps it; "computer": this computer's
     name; "cadence": the batches between two saves of a simulation set the run continues; "keeps_nothing": True for a
-    check that keeps nothing but its result, whose training is never kept and is not said to be; "uncompared": True for
+    check that keeps nothing but its result, whose training is never kept and is not said to be; "stop_keeps" and
+    "stop_answer": what a stop of a check keeps and the words of its stop's other answer, where its page knows them to
+    differ from every check's (the pass rule's checks write their records as each finishes); "uncompared": True for
     a run read back from a history that kept no comparison with the audit, as every history written before runs kept
     one: its total is said, not compared). ``members``: the trainings an averaged training on sets of recordings trains
     in turn, 0 for any other run."""

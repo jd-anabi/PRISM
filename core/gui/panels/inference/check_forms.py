@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 from core.refusals import Refusal, default_clause, default_text, require_at_least
 
-from ...check_catalogue import DESIGN_KEY, set_entry
-from ...check_readings import KEEPS_NOTHING
+from ...check_catalogue import ALL_DESIGNS_KEY, DESIGN_KEY, set_entry
+from ...check_readings import KEEPS_NOTHING, PASS_RULE_STOP_ANSWER, stop_kept_text
 from ...run.model import RunSpec, Stage
 from ...widgets.form import Form
 from ...widgets.labeled_inputs import IntField
@@ -28,8 +28,6 @@ STEP_OBSERVATIONS = 2000
 STEP_FEWEST = 4
 INPUT_USE_ROWS = 8192
 INPUT_USE_FEWEST = 2
-#: The key a run of the pass rule at every design is kept under in the run history, beside each design's own.
-ALL_DESIGNS_KEY = "pass_rule"
 #: The line under a size that breaks its rule.
 AT_LEAST_TEXT = "{} must be at least {}."
 #: The kinds of record each check writes: the pass rule a calibration and a predictive check at each design, and its
@@ -106,13 +104,20 @@ def check_spec(key: str, *, sizes: Mapping, plan: "dict | None" = None) -> RunSp
     """The run of the check ``key`` at ``sizes``, as the page describes it: a check, at Checks, named for the check (the
     pass rule at every design by the rule's own name), stopped by its stop button, in its one stage, writing what it
     writes, its run keeping the ``plan`` in use and its key and sizes. A check that keeps nothing but its result says
-    so to its run, which then says nothing of a training not kept."""
+    so to its run, which then says nothing of a training not kept. A check whose stop keeps other than every check's
+    stop (the pass rule, whose checks write their records as each finishes, and the card test) hands its run the words
+    of what a stop keeps, and the pass rule the words of its stop's answer, which discards none of those records."""
     one = set_entry(DESIGN_KEY.format("bench") if key == ALL_DESIGNS_KEY else key)
     name = PASS_RULE_NAME if key == ALL_DESIGNS_KEY else one.name
     kinds = (_PASS_RULE_KINDS if one.role == "Decides" else (one.kind,) if one.kind else ())
-    kept_nothing = {"keeps_nothing": True} if key in KEEPS_NOTHING else {}
+    facts = {"keeps_nothing": True} if key in KEEPS_NOTHING else {}
+    kept = stop_kept_text(key)
+    if kept is not None:
+        facts["stop_keeps"] = kept
+    if one.role == "Decides":
+        facts["stop_answer"] = PASS_RULE_STOP_ANSWER
     return RunSpec("Check", PLACE, name=name, stop_button=one.stop_words, stages=(Stage(MEASURING),), kinds=kinds,
-                   facts=kept_nothing, plan=plan, check={"key": key, "sizes": dict(sizes)})
+                   facts=facts, plan=plan, check={"key": key, "sizes": dict(sizes)})
 
 
 #: The name of a run of the pass rule at every design.
