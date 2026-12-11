@@ -3251,6 +3251,51 @@ def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region
         assert screen.offers() and not any(key in handed for key in ("trainings", "name", "continue_after"))
 
 
+def test_a_kept_round_of_one_training_with_no_name_or_a_name_taken_since_asks_for_one_and_an_averages_does_not(
+        tmp_path, monkeypatch):
+    """A kept narrowing round of one training whose record holds no name asks for one at its Resume, under "Name this
+    narrowing round", and one whose name another posterior has taken since asks for another, saying which name was
+    taken: "Cancel" starts nothing, and the name typed is handed to the round with the kept round named. A kept round
+    of an average is asked no name, though its name is taken: its name is the average's."""
+    from core.artifacts import default_store
+    from core.gui.screens.inference_screen import ROUND_NAME_TAKEN_TEXT, ROUND_NAME_TEXT, ROUND_NAME_TITLE
+    from core.SBI import set_inference, set_records
+    from tests._dialogs import all_asked, asked, choose, forget_asked
+    from tests._fixtures import (averaging_block, build_set_fit_record, recording_dispatch, set_posterior_record,
+                                 set_region_dict)
+    with _round_on_sets(tmp_path, monkeypatch, members=3) as (_screen, page, cfg, prior, posterior, cells):
+        store = default_store()
+        set_posterior_record(store, cfg, prior=prior.id, name="solo")
+        parents = {"parent_posterior": posterior.id, "observation": cells["cell_b"]}
+        unnamed = build_set_fit_record(store, prior=prior.id, region=set_region_dict(), parents=parents,
+                                       saved_at="2026-12-01T10:00:00+00:00")
+        taken = build_set_fit_record(store, prior=prior.id, posterior_name="solo", region=set_region_dict(),
+                                     parents=parents, saved_at="2026-12-02T10:00:00+00:00")
+        member = build_set_fit_record(store, prior=prior.id, posterior_name="solo", region=set_region_dict(),
+                                      averaging=averaging_block(2, 3, "solo"), parents=parents,
+                                      saved_at="2026-12-03T10:00:00+00:00")
+        page.read_facts()
+        rows = {offer.kept: parts for offer, parts in page._kept_rows}
+        assert set(rows) == {unnamed, taken, member}, rows
+        monkeypatch.setattr(set_records, "load_set_posterior", lambda held_store, held, ref: object())
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda held_store, held, ref: object())
+        seen = recording_dispatch(monkeypatch)
+        for kept, sentence in ((unnamed, ROUND_NAME_TEXT), (taken, ROUND_NAME_TAKEN_TEXT.format("solo"))):
+            forget_asked()
+            choose(monkeypatch, words="Cancel")
+            rows[kept]["resume"].click()
+            assert (_round_calls(seen), asked().title, asked().sentence) == ([], ROUND_NAME_TITLE, sentence), kept
+            choose(monkeypatch, words="Resume", text="round_9")
+            rows[kept]["resume"].click()
+            ((_fn, _args, handed),) = _round_calls(seen)
+            assert (handed["resume_fit"], handed["name"]) == (kept, "round_9"), handed
+            seen.clear()
+        forget_asked()
+        rows[member]["resume"].click()
+        ((_fn, _args, handed),) = _round_calls(seen)
+        assert (all_asked(), handed["resume_fit"], "name" in handed) == ([], member, False), handed
+
+
 def test_a_level_below_0_99_warns_and_does_not_stop(tmp_path, monkeypatch):
     """A region level under 0.99 is said under its field and in "Before you start" as a warning that a narrowing removes
     part of the prior for good, and never stops the round: the start stays open and the press dispatches it. At 0.99
