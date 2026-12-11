@@ -324,15 +324,17 @@ def _set_retrying(status, model, note, finished: int) -> str:
 
 
 def _set_reopening(model, note, finished: int, opening: str) -> str:
-    """The page of an averaged training that only reopening PRISM can help: ``opening``, then that PRISM is closed and
-    opened again, and how the training goes on after it: its kept training resumed, or the average continued after its
-    last finished training, from the Training step's list; or the same training started again."""
+    """The page of an averaged training or a narrowing round on sets of recordings that only reopening PRISM can help:
+    ``opening``, then that PRISM is closed and opened again, and how the run goes on after it, from the list of its own
+    step, named by the run's word (the Training step's kept trainings, the Narrowing round step's kept rounds): its kept
+    training resumed, or the average continued after its last finished training; or the same run started again."""
+    word = model.spec.word
     if note is not None:
-        return (f"{opening} {AGAIN_TEXT}; the Training step will offer to resume the training kept up to pass "
+        return (f"{opening} {AGAIN_TEXT}; the {word} step will offer to resume the training kept up to pass "
                 f"{number_text(note.passes)}.")
     if finished:
-        return f"{opening} {AGAIN_TEXT}; the Training step will offer to continue the average after its last training."
-    return f"{opening} {AGAIN_TEXT}, then start the same training."
+        return f"{opening} {AGAIN_TEXT}; the {word} step will offer to continue the average after its last training."
+    return f"{opening} {AGAIN_TEXT}, then start the same {word.lower()}."
 
 
 def _failing(batches: int, model) -> int:

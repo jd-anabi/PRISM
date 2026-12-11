@@ -609,6 +609,32 @@ def test_when_only_reopening_can_help_a_set_trainings_page_says_so(tmp_path, sto
         "the history does not say the graphics card failed")
 
 
+def test_when_only_reopening_can_help_a_narrowing_rounds_page_names_its_own_step(tmp_path, store):
+    """A narrowing round on sets of recordings that only reopening PRISM can help, its graphics card failed in a way
+    that is no lack of memory, names how it goes on once PRISM is open again on its own step, the Narrowing round step,
+    which lists the kept rounds: its kept training resumed there, the round's average continued there after its last
+    finished training, or with nothing kept the same narrowing round started again; never the Training step."""
+    app = qt_app()
+    clock = Clock(_at(3, 3, 2, 11))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    opening = f"{_DEVICE.format(_ILLEGAL.splitlines()[0])} Close PRISM and open it again"
+    cases = ((_note(build_fit_record(store, passes=2), 2), 1, [_runs.SETS_START, *_runs.set_passes(2)],
+              f"{opening}; the Narrowing round step will offer to resume the training kept up to pass 2."),
+             (None, 3, _member_lines(3, done=1, passes=0),
+              f"{opening}; the Narrowing round step will offer to continue the average after its last training."),
+             (None, 1, [_runs.SETS_START], f"{opening}, then start the same narrowing round."))
+    for kept, trainings, lines, said in cases:
+        stand_in = StandIn(word="Narrowing round")
+        stand_in.kept_fit = kept
+        start_run(host, stand_in, spec=_training("Narrowing round", members=trainings))
+        _say(app, stand_in, text, *lines)
+        stand_in.fail(_device_failure(in_the_simulation=False))
+        _ended(app, held)
+        assert (held.status.outcome, held.status.reopen, _failure(view)) == ("failed", True, said), (
+            _failure(view), held.status)
+
+
 def _laid_out(label):
     """A label's words laid out at the width inside its margins, as they may break: inside a word that is wider than a
     line, as a long path is, and nowhere else but between words; the lines one under the other from the top left
