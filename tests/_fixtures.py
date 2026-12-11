@@ -1511,7 +1511,7 @@ COUNTED_READINGS = {"orchestrator": ("training_preview", "training_reading", "ma
                     "history": ("read", "latest", "newest_unseen", "last_on", "last_measured_on", "duration",
                                 "estimate", "runs_of", "last_check", "checks_on", "runs_for_set_id"),
                     "plans": ("list_plans", "read_checked", "file_sha", "taken", "save_plan"),
-                    "check_lineage": ("read_records", "read_text"), "inference_screen": ("prior_label",),
+                    "check_lineage": ("read_records",),
                     "cli": ("validate_gt_file",), "tsnpe_tab": ("observation_digests",),
                     "set_fit_state": ("kept_set_fits",), "set_average": ("unfinished_averages",)}
 # What ``card_and_programs`` answers with a stand-in of its own, and the ways it names to start a program: a module of the
@@ -1532,10 +1532,9 @@ def readings_of_a_run(monkeypatch) -> list:
     a run is live, for a run's own start asks it just before; a record's manifest read whole, a posterior's, a prior's,
     an observation's or a simulation set's, and the search for a prior by its fingerprint, which reads every prior's;
     the plans: a model's folder listed, a plan read and checked, the file of the plan in use read for its hash, a name
-    looked for among the plans and a plan written; and the checks' records: every check record's manifest, a record's
-    text by its folder, a list of the check records, which a check's run writes, a record's text by the store, which
-    reads every manifest of its kind, the label of the prior a posterior was trained on, which lists every prior, and a
-    record's figures, read as its result is made; a cell file's check against the configuration in use; and each
+    looked for among the plans and a plan written; and the checks' records: every check record's manifest, a list of
+    the check records, which a check's run writes, a record's text by the store, which reads every manifest of its
+    kind, and a record's figures, read as its result is made; a cell file's check against the configuration in use; and each
     observation's digest, read from its record; the kept trainings on sets of recordings, the averages begun and not
     finished, and an experiment's file read by the draft that names it (the files under a model's folder git does not
     hold as committed are asked of git, a program). Each is passed through to the real call. Home, whose "Last runs" lists the
@@ -1549,7 +1548,6 @@ def readings_of_a_run(monkeypatch) -> list:
     from core.gui.run import history
     from core.gui.panels.inference import tsnpe_tab
     from core.gui.run.controller import RunController
-    from core.gui.screens import inference_screen
     from core.gui.widgets.result_region import ResultRegion
     from core.gui.session import ConfigDraft
     from core.SBI import set_average, set_fit_state
@@ -1566,9 +1564,8 @@ def readings_of_a_run(monkeypatch) -> list:
         monkeypatch.setattr(space, name, stand_in)
 
     spaces = {"orchestrator": orchestrator, "fit_state": fit_state, "training_checkpoint": training_checkpoint,
-              "history": history, "plans": plans, "check_lineage": check_lineage,
-              "inference_screen": inference_screen, "cli": cli, "tsnpe_tab": tsnpe_tab, "set_fit_state": set_fit_state,
-              "set_average": set_average}
+              "history": history, "plans": plans, "check_lineage": check_lineage, "cli": cli, "tsnpe_tab": tsnpe_tab,
+              "set_fit_state": set_fit_state, "set_average": set_average}
     for home, names in COUNTED_READINGS.items():
         for name in names:
             counted(spaces[home], name, name)

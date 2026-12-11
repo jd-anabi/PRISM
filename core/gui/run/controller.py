@@ -874,19 +874,6 @@ class RunController(QObject):
             return self._write_ended(held, made)
         return history.amend(self.folder(), run, change)
 
-    def answer_comparison(self, answer: str) -> None:
-        """An answer to the live run's comparison of its unusable driven recordings with the audit: "keep_training",
-        from its run's page, beyond the last band; "accepted", from the comparison's page in Checks, in the band to look
-        closer at. Held on the run, with its moment, it lifts what the run asked of someone, and the run's history
-        keeps it. Nothing for no run live, or for a run with no comparison yet."""
-        run, model = self._run, self._model
-        if run is None or model is None or not self.is_live() or model.comparison() is None:
-            return
-        model.answer(answer, (self._clock or _local_now)())
-        self._write(run)
-        self._refresh()
-        self._draw()
-
     def recall(self, records_root: str) -> None:
         """As a window is opened with no run live and no end waiting to be seen: the newest run of the records folder
         ``records_root`` whose end nobody has seen, as its history file in the folder of runs says it, becomes the

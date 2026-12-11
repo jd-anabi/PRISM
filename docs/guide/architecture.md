@@ -555,9 +555,8 @@ when it holds nothing but a docstring.
   runs, and the eight of a set posterior): its key and place, its name and sentence, its group and
   role, the words of its buttons and the kind of record it writes. It and the next two import no toolkit, no torch and no engine setting.
 - `check_lineage.py`: which records count for what is in use (matched by id, never by name; the
-  newest that counts decides), the state each check's row reads, the headline over the deciding
-  checks (a set posterior's designs, or today's six), and the line "Before you start" says of the
-  two checks made before a training; with the two readings of the disk the screen makes.
+  newest that counts decides), the state each check's row of a set posterior reads and the headline
+  over its designs; with the one reading of the disk the screen makes.
 - `check_readings.py`: how a check's record is read: the state each deciding check's record reads,
   by the rules each is judged by (the engine decides the frequency band and the calibration; the
   others are judged here, each number a named constant), the comparison of the share of unusable

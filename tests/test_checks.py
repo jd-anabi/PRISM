@@ -1,8 +1,6 @@
-"""The checks. Today's twelve, which the Checks step no longer lists but whose rules the narrowing round of today's design
-still reads (the frequency band and the audit it says before it starts) and the run of today's training compares (the
-unusable driven recordings with its prior's audit): what each is, how a record of a deciding check is read, which
-records count for what is in use, the headline over the six deciding checks and the summary, the comparison, and the
-line "Before you start" says of the two checks made before a training; the scratch store of the checks that keep
+"""The checks. Today's twelve, which the Checks step no longer lists and whose records a run's history of today's design
+still names: what each is, how a record of a deciding check is read, and the comparison of a training's unusable driven
+recordings with its prior's audit, which a past run's view reads back; the scratch store of the checks that keep
 nothing. Then the checks of a posterior trained on sets of recordings: what each is, how the pass rule's record decides
 a design and how the informing checks read, the headline over the designs and the summary the chain and Home read, the
 card test in a scratch store; and the Checks step's page, its dispatch of each check, a design's result page and its
@@ -15,7 +13,6 @@ screen, over records written in the test's own store.
 import ast
 import contextlib
 import inspect
-import itertools
 import json
 import subprocess
 import sys
@@ -26,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.gui import check_catalogue, check_lineage, check_readings
-from core.gui.check_lineage import CheckRow, Held, RecordRead
+from core.gui.check_lineage import RecordRead
 from core.gui.check_readings import Reading
 from core.gui.texts import date_text
 from tests._runs import SCOPE_PROCESS as PROCESS
@@ -49,48 +46,6 @@ CONFIGURED = {"chi_f0": 0.15, "chi_freq_bounds": [0.03, 0.3], "chi_k_pad": 12, "
 def _at(day, hour=12, minute=0):
     """A local moment of October 2026."""
     return datetime(2026, 10, day, hour, minute).astimezone()
-
-
-def _said(moment) -> str:
-    return date_text(moment.astimezone())
-
-
-def _held(**over) -> Held:
-    """What is in use: a posterior trained with the frequency response on the prior in use, its set's counts whole, the
-    rotation on; each field changed by ``over``."""
-    fields = dict(prior=PRIOR, posterior=POSTERIOR, posterior_prior=PRIOR, simulation=SET, chi=True, config=CONFIG,
-                  configured=CONFIGURED, rotated=True, narrowed=False, nadrowski=True, forcing=True, pair_refused="",
-                  set_counts=(8_390, 22_144, 100, WHOLE), set_done=True, prior_words="the prior retrain_prior",
-                  posterior_words="the posterior retrain", set_when=_at(3, 9, 0))
-    fields.update(over)
-    return Held(**fields)
-
-
-def _record(check: str, *, created=None, ident=None, parents=None, config=None, cell="Models/nadrowski/cells/a.txt",
-            body=None, **given) -> RecordRead:
-    """One record of the check ``check`` as the store writes its manifest: its kind, its check and its form, its
-    parents (the posterior and the prior in use for a record of a posterior, the prior for an audit), the configuration
-    block, the input cell file, and the body ``check_results`` gives with ``given``; ``created`` a local moment."""
-    from tests._fixtures import check_results
-    one = check_catalogue.entry(check)
-    created = created or _at(3, 14, 2)
-    stamp = f"{created.astimezone(timezone.utc):%Y%m%dT%H%M%S}"
-    if parents is None:
-        parents = ({"prior": PRIOR} if check == "audit" else {"posterior": POSTERIOR, "prior": PRIOR}
-                   if one.kind == "calibration" or check in ("input_use", "identifiability", "fixed_number",
-                                                             "across_prior") else {})
-    held = dict(check_results(check, **given)) if body is None else dict(body)
-    if one.kind == "diagnostic":
-        variant = one.variant if one.variant is not None else ("pooled" if check == "fixed_number" else None)
-        held = {"diagnostic": one.diagnostic, "variant": variant, **held}
-    manifest = {"kind": one.kind, "id": ident or stamp, "name": "", "created": created.astimezone(timezone.utc).isoformat(),
-                "parents": parents, "config": dict(CONFIG if config is None else config),
-                "inputs": {"cell": None if cell is None else {"path": cell, "sha256": "ab" * 32}}, "body": held}
-    return RecordRead(f"/records/{check}/{ident or stamp}", manifest)
-
-
-def _row(rows, key) -> CheckRow:
-    return next(row for row in rows if row.key == key)
 
 
 # ── the twelve ──
@@ -219,87 +174,6 @@ def test_a_record_that_cannot_be_read_never_counts_and_raises_nothing():
             check_readings.read(check, {"body": {}})
 
 
-_REDUCED = {
-    "a calibration of 40 test datasets": ("calibration", {"n_cal": 40},
-                                          "Run only at a reduced size (40 test datasets; the usual is 2,000), which does "
-                                          "not count."),
-    "a calibration at 150 operating points": ("calibration", {"cal_n_scales": 150},
-                                              "Run only at a reduced size (150 operating points; the usual is 200), "
-                                              "which does not count."),
-    "a calibration of 500 samples": ("calibration", {"samples": 500},
-                                     "Run only at a reduced size (500 samples per dataset; the usual is 1,000), which "
-                                     "does not count."),
-    "an audit of 12 batches": ("audit", {"num_runs": 12},
-                               "Run only at a reduced size (12 batches; the usual is 100), which does not count."),
-    "an audit of 1 batch": ("audit", {"num_runs": 1},
-                            "Run only at a reduced size (1 batch; the usual is 100), which does not count."),
-    "an audit of 100 batches of 8": ("audit", {"run_size": 8},
-                                     "Run only at a reduced size (100 batches of 8 simulations; the usual is 100 of "
-                                     "32), which does not count."),
-    "an audit of 100 batches of 31": ("audit", {"run_size": 31},
-                                      "Run only at a reduced size (100 batches of 31 simulations; the usual is 100 of "
-                                      "32), which does not count."),
-    "an audit of 99 batches": ("audit", {"num_runs": 99},
-                               "Run only at a reduced size (99 batches; the usual is 100), which does not count."),
-    "a band of 23 simulations per point": ("band", {"repeats": 23},
-                                           "Run only at a reduced size (23 simulations per point; the usual is 24), "
-                                           "which does not count."),
-    "a calibration of 1,999 test datasets": ("calibration", {"n_cal": 1_999},
-                                             "Run only at a reduced size (1,999 test datasets; the usual is 2,000), "
-                                             "which does not count."),
-    "a calibration at 199 operating points": ("calibration", {"cal_n_scales": 199},
-                                              "Run only at a reduced size (199 operating points; the usual is 200), "
-                                              "which does not count."),
-    "a calibration of 999 samples": ("calibration", {"samples": 999},
-                                     "Run only at a reduced size (999 samples per dataset; the usual is 1,000), which "
-                                     "does not count."),
-    "an input use of 199,999 simulations": ("input_use", {"rows": 199_999},
-                                            "Run only at a reduced size (199,999 simulations read; the usual is "
-                                            "200,000), which does not count."),
-    "an input use of 32 points per sweep": ("input_use", {"n_sweep": 32},
-                                            "Run only at a reduced size (32 points per sweep; the usual is 33), which "
-                                            "does not count."),
-    "an audit of 1 batch of 1": ("audit", {"num_runs": 1, "run_size": 1},
-                                 "Run only at a reduced size (1 batch of 1 simulation; the usual is 100 of 32), which "
-                                 "does not count."),
-    "a band of 8 simulations per point": ("band", {"repeats": 8},
-                                          "Run only at a reduced size (8 simulations per point; the usual is 24), which "
-                                          "does not count."),
-    "an input use of 1,000 simulations": ("input_use", {"rows": 1_000},
-                                          "Run only at a reduced size (1,000 simulations read; the usual is 200,000), "
-                                          "which does not count."),
-    "an input use of 9 points per sweep": ("input_use", {"n_sweep": 9},
-                                           "Run only at a reduced size (9 points per sweep; the usual is 33), which does "
-                                           "not count."),
-}
-#: For each check, the keyword that makes its record come out failed.
-_FAILS = {"calibration": {"passed": False}, "audit": {"masked_fraction": 0.5}, "band": {"band_holds": False},
-          "input_use": {"a1": "compressed"}}
-
-
-@pytest.mark.parametrize("check, smaller, words", list(_REDUCED.values()), ids=list(_REDUCED))
-def test_a_record_made_at_reduced_size_never_decides(check, smaller, words):
-    """A record made at less than its check's usual size reads "Not run yet", says its size beside the usual one, and
-    never counts, whichever way it came out. Its row says so while no other record counts; beside an older record that
-    counts, the older decides, newest or not, and the headline counts what that one read."""
-    from tests._fixtures import check_results
-    for outcome in ({}, _FAILS[check]):
-        reading = check_readings.read(check, {"body": check_results(check, **smaller, **outcome)})
-        assert reading == Reading("Not run yet", words, counts=False), (outcome, reading)
-    small = _record(check, created=_at(12, 14, 5), **smaller)
-    rows = check_lineage.rows(_held(), [small], ())
-    assert (_row(rows, check).state, _row(rows, check).line, _row(rows, check).record) == (
-        "Not run yet", f"Not run yet. {words}", None)
-    older = _record(check, created=_at(11, 9, 30), **_FAILS[check])
-    rows = check_lineage.rows(_held(), [small, older], ())
-    assert (_row(rows, check).state, _row(rows, check).record) == ("Failed", older)
-    assert check_lineage.summary(rows, held=_held()).failed is True
-    usual = {"calibration": {"n_cal": 2000, "cal_n_scales": 200, "samples": 1000},
-             "audit": {"num_runs": 100, "run_size": 32},
-             "band": {"repeats": 24}, "input_use": {"rows": 200_000, "n_sweep": 33}}[check]
-    assert check_readings.read(check, {"body": check_results(check, **usual)}).counts, "the usual size did not count"
-
-
 def test_a_band_made_with_other_thresholds_or_an_audit_at_a_fixed_number_does_not_count():
     """A frequency-band record judged with thresholds other than the usual ones, or with the phase judged, measured
     something else, and an audit made at one fixed number of driven recordings is not the reference: neither counts."""
@@ -313,348 +187,6 @@ def test_a_band_made_with_other_thresholds_or_an_audit_at_a_fixed_number_does_no
     fixed = {**audit, "settings": {**audit["settings"], "chi_k_fixed": 4}}
     assert check_readings.read("audit", {"body": fixed}) == Reading(
         "Not run yet", "Run at a fixed number of driven recordings, which does not count.", counts=False)
-
-
-def test_a_record_counts_only_for_the_record_it_was_made_for(tmp_path):
-    """A record counts only for the record it was made for, by id and never by name: a calibration of another posterior
-    counts for nothing, even named as the posterior in use is; a calibration renamed in Records still counts, its id
-    kept; an audit of another prior counts for nothing, and an audit of the prior the posterior was trained on counts
-    though another prior is in use; a frequency-band record of another configuration, or of other settings of the
-    frequency response, counts for nothing."""
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import write_calibration, write_diagnostic, check_results
-    store = ArtifactStore(tmp_path / "Artifacts")
-    held = _held()
-    write_calibration(store, None, posterior=OTHER_POSTERIOR, prior=PRIOR, name="retrain")
-    write_diagnostic(store, None, diagnostic="probes", variant="mask", parents={"prior": OTHER_PRIOR},
-                     name="retrain_prior", **check_results("audit"))
-    rows = check_lineage.rows(held, check_lineage.read_records(store), ())
-    assert (_row(rows, "calibration").state, _row(rows, "audit").state) == ("Not run yet", "Not run yet"), rows
-    ours = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR, name="first_try")
-    store.rename("calibration", ours, "renamed_since")
-    rows = check_lineage.rows(held, check_lineage.read_records(store), ())
-    assert _row(rows, "calibration").state == "Passed", "a renamed record no longer counted"
-    assert _row(rows, "calibration").record.manifest["name"] == "renamed_since"
-    write_diagnostic(store, None, diagnostic="probes", variant="mask", parents={"prior": PRIOR},
-                     **check_results("audit", masked_fraction=0.5))
-    for in_use, trained_on, state in ((PRIOR, PRIOR, "Failed"), (OTHER_PRIOR, PRIOR, "Failed"),
-                                      (PRIOR, OTHER_PRIOR, "Passed")):
-        found = _row(check_lineage.rows(_held(prior=in_use, posterior_prior=trained_on),
-                                        check_lineage.read_records(store), ()), "audit")
-        assert found.state == state, (in_use, trained_on, found)
-    found = _row(check_lineage.rows(_held(posterior=None, prior=OTHER_PRIOR), check_lineage.read_records(store), ()),
-                 "audit")
-    assert found.state == "Passed", "with no posterior the audit of the prior in use did not count"
-    audit = check_results("audit")
-    drive = {**audit, "settings": {**audit["settings"],
-                                   "configured": {**audit["settings"]["configured"], "chi_f0": 0.2}}}
-    assert _row(check_lineage.rows(held, [_record("audit", body=drive)], ()), "audit").state == "Not run yet", (
-        "an audit at another drive amplitude counted")
-    assert _row(check_lineage.rows(held, [_record("audit")], ()), "audit").state == "Passed"
-    other = {**CONFIG, "nd_highs": [5.0, 50.0, 31.0]}
-    band = [_record("band", config=other), _record("band", body=_with_configured({**CONFIGURED, "chi_f0": 0.2}))]
-    assert _row(check_lineage.rows(held, band, ()), "band").state == "Not run yet"
-    assert _row(check_lineage.rows(held, [_record("band")], ()), "band").state == "Passed"
-
-
-def _with_configured(configured) -> dict:
-    from tests._fixtures import check_results
-    band = check_results("band")
-    return {**band, "settings": {**band["settings"], "configured": configured}}
-
-
-def test_the_newest_record_decides_and_says_when_an_earlier_one_differed():
-    """Of several records that count, the newest decides, and its line says when the newest earlier one that counts came
-    out otherwise; one made at a reduced size is no earlier run. Two made in the same second are told apart by the id
-    the store gives the later one, whatever order they are listed in and whatever they are named; the others are named,
-    newest first, by their ids."""
-    failed = _record("calibration", created=_at(11, 9, 30), passed=False)
-    passed = _record("calibration", created=_at(12, 14, 5))
-    small = _record("calibration", created=_at(13, 8, 0), n_cal=40, passed=False)
-    for listed in ([failed, passed, small], [small, passed, failed]):
-        row = _row(check_lineage.rows(_held(), listed, ()), "calibration")
-        assert (row.state, row.line, row.record, row.when) == (
-            "Passed", f"Passed, {_said(_at(12, 14, 5))}. An earlier run failed ({_said(_at(11, 9, 30))}).", passed,
-            _at(12, 14, 5)), listed
-        assert row.earlier == (small.manifest["id"], failed.manifest["id"])
-    alike = _record("calibration", created=_at(12, 15, 0), passed=False)
-    row = _row(check_lineage.rows(_held(), [failed, passed, alike], ()), "calibration")
-    assert row.line == f"Failed, {_said(_at(12, 15, 0))}. An earlier run passed ({_said(_at(12, 14, 5))}).", row
-    same = _at(14, 10, 0)
-    first = _record("calibration", created=same, ident="20261014T170000", passed=False)
-    second = _record("calibration", created=same, ident="20261014T170000-2")
-    tenth = _record("calibration", created=same, ident="20261014T170000-10", passed=False)
-    for listed in ([first, second], [second, first]):
-        assert _row(check_lineage.rows(_held(), listed, ()), "calibration").record is second, listed
-    for listed in ([first, second, tenth], [tenth, second, first]):
-        assert _row(check_lineage.rows(_held(), listed, ()), "calibration").record is tenth, listed
-    named = [RecordRead(one.folder, {**one.manifest, "name": name}) for one, name in ((first, "z_first"),
-                                                                                      (second, "a_second"))]
-    for listed in (named, named[::-1]):
-        row = _row(check_lineage.rows(_held(), listed, ()), "calibration")
-        assert (row.record, row.earlier) == (named[1], ("20261014T170000",)), "a record was told by its name"
-    look = _record("audit", created=_at(12, 14, 5), masked_fraction=0.46)
-    plain = _record("audit", created=_at(11, 9, 30))
-    assert _row(check_lineage.rows(_held(), [plain, look], ()), "audit").line == (
-        f"Look closer, {_said(_at(12, 14, 5))}. An earlier run passed ({_said(_at(11, 9, 30))}).")
-    assert _row(check_lineage.rows(_held(), [look, _record("audit", created=_at(13, 9, 0))], ()), "audit").line == (
-        f"Passed, {_said(_at(13, 9, 0))}. An earlier run needed a closer look ({_said(_at(12, 14, 5))}).")
-
-
-def test_the_band_is_judged_by_its_worst_cell():
-    """The frequency band is judged on each cell by that cell's newest record that counts, and reads the worst of the
-    cells, dated by the record that decides it: a newer record of the same cell replaces an older one, and a cell's
-    record never stands for another cell's. A record written before each model's inputs moved into the model's own
-    folder names its cell where it stood then, and is a record of that cell all the same."""
-    a_passed = _record("band", created=_at(12, 9, 0), cell="Models/nadrowski/cells/a.txt")
-    b_failed = _record("band", created=_at(11, 9, 0), cell="Models/nadrowski/cells/b.txt", band_holds=False)
-    row = _row(check_lineage.rows(_held(), [a_passed, b_failed], ()), "band")
-    assert (row.state, row.record, row.when) == ("Failed", b_failed, _at(11, 9, 0))
-    b_passed = _record("band", created=_at(13, 9, 0), cell="Models/nadrowski/cells/b.txt")
-    row = _row(check_lineage.rows(_held(), [a_passed, b_failed, b_passed], ()), "band")
-    assert (row.state, row.record) == ("Passed", b_passed), row
-    row = _row(check_lineage.rows(_held(), [b_failed, a_passed, b_passed], ()), "band")
-    assert row.earlier == (a_passed.manifest["id"], b_failed.manifest["id"]), "the earlier records not newest first"
-    a_look = _record("band", created=_at(14, 9, 0), cell="Models/nadrowski/cells/a.txt", drive_holds=None)
-    row = _row(check_lineage.rows(_held(), [a_passed, b_failed, b_passed, a_look], ()), "band")
-    assert (row.state, row.record) == ("Look closer", a_look), row
-    small = _record("band", created=_at(15, 9, 0), cell="Models/nadrowski/cells/c.txt", repeats=8, band_holds=False)
-    row = _row(check_lineage.rows(_held(), [a_passed, small], ()), "band")
-    assert (row.state, row.record) == ("Passed", a_passed), "a cell with no record that counts was judged"
-    earlier = _record("band", created=_at(11, 9, 0), cell="Cells/nadrowski/b.txt", band_holds=False)
-    row = _row(check_lineage.rows(_held(), [a_passed, earlier, b_passed], ()), "band")
-    assert (row.state, row.record) == ("Passed", b_passed), "a record from before the move stood for a cell of its own"
-
-
-# ── the headline ──
-_OPEN_STATES = ("Passed", "Look closer", "Failed", "Not run yet")
-
-
-def _rows_of(states) -> tuple:
-    """The twelve rows with the six deciding ones in ``states`` and the others not run."""
-    states = list(states) + ["Not run yet"] * 6
-    return tuple(CheckRow(one.key, state, f"{state}.", None, None, (), "")
-                 for one, state in zip(check_catalogue.CHECKS, states))
-
-
-def _expected(states, *, posterior: bool, chi: bool) -> dict:
-    """What the headline, its sentence and the summary say of six deciding states, worked out here from the states
-    alone."""
-    names = [one.name for one in check_catalogue.CHECKS[:6]]
-    applies = [state != "Does not apply" for state in states]
-    passed = states.count("Passed")
-    trained_without = posterior and not chi
-    of = sum(applies) if trained_without else 6
-    head = (f"{passed} of {of} deciding checks passed; {6 - of} do not apply to this posterior" if trained_without
-            else f"{passed} of 6 deciding checks passed")
-    failed = [name for name, state in zip(names, states) if state == "Failed"]
-    closer = [name for name, state in zip(names, states) if state == "Look closer"]
-    still = sum(1 for state, apply in zip(states, applies) if apply and state != "Passed")
-    if failed:
-        sentence = f"Failed: {_set_off(failed, 'and')}."
-    elif closer:
-        sentence = f"Look closer: {_set_off(closer, 'and')}."
-    elif not posterior:
-        sentence = ("Three of the six do not apply to a posterior trained without the frequency response." if not chi
-                    else "The other four are made after simulating and after the fit.")
-    elif still:
-        sentence = (f"Inference can be run now; {still} deciding checks are still open." if still > 1
-                    else "Inference can be run now; 1 deciding check is still open.")
-    else:
-        sentence = ("This posterior has passed every deciding check that applies to it." if trained_without
-                    else "This posterior has passed every deciding check.")
-    waiting = sum(state in ("Waiting for a posterior", "Waiting for the simulations") for state in states)
-    second = (f"{len(failed)} failed" if failed else f"{len(closer)} to look closer at" if closer
-              else ("1 waits for step 3" if waiting == 1 else f"{waiting} wait for step 3") if waiting
-              else f"{states.count('Not run yet')} not run yet" if "Not run yet" in states else "")
-    return {"headline": head, "sentence": sentence, "passed": passed, "of": of, "failed": bool(failed),
-            "look_closer": bool(closer), "open": bool(still), "can_check": True, "second_line": second}
-
-
-def _set_off(names, last: str) -> str:
-    """Checks' ``names`` as the headline's sentence names them: each set off in quotes, joined by commas and ``last``
-    ("and", or "or") before the last."""
-    quoted = [f"'{name}'" for name in names]
-    return f"{', '.join(quoted[:-1])} {last} {quoted[-1]}" if len(quoted) > 1 else "".join(quoted)
-
-
-def _with_never(states):
-    """``_rows_of`` with the rows no run can pass for the posterior in use given their reasons: the comparison not
-    compared, and the input use and the identifiability not run as a posterior trained without what they read."""
-    reasons = {"input_use": check_lineage.NO_SIMULATIONS_TEXT, "identifiability": check_lineage.NO_ROTATION_TEXT}
-    made = []
-    for row in _rows_of([state if state != "never" else "Not run yet" for state in states]):
-        never = row.key in check_catalogue.DECIDING and states[check_catalogue.DECIDING.index(row.key)] == "never"
-        unread = row.key == "comparison" and states[check_catalogue.DECIDING.index(row.key)] == "unread"
-        if (never or unread) and row.key == "comparison":
-            row = CheckRow(row.key, "Not compared", "Not compared.", None, None, (), "")
-        elif never:
-            row = CheckRow(row.key, row.state, row.line, None, None, (), reasons[row.key])
-        made.append(row)
-    return tuple(made)
-
-
-def _never_cases():
-    """Every combination of the deciding states a posterior with the frequency response can hold, a check no run can
-    pass among the comparison's, the input use's and the identifiability's states."""
-    open_ = _OPEN_STATES
-    for states in itertools.product(open_, open_, (*open_, "never"), open_, (*open_, "never"), (*open_, "never")):
-        yield list(states)
-
-
-def _expected_never(states) -> dict:
-    """What the headline, its sentence and the summary say of six deciding states of a posterior trained with the
-    frequency response, among them "never" for a check no run can pass for it, worked out here from the states alone:
-    such a check is not passed, counts in the six, holds nothing open, is named in the sentence once nothing failed or
-    needs a closer look, and is counted last on the second line."""
-    names = [one.name for one in check_catalogue.CHECKS[:6]]
-    passed = states.count("Passed")
-    failed = [name for name, state in zip(names, states) if state == "Failed"]
-    closer = [name for name, state in zip(names, states) if state == "Look closer"]
-    never = [name for name, state in zip(names, states) if state == "never"]
-    still = sum(1 for state in states if state not in ("Passed", "never"))
-    opened = ("" if not still else "Inference can be run now; 1 deciding check is still open." if still == 1
-              else f"Inference can be run now; {still} deciding checks are still open.")
-    named = _set_off(never, "or")
-    if failed:
-        sentence = f"Failed: {_set_off(failed, 'and')}."
-    elif closer:
-        sentence = f"Look closer: {_set_off(closer, 'and')}."
-    elif opened and never:
-        sentence = f"{opened} No run can pass {named} for this posterior."
-    elif opened:
-        sentence = opened
-    elif never:
-        sentence = f"Inference can be run now; no run can pass {named} for this posterior."
-    else:
-        sentence = "This posterior has passed every deciding check."
-    second = (f"{len(failed)} failed" if failed else f"{len(closer)} to look closer at" if closer
-              else f"{states.count('Not run yet')} not run yet" if "Not run yet" in states
-              else f"{len(never)} that no run can pass" if never else "")
-    return {"headline": f"{passed} of 6 deciding checks passed", "sentence": sentence, "passed": passed, "of": 6,
-            "failed": bool(failed), "look_closer": bool(closer), "open": bool(still), "can_check": True,
-            "second_line": second, "cannot_pass": len(never)}
-
-
-def _cases():
-    """Every combination of the deciding states a posterior can hold, with the frequency response and without, and the
-    ones with no posterior."""
-    for states in itertools.product(_OPEN_STATES, repeat=6):
-        yield list(states), True, True
-    for states in itertools.product(_OPEN_STATES, repeat=3):
-        yield ["Does not apply"] * 3 + list(states), True, False
-    for states in itertools.product(_OPEN_STATES, repeat=2):
-        yield list(states) + ["Waiting for the simulations"] + ["Waiting for a posterior"] * 3, False, True
-    yield ["Does not apply"] * 3 + ["Waiting for a posterior"] * 3, False, False
-
-
-def test_the_headline_over_every_combination_of_states():
-    """For every combination of the six deciding states, with a posterior trained with the frequency response, one
-    trained without it, and with none, and for every combination with a check no run can pass among them, or with the
-    comparison not compared because its counts could not be read, which holds the step open, the headline,
-    its sentence and every field of the summary are what the rules give from the states alone: n of 6, or n of 3 with
-    the three that do not apply said for a posterior trained without it; the first sentence that applies; and the first
-    count of the second line."""
-    seen = 0
-    for states, posterior, chi in _cases():
-        held = _held(posterior=POSTERIOR if posterior else None, chi=chi)
-        rows = _rows_of(states)
-        want = _expected(states, posterior=posterior, chi=chi)
-        said = check_lineage.summary(rows, held=held)
-        assert check_lineage.headline(rows, held=held) == (want["headline"], want["sentence"]), (states, posterior, chi)
-        assert {name: getattr(said, name) for name in want} == want, (states, posterior, chi)
-        seen += 1
-    for states in _never_cases():
-        rows, held, want = _with_never(states), _held(), _expected_never(states)
-        said = check_lineage.summary(rows, held=held)
-        assert check_lineage.headline(rows, held=held) == (want["headline"], want["sentence"]), states
-        assert {name: getattr(said, name) for name in want} == want, states
-        seen += 1
-        if states[2] != "never":
-            continue
-        # The same comparison not compared because the set's counts could not be read: a reading may lift that, so it
-        # holds the step open, as a check still to pass.
-        unread = [*states[:2], "unread", *states[3:]]
-        rows, held, want = _with_never(unread), _held(set_counts=None), _expected_never(unread)
-        said = check_lineage.summary(rows, held=held)
-        assert check_lineage.headline(rows, held=held) == (want["headline"], want["sentence"]), unread
-        assert {name: getattr(said, name) for name in want} == want, unread
-        seen += 1
-    assert seen == 4 ** 6 + 4 ** 3 + 4 ** 2 + 1 + 4 * 4 * 5 * 4 * 5 * 5 + 4 * 4 * 4 * 5 * 5
-    nothing = check_lineage.rows(_held(prior=None), (), ())
-    said = check_lineage.summary(nothing, held=_held(prior=None))
-    assert {row.state for row in nothing} == {"Waiting for a prior"}
-    assert (said.headline, said.sentence, said.can_check, said.second_line) == (
-        "0 of 6 deciding checks passed", "Nothing can be checked yet. Build or load a prior in step 2.", False, "")
-
-
-def test_the_headlines_sentence_is_the_first_that_applies():
-    """The seven sentences under the headline, each where it is the first that applies: with no prior, any failed
-    (named in the list's order, each set off in quotes, "and" before the last), any to look closer at (the same way),
-    three that do not apply with no posterior, no posterior, a check still open (one, and several), and every one that
-    applies passed (of six, and of three)."""
-    def sentence(states, **over):
-        held = _held(**over)
-        return check_lineage.headline(_rows_of(states), held=held)[1]
-
-    six = ["Passed"] * 6
-    assert sentence(six, prior=None) == "Nothing can be checked yet. Build or load a prior in step 2."
-    assert sentence(["Failed", "Passed", "Passed", "Failed", "Look closer", "Passed"]) == (
-        "Failed: 'Frequency band' and 'Calibration'.")
-    assert sentence(["Failed", "Failed", "Passed", "Failed", "Passed", "Passed"]) == (
-        "Failed: 'Frequency band', 'Unusable driven recordings: audit' and 'Calibration'.")
-    assert sentence(["Passed", "Look closer", "Passed", "Passed", "Passed", "Not run yet"]) == (
-        "Look closer: 'Unusable driven recordings: audit'.")
-    assert sentence(["Passed", "Passed", "Look closer", "Passed", "Passed", "Not run yet"]) == (
-        "Look closer: 'Unusable driven recordings: simulation set against the audit'.")
-    assert sentence(["Does not apply"] * 3 + ["Waiting for a posterior"] * 3, posterior=None, chi=False) == (
-        "Three of the six do not apply to a posterior trained without the frequency response.")
-    assert sentence(["Passed", "Not run yet", "Waiting for the simulations"] + ["Waiting for a posterior"] * 3,
-                    posterior=None) == "The other four are made after simulating and after the fit."
-    assert sentence(["Passed"] * 5 + ["Not run yet"]) == "Inference can be run now; 1 deciding check is still open."
-    assert sentence(["Passed"] * 4 + ["Not compared", "Not run yet"]) == (
-        "Inference can be run now; 2 deciding checks are still open.")
-    assert sentence(six) == "This posterior has passed every deciding check."
-    assert sentence(["Does not apply"] * 3 + ["Passed"] * 3, chi=False) == (
-        "This posterior has passed every deciding check that applies to it.")
-
-
-def test_a_check_no_run_can_pass_is_set_off_in_quotes_where_the_sentence_names_it():
-    """The headline's sentence names a deciding check that no run can pass for the posterior in use in passing, set off
-    in quotes as the window sets off a name inside a sentence, so that the sentence reads: one alone, two joined by
-    "or", three with commas and "or" before the last. The checks that failed or need a closer look are set off the same
-    way, "and" before the last."""
-    def sentence(states):
-        return check_lineage.headline(_with_never(states), held=_held())[1]
-
-    assert sentence(["Passed", "Passed", "Passed", "Passed", "never", "Not run yet"]) == (
-        "Inference can be run now; 1 deciding check is still open. No run can pass 'Use of each part of the input' "
-        "for this posterior.")
-    assert sentence(["Passed", "Passed", "Passed", "Passed", "never", "never"]) == (
-        "Inference can be run now; no run can pass 'Use of each part of the input' or 'Identifiability of the "
-        "posterior' for this posterior.")
-    assert sentence(["Passed", "Passed", "never", "Passed", "never", "never"]) == (
-        "Inference can be run now; no run can pass 'Unusable driven recordings: simulation set against the audit', "
-        "'Use of each part of the input' or 'Identifiability of the posterior' for this posterior.")
-    assert sentence(["Failed", "Passed", "never", "Failed", "never", "Passed"]) == (
-        "Failed: 'Frequency band' and 'Calibration'.")
-
-
-def test_the_summarys_second_line_counts_the_first_that_applies():
-    """The second line says the first of what failed, what to look closer at, what waits for step 3 and what is not run
-    yet, counted; a check waiting for the audit is not run yet, one not compared is none of them; and none, nothing."""
-    def second(states, **over):
-        return check_lineage.summary(_rows_of(states), held=_held(**over)).second_line
-
-    assert second(["Failed", "Look closer", "Failed", "Not run yet", "Passed", "Passed"]) == "2 failed"
-    assert second(["Look closer", "Passed", "Passed", "Not run yet", "Passed", "Passed"]) == "1 to look closer at"
-    assert second(["Passed", "Not run yet", "Waiting for the simulations"] + ["Waiting for a posterior"] * 3,
-                  posterior=None) == "4 wait for step 3"
-    assert second(["Does not apply"] * 3 + ["Waiting for a posterior"] * 3, posterior=None, chi=False) == (
-        "3 wait for step 3")
-    assert second(["Passed", "Passed", "Waiting for the audit", "Not run yet", "Passed", "Passed"]) == "2 not run yet"
-    assert second(["Passed", "Passed", "Not compared", "Passed", "Passed", "Passed"]) == "1 that no run can pass"
-    assert second(["Passed"] * 6) == ""
 
 
 # ── the comparison after simulating ──
@@ -703,46 +235,6 @@ def test_the_comparisons_sentences_and_messages_are_the_windows():
     assert "differ by 3.04 points" in at(3.04).sentence
 
 
-def test_the_comparison_at_the_edges_of_its_counts():
-    """Nothing counted, a total of nought or one that reads "none counted", says so and compares nothing; a count of
-    part of the set says which batches it covers and which were saved without their counts; no audit says there is
-    none to compare with; an audit made at fewer than its usual batches counts for nothing, so the check waits for the
-    audit; and nothing handed in raises, nor divides by nought."""
-    none = check_readings.compare(unusable=0, total=0, scope=WHOLE, audit_fraction=0.379)
-    assert (none.state, none.sentence, none.message, none.difference) == (
-        "Not compared", "Not compared: no driven recordings were counted.",
-        "Not compared: no driven recordings were counted.", None)
-    from tests._runs import masked_line, masked_none, scope_part
-    text = f"10:01:02 info [chi] something else\n10:01:03 info {masked_none(WHOLE)}\n"
-    assert check_readings.first_masked(text) == (0, 0, 0, WHOLE)
-    unusable, total, batches, scope = check_readings.first_masked(
-        f"10:01:03 info {masked_line(9_600, 24_000, 240, scope_part(760))}\n10:05:00 info "
-        f"{masked_line(1, 10, 1, PROCESS)}\n")
-    part = check_readings.compare(unusable=unusable, total=total, scope=scope, audit_fraction=0.379, batches=batches)
-    assert (part.state, part.sentence) == (
-        "Not compared", "Not compared: the count covers 240 batches, not the whole simulation set; the first 760 were "
-        "saved without their counts.")
-    for counted in ((0, 0, 0, WHOLE), (unusable, total, batches, scope)):
-        alone = check_readings.compare(unusable=counted[0], total=counted[1], scope=counted[3], audit_fraction=None,
-                                       batches=counted[2])
-        assert alone.state == "Not compared", f"no audit was said of counts that compare nothing: {alone}"
-    waiting = check_readings.compare(unusable=_UNUSABLE, total=_TOTAL, scope=WHOLE, audit_fraction=None,
-                                     prior_words="the prior retrain_prior")
-    assert (waiting.state, waiting.sentence, waiting.difference) == (
-        "Waiting for the audit", "There is no audit of the prior retrain_prior to compare with. The simulation set holds "
-        "40.1 % unusable driven recordings. Run the audit in step 4, Checks, when this run has ended.", None)
-    small = _record("audit", num_runs=12)
-    rows = check_lineage.rows(_held(set_counts=(_UNUSABLE, _TOTAL, 10_000, WHOLE)), [small], ())
-    assert (_row(rows, "audit").state, _row(rows, "comparison").state) == ("Not run yet", "Waiting for the audit")
-    for odd in (dict(unusable=None, total=None, scope=None, audit_fraction=None),
-                dict(unusable=1, total=-5, scope=WHOLE, audit_fraction=0.3),
-                dict(unusable=True, total=True, scope=WHOLE, audit_fraction=True),
-                dict(unusable=3, total=10, scope=7, audit_fraction="0.3"),
-                dict(unusable=3, total=10, scope="", audit_fraction=0.3, batches=None)):
-        assert check_readings.compare(**odd).state in check_readings.STATES, odd
-    assert check_readings.first_masked(None) is None and check_readings.first_masked("no total here") is None
-
-
 def test_an_accepted_difference_reads_passed_with_its_words():
     """A difference to look closer at that was accepted reads "Passed", its sentence saying what was accepted and when,
     with no message; an acceptance with no moment is none, and a difference beyond 5 is never turned by one."""
@@ -759,39 +251,6 @@ def test_an_accepted_difference_reads_passed_with_its_words():
             "reason to look closer. A difference of 3.8 points was accepted on 3 Oct 2026, 09:14.", ""), moment
     assert at(3.8, {}).state == at(3.8, {"at": "not a moment"}).state == "Look closer"
     assert at(5.2, {"at": when}).state == "Failed"
-
-
-def test_check_three_reads_only_the_counts_that_are_there():
-    """The comparison after simulating, before a training has written it: with no posterior in use it waits for the
-    simulations unless the newest training of the prior in use says how it compared; with a posterior it compares the
-    counts the reading found against the audit that counts, says it could not read them when none were found, says a
-    count of part of the set is not compared, and does not apply without the frequency response. No "Passed" or
-    "Failed" comes from counts that are not there."""
-    audit = _record("audit")
-    rows = check_lineage.rows(_held(posterior=None), [audit], ({"word": "Training", "health": {"failed": 0}},))
-    assert _row(rows, "comparison").state == "Waiting for the simulations"
-    written = {"word": "Training", "settings": {"prior": PRIOR}, "health": {"comparison": {"state": "Look closer"}}}
-    other = {"word": "Training", "settings": {"prior": OTHER_PRIOR}, "health": {"comparison": {"state": "Passed"}}}
-    assert _row(check_lineage.rows(_held(posterior=None), [audit], (written, other)), "comparison").state == (
-        "Look closer"), "the newest training of another prior was read"
-    found = _row(check_lineage.rows(_held(set_counts=(8_412, 22_144, 100, WHOLE)), [audit], ()), "comparison")
-    assert (found.state, found.when, found.line) == ("Passed", _at(3, 9, 0), f"Passed, {_said(_at(3, 9, 0))}.")
-    found = _row(check_lineage.rows(_held(set_counts=(9_700, 22_144, 100, WHOLE)), [audit], ()), "comparison")
-    assert found.state == "Failed"
-    for counts, line in ((None, "Not compared: the counts of unusable driven recordings could not be read."),
-                         ((0, 0, 0, WHOLE), "Not compared: no driven recordings were counted."),
-                         ((900, 2_200, 10, check_readings_part()), "Not compared: the count covers 10 batches, not the "
-                          "whole simulation set; the first 90 were saved without their counts.")):
-        found = _row(check_lineage.rows(_held(set_counts=counts), [audit], ()), "comparison")
-        assert (found.state, found.line, found.when) == ("Not compared", line, None), counts
-    waiting = _row(check_lineage.rows(_held(set_counts=(8_412, 22_144, 100, WHOLE)), [], ()), "comparison")
-    assert (waiting.state, waiting.when, waiting.line) == ("Waiting for the audit", None, "Waiting for the audit."), (
-        "the comparison after simulating was dated while it waits for the audit")
-    assert _row(check_lineage.rows(_held(chi=False), [audit], ()), "comparison").state == "Does not apply"
-    for counts in (None, (0, 0, 0, WHOLE), (900, 2_200, 10, check_readings_part())):
-        for records in ([audit], [], [_record("audit", masked_fraction=0.5)]):
-            state = _row(check_lineage.rows(_held(set_counts=counts), records, ()), "comparison").state
-            assert state not in ("Passed", "Failed"), (counts, records)
 
 
 def check_readings_part() -> str:
@@ -867,22 +326,12 @@ importlib.import_module(sys.argv[1])
 from datetime import datetime, timezone
 from core.gui import check_catalogue, check_lineage, check_readings
 whole = check_readings.WHOLE_SET_SCOPES[0]
-held = check_lineage.Held(prior="p", posterior="q", posterior_prior="p", simulation="s", chi=True, config=None,
-                          configured=None, rotated=False, narrowed=False, nadrowski=True, forcing=False,
-                          pair_refused="no", set_counts=(1, 4, 1, whole), set_done=True, prior_words="the prior p",
-                          posterior_words="the posterior q")
 manifest = {"kind": "calibration", "id": "20261003T120000", "created": datetime(2026, 10, 3, tzinfo=timezone.utc).isoformat(),
             "parents": {"posterior": "q", "prior": "p"},
             "body": {"results": {"n_cal": 40, "cal_n_scales": 200, "num_posterior_samples": 1000,
                                  "verdict": {"passed": True}}}}
 records = (check_lineage.RecordRead("x", manifest), check_lineage.RecordRead("y", {}))
 history = ({"word": "Training", "check": {"key": "timing"}, "outcome": "finished", "started": "2026-10-03T12:00:00+00:00"},)
-for one in (held, check_lineage.Held(**{**held.__dict__, "prior": None}),
-            check_lineage.Held(**{**held.__dict__, "posterior": None, "chi": False})):
-    rows = check_lineage.rows(one, records, history)
-    check_lineage.summary(rows, held=one)
-    check_lineage.pre_run_fact(rows)
-    check_lineage.pre_run_question(rows)
 for key in ("band", "audit", "calibration", "input_use", "identifiability", "pin_down"):
     check_readings.read(key, {"body": {}})
 for scope in (whole, "part"):
@@ -890,7 +339,6 @@ for scope in (whole, "part"):
         check_readings.compare(unusable=1, total=4, scope=scope, audit_fraction=fraction, accepted={"at": "x"})
 check_readings.first_masked("10:00:00 info [chi] masked probes: none counted, " + whole)
 check_lineage.read_records(None)
-check_lineage.read_text("no folder here")
 check_catalogue.entry("band")
 rule = {"kind": "diagnostic", "id": "20261003T120001", "created": manifest["created"], "parents": {"posterior": "q"},
         "body": {"diagnostic": "sets", "variant": "pass rule",
@@ -934,279 +382,6 @@ def test_the_checks_rules_import_neither_the_toolkit_nor_torch(module):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_a_manifest_that_cannot_be_read_is_passed_over_and_said(tmp_path):
-    """Every check record of the store is read, each manifest once by its folder: one torn, and one whose folder holds
-    no manifest, are kept by their folders with nothing read, so that they can be said, and never count; the others are
-    read whole; the rows raise nothing. A record's text is read by its folder, and one that is not there is None."""
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import check_results, write_calibration, write_diagnostic
-    store = ArtifactStore(tmp_path / "Artifacts")
-    good = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR)
-    write_diagnostic(store, None, diagnostic="probes", variant="mask", parents={"prior": PRIOR},
-                     **check_results("audit"))
-    torn = write_calibration(store, None, posterior=POSTERIOR, prior=PRIOR,
-                             results=check_results("calibration", passed=False)["results"])
-    torn_folder = store.path("calibration", torn)
-    (torn_folder / "manifest.json").write_bytes(b'{"kind": "calibration", "id": ')
-    (store.kind_dir("diagnostic") / "an_empty_folder").mkdir()
-    records = check_lineage.read_records(store)
-    assert len(records) == 4
-    read = [record for record in records if record.manifest]
-    assert sorted(record.manifest["kind"] for record in read) == ["calibration", "diagnostic"]
-    said = sorted(Path(record.folder).name for record in records if not record.manifest)
-    assert said == sorted(["an_empty_folder", torn_folder.name]), said
-    rows = check_lineage.rows(_held(), records, ())
-    assert _row(rows, "calibration").state == "Passed" and _row(rows, "calibration").record.manifest["id"] == good
-    assert check_lineage.read_text(str(tmp_path / "nowhere")) is None
-    assert json.loads(check_lineage.read_text(str(store.path("calibration", good)), "manifest.json"))["id"] == good
-    assert check_lineage.read_records(store, kinds=("not a kind",)) == ()
-
-
-def test_each_check_that_cannot_apply_or_run_says_why():
-    """A check that cannot apply reads "Does not apply" with its reason, and one that waits says what for: the first
-    three without the frequency response; what the observations pin down for another model and, without the frequency
-    response, without a forcing section; the drive study without one; identifiability across the prior with the
-    frequency response; the checks of a posterior with none; the input use of a posterior trained without its
-    simulations and the identifiability of one trained without the rotation, which read "Not run yet"; and with no
-    prior every row waits for one."""
-    rows = check_lineage.rows(_held(chi=False, forcing=True), (), ())
-    assert [(row.state, row.reason) for row in rows[:3]] == [("Does not apply",
-                                                              "Applies only with the frequency response.")] * 3
-    rows = check_lineage.rows(_held(nadrowski=False), (), ())
-    assert (_row(rows, "pin_down").state, _row(rows, "pin_down").reason) == (
-        "Does not apply", "Applies only to the Nadrowski model.")
-    rows = check_lineage.rows(_held(chi=False, forcing=False), (), ())
-    assert [(_row(rows, key).state, _row(rows, key).reason) for key in ("pin_down", "drive_study", "across_prior")] == [
-        ("Does not apply", "Needs a bounds file with a forcing section.")] * 3
-    assert _row(check_lineage.rows(_held(), (), ()), "across_prior").reason == "Does not apply with the frequency response."
-    rows = check_lineage.rows(_held(posterior=None, chi=False), (), ())
-    assert [(_row(rows, key).state, _row(rows, key).reason) for key in ("calibration", "input_use", "identifiability",
-                                                                         "fixed_number", "across_prior")] == [
-        ("Waiting for a posterior", "Needs a posterior: train one in step 3, or load a saved one.")] * 5
-    rows = check_lineage.rows(_held(simulation=None, rotated=False), (), ())
-    assert (_row(rows, "input_use").state, _row(rows, "input_use").line) == (
-        "Not run yet", "Not run yet. This posterior was trained without keeping its simulations, and this check reads "
-                       "them.")
-    assert (_row(rows, "identifiability").state, _row(rows, "identifiability").line) == (
-        "Not run yet", "Not run yet. This posterior was trained without the rotation, so there are no directions to "
-                       "read.")
-    assert _row(check_lineage.rows(_held(pair_refused="the engine's sentence"), (), ()), "calibration").reason == (
-        "The prior in use is not the one this posterior was trained on, and that prior is no longer in Records.")
-    assert {(row.state, row.reason) for row in check_lineage.rows(_held(prior=None), (), ())} == {
-        ("Waiting for a prior", "Needs a prior: build or load one in step 2.")}
-
-
-def test_the_informing_checks_and_the_tools_read_done_from_their_own_records():
-    """What the observations pin down and the drive study count by the configuration in use, the calibration at fixed
-    numbers and identifiability across the prior by the posterior; the timing and the card test read "Done" from the
-    newest run of each in the history that finished, dated by its start; each else reads "Not run yet", and none ever
-    reads "Passed" or "Failed"."""
-    records = [_record("pin_down", created=_at(5)), _record("drive_study", created=_at(6)),
-               _record("fixed_number", created=_at(7)), _record("across_prior", created=_at(8))]
-    histories = ({"word": "Check", "check": {"key": "timing"}, "outcome": "finished", "started": _at(9).isoformat()},
-                 {"word": "Check", "check": {"key": "card_test"}, "outcome": "failed", "started": _at(10).isoformat()},
-                 {"word": "Check", "check": None, "outcome": "finished", "started": _at(11).isoformat()})
-    rows = check_lineage.rows(_held(chi=False), records, histories)
-    assert [(_row(rows, key).state, _row(rows, key).when) for key in
-            ("pin_down", "timing", "fixed_number", "card_test", "drive_study", "across_prior")] == [
-        ("Done", _at(5)), ("Done", _at(9)), ("Done", _at(7)), ("Not run yet", None), ("Done", _at(6)), ("Done", _at(8))]
-    twice = (histories[0], {"word": "Check", "check": {"key": "timing"}, "outcome": "finished",
-                            "started": _at(12).isoformat()})
-    assert _row(check_lineage.rows(_held(chi=False), records, twice), "timing").when == _at(12), "an older run decided"
-    elsewhere = check_lineage.rows(_held(chi=False, config={**CONFIG, "model": "HOPF"}, posterior=OTHER_POSTERIOR),
-                                   records, ())
-    assert [_row(elsewhere, key).state for key in ("pin_down", "fixed_number", "drive_study", "across_prior")] == [
-        "Not run yet"] * 4
-
-
-def test_each_earlier_run_says_its_cell_its_number_and_why_it_does_not_count():
-    """A check's earlier runs, newest first, each say what it read and when: a frequency band its cell, so that the runs
-    of two cells are told apart; one judged with other thresholds, and an audit at a fixed number of driven recordings,
-    that it does not count; a calibration repeated at fixed numbers how many driven recordings it held, or that they
-    were mixed as in training. Each is looked for among its own check's records: a record of another kind with the same
-    id is not read for it."""
-    from tests._fixtures import check_results
-    band, audit = check_results("band"), check_results("audit")
-    other = {**band, "settings": {**band["settings"], "cv_max": 0.3}}
-    fixed = {**audit, "settings": {**audit["settings"], "chi_k_fixed": 4}}
-    records = [_record("band", created=_at(13, 9, 0), cell="Models/nadrowski/cells/a.txt"),
-               _record("band", created=_at(12, 9, 0), cell="Models/nadrowski/cells/b.txt"),
-               _record("band", created=_at(11, 9, 0), cell="Models/nadrowski/cells/a.txt", body=other),
-               _record("audit", created=_at(13, 9, 0)), _record("audit", created=_at(12, 9, 0), body=fixed),
-               _record("fixed_number", created=_at(13, 9, 0)),
-               _record("fixed_number", created=_at(12, 9, 0), chi_k_fixed=4)]
-    rows = {row.key: row for row in check_lineage.rows(_held(), records, ())}
-
-    def lines(key):
-        return check_lineage.earlier_lines(rows[key], records)
-
-    assert lines("band") == (f"Passed, {_said(_at(12, 9, 0))}; cell b",
-                             f"Run with other thresholds, {_said(_at(11, 9, 0))}; does not count; cell a"), lines("band")
-    assert lines("audit") == (f"Run at a fixed number of driven recordings, {_said(_at(12, 9, 0))}; does not count",)
-    assert lines("fixed_number") == (f"Done, {_said(_at(12, 9, 0))}; with 4 driven recordings",), lines("fixed_number")
-    use = [_record("input_use", created=_at(13, 9, 0)), _record("input_use", created=_at(12, 9, 0), ident="shared"),
-           _record("calibration", created=_at(12, 9, 0), ident="shared", passed=False)]
-    row = _row(check_lineage.rows(_held(), use, ()), "input_use")
-    assert check_lineage.earlier_lines(row, use) == (f"Passed, {_said(_at(12, 9, 0))}",), "another kind's record was read"
-
-
-# ── before a training ──
-def test_the_pre_run_fact_for_each_state():
-    """"Before you start" says "Fine." when the frequency band and the audit both passed, with their dates;
-    "Information." when neither applies; else "Attention.", naming each that has not passed in the list's order, and
-    after one failed that starting will ask first. It never blocks. The question a start asks is there only after one
-    failed: its title and its other answer from the button's words, its text naming each that failed."""
-    def rows(band, audit, *, band_at=_at(3, 14, 2), audit_at=_at(3, 14, 40)):
-        made = []
-        for key, state, when in (("band", band, band_at), ("audit", audit, audit_at)):
-            made.append(CheckRow(key, state, "", when if state in ("Passed", "Look closer", "Failed") else None, None,
-                                 (), ""))
-        return tuple(made) + tuple(CheckRow(one.key, "Not run yet", "", None, None, (), "")
-                                   for one in check_catalogue.CHECKS[2:])
-
-    from core.gui.step_facts import Fact
-    band_at, audit_at = _said(_at(3, 14, 2)), _said(_at(3, 14, 40))
-    assert check_lineage.pre_run_fact(rows("Passed", "Passed")) == Fact(
-        "fine", f"Frequency band: Passed, {band_at}. Unusable driven recordings: audit: Passed, {audit_at}.")
-    assert check_lineage.pre_run_fact(rows("Does not apply", "Does not apply")) == Fact(
-        "info", "The two pre-run checks do not apply: they need the frequency response.")
-    assert check_lineage.pre_run_fact(rows("Passed", "Not run yet")) == Fact(
-        "warn", "Unusable driven recordings: audit: Not run yet.")
-    assert check_lineage.pre_run_fact(rows("Not run yet", "Not run yet")) == Fact(
-        "warn", "Frequency band: Not run yet. Unusable driven recordings: audit: Not run yet.")
-    assert check_lineage.pre_run_fact(rows("Failed", "Not run yet")) == Fact(
-        "warn", f"Frequency band: Failed, {band_at}. Unusable driven recordings: audit: Not run yet. Starting will ask "
-                "first.")
-    assert check_lineage.pre_run_fact(rows("Look closer", "Passed")) == Fact(
-        "warn", f"Frequency band: Look closer, {band_at}.")
-    for band, audit in itertools.product(_OPEN_STATES + ("Does not apply", "Waiting for a prior"), repeat=2):
-        assert check_lineage.pre_run_fact(rows(band, audit)).kind in ("fine", "info", "warn"), (band, audit)
-        failed = "Failed" in (band, audit)
-        assert (check_lineage.pre_run_question(rows(band, audit)) is not None) == failed, (band, audit)
-    assert check_lineage.pre_run_question(rows("Failed", "Passed")) == (
-        "Start training although a check failed?",
-        f"Frequency band: Failed, {band_at}. Step 4, Checks, says why.", "Start training anyway")
-    assert check_lineage.pre_run_question(rows("Failed", "Failed"), start="Continue from batch 236") == (
-        "Continue from batch 236 although a check failed?",
-        f"Frequency band: Failed, {band_at}. Unusable driven recordings: audit: Failed, {audit_at}. Step 4, Checks, "
-        "says why.", "Continue from batch 236 anyway")
-
-
-# ── the Checks list and a check's page ──
-
-
-#: Each check's greyed button, as values: the check, what is in use that holds it there, the facts that grey it and
-#: the words beside it.
-_GREYED = {
-    "the calibration with no posterior": (
-        "calibration", dict(posterior=None), [("lock", "Needs a posterior: train one in step 3, or load a saved one.")],
-        "Cannot start yet: needs a posterior."),
-    "the calibration with the prior of another": (
-        "calibration", dict(pair_refused="refused", posterior_prior_words="older_prior"),
-        [("lock", "The prior in use is not the one this posterior was trained on (older_prior). Load it in step 2.")],
-        "Cannot start yet: the prior in use is not the posterior's own."),
-    "the calibration with the prior of another, its record gone": (
-        "calibration", dict(pair_refused="refused"),
-        [("lock", "The prior in use is not the one this posterior was trained on, and that prior is no longer in "
-                  "Records.")],
-        "Cannot start yet: the prior in use is not the posterior's own."),
-    "the calibration with no prior": (
-        "calibration", dict(prior=None), [("lock", "Needs a prior: build or load one in step 2, Prior.")],
-        "Cannot start yet: needs a prior."),
-    "the input use, trained without its simulations": (
-        "input_use", dict(simulation=None),
-        [("lock", "This posterior was trained without keeping its simulations, and this check reads them.")],
-        "Cannot start: the posterior was trained without keeping its simulations."),
-    "the identifiability, trained without the rotation": (
-        "identifiability", dict(rotated=False),
-        [("lock", "This posterior was trained without the rotation, so there are no directions to read.")],
-        "Cannot start: the posterior was trained without the rotation."),
-    "the frequency band without the frequency response": (
-        "band", dict(chi=False), [("lock", "Applies only with the frequency response.")],
-        "Cannot start: it applies only with the frequency response."),
-    "the audit without the frequency response": (
-        "audit", dict(chi=False), [("lock", "Applies only with the frequency response.")],
-        "Cannot start: it applies only with the frequency response."),
-    "what the observations pin down, of another model": (
-        "pin_down", dict(nadrowski=False), [("lock", "Applies only to the Nadrowski model.")],
-        "Cannot start: it applies only to the Nadrowski model."),
-    "what the observations pin down, with no forcing and no frequency response": (
-        "pin_down", dict(chi=False, forcing=False), [("lock", "Needs a bounds file with a forcing section.")],
-        "Cannot start: the bounds file has no forcing section."),
-    "the drive study with no forcing section": (
-        "drive_study", dict(forcing=False), [("lock", "Needs a bounds file with a forcing section.")],
-        "Cannot start: the bounds file has no forcing section."),
-    "identifiability across the prior with the frequency response": (
-        "across_prior", dict(), [("lock", "Does not apply with the frequency response.")],
-        "Cannot start: it does not apply with the frequency response."),
-    "identifiability across the prior with no forcing section": (
-        "across_prior", dict(chi=False, forcing=False), [("lock", "Needs a bounds file with a forcing section.")],
-        "Cannot start: the bounds file has no forcing section."),
-    "the calibration repeated, with the prior of another": (
-        "fixed_number", dict(pair_refused="refused", posterior_prior_words="older_prior"),
-        [("lock", "The prior in use is not the one this posterior was trained on (older_prior). Load it in step 2.")],
-        "Cannot start yet: the prior in use is not the posterior's own."),
-    "the calibration, free to run": ("calibration", dict(), [], ""),
-}
-
-
-#: The words beside a check's greyed button for each reason, by the start of its sentence, and the lead they read alone:
-#: a load lifts the first three; waiting lifts none of the others.
-_BLOCK_WORDS = (("Needs a prior", "needs a prior", "Cannot start yet:"),
-                ("Needs a posterior", "needs a posterior", "Cannot start yet:"),
-                ("The prior in use is not", "the prior in use is not the posterior's own", "Cannot start yet:"),
-                ("This posterior was trained without keeping", "the posterior was trained without keeping its simulations",
-                 "Cannot start:"),
-                ("This posterior was trained without the rotation", "the posterior was trained without the rotation",
-                 "Cannot start:"),
-                ("Applies only with", "it applies only with the frequency response", "Cannot start:"),
-                ("Applies only to the Nadrowski", "it applies only to the Nadrowski model", "Cannot start:"),
-                ("Needs a bounds file", "the bounds file has no forcing section", "Cannot start:"),
-                ("Does not apply with", "it does not apply with the frequency response", "Cannot start:"))
-
-
-@pytest.mark.parametrize("case", list(_GREYED))
-def test_each_checks_button_is_greyed_with_the_reason_of_its_table(case):
-    """Each check's button is greyed by the reason its row gives, each in its table's exact words: a block a load lifts,
-    the prior, the posterior or the posterior's own prior, says "Cannot start yet:"; one that waiting will not lift, a
-    posterior trained without what the check reads, a model, a kind of observation or a bounds file the check does not
-    apply to, says "Cannot start:". The prior a posterior was trained on is named
-    when the reading found its record, and said without its name when it is gone. Each reason has its own words beside
-    the button, read alone after their lead. A live run is said first."""
-    from core.gui.step_facts import reason_beside
-    key, given, facts, beside = _GREYED[case]
-    row = _row(check_lineage.rows(_held(**given), (), ()), key)
-    made = check_lineage.button_facts(row)
-    assert [(fact.kind, fact.sentence) for fact in made] == facts, made
-    assert reason_beside(made, live=False, nothing_to_apply=False) == beside
-    for fact in made:
-        _start, words, lead = next(one for one in _BLOCK_WORDS if fact.sentence.startswith(one[0]))
-        assert fact.blocks == words, (fact.sentence, fact.blocks)
-        assert reason_beside((fact,), live=False, nothing_to_apply=False) == f"{lead} {words}.", fact
-    assert reason_beside(made, live=True, nothing_to_apply=False) == "A run is live. Only one runs at a time."
-
-
-def test_no_sentence_says_a_posterior_passed_below_every_check_that_applies():
-    """STANDING. Over every combination of the deciding states, a check no run can pass among them: the headline's
-    sentence says the posterior passed only when every deciding check that applies passed, and nothing below that
-    says it, a check no run can pass included."""
-    seen = 0
-    for states in _never_cases():
-        rows = _with_never(states)
-        held = _held()
-        _head, sentence = check_lineage.headline(rows, held=held)
-        every = all(row.state in ("Passed", "Does not apply") for row in rows if row.key in check_catalogue.DECIDING)
-        assert ("passed every deciding check" in sentence) == every, (states, sentence)
-        seen += 1
-    assert seen == 4 * 4 * 5 * 4 * 5 * 5
-    for states, posterior, chi in _cases():
-        rows = _rows_of(states)
-        held = _held(posterior=POSTERIOR if posterior else None, chi=chi)
-        _head, sentence = check_lineage.headline(rows, held=held)
-        every = posterior and all(state in ("Passed", "Does not apply") for state in states)
-        assert ("passed every deciding check" in sentence) == every, (states, posterior, chi, sentence)
-
-
 # ── the forms and runs of the checks ──
 
 
@@ -1223,12 +398,6 @@ def test_a_drafts_configuration_is_made_for_the_device_handed_and_else_as_before
     draft.make_config(bounds_dicts=({}, {}, {}))
     draft.make_config("bounds.txt", hw="the card")
     assert handed == [None, None, "the card"], handed
-
-
-# ── the forms and runs of the informing checks and the tools ──
-
-
-# ── the forms' rules, the audit's greying and the result's width ──
 
 
 # ── the two checks that keep nothing but their result ──
@@ -1399,9 +568,6 @@ def test_the_card_tests_own_reading_of_its_training(tmp_path, monkeypatch):
     monkeypatch.setattr(check_readings, "CARD_SAYS_NOTHING_POINTS", 10)
     assert check_readings.card_words(run)[3][0] == ("Unusable driven recordings in its training: 41.2 %. At this size a "
                                                    "share within about 10 points of 37 % says nothing either way.")
-
-
-# ── the comparison after simulating: its answers ──
 
 
 # ── the checks of a posterior trained on sets of recordings ──

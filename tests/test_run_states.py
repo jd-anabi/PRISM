@@ -4864,7 +4864,6 @@ def test_the_list_of_kept_trainings_fits_its_column_at_the_windows_least_size(fa
         turn_until(app, lambda: not held.is_live())
 
 
-
 @pytest.mark.parametrize("dark", [False, True])
 @pytest.mark.parametrize("factor", [1.0, 1.5])
 def test_the_ring_on_a_runs_failure_message_stands_clear_of_its_words(dark, factor, tmp_path):
@@ -4967,35 +4966,6 @@ def test_the_run_keeps_the_first_masked_record_with_its_scope():
     assert round_.masked() == Masked(0, 0, 0, SCOPE_PROCESS)
 
 
-#: Each band of the comparison, at the audit's 37.9 %: the unusable of 1,000 driven recordings counted over 3 batches,
-#: and the scope; the row's words and its state; and the one message, as its kind and its words.
-_BANDS = {
-    "within 3 points": (401, "every committed batch of the simulation cache", _AUDIT,
-                        ("40.1 %. The audit read 37.9 %; within 3 points is fine.", "Fine"), []),
-    "above 3, at most 5": (417, "every committed batch of the simulation cache", _AUDIT,
-                           ("41.7 %. The audit read 37.9 %; they differ by 3.8 points; up to 5 is a reason to look "
-                            "closer.", "Look closer"),
-                           [("warn", "The simulation set and the audit differ by 3.8 points. Look closer before leaving "
-                                     "the fit to run: step 4, Checks, shows the per-batch figures of both.")]),
-    "above 5": (450, "every committed batch of the simulation cache", _AUDIT,
-                ("45.0 %. The audit read 37.9 %; they differ by 7.1 points; beyond 5 the advice is to stop.", "Failed"),
-                [("warn", "The advice is to stop the fit and find out why. The fit is saved after every epoch, so a "
-                          "stop keeps it and loses at most the epoch in progress; the training can be resumed later.")]),
-    "no audit": (401, "every committed batch of the simulation cache", None,
-                 ("There is no audit of the prior retrain_prior to compare with. The simulation set holds 40.1 % unusable "
-                  "driven recordings. Run the audit in step 4, Checks, when this run has ended.",
-                  "Waiting for the audit"),
-                 [("warn", "There is no audit of the prior retrain_prior to compare with. The simulation set holds 40.1 % "
-                           "unusable driven recordings. Run the audit in step 4, Checks, when this run has ended.")]),
-    "part of the set": (401, "only the batches this process generated; the cache's first 90 batches were committed "
-                             "without per-batch counts", _AUDIT,
-                        ("Not compared: the count covers 3 batches, not the whole simulation set; the first 90 were "
-                         "saved without their counts.", "Not compared"),
-                        [("warn", "Not compared: the count covers 3 batches, not the whole simulation set; the first "
-                                  "90 were saved without their counts.")]),
-}
-
-
 def test_the_advice_to_stop_says_what_a_stop_keeps():
     """Beyond 5 points the advice to stop says what a stop keeps: the fit, saved after every epoch, when the simulation
     set is kept; the simulations and the fit lost when it is not."""
@@ -5006,57 +4976,6 @@ def test_the_advice_to_stop_says_what_a_stop_keeps():
         _feed(run, masked_line(450, 1000, 3, scope))
         assert [message.sentence for message in run.messages()] == [said], cadence
     assert STOP_NOT_KEPT_MESSAGE.endswith("so a stop loses its simulations and its fit.")
-
-
-@pytest.mark.parametrize("band", list(_BANDS))
-def test_the_window_never_stops_a_fit_on_the_comparison(band, tmp_path, monkeypatch):
-    """STANDING. In no band does the window stop a fit itself: no stop is asked of the run, and the run goes on to the
-    end its own lines give it."""
-    from core.gui.run.controller import RunController
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, masked_line, start_run, turn_until
-    asked = []
-    real = RunController.request_stop
-    monkeypatch.setattr(RunController, "request_stop", lambda held, **kwargs: (asked.append(kwargs),
-                                                                               real(held, **kwargs))[1])
-    app = qt_app()
-    unusable, scope, audit, _row, _messages = _BANDS[band]
-    held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
-    stand_in = StandIn()
-    start_run(build_run_host(), stand_in, spec=_compared(audit=audit))
-    assert stand_in.started.wait(5)
-    stand_in.say(masked_line(unusable, 1000, 3, scope))
-    turn_until(app, lambda: held.model.comparison() is not None)
-    for _ in range(5):
-        app.processEvents()
-    assert held.is_live() and not held.status.stop_requested and asked == [], (band, asked)
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live(), 10.0)
-    assert held.status.outcome == "finished"
-
-
-def test_the_comparison_asks_for_no_one_while_its_run_stops(tmp_path):
-    """With the comparison beyond its last band unanswered, a stop asked lifts what the run asks of someone while it
-    stops: the status, which the rail's foot and Home read, says no "needs you", and the two answers under the health
-    table go."""
-    from dataclasses import replace
-    from core.gui.run import ends
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import SCOPE_WHOLE, Clock, StandIn, masked_line, start_run, turn_until
-    app = qt_app()
-    held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
-    host, stand_in = build_run_host(), StandIn(takes_stops=False)
-    start_run(host, stand_in, spec=replace(_compared(), stop_button="Stop training…"))
-    assert stand_in.started.wait(5)
-    stand_in.say(masked_line(450, 1000, 3, SCOPE_WHOLE))
-    turn_until(app, lambda: held.status.needs_you is not None)
-    assert "needs you" in ends.foot(held.status, held.now())[1]
-    held.request_stop()
-    turn_until(app, lambda: held.status.state == "stopping")
-    assert held.status.needs_you is None and "needs you" not in ends.foot(held.status, held.now())[1]
-    assert host.run_view.answers.isHidden()
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live(), 10.0)
 
 
 def _past(tmp_path, run, line, **record) -> RunModel:

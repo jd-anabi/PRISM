@@ -57,11 +57,10 @@ SET_STOPPED_ON = {"patience": "{} passes with no improvement", "wall_clock": "it
 #: The word of a training's strip, or of the averaging's, by its state, with its marker.
 MEMBER_MARKERS = {"Done": "done", "Now": "now", "To come": "later", "Stopped": "half", "Failed": "err",
                   "Not seen to end": "half", "Not made": "none"}
-#: The health table's row of the unusable driven recordings, and why the run needs someone while the comparison with
-#: the audit is beyond its last band and unanswered.
+#: The health table's row of the unusable driven recordings, which a training's history written before the window
+#: trained on sets of recordings keeps.
 UNUSABLE_MEASURE = "Unusable driven recordings"
-COMPARISON_NEEDS_YOU = "The comparison with the audit needs an answer."
-#: The two answers to that comparison.
+#: The two answers to the comparison with the audit such a history keeps.
 ANSWERS = ("accepted", "keep_training")
 
 STATES = ("idle", "starting", "running", "stopping", "retrying", "ended", "not_seen", "acknowledged")
@@ -697,13 +696,9 @@ class RunModel:
         return ((self._silence,) if self._silence is not None else ()) + tuple(m for _, m in self._kept)
 
     def needs_you(self) -> str | None:
-        """Why the run needs someone now, or None: a silence long past its pace, or a comparison with the audit beyond
-        its last band that has had no answer, while the run goes on and no stop is asked for. The window never stops
-        the fit itself."""
+        """Why the run needs someone now, or None: a silence long past its pace."""
         if self._silence_needs_you and self._silence is not None:
             return self._silence.sentence
-        if self.comparison_asks():
-            return COMPARISON_NEEDS_YOU
         return None
 
     def masked(self) -> Masked | None:
@@ -729,13 +724,6 @@ class RunModel:
                 kept_set=bool(self.spec.simulation_set and self.spec.facts.get("cadence")))
             self._compared = ("accepted" in self._answers, made)
         return self._compared[1]
-
-    def comparison_asks(self) -> bool:
-        """Whether the comparison with the audit asks for an answer now: beyond its last band, with neither answer
-        given, while the run is live and no stop is asked for."""
-        compared = self.comparison()
-        return (compared is not None and compared.state == "Failed" and not self._answers
-                and self._state in ("starting", "running"))
 
     def answer(self, answer: str, when: datetime) -> None:
         """The answer ``answer`` ("accepted" or "keep_training") to the comparison, given at ``when``: held once, the
