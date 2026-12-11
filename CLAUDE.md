@@ -136,18 +136,21 @@ rules:
   `tests/test_source_hygiene.py` enforces it; a legitimate new token shaped like a label (a paper's
   section, a new feature id) gets an allowlist entry there in the commit that introduces it. The
   working record may cite code and each other; no test or code reads it.
-- The inference steps remember SELECTIONS — the model and the kind of observation, the bounds file, the
-  pickers of saved records, the cell file (kept with its model), the mode, the recording paths and the
-  driven recordings' files and frequencies — plus the training budget and the narrowing round's. The
-  recording length and the physical drive amplitude (`Drive amplitude`, in N) are not remembered: they
-  open blank at every launch. Every science knob opens at `config.py` on every
-  launch (the chi probe count, slots and lock-in ceiling, the sweep, network, rotation and
-  calibration knobs, the HPD level and the direction count), the "Model and options" step's non-dimensional χ
-  drive amplitude and band are read-only displays of it, and a consent is never persisted — it is
-  answered by the session that runs. A stale key an older build left in `PRISM.ini` is ignored, not
-  restored. The plan picker is the one picker that is not remembered: it opens on "No plan" at every
-  launch, and only the name of the plan last used with each model, and when, is kept, for the
-  picker's hint.
+- The inference steps remember SELECTIONS — the model and the experiment for training (put back only
+  for a model a training on sets of recordings trains), the bounds file and the saved prior (each as it
+  comes into use), the saved posterior (the one trained on sets of recordings that came into use last),
+  the observation an inference made last and the one the narrowing round started last was drawn around,
+  the cell file (kept with its model), the mode, the design a cell is simulated at, and the recordings'
+  files with their drives' kinds and frequencies — plus the Training step's trainings to average and time
+  for each, and the narrowing round's time for each. The recordings' amplitudes and frame intervals are
+  not remembered: they open blank at every launch. Every science knob opens at its built-in value on
+  every launch (step 1's statistic sets and learned part; the Training step's rows a pass, validation
+  rows, most passes and seed; the Checks step's observations at each step and held-out rows; the
+  prior's sweep knobs, the region level and the directions narrowed); the "Model and options" step shows
+  none of today's design's settings, and a consent is never persisted — it is answered by the session
+  that runs. A stale key an older build left in `PRISM.ini` is ignored, not restored. The plan picker is
+  the one picker that is not remembered: it opens on "No plan" at every launch, and only the name of the
+  plan last used with each model, and when, is kept, for the picker's hint.
 - `Resources/Models/<model>/` holds one model's inputs: its model file (a model of one's own),
   `units.txt`, and the folders `bounds/`, `cells/`, `plans/` and `experiments/`. The bounds file
   declares WHICH parameters are inferred and in what order, and therefore the observation mode; a
