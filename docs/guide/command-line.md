@@ -743,7 +743,7 @@ in turn, each from its own seed, and then averaged into one posterior, as
 - `--batch-frames N` — the most frames a training batch holds (default measured on the card, or a resumed training's own).
 - `--call-frames N` — the most frames a simulation call holds, the rows of many training batches simulated at once (default measured on the card, or a resumed training's own).
 - `--max-passes N` — the most training passes (default 1000).
-- `--trainings N` — the trainings trained in turn and averaged, one to eight; with more than one, each is trained from its own seed, the `--seed` given and those after it, or as many drawn distinct without it, and is named `NAME_1`, `NAME_2` and so on after `--name`, unnamed when the average is (default 1).
+- `--trainings N` — the trainings trained in turn and averaged, one to eight; with more than one, each is trained from its own seed, the `--seed` given, or without it one seed drawn, and the seeds after it, one a training, and is named `NAME_1`, `NAME_2` and so on after `--name`, unnamed when the average is (default 1).
 - `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with; a training of an average is resumed with the average's `--trainings` and goes on to the trainings after it and the average (default a new training).
 - `--continue-after REF` — continue an average stopped between two of its trainings after the last one finished, by its name or id, given the settings it was trained with: the trainings left are trained from the average's seeds and under its names, then the average is written; never beside `--resume-fit` (default a new training).
 

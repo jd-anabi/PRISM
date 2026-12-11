@@ -54,7 +54,7 @@ the rail and under its own "Before you start", by this rule (`core.gui.chain`):
 | 1, Model and options | chooses the model, the experiment its posterior is trained for, and what is read from each recording, applied with **Apply model and options**, which runs nothing | nothing |
 | 2, Prior | builds a prior over a bounds file, or loads a saved one | a model applied |
 | 3, Training | trains an averaged set posterior, several trainings each from its own seed, or loads a saved one; averages saved trainings | a prior |
-| 4, Checks | the pass rule at each design, which decides, and the checks that inform | a prior and a posterior trained on sets of recordings |
+| 4, Checks | the pass rule at each design, which decides, and the checks that inform; and two tools, "Timing of a short fit" and "The card test" | a prior: the two tools need only the prior and the experiment in use, so they run before any training; the pass rule and the other checks also need a posterior trained on sets of recordings |
 | 5, Inference | runs the posterior in use on your recordings, grouped by drive, or on a cell simulated at a design, and writes the observation | a posterior |
 | 6, Narrowing round | trains again inside the region the posterior gives one observation | a posterior, its prior and an observation |
 
