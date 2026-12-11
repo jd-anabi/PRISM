@@ -39,7 +39,6 @@ from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 from core import config, orchestrator
 from core.artifacts import default_store
 from core.artifacts.provenance import file_ref
-from core.artifacts.store import StoreError
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
 from core.SBI import set_models, training_checkpoint
@@ -1097,13 +1096,14 @@ class PriorPanel(StepPage):
         """The run returned its prior, while it is still live: the prior and the candidate it was made on come into
         use, and nothing is read until the run has ended. A build for a model trained on sets of recordings returns the
         prior it made for the twin, which comes into use read as the model's set training takes it; one that training
-        cannot take stays saved, not in use, and why is said when the run has ended."""
+        cannot take, refused or failing any other way as it is read, stays saved, not in use, and why is said when the
+        run has ended."""
         if self._for_a_set_training:
             from core.SBI import set_records
             try:
                 payload = set_records.load_training_prior(default_store(), self._dispatched, getattr(payload, "id", ""))
-            except (Refusal, StoreError) as refused:
-                self._not_taken = str(refused)
+            except Exception as error:       # noqa: BLE001 -- the prior is saved: said when the run ends, never raised
+                self._not_taken = str(error) if isinstance(error, Refusal) else f"{type(error).__name__}: {error}"
                 return
         self._made = payload
         self._screen.take_prior(self._dispatched, payload)
@@ -1115,7 +1115,7 @@ class PriorPanel(StepPage):
         made, self._made = self._made, None
         not_taken, self._not_taken, self._for_a_set_training = self._not_taken, "", False
         if not_taken:
-            self.in_use.say(Fact("err", NOT_TAKEN_TEXT.format(not_taken)))
+            self.in_use.say(Fact("warn", NOT_TAKEN_TEXT.format(not_taken)))
         if made is not None:
             cfg, built = self._dispatched, self._dispatched_key
             self._held_at = (cfg, built[3] if built and built[0] == "file" else None)

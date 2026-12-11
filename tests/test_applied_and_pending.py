@@ -1735,6 +1735,50 @@ def test_build_runs_the_twins_screen_and_the_prior_in_use_is_the_typed_models(tm
         assert not any(kind == "err" for kind, _ in said), said
 
 
+@pytest.mark.parametrize("failure", ["refused", "any other error"])
+def test_a_built_prior_the_set_training_cannot_take_stays_saved_and_says_why(failure, tmp_path, monkeypatch):
+    """A build for the typed model whose prior the set training cannot take as it reads it, refused or failing any other
+    way, keeps the prior it made saved and puts nothing in use: under "In use", once the run has ended, the page says
+    that the prior was saved but cannot be taken, and why."""
+    from core import orchestrator
+    from core.artifacts import default_store
+    from core.gui.panels.inference import prior_tab
+    from core.gui.run.controller import controller
+    from core.refusals import Refusal
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact
+    from tests._runs import StandIn, turn_until
+    app = qt_app()
+    assert prior_tab.NOT_TAKEN_TEXT == ("The prior was saved, but a training on sets of recordings of this model cannot "
+                                        "take it: {}")
+    error = (Refusal("Its box is not the one the training reads.", field="prior") if failure == "refused"
+             else RuntimeError("the record's box could not be read"))
+    why = ("Its box is not the one the training reads." if failure == "refused"
+           else "RuntimeError: the record's box could not be read")
+    with _second_step_of_the_typed_model(tmp_path, monkeypatch) as (window, screen, page):
+        held = getattr(screen.session, "inf_prior", None)
+        page.names.name.setText("twins_prior")
+        page.read_facts()
+        stand_in = StandIn(word="Prior build")
+        monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+
+        def cannot_take(store, cfg, ref):
+            raise error
+
+        monkeypatch.setattr(set_records, "load_training_prior", cannot_take)
+        page._main_clicked()
+        assert controller().is_live() and stand_in.started.wait(5), page.foot.reason.text()
+        (twin, _ref, _build), _kwargs = stand_in.calls[-1]
+        made = _prior_artifact(default_store(), twin, name="twins_prior").id
+        stand_in.release(default_store().load_prior(twin, made))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        said = page.in_use.said
+        assert not said.isHidden() and said.sentence.plain_text() == (
+            f"Attention. {prior_tab.NOT_TAKEN_TEXT.format(why)}"), said.sentence.plain_text()
+        assert getattr(screen.session, "inf_prior", None) is held
+        assert made in {row.id for row in default_store().list("prior")}
+
+
 def test_a_saved_prior_over_the_same_box_loads_whichever_model_it_was_made_for(tmp_path, monkeypatch):
     """A draft of the typed model loads a saved prior over the box of the file selected whether it was made for the
     twin, as the window's build makes one, or for the model itself: either loads as the typed model's set training takes
