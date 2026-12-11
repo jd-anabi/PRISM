@@ -112,7 +112,9 @@ are listed by their newest finished training (``unfinished_averages``), a narrow
 ``set_rounds.round_sets`` given the parent posterior and the observation its record names.
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets average`` and
-``sets train`` (core/tool/sets.py) reach this module; the window does not yet.
+``sets train`` (core/tool/sets.py) reach this module, and so does the window: its Training step starts an averaged
+training, continues an average begun and averages saved trainings, and its lists of kept trainings read the averages
+begun and not written.
 """
 from __future__ import annotations
 

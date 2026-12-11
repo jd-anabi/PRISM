@@ -120,7 +120,8 @@ none, and said), and the estimate, with the rows an hour a pass with its validat
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets timing``
 (core/tool/sets.py) reaches this module, ``sets train`` through the averaged training (core/SBI/set_average.py) and
-``sets round`` through the narrowing round, and the window does not yet.
+``sets round`` through the narrowing round, and the window does too: its Checks step times a short fit, and its
+Training and Narrowing round steps train through the averaged training and the round.
 """
 from __future__ import annotations
 

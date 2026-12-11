@@ -44,8 +44,10 @@ A resume's other checks (the prior, the family, the sets, the simulator, the clo
 made before anything is built; the network's shape is checked once the networks are built, and the kernels once the
 set simulation call is built, each before any pass: another shape, a kernel of another source or another NVRTC marks the
 kept training as one that cannot be resumed, and another driver is warned about. Nothing here touches the
-card; of the front ends, only the command line's ``sets train`` (core/tool/sets.py) reaches this module, through the
-averaged training (core/SBI/set_average.py), and the window does not yet.
+card; the command line's ``sets train`` and ``sets round`` (core/tool/sets.py) reach this module through the averaged
+training (core/SBI/set_average.py) and the round, and so does the window: its lists of kept trainings and of kept rounds
+read the kept set trainings, and its Training and Narrowing round steps resume them through the averaged training and
+the round.
 """
 from __future__ import annotations
 

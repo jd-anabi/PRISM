@@ -78,7 +78,8 @@ recordings of its round's design, another observation's only with the consent to
 (core/SBI/set_calibration.py).
 
 Every knob is an argument; the store's records are the only files written. The command line's ``sets round``
-(core/tool/sets.py) reaches this module, and the window does not yet.
+(core/tool/sets.py) reaches this module, and so does the window: its Narrowing round step starts a round, resumes a
+kept one and continues one whose average was begun, and its Training step continues the round of an average begun.
 """
 from __future__ import annotations
 
