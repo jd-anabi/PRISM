@@ -782,7 +782,7 @@ def build_browse_store(root):
     ``root``. Returns ``{kind: id, ..., "bad": (dir_name, dir_name, dir_name)}``.
 
     SECONDS, not minutes -- the browser suite must not reach for ``tiny_run``, whose cost is why
-    ``screen_run`` is module-scoped. Every writer is handed ``cfg=None`` and every body is the
+    it is module-scoped. Every writer is handed ``cfg=None`` and every body is the
     smallest dict its kind's ``manifest.BODY_KEYS`` allows, so nothing here reads a bounds file,
     builds a SimConfig, fits a GMM or trains anything. Nothing ever loads these payloads (there are
     none): the browser only reads manifests. The one real cost is ``ArtifactWriter._commit``'s three

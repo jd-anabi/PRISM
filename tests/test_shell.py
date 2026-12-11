@@ -7370,31 +7370,23 @@ def test_enter_presses_the_button_that_shows_the_ring(tmp_path, monkeypatch):
             assert controller().is_live() and not controller().status.stop_requested
 
 
-def test_enter_on_a_driven_recordings_remove_button_asks_when_the_row_holds_something(tmp_path, monkeypatch):
-    """STANDING. Enter on the ring of a driven recording's remove button presses it as a click does: a row that holds
-    nothing goes at once, asking nothing; one that holds a file or a frequency typed, or a frequency alone, asks first,
-    "Remove this driven recording?", with "Keep it" preselected, so that Enter on the question keeps the row and what
-    was typed in it, and only the other answer removes it. Enter keeps pressing the ringed button wherever it stands."""
-    from types import SimpleNamespace
+def test_enter_on_a_recordings_remove_button_asks_when_the_row_holds_something(tmp_path, monkeypatch):
+    """STANDING. Enter on the ring of a recording's remove button, in the table of recordings, presses it as a click
+    does: a row that holds nothing goes at once, asking nothing; one that holds a file or a frame interval typed, or a
+    frame interval alone, asks first, "Remove this recording?", with "Keep it" preselected, so that Enter on the
+    question keeps the row and what was typed in it, and only the other answer removes it. Enter keeps pressing the
+    ringed button wherever it stands."""
     from core.gui.panels.inference_tabs import InferPanel
-    from core.gui.session import SbiSession
     from tests._dialogs import choose
-    from tests._fixtures import all_asked, forget_asked, prior_stub
+    from tests._fixtures import all_asked, forget_asked
     with _the_whole_window(tmp_path, monkeypatch) as window:
-        screen = window.part("inference")
-        cfg = SimpleNamespace(model="NADROWSKI", params_dict={}, rescale_params={}, force_params_dict={},
-                              has_forcing=False, chi_mode=True, chi_n_freqs=3, chi_k_pad=12, observation_mode="chi")
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior_stub(),
-                                    posterior=SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior",
-                                                              posterior=SimpleNamespace(x_obs_digest=None)))
-        screen.refresh_gates()
         window.go_to("inference", "infer")
         panel = window.panel(InferPanel)
         panel.modes.set_value("recordings")
-        table = panel.driven
+        table = panel.groups.spontaneous.table
         typed, blank = table.rows()[0], table.add_row()
-        typed.path.edit.setText("C:/recordings/driven_0.npy")
-        typed.hz.setText("12.5")
+        typed.path.edit.setText("C:/recordings/quiet_0.npy")
+        typed.interval.setText("1")
         QApplication.processEvents()
         forget_asked()
         _ring_on(table.remove_button(blank))
@@ -7409,21 +7401,21 @@ def test_enter_on_a_driven_recordings_remove_button_asks_when_the_row_holds_some
             QTest.keyClick(button, Qt.Key_Return)
             asked = all_asked()
             assert [(said.title, said.sentence, said.safe, said.default) for said in asked] == [
-                ("Remove this driven recording?", "The file and the frequency typed in this row go with it.",
-                 "Keep it", "Keep it")], (answer, asked)
-            assert table.rows() == [typed] and typed.value() == ("C:/recordings/driven_0.npy", 12.5), answer
-        frequency = table.add_row()
-        frequency.hz.setText("4.5")
+                ("Remove this recording?", "Its file and its frame interval go with it.", "Keep it", "Keep it")], (
+                answer, asked)
+            assert table.rows() == [typed] and typed.value() == ("C:/recordings/quiet_0.npy", 1.0), answer
+        interval = table.add_row()
+        interval.interval.setText("1.5")
         QApplication.processEvents()
         choose(monkeypatch, default=True)
         forget_asked()
-        _ring_on(table.remove_button(frequency))
-        QTest.keyClick(table.remove_button(frequency), Qt.Key_Return)
-        assert [said.title for said in all_asked()] == ["Remove this driven recording?"], "a frequency alone went unasked"
-        assert table.rows() == [typed, frequency] and frequency.value() == (None, 4.5)
+        _ring_on(table.remove_button(interval))
+        QTest.keyClick(table.remove_button(interval), Qt.Key_Return)
+        assert [said.title for said in all_asked()] == ["Remove this recording?"], "a frame interval alone went unasked"
+        assert table.rows() == [typed, interval] and interval.value() == (None, 1.5)
         choose(monkeypatch, words="Remove it")
-        _ring_on(table.remove_button(frequency))
-        QTest.keyClick(table.remove_button(frequency), Qt.Key_Return)
+        _ring_on(table.remove_button(interval))
+        QTest.keyClick(table.remove_button(interval), Qt.Key_Return)
         assert table.rows() == [typed]
         _ring_on(button)
         QTest.keyClick(button, Qt.Key_Return)

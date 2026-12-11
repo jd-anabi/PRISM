@@ -24,8 +24,6 @@ HELP = {
             "simulator uses them to generate a synthetic observation.",
     "n_samples": "How many draws are taken from the posterior for the estimates, the corner plot and the check of "
                  "what it predicts. More draws make the percentiles steadier and the run longer.",
-    "tobs": "Observation duration in seconds. Longer traces carry more information but cost more to "
-            "simulate.",
     "prior": "Load a saved prior from the store, or choose “(from scratch)” to construct a new "
              "stability-screened parameter prior.",
     "tsnpe_obs": "The observation to narrow around. An inference in step 5 makes one -- an amortized "
@@ -91,12 +89,6 @@ HELP = {
                 "cost wall-clock. The per-batch splitter already handles the geometry tail, so reach "
                 "for this only if you see splitting on most batches. ⚠ Also part of the checkpoint "
                 "identity.",
-    "spont": "Path to the recorded spontaneous/passive (undriven) trace (.csv or .npy; last column "
-             "= values).",
-    "forced": "Path to the recorded forced (driven) hair-bundle trace (.csv or .npy; last column = "
-              "values).",
-    "forcing": "The value of this sinusoidal-drive parameter used in the forced recording, in the "
-               "shown units.",
     "chi_f0": "Non-dimensional drive amplitude for every χ probe, FIXED BY MEASUREMENT (config.CHI_F0: "
               "the largest amplitude that is still reproducible everywhere in the band while the "
               "bundle runs free -- the measurement record is the comment beside it in config.py). "
@@ -108,12 +100,6 @@ HELP = {
                  "is FIXED BY MEASUREMENT (config.CHI_FREQ_BOUNDS): it fixes the encoder's frequency "
                  "normalisation, so a different band means editing config.py deliberately, for every "
                  "future run, and retraining.",
-    "chi_f0_si": "The physical drive amplitude of the forced recordings, one value for every probe. "
-                 "χ is the response over this drive, but an oscillating bundle does not respond "
-                 "linearly to it, so the |χ| a recording gives depends on the amplitude too. Training "
-                 "drove every probe at config.CHI_F0 times the force scale, which models an "
-                 "experimenter who scales the drive to the cell; nothing checks the value typed here "
-                 "against it.",
     "bounds_source": "Pick a bounds file, or edit the numbers directly. Direct entry starts FROM the "
                      "selected file, because the parameter names and their order are fixed by the model "
                      "(simulators bind parameter columns by position) — only the numbers are yours to "

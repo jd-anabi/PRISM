@@ -1187,8 +1187,8 @@ class PosteriorPanel(StepPage):
     # ── what is remembered ──
     def restore_settings(self, qs) -> None:
         """The trainings and the time for each the last training started with, put back in their boxes, never read
-        anywhere else, and the posterior last checked, which Home's "Continue with these" loads too, put back as the
-        list's choice, never loaded; each marked kept from last time until it is touched. A count that is no whole number
+        anywhere else, and the set posterior last in use or last checked, which Home's "Continue with these" loads too,
+        put back as the list's choice, never loaded; each marked kept from last time until it is touched. A count that is no whole number
         from 1 to 8, a time that is no positive number of seconds, and a posterior no longer listed, are passed over."""
         posterior = settings.get_str(qs, SETS_POSTERIOR_KEY, "")
         self.post_picker.restore_key(posterior)

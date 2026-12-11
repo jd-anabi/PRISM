@@ -2903,10 +2903,11 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
     """The press holds nothing new: the posterior held stays in use through the run. The posterior the run returns comes
     into use while the run is still live, made with the very configuration and prior the press handed the run, for the
     experiment step 1 holds: what depended on the posterior held goes with it, the states are said once, on the window's
-    thread, and the observation held stays. The run remembers nothing of it: a posterior trained on sets of recordings
-    is remembered by the press that checks it, the one writer of its key, and not as today's posterior last in use. At
-    the run's end the name and the note are emptied, "In use" names the new posterior from its record, and the way to
-    Checks stands."""
+    thread, and the observation held stays. The posterior is remembered as the set posterior last in use as it comes
+    into use, never as today's posterior last in use, so that a window opened next from the same settings file puts it
+    back as the choice of the Training step's list of saved posteriors, though it was never checked. At the run's end
+    the name and the note are emptied, "In use" names the new posterior from its record, and the way to Checks
+    stands."""
     import threading
     from core.artifacts import default_store
     from core.gui import settings as st
@@ -2946,7 +2947,10 @@ def test_a_posterior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypa
         assert set(threads) == {threading.main_thread()}
         qs = st.settings()
         qs.sync()
-        assert (qs.value(POSTERIOR_KEY), qs.value(SETS_POSTERIOR_KEY)) == (None, None)
+        assert (qs.value(POSTERIOR_KEY), qs.value(SETS_POSTERIOR_KEY)) == (None, ident)
+        from core.gui.panels.inference.posterior_tab import PosteriorPanel
+        from tests._fixtures import build_part
+        assert build_part(PosteriorPanel, screen=screen).post_picker.key() == ident, "not put back at the next launch"
         assert page.in_use.line_text() == "In use: retrain_2"
         assert page.in_use.sentence.plain_text() == (
             "One training, for the experiment development, trained with retrain_prior. Saved as a record.")
@@ -4103,44 +4107,55 @@ def test_the_checks_page_reads_once_and_never_while_a_run_is_live(tmp_path, monk
 
 
 # ── the fifth step, Inference ──
-def _a_posterior(cfg, prior_id, *, narrowed_around=None):
-    """A posterior held, as a stand-in that says what Inference reads of one: of ``cfg``'s kind of observation and
-    twelve slots, trained with the prior ``prior_id``; narrowed around the observation ``narrowed_around`` when it is
-    handed."""
-    return SimpleNamespace(
-        kind="posterior", id="20261003T031200", name="retrain_posterior",
-        manifest=SimpleNamespace(parents={"prior": prior_id, "observation": narrowed_around},
-                                 body={"mode": cfg.observation_mode, "conditioning": {"chi_k_pad": 12}}, config={},
-                                 created="2026-10-03T03:12:00+00:00"),
-        posterior=SimpleNamespace(x_obs_digest="d" * 16 if narrowed_around else None, truncation=None))
-
-
 @contextlib.contextmanager
-def _fifth_step(tmp_path, monkeypatch, *, chi=False, narrowed=False, own_prior=True, posterior=True):
-    """Inference in a whole window in sight, off the screen, on the test's own clock and store: the first step applied;
-    a real Nadrowski configuration of the master bounds file, of the frequency response with ``chi``, and a prior of it
-    in use; a posterior of it held unless ``posterior`` is False, narrowed around the observation cell_a with
-    ``narrowed``, trained with that prior unless ``own_prior`` is False; the page read, and both inference stages
-    stand-in runs: (window, screen, page, the two stand-ins by the mode that starts each)."""
-    from core import orchestrator
+def _fifth_step(tmp_path, monkeypatch, *, narrowed=False, posterior=True):
+    """Inference in a whole window in sight, off the screen, on the test's own clock and store: step 1 holding a draft
+    of the typed model, its configuration on the twin's master bounds file and a real prior made for the twin in use; a
+    posterior on sets of recordings trained from that prior for the development experiment held unless ``posterior`` is
+    False, narrowed with ``narrowed`` around the observation cell_a, of digest dddd...; every cell taken as fitting the
+    bounds file; the bench experiments written to a folder of the test's own; the page read; both inference stages
+    stand-in runs, and the observation a run returns read back from ``runs["observations"]``, by its id: (window,
+    screen, page, the two stand-ins by the mode that starts each, with that map)."""
+    from core import cli, config, experiments
     from core.artifacts import ArtifactStore, default_store, use_store
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from core.refusals import Refusal
+    from core.SBI import set_inference
+    from tests._fixtures import TYPED_MODEL, set_posterior_record
     from tests._runs import StandIn
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: [])
+    monkeypatch.setattr(config, "bench_experiments_folder", lambda model: tmp_path / "bench" / str(model).lower())
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
-        window, screen, first = _shown_first_step(tmp_path)
-        assert first.apply_quietly("NADROWSKI", {"chi_mode": chi})
-        cfg = _nad_cfg(chi_mode=chi)
-        prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
-        around = _an_observation("cell_a") if narrowed else None
-        held = _a_posterior(cfg, prior.id if own_prior else "20260101T000000", narrowed_around=around)
-        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior,
-                                    posterior=held if posterior else None)
+        window, screen, _first = _shown_first_step(tmp_path)
+        cfg, prior = _typed_held(screen)
+        held = None
+        if posterior:
+            shape, region, parents = {}, None, {}
+            if narrowed:
+                from core.SBI.truncate import TruncationRegion
+                parents = {"observation": _an_observation("cell_a")}
+                shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
+                                                                        n_latent=4, x_obs_digest="d" * 16)}
+                region = SimpleNamespace(observation_digest="d" * 16)
+            ident = set_posterior_record(default_store(), cfg, prior=prior.id, name="retrain_posterior",
+                                         experiment="development", parents=parents, **shape).id
+            development = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development.json")
+            held = SimpleNamespace(kind="posterior", id=ident, name="retrain_posterior",
+                                   manifest=default_store().get("posterior", ident), experiment=development,
+                                   region=region)
+        screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=held)
         screen.refresh_gates()
         window.go_to("inference", "infer")
         page = screen.infer_panel
-        runs = {"simulated": StandIn(word="Inference"), "recordings": StandIn(word="Inference")}
-        monkeypatch.setattr(orchestrator, "simulated_inference", runs["simulated"])
-        monkeypatch.setattr(orchestrator, "experimental_inference", runs["recordings"])
+        runs = {"cell": StandIn(word="Inference"), "recordings": StandIn(word="Inference"), "observations": {}}
+        monkeypatch.setattr(set_inference, "infer_cell_sets", runs["cell"])
+        monkeypatch.setattr(set_inference, "infer_sets", runs["recordings"])
+
+        def read_back(_store, _cfg, ref):
+            if ref not in runs["observations"]:
+                raise Refusal(f"no observation {ref!r} is in Records.", field="observation")
+            return runs["observations"][ref]
+        monkeypatch.setattr(set_inference, "load_set_observation", read_back)
         page.read_facts()
         yield window, screen, page, runs
 
@@ -4151,116 +4166,104 @@ def _shown(page) -> set:
 
 
 def _ready(page, tmp_path, *, mode) -> None:
-    """Every row of ``mode`` given: a cell file of the model, or the recordings the posterior reads, a length and the
-    drive; the observation named."""
-    rows = page.form.rows
+    """Every row of ``mode`` given: a cell file of the model in use, or a table of a spontaneous recording and one driven
+    by a tone of 31.64 Hz, each 2 s at the frame interval the posterior was trained at; the observation named cell_b."""
+    import numpy as np
     page.modes.set_value(mode)
-    rows["t_obs"].widget.setText("4.5")
     page.names.other_name.setText("cell_b")
-    if mode == "simulated":
-        page.cell_picker.restore_key("master_spont.txt")
-        return
-    for stem in ("spont.npy", "forced.npy", "driven.npy"):
-        (tmp_path / stem).touch()
-    rows["recording_spont"].widget.edit.setText(str(tmp_path / "spont.npy"))
-    if page.kind() == "forced":
-        rows["recording_forced"].widget.edit.setText(str(tmp_path / "forced.npy"))
-        for key, text in (("drive_amplitude", "1.5"), ("drive_frequency", "5"), ("drive_phase", "0"),
-                          ("drive_offset", "0")):
-            rows[key].widget.setText(text)
-    else:
-        rows["chi_f0_si"].widget.setText("1.0")
-        row = page.driven.rows()[0]
-        row.path.edit.setText(str(tmp_path / "driven.npy"))
-        row.hz.setText("12.5")
+    if mode == "cell":
+        page.cell_picker.restore_key("master_spont_tier1.txt")
+    elif not page.groups.drives():
+        for stem, seed in (("quiet", 1), ("tone", 2)):
+            np.save(tmp_path / f"{stem}.npy", 3.0 + np.random.default_rng(seed).normal(0.0, 0.5, 2000))
+        page.groups.spontaneous.table.rows()[0].path.set_value(str(tmp_path / "quiet.npy"))
+        drive = page.groups.add_drive(1)
+        drive.frequencies[0].setText("31.64")
+        drive.amplitudes[0].setText("2e-12")
+        drive.table.rows()[0].path.set_value(str(tmp_path / "tone.npy"))
+        page.every.setText("1")
+    page.read_facts()
 
 
 def _made(name="cell_b") -> tuple:
-    """What an inference's run returns, as stand-ins that say what a page reads of them: the observation ``name`` and
-    the inference made on it."""
+    """What a narrowing round's or today's inference's run returns, as stand-ins that say what a page reads of them: the
+    observation ``name`` and the inference made on it."""
     return (SimpleNamespace(kind="observation", id="20261113T140000", name=name, manifest=None, path=None),
             SimpleNamespace(kind="inference", id="20261113T140001", name="", manifest=None, path=None, results={}))
 
 
+def _an_inference(observation: str, *, name="", results=None):
+    """What an inference's run on sets of recordings returns, as a stand-in that says what the page reads of it: its
+    record, named ``name``, made on the observation ``observation`` (its id), holding ``results``."""
+    return SimpleNamespace(kind="inference", id="20261113T150000", name=name, results=results or {},
+                           manifest=SimpleNamespace(parents={"observation": observation}, created=None, figures=[]))
+
+
+def _observation_read(made: str, name: str, *, digest=None):
+    """The observation of id ``made`` an inference's run saved as ``name``, as the page reads it back: of sets of
+    recordings, of digest ``digest``, its one recording spontaneous and 2 s long."""
+    return SimpleNamespace(kind="observation", id=made, name=name, digest=digest,
+                           manifest=SimpleNamespace(body={"mode": "sets"}, created=None, parents={}),
+                           recordings=(SimpleNamespace(condition=None, length=2.0),))
+
+
 def _run_ends(stand_in, payload=None) -> None:
-    """The stand-in run ``stand_in`` returns ``payload`` (an inference's two records, by default), and has ended."""
+    """The stand-in run ``stand_in`` returns ``payload`` (an inference made on no observation in Records, by default),
+    and has ended."""
     from core.gui.run.controller import controller
     from tests._runs import turn_until
-    stand_in.release(_made() if payload is None else payload)
+    stand_in.release(_an_inference("20261113T140000") if payload is None else payload)
     turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
 
 
-def test_the_two_modes_never_mix_and_the_second_shows_the_posteriors_form(tmp_path, monkeypatch):
-    """The two modes, both named at the top of the form: a simulated cell shows its rows alone, and the recordings of
-    the posterior in use show theirs alone, named on the page: one driven recording and its drive, or a frequency
-    response's table and its drive amplitude. What one mode was given is never passed by the other: a simulated cell's
-    call holds no recording, and the recordings' call no cell."""
-    from core import orchestrator
-    for chi, rows, reads in ((False, {"recording_spont", "recording_forced", "drive_amplitude", "drive_frequency",
-                                      "drive_phase", "drive_offset"}, "This posterior reads one driven recording."),
-                             (True, {"recording_spont", "recording_probe", "chi_f0_si"},
-                              "This posterior reads a frequency response.")):
-        (tmp_path / str(chi)).mkdir()
-        with _fifth_step(tmp_path / str(chi), monkeypatch, chi=chi) as (_window, _screen, page, runs):
-            assert [button.text() for button in page.modes.buttons.values()] == ["A simulated cell",
-                                                                                 "Your own recordings"]
-            assert page.form.rows["infer_mode"].label_text() == "Run on"
-            assert page.mode() == "simulated" and _shown(page) == {"infer_mode", "cell", "cell_typed", "t_obs",
-                                                                     "n_samples"}
-            assert page.reads_line.isHidden()
-            _ready(page, tmp_path, mode="simulated")
-            _ready(page, tmp_path, mode="recordings")
-            assert _shown(page) == {"infer_mode", "t_obs", "n_samples", *rows}, (chi, _shown(page))
-            assert page.reads_line.plain_text() == reads
-            page._main_clicked()
-            assert runs["recordings"].started.wait(5), (chi, page.foot.reason.text())
-            args, kwargs = runs["recordings"].calls[-1]
-            assert not {"cell", "gt_values"} & set(kwargs) and args[2].spont.endswith("spont.npy"), kwargs
-            _run_ends(runs["recordings"])
-            page.modes.set_value("simulated")
-            page.names.other_name.setText("cell_c")      # the run's end emptied the name its records now hold
-            page.read_facts()
-            page._main_clicked()
-            assert runs["simulated"].started.wait(5), (chi, page.foot.reason.text())
-            args, kwargs = runs["simulated"].calls[-1]
-            assert kwargs["cell"].endswith("master_spont.txt") and not any(
-                "npy" in str(value) for value in kwargs.values()), kwargs
-            _run_ends(runs["simulated"])
-            assert orchestrator.simulated_inference is runs["simulated"]
-
-
-def test_with_no_posterior_the_second_mode_says_why_in_place_of_a_form(tmp_path, monkeypatch):
-    """With no posterior in use, "Your own recordings" shows no form, since the form is the one the posterior reads: the
-    page says so in its place, and the start is greyed with the reason, a step a person can take."""
-    with _fifth_step(tmp_path, monkeypatch, posterior=False) as (_window, _screen, page, _runs):
+def test_the_two_modes_never_mix_and_each_shows_its_own_rows(tmp_path, monkeypatch):
+    """The two modes, both named at the top of the form: the recordings show the table, its frame interval and the
+    saved experiments to fill it from, and a simulated cell its file and the design it is simulated at, each mode's rows
+    alone. What one mode was given is never passed by the other: the recordings' call holds the experiment the table
+    was saved as and each recording read, and no cell; a simulated cell's call the design and the cell, and no
+    recording."""
+    from core import config
+    from core.SBI import set_inference
+    from tests._fixtures import TYPED_MODEL
+    with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, runs):
+        assert [button.text() for button in page.modes.buttons.values()] == ["Your recordings", "A simulated cell"]
+        assert page.form.rows["infer_mode"].label_text() == "Run on"
         page.modes.set_value("recordings")
-        page.redraw()
-        assert _shown(page) == {"infer_mode", "n_samples"}, _shown(page)
-        assert page.reads_line.plain_text() == "The form depends on the posterior. Load or train one in step 3."
-        said = [(fact.kind, fact.sentence) for fact in page.facts_from_form()]
-        assert ("lock", "Needs a posterior: train one in step 3, or load a saved one.") in said, said
-        assert page.foot.reason.text().startswith("Cannot start yet: needs a posterior"), page.foot.reason.text()
-        assert not page.foot.main_button.isEnabled()
-
-
-def test_the_recording_length_and_drive_amplitude_open_blank_at_every_launch(tmp_path, monkeypatch):
-    """The recording length and the drive amplitude open blank at every launch, and so does every row of the drive: an
-    inference started with them writes none of them, and the keys an older page wrote of them are read by nothing."""
-    from core.gui import settings as st
-    with _fifth_step(tmp_path, monkeypatch, chi=True) as (_window, _screen, page, runs):
+        assert {"frame_interval", "recordings", "bench"} <= _shown(page) and not {"cell", "design"} & _shown(page)
+        page.modes.set_value("cell")
+        assert {"cell", "design"} <= _shown(page) and not {"frame_interval", "recordings", "bench"} & _shown(page)
         _ready(page, tmp_path, mode="recordings")
         page._main_clicked()
-        assert runs["recordings"].started.wait(5)
+        assert runs["recordings"].started.wait(5), page.foot.reason.text()
+        args, kwargs = runs["recordings"].calls[-1]
+        assert args[:2] == (screen.session.cfg, screen.session.posterior), args
+        assert args[2].name == "cell_b" and [type(one) for one in args[3]] == [set_inference.GivenRecording] * 2
+        assert [str(one.path).rsplit("\\", 1)[-1].rsplit("/", 1)[-1] for one in args[3]] == ["quiet.npy", "tone.npy"]
+        assert "cell" not in kwargs and not any(str(arg).endswith(".txt") for arg in args), kwargs
         _run_ends(runs["recordings"])
-    held = st.settings()
-    written = [key for key in held.allKeys() if key.startswith("inference_infer/")]
-    assert written and not [key for key in written if "tobs" in key or "t_obs" in key or "f0" in key], written
-    for old in ("sim_tobs", "exp_tobs", "chi_tobs", "chi_f0_si"):
-        held.setValue(f"inference_infer/{old}", "7.5")
-    held.sync()
-    again = build_inference().infer_panel
-    blank = ("t_obs", "chi_f0_si", "drive_amplitude", "drive_frequency", "drive_phase")
-    assert [again.form.rows[key].widget.text() for key in blank] == [""] * len(blank)
+        page.names.other_name.setText("cell_c")      # the run's end emptied the name its records now hold
+        _ready(page, tmp_path, mode="cell")
+        page.names.other_name.setText("cell_c")
+        page.read_facts()
+        page._main_clicked()
+        assert runs["cell"].started.wait(5), page.foot.reason.text()
+        args, kwargs = runs["cell"].calls[-1]
+        assert args[2].name == "bench" and str(args[3]) == str(config.cells_folder(TYPED_MODEL)
+                                                               / "master_spont_tier1.txt"), args
+        assert not any("npy" in str(value) for value in (*args, *kwargs.values())), (args, kwargs)
+        _run_ends(runs["cell"])
+
+
+def test_with_no_posterior_the_start_says_why(tmp_path, monkeypatch):
+    """With no posterior in use, either mode's start is greyed with the reason, a step a person can take."""
+    with _fifth_step(tmp_path, monkeypatch, posterior=False) as (_window, _screen, page, _runs):
+        for mode in ("recordings", "cell"):
+            page.modes.set_value(mode)
+            page.redraw()
+            said = [(fact.kind, fact.sentence) for fact in page.facts_from_form()]
+            assert ("lock", "Needs a posterior: train one in step 3, or load a saved one.") in said, said
+            assert page.foot.reason.text().startswith("Cannot start yet: needs a posterior"), page.foot.reason.text()
+            assert not page.foot.main_button.isEnabled()
 
 
 def test_the_observation_must_be_named_and_the_inference_need_not_be(tmp_path, monkeypatch):
@@ -4269,7 +4272,7 @@ def test_the_observation_must_be_named_and_the_inference_need_not_be(tmp_path, m
     row in the window's words once it has been read."""
     from tests._fixtures import qt_app as _qt_app
     with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
-        _ready(page, tmp_path, mode="simulated")
+        _ready(page, tmp_path, mode="cell")
         page.names.other_name.setText("")
         page.redraw()
         said = [(fact.kind, fact.sentence, fact.blocks) for fact in page.facts_from_form()]
@@ -4290,125 +4293,60 @@ def test_the_observation_must_be_named_and_the_inference_need_not_be(tmp_path, m
         assert page.foot.main_button.isEnabled(), page.foot.reason.text()
 
 
-@pytest.mark.parametrize("mode", ["simulated", "recordings"])
-def test_a_narrowed_posterior_asks_at_every_run_in_both_modes(mode, tmp_path, monkeypatch):
-    """A posterior narrowed around one observation asks before every inference, in both modes, the question's words
-    exact for each, "Cancel" preselected: "Cancel" starts nothing; "Run inference anyway" hands the run the consent to
-    run on another observation; and the next press asks again, for the answer is never kept."""
-    from core.artifacts import Accept
-    from core.gui.step_facts import EXTRAPOLATION_TEXT, SAME_RECORDINGS_TEXT, SIMULATED_NEVER_TEXT
-    with _fifth_step(tmp_path, monkeypatch, narrowed=True) as (_window, _screen, page, runs):
-        _ready(page, tmp_path, mode=mode)
-        forget_asked()
-        page._main_clicked()
-        said = asked()
-        beneath = f"{SIMULATED_NEVER_TEXT if mode == 'simulated' else SAME_RECORDINGS_TEXT} {EXTRAPOLATION_TEXT}"
-        assert (said.title, said.sentence, said.beneath, said.answers, said.default) == (
-            "Run on another observation?",
-            "This posterior is valid only near the observation it was narrowed around, cell_a.", beneath,
-            ("Run inference anyway", "Cancel"), "Cancel"), said
-        assert not runs[mode].started.is_set(), "Cancel started a run"
-        choose(monkeypatch, words="Run inference anyway")
-        page._main_clicked()
-        assert runs[mode].started.wait(5)
-        assert runs[mode].calls[-1][1]["accept"] == Accept(other_observation=True)
-        _run_ends(runs[mode])
-        page.names.other_name.setText("cell_c")          # the run's end emptied the name its records now hold
-        page.read_facts()
-        forget_asked()
-        choose(monkeypatch)
-        page._main_clicked()
-        assert [box.title for box in all_asked()] == ["Run on another observation?"], "the answer was kept"
-        assert len(runs[mode].calls) == 1
-
-
-def test_the_inference_page_reads_the_model_in_use_alone(tmp_path, monkeypatch):
-    """With a Hopf configuration in use beside Nadrowski's cells and a Nadrowski cell remembered, the list of cells is
-    Hopf's and the remembered cell is not chosen; the drive's rows are Hopf's, its second amplitude among them. Back to
-    Nadrowski, its own again: its cells, the cell remembered for it, and its drive."""
-    from core import cli, registry
-    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
-    from core.gui.remembered import CELL_KEY, CELL_MODEL_KEY
+@pytest.mark.parametrize("own", [True, False], ids=["its own model", "another model"])
+def test_a_remembered_cell_is_chosen_again_only_for_the_model_it_is_a_cell_of(own, tmp_path, monkeypatch):
+    """A cell file is remembered with the model it is a cell of, and chosen again only for that model: one remembered
+    for the model in use is chosen in its list, the list of the model's own folder; one remembered for another model is
+    not, though the folder holds a file of that name."""
+    from core import config
     from core.gui import settings as st
+    from core.gui.remembered import SET_CELL_KEY, SET_CELL_MODEL_KEY
+    from tests._fixtures import TYPED_MODEL
     held = st.settings()
-    held.setValue(CELL_KEY, "master_spont.txt")
-    held.setValue(CELL_MODEL_KEY, "NADROWSKI")
+    held.setValue(SET_CELL_KEY, "master_weak.txt")
+    held.setValue(SET_CELL_MODEL_KEY, TYPED_MODEL if own else "HOPF")
     held.sync()
-    hopf = cli.make_sim_config("HOPF", VALID_LABELS[VALID_MODELS.index("HOPF")], registry.state_dep_drift("HOPF"),
-                               str(bounds_folder("hopf") / "cell.txt"))
-    with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, _runs):
-        nadrowski = screen.session.cfg
-        assert (page.cell_picker.base_path, page.cell_picker.key()) == (cells_folder("NADROWSKI"), "master_spont.txt")
-        for cfg, model, cells, chosen, drives in (
-                (hopf, "hopf", ["cell.txt"], "", {"drive_amplitude", "drive_amp_y", "drive_frequency", "drive_phase",
-                                                  "drive_offset"}),
-                (nadrowski, "nadrowski", None, "master_spont.txt", {"drive_amplitude", "drive_frequency",
-                                                                    "drive_phase", "drive_offset"})):
-            screen.session.draft.model = cfg.model
-            screen.session.cfg = cfg
-            screen.session.posterior = _a_posterior(cfg, screen.session.inf_prior.id)
-            screen.refresh_gates()
-            page.read_facts()
-            combo = page.cell_picker.combo
-            listed = [combo.itemData(at) for at in range(combo.count())]
-            assert page.cell_picker.base_path == cells_folder(model) and (cells is None or listed == cells), (
-                model, listed)
-            assert page.cell_picker.key() == chosen, (model, page.cell_picker.key())
-            page.modes.set_value("recordings")
-            shown = {key for key in _shown(page) if key.startswith("drive_")}
-            assert shown == drives, (model, shown)
-            page.modes.set_value("simulated")
+    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
+        combo = page.cell_picker.combo
+        assert page.cell_picker.base_path == config.cells_folder(TYPED_MODEL)
+        assert "master_weak.txt" in [combo.itemData(at) for at in range(combo.count())]
+        assert page.cell_picker.key() == ("master_weak.txt" if own else ""), page.cell_picker.key()
 
 
 def test_the_remembered_rows_are_written_when_an_inference_starts_and_never_at_closing(tmp_path, monkeypatch):
     """What an inference started with is written once its run has started, each key at that moment and at no other: the
-    mode, a simulated cell's file with its model, the recordings' paths under the kind they are read as and the driven
-    recordings, how many and each one; nothing as the form is filled in or a choice is made, and nothing at closing."""
+    mode, the posterior in use, and a simulated cell's file with its model and the design, or the table's files and
+    drives; nothing as the form is filled in or a choice is made, and nothing at closing."""
     from PySide6.QtCore import QSettings
+    from tests._fixtures import TYPED_MODEL
     written = []
     kept = QSettings.setValue
     monkeypatch.setattr(QSettings, "setValue", lambda qs, key, value: (
         written.append(f"{qs.group()}/{key}" if qs.group() else key), kept(qs, key, value))[1])
-    plans = ["plans/last_used/nadrowski", "plans/last_used_at/nadrowski"]
-    for chi in (False, True):
-        (tmp_path / str(chi)).mkdir()
-        with _fifth_step(tmp_path / str(chi), monkeypatch, chi=chi) as (window, _screen, page, runs):
-            written.clear()
-            _ready(page, tmp_path, mode="simulated")
-            page.read_facts()
-            assert written == [], "a choice of Inference was written as it was made"
-            page._main_clicked()
-            assert runs["simulated"].started.wait(5)
-            assert sorted(set(written)) == ["inference_infer/cell", "inference_infer/cell_model",
-                                            "inference_infer/infer_mode", *plans], written
-            _run_ends(runs["simulated"])
-            written.clear()
-            _ready(page, tmp_path, mode="recordings")
-            page._main_clicked()
-            assert runs["recordings"].started.wait(5)
-            recordings = (["inference_infer/chi_spont", "inference_infer/driven/0/file",
-                           "inference_infer/driven/0/frequency", "inference_infer/driven/size"] if chi else
-                          ["inference_infer/exp_forced", "inference_infer/exp_spont"])
-            assert sorted(set(written)) == sorted(["inference_infer/infer_mode", *recordings, *plans]), written
-            _run_ends(runs["recordings"])
-            written.clear()
-            window._save_state()
-            assert not [key for key in written if key.startswith("inference_infer/")], written
-
-
-def test_a_remembered_cell_of_another_model_is_not_selected(tmp_path, monkeypatch):
-    """A cell file is remembered with the model it is a cell of, and chosen again only for that model: one remembered
-    for Hopf is not chosen in Nadrowski's list, though Nadrowski's folder holds a file of that name."""
-    from core.gui.remembered import CELL_KEY, CELL_MODEL_KEY
-    from core.gui import settings as st
-    held = st.settings()
-    held.setValue(CELL_KEY, "master_spont.txt")
-    held.setValue(CELL_MODEL_KEY, "HOPF")
-    held.sync()
-    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
-        combo = page.cell_picker.combo
-        assert "master_spont.txt" in [combo.itemData(at) for at in range(combo.count())]
-        assert page.cell_picker.key() == "", "a cell remembered for another model was chosen"
+    plans = [f"plans/last_used/{TYPED_MODEL.lower()}", f"plans/last_used_at/{TYPED_MODEL.lower()}"]
+    with _fifth_step(tmp_path, monkeypatch) as (window, _screen, page, runs):
+        written.clear()
+        _ready(page, tmp_path, mode="cell")
+        assert written == [], "a choice of Inference was written as it was made"
+        page._main_clicked()
+        assert runs["cell"].started.wait(5), page.foot.reason.text()
+        assert sorted(set(written)) == sorted(["inference_sets/infer/cell", "inference_sets/infer/cell_model",
+                                               "inference_sets/infer/design", "inference_sets/infer/mode",
+                                               "inference_sets/posterior", *plans]), written
+        _run_ends(runs["cell"])
+        written.clear()
+        _ready(page, tmp_path, mode="recordings")
+        page.names.other_name.setText("cell_c")
+        page.read_facts()
+        assert written == [], "a choice of Inference was written as it was made"
+        page._main_clicked()
+        assert runs["recordings"].started.wait(5), page.foot.reason.text()
+        assert sorted(set(written)) == sorted(["inference_sets/infer/mode", "inference_sets/infer/recordings",
+                                               "inference_sets/posterior", *plans]), written
+        _run_ends(runs["recordings"])
+        written.clear()
+        window._save_state()
+        assert not [key for key in written if key.startswith("inference_sets/infer/")], written
 
 
 def test_the_cell_check_runs_in_the_reading_and_never_while_a_run_is_live(tmp_path, monkeypatch):
@@ -4420,13 +4358,13 @@ def test_the_cell_check_runs_in_the_reading_and_never_while_a_run_is_live(tmp_pa
     from tests._runs import StandIn, start_run, turn_until
     checked = []
     real = cli.validate_gt_file
-    monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: (checked.append(path), real(cfg, path))[1])
     with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, _runs):
-        checked.clear()
-        page.cell_picker.restore_key("master_spont.txt")
+        monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: (checked.append(path), real(cfg, path))[1])
+        page.modes.set_value("cell")
+        page.cell_picker.restore_key("master_spont_tier1.txt")
         assert checked == [], "the cell was checked as it was chosen"
         page.read_timer.timeout.emit()
-        assert [path.endswith("master_spont.txt") for path in checked] == [True], checked
+        assert [path.endswith("master_spont_tier1.txt") for path in checked] == [True], checked
         stand_in = StandIn(word="Other run")
         start_run(screen.prior_panel, stand_in)
         page.cell_picker.restore_key("master_weak.txt")
@@ -4439,78 +4377,67 @@ def test_the_cell_check_runs_in_the_reading_and_never_while_a_run_is_live(tmp_pa
         assert len(checked) == 2 and checked[-1].endswith("master_weak.txt"), checked
 
 
-def _a_record(folder, figures, **fields):
-    """A record an inference's run returns, as a stand-in that says what the page reads of it: ``fields``, and its figures
-    by their files' names, each a small picture in ``folder``."""
-    from PySide6.QtGui import QImage
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in figures:
-        image = QImage(8, 6, QImage.Format_RGB32)
-        image.fill(0xFFFFFF)
-        image.save(str(folder / name))
-    return SimpleNamespace(manifest=SimpleNamespace(figures=list(figures)), path=folder, **fields)
+def _summary(page, *, truth=True) -> list:
+    """An inference's estimates, as its record holds them, of the first three parameters the configuration in use gives
+    a unit, the true value of each beside it with ``truth``, and an assumed input."""
+    names = list(page._units())[:3]
+    assert len(names) == 3, f"the configuration in use gives too few parameters a unit: {page._units()}"
+    made = [{"name": name, "q05": 0.11 * at, "median": 0.2345 * at, "q95": 0.4 * at, **({"truth": 0.2 * at}
+                                                                                        if truth else {})}
+            for at, name in enumerate(names, start=1)]
+    return made + [{"name": "T", "q05": 290.0, "median": 300.0, "q95": 310.0, "assumed": True,
+                    **({"truth": 300.0} if truth else {})}]
 
 
-#: An inference's estimates, as its record holds them: in the record's order, an assumed input among them.
-SUMMARY = [{"name": "k", "q05": 0.11, "median": 0.2345, "q95": 0.4, "assumed": False},
-           {"name": "x_scale", "q05": 20.0, "median": 30.5, "q95": 41.0, "assumed": False},
-           {"name": "t_scale", "q05": 2.5, "median": 3.1, "q95": 4.0, "assumed": False},
-           {"name": "T", "q05": 290.0, "median": 300.0, "q95": 310.0, "assumed": True}]
-
-
-def _inferred(page, tmp_path, *, mode="simulated", coverage=0.93, observation="cell_b", saved_as="cell_b", truth=True,
-              digest=None, summary=SUMMARY):
-    """Run an inference on ``page`` in ``mode`` to its end, its stand-in run returning an observation saved as
-    ``saved_as`` (asked ``observation``), and an inference saved as retrain_inf whose record holds ``summary``, the
-    truth when ``truth``, ``coverage`` and three figures; the observation's record holds its trace, and the observation
-    the digest ``digest``. The observation's id."""
-    from core import orchestrator
+def _inferred(page, runs, tmp_path, *, mode="cell", observation="cell_b", saved_as="cell_b", truth=True, digest=None,
+              summary=None):
+    """Run an inference on ``page`` in ``mode`` to its end, its stand-in run returning an inference saved as retrain_inf
+    on an observation saved as ``saved_as`` (asked ``observation``) of digest ``digest``, whose record holds ``summary``
+    (the page's own, the truth with ``truth``, by default) and its one recording read inside what the training saw. The
+    observation's id."""
     from core.gui.run.controller import controller
     from tests._runs import turn_until
     _ready(page, tmp_path, mode=mode)
     page.names.other_name.setText(observation)
     page.names.name.setText("retrain_inf")
     page.read_facts()
-    stand_in = orchestrator.simulated_inference if mode == "simulated" else orchestrator.experimental_inference
+    stand_in = runs[mode]
     page._main_clicked()
     assert stand_in.started.wait(5), page.foot.reason.text()
     made = _an_observation(saved_as or "unnamed_made_here")        # the observation the stage saves
-    held = _a_record(tmp_path / "observation", ["simulated_observation.png"], kind="observation", id=made,
-                     name=saved_as, digest=digest)
-    results = {"posterior_summary": summary, "ppc": {"coverage_90": coverage},
-               "ground_truth": {"k": 0.2, "x_scale": 31.0, "t_scale": 3.0, "T": 300.0} if truth else None}
-    inference = _a_record(tmp_path / "inference", ["posterior_predictive_check.png", "posterior_corner.png",
-                                                   "eye_test.png"],
-                          kind="inference", id="20261113T150000", name="retrain_inf", results=results)
-    stand_in.release((held, inference))
+    runs["observations"][made] = _observation_read(made, saved_as, digest=digest)
+    results = {"posterior_summary": _summary(page, truth=truth) if summary is None else summary, "n_samples": 1000,
+               "recordings": [{"recording": 1, "outside": False, "past_range": []}]}
+    stand_in.release(_an_inference(made, name="retrain_inf", results=results))
     turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
     return made
 
 
 def test_the_result_names_each_parameters_values_with_units_and_the_true_value(tmp_path, monkeypatch):
-    """After a simulated cell's inference the page says its result, read from the two records once the run is over: a
-    ruled table of each parameter's 5 %, 50 % and 95 % values in the record's order, an assumed input marked so, the
-    unit of each from the configuration in use, and the value the cell was simulated with; the corner figure first, then
-    the inference's other figures and the observation's trace, each captioned by its title; how much of the observation
-    the posterior predicts; and what was saved. The run's own figures stand on its run's page alone. The observation
-    comes into use."""
-    with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, _runs):
-        _inferred(page, tmp_path)
+    """After a simulated cell's inference the page says its result, read from its records once the run is over: a ruled
+    table of each parameter's 5 %, median and 95 % values in the record's order, an assumed input marked so, the unit of
+    each from the configuration in use, and the value the cell was simulated with; each recording read against what the
+    training saw; and what was saved. The observation comes into use, and its predictive check is offered beneath."""
+    from core.gui.step_facts import CHECK_OBSERVATION_WORDS
+    with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, runs):
+        _inferred(page, runs, tmp_path)
         table = page.result.table_words()
-        assert table.columns == ("Parameter", "5 %", "50 %", "95 %", "Unit", "True value")
-        assert table.rows == (("k", "0.11", "0.2345", "0.4", "", "0.2"),
-                              ("x_scale", "20", "30.5", "41", "nm", "31"),
-                              ("t_scale", "2.5", "3.1", "4", "ms", "3"),
-                              ("T (assumed input)", "290", "300", "310", "", "300")), table.rows
+        units = page._units()
+        names = [one["name"] for one in _summary(page)]
+        assert table.columns == ("Parameter", "5 %", "Median", "95 %", "Unit", "True value")
+        assert [row[0] for row in table.rows] == [*names[:3], "T (assumed input)"], table.rows
+        assert table.rows[0][1:4] == ("0.11", "0.2345", "0.4") and table.rows[0][5] == "0.2", table.rows
+        assert [row[4] for row in table.rows] == [units[name] for name in names[:3]] + [units.get("T", "")]
+        assert any(row[4] for row in table.rows), "no unit is said: nothing is tested"
         assert table.right == frozenset({1, 2, 3, 5})
-        assert [caption.text() for caption, _picture in page.result.pictures] == [
-            "Posterior corner", "Posterior predictive check", "Eye test", "Simulated observation"]
-        assert [(fact.kind, fact.sentence) for fact in page.result.sentences()] == [
-            ("info", "Of the observation's features, 93 % fall inside what the posterior predicts (90 % interval)."),
-            ("info", "Saved as the inference retrain_inf and the observation cell_b.")]
+        assert page.result.pictures == []
+        assert [(fact.kind, fact.sentence) for fact in page.result.sentences()][0] == (
+            "fine", "Recording 1 (spontaneous, 2 s): inside what the training saw.")
+        assert page.result.sentences()[-1].sentence.startswith("Saved as the inference retrain_inf and the observation")
         assert [step.words for step in page.result.next_steps()] == ["Narrow around this observation",
                                                                     "Run another inference"]
-        assert not page.result.isHidden() and page.figure_stack.isHidden()
+        assert not page.result.isHidden() and page.check_button.isVisibleTo(page)
+        assert page.check_button.text() == CHECK_OBSERVATION_WORDS
         assert getattr(screen.session.observation, "name", None) == "cell_b"
 
 
@@ -4518,6 +4445,10 @@ def test_the_result_names_each_parameters_values_with_units_and_the_true_value(t
 #: the window's least size.
 _LONG_NAMED = {"name": "the_ratio_of_the_bundles_stiffness_to_its_drag_at_the_lowest_frequency_the_drive_reaches",
                "q05": 1.0, "median": 2.0, "q95": 3.0, "assumed": False}
+
+#: An inference's estimates, as its record holds them, of short names that fit the block at the window's least size.
+_SHORT = [{"name": "k", "q05": 0.11, "median": 0.2345, "q95": 0.4},
+          {"name": "x_scale", "q05": 20.0, "median": 30.5, "q95": 41.0}]
 
 
 @pytest.mark.parametrize("factor", [1.0, 1.5])
@@ -4532,8 +4463,8 @@ def test_the_results_table_block_is_a_stop_of_the_tab_key_where_the_page_is_read
     from core.gui import design
     from tests._look_helpers import _settle, text_size
     from tests._window_helpers import in_front
-    with text_size(factor), _fifth_step(tmp_path, monkeypatch) as (window, _screen, page, _runs):
-        _inferred(page, tmp_path, summary=[*SUMMARY, _LONG_NAMED] if wide else SUMMARY)
+    with text_size(factor), _fifth_step(tmp_path, monkeypatch) as (window, _screen, page, runs):
+        _inferred(page, runs, tmp_path, summary=[*_SHORT, _LONG_NAMED] if wide else _SHORT)
         window.resize(design.scaled(900), design.scaled(600))
         _settle()
         block, after = page.result.table_block, page.result.next_buttons[0]
@@ -4560,40 +4491,39 @@ def test_the_results_table_block_is_a_stop_of_the_tab_key_where_the_page_is_read
             factor, [type(stop).__name__ for stop in walked])
 
 
-def test_the_coverage_sentence_is_left_out_when_the_record_holds_none(tmp_path, monkeypatch):
-    """A record that holds no share of the observation's features says nothing of it; recordings carry no truth, so the
-    table has no column for it; and an observation saved without the name it was asked, another record having taken
-    that name while the run went, is said so."""
-    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
-        _inferred(page, tmp_path, mode="recordings", coverage=None, observation="cell_b", saved_as="", truth=False)
-        assert page.result.table_words().columns == ("Parameter", "5 %", "50 %", "95 %", "Unit")
+def test_an_observation_saved_without_the_name_it_was_asked_is_said_so(tmp_path, monkeypatch):
+    """Recordings carry no truth, so the result's table has no column for it; and an observation saved without the name
+    it was asked, another record having taken that name while the run went, is said so."""
+    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
+        _inferred(page, runs, tmp_path, mode="recordings", observation="cell_b", saved_as="", truth=False)
+        assert page.result.table_words().columns == ("Parameter", "5 %", "Median", "95 %", "Unit")
         said = [(fact.kind, fact.sentence) for fact in page.result.sentences()]
-        assert not any("fall inside" in sentence for _kind, sentence in said), said
         assert said[-1] == ("warn", "It was saved without its name: 'cell_b' was taken while the run was going."), said
-        assert said[0][1].startswith("Saved as the inference retrain_inf and the observation Unnamed observation"), said
+        assert said[-2][1].startswith("Saved as the inference retrain_inf and the observation Unnamed observation"), said
 
 
 def test_narrow_around_this_observation_opens_the_round(tmp_path, monkeypatch):
     """"Narrow around this observation" opens the narrowing round with the observation just made chosen in its list,
     another observation listed before it; nothing is applied and no run starts. "Run another inference" stays on the
-    page, its result, its names and its note emptied."""
+    page, its result, its names and its note emptied, and the check beneath the result put away."""
     from core.gui.run.controller import controller
     with _fifth_step(tmp_path, monkeypatch) as (window, screen, page, runs):
         _an_observation("cell_a")
-        made = _inferred(page, tmp_path)
+        made = _inferred(page, runs, tmp_path)
         held = (screen.session.cfg, screen.session.inf_prior, screen.session.posterior, screen.session.observation)
-        calls = len(runs["simulated"].calls)
+        calls = len(runs["cell"].calls)
         page.result.next_buttons[0].click()
         assert window.current_place() == ("inference", "narrowing")
         assert screen.tsnpe_panel.obs_picker.key() == made, "the observation just made is not chosen on the round"
         assert (screen.session.cfg, screen.session.inf_prior, screen.session.posterior,
                 screen.session.observation) == held, "the round's opening changed what is in use"
-        assert not controller().is_live() and len(runs["simulated"].calls) == calls
+        assert not controller().is_live() and len(runs["cell"].calls) == calls
         window.go_to("inference", "infer")
         page.names.note.setText("a note")
         page.result.next_buttons[1].click()
         assert window.current_place() == ("inference", "infer") and page.result.isHidden()
         assert (page.names.name_value(), page.names.other_value(), page.names.note_value()) == ("", "", "")
+        assert not page.check_button.isVisibleTo(page)
 
 
 @pytest.mark.parametrize("narrowed, digest, offered", [
@@ -4607,9 +4537,9 @@ def test_narrow_around_this_observation_is_offered_only_where_the_round_can_use_
     that observation, by the rule the round greys its list of observations by: with a posterior no narrowing round made,
     or one narrowed around this same observation, by its digest; after an inference with a posterior narrowed around
     another, "Run another inference" alone."""
-    with _fifth_step(tmp_path, monkeypatch, narrowed=narrowed) as (_window, _screen, page, _runs):
+    with _fifth_step(tmp_path, monkeypatch, narrowed=narrowed) as (_window, _screen, page, runs):
         choose(monkeypatch, words="Run inference anyway")
-        _inferred(page, tmp_path, digest=digest)
+        _inferred(page, runs, tmp_path, digest=digest)
         assert tuple(step.words for step in page.result.next_steps()) == offered, page.result.next_steps()
 
 
@@ -4618,26 +4548,20 @@ def test_an_inference_that_returns_its_records_empties_the_names_and_the_note_it
     handed are emptied, as the Training step's are at its run's end, so that the next inference is not stopped by a name
     its own records now hold; a field whose words changed while the run went keeps what was typed since. The result
     stays on the page until a next step is pressed."""
-    from core import orchestrator
     from core.gui.run.controller import controller
     from tests._runs import turn_until
-    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
-        _ready(page, tmp_path, mode="simulated")
-        page.names.other_name.setText("cell_b")
+    with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
+        _ready(page, tmp_path, mode="cell")
         page.names.name.setText("retrain_inf")
         page.names.note.setText("a note")
         page.read_facts()
-        stand_in = orchestrator.simulated_inference
+        stand_in = runs["cell"]
         page._main_clicked()
         assert stand_in.started.wait(5), page.foot.reason.text()
         page.names.note.setText("another note")                    # typed while the run went
         made = _an_observation("cell_b")                            # the observation the stage saves
-        held = _a_record(tmp_path / "observation", ["simulated_observation.png"], kind="observation", id=made,
-                         name="cell_b")
-        inference = _a_record(tmp_path / "inference", ["posterior_corner.png"], kind="inference",
-                              id="20261113T150000", name="retrain_inf",
-                              results={"posterior_summary": SUMMARY, "ppc": {"coverage_90": 0.93}})
-        stand_in.release((held, inference))
+        runs["observations"][made] = _observation_read(made, "cell_b")
+        stand_in.release(_an_inference(made, name="retrain_inf", results={"posterior_summary": _summary(page)}))
         turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
         assert (page.names.name_value(), page.names.other_value(), page.names.note.text()) == (
             "", "", "another note"), "the names the run was handed still stand, or the note typed since went"
@@ -4655,17 +4579,17 @@ def test_an_inference_that_ends_once_its_observation_is_saved_empties_that_name(
     from core.gui.run.controller import controller
     from tests._runs import turn_until
     with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
-        _ready(page, tmp_path, mode="simulated")                    # the observation named cell_b
+        _ready(page, tmp_path, mode="cell")                         # the observation named cell_b
         page.names.name.setText("retrain_inf")
         page.names.note.setText("a note")
         page.read_facts()
         page._main_clicked()
-        assert runs["simulated"].started.wait(5), page.foot.reason.text()
+        assert runs["cell"].started.wait(5), page.foot.reason.text()
         if end.endswith("typed since"):
             page.names.other_name.setText("cell_c")
         _an_observation("cell_b")                                   # the observation the stage saved
         if end == "failed":
-            runs["simulated"].fail(RuntimeError("the sampler found no finite value"))
+            runs["cell"].fail(RuntimeError("the sampler found no finite value"))
         else:
             controller().request_stop()
         turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
@@ -4686,16 +4610,16 @@ def test_an_inference_name_taken_meanwhile_empties_the_observations_name_and_say
     from tests._fixtures import _nad_cfg
     from tests._runs import turn_until
     with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
-        _ready(page, tmp_path, mode="simulated")
+        _ready(page, tmp_path, mode="cell")
         page.names.name.setText("retrain_inf")
         page.read_facts()
         page._main_clicked()
-        assert runs["simulated"].started.wait(5), page.foot.reason.text()
+        assert runs["cell"].started.wait(5), page.foot.reason.text()
         _an_observation("cell_b")                                   # the observation the stage saved
         with default_store().create("inference", _nad_cfg(), name="retrain_inf") as writer:
             writer.body = {"results": {}}                           # the inference another program saved meanwhile
-        runs["simulated"].fail(Refusal("an inference named 'retrain_inf' already exists; rename or delete it first",
-                                       field="name"))
+        runs["cell"].fail(Refusal("an inference named 'retrain_inf' already exists; rename or delete it first",
+                                  field="name"))
         turn_until(qt_app(), lambda: not controller().is_live(), 10.0)
         assert page.names.other_value() == "", "the observation's name, now taken, still stands"
         said = page.in_use.said
@@ -4831,11 +4755,11 @@ def test_no_widget_an_inferences_or_a_rounds_run_end_makes_is_shown_as_a_window_
     from tests._look_helpers import _settle
     from tests._window_helpers import windows_of_their_own
     if step == "Inference":
-        with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, _runs):
+        with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
             with windows_of_their_own(monkeypatch) as shown:
-                _inferred(page, tmp_path)
+                _inferred(page, runs, tmp_path)
                 _settle()                                    # what the run's end asked for later has had its turn
-            made = (page.result.table_words() is not None, len(page.result.pictures) > 0)
+            made = (page.result.table_words() is not None, len(page.result.sentences()) > 0)
     else:
         with _sixth_step(tmp_path, monkeypatch) as (_window, _screen, page, run, made):
             _ready_round(page, made)
@@ -5227,58 +5151,17 @@ def test_the_round_lets_go_of_what_it_was_started_with_once_it_is_over(tmp_path,
         assert page._call is None, "the objects were kept after the question was answered"
 
 
-def test_the_inferences_run_names_the_kind_of_observation_apart_from_any_observation(tmp_path, monkeypatch):
-    """An inference's run hands its history the kind of observation it reads under its own key: "observation" names an
-    observation's id in every history, a narrowing round's among them."""
+def test_the_inferences_run_names_what_it_runs_on_apart_from_any_observation(tmp_path, monkeypatch):
+    """An inference's run hands its history what it runs on under its own key, the mode, and the cell or the table's
+    recordings: "observation" names an observation's id in every history, a narrowing round's among them."""
     from core.gui.run.controller import controller
     with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
-        _ready(page, tmp_path, mode="simulated")
+        _ready(page, tmp_path, mode="cell")
         page._main_clicked()
-        assert runs["simulated"].started.wait(5), page.foot.reason.text()
+        assert runs["cell"].started.wait(5), page.foot.reason.text()
         held = controller().model.spec.settings
-        assert held["observation_kind"] == page.kind() and "observation" not in held, held
-        _run_ends(runs["simulated"])
-
-
-def test_the_lengths_the_posterior_was_trained_on_come_from_its_record(tmp_path, monkeypatch):
-    """The line under the recording length names the lengths the posterior in use was trained on, from its record, in
-    the configuration's unit of time; a record that holds none names the usual range. A length above the longest is
-    said to need the posterior to extrapolate, from the same lengths."""
-    from core import config
-    with _fifth_step(tmp_path, monkeypatch) as (_window, screen, page, _runs):
-        per_second = float(screen.session.cfg.get_unit_conversion_factor("s"))
-        for record, (low, high) in (({"t_min_exp": 2.0 * per_second, "t_max_exp": 30.0 * per_second}, (2, 30)),
-                                    ({}, (config.T_MIN_EXP_S, config.T_MAX_EXP_S))):
-            screen.session.posterior.manifest.config = record
-            screen.refresh_gates()                  # as a posterior coming into use has it
-            page.form.rows["t_obs"].widget.setText(f"{high * 1.5:g}")
-            page.read_facts()
-            assert page.trained_line.plain_text() == f"The posterior was trained on lengths from {low:g} to {high:g} s."
-            said = [row.sentence.plain_text() for row in page.foot.facts.rows()]
-            assert [one for one in said if "extrapolate" in one and f"{high:g} s" in one], (record, said)
-            page.form.rows["t_obs"].widget.setText(f"{(low + high) / 2:g}")
-            page.read_facts()
-            assert not [one for one in (row.sentence.plain_text() for row in page.foot.facts.rows())
-                        if "extrapolate" in one], record
-
-
-def test_a_remembered_recording_is_put_back_once_and_never_over_a_box_emptied(tmp_path, monkeypatch):
-    """The spontaneous recording remembered for the kind of observation the posterior in use reads is put back once,
-    the first time the page knows that kind; a box the person has emptied since stays empty at every later gate."""
-    from core.gui import settings as st
-    from core.gui.remembered import SPONT_KEYS
-    qs = st.settings()
-    qs.setValue(SPONT_KEYS["chi"], str(tmp_path / "spont.npy"))
-    qs.sync()
-    with _fifth_step(tmp_path, monkeypatch, chi=True) as (_window, screen, page, _runs):
-        page.modes.set_value("recordings")
-        box = page.form.rows["recording_spont"].widget.edit
-        assert box.text().endswith("spont.npy"), box.text()
-        box.setText("")
-        for _ in range(2):
-            screen.refresh_gates()
-            page.read_facts()
-        assert box.text() == "", "a box the person emptied was filled again"
+        assert (held["mode"], held["cell"]) == ("cell", "master_spont_tier1.txt") and "observation" not in held, held
+        _run_ends(runs["cell"])
 
 
 # ── a kept narrowing round ──

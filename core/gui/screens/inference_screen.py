@@ -572,28 +572,33 @@ class InferenceScreen(QWidget):
 
     def take_posterior(self, loaded) -> None:
         """A posterior has come back from its run, a training's, a load's or a narrowing round's, made with the
-        configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, one
-        of today's design is remembered as the posterior last in use (a set posterior is remembered by the press that
-        checks it, the one writer of its key), and the gates and the states are worked out once. Called while the
-        run is still live, so it writes the session and nothing else reads: the Training step reads, and moves its list
-        to the posterior, when the run has ended. The posterior held before stays in use through the run."""
+        configuration and the prior held: what depended on the posterior held is let go, the new one comes into use, it
+        is remembered as the posterior last in use, a set posterior under the key of the new design and one of today's
+        under today's, so that a posterior trained and never checked is put back at the next launch, and the gates and
+        the states are worked out once. Called while the run is still live, so it writes the session and nothing else
+        reads: the Training step reads, and moves its list to the posterior, when the run has ended. The posterior held
+        before stays in use through the run."""
         session = self.session
         session.reset_downstream("posterior")
         session.posterior = loaded
         ident = getattr(loaded, "id", None)
-        # A set posterior is remembered by the press that checks it, the one writer of its key; today's here.
-        todays = not set_readings.is_sets(getattr(loaded, "manifest", None))
-        picks = [(remembered.POSTERIOR_KEY, ident)] if todays and isinstance(ident, str) and ident else []
+        sets = set_readings.is_sets(getattr(loaded, "manifest", None))
+        key = remembered.SETS_POSTERIOR_KEY if sets else remembered.POSTERIOR_KEY
+        picks = [(key, ident)] if isinstance(ident, str) and ident else []
         remembered.put_many(picks + self.last_used(getattr(getattr(session, "draft", None), "model", None)))
         self.refresh_gates()
 
     def take_observation(self, observation) -> None:
         """An observation has come back from an inference's run or a load: it comes into use, it is remembered as the
-        observation last in use, and the gates and the states are worked out once. Called while the run is still live,
-        so it writes the session and nothing else reads."""
+        observation last in use, one of sets of recordings under the key of the new design and one of today's under
+        today's, and the gates and the states are worked out once. Called while the run is still live, so it writes the
+        session and nothing else reads."""
         self.session.observation = observation
         ident = getattr(observation, "id", None)
-        picks = [(remembered.OBSERVATION_KEY, ident)] if isinstance(ident, str) and ident else []
+        body = getattr(getattr(observation, "manifest", None), "body", None)
+        sets = isinstance(body, dict) and body.get("mode") == "sets"
+        key = remembered.SETS_OBSERVATION_KEY if sets else remembered.OBSERVATION_KEY
+        picks = [(key, ident)] if isinstance(ident, str) and ident else []
         remembered.put_many(picks + self.last_used(getattr(getattr(self.session, "draft", None), "model", None)))
         self.refresh_gates()
 

@@ -45,7 +45,7 @@ session holds what it needs, and hovering over a greyed tab says what is missing
 | Prior | picks the bounds file, which builds the configuration and selects the observation mode, then builds or loads the prior with **Build / Load prior**; for a model trained on sets of recordings, from its twin's folder of bounds files, the prior built for the twin and screened by its stability screen | a model has been applied |
 | Posterior | trains or loads a posterior with **Train / Load posterior** | **Build / Load prior** has built the configuration; training also needs a loaded prior, loading a saved posterior does not |
 | Validate | checks a posterior trained on sets of recordings: the pass rule at each design, and the checks that inform | a prior; a posterior trained on sets of recordings for the pass rule and the two checks of it |
-| Infer | runs the posterior on a simulated cell or on recordings with **Run inference**, and records the observation | a posterior |
+| Infer | runs a posterior trained on sets of recordings on your recordings, grouped by drive, or on a cell simulated at one of the pass rule's designs, with **Run inference**, and records the observation | a posterior trained on sets of recordings |
 | TSNPE | a narrowing round around one observation with **Run TSNPE round** | as for Validate; the button also needs an observation in the tab's Observation picker, which lists the store's observation records (the Infer tab writes one each time it runs) |
 
 Validate needs the prior loaded on the Prior tab, not the drive prior: a configuration whose bounds
@@ -111,15 +111,16 @@ Only one run can be live in the whole window, because a run's output is captured
 - **Loading a narrowed posterior.** Picking a posterior that a narrowing round trained and pressing
   **Train / Load posterior** asks "Load a NON-AMORTIZED posterior?". The dialog names the region's
   HPD level, its directions and the observation it was drawn around, and says what follows: Validate
-  restricts its prior to the region, Infer refuses any other observation unless **Run on a
-  different observation** is ticked, and a further round can be drawn only around this posterior's
+  restricts its prior to the region, Infer asks before it runs on any other observation, and a
+  further round can be drawn only around this posterior's
   own observation. **Cancel** is the default; **Load it** is the command line's
   `--accept-truncated`.
-- **Run on a different observation**, a tick on the Infer tab, runs a narrowed posterior on an
-  observation other than its region's (`--accept-other-observation`). It is enabled only while the
-  session's posterior is a narrowed one, and it clears whenever the posterior changes. A simulated
-  inference needs it for any narrowed posterior: re-simulating the cell draws new noise, so the
-  observation can never be the region's own. How each acceptance is recorded is in
+- **Run on another observation?**, a question the Infer step asks at every run of a narrowed posterior,
+  "Cancel" preselected: **Run inference anyway** runs it on an observation other than its region's
+  (`--accept-other-observation`), for that run alone. A simulated cell asks it for any narrowed
+  posterior: simulating the cell draws new noise, so the observation can never be the region's own.
+  The predictive check of the observation the result stands on asks it too, when that observation is
+  not the region's. How each acceptance is recorded is in
   [The artifact store](getting-started.md#the-artifact-store).
 
 ### What a run shows
@@ -197,15 +198,13 @@ simulation cache instead of resuming the old one.
 | command line only | none | `--n-cal` | `validate_calibration(n_cal=)` | 2000 | The datasets drawn from the prior and simulated for the rank test (SBC) and the joint coverage test (TARP). |
 | command line only | none | `--cal-n-scales` | `validate_calibration(cal_n_scales=)` | 200 | t_scale's effective sample size in the calibration. Not a speed dial. |
 | command line only | none | `--seed` | `validate_calibration(seed=)` | one is drawn and recorded | The calibration set's seed. On one device the same seed repeats the calibration: bit for bit on the CPU, not bitwise on a CUDA card. |
-| Infer | Mode | `--cell` or `--spont` | `simulated_inference` or `experimental_inference` | Simulated (cell ground truth) | Simulated re-simulates a cell's ground truth; Experimental data takes your recordings, in the shape the configuration's observation mode asks for ([Observation modes](recordings.md#observation-modes)). |
-| Infer | Cell | `--cell` | `simulated_inference(cell=)`; with **Edit values**, `gt_values=` | none | The cell whose ground truth is simulated. The picker lists the configured model's cells and checks a picked cell against the bounds file at once; **Run inference** stays greyed while it does not fit. |
-| Infer | Recording length, its unit s beside it, one box on each page | `--t-obs` | `simulated_inference(T_obs_s)`; `RecordingSet(T_obs_s=)` | window: 1; tool: none, it must be given | The observation length in seconds: the length the cell is re-simulated at, or your recordings' length ([Recording length](recordings.md#recording-length)). |
-| Infer | Spontaneous; on the χ page, Passive | `--spont` | `RecordingSet(spont=)` | none | The undriven recording. |
-| Infer | Forced | `--forced PATH` | `RecordingSet(forced=)` | none | Forced mode's one driven recording; the row is hidden when the bounds file declares no Forcing section. |
-| Infer | A (N), f (Hz), φ (rad) | `--drive NAME=VALUE` | `RecordingSet(forcing_params_si=)` | window: 0, which is refused for A and f; tool: none | The drive the forced recording was made at, in SI units: one box per forcing parameter the bounds file declares. |
-| Infer | Drive F₀ (N) | `--f0-si` | `RecordingSet(F0_si=)` | window: 1; tool: none, required in chi mode | The physical drive amplitude every chi recording was made at, in newtons, one value for every probe. The lock-in divides each response by it, so it must be the amplitude actually applied; a value that is not positive is refused, and nothing checks it against the drive training used. An active bundle does not respond linearly, so how hard you drive also matters ([Observation modes](recordings.md#observation-modes)). |
-| Infer | Forced probes, the χ probe table | `--forced PATH@HZ`, repeated | `RecordingSet(forced=)` | as many rows as χ probes per observation | One row per single-tone recording: the file, and the frequency you actually drove at, in Hz. Any count from 1 to the posterior's slots works. **Plan probes…** measures Ω₀ from the passive recording and says what is in band for this cell and how long each probe must be. |
-| Infer | Run on a different observation | `--accept-other-observation` | `accept=Accept(other_observation=True)` | off | See [the dialogs](#the-dialogs). |
+| Infer | Run on | `sets infer --recording` or `--cell` | `set_inference.infer_sets` or `infer_cell_sets` | Your recordings | "Your recordings" runs the posterior on the table of recordings grouped by drive; "A simulated cell" simulates a cell file of the model in use at a design, on the card, and runs on what it simulated. |
+| Infer | Frame interval of every recording, in ms | `sets infer --frame-interval` (in s) | `GivenRecording(frame_interval=)` | blank at every launch | Fills every file's own frame interval box as it is typed; a file's box can then differ. Each must be the frame interval of the experiment the posterior was trained for. |
+| Infer | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, one tone or two, each its frequency in Hz and its amplitude in N (blank at every launch); each file under its drive, with its frame interval. The files are numbered in the order they were made, the place a refusal names a recording by. The drives are saved as a bench experiment named after the observation, in the model's folder `experiments/bench/`, when the inference starts; **Fill the table** fills the drives from one saved before. |
+| Infer | Cell file, with **Edit the values by hand** | `sets infer --cell` | `infer_cell_sets(cell=)` | none | The model's own cells; the link opens the file in the computer's editor, and the page reads its values again. |
+| Infer | Design to simulate it at | `sets infer --design` | `infer_cell_sets(design=)` | The bench design | One of the pass rule's three designs, read from the model's folder of experiments. |
+| Infer | Posterior draws (rarely changed) | `sets infer --n-samples` | `infer_sets(n_samples=)` | 1,000 | The samples drawn from the posterior. |
+| Infer | Drive phase at the first frame (rarely changed) | none | `experiments.Tone(phase=)` | 0 rad | The phase every tone of the table is at on a recording's first frame. |
 | TSNPE | Observation | `--observation` | `tsnpe_round(observation)` | none | The observation the region is drawn around. Pressing **Run TSNPE round** loads it and checks its mode and conditioning width against the configuration before anything is spent. |
 | TSNPE | HPD level | `--level` | `tsnpe_round(level=)` | 0.999 | The credible level of the region's interval along each truncated direction. Generous on purpose: truncation deletes prior support that no later round can recover, while a region too wide costs only simulations. A level below 0.99 warns. |
 | TSNPE | Directions truncated | `--directions` | `tsnpe_round(n_directions=)` | 5 | How many directions are truncated: the leading Fisher directions of a rotated posterior, best-constrained first, or the leading parameters, in box order, of an unrotated one. The rest keep the full prior width, so the least-constrained directions are not cut on noise, and a direction whose t_scale loading is above 1/√d, d being the latent width (the number of inferred parameters), is skipped and the next one taken. At most the posterior's latent width. |
@@ -314,14 +313,15 @@ an older build wrote and this one does not read is ignored, never restored.
 | Prior | the Bounds and Prior pickers, as they came into use with a model trained for an experiment (`inference_sets/bounds`, `inference_sets/prior`; a model a Resume or a Continue of today's design applies remembers neither) | the seven sweep and clustering boxes; the bounds grid, which always opens on its file |
 | Posterior | the Posterior picker, at the posterior a check was last started on (`inference_sets/posterior`); Trainings to average and Time for each training, as an averaged training starts (`inference_sets/trainings`, `inference_sets/wall_s`) | the rows under "Rarely changed" (the rows of a pass, the validation rows and the most passes) and the seed, which is never remembered |
 | Validate | the posterior a check of it was last started on, as its press starts it (`inference_sets/posterior`) | both boxes; the seed is drawn for each run |
-| Infer | the mode; the Cell picker; the three T_obs boxes; the Spontaneous, Forced and Passive paths; Drive F₀ (N) | the drive boxes and the probe table, which are built from the configuration; the cell's value grid; **Run on a different observation** |
+| Infer | the mode; the table's drives, by their kinds and frequencies, and its files (`inference_sets/infer/recordings`); the cell file, for the model it was chosen for; the design; all written as an inference starts (`inference_sets/infer/`) | every amplitude and every frame interval, the box of every recording's among them; the draws and the drive's phase; the names and the note; the consent of a narrowed posterior, asked at every run |
 | TSNPE | the Observation picker; Batches; Max rows per batch | HPD level and Directions truncated; the new-simulation tick |
 | Artifacts | the kind and the table's sort | nothing |
 | the window | its size and position, the appearance | the screen: it always opens on Home |
 
 On the Parameter Inference tabs, then, the window remembers selections (the pickers, the model, the
-experiment for training), the boxes that describe a recording, and the training budget;
-every other setting opens at its default on every launch. The reasons, one per rule:
+experiment for training, the recordings' files and their drives' frequencies), and the training
+budget; the amplitudes and the frame intervals of the recordings open blank, and every other setting
+opens at its default on every launch. The reasons, one per rule:
 
 - **A science setting on the inference tabs is never remembered**, because a remembered one
   outlives a change to `core/config.py`: a chi band retired in `core/config.py` was once restored

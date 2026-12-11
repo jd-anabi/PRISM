@@ -15,9 +15,11 @@ Step 1 of the window no longer lists Nadrowski or offers the kind of observation
 a training on sets of recordings trains, and step 3, Training, trains on sets of recordings, with no
 budget of batches, no network to set, no "Continue or start new" and no "Continue from batch N" or
 "Fit again"; step 4, Checks, checks only a posterior trained on sets of recordings, with the pass
-rule at its designs in place of the list of twelve checks. The forms below, steps 1, 3 and 4 above
-all, are the window's as it was before; a training of today's design cannot be started, continued
-or checked from the window as they say.
+rule at its designs in place of the list of twelve checks; and step 5, Inference, runs only a
+posterior trained on sets of recordings, on a table of recordings grouped by drive or on a cell
+simulated at a design, with no "Recording length". The forms below, steps 1, 3, 4 and 5 above all,
+are the window's as it was before; a training of today's design cannot be started, continued,
+checked or inferred with from the window as they say.
 
 ## Decisions
 

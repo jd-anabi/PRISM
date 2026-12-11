@@ -24,9 +24,10 @@ Three shapes of entry:
 * ``None`` for a key the window has no control for: the device, which the window never exposes, the settings of the
   checks that no check's form offers, the settings of today's design, which the window no longer trains (the kind of
   observation, its driven recordings, the rotation, the choice of continuing a simulation set and the expected
-  epochs) or checks (today's checks' sizes), the frames of a training on sets of recordings, which are measured on the
-  card, the pass rule's sizes, which only its full sizes decide, and the settings of inferring on sets of recordings
-  that only the command line runs yet.
+  epochs), checks (today's checks' sizes) or infers on (the recording length, the spontaneous and driven recordings and
+  the drive's amplitude and frequency), the frames of a training on sets of recordings, which are measured on the
+  card, the pass rule's sizes, which only its full sizes decide, and the settings of the predictive check that only the
+  command line sets.
 
 No setting stands only on the Training page any more (``ON_TRAINING_ALONE`` is empty): the page trains on sets of
 recordings, and every setting of its training is a row a refusal names; today's resume policy, expected epochs and
@@ -38,26 +39,19 @@ parameter's name, every value whole.
 
 A place is written in the words the rail's places are written in (``keys.place_words``), and several
 are joined as ``keys.places_words`` joins them, so a place is named in one table and its joining is
-written in one place. The three drive keys
-are static strings built exactly as the Inference page builds its drive's rows (``labels.gui_forcing_label``
-with ``config.FORCING_DISPLAY_UNITS``); the page makes a row for each forcing name of the configuration
-in use, so a model with an ``amp_y`` or ``offset`` drive shows rows this table does not name.
-``tests/test_nav_and_gating.py`` pins the key set against the registry both ways, the places against the
+written in one place. Every refusal the Inference page's table of recordings meets names the table's row, whichever
+recording or box it names: the page marks the recording's own row with the sentence besides (its place opens the
+sentence). ``tests/test_nav_and_gating.py`` pins the key set against the registry both ways, the places against the
 built window, and the sentences verbatim.
 """
-from core import config
-from core.Helpers import labels
 from core.refusals import FIELDS
 
 from . import keys
 from .step_facts import NO_DIFFERENCE_TEXT, ROUND_START_WORDS
 
 _FIXED = "Fixed by measurement: it cannot be changed in the window."
-
-
-def _drive(name: str) -> str:
-    """The Inference page's own row label for a forcing parameter of the drive."""
-    return labels.gui_forcing_label(name, config.FORCING_DISPLAY_UNITS[name])
+#: The row of the Inference page's table of recordings, grouped by drive.
+_TABLE = ("infer", "Recordings, grouped by drive")
 
 
 def _in(place) -> str:
@@ -68,8 +62,8 @@ def _in(place) -> str:
 
 
 CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
-    # the observation and the training budget
-    "t_obs": ("infer", "Recording length"),
+    # the observation and the training budget; the recording length is a setting of today's design
+    "t_obs": None,
     "num_runs": ("narrowing", "Batches"),
     "run_size_cap": ("narrowing", "Simulations per batch"),
     "checkpoint_every": ("narrowing", "Save the simulations every … batches"),
@@ -134,14 +128,11 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "device": None,
     "prior": ("prior", "Saved prior"),
     "posterior": ("training", "Saved posterior"),
-    # recordings and the drive
-    "recording_spont": ("infer", "Spontaneous recording"),
-    "recording_forced": ("infer", "Driven recording"),
-    "recording_probe": ("infer", "Driven recordings"),
-    "drive_amplitude": ("infer", _drive("amp")),
-    "drive_frequency": ("infer", _drive("freq")),
-    "drive_phase": ("infer", _drive("phase")),
-    "chi_f0_si": ("infer", "Drive amplitude"),
+    # recordings and the drive: today's design's recordings and drive, which the window no longer infers on, and the
+    # drive's phase at the first frame of a table of recordings
+    "recording_spont": None, "recording_forced": None, "recording_probe": None,
+    "drive_amplitude": None, "drive_frequency": None, "chi_f0_si": None,
+    "drive_phase": ("infer", "Drive phase at the first frame"),
     # the kind of observation, its driven recordings, and the rotation: settings of today's design, which the window no
     # longer trains
     "chi_mode": None, "chi_n_freqs": None, "chi_k_pad": None, "chi_max_cycles": None, "reparam_rotate": None,
@@ -179,12 +170,15 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "min_valid": None, "probe_multipliers": None, "probe_drives": None, "probe_cycle_caps": None, "cv_max": None,
     "phase_max": None, "snr_min": None, "sup_min": None, "band_peak_window": None, "free_min": None,
     "captured_max": None, "drive_peak_window": None, "clarity_min": None,
-    # the frames of a training on sets of recordings, measured on the card; inferring on sets of recordings, which only
-    # the command line runs yet; the design a check is read at, which the Checks step names itself; and the pass rule's
-    # sizes, which only its full sizes decide
-    "batch_frames": None, "call_frames": None, "recording": None,
-    "recording_condition": None, "recordings": None, "recording_length": None, "recording_interval": None,
-    "frame_interval": None, "design": None, "draws": None, "predictive_observations": None,
+    # the frames of a training on sets of recordings, measured on the card; and the predictive check's sizes, which only
+    # the command line sets
+    "batch_frames": None, "call_frames": None, "draws": None, "predictive_observations": None,
+    # an inference on sets of recordings: the table of recordings, every recording's frame interval, and the design a
+    # cell is simulated at
+    "recordings": _TABLE, "recording": _TABLE, "recording_condition": _TABLE, "recording_length": _TABLE,
+    "recording_interval": _TABLE,
+    "frame_interval": ("infer", "Frame interval of every recording"),
+    "design": ("infer", "Design to simulate it at"),
 }
 
 
@@ -216,7 +210,10 @@ ON_A_PART = {("note", "records"): f"Edit it in the Note box {_in('records')}."}
 #: start new" sets, and on the round's page a press of its main button, named in the words it reads, then starts a new
 #: round.
 ON_A_STEP = {("resume", "narrowing"): f"Press '{ROUND_START_WORDS}' on this page to start a new round from its first "
-                                      "batch."}
+                                      "batch.",
+             ("design", "checks"): "Correct the design's file in the model's folder of experiments.",
+             ("experiment", "infer"): "Change the recordings, grouped by drive, on this page: their drives are saved "
+                                      "as an experiment."}
 
 
 #: A saved simulation set's identity as a person reads it, row by row: the entries a row folds into its one line, what

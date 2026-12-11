@@ -577,6 +577,11 @@ class StepPage(RunHost, QWidget):
         if before is not None and now is not None and before.window() is now.window() is self.window():
             QTimer.singleShot(0, self, self._keyboard_into_view)
 
+    def _marked_elsewhere(self, exc) -> bool:
+        """Whether this page marked a place of its own for the refusal ``exc``, in place of its field's row: none here;
+        a page whose table names a row by its place says so."""
+        return False
+
     def _keyboard_into_view(self) -> None:
         """The control that holds the keyboard in this window, whole, in the viewport, on a page in sight, if it stands
         in the body."""
@@ -700,19 +705,26 @@ class StepPage(RunHost, QWidget):
         if back and self.foot.main_button.isEnabled():
             self.foot.main_button.setFocus(Qt.TabFocusReason)
 
-    def _refusal(self, exc) -> None:
+    def _refusal(self, exc, *, as_said: bool = False) -> None:
         """A refusal is told in the shared question, with where to fix it. When it closes, the row of the refused field
-        (``ROW_OF``'s, where a page names one for the field) keeps the sentence and takes the keyboard; a refusal with
-        no row on this page stands first among the facts."""
+        (``ROW_OF``'s, where a page names one for the field) keeps the sentence and takes the keyboard, unless the page
+        marks a place of its own for it (``_marked_elsewhere``); a refusal with no row on this page stands first among
+        the facts. A refusal of a name is told in the window's words for a name taken, unless ``as_said``: one that
+        refuses the name for another reason than the store's."""
         fix = fields.fix_sentence(exc.field, here=self.step)
         said = exc.message
         names = self.names
         # the store's sentence names an "artifact", or "a observation", and asks for a rename the window cannot make
-        if exc.field == "name" and names is not None and names.name_value():
+        if as_said:
+            pass
+        elif exc.field == "name" and names is not None and names.name_value():
             said = name_words(names.kind, names.name_value())
         elif names is not None and names.other is not None and exc.field == names.other.key and names.other_value():
             said = name_words(names.other.kind, names.other_value())
         ask(self, REFUSAL_TITLE, said, OK_TEXT, beneath=fix or None)
+        if self._marked_elsewhere(exc):
+            self.redraw()
+            return
         row = self.form.rows.get(self.ROW_OF.get(exc.field, exc.field))
         if row is None or row.widget is None or not row.is_shown():
             self.say_at_the_head(refused_facts((f"{said} {fix}".rstrip(),))[0])

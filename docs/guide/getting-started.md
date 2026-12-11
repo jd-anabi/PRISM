@@ -206,23 +206,27 @@ NAME" after a Continue).
    and the card test, each with **Run**. The two sizes are the page's only settings; the pass rule's
    sizes are its own and cannot be set, since it decides a design only at them. A record counts only for the posterior it was made for, matched by id. The timing writes a
    diagnostic record; the card test keeps nothing but its result, in the run's history.
-5. **Inference.** Choose what to run the posterior on. "A simulated cell" takes a cell file of the
-   model, or its values typed by hand. "Your own recordings" shows the form the posterior in use
-   reads: a spontaneous recording only; a spontaneous recording and one driven recording with its
-   drive; or, for a frequency response, a spontaneous recording and a table of driven recordings,
-   each a file and the frequency it was driven at, with the drive amplitude in N
-   ([Bringing recordings](recordings.md#observation-modes)). The **Recording
-   length** and the **Drive amplitude** open blank at every launch and must be typed. Give the
-   observation a name, which is required, and the inference one if you wish, then press **Run
-   inference**. A posterior narrowed around one observation asks before every inference, in both
-   modes, whether to run on another observation. Once the run has ended the step says its result: a
-   table of each parameter's 5 %, 50 % and 95 % values with its unit (and, for a simulated cell, the
-   value it was simulated with), the posterior corner figure and the records' other figures, how
-   much of the observation the posterior predicts, and the two records saved. From there
-   **Narrow around this observation**, where a round can be run around it from the posterior in use,
-   opens step 6 with that observation chosen. When the run returns its records, the names and the note
-   it was handed are emptied and the result stays; **Run another inference** clears the result,
-   keeping the rest of the form.
+5. **Inference.** Choose what to run a posterior trained on sets of recordings on ("Run on"). "Your
+   recordings" is a table of recordings grouped by drive: "Spontaneous recordings" first, then a group
+   a drive (**Add a drive**), one tone or two, each its frequency in Hz and its amplitude in N, and
+   under each group its files (**Add a file**), each with its frame interval in ms. **Frame interval
+   of every recording** fills every file's box; a file's own box can differ. The files are numbered in
+   the order they were made. The amplitudes and the frame intervals open blank at every launch and
+   must be typed; **Fill the table** fills the drives from a bench experiment saved before
+   ([The bench experiment](recordings.md#the-bench-experiment)). "A simulated cell" takes a cell file
+   of the model (**Edit the values by hand** opens it in the computer's editor) and the **Design to
+   simulate it at**, one of the pass rule's three. Give the observation a name, which is required (the
+   drives are saved as a bench experiment under it when the inference starts), and the inference one
+   if you wish, then press **Run inference**. A posterior narrowed around one observation asks before
+   every inference, in both modes, whether to run on another observation. Once the run has ended the
+   step says its result: a table of each parameter's 5 %, median and 95 % values with its unit (and,
+   for a simulated cell, the value it was simulated with), each recording inside or outside what the
+   training saw (outside is a warning, never a stop), and the two records saved; beneath it, **Check
+   this observation against the posterior's draws** runs the predictive check of that observation,
+   which informs and decides nothing. From there **Narrow around this observation**, where a round can
+   be run around it from the posterior in use, opens step 6 with that observation chosen. When the run
+   returns its records, the names and the note it was handed are emptied and the result stays; **Run
+   another inference** clears the result, keeping the rest of the form.
 6. **Narrowing round**, when you want it: it trains a second posterior for one observation only, the
    prior cut down to the region the posterior in use finds believable there. Choose the observation
    (the list holds the observations of the kind and width in use, and the one an inference has just

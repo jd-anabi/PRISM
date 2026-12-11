@@ -1440,8 +1440,9 @@ def test_dates_numbers_and_durations_are_written_with_no_toolkit():
 # is the run controller's, and a test that wants a live run starts the stand-in run.
 _FLAG_NAMES = ("_running", "_set_busy", "_active_cancel", "request_cancel_all", "RUN_STATE")
 # The places that start a run under the window: the file, the class and the function each hands its dispatch.
-_DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "orchestrator.simulated_inference"),
-               ("core/gui/panels/inference/infer_tab.py", "InferPanel", "orchestrator.experimental_inference"),
+_DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inference.infer_sets"),
+               ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inference.infer_cell_sets"),
+               ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_predictive.predictive_check_sets"),
                # the load of a saved posterior of today's design, which a chain of loads of today's design reads
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "orchestrator.build_posterior"),
                # an averaged training on sets of recordings, started, resumed or continued; the average of saved
@@ -1821,7 +1822,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     button, the kinds of record it writes, whether it only loads, whether it keeps files, whether it is tried
     again and whether its stop asks, with a training's stages, patience, epoch limit and facts, and an averaged
     training's trainings and the time for each; an averaged training is tried again, a narrowing round of an
-    average is not. Today's
+    average is not. An inference on recordings says what a stop keeps; the predictive check of an observation, which
+    the Inference step starts, is a check that informs, with none of the Checks step's entries. Today's
     training has no spec on the Training step, which trains on sets of recordings. The stand-in run's places are the
     window's own."""
     import ast
@@ -1831,7 +1833,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     from core.gui.panels.inference import check_forms
     from core.gui.run.model import Stage
     from core.gui import set_readings
-    from core.SBI import set_average, set_checks, set_pass_rule, set_records, set_rounds, set_training
+    from core.gui.panels.inference import infer_tab
+    from core.SBI import (set_average, set_checks, set_inference, set_pass_rule, set_predictive, set_records,
+                          set_rounds, set_training)
     from tests import _runs
     from tests._fixtures import build_window, qt_app
     qt_app()
@@ -1914,12 +1918,16 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                    ("Check", ("inference", "checks"), "Stop this check…", ("diagnostic",), no, yes, no, yes)),
         "card test": (inference.validate_panel, check_scratch.set_card_check, (cfg,), {"seed": 0},
                       ("Check", ("inference", "checks"), "Stop this check…", (), no, yes, no, yes)),
-        "inference, simulated": (inference.infer_panel, orchestrator.simulated_inference, (cfg, None, 1.5), {},
-                                 ("Inference", ("inference", "infer"), "Stop the inference…",
-                                  ("observation", "inference"), no, yes, no, yes)),
-        "inference, on recordings": (inference.infer_panel, orchestrator.experimental_inference, (cfg, None, None),
-                                     {}, ("Inference", ("inference", "infer"), "Stop the inference…",
-                                          ("observation", "inference"), no, yes, no, yes)),
+        "inference, simulated": (inference.infer_panel, set_inference.infer_cell_sets, (cfg, None, None, "c.txt"),
+                                 {}, ("Inference", ("inference", "infer"), "Stop the inference…",
+                                      ("observation", "inference"), no, yes, no, yes)),
+        "inference, on recordings": (inference.infer_panel, set_inference.infer_sets, (cfg, None, None, []), {},
+                                     ("Inference", ("inference", "infer"), "Stop the inference…",
+                                      ("observation", "inference"), no, yes, no, yes)),
+        "predictive check of an observation": (
+            inference.infer_panel, set_predictive.predictive_check_sets, (cfg, None),
+            {"observation": None, "device": "cuda"},
+            ("Check", ("inference", "infer"), "Stop the check…", ("calibration",), no, yes, no, yes)),
         "narrowing round": (inference.tsnpe_panel, orchestrator.tsnpe_round, (cfg, None, None, None), {},
                             ("Narrowing round", ("inference", "narrowing"), "Stop the narrowing round…",
                              ("posterior", "simulation", "fit"), no, yes, yes, yes)),
@@ -1940,7 +1948,11 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         trains = kind in ("narrowing round", "narrowing round resumed")
         averaged = kind in ("averaged training", "a round of an average continued")
         assert (spec.simulation_set, spec.stages == _TRAINING) == (trains, trains), kind
-        if spec.word == "Check":
+        if kind == "predictive check of an observation":
+            assert (spec.stages, spec.facts, spec.check) == ((), {}, None), kind
+        elif kind == "inference, on recordings":
+            assert (spec.stages, spec.facts) == ((), {"stop_keeps": infer_tab.STOP_KEEPS_TEXT}), kind
+        elif spec.word == "Check":
             from core.gui import check_readings
             facts = {"keeps_nothing": True} if kind in ("timing", "card test") else {}
             # what a stop keeps, where it is not every check's: the card test's, and the pass rule's, with its answer
@@ -5879,8 +5891,7 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
     the window with nothing over them, what stands hidden behind them in the page's stack not widening it, with the
     longest main button a page has and a block for the run beside the form: on a stand-in page, and on the Prior page,
     the Training page and the Narrowing round, each with its fold open and a name typed; on Inference in its longest
-    form, your own recordings of a frequency response, twelve driven recordings, one in error, its fold open and its
-    names typed; and on a list with a detail open, beside it at the
+    form, your own recordings, twelve of them, one in error, its fold open and its names typed; and on a list with a detail open, beside it at the
     opening width or in its place at the least, which the run's page hides as it stood; and on the Checks page with its
     fold open and every row of its form in error. The window is made as narrow as it can be and as
     wide as the screen, then narrow again. Back at the list after the run, its detail stands as the width says, the page
@@ -5926,9 +5937,9 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
             host.form.fold.set_open(True)
             host.names.name.setText("retrain_round1")
         elif step == "Inference":
-            from tests.test_pages import _twelve_driven_recordings_one_in_error
+            from tests.test_pages import _twelve_recordings_one_in_error
             host = window.part("inference").infer_panel
-            _twelve_driven_recordings_one_in_error(host)
+            _twelve_recordings_one_in_error(host)
             host.form.fold.set_open(True)
             host.names.name.setText("retrain_inf")
         else:
@@ -6329,7 +6340,7 @@ for name, host in (("rebuilt", rebuilt), ("checks", checks), ("listed", None), (
         window.go_to("inference", "infer")
         settle()
         host.form.fold.set_open(True)
-        host.form.rows["t_obs"].widget.setText("0")
+        host.form.rows["n_samples"].widget.setText("")
         host.redraw()
         settle()
     if name == "checks":

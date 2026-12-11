@@ -302,24 +302,10 @@ prints `inputs.bounds` and `config.mode`.
   ([Recording files and drive frequencies](#recording-files-and-drive-frequencies)).
 
 In the window, step 1 lists no model of today's design, so the chi switch is the command line's
-`--chi` alone, and step 2's Bounds file list chooses the bounds file. Step 5, Inference, has two modes, "A
-simulated cell" and "Your own recordings", and the second shows the form the posterior in use reads,
-with a sentence saying which kind that is; with no posterior in use it says so and shows no form.
-For a spontaneous posterior it asks for the **Spontaneous recording** alone. For a forced one it
-asks for that and the **Driven recording**, with a row for each parameter of the drive in SI units.
-For a frequency response it asks for the **Spontaneous recording** and a table of **Driven
-recordings**, each row a file and the frequency it was driven at, in Hz, and for the **Drive
-amplitude**, in N. **Add a driven recording** adds a row, and a row's remove button asks first, with
-"Keep it" as the safe answer, when the row holds a file or a frequency you typed. "Before you start"
-says how many driven recordings the posterior takes at most, and how many to remove when there are
-more. **Plan the driven recordings…**, once the spontaneous recording and the recording length are
-given, measures the cell's own frequency and says the band, fills only the frequencies left blank
-from the band, and says under each row what the engine will do with it (used whole, cut at the
-lock-in limit, too short to be used, or refused, with the reason). The **Recording length**, in s, and
-the **Drive amplitude** open blank at every launch: type them for each recording you bring
-([The inference settings](window.md#the-inference-settings)). The observation the run makes needs a
-name, and the inference may have one. On the command line,
-[infer](command-line.md#infer) lists the flags each mode takes and refuses. One example per mode;
+`--chi` alone, and an inference of today's design is the command line's
+[infer](command-line.md#infer) alone, which lists the flags each mode takes and refuses: step 5,
+Inference, runs a posterior trained on sets of recordings, on a table of recordings grouped by drive
+([The bench experiment](#the-bench-experiment)) or on a simulated cell. One example per mode;
 the recording paths and posterior names are placeholders, the forced drive is `master_weak.txt`'s in
 SI units, and the chi amplitude is the configured chi drive on a master cell:
 
@@ -1137,7 +1123,21 @@ other than one entry point. The writer takes its name from the observation the r
 written under: the same text already in its file, with LF line ends or with CRLF, is reused and
 nothing is written; another text there is refused under the observation's name, and the file left
 as it was. A length the family does not draw is refused by the writer, as the reader would refuse
-it. No front end writes one yet; the [sets](command-line.md#sets) family reads one as `bench/NAME`.
+it, and so is a name no file can take, or one Windows keeps for a device (`CON`, `NUL`, `COM1` and
+the like), and a place that holds what cannot be read as a file. The [sets](command-line.md#sets)
+family reads one as `bench/NAME`.
+
+In the window, step 5's table of recordings is this table: "Spontaneous recordings" first, then a
+group a drive, one tone or two, each its frequency in Hz and its amplitude in N, its files under it,
+each with its frame interval in ms ("Frame interval of every recording" fills every file's box). The
+files are numbered in the order they were made, which is each row's place. Before it promises an
+inference the step builds the table as the run would (each file's frames read, the bench experiment
+made for the experiment the posterior in use was trained for), and says a refusal under the row of
+the recording it names. **Run inference** writes the bench experiment under the observation's name,
+then infers with it; a bench experiment of another table already there under that name is refused
+under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
+amplitudes, from one saved before, a blank file row a recording. The drive's phase at the first
+frame is 0 rad unless changed under "Rarely changed".
 
 ### Drawing designs from a family
 

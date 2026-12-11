@@ -53,7 +53,8 @@ def test_forms_grow_their_fields_and_numeric_boxes_have_a_floor():
     Qt's Windows default is FieldsStayAtSizeHint: the field takes its size hint and stops, so numeric
     boxes rendered 3-6 characters wide and typing "0.033333" scrolled inside the box. Repo-wide there
     were ZERO setFieldGrowthPolicy calls over 18 QFormLayout sites. Asserting over discovered forms
-    (not a fixed list) means a newly added form is covered too.
+    (not a fixed list) means a newly added form is covered too. The rebuilt pages lay their rows out in a form of
+    their own and hold no QFormLayout; their numeric fields are held to the floor all the same.
     """
     from PySide6.QtWidgets import QFormLayout, QLineEdit
     from core.gui.widgets.labeled_inputs import FloatField, IntField
@@ -62,13 +63,13 @@ def test_forms_grow_their_fields_and_numeric_boxes_have_a_floor():
     inference = build_inference()
     panels = [inference.infer_panel, inference.tsnpe_panel]
     forms = [f for p in panels for f in p.findChildren(QFormLayout)]
-    assert forms, "no QFormLayouts discovered — the test is not exercising anything"
     bad = [f for f in forms
            if f.fieldGrowthPolicy() != QFormLayout.AllNonFixedFieldsGrow]
     assert not bad, f"{len(bad)}/{len(forms)} forms do not grow their fields"
 
-    narrow = [w for p in panels for w in p.findChildren(QLineEdit)
-              if isinstance(w, (FloatField, IntField)) and w.minimumWidth() < 80]
+    numbers = [w for p in panels for w in p.findChildren(QLineEdit) if isinstance(w, (FloatField, IntField))]
+    assert numbers, "no numeric fields discovered — the test is not exercising anything"
+    narrow = [w for w in numbers if w.minimumWidth() < 80]
     assert not narrow, \
         f"{len(narrow)} numeric field(s) have no usable minimum width (e.g. " \
         f"{narrow[0].minimumWidth()}px)"
@@ -407,9 +408,10 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     and the experiment for training as step 1 is applied, and of a draft of today's design that a chain applies only
     the plan last used; the bounds file and the prior of a draft of the new design as a prior's run returns it, and of
     a draft of today's design neither; the trainings to average and the time for each as a training starts, as the
-    text of their numbers; the posterior as a training's run returns it, or as a chain of today's design loads one; the mode, the cell file with its model or the recordings, and the
-    driven recordings as an inference starts; the observation as an inference's run returns it; the observation, the
-    batches and the simulations per batch as a narrowing
+    text of their numbers; the posterior as a training's run returns it, or as a chain of today's design loads one; the
+    mode, the posterior, and a simulated cell's file with its model and the design as an inference on sets of
+    recordings starts; the observation as its run returns it; the observation, the batches and the simulations per
+    batch as a narrowing
     round starts, and its posterior as its run returns it; and at each of these moments the plan last used with the
     model and when, blank with no plan in use. Nothing is written as a choice is made or a button is pressed before a run
     starts, nor as a plan is filled; and closing writes the window's size and place and what Records keeps, never a key
@@ -484,6 +486,40 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         trained.release(SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_posterior/posterior", *typed]
+        # an inference on a simulated cell, with a posterior on sets of recordings in use
+        from core import cli
+        from core.SBI import set_inference
+        screen.session.posterior = SimpleNamespace(kind="posterior", id="20261008T125000", name="retrain",
+                                                   region=None, manifest=SimpleNamespace(body={"mode": "sets"},
+                                                                                         parents={}, created=None))
+        screen.refresh_gates()
+        monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: [])
+        inferred = screen.infer_panel
+        window.go_to("inference", "infer")
+        inferred.modes.set_value("cell")
+        inferred.read_facts()                        # the typed model's cells listed
+        inferred.cell_picker.restore_key("master_spont_tier1.txt")
+        inferred.names.other_name.setText("cell_a")
+        inferred.read_facts()
+        assert at_the_moment() == [], "Inference's choices were written as they were made"
+        inference = StandIn(word="Inference")
+        monkeypatch.setattr(set_inference, "infer_cell_sets", inference)
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda _store, _cfg, ref: SimpleNamespace(
+            kind="observation", id=ref, name="cell_a", manifest=SimpleNamespace(body={"mode": "sets"}, created=None),
+            recordings=()))
+        inferred._main_clicked()
+        assert inference.started.wait(5), inferred.foot.reason.text()
+        assert at_the_moment() == ["inference_sets/infer/cell", "inference_sets/infer/cell_model",
+                                   "inference_sets/infer/design", "inference_sets/infer/mode",
+                                   "inference_sets/posterior", *typed]
+        assert st.settings().value("inference_sets/infer/cell_model") == TYPED_MODEL
+        inference.release(SimpleNamespace(kind="inference", id="20261008T140001", name="", results={},
+                                          manifest=SimpleNamespace(parents={"observation": "20261008T140000"},
+                                                                   created=None)))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert at_the_moment() == ["inference_sets/observation", *typed], (
+            "an inference's end wrote what it started with again, or not the observation that came into use")
+        assert st.settings().value("inference_sets/observation") == "20261008T140000"
         assert first.apply_quietly("NADROWSKI", {})
         assert at_the_moment() == plans, "a draft of today's design wrote more than the plan last used"
         prior_page.show_view("build")
@@ -499,28 +535,6 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         # a posterior of today's design, as a chain of today's design loads one: the Training step trains it no more
         screen.take_posterior(SimpleNamespace(kind="posterior", id="20261008T130000", name="retrain", manifest=None))
         assert at_the_moment() == ["inference_posterior/posterior", *plans]
-        inferred = screen.infer_panel
-        window.go_to("inference", "infer")
-        inferred.cell_picker.restore_key("master_spont.txt")
-        inferred.form.rows["t_obs"].widget.setText("4.5")
-        inferred.names.other_name.setText("cell_a")
-        inferred.read_facts()
-        assert at_the_moment() == [], "Inference's choices were written as they were made"
-        inference = StandIn(word="Inference")
-        monkeypatch.setattr(orchestrator, "simulated_inference", inference)
-        inferred._main_clicked()
-        assert inference.started.wait(5), inferred.foot.reason.text()
-        assert at_the_moment() == ["inference_infer/cell", "inference_infer/cell_model", "inference_infer/infer_mode",
-                                   *plans]
-        assert st.settings().value("inference_infer/cell_model") == "NADROWSKI"
-        inference.release((SimpleNamespace(kind="observation", id="20261008T140000", name="cell_a", manifest=None,
-                                           path=None),
-                           SimpleNamespace(kind="inference", id="20261008T140001", name="", manifest=None, path=None,
-                                           results={})))
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert at_the_moment() == ["inference_tsnpe/observation", *plans], (
-            "an inference's end wrote what it started with again, or not the observation that came into use")
-        assert st.settings().value("inference_tsnpe/observation") == "20261008T140000"
         narrowed = screen.tsnpe_panel
         observed = write_observation(default_store(), screen.session.cfg, name="cell_b")
         monkeypatch.setattr(ArtifactStore, "load_observation", lambda store, cfg, ref: SimpleNamespace(
@@ -586,8 +600,7 @@ def test_code_only_strips_docstrings_and_comments_at_every_depth_and_accepts_a_m
 
 @pytest.fixture(scope="module")
 def _panel_built_at_module_scope(tmp_path_factory):
-    """A panel built at MODULE scope, the way tiny_run builds its run and screen_run builds its
-    screen. pytest sets module fixtures up before the function-scoped ones, so this runs with
+    """A panel built at MODULE scope, the way tiny_run builds its run. pytest sets module fixtures up before the function-scoped ones, so this runs with
     whatever settings path the SESSION left -- the case a function-only isolation misses. It hands the
     tests the panel, the path it saw, and the session's temp root for the test to check against, and
     lets go of the panel when the module ends, by its own deferred delete, so that it outlives the
@@ -1152,12 +1165,24 @@ def _phrase(store, kind, ident) -> str:
     return f"the unnamed {kind}, {design.date_text(datetime.fromisoformat(manifest.created).astimezone())}"
 
 
+def _rewrite_manifest(store, kind: str, ident: str, change) -> None:
+    """The record ``ident`` of ``kind``'s manifest rewritten in place by ``change``, handed it as a dict, as an older
+    build's record or a hand's edit would leave it."""
+    import json
+    path = store.path(kind, ident) / "manifest.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    change(record)
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
 _PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a model of today's design", "no model",
                 "the experiment gone", "the bounds file gone", "the bounds file renamed in case alone",
                 "the prior deleted", "a prior made on another bounds file", "a prior made for another model",
                 "a posterior of another prior", "a posterior of today's design",
                 "a posterior for another experiment", "a posterior of another model", "the observation deleted",
-                "an observation of today's design", "an observation of another model", "the plan gone",
+                "an observation of today's design", "an observation of another model",
+                "an observation over the parameters in another order", "a prior whose record names no parameters",
+                "the plan gone",
                 "the plan with a problem", "the plan the window's checks refuse", "the plan under another spelling",
                 "the plan of another model"]
 
@@ -1171,8 +1196,9 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     file for the model or for the built-in model
     it shares its parameters with, can be read; the posterior, while the prior and the experiment stand and its record
     is a training on sets of recordings of the model from that prior for that experiment; the observation, while the
-    posterior stands and its record is one of sets of recordings of the model over the prior's parameters; the plan,
-    while its file is there, found without regard to case and named as the folder lists it, and has no problem. Each is
+    posterior stands and its record is one of sets of recordings of the model over the prior's parameters in their
+    order, which the prior's record names; the plan, while its file is there, found without regard to case and named
+    as the folder lists it, and has no problem. Each is
     read from the model's own places: its folder of experiments, the folder of bounds files it is configured from, its
     records and its folder of plans."""
     from core import config
@@ -1226,6 +1252,11 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     elif case == "an observation of another model":
         other = write_observation(store, _nad_cfg(), name="zz_nadrowski", mode="sets")
         remembered.put(remembered.SETS_OBSERVATION_KEY, other)
+    elif case == "an observation over the parameters in another order":
+        _rewrite_manifest(store, "observation", held["observation"],
+                          lambda record: record["config"]["param_keys"].reverse())
+    elif case == "a prior whose record names no parameters":
+        _rewrite_manifest(store, "prior", held["prior"], lambda record: record["config"].pop("param_keys"))
     elif case == "the plan with a problem":
         (folder / "zz_last.txt").write_bytes(b"# Training\ntrainings = many\n")
     elif case == "the plan the window's checks refuse":
@@ -1263,6 +1294,8 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
         "the observation deleted": up_to_the_posterior,
         "an observation of today's design": up_to_the_posterior,
         "an observation of another model": up_to_the_posterior,
+        "an observation over the parameters in another order": up_to_the_posterior,
+        "a prior whose record names no parameters": up_to_the_posterior,
         "the plan gone": remembered.Picks(**{**vars(whole), "plan": None}),
         "the plan with a problem": remembered.Picks(**{**vars(whole), "plan": None}),
         "the plan the window's checks refuse": remembered.Picks(**{**vars(whole), "plan": None}),
@@ -1391,8 +1424,10 @@ def test_science_knobs_open_at_config_and_are_not_written(tmp_path):
         qs.setValue(f"inference_infer/{old}", "7.5")
     qs.sync()
     relaunched = build_inference()
-    assert [relaunched.infer_panel.form.rows[key].widget.text() for key in ("t_obs", "chi_f0_si")] == ["", ""], (
-        "an older page's length or drive amplitude was put back")
+    infer = relaunched.infer_panel
+    assert not {"t_obs", "chi_f0_si"} & set(infer.form.rows), "an older page's length or drive amplitude stands again"
+    assert infer.every.text() == "" and [entry.interval for entry in infer.groups.entries()] == [None], (
+        "a frame interval was put back")
     assert off_config(relaunched) == {}, f"science knobs restored from an old file: {off_config(relaunched)}"
     assert relaunched.prior_panel._kept_pick == ("", "stale_bounds.txt"), "the bounds file is a selection"
     assert relaunched.prior_panel.typed_tick.isChecked() is False

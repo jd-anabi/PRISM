@@ -506,9 +506,13 @@ when it holds nothing but a docstring.
 - `panels/inference/check_results.py`: a check's result as a widget, from its record's manifest and
   its folder, or from its run in the history: the verdict, the table and the figures, each captioned
   in the window's words.
-- `panels/inference/infer_tab.py`: step 5, Inference, in two modes (a simulated cell; your own
-  recordings, with the driven recordings' table), which dispatches `simulated_inference` or
-  `experimental_inference` and says the result, with its next steps, once the run has ended.
+- `panels/inference/infer_tab.py`: step 5, Inference, of a posterior trained on sets of recordings,
+  in two modes: your recordings, the table of `widgets/recording_groups.py`, whose drives it writes as
+  a bench experiment under the observation's name before it dispatches `set_inference.infer_sets`; or
+  a simulated cell at one of the pass rule's designs, by `infer_cell_sets`. Once the run has ended it
+  says the result: each parameter's range, each recording inside or outside what the training saw,
+  the next steps, and beneath them the observation's predictive check
+  (`set_predictive.predictive_check_sets`), which informs.
 - `panels/inference/tsnpe_tab.py`: step 6, Narrowing round, which dispatches `tsnpe_round`: the
   round's facts and form, the list of observations, the list of kept rounds with Delete, and Resume
   when nothing stops it,
@@ -646,6 +650,10 @@ when it holds nothing but a docstring.
   drawn in the palette's hint colour.
 - `widgets/artifact_picker.py`: the input-file picker (`ArtifactPicker`) and its store twin
   (`StorePicker`).
+- `widgets/recording_groups.py`: step 5's table of recordings grouped by drive: the spontaneous
+  recordings, then a group a drive of one tone or two, each file with its frame interval, numbered in
+  the order made; what it holds as typed, what it is remembered by (never an amplitude or a frame
+  interval), and the rows of the bench experiment it is written as.
 - `widgets/artifact_table.py`: Records' table and its one row formatter.
 - `widgets/log_pane.py`: a read-only pane of text lines: a run's full text on its page.
 - `widgets/figure_stack.py`: a page's figures, as tabs of pictures, each with "Pop out"; while a run's

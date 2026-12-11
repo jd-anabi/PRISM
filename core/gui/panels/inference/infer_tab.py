@@ -1,225 +1,132 @@
-"""Step 5, Inference: the posterior in use run on one observation, a cell simulated now or recordings of one's own, and
-each parameter's estimate with its uncertainty said once the run is over.
+"""Step 5, Inference: the posterior in use, trained on sets of recordings, run on recordings of one's own or on a cell
+simulated now, and each parameter's range said once the run is over.
 
-The step holds the observation an inference made, and holds it only when the run returns it. Two modes, chosen at the
-top of the form: "A simulated cell", a cell file of the model in use or its values typed by hand, and "Your own
-recordings", whose rows are those the posterior in use reads: a spontaneous recording only, or one driven recording and
-its drive, or a frequency response, a table of driven recordings, each a file and the frequency it was driven at, and
-the drive's amplitude. With no posterior in use the second mode says so in place of a form. The two modes never mix:
-the rows of the other mode stand off the page and are neither judged nor passed.
+"Run on" chooses: "Your recordings", a table of recordings grouped by drive (``widgets/recording_groups.py``), the
+spontaneous recordings first and a group a drive of one tone or two, each file with its frame interval; or "A simulated
+cell", a cell file of the model in use simulated at one of the pass rule's three designs. Rarely changed: the posterior
+draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
+saved under it as a bench experiment, in the model's folder of bench experiments, when the inference starts.
 
-The recording length and the drive amplitude open blank at every launch. Nothing is remembered as it is typed: the
-mode, the cell file with its model, the recordings' paths and the driven recordings are remembered once an inference
-has started with them, and put back as choices at the next launch, the cell only for the model it was chosen for.
+The box "Frame interval of every recording" opens blank at every launch and fills every file's box; a file's own box can
+differ. The amplitudes open blank too. Nothing is remembered as it is typed: the mode, the table's drives (their kinds and
+frequencies) and its files, the cell file with its model, and the design are remembered once an inference has started
+with them, and put back at the next launch; never an amplitude, a frame interval, a name, a note or a consent.
 
-A posterior narrowed around one observation asks before every inference, in both modes, "Cancel" preselected; its
-answer is handed to that run alone and never remembered.
+Before it promises an inference, the page's reading builds the table as the run would: each file's frames read, the
+bench experiment made for the experiment the posterior was trained for and checked as its writer checks it; a refusal
+is said under the recording's row, by its place, and stops the start. A refusal of the run itself marks the row of the
+recording it names, or the row of the box it names.
 
-Once the run is over the page says its result, read from the two records it saved: each parameter's estimate with
-its unit, and its value for a simulated cell; the corner figure, the record's other figures and the observation's trace;
-how much of the observation the posterior predicts; and what was saved. From there the next steps narrow around that
-observation, opening the narrowing round with it chosen, or run another inference. The run's own figures stand on its
-run's page alone.
+A narrowed posterior asks before every inference, "Cancel" preselected; its answer is handed to that run alone.
 
-The page reads the configuration in use as it draws, never as another page hands it one: a change of what is in use
-marks the page to read again, at once while it is shown, else at its next showing. Its reading lists the cell files of
-the model in use, checks the cell chosen against the configuration in use, and finds the label of the observation a
-narrowed posterior was narrowed around; nothing of it while a run is live.
+Once the run is over the page says its result: each parameter's 5 %, median and 95 %, with its true value for a
+simulated cell; each recording read against what the training saw, inside or outside, a warning never a stop; and the
+predictive check of the observation, a button beneath, which informs. From there the next steps narrow around that
+observation or run another inference.
+
+Every run is a stage of the set path, imported as its press starts it, never as the window opens.
 """
-import inspect
-import math
-from pathlib import Path
+import json
+import os
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QRadioButton, QWidget
 
-from core import cli, config, orchestrator
+from core import config, experiments
 from core.artifacts import Accept, default_store
-from core.artifacts.store import slug
 from core.Helpers import file_manager, labels
-from core.refusals import Refusal, require_at_least, require_file, require_finite, require_positive
-from core.SBI.observations import RecordingSet
+from core.refusals import Refusal
 
-from ... import design, record_words, settings
-from ...fields import label
-from ...remembered import (CELL_KEY, CELL_MODEL_KEY, DRIVEN_FILE_KEY, DRIVEN_FREQUENCY_KEY, DRIVEN_SIZE_KEY, FORCED_KEY,
-                           INFER_MODE_KEY, SPONT_KEYS, put_many)
+from ... import design, record_words, set_readings, settings, style
+from ...check_catalogue import DESIGN_KEY, DESIGNS, set_entry
+from ...remembered import (SETS_POSTERIOR_KEY, SET_CELL_KEY, SET_CELL_MODEL_KEY, SET_DESIGN_KEY, SET_INFER_MODE_KEY,
+                           SET_RECORDINGS_KEY, put_many)
 from ...run.model import RunSpec
-from ...step_facts import (ANOTHER_WORDS, CANCEL, CELL_PROBLEM_TEXT, INFER_BLANKS, INFER_REMOVE, NARROW_WORDS,
-                           NO_OBSERVATION_WORDS, NOT_MEASURED_TEXT, OBSERVATION_KEPT_TEXT, PLAN_NEEDS_LENGTH_TEXT,
-                           PLAN_NEEDS_SPONTANEOUS_TEXT, PLANNED_TEXT, Fact,
-                           driven_reading, inference_facts, inference_uses, narrowed_question_words, narrows_around,
-                           observation_in_use, parameter_units, result_facts, result_table)
-from ...widgets.ask import ask
+from ...step_facts import (AMPLITUDE_BLANK_TEXT, AMPLITUDES_BLANK_TEXT, ANOTHER_WORDS, BENCH_SAVED_TEXT,
+                           BENCH_UNNAMED_TEXT, CANCEL, CELL_BLANK_BLOCKS, CELL_BLOCKS, CELL_DESIGN_TEXT, CELL_FINE_TEXT,
+                           CELL_PROBLEM_TEXT, CHECK_OBSERVATION_BENEATH, CHECK_OBSERVATION_NAME,
+                           CHECK_OBSERVATION_WORDS, CHOOSE_A_CELL_TEXT, check_observation_fact, DESIGN_UNREAD_BLOCKS, DESIGN_UNREAD_TEXT,
+                           EMPTY_DRIVE_TEXT, FILE_BLANK_TEXT, FREQUENCY_BLANK_TEXT, INTERVAL_BLANK_TEXT, NARROW_WORDS,
+                           NO_OBSERVATION_WORDS, NO_RECORDING_TEXT, OBSERVATION_KEPT_TEXT, SAVED_AS_TEXT,
+                           SET_INFER_USES_TEXT, TABLE_BLOCKS, TABLE_REFUSED_BLOCKS, UNNAMED_OBSERVATION_TEXT, Fact,
+                           narrowed_question_words, observation_in_use, parameter_units, recording_kind,
+                           recording_readings, set_inference_facts, set_result_table)
 from ...widgets.artifact_picker import ArtifactPicker
-from ...widgets.form import NameAndNote, OtherName, RowTable, _dress, name_trouble
-from ...widgets.labeled_inputs import FloatField, IntField, PathField
-from ...widgets.param_grid import ValuesGrid
+from ...widgets.ask import ask
+from ...widgets.form import NameAndNote, OtherName, name_trouble
+from ...widgets.labeled_inputs import FloatField, IntField
+from ...widgets.recording_groups import RecordingGroups, drive_words
 from ...widgets.result_region import NextStep
 from .help_text import HELP
 from .step_page import StepPage
 
 TITLE = "Inference"
-SENTENCE = "Runs the posterior on one observation and reports each parameter's estimate with its uncertainty."
-#: The row that chooses the mode, its two answers by the mode each names, and the label of the tick that types a cell.
+SENTENCE = "Runs the posterior in use on recordings and gives the range of each parameter."
+#: The row that chooses the mode, and its two answers by the mode each names.
 RUN_ON = "Run on"
-MODES = (("simulated", "A simulated cell"), ("recordings", "Your own recordings"))
-TYPED_LABEL = "Edit the values by hand"
+MODES = (("recordings", "Your recordings"), ("cell", "A simulated cell"))
+#: What stands under the box of every recording's frame interval, and under the table.
+EVERY_HINT = "Opens blank; fills every file's box below."
+NUMBERED_TEXT = "Numbered in the order they were made."
+#: The saved bench experiments a table can be filled from: the row's label, its list's hint and the button.
+BENCH_LABEL = "Fill the drives from a saved experiment"
+CHOOSE_BENCH = "Choose a saved bench experiment"
+FILL_WORDS = "Fill the table"
+#: The cell's row: its list's hint, the link that opens the file, and what stands under it.
 CHOOSE_CELL = "Choose a cell file"
-#: What the second mode says of the form it shows, by the kind of observation the posterior in use reads; and what it
-#: says in place of a form while no posterior is in use.
-READS_TEXT = {"chi": "This posterior reads a frequency response.",
-              "forced": "This posterior reads one driven recording.",
-              "spontaneous": "This posterior reads a spontaneous recording only."}
-NO_FORM_TEXT = "The form depends on the posterior. Load or train one in step 3."
-#: Under the recording length: the lengths the posterior in use was trained on.
-TRAINED_TEXT = "The posterior was trained on lengths from {} to {} s."
-ADD_WORDS = "Add a driven recording"
-PLAN_WORDS = "Plan the driven recordings…"
+TYPED_LABEL = "Edit the values by hand"
+CELL_HINT = "The model's own cells, from its cells folder."
+CELL_VALUES_TEXT = "The cell's values: {}."
+#: Under the design: what it is, and the others offered.
+ALSO_TEXT = "Also offered: {}."
 RUN_WORDS = "Run inference"
 STOP_WORDS = "Stop the inference…"
+STOP_CHECK_WORDS = "Stop the check…"
+#: What a stop of an inference keeps, said in its question: the observation a stop between its two records leaves, and
+#: the bench experiment written before it started.
+STOP_KEEPS_TEXT = ("The inference is not kept. An observation it has already written stays in Records, and the "
+                   "experiment its drives were saved as stays in the model's folder of bench experiments.")
 #: The labels of the two names, the inference's and its observation's.
 INFERENCE_NAME = "Name of the inference"
 OBSERVATION_NAME = "Name of the observation"
-SECONDS, NEWTONS, HERTZ = "s", "N", "Hz"
-#: The words beside the main button while a field breaks its rule.
-SETTING_BLOCKS = "a setting cannot be used"
-VALUES_BLOCKS = "the values cannot be used"
-#: What a drive's parameter the table does not name says when it is left blank, and beside the main button.
-DRIVE_BLANK_TEXT = "Type a value for {}."
-DRIVE_BLOCKS = "the drive is not complete"
-#: What the line under a driven recording says of a file or a frequency that cannot be used yet.
-NO_FILE_TEXT = "Choose the file of this driven recording."
-NO_FREQUENCY_TEXT = "Type the frequency this recording was driven at."
-BAD_FREQUENCY_TEXT = "The frequency must be greater than 0 Hz."
-#: What "Before you start" says of a driven recording the engine would refuse, its reason under its row.
-REFUSED_ROW_TEXT = "A driven recording cannot be used: its reason stands under it."
-REFUSED_ROW_BLOCKS = "a driven recording cannot be used"
-#: The caption of the inference's corner figure, by the engine's title made a file's name, which stands first among
-#: the pictures; any other figure is captioned by its own title, read back from its file's name.
-CORNER = "Posterior corner"
-#: The least width of the table of driven recordings, in the look's pixels at the ordinary text size: a path of the
-#: usual length on its line, with its remove button beside it.
-DRIVEN_LEAST = 330
-#: The drive's own rows by the forcing name each answers, with the field key a refusal names it by; a forcing name the
-#: table does not name is a row of its own, labelled from the name and its unit.
-_DRIVE_FIELD = {"amp": "drive_amplitude", "freq": "drive_frequency", "phase": "drive_phase"}
-#: The rows each mode shows: the simulated cell's; the recordings', each with the kinds of observation that read it.
-_SIMULATED_ROWS = ("cell", "cell_typed")
-_RECORDING_ROWS = {"recording_spont": ("chi", "forced", "spontaneous"), "recording_forced": ("forced",),
-                   "recording_probe": ("chi",), "chi_f0_si": ("chi",)}
-#: The number rows a run reads and the engine's rule for each: the floor of require_at_least, or None for
-#: require_positive, or "finite" for require_finite.
-_RULES = {"t_obs": None, "chi_f0_si": None, "n_samples": 1, "drive_amplitude": None, "drive_frequency": None,
-          "drive_phase": "finite"}
+MS, RAD = "ms", "rad"
+#: The posterior draws an inference makes unless told otherwise: the set path's own number (a test pins the two).
+DRAWS = 1000
 # Where the window shows this step's runs: Parameter inference, its step Inference.
 _PLACE = ("inference", "infer")
+#: The rows each mode shows.
+_RECORDING_ROWS = ("frame_interval", "recordings", "bench", "drive_phase")
+_CELL_ROWS = ("cell", "design")
+#: The engine's sentence of a refusal that names a recording opens with its place.
+_PLACE_OPENS = "Recording "
+#: The fields of a refusal of the table of recordings, which names a recording by its place.
+_TABLE_FIELDS = ("recording", "recordings", "recording_condition", "recording_length", "recording_interval",
+                 "frame_interval", "experiment")
 
 
-def _plain(value):
-    """``value`` as a run's history holds it: a name, a number, a truth value or nothing as it is; a list of them as a
-    list; anything else by its words."""
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, (list, tuple)):
-        return [_plain(one) for one in value]
-    return str(value)
-
-
-def _caption(name: str) -> str:
-    """A figure's caption from its file's name: the corner's by its words, any other by its title, read back."""
-    stem = Path(name).stem
-    stem = stem.rsplit("-", 1)[0] if stem.rsplit("-", 1)[-1].isdigit() else stem
-    if stem == slug(CORNER):
-        return CORNER
-    words = stem.replace("_", " ").strip()
-    return words[:1].upper() + words[1:]
-
-
-def _pictures(record, *, first: bool = True) -> list:
-    """The figures ``record`` holds, as ``(caption, path)``, in its order; with ``first``, the corner figure first."""
-    listed = getattr(getattr(record, "manifest", None), "figures", None)
-    folder = getattr(record, "path", None)
-    if not isinstance(listed, list) or folder is None:
-        return []
-    found = [(_caption(name), Path(folder) / name) for name in listed if isinstance(name, str)]
-    if first:
-        found.sort(key=lambda one: one[0] != CORNER)
-    return found
-
-
-def _draws() -> int:
-    """The posterior draws an inference makes unless told otherwise: the stage's own number, read off its signature."""
-    return inspect.signature(orchestrator.infer_and_visualize).parameters["n_samples"].default
-
-
-def _drive_label(name: str) -> str:
-    """The row label of the drive's parameter ``name``: the table's for the three it names, else built from the name and
-    its unit as the table builds those three."""
-    key = _DRIVE_FIELD.get(name)
-    if key is not None:
-        return label(key)
-    return labels.gui_forcing_label(name, config.FORCING_DISPLAY_UNITS.get(name, ""))
-
-
-def posterior_kind(posterior, cfg) -> "str | None":
-    """The kind of observation the posterior in use reads: its record's, else the configuration's; None while there is
-    no posterior in use."""
-    if posterior is None:
+def recording_place(sentence: str) -> "int | None":
+    """The place, from 1, of the recording a refusal's ``sentence`` names, when the sentence opens with it as the
+    engine's and the bench experiment's do ("Recording 3 ('a.npy') is …"); None for a sentence that opens otherwise."""
+    if not sentence.startswith(_PLACE_OPENS):
         return None
-    body = getattr(getattr(posterior, "manifest", None), "body", None)
-    mode = body.get("mode") if isinstance(body, dict) else None
-    return mode if mode in READS_TEXT else getattr(cfg, "observation_mode", None)
+    digits = ""
+    for character in sentence[len(_PLACE_OPENS):]:
+        if not character.isdigit():
+            break
+        digits += character
+    rest = sentence[len(_PLACE_OPENS) + len(digits):]
+    return int(digits) if digits and rest[:1] in (" ", ":", ",", ".") else None
 
 
-def posterior_slots(posterior, cfg) -> "int | None":
-    """The driven recordings the posterior in use takes at most: its record's slots, else the configuration's."""
-    body = getattr(getattr(posterior, "manifest", None), "body", None)
-    conditioning = body.get("conditioning") if isinstance(body, dict) else None
-    held = conditioning.get("chi_k_pad") if isinstance(conditioning, dict) else None
-    if held is None:
-        held = getattr(cfg, "chi_k_pad", None)
-    try:
-        return int(held)
-    except (TypeError, ValueError):
-        return None
-
-
-def trained_lengths(posterior, cfg) -> tuple:
-    """The shortest and the longest recording the posterior in use was trained on, in seconds: from its record, in the
-    cell's units of time, else the usual range."""
-    made_for = getattr(getattr(posterior, "manifest", None), "config", None)
-    made_for = made_for if isinstance(made_for, dict) else {}
-    try:
-        per_second = float(cfg.get_unit_conversion_factor("s"))
-        low, high = float(made_for["t_min_exp"]) / per_second, float(made_for["t_max_exp"]) / per_second
-        if math.isfinite(low) and math.isfinite(high) and 0 < low < high:
-            return low, high
-    except Exception:                        # noqa: BLE001 -- what a record or a configuration cannot say is the usual
-        pass
-    return config.T_MIN_EXP_S, config.T_MAX_EXP_S
-
-
-def _rule_line(text: str, value, rule) -> "str | None":
-    """The line under a number row whose value breaks the engine's rule, in the row's own words; None when it passes."""
-    try:
-        if rule == "finite":
-            require_finite("drive_phase", value)
-        elif rule is None:
-            require_positive("t_obs", value)
-        else:
-            require_at_least("n_samples", value, rule)
-        return None
-    except Refusal:
-        if rule == "finite":
-            return f"{text} must be a finite number."
-        return f"{text} must be greater than 0." if rule is None else f"{text} must be at least {rule}."
+def _is_bench_file(relative: str) -> bool:
+    """Whether a file of the folder of bench experiments is one: a JSON file at its top."""
+    return relative.lower().endswith(".json") and "/" not in relative and os.sep not in relative
 
 
 class _Modes(QWidget):
     """The two modes as two buttons side by side, both names in sight: ``value_or_none`` is the mode chosen, by its key,
-    and ``changed`` says another was chosen. The Tab key stops at the pair once, at the first, and the arrows move
-    between them."""
+    and ``changed`` says another was chosen."""
 
     changed = Signal()
 
@@ -254,152 +161,141 @@ class _Modes(QWidget):
         return self.buttons[self.value_or_none()].text()
 
     def stops(self) -> list:
-        """The pair is one stop of the Tab key, its first button: the toolkit's way with two buttons of one choice."""
         return [self.buttons[MODES[0][0]]]
 
 
-class _Driven(QWidget):
-    """One driven recording, a file and the frequency it was driven at, as one widget: a row removed takes both with it,
-    so a file never stands beside another's frequency. The file on its line, the frequency on the next."""
-
-    changed = Signal()
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.path, self.hz = PathField(), FloatField(None)
-        _dress(self.hz)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(design.scaled(design.GAP["field_message"]))
-        box.addWidget(self.path)
-        line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(design.scaled(design.SIZE["row_gap"]))
-        line.addWidget(QLabel("at"))
-        line.addWidget(self.hz)
-        line.addWidget(QLabel(HERTZ))
-        line.addStretch(1)
-        box.addLayout(line)
-
-    def value(self) -> tuple:
-        """The file and the frequency, each None while it is blank: ``(path, Hz)``."""
-        return self.path.value_or_none(), self.hz.value_or_none()
-
-    def set_value(self, value) -> None:
-        path, hz = value if isinstance(value, (tuple, list)) and len(value) == 2 else (None, None)
-        self.path.set_value(path)
-        self.hz.setText("" if hz is None else str(hz))
-
-    def typed(self) -> bool:
-        """Whether anything is typed in the row, its file or its frequency."""
-        return bool(self.path.edit.text().strip() or self.hz.text().strip())
-
-    def problem(self) -> str:
-        """What stops the row from being run, in a sentence; "" for nothing. Whether it is long enough, or in the band,
-        is the planner's to say."""
-        if not self.path.edit.text().strip():
-            return NO_FILE_TEXT
-        hz = self.hz.value_or_none()
-        if hz is None:
-            return NO_FREQUENCY_TEXT
-        try:
-            require_positive("recording_probe", hz)
-        except Refusal:
-            return BAD_FREQUENCY_TEXT
-        return ""
-
-    def stops(self) -> list:
-        return [*self.path.stops(), self.hz]
-
-
 class InferPanel(StepPage):
-    """Step 5. The form's rows are read by their field keys: ``infer_mode`` chooses the mode; ``cell`` lists the cell
-    files of the model in use (``cell_picker``), with the values typed by hand folded under ``cell_typed``
-    (``values_grid``); ``recording_probe`` is the table of driven recordings (``driven``). ``names`` holds the
-    inference's name, the observation's and the note."""
+    """Step 5. The form's rows are read by their field keys: ``infer_mode`` chooses the mode; ``frame_interval`` fills
+    every file's frame interval; ``recordings`` is the table of recordings grouped by drive (``groups``); ``bench``
+    lists the saved bench experiments a table is filled from (``bench_picker``); ``cell`` lists the cell files of the
+    model in use (``cell_picker``) and ``design`` the designs a cell is simulated at (``design_list``); ``n_samples``
+    and ``drive_phase`` are rarely changed. ``names`` holds the inference's name, the observation's and the note."""
+
+    #: The row a refusal stands under, by its field, where the field names no row of its own.
+    ROW_OF = {"recording": "recordings", "recording_condition": "recordings", "recording_length": "recordings",
+              "recording_interval": "recordings", "frame_interval": "recordings", "experiment": "recordings"}
 
     def __init__(self, screen, parent=None):
         super().__init__(screen, TITLE, SENTENCE, step="infer", parent=parent)
         self._held_for = None                # what was in use as the page last read: the configuration, the posterior
         self._cell_problems: list = []       # why the cell chosen does not fit the configuration, as the reading found
         self._cell_read = None               # the cell file and the configuration that reading was made for
+        self._cell_values = ""               # the cell's values, as the reading read them from its file
+        self._design_read: dict = {}         # each design's experiment, or the sentence of why it cannot be read
         self._observation_label = ""         # the observation a narrowed posterior was narrowed around, by its label
-        self._drives: dict = {}              # the drive's rows made so far, by forcing name: their form keys
-        self._typed_from = None              # the cell file the values typed by hand were last filled from
-        self._planned: dict = {}             # what the planner read of each driven recording: what it held, its line
+        self._table = None                   # what the reading made of the table: (what it read, the refusal or None)
         self._remembered: dict = {}          # what the last inference started with, as the settings file gave it back
-        self._put_back_for: set = set()      # the kinds of observation whose recordings were put back once
         self._cell_looked = False            # whether a reading has listed the cell files of the model in use yet
-        self._made = None                    # the two records a run of this page returned, until the run has ended
+        self._made = None                    # the inference a run of this page returned, until the run has ended
         self._handed = None                  # the names and the note this page's last inference was handed
+        self._result_of = None               # the posterior and the observation the result on the page stands on
+        self._checked = None                 # the predictive check of that observation a run returned, until it ended
         form = self.form
         self.modes = _Modes()
-        form.add("infer_mode", self.modes, usual="simulated", label=RUN_ON)
-        self.reads_line = form.add_sentence("", under="infer_mode")
-        self.reads_line.setVisible(False)
+        form.add("infer_mode", self.modes, usual=MODES[0][0], label=RUN_ON)
+        self.every = FloatField(None)
+        form.add("frame_interval", self.every, MS)
+        form.add_sentence(EVERY_HINT, under="frame_interval")
+        self.groups = RecordingGroups()
+        form.add_wide("recordings", self.groups)
+        form.add_sentence(NUMBERED_TEXT, under="recordings")
+        self.bench_picker = ArtifactPicker(config.bench_experiments_folder("NADROWSKI"), keep=_is_bench_file,
+                                           parent=self, keeps_selection=True, hint=CHOOSE_BENCH)
+        bench = form.add("bench", self.bench_picker.combo, label=BENCH_LABEL)
+        self.fill_button = QPushButton(FILL_WORDS)
+        self.fill_button.clicked.connect(self._fill_pressed)
+        bench.add_under(self._beside(self.fill_button))
         self.cell_picker = ArtifactPicker(config.cells_folder("NADROWSKI"), parent=self, keeps_selection=True,
                                           hint=CHOOSE_CELL)
-        form.add("cell", self.cell_picker.combo, help_text=HELP["cell"])
-        # The draws first in the fold, which stands in both modes; the values typed by hand after them, in the first.
-        draws = _draws()
-        form.add("n_samples", IntField(draws, grouped=True), usual=draws, folded=True, help_text=HELP["n_samples"])
-        self.typed_tick = QCheckBox()
-        self.values_grid = ValuesGrid(scrolls=False)
-        typed = form.add("cell_typed", self.typed_tick, usual=False, folded=True, label=TYPED_LABEL)
-        typed.add_under(self.values_grid)
-        typed.hear(self.values_grid)
-        self.values_grid.setVisible(False)
-        form.add_path("recording_spont", PathField(), help_text=HELP["spont"])
-        form.add_path("recording_forced", PathField(), help_text=HELP["forced"])
-        for name in _DRIVE_FIELD:
-            self._drive_row(name)
-        self.driven = RowTable(_Driven, typed=lambda row: row.typed(), question=INFER_REMOVE, add_words=ADD_WORDS,
-                               least_width=design.scaled(DRIVEN_LEAST))
-        form.add_table("recording_probe", self.driven)
-        self.plan_button = QPushButton(PLAN_WORDS)
-        self.plan_button.clicked.connect(self._plan_pressed)
-        self.plan_holder = QWidget()
-        planning = QHBoxLayout(self.plan_holder)
-        planning.setContentsMargins(0, 0, 0, 0)
-        planning.addWidget(self.plan_button)
-        planning.addStretch(1)
-        form.rows["recording_probe"].add_under(self.plan_holder)
-        self.plan_said = form.add_sentence("", under="recording_probe")
-        self.plan_said.setVisible(False)
-        form.add("chi_f0_si", FloatField(None), NEWTONS, help_text=HELP["chi_f0_si"])
-        form.add("t_obs", FloatField(None), SECONDS, help_text=HELP["tobs"])
-        self.trained_line = form.add_sentence("", under="t_obs")
+        cell = form.add("cell", self.cell_picker.combo, help_text=HELP["cell"])
+        self.typed_link = style.set_class(QPushButton(TYPED_LABEL), cls="link")
+        self.typed_link.clicked.connect(self._typed_pressed)
+        cell.add_under(self._beside(self.typed_link))
+        form.add_sentence(CELL_HINT, under="cell")
+        self.cell_values = form.add_sentence("", under="cell")
+        self.cell_values.setVisible(False)
+        self.design_list = QComboBox()
+        for name in DESIGNS:
+            self.design_list.addItem(set_entry(DESIGN_KEY.format(name)).name, name)
+        self.design_list.setCurrentIndex(self.design_list.findData("bench"))
+        form.add("design", self.design_list, usual="bench")
+        self.design_said = form.add_sentence("", under="design")
+        form.add("n_samples", IntField(DRAWS, grouped=True), usual=DRAWS, folded=True, help_text=HELP["n_samples"])
+        form.add("drive_phase", FloatField(0.0), RAD, usual=0.0, folded=True)
         self._names = NameAndNote("inference", required=False, label=INFERENCE_NAME,
                                   other=OtherName("observation_name", "observation", OBSERVATION_NAME, True))
         self.use_names(self._names)
+        self.check_button = QPushButton(CHECK_OBSERVATION_WORDS)
+        self.check_button.clicked.connect(self._check_pressed)
+        self.result.add_action(self.check_button, CHECK_OBSERVATION_BENEATH)
+        self.check_button.setVisible(False)
         self.restore_settings(settings.settings())
         self.modes.changed.connect(self._mode_changed)
-        self.typed_tick.toggled.connect(self._typed_toggled)
-        self.cell_picker.combo.currentIndexChanged.connect(self._cell_chosen)
+        self.every.textChanged.connect(self.groups.fill_intervals)
+        self.design_list.currentIndexChanged.connect(self.redraw)
+        self.cell_picker.combo.currentIndexChanged.connect(self._a_stop_joined)
+        # the cell chosen is checked, and the table built as the run would build it, by the page's reading: once the
+        # choosing or the typing has stopped, never as it goes
+        self.cell_picker.combo.currentIndexChanged.connect(self.read_soon)
+        self.groups.changed.connect(self.read_soon)
         self._show_the_mode()
         self.refresh_local_gates()
 
-    # ── the rows ──
-    def _drive_row(self, name: str) -> str:
-        """The drive's row of the forcing name ``name``, made the first time the name is seen, blank and off the page
-        until the posterior in use reads a driven recording: its form key."""
-        key = self._drives.get(name)
-        if key is None:
-            key = _DRIVE_FIELD.get(name) or f"drive_{name}"
-            self.form.add(key, FloatField(None), help_text=HELP["forcing"],
-                          label=None if name in _DRIVE_FIELD else _drive_label(name))
-            self._drives[name] = key
-            self.form.rows[key].set_shown(False)
-        return key
+    @staticmethod
+    def _beside(button: QPushButton) -> QWidget:
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(button)
+        line.addStretch(1)
+        return holder
 
+    # ── what is in use ──
     def mode(self) -> str:
-        """The mode chosen: "simulated" or "recordings"."""
+        """The mode chosen: "recordings" or "cell"."""
         return self.modes.value_or_none()
+
+    def _held(self) -> tuple:
+        """The configuration and the posterior in use, each None when none is held."""
+        session = getattr(self._screen, "session", None)
+        return getattr(session, "cfg", None), getattr(session, "posterior", None)
+
+    def _set_posterior(self):
+        """The posterior in use when it was trained on sets of recordings, else None."""
+        posterior = self._held()[1]
+        return posterior if posterior is not None and set_readings.is_sets(getattr(posterior, "manifest", None)) else None
+
+    @staticmethod
+    def _narrowed_digest(posterior) -> "str | None":
+        """The digest of the observation a narrowed posterior was narrowed around; None for one that is not."""
+        return getattr(getattr(posterior, "region", None), "observation_digest", None)
+
+    def _narrowed(self, posterior) -> bool:
+        return posterior is not None and set_readings.is_narrowed(getattr(posterior, "manifest", None))
+
+    def _model(self) -> "str | None":
+        session = getattr(self._screen, "session", None)
+        model = (getattr(getattr(session, "draft", None), "model", None)
+                 or getattr(getattr(session, "cfg", None), "model", None))
+        return model if isinstance(model, str) and model else None
+
+    def _show_the_mode(self) -> None:
+        """The rows of the mode chosen on the page, those of the other mode off it."""
+        recordings = self.mode() == "recordings"
+        for key in _RECORDING_ROWS:
+            self.form.rows[key].set_shown(recordings)
+        for key in _CELL_ROWS:
+            self.form.rows[key].set_shown(not recordings)
+
+    def _mode_changed(self) -> None:
+        self._show_the_mode()
+        self._a_stop_joined()
+        self.redraw()
 
     # ── what a plan fills ──
     def plan_fields(self) -> dict:
-        """The one row a plan fills: the posterior draws. The recordings and their description belong to one
-        observation, and no plan holds them."""
+        """The one row a plan fills: the posterior draws. The recordings and their drives belong to one observation,
+        and no plan holds them."""
         return {"n_samples": self.form.rows["n_samples"]}
 
     def plan_read(self, applied: bool) -> dict:
@@ -407,216 +303,165 @@ class InferPanel(StepPage):
         step's run reads."""
         return {} if applied else {"n_samples": self.form.rows["n_samples"].value()}
 
-    def _held(self) -> tuple:
-        """The configuration and the posterior in use, each None when none is held."""
-        session = getattr(self._screen, "session", None)
-        return getattr(session, "cfg", None), getattr(session, "posterior", None)
-
-    def kind(self) -> "str | None":
-        """The kind of observation the posterior in use reads; None while no posterior is in use."""
-        cfg, posterior = self._held()
-        return posterior_kind(posterior, cfg)
-
-    def _forcing_names(self) -> tuple:
-        """The drive's parameters of the configuration in use, by name, in its order."""
-        names = getattr(self._held()[0], "force_params_dict", None)
-        return tuple(names) if isinstance(names, dict) else ()
-
-    def _show_the_mode(self) -> None:
-        """The rows of the mode chosen on the page, those of the other mode off it; in the second, the rows the
-        posterior in use reads, or with no posterior none and the sentence that says why."""
-        simulated = self.mode() == "simulated"
-        kind = self.kind()
-        rows = self.form.rows
-        for key in _SIMULATED_ROWS:
-            rows[key].set_shown(simulated)
-        self.values_grid.setVisible(simulated and self.typed_tick.isChecked())
-        for key, kinds in _RECORDING_ROWS.items():
-            rows[key].set_shown(not simulated and kind in kinds)
-        forcing = set(self._forcing_names()) if kind == "forced" else set()
-        for name in forcing:
-            self._drive_row(name)
-        for name, key in self._drives.items():
-            rows[key].set_shown(not simulated and name in forcing)
-        rows["t_obs"].set_shown(simulated or kind is not None)
-        said = "" if simulated else READS_TEXT.get(kind, NO_FORM_TEXT)
-        self.reads_line.set_text(said)
-        self.reads_line.setVisible(bool(said))
-        cfg, posterior = self._held()
-        low, high = trained_lengths(posterior, cfg)
-        self.trained_line.set_text(TRAINED_TEXT.format(f"{low:g}", f"{high:g}"))
-
-    def _mode_changed(self) -> None:
-        self._show_the_mode()
-        self._a_stop_joined()
-
-    def _typed_toggled(self, on: bool) -> None:
-        """The cell's values typed by hand, under the tick: filled from the cell file chosen the first time, and from
-        nothing when none is chosen."""
-        if on and self._typed_from != self.cell_picker.selected_path():
-            self._fill_the_grid()
-        self.values_grid.setVisible(on and self.mode() == "simulated")
-        self._a_stop_joined()
-
-    def _fill_the_grid(self) -> None:
-        """The values typed by hand filled from the cell file chosen; a file that cannot be read leaves them as they
-        were."""
-        path = self.cell_picker.selected_path()
-        if not path:
-            return
-        try:
-            self.values_grid.load(*file_manager.parse_values_file(path))
-        except Exception:                    # noqa: BLE001 -- the file's trouble is said by the reading
-            return
-        self._typed_from = path
-        self._a_stop_joined()
-
-    def _cell_chosen(self) -> None:
-        """Another cell file chosen: the values typed by hand follow it while they are shown."""
-        if self.typed_tick.isChecked():
-            self._fill_the_grid()
-
     # ── what a page answers ──
     def main_words(self) -> str:
         return RUN_WORDS
 
     def in_use_words(self) -> tuple:
-        """The observation in use: its label, and where it came from and its length."""
+        """The observation in use: its label, and where it came from."""
         observation = getattr(getattr(self._screen, "session", None), "observation", None)
         body = getattr(getattr(observation, "manifest", None), "body", None)
         return observation_in_use(record_words.label_of(observation) if observation is not None else "", body)
 
-    def _shown_rows(self) -> list:
-        """The keys of the rows on the page, in the form's order."""
-        return [key for key, row in self.form.rows.items() if row.is_shown()]
+    def _phase(self) -> float:
+        value = self.form.rows["drive_phase"].value()
+        return 0.0 if value is None else float(value)
 
-    def _field_lines(self) -> tuple:
-        """Each number row on the page that breaks its rule, with its line under it, and the keys of the rows on the
-        page left blank. A blank says nothing under its row: "Before you start" says what to fill."""
-        rows, broken, blank = self.form.rows, {}, []
-        for key in self._ruled():
-            row = rows[key]
-            said = row.reading()
-            if said is None:
-                said = _rule_line(row.label_text(), row.value(), self._rule_of(key))
-            elif not row.widget.text().strip() and (key in INFER_BLANKS or key.startswith("drive_")):
-                blank.append(key if key in INFER_BLANKS else (DRIVE_BLANK_TEXT.format(row.label_text()),
-                                                              DRIVE_BLOCKS))
-                continue
-            if said is not None:
-                broken[key] = said
-        return broken, blank
+    def _table_troubles(self) -> list:
+        """What stops the table of recordings, as the form holds it, each ``(sentence, number, group)`` (None where it
+        names no file row or no drive): no recording, a file or a frame interval left blank, a frequency or an amplitude
+        left blank, a drive that holds no file."""
+        troubles = []
+        entries = self.groups.entries()
+        if not entries:
+            troubles.append((NO_RECORDING_TEXT, None, None))
+        for place, group in enumerate(self.groups.drives(), start=1):
+            tones = group.tone_values()
+            named = drive_words(tones, place)
+            if any(frequency is None for frequency, _amplitude in tones):
+                troubles.append((FREQUENCY_BLANK_TEXT.format(named), None, group))
+            elif any(amplitude is None for _frequency, amplitude in tones):
+                troubles.append(((AMPLITUDES_BLANK_TEXT if len(tones) > 1 else AMPLITUDE_BLANK_TEXT).format(named),
+                                 None, group))
+            elif not group.table.rows():
+                troubles.append((EMPTY_DRIVE_TEXT.format(named), None, group))
+        for entry in entries:
+            if not entry.path:
+                troubles.append((FILE_BLANK_TEXT.format(entry.number), entry.number, None))
+            elif entry.interval is None:
+                troubles.append((INTERVAL_BLANK_TEXT.format(entry.number), entry.number, None))
+        return troubles
 
-    def _ruled(self) -> list:
-        """The number rows on the page that a run reads, each held to a rule of the engine's, in the form's order."""
-        return [key for key in self._shown_rows() if key in _RULES or key.startswith("drive_")]
-
-    @staticmethod
-    def _rule_of(key: str):
-        """The engine's rule of the number row ``key``, as ``_RULES`` writes it: a drive's parameter the table does not
-        name is any finite number."""
-        return _RULES.get(key, "finite")
-
-    def _driven_lines(self) -> tuple:
-        """Each driven recording's line: what stops it from being run; else what the planner last read of it, while the
-        row holds what it held then; else nothing. Whether any is incomplete, and whether any the engine would
-        refuse."""
-        incomplete = refused = False
-        for row in self.driven.rows():
-            problem = row.problem()
-            if problem:
-                incomplete = True
-                self.driven.set_reading(row, "err", problem)
-                continue
-            planned = self._planned.get(id(row))
-            if planned is not None and planned[0] == row.value():
-                refused = refused or planned[1] == "err"
-                self.driven.set_reading(row, planned[1], planned[2])
-            else:
-                self.driven.set_reading(row, "", "")
-        return incomplete, refused
+    def _table_key(self) -> tuple:
+        """What a reading of the table is made of: the table as typed, the phase and the posterior in use."""
+        posterior = self._set_posterior()
+        return (tuple(self.groups.entries()), self._phase(), getattr(posterior, "id", None))
 
     def facts_from_form(self) -> tuple:
-        """The facts of the step as the form, the session and the last reading stand: what it runs on, the cell's fit,
-        the rows left blank and the rules broken, under their rows too, and the names. Reads nothing."""
+        """The facts of the step as the form, the session and the last reading stand: what it runs on, what stops the
+        table or the cell, what it writes, and the names. Reads nothing."""
         cfg, posterior = self._held()
-        simulated = self.mode() == "simulated"
-        broken, blank = self._field_lines()
-        for key in self._ruled():
-            self.form.rows[key].set_line("err" if key in broken else "", broken.get(key, ""))
-        kind = self.kind()
+        sets = self._set_posterior()
         uses = ""
-        if posterior is not None:
-            uses = inference_uses(record_words.label_of(posterior), kind, posterior_slots(posterior, cfg))
-        cell_problem, grid = "", []
-        if simulated:
-            if self.typed_tick.isChecked():
-                grid = [Fact("err", said, VALUES_BLOCKS) for said in self.values_grid.problems()]
-            elif not self.cell_picker.selected_path():
-                blank.insert(0, "cell")
-            elif self._cell_read == (self.cell_picker.selected_path(), cfg) and self._cell_problems:
-                cell_problem = CELL_PROBLEM_TEXT.format("; ".join(self._cell_problems))
-        elif kind is not None:
-            rows = self.form.rows
-            if not rows["recording_spont"].widget.edit.text().strip():
-                blank.insert(0, "recording_spont")
-            if kind == "forced" and not rows["recording_forced"].widget.edit.text().strip():
-                blank.insert(1, "recording_forced")
-            if kind == "chi":
-                incomplete, refused = self._driven_lines()
-                if not self.driven.rows():
-                    blank.append("recording_probe")
-                elif incomplete:
-                    blank.append("driven_row")
-                if refused:
-                    blank.append((REFUSED_ROW_TEXT, REFUSED_ROW_BLOCKS))
+        if sets is not None:
+            uses = SET_INFER_USES_TEXT.format(record_words.label_of(sets),
+                                              set_readings.experiment_of(sets.manifest) or "")
+        troubles, writes = [], ""
+        self.groups.clear_readings()
+        if self.mode() == "recordings":
+            found = self._table_troubles()
+            for sentence, number, group in found:
+                troubles.append((sentence, TABLE_BLOCKS))
+                if number is not None:
+                    self.groups.say_under(number, "err", sentence)
+                elif group is not None:
+                    group.say("err", sentence)
+            if not found and self._table is not None and self._table[0] == self._table_key() and self._table[1]:
+                sentence, number = self._table[1]
+                troubles.append((sentence, TABLE_REFUSED_BLOCKS))
+                if number is not None:
+                    self.groups.say_under(number, "err", sentence)
+            troubles += [(sentence, TABLE_REFUSED_BLOCKS) for _number, sentence in self.groups.marked()
+                         if (sentence, TABLE_REFUSED_BLOCKS) not in troubles]
+            name = self._names.other_value()
+            writes = BENCH_SAVED_TEXT.format(name) if name else BENCH_UNNAMED_TEXT
+        else:
+            path = self.cell_picker.selected_path()
+            if not path:
+                troubles.append((CHOOSE_A_CELL_TEXT, CELL_BLANK_BLOCKS))
+            elif self._cell_read == (path, cfg) and self._cell_problems:
+                troubles.append((CELL_PROBLEM_TEXT.format("; ".join(self._cell_problems)), CELL_BLOCKS))
+            chosen = self.design_list.currentData()
+            read = self._design_read.get(chosen)
+            if isinstance(read, str):
+                troubles.append((DESIGN_UNREAD_TEXT.format(chosen, read), DESIGN_UNREAD_BLOCKS))
+            elif read is not None:
+                lengths = [recording.length for recording in read.recordings]
+                count = len(lengths)
+                said = f"{count} recording{'' if count == 1 else 's'} of " + (
+                    f"{lengths[0]:g} s" if len(set(lengths)) == 1 else ", ".join(f"{one:g}" for one in lengths) + " s")
+                draws = self.form.rows["n_samples"].value()
+                shown = self.design_list.currentText()
+                writes = CELL_DESIGN_TEXT.format(shown[:1].lower() + shown[1:], said,
+                                                 f"{draws:,}" if isinstance(draws, int) else "")
+            self._say_the_design(read)
+        self.cell_values.set_text(self._cell_values)
+        self.cell_values.setVisible(bool(self._cell_values))
         names = [fact for fact in (self._names.name_fact(), self._names.other_fact(), self._names.note_fact()) if fact]
-        field_facts = [*grid, *(Fact("err", line, SETTING_BLOCKS) for line in broken.values())]
-        chi = not simulated and kind == "chi"
-        narrowed = getattr(getattr(posterior, "posterior", None), "x_obs_digest", None) is not None
-        shown = self.form.rows["t_obs"].is_shown()
-        return inference_facts(mode=self.mode(), uses=uses,
-                               narrowed_words=(self._observation_label or NO_OBSERVATION_WORDS) if narrowed else "",
-                               cell_problem=cell_problem, length=self.form.rows["t_obs"].value() if shown else None,
-                               trained=trained_lengths(posterior, cfg) if posterior is not None else None,
-                               checked=(self._prior_handed() is not None if simulated and posterior is not None
-                                        else None),
-                               slots=posterior_slots(posterior, cfg) if chi else None,
-                               rows=len(self.driven.rows()) if chi else 0, blanks=blank,
-                               others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
-                               plan_lines=self.plan_lines())
+        field_facts = []
+        for key in ("n_samples", "drive_phase", "frame_interval"):
+            row = self.form.rows[key]
+            if key == "frame_interval" and not self.every.text().strip():
+                continue                     # a blank box fills nothing: each recording's own box is read
+            said = row.reading() if row.is_shown() else None
+            if said:
+                field_facts.append(Fact("err", said, "a setting cannot be used"))
+        narrowed = self._narrowed(sets)
+        facts = list(set_inference_facts(
+            uses=uses, todays=posterior is not None and sets is None,
+            narrowed_words=(self._observation_label or NO_OBSERVATION_WORDS) if narrowed else "",
+            troubles=troubles, writes=writes, others_pending=self._others_pending(), name_facts=names,
+            field_facts=field_facts, plan_lines=self.plan_lines()))
+        if self.mode() == "cell" and self.cell_picker.selected_path() and not self._cell_problems and sets is not None:
+            facts.insert(1, Fact("fine", CELL_FINE_TEXT.format(self.cell_picker.key(), self._model() or "")))
+        return tuple(facts)
+
+    def _say_the_design(self, read) -> None:
+        """Under the design: what the design is, from its file, and the other designs offered."""
+        others = [self.design_list.itemText(at) for at in range(self.design_list.count())
+                  if at != self.design_list.currentIndex()]
+        about = getattr(read, "about", "") if read is not None and not isinstance(read, str) else ""
+        self.design_said.set_text(" ".join(part for part in (about, ALSO_TEXT.format(" and ".join(others))) if part))
 
     # ── the reading of the disk ──
     def read_disk(self) -> None:
-        """The cell files of the model in use listed again, the choice kept while the folder holds it; the cell chosen
-        checked against the configuration in use; and the label of the observation a narrowed posterior was narrowed
-        around."""
+        """The cell files and the saved bench experiments of the model in use listed again, the choices kept while the
+        folders hold them; the cell chosen checked against the configuration in use and its values read; each design
+        read from its file; the table built as the run would build it; and the label of the observation a narrowed
+        posterior was narrowed around."""
         cfg, posterior = self._held()
         self._held_for = (cfg, posterior)
-        draft = getattr(getattr(self._screen, "session", None), "draft", None)
-        model = getattr(draft, "model", None) or getattr(cfg, "model", None)
-        if isinstance(model, str) and model:
+        model = self._model()
+        if model is not None:
             folder = config.cells_folder(model)
             if folder != self.cell_picker.base_path or not self._cell_looked:
-                # The list of another model's cells, or the first reading: the choice made in this folder stands, else
-                # the cell remembered for this model, and for no other.
-                mine = self._remembered.get(CELL_MODEL_KEY) == model
+                mine = self._remembered.get(SET_CELL_MODEL_KEY) == model
                 here = self.cell_picker.key() if folder == self.cell_picker.base_path else ""
-                self.cell_picker.repoint(folder, here or (self._remembered.get(CELL_KEY, "") if mine else ""))
+                self.cell_picker.repoint(folder, here or (self._remembered.get(SET_CELL_KEY, "") if mine else ""))
                 self._cell_looked = True
             else:
                 self.cell_picker.refresh()
+            bench = config.bench_experiments_folder(model)
+            if bench != self.bench_picker.base_path:
+                self.bench_picker.repoint(bench, "")
+            else:
+                self.bench_picker.refresh()
+            self._design_read = self._read_designs(model)
         path = self.cell_picker.selected_path()
-        self._cell_problems = []
+        self._cell_problems, self._cell_values = [], ""
         if cfg is not None and path:
+            from core import cli
             try:
                 self._cell_problems = list(cli.validate_gt_file(cfg, path))
             except Exception:                # noqa: BLE001 -- a check that cannot be made stops nothing: the stage
                 self._cell_problems = []         # checks the cell again before it simulates
+            self._cell_values = self._values_of(path)
         self._cell_read = (path, cfg)
+        self._table = self._read_table()
         self._observation_label = ""
-        if getattr(getattr(posterior, "posterior", None), "x_obs_digest", None) is not None:
-            parents = getattr(getattr(posterior, "manifest", None), "parents", None)
+        sets = self._set_posterior()
+        if self._narrowed(sets):
+            parents = getattr(getattr(sets, "manifest", None), "parents", None)
             ref = parents.get("observation") if isinstance(parents, dict) else None
             try:
                 self._observation_label = (record_words.label_of(default_store().get("observation", ref)) if ref
@@ -624,12 +469,77 @@ class InferPanel(StepPage):
             except Exception:                # noqa: BLE001 -- a record no longer in Records is said so
                 self._observation_label = NO_OBSERVATION_WORDS
 
+    @staticmethod
+    def _read_designs(model: str) -> dict:
+        """Each design's experiment, read from its file in the model's folder of experiments; for one that cannot be
+        read, the reader's sentence."""
+        found = {}
+        for name in DESIGNS:
+            try:
+                found[name] = experiments.read_experiment(config.experiments_folder(model) / f"{name}.json")
+            except experiments.ExperimentRefusal as refused:
+                found[name] = str(refused)
+        return found
+
+    @staticmethod
+    def _values_of(path: str) -> str:
+        """The cell's values, as its file holds them: each parameter's name and value; "" for a file that cannot be
+        read."""
+        try:
+            parts = file_manager.parse_values_file(path)
+        except Exception:                    # noqa: BLE001 -- the file's trouble is said by the check of the cell
+            return ""
+        said = []
+        for part in parts[1:3]:
+            if isinstance(part, dict):
+                said += [f"{name} {value:g}" if isinstance(value, (int, float)) else f"{name} {value}"
+                         for name, value in part.items()]
+        return CELL_VALUES_TEXT.format(", ".join(said)) if said else ""
+
+    def _read_table(self):
+        """The table built as the run would build it, while nothing in it is blank: each file's frames read, the bench
+        experiment made for the experiment the posterior in use was trained for, and its text made as its writer makes
+        it. What it read, and the first refusal met with the place of the recording it names (None for none), or None
+        for the refusal when none was met; None while the table cannot be built yet."""
+        posterior = self._set_posterior()
+        if self.mode() != "recordings" or posterior is None or self._table_troubles():
+            return None
+        key = self._table_key()
+        try:
+            self._built(posterior)
+        except Refusal as refused:
+            return key, self._placed(refused)
+        return key, None
+
+    def _built(self, posterior):
+        """The table of recordings and the bench experiment of it, as the run is handed them; refused as the writer
+        would refuse them, the name aside."""
+        rows = self.groups.value(phase=self._phase())
+        named = self._names.other_value() or "observation"
+        made = experiments.bench_experiment(named, trained_for=posterior.experiment, recordings=rows)
+        experiments.experiment_text(made)
+        return rows, made
+
+    def _placed(self, refused: Refusal) -> tuple:
+        """A refusal of the table as the page says it: its sentence, and the place of the recording it names, from its
+        opening words or from the place in the file the experiment's reader names (``recordings[2]`` is recording 3);
+        None for one that names none."""
+        sentence = str(refused)
+        number = recording_place(sentence)
+        for problem in getattr(refused, "problems", ()):
+            where = getattr(problem, "where", None) or ""
+            if number is None and where.startswith("recordings["):
+                try:
+                    number = int(where[len("recordings["):].split("]", 1)[0]) + 1
+                except ValueError:
+                    number = None
+                sentence = f"Recording {number}: {problem.message}" if number is not None else sentence
+        return sentence, number
+
     def refresh_local_gates(self) -> None:
-        """What the step holds and what follows from it, the rows of the mode for the posterior in use; and a change of
-        what is in use since the last reading marks the page to read again: at once while it is shown, else at its next
-        showing."""
+        """What the step holds and what follows from it; and a change of what is in use since the last reading marks
+        the page to read again: at once while it is shown, else at its next showing."""
         self._show_the_mode()
-        self._put_back()
         read = self._held_for
         if read is not None and any(now is not then for now, then in zip(self._held(), read)):
             self._held_for = None
@@ -639,274 +549,218 @@ class InferPanel(StepPage):
                 self.stale = True
         super().refresh_local_gates()
 
-    # ── the press ──
-    def _plan_pressed(self) -> None:
-        """"Plan the driven recordings…", on the window's thread: the cell's own frequency measured from the spontaneous
-        recording, with the recording length typed, and said under the table with the band; only a frequency left blank
-        filled from the band, never one typed, a zero among them; and under each row what the engine will do with it,
-        from its own verdict. A blank length, or no spontaneous recording, is said under the table and plans nothing."""
-        from core.SBI import chi
-        cfg = self._held()[0]
-        if cfg is None or self.kind() != "chi":
-            return
-        try:
-            t_obs = require_positive("t_obs", self.form.rows["t_obs"].value())
-        except Refusal:
-            self._say_planned(PLAN_NEEDS_LENGTH_TEXT)
-            return
-        try:
-            path = require_file("recording_spont", self.form.rows["recording_spont"].value(), "recording")
-        except Refusal:
-            self._say_planned(PLAN_NEEDS_SPONTANEOUS_TEXT)
-            return
-        try:
-            trace = file_manager.load_experimental_data(path, dtype=cfg.hw.dtype)
-            own = float(chi.peak_freq(trace.unsqueeze(0), cfg.dt_exp))
-            low, high = chi.band_hz(cfg, own)
-        except Exception as error:           # noqa: BLE001 -- a planner never breaks the page: what failed is said
-            self._say_planned(NOT_MEASURED_TEXT.format(f"{type(error).__name__}: {error}"))
-            return
-        per_second = cfg.get_unit_conversion_factor("s")
-        samples = max(1, int(round(t_obs * per_second / cfg.dt_exp)))
-        blank = [row for row in self.driven.rows() if row.hz.value_or_none() is None]
-        if blank:
-            grid = chi.chi_multipliers(n_freqs=len(blank), bounds=cfg.chi_freq_bounds).tolist()
-            for row, multiple in zip(blank, grid):
-                row.hz.setText(f"{multiple * own * per_second:.4g}")
-        self._planned = {}
-        for row in self.driven.rows():
-            hz = row.hz.value_or_none()
-            if row.problem() or hz is None:
-                continue
-            verdict = chi.probe_verdict(cfg, own, hz, samples)
-            self._planned[id(row)] = (row.value(), *driven_reading(verdict, least_cycles=config.CHI_MIN_CYCLES))
-        self._say_planned(PLANNED_TEXT.format(f"{own * per_second:.3g}", f"{low:.2g}", f"{high:.2g}"))
+    # ── the controls under the rows ──
+    def _typed_pressed(self) -> None:
+        """"Edit the values by hand": the cell file chosen opened in the computer's own editor; the page reads its
+        values again at its next reading."""
+        path = self.cell_picker.selected_path()
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            self.stale = True
 
-    def _say_planned(self, sentence: str) -> None:
-        """What the planner says under the table, and the facts drawn again with its readings."""
-        self.plan_said.set_text(sentence)
-        self.plan_said.setVisible(bool(sentence))
+    def _fill_pressed(self) -> None:
+        """"Fill the table": the drives of the saved bench experiment chosen, each with its tones' frequencies and
+        amplitudes, and a blank file row a recording under its drive; its frame interval in the box of every
+        recording's. One that cannot be read is said as a refusal is."""
+        path = self.bench_picker.selected_path()
+        if not path:
+            return
+        try:
+            saved = experiments.read_experiment(path)
+        except experiments.ExperimentRefusal as refused:
+            self._refusal(Refusal(str(refused), field="recordings"))
+            return
+        self.groups.fill_from(saved)
+        self.every.setText(f"{saved.frame_interval * 1000.0:g}")
         self.redraw()
 
-    def _read_inputs(self) -> dict:
-        """What the run reads of the form, through the engine's rules: the first that breaks is refused, and nothing is
-        dispatched."""
-        rows = self.form.rows
-        values = {"t_obs": require_positive("t_obs", rows["t_obs"].value())}
-        if self.mode() == "simulated":
-            if self.typed_tick.isChecked():
-                problems = self.values_grid.problems()
-                if problems:
-                    raise Refusal(" ".join(problems), field="cell")
-                values["gt_values"] = self.values_grid.to_dicts()
-                return values
-            values["cell"] = require_file("cell", self.cell_picker.selected_path(), "cell")
-            return values
-        kind = self.kind()
-        if kind == "chi":
-            values["chi_f0_si"] = require_positive("chi_f0_si", rows["chi_f0_si"].value())
-        if kind == "forced":
-            values["drive"] = self._read_drive()
-        values["recording_spont"] = require_file("recording_spont", rows["recording_spont"].value(), "recording")
-        if kind == "forced":
-            values["recording_forced"] = require_file("recording_forced", rows["recording_forced"].value(),
-                                                      "recording")
-        if kind == "chi":
-            if not self.driven.rows():
-                raise Refusal(INFER_BLANKS["recording_probe"][0], field="recording_probe")
-            values["recording_probe"] = tuple((require_file("recording_probe", path, "recording"),
-                                               require_positive("recording_probe", hz))
-                                              for path, hz in rows["recording_probe"].value())
-        return values
-
-    def _read_drive(self) -> dict:
-        """The drive's rows as ``{forcing name: value}``: amplitude and frequency above 0, the phase finite, any other a
-        finite number."""
-        out = {}
-        for name in self._forcing_names():
-            value = self.form.rows[self._drive_row(name)].value()
-            field = _DRIVE_FIELD.get(name)
-            if field == "drive_phase":
-                out[name] = require_finite(field, value)
-            elif field is not None:
-                out[name] = require_positive(field, value)
-            elif value is None:
-                raise Refusal(f"{_drive_label(name)} is blank.")
-            elif not math.isfinite(value):
-                raise Refusal(f"{_drive_label(name)} must be a finite number.")
-            else:
-                out[name] = value
-        return out
-
-    def _prior_handed(self):
-        """The prior in use, handed to a simulated inference only when it is the one the posterior was trained with: the
-        cell is then checked against what training saw; else None."""
-        session = getattr(self._screen, "session", None)
-        prior, posterior = getattr(session, "inf_prior", None), getattr(session, "posterior", None)
-        parents = getattr(getattr(posterior, "manifest", None), "parents", None)
-        trained_with = parents.get("prior") if isinstance(parents, dict) else None
-        return prior if prior is not None and trained_with and getattr(prior, "id", None) == trained_with else None
+    # ── the press ──
+    def _consent(self, *, simulated: bool):
+        """A narrowed posterior's question, at every run, "Cancel" preselected: the consent to run on another
+        observation, None for a posterior that is not narrowed, False when the answer is Cancel."""
+        if not self._narrowed(self._set_posterior()):
+            return None
+        title, sentence, beneath, other = narrowed_question_words(
+            observation_words=self._observation_label or NO_OBSERVATION_WORDS, simulated=simulated)
+        if not ask(self, title, sentence, CANCEL, other, beneath=beneath):
+            return False
+        return Accept(other_observation=True)
 
     def main_pressed(self) -> None:
-        """Run the inference on the configuration and the posterior in use, with what the form holds. A posterior
-        narrowed around one observation asks first, at every run, "Cancel" preselected: the run is handed the consent to
-        run on another observation, for itself alone. What it started with is remembered once it has started."""
-        posterior = self._held()[1]
+        """Run the inference on the configuration and the posterior in use, with what the form holds: the table built
+        and checked first, and its bench experiment written once the consent of a narrowed posterior is given; or the
+        cell at the design chosen. What it started with is remembered once it has started."""
+        posterior = self._set_posterior()
         if posterior is None:
             return
-        try:
-            values = self._read_inputs()
-        except Refusal as refused:
-            self._refusal(refused)
-            return
-        accept = None
-        if getattr(getattr(posterior, "posterior", None), "x_obs_digest", None) is not None:
-            title, sentence, beneath, other = narrowed_question_words(
-                observation_words=self._observation_label or NO_OBSERVATION_WORDS,
-                simulated=self.mode() == "simulated")
-            if not ask(self, title, sentence, CANCEL, other, beneath=beneath):
-                return
-            accept = Accept(other_observation=True)
-        if self._start(values, accept):
-            self._handed = (self._names.name_value(), self._names.other_value(), self._names.note_value())
-            put_many(self._what_is_remembered())
-
-    def _start(self, values: dict, accept) -> bool:
-        """Dispatch the inference: a simulated cell, or the recordings as one set; the names and the draws. True when
-        its run was started."""
-        cfg, posterior = self._held()
-        names = self._names
-        common = dict(accept=accept, n_samples=self.form.rows["n_samples"].value(), name=names.name_value(),
-                      note=names.note_value(), observation_name=names.other_value(), if_name_taken="unnamed",
-                      provide_fig_sink=True, on_result=self._on_inference)
-        if self.mode() == "simulated":
-            return self.dispatch(orchestrator.simulated_inference, cfg, posterior, values["t_obs"],
-                                 cell=values.get("cell"), gt_values=values.get("gt_values"),
-                                 prior=self._prior_handed(), **common)
-        kind = self.kind()
-        if kind == "chi":
-            rec = RecordingSet(spont=values["recording_spont"], forced=values["recording_probe"],
-                               T_obs_s=values["t_obs"], F0_si=values["chi_f0_si"])
-        elif kind == "forced":
-            rec = RecordingSet(spont=values["recording_spont"], forced=((values["recording_forced"], None),),
-                               T_obs_s=values["t_obs"], forcing_params_si=values["drive"])
+        if self.mode() == "recordings":
+            started = self._start_recordings(posterior)
         else:
-            rec = RecordingSet(spont=values["recording_spont"], T_obs_s=values["t_obs"])
-        return self.dispatch(orchestrator.experimental_inference, cfg, posterior, rec, **common)
+            started = self._start_cell(posterior)
+        if started:
+            self._handed = (self._names.name_value(), self._names.other_value(), self._names.note_value())
+            put_many(self._what_is_remembered(posterior))
+
+    def _common(self, accept) -> dict:
+        names = self._names
+        return dict(n_samples=self.form.rows["n_samples"].value(), observation_name=names.other_value(),
+                    name=names.name_value(), note=names.note_value(), accept=accept, if_name_taken="unnamed",
+                    on_result=self._on_inference)
+
+    def _start_recordings(self, posterior) -> bool:
+        troubles = self._table_troubles()
+        if troubles:
+            sentence, number, _group = troubles[0]
+            self._refusal(Refusal(sentence, field="recordings" if number is None else "recording"))
+            return False
+        try:
+            rows, made = self._built(posterior)
+        except Refusal as refused:
+            self._table = (self._table_key(), self._placed(refused))
+            self._refusal(refused)
+            return False
+        accept = self._consent(simulated=False)
+        if accept is False:
+            return False
+        model = self._model() or posterior.experiment.model
+        try:
+            experiments.write_bench_experiment(made, config.bench_experiments_folder(model))
+        except Refusal as refused:
+            self._refusal(refused, as_said=True)   # the writer's sentence says why the file cannot take the name
+            return False
+        from core.SBI import set_inference
+        given = [set_inference.GivenRecording(row.path, recording.condition, row.frame_interval)
+                 for row, recording in zip(rows, made.recordings)]
+        return self.dispatch(set_inference.infer_sets, self._held()[0], posterior, made, given,
+                             **self._common(accept))
+
+    def _start_cell(self, posterior) -> bool:
+        path = self.cell_picker.selected_path()
+        if not path:
+            self._refusal(Refusal(CHOOSE_A_CELL_TEXT, field="cell"))
+            return False
+        chosen = self.design_list.currentData()
+        model = self._model() or posterior.experiment.model
+        try:
+            made_at = experiments.read_experiment(config.experiments_folder(model) / f"{chosen}.json")
+        except experiments.ExperimentRefusal as refused:
+            self._refusal(Refusal(str(refused), field="design"))
+            return False
+        accept = self._consent(simulated=True)
+        if accept is False:
+            return False
+        from core.SBI import set_inference
+        return self.dispatch(set_inference.infer_cell_sets, self._held()[0], posterior, made_at, path,
+                             **self._common(accept))
+
+    def _marked_elsewhere(self, exc) -> bool:
+        """A refusal that names a recording by its place, the engine's or the experiment reader's, is marked under that
+        recording's row of the table, until the row is edited, and stops the start while it stands; any other stands
+        under its field's row."""
+        if exc.field not in _TABLE_FIELDS:
+            return False
+        sentence, number = self._placed(exc)
+        return number is not None and self.groups.mark(number, sentence)
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
-        """An inference, of a simulated cell or of recordings: it writes an observation and the inference made on it,
-        and its run's history keeps what it was started with and the plan in use."""
-        if fn not in (orchestrator.simulated_inference, orchestrator.experimental_inference):
-            return super().run_spec(fn, *args, **kwargs)
+        """An inference on sets of recordings, of recordings or of a cell: it writes an observation and the inference
+        made on it; and the predictive check of an observation, a check that informs."""
+        from core.SBI import set_inference, set_predictive
         plan = self._screen.plan_entry() if hasattr(self._screen, "plan_entry") else None
-        return RunSpec("Inference", _PLACE, name=kwargs.get("name", ""), stop_button=STOP_WORDS,
-                       kinds=("observation", "inference"), plan=plan, settings=self.settings_entry())
+        if fn in (set_inference.infer_sets, set_inference.infer_cell_sets):
+            return RunSpec("Inference", _PLACE, name=kwargs.get("name", ""), stop_button=STOP_WORDS,
+                           kinds=("observation", "inference"), plan=plan, settings=self.settings_entry(),
+                           facts={"stop_keeps": STOP_KEEPS_TEXT} if fn is set_inference.infer_sets else {})
+        if fn is set_predictive.predictive_check_sets:
+            return RunSpec("Check", _PLACE, name=CHECK_OBSERVATION_NAME, stop_button=STOP_CHECK_WORDS,
+                           kinds=("calibration",), plan=plan)
+        return super().run_spec(fn, *args, **kwargs)
 
     def settings_entry(self) -> dict:
-        """What this inference is started with, as its run's history keeps it: names and numbers only. The model and the
-        kind of observation, the mode, the posterior and the prior in use by their ids, the names and the note, and one
-        row for each setting on the page the run reads, with its label, its value and its usual one."""
+        """What this inference is started with, as its run's history keeps it: names and numbers only. The model, the
+        mode, the posterior and the prior in use by their ids, the names and the note, and one row for each setting on
+        the page the run reads, with its label, its value and its usual one; the table of recordings by its files and
+        drives."""
         session = getattr(self._screen, "session", None)
-        draft, cfg = getattr(session, "draft", None), self._held()[0]
         posterior, prior = getattr(session, "posterior", None), getattr(session, "inf_prior", None)
-        keys = [key for key in self._shown_rows() if key not in ("name", "observation_name", "note", "cell_typed")]
+        keys = [key for key in ("n_samples", "drive_phase", "design")
+                if self.form.rows[key].is_shown() or key == "n_samples"]
         rows = [{"step": self.step, "name": key, "label": self.form.rows[key].label_text(),
-                 "value": _plain(self.form.rows[key].value()), "usual": _plain(self.form.rows[key].usual())}
-                for key in keys]
-        return {"model": _plain(getattr(draft, "model", None) or getattr(cfg, "model", None)),
-                "observation_kind": _plain(self.kind()), "mode": self.mode(),
-                "posterior": _plain(getattr(posterior, "id", None)), "prior": _plain(getattr(prior, "id", None)),
-                "typed_by_hand": self.mode() == "simulated" and self.typed_tick.isChecked(),
-                "name": self._names.name_value(), "observation_name": self._names.other_value(),
-                "note": self._names.note_value(), "rows": rows}
+                 "value": self.form.rows[key].value(), "usual": self.form.rows[key].usual()} for key in keys]
+        held = {"model": self._model(), "mode": self.mode(), "posterior": getattr(posterior, "id", None),
+                "prior": getattr(prior, "id", None), "name": self._names.name_value(),
+                "observation_name": self._names.other_value(), "note": self._names.note_value(), "rows": rows}
+        if self.mode() == "recordings":
+            held["recordings"] = [{"number": entry.number, "file": entry.path, "frame_interval_ms": entry.interval,
+                                   "tones": [list(tone) for tone in entry.tones]} for entry in self.groups.entries()]
+        else:
+            held["cell"] = self.cell_picker.key()
+        return held
 
     # ── what is remembered ──
-    def _model(self) -> "str | None":
-        session = getattr(self._screen, "session", None)
-        model = (getattr(getattr(session, "draft", None), "model", None)
-                 or getattr(getattr(session, "cfg", None), "model", None))
-        return model if isinstance(model, str) and model else None
-
-    def _what_is_remembered(self) -> list:
-        """What an inference started now is remembered by: the mode; for a simulated cell its file and the model it is a
-        cell of; for recordings the spontaneous recording under the kind it is read as, the driven recording, and each
-        driven recording with how many there are; and the plan last used with the model."""
-        rows, mode = self.form.rows, self.mode()
-        pairs = [(INFER_MODE_KEY, mode)]
-        if mode == "simulated":
-            if self.cell_picker.key() and self._model():
-                pairs += [(CELL_KEY, self.cell_picker.key()), (CELL_MODEL_KEY, self._model())]
+    def _what_is_remembered(self, posterior) -> list:
+        """What an inference started now is remembered by: the mode; for recordings the table's drives and files; for a
+        cell its file with the model it is a cell of, and the design; the posterior it ran with; and the plan last used
+        with the model."""
+        pairs = [(SET_INFER_MODE_KEY, self.mode())]
+        if self.mode() == "recordings":
+            pairs.append((SET_RECORDINGS_KEY, json.dumps(self.groups.remembered())))
         else:
-            kind = self.kind()
-            pairs.append((SPONT_KEYS[kind], rows["recording_spont"].widget.edit.text().strip()))
-            if kind == "forced":
-                pairs.append((FORCED_KEY, rows["recording_forced"].widget.edit.text().strip()))
-            if kind == "chi":
-                held = self.driven.rows()
-                pairs.append((DRIVEN_SIZE_KEY, str(len(held))))
-                for at, row in enumerate(held):
-                    pairs += [(DRIVEN_FILE_KEY.format(at), row.path.edit.text().strip()),
-                              (DRIVEN_FREQUENCY_KEY.format(at), row.hz.text().strip())]
+            if self.cell_picker.key() and self._model():
+                pairs += [(SET_CELL_KEY, self.cell_picker.key()), (SET_CELL_MODEL_KEY, self._model())]
+            pairs.append((SET_DESIGN_KEY, self.design_list.currentData()))
+        ident = getattr(posterior, "id", None)
+        if isinstance(ident, str) and ident:
+            pairs.append((SETS_POSTERIOR_KEY, ident))
         return pairs + self._screen.last_used(self._model())
 
-    def _put_back(self) -> None:
-        """The recordings remembered for the kind of observation the posterior in use reads, into the rows still blank,
-        once for each kind, the first time the page knows it: a row typed into is never overwritten, nor one emptied
-        since."""
-        rows, kind = self.form.rows, self.kind()
-        if kind is None or kind in self._put_back_for:
-            return
-        self._put_back_for.add(kind)
-        for key, remembered in (("recording_spont", SPONT_KEYS.get(kind)), ("recording_forced", FORCED_KEY)):
-            path = self._remembered.get(remembered or "", "")
-            if path and not rows[key].widget.edit.text().strip():
-                rows[key].widget.set_value(path)
-
-    # ── what is remembered ──
     def restore_settings(self, qs) -> None:
-        """What the last inference started with, put back as choices, never run: the mode; the driven recordings, every
-        one, or one blank row when none is remembered; and, once the page knows them, the cell file for the model it was
-        chosen for and the recordings for the kind they were read as. The recording length and the drive amplitude, and
-        any key an older page wrote of them, are not read."""
-        self.modes.set_value(settings.get_str(qs, INFER_MODE_KEY, ""))
-        self._remembered = {key: settings.get_str(qs, key, "") for key in
-                            (CELL_KEY, CELL_MODEL_KEY, FORCED_KEY, *set(SPONT_KEYS.values()))}
+        """What the last inference started with, put back as choices, never run: the mode, the table's drives and files
+        (every amplitude and frame interval blank), the design, and, once the page knows the model, the cell file for
+        the model it was chosen for."""
+        self.modes.set_value(settings.get_str(qs, SET_INFER_MODE_KEY, ""))
+        self._remembered = {key: settings.get_str(qs, key, "") for key in (SET_CELL_KEY, SET_CELL_MODEL_KEY)}
         try:
-            count = int(settings.get_str(qs, DRIVEN_SIZE_KEY, "0") or 0)
+            held = json.loads(settings.get_str(qs, SET_RECORDINGS_KEY, "") or "null")
         except ValueError:
-            count = 0
-        driven = []
-        for at in range(max(count, 0)):
-            path = settings.get_str(qs, DRIVEN_FILE_KEY.format(at), "")
-            try:
-                hz = float(settings.get_str(qs, DRIVEN_FREQUENCY_KEY.format(at), ""))
-            except ValueError:
-                hz = None
-            driven.append((path or None, hz))
-        self.driven.set_value(driven or [(None, None)])
+            held = None
+        self.groups.restore(held)
+        chosen = self.design_list.findData(settings.get_str(qs, SET_DESIGN_KEY, ""))
+        if chosen >= 0:
+            self.design_list.setCurrentIndex(chosen)
 
-    def _on_inference(self, payload) -> None:
-        """The run returned its observation and the inference made on it, while it is still live: the observation comes
-        into use, and nothing is read until the run has ended."""
-        observation, inference = payload
-        self._made = (observation, inference)
+    # ── the run's end ──
+    def _on_inference(self, inference) -> None:
+        """The run returned its inference, while it is still live: its observation is read back and comes into use,
+        and nothing else is read until the run has ended."""
+        self._made = inference
+        parents = getattr(getattr(inference, "manifest", None), "parents", None)
+        ref = parents.get("observation") if isinstance(parents, dict) else None
+        if not ref:
+            return
+        from core.SBI import set_inference
+        try:
+            observation = set_inference.load_set_observation(default_store(), self._held()[0], ref)
+        except Refusal:
+            return
         self._screen.take_observation(observation)
 
     def _run_ended(self, status) -> None:
-        """A run has ended. One of this page's that returned its records: its result said, read from them, and the
-        names and the note it was handed each emptied while it still holds what the run was handed, as the Training
-        step's are at its run's end, so that one typed since stands. One of this page's that failed once its
-        observation was saved under the name asked for, its inference refused the name another inference took
-        meanwhile: the observation's name emptied, and the page says why. One of this page's that ended any other way
-        once its observation was saved: the observation's name emptied while it still holds what the run was handed and
-        the name check finds it taken, as a stop or a failure leaves the observation it saved in Records. Then the
-        reading."""
+        """A run has ended. One of this page's that returned its inference: its result said, read from its records, and
+        the names and the note it was handed each emptied while it still holds what the run was handed. One of this
+        page's that failed once its observation was saved under the name asked for, its inference refused the name
+        another took meanwhile: the observation's name emptied, and the page says why. Then the reading."""
         made, self._made = self._made, None
         handed, self._handed = self._handed, None
-        if made is not None:
-            self._say_the_result(*made, asked=handed[1] if handed else "")
-            name, other, note = handed or ("", "", "")
+        checked, self._checked = self._checked, None
+        if checked is not None and self._result_of is not None:
+            body = getattr(getattr(checked, "manifest", None), "body", None)
+            said = check_observation_fact(body.get("results") if isinstance(body, dict) else None)
+            if said is not None:
+                self.result.set_sentences((*self.result.sentences(), said))
+        if made is not None and handed is not None:
+            self._say_the_result(made, asked=handed[1])
+            name, other, note = handed
             names = self._names
             if names.name_value() == name:
                 names.name.clear()
@@ -918,8 +772,7 @@ class InferPanel(StepPage):
         elif handed is not None and getattr(status, "place", None) == _PLACE:
             name, other, _note = handed
             failed = getattr(status, "outcome", None) == "failed"
-            if (failed and name and other and name_trouble("observation", other)
-                    and name_trouble("inference", name)):
+            if failed and name and other and name_trouble("observation", other) and name_trouble("inference", name):
                 self._names.other_name.clear()
                 self.own_line(OBSERVATION_KEPT_TEXT.format(other), "warning")
             elif other and self._names.other_value() == other and name_trouble("observation", other):
@@ -927,7 +780,6 @@ class InferPanel(StepPage):
         super()._run_ended(status)
 
     def _units(self) -> dict:
-        """Each parameter's unit by its name, from the configuration in use; none from one that cannot say its units."""
         cfg = self._held()[0]
         if cfg is None:
             return {}
@@ -938,39 +790,67 @@ class InferPanel(StepPage):
         except Exception:                    # noqa: BLE001 -- a configuration that cannot say its units shows none
             return {}
 
-    def _say_the_result(self, observation, inference, *, asked: str) -> None:
-        """The result of the run that has ended, read from its two records, never while a run is live: the table of the
-        estimates, the pictures, what it says, and the next steps: "Narrow around this observation" only where the round
-        can be run around it from the posterior in use, by the rule the round greys its list by, and "Run another
-        inference"."""
+    def _say_the_result(self, inference, *, asked: str) -> None:
+        """The result of the run that has ended, read from its records: each parameter's range, each recording against
+        what the training saw, what was saved, the predictive check of the observation beneath, and the next steps:
+        "Narrow around this observation" where the round can be run around it, and "Run another inference"."""
         results = getattr(inference, "results", None)
         results = results if isinstance(results, dict) else {}
-        ppc = results.get("ppc") if isinstance(results.get("ppc"), dict) else {}
+        observation = getattr(getattr(self._screen, "session", None), "observation", None)
+        kinds = {number: recording_kind(recording)
+                 for number, recording in enumerate(getattr(observation, "recordings", ()) or (), start=1)}
         region = self.result
-        region.set_table(result_table(results.get("posterior_summary"), units=self._units(),
-                                      truth=results.get("ground_truth")))
-        region.set_sentences(result_facts(inference=record_words.label_of(inference),
-                                          observation=record_words.label_of(observation),
-                                          coverage=ppc.get("coverage_90"), asked=asked,
-                                          saved_as=getattr(observation, "name", "") or ""))
-        region.set_pictures(_pictures(inference) + _pictures(observation, first=False))
-        narrow = narrows_around(self._held()[1], getattr(observation, "digest", None))
+        region.set_table(set_result_table(results.get("posterior_summary"), units=self._units()))
+        facts = [*recording_readings(results.get("recordings"), kinds),
+                 Fact("info", SAVED_AS_TEXT.format(record_words.label_of(inference),
+                                                   record_words.label_of(observation) if observation is not None
+                                                   else NO_OBSERVATION_WORDS))]
+        saved_as = getattr(observation, "name", "") or ""
+        if asked and saved_as != asked:
+            facts.append(Fact("warn", UNNAMED_OBSERVATION_TEXT.format(asked)))
+        region.set_sentences(tuple(facts))
+        posterior = self._set_posterior()
+        self._result_of = (posterior, observation) if observation is not None else None
+        self.check_button.setVisible(self._result_of is not None)
+        narrowed = self._narrowed_digest(posterior)
+        narrow = observation is not None and (narrowed is None or getattr(observation, "digest", None) == narrowed)
         region.set_next_steps(((NextStep(NARROW_WORDS, "narrowing", {"observation": observation.id}),)
-                               if narrow else ())
-                              + (NextStep(ANOTHER_WORDS, self.step),))
+                               if narrow else ()) + (NextStep(ANOTHER_WORDS, self.step),))
+
+    def _check_pressed(self) -> None:
+        """"Check this observation against the posterior's draws": the predictive check of the observation the result
+        stands on, with the posterior it was read by, on the card; a narrowed posterior's question first when the
+        observation is not the one it was narrowed around."""
+        if self._result_of is None:
+            return
+        posterior, observation = self._result_of
+        accept = None
+        narrowed = self._narrowed_digest(posterior)
+        if narrowed is not None and getattr(observation, "digest", None) != narrowed:
+            accept = self._consent(simulated=False)
+            if accept is False:
+                return
+        from core.SBI import set_predictive
+        self.dispatch(set_predictive.predictive_check_sets, self._held()[0], posterior, observation=observation,
+                      device="cuda", on_result=self._on_check, **({} if accept is None else {"accept": accept}))
+
+    def _on_check(self, checked) -> None:
+        """The predictive check returned its record, while it is still live: it is read once the run has ended."""
+        self._checked = checked
 
     def _next_step_pressed(self, step) -> None:
         """A next step of the result: "Run another inference" empties the result, the names and the note, on this page;
         any other opens its step with what it carries."""
         if step.step == self.step:
             self.result.clear()
+            self._result_of = None
+            self.check_button.setVisible(False)
             self._names.clear()
             self.redraw()
             return
         super()._next_step_pressed(step)
 
     def _fit_figures(self) -> None:
-        """The figures a run draws stand on its run's page alone: once it is over, the records' own stand in its
-        result."""
+        """The figures a run draws stand on its run's page alone."""
         if self._body.indexOf(self.figure_stack) >= 0:
             self.figure_stack.setVisible(False)

@@ -1310,15 +1310,15 @@ def test_on_error_routes_a_refusal_to_the_yellow_box():
 
     panel = build_run_host()
     pane = PaneCapture(panel)
-    exc = Refusal("The observation length, in seconds, is blank (default none: it must be given).",
-                  field="t_obs")
+    exc = Refusal("The number of posterior draws is blank (default 1000).",
+                  field="n_samples")
     panel._on_error(exc, "Traceback (most recent call last):\n  ...\nRefusal: blank")
 
     box = asked()
     assert box.kind == "refusal"
     assert box.marker == "warn"
     assert box.sentence == exc.message
-    assert box.beneath == gui_fields.fix_sentence("t_obs") != ""
+    assert box.beneath == gui_fields.fix_sentence("n_samples") != ""
     assert box.detail == "", "a refusal carries no traceback"
     assert box.answers == ("OK",)
     assert box.default == "OK", "OK is the default"
@@ -1366,17 +1366,17 @@ def test_a_refusal_opens_the_yellow_box_without_a_traceback_and_a_bug_is_said_on
         assert not panel.is_running(), "the panel stayed busy after the failure"
 
     def refuse():
-        raise Refusal("The observation length, in seconds, must be greater than 0; got 0 "
-                      "(default none: it must be given).", field="t_obs")
+        raise Refusal("The number of posterior draws must be greater than 0; got 0 (default 1000).",
+                      field="n_samples")
 
     _run(refuse)
     assert all_asked(), "no dialog opened"
     box = asked()
     assert (box.kind, box.marker) == ("refusal", "warn")
-    assert box.sentence.startswith("The observation length, in seconds, must be greater than 0")
-    assert box.beneath == gui_fields.fix_sentence("t_obs") != ""
+    assert box.sentence.startswith("The number of posterior draws must be greater than 0")
+    assert box.beneath == gui_fields.fix_sentence("n_samples") != ""
     assert box.detail == "", "a refusal must not carry a traceback"
-    assert pane.lines[-1][0] == "warning" and f"'{gui_fields.label('t_obs')}'" in pane.lines[-1][1], pane.lines
+    assert pane.lines[-1][0] == "warning" and f"'{gui_fields.label('n_samples')}'" in pane.lines[-1][1], pane.lines
     before = list(pane.lines)
 
     def bug():
@@ -1466,9 +1466,9 @@ def test_the_panel_and_a_plain_widget_show_one_shared_refusal_box(monkeypatch):
     panel = build_run_host()
     pane = PaneCapture(panel)
     holder = QWidget()                      # a parent that is NOT a panel; kept bound for its lifetime
-    fix = gui_fields.fix_sentence("t_obs")
-    exc = Refusal("The observation length, in seconds, is blank (default none: it must be given).",
-                  field="t_obs")
+    fix = gui_fields.fix_sentence("n_samples")
+    exc = Refusal("The number of posterior draws is blank (default 1000).",
+                  field="n_samples")
 
     forget_asked()
     panel._refusal(exc)

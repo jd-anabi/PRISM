@@ -2194,7 +2194,7 @@ def test_a_later_steps_run_keeps_the_plan_in_use(tmp_path, monkeypatch, store):
     a training does; the round's settings keep, for each of the fit's settings, where its value came from and the
     plan's value where the plan holds it. Read off each page's spec as its press would make it."""
     from core import orchestrator
-    from core.SBI import set_checks
+    from core.SBI import set_checks, set_inference, set_predictive
     from tests._fixtures import _nad_cfg
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
@@ -2204,7 +2204,8 @@ def test_a_later_steps_run_keeps_the_plan_in_use(tmp_path, monkeypatch, store):
     cfg = _nad_cfg()
     checks = screen.validate_panel
     assert checks.run_spec(set_checks.step_check_sets, cfg, None, None, observations=2000).plan == entry
-    assert screen.infer_panel.run_spec(orchestrator.simulated_inference, cfg, None, 1.0).plan == entry
+    for stage in (set_inference.infer_sets, set_inference.infer_cell_sets, set_predictive.predictive_check_sets):
+        assert screen.infer_panel.run_spec(stage, cfg, None, None, None).plan == entry, stage
     spec = screen.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg, None, None, None, num_runs=4000)
     assert spec.plan == entry
     rows = {row["name"]: row for row in spec.settings["rows"]}

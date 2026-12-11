@@ -219,18 +219,18 @@ spend.** A remembered preference is harmless; a remembered measurement definitio
 to `core/config.py` that retired it, which once cost a multi-day run
 ([What the window remembers](window.md#what-the-window-remembers)). So the inference steps remember
 selections (the model and the experiment for training, the bounds file, the pickers of saved records,
-the cell file with its model, the mode, the recording paths and the driven recordings' files and
-frequencies, the training budget and the narrowing round's) and no science setting: every science
-setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic numbers
-whole and the learned part), the recording length and the drive amplitude open blank at every
-launch, a plan fills a form only when asked and only its name and time are remembered, as a hint, a
+the cell file with its model, the mode, the recordings' files and their drives' kinds and
+frequencies, the design, the training budget and the narrowing round's) and no science setting: every
+science setting opens at `core/config.py` on every launch (step 1's statistic sets at the generic
+numbers whole and the learned part), the recordings' amplitudes and frame intervals open blank at
+every launch, a plan fills a form only when asked and only its name and time are remembered, as a hint, a
 consent is answered by the session that runs, and step 1 no longer shows the band and drive,
 which stay fixed in `core/config.py`. `_assert_chi_config_is_deliberate`
 compares them with `core/config.py`, not with another record, before the first simulation. A setting
 persisted in future that defines the measurement needs the same comparison. Pinned by
 `tests/test_settings_persistence.py::test_science_knobs_open_at_config_and_are_not_written`,
 `tests/test_settings_persistence.py::test_the_config_tab_science_knobs_open_at_config_and_are_not_written`,
-`tests/test_applied_and_pending.py::test_the_recording_length_and_drive_amplitude_open_blank_at_every_launch`
+`tests/test_nav_and_gating.py::test_amplitudes_and_frame_intervals_open_blank_and_are_never_written`
 and `tests/test_settings_persistence.py::test_the_written_keys_are_exactly_the_remembered_table`.
 
 **A pre-flight reads its configuration from the same place as the run it clears.** Smoke runs that

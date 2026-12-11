@@ -21,7 +21,6 @@ import os
 import re
 import tempfile
 import sys
-import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # must precede any PySide6 import
@@ -378,142 +377,13 @@ def test_inference_pickers_repoint_from_draft_and_config():
     assert inf.infer_panel.cell_picker.base_path == config.cells_folder("HOPF")
     assert inf.session.draft is not None, "a configuration set in place must not wipe the draft/session"
 
-def test_chi_probe_table_is_variable_length_and_capped_by_the_posteriors_slots():
-    """The table of driven recordings has rows of any number: the engine takes from one driven recording to the
-    posterior's slots, at any frequencies. It opens with one blank row. "Add a driven recording" stays live past the
-    slots, which are frozen into the trained posterior, and the page then says how many to remove and greys the start;
-    a row removed is gone; and a configuration taken later draws the fact again, never the rows."""
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=3, pad=5))
-    inf.session.posterior = _posterior_stub()
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    panel.modes.set_value("recordings")
-    table = panel.form.rows["recording_probe"].widget
-    assert table is panel.driven and len(table.rows()) == 1, "the table opens with one blank row"
-    for _ in range(4):
-        table.add_row()
-    assert not any("at most" in fact.sentence for fact in panel.facts_from_form())
-    table.add_row()
-    assert len(table.rows()) == 6 and table.add_button.isEnabled(), "the table refused a row past the slots"
-    said = [fact.sentence for fact in panel.facts_from_form()]
-    assert "This posterior takes at most 5 driven recordings; remove 1." in said, said
-    panel.redraw()
-    assert panel.foot.reason.text().startswith("Cannot start yet: too many driven recordings"), panel.foot.reason.text()
-    table.remove(table.rows()[0])                            # a blank row goes at once, asking nothing
-    assert len(table.rows()) == 5
-    assert not any("at most" in fact.sentence for fact in panel.facts_from_form())
-    install_config(inf, _chi_cfg(k=3, pad=2))
-    assert len(table.rows()) == 5, "a configuration taken later dropped rows"
-    assert "This posterior takes at most 2 driven recordings; remove 3." in [
-        fact.sentence for fact in panel.facts_from_form()]
-
-
-def test_every_driven_recording_remembered_is_put_back_and_too_many_are_said():
-    """The driven recordings the last inference started with are put back as the table's rows at the next launch, every
-    one, none dropped, each its file beside its frequency: with more than the posterior in use takes, the page says how
-    many to remove. With none remembered the table opens with one blank row."""
-    from core.gui import settings as st
-    from core.gui.remembered import DRIVEN_FILE_KEY, DRIVEN_FREQUENCY_KEY, DRIVEN_SIZE_KEY
-
-    qt_app()
-    assert [row.value() for row in build_inference().infer_panel.driven.rows()] == [(None, None)]
-    held = st.settings()
-    held.setValue(DRIVEN_SIZE_KEY, "14")
-    for at in range(14):
-        held.setValue(DRIVEN_FILE_KEY.format(at), f"C:/recordings/driven_{at}.npy")
-        held.setValue(DRIVEN_FREQUENCY_KEY.format(at), f"{1.5 + at}")
-    held.sync()
-    inf = build_inference(cfg=_chi_cfg(k=3, pad=12))
-    inf.session.posterior = _posterior_stub()
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    panel.modes.set_value("recordings")
-    assert [row.value() for row in panel.driven.rows()] == [
-        (f"C:/recordings/driven_{at}.npy", 1.5 + at) for at in range(14)], "a remembered row was dropped or moved"
-    assert "This posterior takes at most 12 driven recordings; remove 2." in [
-        fact.sentence for fact in panel.facts_from_form()]
-
-
-def test_chi_probe_rows_keep_each_recording_paired_with_its_own_frequency(monkeypatch):
-    """The one-widget-per-row invariant. Parallel path/frequency lists let a MIDDLE deletion pair
-    recording k with frequency k+1 -- silent, because a lock-in at the wrong frequency decays like a
-    sinc and simply returns a smaller number. Delete from the middle, its question answered, and check the survivors."""
-    from tests._dialogs import choose
-
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=4))
-    table = inf.infer_panel.driven
-    rows = [*table.rows(), *(table.add_row() for _ in range(3))]
-    for i, row in enumerate(rows):
-        row.path.edit.setText(f"/tmp/rec{i}.csv")
-        row.hz.setText(str(1.0 + i))
-    choose(monkeypatch, words="Remove it")
-    table.remove(rows[1])                                    # delete from the MIDDLE
-    pairs = table.value_or_none()
-    assert pairs == [("/tmp/rec0.csv", 1.0), ("/tmp/rec2.csv", 3.0), ("/tmp/rec3.csv", 4.0)], pairs
-
-
-def test_chi_probe_table_survives_a_config_rebuild_and_rejects_a_blank_frequency(tmp_path):
-    """Two constraints on the table's rows in one place, because both are about data the window cannot make again.
-
-    PRESERVATION: rows carry typed drive frequencies and chosen paths -- a record of a bench session that already
-    happened. A configuration taken later must not discard them.
-
-    BLANK FREQUENCY: a row left blank says so, under its row, in the window's words; a TYPED zero is a different state,
-    a zero somebody typed, and says that 0 Hz cannot be used. Either greys the start; and at the press the engine's own
-    rule refuses the blank under the table's key, dispatching nothing.
-    """
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=2))
-    inf.session.posterior = _posterior_stub()
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    panel.modes.set_value("recordings")
-    table = panel.driven
-    first, second = table.rows()[0], table.add_row()
-    first.path.edit.setText("/tmp/keep.csv")
-    first.hz.setText("2.5")
-    install_config(inf, _chi_cfg(k=2))                        # another configuration taken
-    assert table.rows() == [first, second], "a configuration taken later added or dropped rows"
-    assert first.value() == ("/tmp/keep.csv", 2.5), "a configuration taken later lost a row's data"
-
-    second.path.edit.setText("/tmp/second.csv")
-    assert second.hz.text() == "", second.hz.text()
-    panel.redraw()
-    assert table.reading_of(second) == ("err", "Error. Type the frequency this recording was driven at.")
-    assert table.reading_of(first) == ("", "")
-    said = [fact.sentence for fact in panel.facts_from_form()]
-    assert "Every driven recording needs its file and the frequency it was driven at." in said, said
-
-    second.hz.setText("0")                                    # a zero the person TYPED keeps its own sentence
-    panel.redraw()
-    assert table.reading_of(second) == ("err", "Error. The frequency must be greater than 0 Hz.")
-
-    # ...and at the press, the engine's rule refuses a blank under the table's key
-    second.hz.setText("")
-    refused, sent = [], {}
-    panel._refusal = lambda exc: refused.append(exc)
-    panel.dispatch = lambda fn, *a, **k: sent.update(fn=fn)
-    for name in ("passive.npy", "probe0.npy", "probe1.npy"):
-        (tmp_path / name).touch()
-    panel.form.rows["t_obs"].widget.setText("2.0")
-    panel.form.rows["chi_f0_si"].widget.setText("1.0")
-    panel.form.rows["recording_spont"].widget.edit.setText(str(tmp_path / "passive.npy"))
-    for i, row in enumerate(table.rows()):
-        row.path.edit.setText(str(tmp_path / f"probe{i}.npy"))
-    panel.main_pressed()
-    assert sent == {} and len(refused) == 1 and refused[-1].field == "recording_probe", (sent, refused)
-    assert "is blank" in refused[-1].message and "got 0" not in refused[-1].message, refused[-1].message
-
-
-def test_a_new_probe_row_starts_blank_and_floatfield_accepts_none():
+def test_a_new_file_row_starts_blank_and_floatfield_accepts_none():
     """``FloatField(None)`` is an EMPTY box; every other default still shows its number, including the
-    several call sites that hand it a pre-formatted string. A driven recording's frequency is entered, never derived,
-    because the frequencies a bench achieves are not exactly mult_k * Omega_0: a new row's box starts blank, and a row
-    given a value shows it."""
-    from core.gui.panels.inference.infer_tab import _Driven
+    several call sites that hand it a pre-formatted string. A recording's frame interval is typed, never derived: a new
+    file row of the table of recordings opens with its file and its frame interval blank, a drive's frequency and its
+    amplitude blank, and a row given a value shows it."""
     from core.gui.widgets.labeled_inputs import FloatField
+    from core.gui.widgets.recording_groups import FileRow, RecordingGroups
     from tests._fixtures import qt_app
 
     qt_app()
@@ -523,96 +393,15 @@ def test_a_new_probe_row_starts_blank_and_floatfield_accepts_none():
     assert FloatField(0.0).text() == "0.0" and FloatField(2.5).text() == "2.5"
     assert FloatField("0.33").text() == "0.33", "the string call sites (config/prior/posterior tabs) stand"
 
-    assert _Driven().hz.text() == "" and _Driven().value() == (None, None)
-    given = _Driven()
-    given.set_value(("/tmp/a.npy", 7.5))
-    assert given.hz.text() == "7.5" and given.value() == ("/tmp/a.npy", 7.5), "a value handed still shows"
+    assert FileRow(1).interval.text() == "" and FileRow(1).value() == (None, None)
+    given = FileRow(1)
+    given.set_value(("/tmp/a.npy", 1.5))
+    assert given.interval.text() == "1.5" and given.value() == ("/tmp/a.npy", 1.5), "a value handed still shows"
 
-    inf = build_inference(cfg=_chi_cfg(k=3))
-    table = inf.infer_panel.driven
-    assert [row.hz.text() for row in table.rows()] == [""], "the table opens with one blank row"
-    row = table.add_row()
-    assert row.hz.text() == "" and row.hz.value_or_none() is None
-
-
-def test_the_planner_and_a_row_give_a_blank_frequency_one_sentence(tmp_path, monkeypatch):
-    """One state, one sentence: a driven recording whose frequency is blank says "Type the frequency this recording was
-    driven at." under its row, before "Plan the driven recordings…" and after it, when the planner had no frequency of
-    the band to fill it with. A TYPED zero keeps its own sentence under the row, and the engine's own for it is
-    untouched."""
-    import torch
-    from core.SBI import chi as chi_mod
-    from tests._fixtures import code_only
-
-    assert "must be finite and positive, got" in code_only(chi_mod.probe_verdict), "the engine's own words moved"
-    panel = _planned_page(tmp_path, monkeypatch)
-    table = panel.driven
-    blank, zero = table.rows()[0], table.add_row()
-    for row in (blank, zero):
-        row.path.edit.setText(str(tmp_path / "spont.npy"))
-    zero.hz.setText("0")
-    panel.redraw()
-    before = table.reading_of(blank)
-    assert before == ("err", "Error. Type the frequency this recording was driven at."), before
-    monkeypatch.setattr(chi_mod, "chi_multipliers", lambda n_freqs, bounds: torch.zeros(0))
-    panel.plan_button.click()
-    assert table.reading_of(blank) == before, "the planner says a blank frequency in words of its own"
-    assert table.reading_of(zero) == ("err", "Error. The frequency must be greater than 0 Hz.")
-
-
-def _planned_page(tmp_path, monkeypatch):
-    """Inference on recordings of a frequency response, a stand-in configuration and posterior in use, a spontaneous
-    recording chosen and a length typed, ready for "Plan the driven recordings…": the recording read as nothing, the
-    cell's own frequency 10 Hz, its band 3.7 to 37 Hz, the band's frequencies 0.5 and 2 times the cell's, and every
-    verdict of the engine's that a recording is used whole at 23 drive cycles."""
-    from core import config
-    from core.Helpers import file_manager
-    from core.SBI import chi as chi_mod
-
-    qt_app()
-    cfg = _chi_cfg(k=2)
-    cfg.dt_exp, cfg.hw = 0.001, config.cpu_device()
-    cfg.get_unit_conversion_factor = lambda unit: 1.0
-    inf = build_inference(cfg=cfg)
-    inf.session.posterior = _posterior_stub()
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    panel.modes.set_value("recordings")
-    spont = tmp_path / "spont.npy"
-    spont.touch()
-    panel.form.rows["recording_spont"].widget.edit.setText(str(spont))
-    panel.form.rows["t_obs"].widget.setText("4.5")
-    monkeypatch.setattr(file_manager, "load_experimental_data", lambda path, dtype=None: torch.zeros(16))
-    monkeypatch.setattr(chi_mod, "peak_freq", lambda trace, dt: torch.tensor(10.0))
-    monkeypatch.setattr(chi_mod, "band_hz", lambda cfg, own: (3.7, 37.0))
-    monkeypatch.setattr(chi_mod, "chi_multipliers", lambda n_freqs, bounds: torch.linspace(0.5, 2.0, n_freqs))
-    monkeypatch.setattr(chi_mod, "probe_verdict",
-                        lambda cfg, own, hz, samples: chi_mod.ProbeVerdict("use", "", 23.0, samples, 0.2, 2.0))
-    return panel
-
-
-def test_the_planner_fills_a_blank_frequency_box_and_never_a_typed_zero(tmp_path, monkeypatch):
-    """A typed zero is a DIFFERENT STATE from a box nobody filled: "Plan the driven recordings…" fills only the boxes
-    nobody filled, a half-typed one among them, from the band, and leaves a typed zero and a typed frequency as they
-    are: a typed frequency is a record of what the bench actually did. The zero is then still refused under its row, as
-    the row refuses it, the rows read whole are said so, and the cell's own frequency and the band are said on the
-    page."""
-    panel = _planned_page(tmp_path, monkeypatch)
-    table = panel.driven
-    blank, zero, typed, half = table.rows()[0], table.add_row(), table.add_row(), table.add_row()
-    for row in (blank, zero, typed, half):
-        row.path.edit.setText(str(tmp_path / "spont.npy"))
-    zero.hz.setText("0")                                        # a DC probe, or a typo for 10
-    typed.hz.setText("42")
-    half.hz.setText("-")                                        # mid-typing: parses as nothing
-    panel.plan_button.click()
-    assert (zero.hz.text(), typed.hz.text()) == ("0", "42"), "a typed frequency was overwritten"
-    assert (blank.hz.value_or_none(), half.hz.value_or_none()) == (5.0, 20.0), "a box nobody filled was left blank"
-    assert panel.plan_said.plain_text() == "The cell's own frequency is 10 Hz; the band runs from 3.7 to 37 Hz."
-    assert table.reading_of(zero) == ("err", "Error. The frequency must be greater than 0 Hz.")
-    assert table.reading_of(typed) == ("fine", "Fine. 23 drive cycles.")
-    said = [fact.sentence for fact in panel.facts_from_form()]
-    assert "Every driven recording needs its file and the frequency it was driven at." in said, said
+    table = RecordingGroups()
+    assert [entry.interval for entry in table.entries()] == [None], "the table opens with one blank row"
+    drive = table.add_drive(1)
+    assert drive.tone_values() == ((None, None),) and table.entries()[-1].interval is None
 
 
 def test_config_units_control_declares_units_and_validates_them(typed_listed):
@@ -924,84 +713,6 @@ def test_simulated_inference_emits_the_ground_truth_figure(tmp_path):
     assert (obs.id, inf.id) == ("o", "i"), "the composition must return (observation, inference)"
 
 
-def test_the_inference_page_calls_the_compositions_and_hands_its_prior_only_when_it_is_the_posteriors_own(tmp_path):
-    """Inference calls the compositions, never a runner of its own, each with what decides the run: a simulated cell's
-    file, or its values typed by hand, and its length; recordings as one RecordingSet, a frequency response with each
-    recording beside the frequency it was driven at. Both hand on the posterior draws, the two names and the note, and
-    drop a name another record takes while the run goes. The prior in use is handed to a simulated cell only when it is
-    the one the posterior was trained with, since the cell is then checked against what training saw; else none."""
-    from types import SimpleNamespace
-    from core import orchestrator
-
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=2))
-    prior = _prior_stub()
-    posterior = _posterior_stub()
-    posterior.manifest = SimpleNamespace(parents={"prior": prior.id}, body={}, config={})
-    inf.session.posterior, inf.session.inf_prior = posterior, prior
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    cap = {}
-    panel.dispatch = lambda fn, *a, **k: cap.update(fn=fn, args=a, kwargs=k)
-    rows = panel.form.rows
-
-    # a simulated cell, from its file
-    cell = tmp_path / "cell.txt"
-    cell.touch()
-    panel.modes.set_value("simulated")
-    panel.cell_picker.selected_path = lambda: str(cell)
-    rows["t_obs"].widget.setText("3.5")
-    rows["n_samples"].widget.setText("500")
-    panel.names.name.setText("retrain_inf")
-    panel.names.other_name.setText("cell_a")
-    panel.names.note.setText("a note")
-    panel.main_pressed()
-    assert cap["fn"] is orchestrator.simulated_inference, cap["fn"]
-    assert cap["args"][2] == 3.5 and cap["kwargs"]["cell"] == str(cell) and cap["kwargs"]["gt_values"] is None
-    assert cap["kwargs"]["prior"] is prior, "the posterior's own prior was not handed"
-    handed = {key: cap["kwargs"][key] for key in ("n_samples", "name", "observation_name", "note", "if_name_taken",
-                                                  "provide_fig_sink", "accept")}
-    assert handed == {"n_samples": 500, "name": "retrain_inf", "observation_name": "cell_a", "note": "a note",
-                      "if_name_taken": "unnamed", "provide_fig_sink": True, "accept": None}, handed
-    assert cap["kwargs"]["on_result"] == panel._on_inference
-
-    # another prior in use: none is handed
-    inf.session.inf_prior = _prior_stub(id_="p2")
-    cap.clear()
-    panel.main_pressed()
-    assert cap["fn"] is orchestrator.simulated_inference and cap["kwargs"]["prior"] is None, cap["kwargs"]["prior"]
-
-    # the values typed by hand, in place of the file
-    panel.typed_tick.setChecked(True)
-    panel.values_grid.load({"x": 0.0}, {"k": 1.0}, {}, {})
-    cap.clear()
-    panel.main_pressed()
-    assert cap["kwargs"]["cell"] is None and cap["kwargs"]["gt_values"] == panel.values_grid.to_dicts()
-
-    # recordings of a frequency response: the spontaneous recording and the pairs, as one RecordingSet
-    passive = tmp_path / "passive.npy"
-    passive.touch()
-    probes = [tmp_path / f"probe{i}.npy" for i in range(2)]
-    for p in probes:
-        p.touch()
-    panel.modes.set_value("recordings")
-    rows["recording_spont"].widget.edit.setText(str(passive))
-    table = panel.driven
-    for i, row in enumerate([table.rows()[0], table.add_row()]):
-        row.path.edit.setText(str(probes[i]))
-        row.hz.setText(str(10.0 + i))
-    rows["chi_f0_si"].widget.setText("1.5")
-    rows["t_obs"].widget.setText("2.0")
-    cap.clear()
-    panel.main_pressed()
-    assert cap["fn"] is orchestrator.experimental_inference, cap["fn"]
-    rec = cap["args"][2]
-    assert rec.spont == str(passive) and rec.forced == ((str(probes[0]), 10.0), (str(probes[1]), 11.0))
-    assert rec.T_obs_s == 2.0 and rec.F0_si == 1.5
-    assert "prior" not in cap["kwargs"], "the recordings' path takes no prior"
-    assert cap["kwargs"]["observation_name"] == "cell_a" and cap["kwargs"]["if_name_taken"] == "unnamed"
-
-
 def test_the_round_loads_its_observation_at_the_press_and_asks_at_a_new_run_refusal(monkeypatch):
     """The round loads the observation ITSELF, at the press, on the window's thread, and hands the wrapper to the stage,
     with the network it shows, always: loading is what re-hashes the file and checks its kind and width against the
@@ -1103,56 +814,6 @@ def test_the_tsnpe_tab_passes_a_load_bug_to_on_error_unwrapped(monkeypatch):
     assert "Traceback" in tb and "RuntimeError: observation.pt is not a tensor" in tb
 
 
-def test_a_narrowed_posterior_asks_at_every_run_and_cancel_starts_nothing(tmp_path, monkeypatch):
-    """The narrowed-posterior consent is a question at the press, never a box: a posterior narrowed around one
-    observation asks before every inference, in both modes; "Cancel", the guard's answer, dispatches nothing, and "Run
-    inference anyway" hands the run Accept(other_observation=True), on that run alone. An amortized posterior asks
-    nothing and hands no Accept at all. Nothing on the page keeps the answer: there is no box to remember."""
-    from core.artifacts import Accept
-    from tests._dialogs import choose
-    from tests._fixtures import all_asked, forget_asked
-
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=1))
-    panel, sent, refused = _inference_page(inf)
-    cell, passive, driven = (tmp_path / name for name in ("cell.txt", "passive.npy", "driven.npy"))
-    for path in (cell, passive, driven):
-        path.touch()
-    rows = panel.form.rows
-    panel.cell_picker.selected_path = lambda: str(cell)
-    rows["t_obs"].widget.setText("2.0")
-    rows["chi_f0_si"].widget.setText("1.0")
-    rows["recording_spont"].widget.edit.setText(str(passive))
-    panel.driven.rows()[0].set_value((str(driven), 12.5))
-    assert not hasattr(panel, "other_obs") and not hasattr(panel, "_accept"), "a box still holds the consent"
-
-    inf.session.posterior = _posterior_stub(id_="amort")
-    inf.refresh_gates()
-    for mode in ("simulated", "recordings"):
-        panel.modes.set_value(mode)
-        forget_asked()
-        sent.clear()
-        panel.main_pressed()
-        assert all_asked() == [] and sent["kwargs"]["accept"] is None, (mode, all_asked(), sent)
-
-    inf.session.posterior = _posterior_stub(id_="trunc", truncation=object(), x_obs_digest="d" * 16)
-    inf.refresh_gates()
-    for mode in ("simulated", "recordings"):
-        panel.modes.set_value(mode)
-        forget_asked()
-        sent.clear()
-        panel.main_pressed()
-        assert [box.title for box in all_asked()] == ["Run on another observation?"] and sent == {}, (mode, sent)
-        choose(monkeypatch, words="Run inference anyway")
-        panel.main_pressed()
-        assert sent["kwargs"]["accept"] == Accept(other_observation=True), (mode, sent["kwargs"]["accept"])
-        choose(monkeypatch)
-        sent.clear()
-        panel.main_pressed()
-        assert sent == {}, "the answer was kept for the next run"
-    assert refused == []
-
-
 def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     """The window's half of the refusal contract. A Refusal names its field by a key and never a box,
     tab, button or flag; the yellow "Check your inputs" box gets its "how to fix here" line from ONE
@@ -1177,15 +838,14 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         reworded label, a renamed place or a place moved in a list is seen as a change of what a person
         reads;
     (d) the keys with no window control are exactly the settings the window does not expose (the device), the
-        settings of today's design, its checks' among them, which the window no longer trains or checks, the pass
-        rule's sizes, and the checks' settings no form offers, so a key with no control renders no window sentence;
-    (e) the three drive labels are built exactly as the Inference page builds its drive's rows
-        (labels.gui_forcing_label with config.FORCING_DISPLAY_UNITS, which cli.INFERENCE_PROMPT_UNITS aliases), so the
-        read-back over the built step 5 can find them.
+        settings of today's design, its checks' and its inference's among them, which the window no longer trains,
+        checks or infers on, the pass rule's sizes, and the checks' settings no form offers, so a key with no control
+        renders no window sentence;
+    (e) every refusal of the Inference step's table of recordings, whichever recording or box it names, names the
+        table's row, and a refusal of a design read at a check, or of the experiment the table's drives are saved as,
+        says on its step where to correct it.
     """
-    from core import config
     import core.gui.fields as gui_fields
-    from core.Helpers import labels
     from core.refusals import FIELDS
 
     # (a) the same key set, in both directions
@@ -1267,7 +927,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     # (c) verbatim: every sentence a user can read under a refusal, in the table's order
     sentences = {
         # one step
-        "t_obs": "Set it in the 'Recording length' box in step 5, Inference.",
         "num_runs": "Set it in the 'Batches' box in step 6, Narrowing round.",
         "run_size_cap": "Set it in the 'Simulations per batch' box in step 6, Narrowing round.",
         # the consents and the dialogs quote their controls' own text: a training on sets of recordings simulates
@@ -1318,15 +977,17 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "model": "Set it in the 'Model' box in step 1, Model and options.",
         "prior": "Set it in the 'Saved prior' box in step 2, Prior.",
         "posterior": "Set it in the 'Saved posterior' box in step 3, Training.",
-        "recording_spont": "Set it in the 'Spontaneous recording' box in step 5, Inference.",
-        "recording_forced": "Set it in the 'Driven recording' box in step 5, Inference.",
-        "recording_probe": "Set it in the 'Driven recordings' box in step 5, Inference.",
         "n_samples": "Set it in the 'Posterior draws' box in step 5, Inference.",
         "observation_name": "Set it in the 'Name of the observation' box in step 5, Inference.",
-        "drive_amplitude": "Set it in the 'A (N)' box in step 5, Inference.",
-        "drive_frequency": "Set it in the 'f (Hz)' box in step 5, Inference.",
-        "drive_phase": "Set it in the 'φ (rad)' box in step 5, Inference.",
-        "chi_f0_si": "Set it in the 'Drive amplitude' box in step 5, Inference.",
+        # an inference on sets of recordings: the table, every recording's frame interval, the phase and the design
+        "recordings": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "recording": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "recording_condition": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "recording_length": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "recording_interval": "Set it in the 'Recordings, grouped by drive' box in step 5, Inference.",
+        "frame_interval": "Set it in the 'Frame interval of every recording' box in step 5, Inference.",
+        "drive_phase": "Set it in the 'Drive phase at the first frame' box in step 5, Inference.",
+        "design": "Set it in the 'Design to simulate it at' box in step 5, Inference.",
         "chi_f0": "Fixed by measurement: it cannot be changed in the window.",
         "chi_freq_bounds": "Fixed by measurement: it cannot be changed in the window.",
         "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
@@ -1368,21 +1029,23 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the choice of continuing a saved simulation set, the expected epochs and the rotation's settings: of today's
         # training, which the window no longer starts
         "resume", "expected_epochs", "fisher_m", "fisher_dz", "fisher_points",
+        # today's inference, which the window no longer runs: the recording length, the recordings and the drive
+        "t_obs", "recording_spont", "recording_forced", "recording_probe", "drive_amplitude", "drive_frequency",
+        "chi_f0_si",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
-        # inferring on sets of recordings, which only the command line runs yet; the design a check is read at, which
-        # the Checks step names itself; and the pass rule's sizes, which only its full sizes decide
-        "recording", "recording_condition", "recordings", "recording_length", "recording_interval", "frame_interval",
-        "design", "draws", "predictive_observations"}
+        # the predictive check's sizes, which only the command line sets
+        "draws", "predictive_observations"}
     assert gui_fields.CONTROL["resume_fit"] == "Look at the kept trainings in step 3, Training."
 
-    # (e) the drive labels, as the Inference step builds them
-    for key, name in (("drive_amplitude", "amp"), ("drive_frequency", "freq"), ("drive_phase", "phase")):
-        assert gui_fields.CONTROL[key] == (
-            "infer", labels.gui_forcing_label(name, config.FORCING_DISPLAY_UNITS[name])), key
-    assert gui_fields.label("drive_amplitude") == "A (N)"
-    assert gui_fields.label("drive_frequency") == "f (Hz)"
-    assert gui_fields.label("drive_phase") == "φ (rad)"
+    # (e) the table's row names every refusal of the table; a design and the bench experiment on their own steps
+    table = {key for key, entry in gui_fields.CONTROL.items() if entry == ("infer", "Recordings, grouped by drive")}
+    assert table == {"recordings", "recording", "recording_condition", "recording_length", "recording_interval"}
+    assert gui_fields.fix_sentence("design", here="checks") == (
+        "Correct the design's file in the model's folder of experiments.")
+    assert gui_fields.fix_sentence("experiment", here="infer") == (
+        "Change the recordings, grouped by drive, on this page: their drives are saved as an experiment.")
+    assert gui_fields.fix_sentence("recording", here="infer") == "Set it in 'Recordings, grouped by drive' on this page."
 
 
 def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_config_error(monkeypatch,
@@ -2123,12 +1786,12 @@ def test_the_narrowing_rounds_rows_are_named_from_the_control_table():
 
 
 def test_the_window_says_recording_length_and_operating_points():
-    """A row names a setting in words, its unit beside its field and never in its label: the recording length is
-    "Recording length" wherever it stands. On the tier-1 box T is also temperature, so the help that says what an
-    operating point is names the recording length T_obs wherever it pairs it with t_scale: the training batches'."""
+    """On the tier-1 box T is also temperature, so the help that says what an operating point is names the recording
+    length T_obs wherever it pairs it with t_scale: the training batches'. The recording length of today's design has no
+    row of the window's any longer, so no label of it is shown."""
     from core.gui import fields as gui_fields
     from core.gui.panels.inference.help_text import HELP
-    assert gui_fields.label("t_obs") == "Recording length"
+    assert gui_fields.CONTROL["t_obs"] is None
     assert "(t_scale, T_obs)" in HELP["num_runs"]
     assert "(t_scale, T)" not in HELP["num_runs"]
 
@@ -2148,332 +1811,32 @@ def test_every_help_entry_of_parameter_inference_stands_beside_a_control_or_is_k
     assert set(HELP) - read == kept, sorted(set(HELP) - read)
 
 
-def _inference_page(inf):
-    """The Inference page of ``inf`` with what its press dispatches and every refusal it says caught: (the page, the call
-    dispatched, the refusals)."""
-    panel = inf.infer_panel
-    sent, refused = {}, []
-    panel.dispatch = lambda fn, *a, **k: sent.update(fn=fn, args=a, kwargs=k)
-    panel._refusal = lambda exc: refused.append(exc)
-    return panel, sent, refused
-
-
-def _said(panel) -> list:
-    """The sentences of the page's facts, as they stand."""
-    return [fact.sentence for fact in panel.facts_from_form()]
-
-
-def _line(panel, key) -> tuple:
-    """What the line under the row ``key`` says: its marker and its sentence."""
-    panel.redraw()
-    line = panel.form.rows[key].line
-    return (line.kind, line.words) if line.says() else ("", "")
-
-
-def test_a_blank_t_obs_is_refused_on_all_three_infer_branches(tmp_path):
-    """The recording length, one row in both modes. A blank one is said among the facts and greys the start; a typed 0
-    or a half-typed one is said under the row in the window's words, and greys it too. At the press the engine's own rule
-    refuses each with the field "t_obs" and NOTHING is dispatched; a length that passes dispatches, on every way the
-    page runs: a simulated cell, a driven recording, a spontaneous recording only and a frequency response. Every file
-    the press also checks is a real (empty) file, so the refusal seen is the length's; the dispatch is stubbed, so
-    nothing reads them."""
-    from core import orchestrator
-    from core.refusals import Refusal
-
-    qt_app()
-    inf = build_inference()
-    inf.session.posterior = _posterior_stub()
-    inf.session.inf_prior = _prior_stub()
-    panel, sent, refused = _inference_page(inf)
-    box = panel.form.rows["t_obs"].widget
-    files = {}
-    for stem in ("cell.txt", "passive.npy", "forced.npy", "probe0.npy", "probe1.npy"):
-        files[stem] = tmp_path / stem
-        files[stem].touch()
-
-    def press(text):
-        sent.clear()
-        refused.clear()
-        box.setText(text)
-        panel.main_pressed()
-
-    def refused_t_obs():
-        for text, why, said in (("", "is blank", None), ("-", "is blank", "Recording length must be a number; got '-'."),
-                                ("0", "greater than 0", "Recording length must be greater than 0.")):
-            press(text)
-            assert sent == {}, (text, sent)
-            assert len(refused) == 1 and isinstance(refused[0], Refusal), (text, refused)
-            assert refused[0].field == "t_obs" and why in refused[0].message, (text, refused[0].message)
-            if said is None:
-                assert "Type a recording length." in _said(panel) and _line(panel, "t_obs") == ("", ""), text
-            else:
-                assert _line(panel, "t_obs") == ("err", said) and said in _said(panel), (text, _line(panel, "t_obs"))
-
-    # a simulated cell
-    install_config(inf, _forced_cfg())
-    panel.modes.set_value("simulated")
-    panel.cell_picker.selected_path = lambda: str(files["cell.txt"])
-    refused_t_obs()
-    press("3.5")
-    assert refused == [] and sent["fn"] is orchestrator.simulated_inference and sent["args"][2] == 3.5
-
-    # a driven recording, with every drive box and both recordings given
-    rows = panel.form.rows
-    panel.modes.set_value("recordings")
-    rows["recording_spont"].widget.edit.setText(str(files["passive.npy"]))
-    rows["recording_forced"].widget.edit.setText(str(files["forced.npy"]))
-    for key, text in (("drive_amplitude", "1.5"), ("drive_frequency", "5"), ("drive_phase", "0"),
-                      ("drive_offset", "0")):
-        rows[key].widget.setText(text)
-    refused_t_obs()
-    press("2.0")
-    assert refused == [] and sent["fn"] is orchestrator.experimental_inference
-    assert sent["args"][2].T_obs_s == 2.0 and sent["args"][2].forced == ((str(files["forced.npy"]), None),)
-
-    # a spontaneous recording only: the same row, with no drive
-    install_config(inf, _forced_cfg(names=()))
-    refused_t_obs()
-    press("2.0")
-    assert refused == [] and sent["fn"] is orchestrator.experimental_inference
-    assert sent["args"][2].forced == () and sent["args"][2].forcing_params_si is None
-
-    # a frequency response, with the spontaneous recording, the drive amplitude and two complete rows given
-    install_config(inf, _chi_cfg(k=2))
-    rows["chi_f0_si"].widget.setText("1.0")
-    for i, row in enumerate([panel.driven.rows()[0], panel.driven.add_row()]):
-        row.path.edit.setText(str(files[f"probe{i}.npy"]))
-        row.hz.setText(str(10.0 + i))
-    refused_t_obs()
-    press("2.0")
-    assert refused == [] and sent["fn"] is orchestrator.experimental_inference
-    assert sent["args"][2].F0_si == 1.0 and sent["args"][2].T_obs_s == 2.0
-
-
-def test_the_driven_branch_refuses_a_zero_drive_and_a_missing_recording(tmp_path):
-    """A driven recording's rows. A zero amplitude is the spontaneous recording's way and a 0 Hz drive would reach the
-    lock-in, so both are said under their row and grey the start (the engine's require_positive); a blank one of the
-    drive is said among the facts. Each recording blank is said among the facts by its own role. At the press each is
-    refused by the engine's own rule under its own field, a recording that names no file by require_file, and nothing
-    is dispatched. The offset row is a forcing name outside the registry: a finite number of either sign, refused under
-    its own row label with no field key to point at. When every row passes, the recording set carries the SI drive keyed
-    by forcing NAME and the driven file with no frequency."""
-    from core import orchestrator
-    from core.refusals import Refusal
-
-    qt_app()
-    inf = build_inference(cfg=_forced_cfg())
-    inf.session.posterior = _posterior_stub()
-    inf.session.inf_prior = _prior_stub()
-    panel, sent, refused = _inference_page(inf)
-    rows = panel.form.rows
-    spont, forced = tmp_path / "spont.npy", tmp_path / "forced.npy"
-    spont.touch()
-    forced.touch()
-    panel.modes.set_value("recordings")
-    rows["t_obs"].widget.setText("2.0")
-    rows["recording_spont"].widget.edit.setText(str(spont))
-    rows["recording_forced"].widget.edit.setText(str(forced))
-    amp, freq, phase, offset = (rows[key].widget for key in ("drive_amplitude", "drive_frequency", "drive_phase",
-                                                             "drive_offset"))
-    for box, text in ((amp, "1.5"), (freq, "5"), (phase, "0"), (offset, "-3")):
-        box.setText(text)
-    assert rows["drive_offset"].label_text() == "offset (N)"
-
-    def press():
-        sent.clear()
-        refused.clear()
-        panel.main_pressed()
-        assert len(refused) <= 1, refused
-        return refused[0] if refused else None
-
-    def refuse(edit, text, field, why, said=None):
-        keep = edit.text()
-        edit.setText(text)
-        e = press()
-        assert sent == {}, (text, sent)
-        assert isinstance(e, Refusal) and e.field == field and why in e.message, (text, e)
-        if said is not None:
-            assert said in _said(panel), (text, _said(panel))
-        edit.setText(keep)
-
-    refuse(amp, "0", "drive_amplitude", "greater than 0", "A (N) must be greater than 0.")
-    assert _line(panel, "drive_amplitude") == ("", "")
-    refuse(amp, "", "drive_amplitude", "is blank", "Type the drive's amplitude.")
-    refuse(freq, "0", "drive_frequency", "greater than 0", "f (Hz) must be greater than 0.")
-    refuse(freq, "-1", "drive_frequency", "greater than 0", "f (Hz) must be greater than 0.")
-    refuse(phase, "", "drive_phase", "is blank", "Type the drive's phase.")
-    refuse(offset, "", None, "offset (N) is blank", "Type a value for offset (N).")
-    refuse(rows["recording_forced"].widget.edit, str(tmp_path / "gone.npy"), "recording_forced", "gone.npy")
-    refuse(rows["recording_forced"].widget.edit, "", "recording_forced", "is blank", "Choose the driven recording.")
-    refuse(rows["recording_spont"].widget.edit, str(tmp_path / "gone.npy"), "recording_spont", "was not found")
-    refuse(rows["recording_spont"].widget.edit, "", "recording_spont", "is blank", "Choose the spontaneous recording.")
-    amp.setText("0")
-    assert _line(panel, "drive_amplitude") == ("err", "A (N) must be greater than 0.")
-    amp.setText("1.5")
-
-    # every row given: dispatched once, with the drive by NAME and the driven file with no frequency
-    assert press() is None
-    assert sent["fn"] is orchestrator.experimental_inference, sent
-    rec = sent["args"][2]
-    assert rec.spont == str(spont) and rec.forced == ((str(forced), None),) and rec.T_obs_s == 2.0
-    assert rec.forcing_params_si == {"amp": 1.5, "freq": 5.0, "phase": 0.0, "offset": -3.0}
-    assert sent["kwargs"]["provide_fig_sink"] is True and sent["kwargs"]["accept"] is None
-
-
-def test_the_chi_branch_refuses_a_blank_drive_amplitude_and_a_missing_probe_at_the_click(tmp_path):
-    """A frequency response's rows: the physical drive amplitude blank or not above 0, the spontaneous recording blank
-    or not there, a driven recording with no file or one that names no file, and no driven recording at all. Each is
-    said on the page, among the facts or under its row, and at the press refused by the engine's own rule under its own
-    field, with nothing dispatched. When every row passes, the recording set carries the spontaneous file, the
-    (recording, frequency) pairs, the length and the amplitude as typed."""
-    from core import orchestrator
-    from core.refusals import Refusal
-
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=2))
-    inf.session.posterior = _posterior_stub()
-    inf.session.inf_prior = _prior_stub()
-    panel, sent, refused = _inference_page(inf)
-    rows = panel.form.rows
-    passive = tmp_path / "passive.npy"
-    passive.touch()
-    probes = [tmp_path / f"probe{i}.npy" for i in range(2)]
-    for p in probes:
-        p.touch()
-    panel.modes.set_value("recordings")
-    rows["t_obs"].widget.setText("2.0")
-    rows["chi_f0_si"].widget.setText("1.5")
-    rows["recording_spont"].widget.edit.setText(str(passive))
-    driven = [panel.driven.rows()[0], panel.driven.add_row()]
-    for i, row in enumerate(driven):
-        row.path.edit.setText(str(probes[i]))
-        row.hz.setText(str(10.0 + i))
-
-    def press():
-        sent.clear()
-        refused.clear()
-        panel.main_pressed()
-        assert len(refused) <= 1, refused
-        return refused[0] if refused else None
-
-    def refuse(edit, text, field, why, said=None):
-        keep = edit.text()
-        edit.setText(text)
-        e = press()
-        assert sent == {}, (text, sent)
-        assert isinstance(e, Refusal) and e.field == field and why in e.message, (text, e)
-        if said is not None:
-            assert said in _said(panel), (text, _said(panel))
-        edit.setText(keep)
-
-    refuse(rows["chi_f0_si"].widget, "", "chi_f0_si", "is blank", "Type the drive amplitude.")
-    refuse(rows["chi_f0_si"].widget, "0", "chi_f0_si", "greater than 0", "Drive amplitude must be greater than 0.")
-    refuse(rows["chi_f0_si"].widget, "-1", "chi_f0_si", "greater than 0", "Drive amplitude must be greater than 0.")
-    refuse(rows["recording_spont"].widget.edit, "", "recording_spont", "is blank", "Choose the spontaneous recording.")
-    refuse(rows["recording_spont"].widget.edit, str(tmp_path / "gone.npy"), "recording_spont", "was not found")
-    refuse(driven[1].path.edit, "", "recording_probe", "is blank",
-           "Every driven recording needs its file and the frequency it was driven at.")
-    refuse(driven[0].path.edit, str(tmp_path / "gone.npy"), "recording_probe", "was not found")
-    driven[1].path.edit.setText("")
-    panel.redraw()
-    assert panel.driven.reading_of(driven[1]) == ("err", "Error. Choose the file of this driven recording.")
-    driven[1].path.edit.setText(str(probes[1]))
-
-    # every row given: dispatched once, with the pairs as typed
-    assert press() is None
-    assert sent["fn"] is orchestrator.experimental_inference, sent
-    rec = sent["args"][2]
-    assert rec.spont == str(passive) and rec.T_obs_s == 2.0 and rec.F0_si == 1.5
-    assert rec.forced == ((str(probes[0]), 10.0), (str(probes[1]), 11.0)), rec.forced
-
-    # no driven recording: said, and refused under the table's key at the press, before anything is read
-    for row in list(panel.driven.rows()):
-        panel.driven.set_value([])
-    assert "Add a driven recording." in _said(panel)
-    e = press()
-    assert sent == {} and isinstance(e, Refusal) and e.field == "recording_probe", (sent, e)
-
-
-def test_the_simulated_branch_refuses_a_missing_or_misfitting_cell_at_the_click(tmp_path, monkeypatch):
-    """A simulated cell's "Cell file", with field "cell": none chosen is said among the facts and refused at the press
-    by require_file, as a chosen file that is not there is; a cell the page's reading finds does not fit the bounds file
-    in use is said, in the check's own words, and greys the start until another is chosen; and the values typed by hand
-    with problems are said one by one, and refused at the press in their own sentences, one after another."""
+def test_a_simulated_cell_missing_or_misfitting_stops_the_start_and_says_its_values(tmp_path, monkeypatch):
+    """A simulated cell's "Cell file", with field "cell": none chosen is said among the facts and greys the start; a cell
+    the page's reading finds does not fit the bounds file in use is said, in the check's own words, and greys the start
+    until another is chosen; a cell that fits says it is a cell of the model in use, and its values, as its file holds
+    them, stand under the list, read again at each reading."""
     from core import cli
-    from core.refusals import Refusal
-
-    qt_app()
-    inf = build_inference(cfg=_forced_cfg())
-    inf.session.posterior = _posterior_stub()
-    panel, sent, refused = _inference_page(inf)
-    panel.modes.set_value("simulated")
-    panel.form.rows["t_obs"].widget.setText("3.5")
-
-    def press() -> str:
-        sent.clear()
-        refused.clear()
-        panel.main_pressed()
-        assert sent == {}, sent
-        assert len(refused) == 1 and isinstance(refused[0], Refusal), refused
-        assert refused[0].field == "cell", refused[0]
-        return refused[0].message
-
-    panel.cell_picker.selected_path = lambda: None
-    assert "Choose a cell file." in _said(panel)
-    assert "is blank" in press()
-    panel.cell_picker.selected_path = lambda: str(tmp_path / "gone.txt")
-    assert "was not found" in press()
-    cell = tmp_path / "cell.txt"
-    cell.touch()
-    panel.cell_picker.selected_path = lambda: str(cell)
-    monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: ["ND parameter k = 9 is outside its bounds (0, 1)"])
-    panel.read_facts()
-    said = "This cell does not fit the bounds file in use: ND parameter k = 9 is outside its bounds (0, 1)."
-    assert said in _said(panel), _said(panel)
-    assert panel.foot.reason.text() == "Cannot start yet: the cell does not fit, and 1 more above.", (
-        panel.foot.reason.text())
-    # the values typed by hand: their problems, one after another, under the same key
-    panel.typed_tick.setChecked(True)
-    panel.values_grid.load({}, {"k": 1.0, "lam": 2.0}, {}, {})
-    panel.values_grid._fields[("PARAM", "k")].setText("1e")
-    panel.values_grid._fields[("PARAM", "lam")].setText("")
-    assert {"The value of k must be a number; got '1e'.", "Type a value for lam."} <= set(_said(panel))
-    assert press() == "The value of k must be a number; got '1e'. Type a value for lam."
-
-
-def test_the_probe_planner_refuses_a_blank_t_obs_through_the_yellow_box(tmp_path):
-    """"Plan the driven recordings…" reads the recording length and the spontaneous recording before it loads
-    anything: a blank or non-positive length, and a blank or missing spontaneous recording, are said under the table in
-    the window's words, and nothing is read. A complete press goes on to load the recording; the stub configuration has
-    no hardware, so on this test's path that load fails inside the planner's guarded step, and its sentence is the
-    evidence the rules ran first and let the press through."""
-    qt_app()
-    inf = build_inference(cfg=_chi_cfg(k=2))
-    inf.session.posterior = _posterior_stub()
-    inf.refresh_gates()
-    panel = inf.infer_panel
-    panel.modes.set_value("recordings")
-    rows = panel.form.rows
-    passive = tmp_path / "passive.npy"
-    passive.touch()
-
-    def plan() -> str:
-        panel.plan_button.click()
-        return panel.plan_said.plain_text()
-
-    rows["recording_spont"].widget.edit.setText(str(passive))
-    rows["t_obs"].widget.setText("")
-    assert plan() == "Type a recording length to plan the driven recordings."
-    rows["t_obs"].widget.setText("0")
-    assert plan() == "Type a recording length to plan the driven recordings."
-    rows["t_obs"].widget.setText("4.5")
-    rows["recording_spont"].widget.edit.setText("")
-    assert plan() == "Choose the spontaneous recording to plan the driven recordings."
-    rows["recording_spont"].widget.edit.setText(str(tmp_path / "gone.npy"))
-    assert plan() == "Choose the spontaneous recording to plan the driven recordings."
-    # a complete press passes the rules and reaches the load
-    rows["recording_spont"].widget.edit.setText(str(passive))
-    assert plan().startswith("The cell's own frequency could not be measured from the spontaneous recording: ")
+    with _inference_on_sets(tmp_path, monkeypatch, mode="cell") as (_screen, page, _cfg, _posterior, _bench):
+        page._names.other_name.setText("cell_1")
+        page.read_facts()
+        said = [(fact.sentence, fact.blocks) for fact in page.facts_from_form()]
+        assert ("Choose a cell file.", "no cell file is chosen") in said, said
+        assert not page.foot.main_button.isEnabled()
+        page.cell_picker.restore_key("master_spont_tier1.txt")
+        monkeypatch.setattr(cli, "validate_gt_file",
+                            lambda cfg, path: ["ND parameter k = 9 is outside its bounds (0, 1)"])
+        page.read_facts()
+        said = [fact.sentence for fact in page.facts_from_form()]
+        assert "This cell does not fit the bounds file in use: ND parameter k = 9 is outside its bounds (0, 1)." in said
+        assert page.foot.reason.text() == "Cannot start yet: the cell does not fit.", page.foot.reason.text()
+        monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: [])
+        page.read_facts()
+        said = [fact.sentence for fact in page.facts_from_form()]
+        assert f"master_spont_tier1.txt is a cell of {page._model()}, the model in use." in said, said
+        assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+        values = page.cell_values.plain_text()
+        assert values.startswith("The cell's values: ") and page.cell_values.isVisibleTo(page), values
 
 
 def test_every_identity_entry_has_an_on_screen_name():
@@ -2750,14 +2113,15 @@ def _refusal_keys(*names) -> set:
     those modules or method of the store it calls, and in theirs, as far as the calls go."""
     import ast
     import inspect
-    from core import orchestrator
+    from core import experiments, orchestrator
     from core.artifacts import store as store_module
     from core.diagnostics import ablation, identifiability, probes, sbc
-    from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_pass_rule, set_predictive,
-                          set_records, set_rounds, set_training)
+    from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_inference, set_pass_rule,
+                          set_predictive, set_records, set_rounds, set_training)
     trees = {}
     for module in (orchestrator, store_module, ablation, identifiability, probes, sbc, set_average, set_training,
-                   set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive):
+                   set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive,
+                   set_inference, experiments):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 trees.setdefault(node.name, node)
@@ -2790,8 +2154,10 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     settings no form offers, which the round hands its stage at the stage's own usual value, never refused. The
     Training page starts the averaged training, the average of saved trainings, the load of a posterior on sets of
     recordings and the continuing of a narrowing round's average; a posterior of today's design it only loads, which
-    refuses only the posterior, its consent and its prior. The key set read is held to the keys each stage is known to
-    give, so that a walk that reads too little fails here too."""
+    refuses only the posterior, its consent and its prior. The Inference page writes its table's bench experiment and
+    starts the inference on sets of recordings, of recordings or of a simulated cell at a design, and the predictive
+    check of an observation, whose sizes it hands at the stage's own. The key set read is held to the keys each stage is
+    known to give, so that a walk that reads too little fails here too."""
     from core.gui import fields as gui_fields
     from core.refusals import FIELDS
     built = _refusal_keys("build_prior")
@@ -2804,9 +2170,10 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     assert {"trainings", "wall_s", "pass_rows", "validation_rows", "max_passes", "seed", "continue_after",
             "resume_fit", "experiment", "sets", "learned", "posterior", "accept_truncated", "prior", "name",
             "observation", "hpd_level", "n_directions"} <= trained, sorted(trained)
-    inferred = _refusal_keys("simulated_inference", "experimental_inference")
-    assert {"n_samples", "t_obs", "name", "observation_name", "cell", "accept_other_observation"} <= inferred, (
-        sorted(inferred))
+    inferred = _refusal_keys("bench_experiment", "write_bench_experiment", "read_experiment", "infer_sets",
+                             "infer_cell_sets", "predictive_check_sets")
+    assert {"n_samples", "name", "observation_name", "cell", "accept_other_observation", "recordings", "recording",
+            "frame_interval", "design", "observation", "experiment"} <= inferred, sorted(inferred)
     unanswered = {"device", "batch_frames", "call_frames"}
     from tests._fixtures import step_pages
     narrowed = _refusal_keys("tsnpe_round")
@@ -2815,7 +2182,8 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
             "new_run", "posterior", "prior"} <= narrowed, sorted(narrowed)
     assert {step for _file, step in step_pages().values()} == {"model", "prior", "training", "checks", "infer",
                                                                "narrowing"}, "a page whose stage is not read here"
-    # The design a check is read at and the pass rule's sizes, which the Checks page hands its stage itself, never typed.
+    # The design a check is read at and the pass rule's sizes, which the Checks page hands its stage itself, never typed;
+    # and the sizes of the predictive check of an observation, which the Inference page hands at the stage's own.
     unoffered = {"design", "draws", "predictive_observations"}
     # The rotation's settings, which the narrowing round hands its stage at the stage's own usual value: no form offers
     # them since the Training step trains on sets of recordings.
@@ -2823,7 +2191,7 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     for step, keys_ in (("prior", built), ("training", trained), ("checks", checked), ("infer", inferred),
                         ("narrowing", narrowed)):
         assert keys_ <= set(FIELDS), sorted(keys_ - set(FIELDS))
-        silent = sorted(key for key in keys_ - unanswered - (unoffered if step == "checks" else set())
+        silent = sorted(key for key in keys_ - unanswered - (unoffered if step in ("checks", "infer") else set())
                         - (rotation if step == "narrowing" else set())
                         if not gui_fields.fix_sentence(key, here=step))
         assert silent == [], (step, silent)
@@ -2831,7 +2199,7 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
 
 def test_the_gui_control_table_matches_the_tabs_labels():
     """The control table's pin. fields.CONTROL is where a refusal learns which box to name ("Set it
-    in the 'Recording length' box in step 5, Inference."), and the panels build their
+    in the 'Posterior draws' box in step 5, Inference."), and the panels build their
     rows FROM it (label(key)), so the two cannot drift -- this reads back the form rows shown at every
     place the table names and checks that each (place, label) entry is a label shown there. The rows
     are read the way Qt holds them: the QLabel inside each help_label holder (help_badge.py), or the
@@ -2846,8 +2214,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     entry quotes -- a tick box, a list's row, a name or note box, 'Name', the Save button beside the Save box --
     is shown in the panel the window shows at each place its sentence names, so a page that rewords or
     moves it leaves no sentence pointing at words that are not there.
-    Step 5 is read after a FORCED stub config is set in place (``install_config``) so its three drive rows exist; a
-    chi config would build none (no force_params_dict) and the drive entries would pass vacuously.
+    Step 5 is read after a stub config is set in place (``install_config``); its rows stand whatever configuration is
+    in use, those of both its modes among the form's rows.
 
     The second half: the Inference page's registered rows are named by the table, through their field keys, never by a
     literal that happens to match today."""
@@ -2910,8 +2278,8 @@ def test_the_gui_control_table_matches_the_tabs_labels():
 
     tuples = {k: e for k, e in gui_fields.CONTROL.items() if isinstance(e, tuple)}
     assert tuples, "the control table has no (place, label) entries"
-    for key in ("drive_amplitude", "drive_frequency", "drive_phase"):
-        assert key in tuples, f"{key} must be a (place, label) entry so the read-back covers the drive rows"
+    for key in ("recordings", "frame_interval", "design", "drive_phase"):
+        assert key in tuples, f"{key} must be a (place, label) entry so the read-back covers the Inference page's rows"
     # No exemptions: every entry is read back at its place.
     seen, missing = {}, []
     for key, (place, text) in tuples.items():
@@ -2923,7 +2291,7 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     assert not missing, f"CONTROL names labels no place shows: {missing}\nshown: {seen}"
     # the labels, as the window shows them today
     labels_today = {
-        "t_obs": "Recording length", "num_runs": "Batches", "run_size_cap": "Simulations per batch",
+        "num_runs": "Batches", "run_size_cap": "Simulations per batch",
         "n_directions": "Directions narrowed", "hpd_level": "Region level", "observation": "Observation",
         "num_iterations": "Sweep rounds", "sweep_batch": "Candidates per round",
         "max_sets": "Stable sets to collect", "walk_step": "Random-walk step",
@@ -2934,11 +2302,13 @@ def test_the_gui_control_table_matches_the_tabs_labels():
         "trainings": "Trainings to average", "wall_s": "Time for each training", "pass_rows": "Rows a training pass",
         "validation_rows": "Validation rows", "max_passes": "Most passes",
         "bounds": "Bounds file", "cell": "Cell file", "units": "Units", "model": "Model",
-        "prior": "Saved prior", "posterior": "Saved posterior", "recording_spont": "Spontaneous recording",
-        "recording_forced": "Driven recording", "recording_probe": "Driven recordings",
+        "prior": "Saved prior", "posterior": "Saved posterior",
         "n_samples": "Posterior draws", "observation_name": "Name of the observation",
-        "drive_amplitude": "A (N)", "drive_frequency": "f (Hz)",
-        "drive_phase": "φ (rad)", "chi_f0_si": "Drive amplitude", "experiment": "Experiment for training",
+        "recordings": "Recordings, grouped by drive", "recording": "Recordings, grouped by drive",
+        "recording_condition": "Recordings, grouped by drive", "recording_length": "Recordings, grouped by drive",
+        "recording_interval": "Recordings, grouped by drive", "frame_interval": "Frame interval of every recording",
+        "design": "Design to simulate it at", "drive_phase": "Drive phase at the first frame",
+        "experiment": "Experiment for training",
         "sets": "Statistic sets", "learned": "Statistic sets",
         "param_value": "value", "param_min": "min", "param_max": "max", "init": "init", "x_scale": "x_scale (nm)",
         "t_scale": "t_scale (s)",
@@ -2967,118 +2337,12 @@ def test_the_gui_control_table_matches_the_tabs_labels():
     assert not absent, f"a sentence quotes words its place does not show: {absent}"
 
     page = window.part("inference").infer_panel
-    for key in ("t_obs", "cell", "recording_spont", "recording_forced", "recording_probe", "chi_f0_si", "n_samples",
-                "observation_name", "drive_amplitude", "drive_frequency", "drive_phase"):
+    for key in ("cell", "n_samples", "observation_name", "recordings", "frame_interval", "design", "drive_phase"):
         assert page.form.rows[key].label_text() == gui_fields.label(key), f"the Inference page's {key} row is not named"
     src = code_only(InferPanel.__init__)
-    for literal in ("'T_obs (s)'", "'Drive F₀ (N)'", "'Recording length'", "'Drive amplitude'"):
+    for literal in ("'Recordings, grouped by drive'", "'Frame interval of every recording'",
+                    "'Design to simulate it at'", "'Drive phase at the first frame'", "'Posterior draws'"):
         assert literal not in src, f"a literal row label {literal} survives in InferPanel.__init__"
-
-
-def _pick_simulated(panel, cell: str, t_obs: str) -> None:
-    """Put the Inference page on a simulated cell, a cell file chosen and a recording length typed. The list is pointed
-    at the file directly, as the test of the page's calls does: what these pins are about is the session config, not the
-    list's folder."""
-    panel.modes.set_value("simulated")
-    panel.typed_tick.setChecked(False)
-    panel.cell_picker.selected_path = lambda: cell
-    panel.form.rows["t_obs"].widget.setText(t_obs)
-
-
-def _wait_for_run(app, panel, limit: float = 300.0) -> None:
-    """Turn the event loop until the run has ended, then deliver the queued signals. `finished` is
-    emitted after `result`/`error`, and the run's controller says the run is no longer live from it,
-    so once it is not the outcome has already been handled on this thread, the page's own word on it
-    among it."""
-    import time
-    from core.gui.run.controller import controller
-    from tests._runs import turn_until
-    turn_until(app, lambda: not controller().is_live(), limit)
-    assert not panel.is_running(), f"the run did not finish within {limit:.0f} s"
-    for _ in range(30):
-        app.processEvents()
-        time.sleep(0.01)
-
-
-def test_a_failed_inference_leaves_the_session_config_pristine(screen_run, monkeypatch):
-    """A composition works on a private copy of the configuration and changes nothing it was handed
-    -- pinned here at the window, on the FAILURE path: the composition injects the cell's truth,
-    records the cell and sets T_obs on the config it holds, then the run dies inside
-    generate_observations. All three writes used to stay on the session, so the NEXT training
-    anchored its Fisher rotation on that cell and the next manifest named it as an input. The error
-    is said on the run's page (a bug, not a Refusal), with no box, and the session's config is
-    untouched.
-
-    (a) makes the pin non-vacuous: with SimConfig.copy_for_run switched off (public_entry then hands the
-    composition the caller's own object), the same click leaves the truth on a throwaway session
-    config -- the leak this test exists to catch."""
-    from core import orchestrator
-    from core.sim_config import SimConfig
-    from tests._fixtures import all_asked, assert_cfg_unchanged, forget_asked, qt_app, snapshot_cfg
-
-    app = qt_app()
-    inf = screen_run.screen
-    panel = inf.infer_panel
-    pristine = inf.session.cfg
-
-    def boom(*_a, **_kw):
-        raise RuntimeError("stopped after the truth was injected")
-
-    monkeypatch.setattr(orchestrator, "generate_observations", boom)
-    _pick_simulated(panel, screen_run.cell, "1.5")
-
-    # (a) the copy switched off: the leak happens, on a throwaway config
-    probe = pristine.copy_for_run()
-    inf.session.cfg = probe
-    try:
-        with monkeypatch.context() as m:
-            m.setattr(SimConfig, "copy_for_run", lambda self: self)
-            panel.main_pressed()
-            _wait_for_run(app, panel)
-    finally:
-        inf.session.cfg = pristine
-    assert probe.has_ground_truth and "cell" in probe.sources, \
-        "with the copy off the composition must write onto the session config; the pin below is vacuous"
-    forget_asked()
-
-    # (b) the copy on: the same failure leaves nothing behind
-    snap = snapshot_cfg(pristine)
-    panel.main_pressed()
-    _wait_for_run(app, panel)
-    assert_cfg_unchanged(pristine, snap)
-    assert not pristine.has_ground_truth and "cell" not in pristine.sources
-    assert all_asked() == [], [(a.title, a.sentence) for a in all_asked()]
-    view = panel.run_view
-    assert (view.failure.isVisibleTo(view), view.failure_message.text()) == (
-        True, "stopped after the truth was injected"), "the failure is not said on the run's page"
-
-
-def test_a_dispatched_inference_leaves_the_session_config_pristine(screen_run):
-    """The private copy at the window, on the SUCCESS path, with nothing stubbed: a real simulated
-    inference on the tiny posterior, dispatched by this step through the worker, writes its
-    observation and inference and hands them to the session -- and leaves the session's config
-    exactly as ``install_config`` set it: no truth, no cell among its sources, the T_obs it had (1.0 s
-    from the fixture) although the run was typed 1.5 s. The box value differs from the session's on
-    purpose, so the T_obs clause is not satisfied by coincidence."""
-    from tests._fixtures import all_asked, assert_cfg_unchanged, qt_app, snapshot_cfg
-
-    app = qt_app()
-    inf = screen_run.screen
-    panel = inf.infer_panel
-    cfg = inf.session.cfg
-    _pick_simulated(panel, screen_run.cell, "1.5")
-    before_obs, before_t_obs = inf.session.observation, cfg.T_obs
-    snap = snapshot_cfg(cfg)
-
-    panel.main_pressed()
-    _wait_for_run(app, panel)
-
-    assert all_asked() == [], [(a.title, a.sentence) for a in all_asked()]
-    assert inf.session.observation is not None and inf.session.observation is not before_obs, \
-        "the run did not complete: _on_inference never installed an observation"
-    assert_cfg_unchanged(cfg, snap)
-    assert not cfg.has_ground_truth and "cell" not in cfg.sources
-    assert cfg.T_obs == before_t_obs
 
 
 # ── a live run is visible app-wide ───────────────────────────────────────────────────────────────
@@ -3582,3 +2846,428 @@ def test_rotation_is_always_stated_for_a_run_of_todays_design(rotation, chi):
     assert page.in_use.line_text() == "In use: Nadrowski"
     assert page.in_use.sentence.plain_text() == (
         f"{kind} Rotation {'on' if rotation else 'off'}. Units kHz ms nm pN, from the model's file.")
+
+
+# ── step 5 on sets of recordings ─────────────────────────────────────────────────────────────────────────────────────
+@contextlib.contextmanager
+def _inference_on_sets(tmp_path, monkeypatch, *, narrowed: bool = False, mode: str = "recordings"):
+    """The Inference step of the inference screen on its own store, the typed model's draft and configuration held, a
+    prior made for its twin and a set posterior trained from it for the development experiment held as a load holds
+    one (narrowed around the observation of digest 0123456789abcdef with ``narrowed``), the bench experiments written
+    to a folder of the test's own, ``mode`` chosen, then read: (screen, page, cfg, posterior, the bench folder)."""
+    from types import SimpleNamespace
+    from core import config, experiments
+    from core.artifacts import default_store
+    from tests._fixtures import TYPED_MODEL, set_posterior_record, training_of_the_typed_model
+    bench = tmp_path / "bench"
+    monkeypatch.setattr(config, "bench_experiments_folder", lambda model: bench / str(model).lower())
+    with training_of_the_typed_model(tmp_path, monkeypatch) as (screen, _training, cfg, prior):
+        store = default_store()
+        shape, region = {}, None
+        if narrowed:
+            from core.SBI.truncate import TruncationRegion
+            shape = {"amortized": False, "region": TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.9,
+                                                                    n_latent=4, x_obs_digest="0123456789abcdef")}
+            region = SimpleNamespace(observation_digest="0123456789abcdef")
+        ident = set_posterior_record(store, cfg, prior=prior.id, name="dev_long", **shape).id
+        development = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development.json")
+        posterior = SimpleNamespace(kind="posterior", id=ident, name="dev_long", manifest=store.get("posterior", ident),
+                                    experiment=development, region=region)
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.infer_panel
+        page.modes.set_value(mode)
+        page.read_facts()
+        yield screen, page, cfg, posterior, bench / TYPED_MODEL.lower()
+
+
+def _recording_file(folder, name: str, frames: int = 2000, seed: int = 0) -> str:
+    """A recording of ``frames`` frames written as ``name``.npy in ``folder``: a level of 3 nm and white noise."""
+    import numpy as np
+    path = folder / f"{name}.npy"
+    np.save(path, 3.0 + np.random.default_rng(seed).normal(0.0, 0.5, frames))
+    return str(path)
+
+
+def _a_table(page, folder, *, amplitude: "str | None" = "2e-12", interval: str = "1") -> None:
+    """The table of a spontaneous recording and a recording driven by one tone of 31.64 Hz, each 2 s at 1 ms, the
+    every recording's frame interval ``interval`` ms and the tone's amplitude ``amplitude`` N (blank for None)."""
+    groups = page.groups
+    groups.spontaneous.table.rows()[0].path.set_value(_recording_file(folder, "quiet", seed=1))
+    drive = groups.add_drive(1)
+    drive.frequencies[0].setText("31.64")
+    drive.amplitudes[0].setText(amplitude or "")
+    drive.table.rows()[0].path.set_value(_recording_file(folder, "tone", seed=2))
+    page.every.setText(interval)
+    page._names.other_name.setText("obs_1")
+    page.read_facts()
+
+
+def _infer_calls(seen) -> list:
+    """Each run asked for, as its stage, its arguments and the keywords the press hands it."""
+    return [(fn, args, {key: value for key, value in kwargs.items()
+                        if key not in ("spec", "host", "on_result", "provide_fig_sink")}) for fn, args, kwargs in seen]
+
+
+def test_the_frame_interval_box_fills_every_file_and_a_file_can_differ(tmp_path, monkeypatch):
+    """"Frame interval of every recording" opens blank and fills every file's box as it is typed, in every group, and a
+    file row made after it opens at it; one file's own box can then differ, and the table reads each file at its own.
+    The box, in milliseconds, is the table's: a run reads every row's own box."""
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        assert page.every.text() == "" and [entry.interval for entry in page.groups.entries()] == [None]
+        drive = page.groups.add_drive(1)
+        page.every.setText("1")
+        assert [entry.interval for entry in page.groups.entries()] == [1.0, 1.0]
+        later = page.groups.add_file(drive)
+        assert later.interval.text() == "1"
+        page.groups.row_of(2).interval.setText("1.5")
+        assert [entry.interval for entry in page.groups.entries()] == [1.0, 1.5, 1.0]
+        assert [entry.drive for entry in page.groups.entries()] == [0, 1, 1]
+        page.every.setText("2")
+        assert [entry.interval for entry in page.groups.entries()] == [2.0, 2.0, 2.0]
+
+
+def test_a_blank_amplitude_or_interval_stops_the_run_before_it_starts_naming_the_drive_or_recording(tmp_path,
+                                                                                                     monkeypatch):
+    """A drive's amplitude left blank is said under its drive, naming the drive by its tone, and a recording's frame
+    interval left blank under its row, naming the recording by its number; either stops the start, beside the button,
+    and a press starts nothing and writes nothing."""
+    from core.gui.step_facts import AMPLITUDE_BLANK_TEXT, INTERVAL_BLANK_TEXT, TABLE_BLOCKS
+    from tests._fixtures import recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path, amplitude=None)
+        said = AMPLITUDE_BLANK_TEXT.format("The tone at 31.64 Hz")
+        assert page.groups.drives()[0].said() == said
+        facts = page.facts_from_form()
+        assert any(fact.kind == "err" and fact.sentence == said and fact.blocks == TABLE_BLOCKS for fact in facts)
+        page._main_clicked()
+        assert not page.foot.main_button.isEnabled() and seen == [] and not bench.exists()
+        page.groups.drives()[0].amplitudes[0].setText("2e-12")
+        page.groups.row_of(2).interval.setText("")
+        page.redraw()
+        assert page.groups.reading(2) == ("err", "Error. " + INTERVAL_BLANK_TEXT.format(2))
+        assert page.groups.drives()[0].said() == ""
+        page._main_clicked()
+        assert not page.foot.main_button.isEnabled() and seen == [] and not bench.exists()
+
+
+def test_an_engine_refusal_marks_its_recordings_row(tmp_path, monkeypatch):
+    """The page's reading builds the table as the run would before it promises an inference: a recording at another
+    frame interval than the training's is refused by the bench experiment's own sentence, which opens with the
+    recording's place and file, said under that recording's row and stopping the start. A refusal of the run that names
+    a recording by its place marks that row with the engine's sentence until the row is edited; one that names no place
+    stands under the table's row."""
+    from core.refusals import Refusal
+    from core.gui.step_facts import TABLE_REFUSED_BLOCKS
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, _posterior, _bench):
+        _a_table(page, tmp_path)
+        assert page.groups.reading(2) == ("", "")
+        page.groups.row_of(2).interval.setText("2")
+        page.read_facts()
+        kind, sentence = page.groups.reading(2)
+        assert kind == "err" and sentence.startswith("Error. Recording 2 ('") and "0.002" in sentence, sentence
+        assert any(fact.blocks == TABLE_REFUSED_BLOCKS for fact in page.facts_from_form())
+        page.groups.row_of(2).interval.setText("1")
+        page.read_facts()
+        assert page.groups.reading(2) == ("", "")
+        engine = "Recording 1 ('quiet.npy') holds 3 values that are not finite numbers, so no posterior can read it."
+        page._refusal(Refusal(engine, field="recording"))
+        assert page.groups.reading(1) == ("err", "Error. " + engine)
+        assert not page.foot.main_button.isEnabled(), "a recording's refusal let the run start"
+        page.redraw()
+        assert page.groups.reading(1) == ("err", "Error. " + engine), "a redraw took the refusal away"
+        page.groups.row_of(1).interval.setText("1.0")
+        assert page.groups.reading(1) == ("", "")
+        page.read_facts()
+        assert page.foot.main_button.isEnabled()
+        page._refusal(Refusal("The recordings given are 3, and the design reads 2.", field="recordings"))
+        assert page.form.rows["recordings"].line.words == "The recordings given are 3, and the design reads 2."
+
+
+def test_the_run_writes_the_bench_experiment_then_infers_with_it(tmp_path, monkeypatch):
+    """The press builds the table, writes the bench experiment named after the observation in the model's folder of
+    bench experiments, and runs the set path's inference with it: the configuration and the posterior in use, the
+    experiment written, and each file at its own frame interval in seconds under its drive's condition, the form's
+    draws, the names and the note, no consent for a posterior that is not narrowed. Its run is an inference, which keeps
+    the observation and the bench experiment at a stop. The posterior is remembered as the set posterior last in
+    use."""
+    from core import experiments
+    from core.gui import remembered, settings as st
+    from core.SBI import set_inference
+    from tests._fixtures import recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, cfg, posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        page.main_pressed()
+        written = bench / "obs_1.json"
+        assert written.is_file()
+        made = experiments.read_experiment(written)
+        ((fn, args, handed),) = _infer_calls(seen)
+        assert fn is set_inference.infer_sets and args[:2] == (cfg, posterior) and args[2] == made
+        assert [(one.path, one.condition, one.frame_interval) for one in args[3]] == [
+            (str(tmp_path / "quiet.npy"), None, 0.001), (str(tmp_path / "tone.npy"), "tone_31p64", 0.001)]
+        assert handed == {"n_samples": 1000, "observation_name": "obs_1", "name": "", "note": "", "accept": None,
+                          "if_name_taken": "unnamed"}
+        assert [recording.length for recording in made.recordings] == [2.0, 2.0]
+        assert made.conditions[0].components[0].settings == {"amp": 2e-12, "freq": 31.64, "phase": 0.0,
+                                                             "offset": 0.0}
+        spec = seen[0][2]["spec"]
+        assert (spec.word, spec.kinds, spec.stop_button) == ("Inference", ("observation", "inference"),
+                                                             "Stop the inference…")
+        assert "bench experiments" in spec.facts["stop_keeps"]
+        assert st.settings().value(remembered.SETS_POSTERIOR_KEY) == posterior.id
+        assert set_inference.N_SAMPLES == page.form.rows["n_samples"].usual(), "the draws differ from the stage's"
+
+
+def test_another_bench_experiment_of_the_name_is_refused_by_the_observations_name(tmp_path, monkeypatch):
+    """A bench experiment of another table already written under the observation's name is refused under the
+    observation's name, in the writer's own sentence, which marks that row; nothing is run and the file is left as it
+    was. The same table again reuses its own file."""
+    from core import experiments
+    from tests._fixtures import all_asked, forget_asked, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        other = experiments.bench_experiment("obs_1", trained_for=posterior.experiment,
+                                             recordings=[experiments.BenchRecording("x.npy", 3000, (), 0.001)])
+        experiments.write_bench_experiment(other, bench)
+        held = (bench / "obs_1.json").read_bytes()
+        forget_asked()
+        page.main_pressed()
+        assert seen == [] and (bench / "obs_1.json").read_bytes() == held
+        row = page.form.rows["observation_name"]
+        assert row.line.kind == "err" and "already written" in row.line.words, row.line.words
+        assert [box.title for box in all_asked()] == ["Check your inputs"]
+        (bench / "obs_1.json").unlink()
+        page.main_pressed()
+        page._handed = None
+        page.main_pressed()
+        assert len(seen) == 2 and sorted(one.name for one in bench.iterdir()) == ["obs_1.json"]
+
+
+def test_a_simulated_cell_dispatches_infer_cell_sets_at_the_design_chosen(tmp_path, monkeypatch):
+    """"A simulated cell" runs the set path's cell inference: the configuration and the posterior in use, the design
+    chosen among the pass rule's three, read from its file in the model's folder of experiments, and the cell file
+    chosen of the model's cells, with the form's draws and names. Its run is an inference."""
+    from core import config, experiments
+    from core.SBI import set_inference
+    from tests._fixtures import TYPED_MODEL, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch, mode="cell") as (_screen, page, cfg, posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        assert [page.design_list.itemData(at) for at in range(page.design_list.count())] == [
+            "spontaneous-pair", "bench", "largest"]
+        assert page.design_list.currentData() == "bench"
+        page.cell_picker.restore_key("master_spont_tier1.txt")
+        page.design_list.setCurrentIndex(page.design_list.findData("largest"))
+        page._names.other_name.setText("cell_1")
+        page.read_facts()
+        page.main_pressed()
+        ((fn, args, handed),) = _infer_calls(seen)
+        largest = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "largest.json")
+        assert fn is set_inference.infer_cell_sets and args == (
+            cfg, posterior, largest, str(config.cells_folder(TYPED_MODEL) / "master_spont_tier1.txt"))
+        assert handed == {"n_samples": 1000, "observation_name": "cell_1", "name": "", "note": "", "accept": None,
+                          "if_name_taken": "unnamed"}
+        assert seen[0][2]["spec"].word == "Inference"
+
+
+def test_a_narrowed_posterior_asks_its_consent_every_run(tmp_path, monkeypatch):
+    """A narrowed posterior asks before every inference, in both modes, "Cancel" preselected: Cancel starts nothing and
+    writes no bench experiment; "Run inference anyway" hands that run alone Accept(other_observation=True), and the next
+    press asks again."""
+    from core.artifacts import Accept
+    from tests._dialogs import choose
+    from tests._fixtures import all_asked, forget_asked, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch, narrowed=True) as (_screen, page, _cfg, _posterior, bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        page.cell_picker.restore_key("master_spont_tier1.txt")
+        for mode in ("recordings", "cell"):
+            page.modes.set_value(mode)
+            page.read_facts()
+            forget_asked()
+            seen.clear()
+            page.main_pressed()
+            assert [box.title for box in all_asked()] == ["Run on another observation?"] and seen == [], mode
+            assert mode == "cell" or not bench.exists(), "a cancelled run wrote its bench experiment"
+            choose(monkeypatch, words="Run inference anyway")
+            page.main_pressed()
+            assert _infer_calls(seen)[0][2]["accept"] == Accept(other_observation=True), mode
+            choose(monkeypatch)
+            forget_asked()
+            page.main_pressed()
+            assert len(seen) == 1 and [box.title for box in all_asked()] == ["Run on another observation?"], mode
+
+
+def test_the_drives_fill_from_a_saved_bench_experiment(tmp_path, monkeypatch):
+    """A bench experiment saved before, listed from the model's folder of bench experiments, fills the table: a drive a
+    condition, of its tones' kinds, frequencies and amplitudes, a blank file row a recording under its drive, and the
+    box of every recording's frame interval at the experiment's, in milliseconds."""
+    from core import experiments
+    with _inference_on_sets(tmp_path, monkeypatch) as (_screen, page, _cfg, posterior, bench):
+        rows = [experiments.BenchRecording("q.npy", 2000, (), 0.001),
+                experiments.BenchRecording("a.npy", 2000, (experiments.Tone(31.64, 2e-12),), 0.001),
+                experiments.BenchRecording("c.npy", 3000, (experiments.Tone(100.0, 1e-12), experiments.Tone(10.0, 3e-12)),
+                                           0.001)]
+        experiments.write_bench_experiment(
+            experiments.bench_experiment("earlier", trained_for=posterior.experiment, recordings=rows), bench)
+        page.read_facts()
+        page.bench_picker.restore_key("earlier.json")
+        assert page.bench_picker.selected_path() == str(bench / "earlier.json")
+        page.fill_button.click()
+        assert [group.tone_values() for group in page.groups.drives()] == [((31.64, 2e-12),),
+                                                                          ((10.0, 3e-12), (100.0, 1e-12))]
+        assert [(entry.drive, entry.path, entry.interval) for entry in page.groups.entries()] == [
+            (0, "", 1.0), (1, "", 1.0), (2, "", 1.0)]
+        assert page.every.text() == "1"
+
+
+def test_amplitudes_and_frame_intervals_open_blank_and_are_never_written(tmp_path, monkeypatch):
+    """A started inference writes what it is remembered by and nothing typed as a number of the observation: the table's
+    drives by their frequencies and its files, never an amplitude nor a frame interval; and a page built afterwards
+    opens every amplitude, every file's frame interval and the box of every recording's blank."""
+    from core.gui import remembered, settings as st
+    from core.gui.panels.inference.infer_tab import InferPanel
+    from tests._fixtures import build_part, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path, interval="1")
+        page.main_pressed()
+        qs = st.settings()
+        written = {key: str(qs.value(key)) for key in qs.allKeys() if key.startswith("inference_sets/infer/")}
+        assert set(written) == {remembered.SET_INFER_MODE_KEY, remembered.SET_RECORDINGS_KEY}, written
+        assert not any("2e-12" in value or "e-12" in value for value in written.values()), written
+        assert "interval" not in written[remembered.SET_RECORDINGS_KEY]
+        again = build_part(InferPanel, screen=screen)
+        assert again.every.text() == ""
+        assert [entry.interval for entry in again.groups.entries()] == [None, None]
+        assert [group.amplitudes[0].text() for group in again.groups.drives()] == [""]
+
+
+def test_files_drives_kinds_and_frequencies_come_back_and_amplitudes_do_not(tmp_path, monkeypatch):
+    """What the last inference started with comes back as choices at the next launch, never as a run: the mode, each
+    drive of its kind with its frequencies, each file under its drive in the order made, their amplitudes blank; a cell's
+    file for the model it was chosen for, and the design. Nothing is written as it is typed."""
+    from core.gui import remembered, settings as st
+    from core.gui.panels.inference.infer_tab import InferPanel
+    from tests._fixtures import build_part, recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        two = page.groups.add_drive(2)
+        two.set_tone_values(((10.0, 1e-12), (100.0, 3e-12)))
+        two.table.rows()[0].path.set_value(_recording_file(tmp_path, "pair", seed=3))
+        page.groups.add_file(None, _recording_file(tmp_path, "quiet_2", seed=4))
+        page.every.setText("1")
+        qs = st.settings()
+        assert [key for key in qs.allKeys() if key.startswith("inference_sets/infer/")] == [], "written as typed"
+        page.read_facts()
+        page.main_pressed()
+        assert len(seen) == 1
+        again = build_part(InferPanel, screen=screen)
+        assert again.mode() == "recordings" and seen == [seen[0]]
+        assert [group.tone_values() for group in again.groups.drives()] == [((31.64, None),),
+                                                                           ((10.0, None), (100.0, None))]
+        assert [(entry.drive, Path(entry.path).name) for entry in again.groups.entries()] == [
+            (0, "quiet.npy"), (1, "tone.npy"), (2, "pair.npy"), (0, "quiet_2.npy")]
+
+        page.modes.set_value("cell")
+        page.cell_picker.restore_key("master_spont_tier1.txt")
+        page.design_list.setCurrentIndex(page.design_list.findData("spontaneous-pair"))
+        page._names.other_name.setText("cell_1")
+        page.read_facts()
+        page.main_pressed()
+        again = build_part(InferPanel, screen=screen)
+        again.read_facts()
+        assert (again.mode(), again.cell_picker.key(), again.design_list.currentData()) == (
+            "cell", "master_spont_tier1.txt", "spontaneous-pair")
+        assert str(qs.value(remembered.SET_CELL_MODEL_KEY)) == page._model()
+
+
+def test_the_result_reads_each_recording_inside_or_outside_and_never_stops(tmp_path, monkeypatch):
+    """Once the run is over the page says its result from its records: each parameter's 5 %, median and 95 % with its
+    unit, and each recording, by its number and kind, inside what the training saw or outside it, naming the first
+    number past the training's range, as a warning that stops nothing, with what an outside reading means; the
+    observation it saved; and the next steps, narrowing around that observation and another inference."""
+    from types import SimpleNamespace
+    from core import experiments
+    from core.SBI import set_inference
+    from tests._fixtures import recording_dispatch
+    with _inference_on_sets(tmp_path, monkeypatch) as (screen, page, _cfg, _posterior, _bench):
+        seen = recording_dispatch(monkeypatch)
+        _a_table(page, tmp_path)
+        page.main_pressed()
+        tone = experiments.Condition("tone_31p64", (experiments.ComponentSpec(
+            "sin", "x", {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}, 1),))
+        observation = SimpleNamespace(kind="observation", id="o1", name="obs_1", digest="ab" * 8,
+                                      manifest=SimpleNamespace(body={"mode": "sets"}, created=None, parents={}),
+                                      recordings=(SimpleNamespace(condition=None, length=2.0),
+                                                  SimpleNamespace(condition=tone, length=2.0)))
+        monkeypatch.setattr(set_inference, "load_set_observation", lambda store, cfg, ref: observation)
+        results = {"posterior_summary": [{"name": "k_gs", "q05": 0.5, "median": 1.0, "q95": 2.0}],
+                   "n_samples": 1000,
+                   "recordings": [{"recording": 1, "outside": False, "past_range": []},
+                                  {"recording": 2, "outside": True, "past_range": [
+                                      {"name": "the spectrum at 31.6 Hz", "set": 0, "value": 9.0, "lo": 0.0,
+                                       "hi": 4.0}]}]}
+        inference = SimpleNamespace(kind="inference", id="i1", name="", results=results,
+                                    manifest=SimpleNamespace(parents={"observation": "o1"}, created=None))
+        seen[0][2]["on_result"](inference)
+        assert screen.session.observation is observation
+        page._run_ended(SimpleNamespace(place=("inference", "infer"), outcome="done"))
+        table = page.result.table_words()
+        assert table.columns[:4] == ("Parameter", "5 %", "Median", "95 %") and table.rows[0][0] == "k_gs"
+        said = [(fact.kind, fact.sentence) for fact in page.result.sentences()]
+        assert said[0] == ("fine", "Recording 1 (spontaneous, 2 s): inside what the training saw.")
+        assert said[1][0] == "warn" and said[1][1].startswith("Recording 2 (driven at 31.64 Hz, 2 s): outside what")
+        assert "the spectrum at 31.6 Hz" in said[1][1]
+        assert any(kind == "info" and "never" in sentence for kind, sentence in said)
+        assert not any(kind == "err" for kind, _sentence in said)
+        assert [step.words for step in page.result.next_steps()] == ["Narrow around this observation",
+                                                                    "Run another inference"]
+
+
+def test_the_observations_predictive_check_is_offered_and_read_as_informing(tmp_path, monkeypatch):
+    """Beneath the result stands the predictive check of the observation: its press runs the set path's predictive
+    check of the posterior in use against that observation, on the card, as a check that informs and decides nothing;
+    for a posterior narrowed around another observation it asks the consent first, and Cancel runs nothing."""
+    from types import SimpleNamespace
+    from core.artifacts import Accept
+    from core.gui.step_facts import CHECK_OBSERVATION_WORDS
+    from core.SBI import set_predictive
+    from tests._dialogs import choose
+    from tests._fixtures import all_asked, forget_asked, recording_dispatch
+    for narrowed in (False, True):
+        with _inference_on_sets(tmp_path / str(narrowed), monkeypatch, narrowed=narrowed) as (
+                _screen, page, cfg, posterior, _bench):
+            seen = recording_dispatch(monkeypatch)
+            assert not page.check_button.isVisibleTo(page)
+            observation = SimpleNamespace(kind="observation", id="o1", name="obs_1", digest="ab" * 8,
+                                          manifest=SimpleNamespace(body={"mode": "sets"}, created=None), recordings=())
+            page._result_of = (posterior, observation)
+            page.check_button.setVisible(True)
+            assert page.check_button.text() == CHECK_OBSERVATION_WORDS
+            forget_asked()
+            page.check_button.click()
+            if narrowed:
+                assert [box.title for box in all_asked()] == ["Run on another observation?"] and seen == []
+                choose(monkeypatch, words="Run inference anyway")
+                page.check_button.click()
+                choose(monkeypatch)
+            ((fn, args, handed),) = _infer_calls(seen)
+            assert fn is set_predictive.predictive_check_sets and args == (cfg, posterior)
+            assert handed == {"observation": observation, "device": "cuda",
+                              **({"accept": Accept(other_observation=True)} if narrowed else {})}
+            spec = seen[0][2]["spec"]
+            assert (spec.word, spec.kinds) == ("Check", ("calibration",))
+            before = page.result.sentences()
+            for flagged, said in ((1, "The predictive check flagged this observation"),
+                                  (0, "The predictive check did not flag this observation")):
+                seen[0][2]["on_result"](SimpleNamespace(manifest=SimpleNamespace(body={"results": {
+                    "flagged": flagged, "passes": not flagged}})))
+                page._run_ended(SimpleNamespace(place=("inference", "infer"), outcome="done"))
+                (fact,) = page.result.sentences()[len(before):]
+                assert fact.kind == "info" and fact.sentence.startswith(said), fact
+                assert fact.sentence.endswith("It informs, and decides nothing.")
+                page.result.set_sentences(before)

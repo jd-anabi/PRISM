@@ -1162,12 +1162,18 @@ class Form(QWidget):
         place in the Tab key's order. TypeError for what is no table of rows."""
         if not isinstance(table, RowTable):
             raise TypeError(f"a table row holds a table of rows: {type(table).__name__}")
-        row = Row(field_key, table, fields.label(field_key) if label is None else label, usual,
+        return self.add_wide(field_key, table, label=label, usual=usual)
+
+    def add_wide(self, field_key: str, widget: QWidget, *, label: "str | None" = None, usual=None) -> Row:
+        """Add the setting ``field_key`` among the main settings, under its label and across the form's width, as a
+        table of rows stands: ``widget`` says its edits by its ``changed`` and that a control came or went by its
+        ``joined``, which take their place in the Tab key's order, and names its own stops."""
+        row = Row(field_key, widget, fields.label(field_key) if label is None else label, usual,
                   edited=self._changed, marked=self.fold.judge)
         row.stand_in(self._grid, len(self._main_rows), wide=True)
         self._main_rows.append(row)
         self.rows[field_key] = row
-        table.joined.connect(self.joined)
+        widget.joined.connect(self.joined)
         self.fold.judge()
         self.joined.emit()
         return row

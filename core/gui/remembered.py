@@ -41,31 +41,28 @@ SETS_OBSERVATION_KEY = "inference_sets/observation"
 TRAININGS_KEY = "inference_sets/trainings"
 WALL_S_KEY = "inference_sets/wall_s"
 #: The posterior of today's design that came into use last, written as it comes into use. A posterior trained on sets of
-#: recordings is remembered under ``SETS_POSTERIOR_KEY`` by the press that checks it, and that key is put back as the
-#: choice of the Training page's list of saved posteriors at the next launch. The keys an older build kept of the
+#: recordings is remembered under ``SETS_POSTERIOR_KEY`` as it comes into use, by the press that checks it and by the
+#: press that infers with it, and that key is put back as the choice of the Training page's list of saved posteriors at
+#: the next launch. The keys an older build kept of the
 #: batches and the simulations per batch of a training of today's design, under ``inference_posterior/``, are read by
 #: nothing.
 POSTERIOR_KEY = "inference_posterior/posterior"
-#: The observation that came into use last, by its id: written as an inference's run returns it, as a load puts it in
-#: use and as a narrowing round starts with it; put back as the choice of the round's list of observations at the next
-#: launch, and loaded by Home's "Continue with these".
+#: The observation of today's design that came into use last, by its id: written as a load puts it in use and as a
+#: narrowing round starts with it; put back as the choice of the round's list of observations at the next launch. An
+#: observation of sets of recordings is remembered under ``SETS_OBSERVATION_KEY`` as it comes into use, as an
+#: inference's run returns it, and Home's "Continue with these" loads it.
 OBSERVATION_KEY = "inference_tsnpe/observation"
-#: What an inference started with, written once its run has been started and put back as choices at the next launch:
-#: the mode; the cell file of a simulated cell with the model it is a cell of, chosen again only for that model; the
-#: spontaneous recording by the kind of observation it was read as, the driven recording, and the driven recordings of a
-#: frequency response, below. Its recording length and drive amplitude are never written: they open blank at every
-#: launch.
-INFER_MODE_KEY = "inference_infer/infer_mode"
-CELL_KEY = "inference_infer/cell"
-CELL_MODEL_KEY = "inference_infer/cell_model"
-SPONT_KEYS = {"chi": "inference_infer/chi_spont", "forced": "inference_infer/exp_spont",
-              "spontaneous": "inference_infer/exp_spont"}
-FORCED_KEY = "inference_infer/exp_forced"
-#: The driven recordings of a frequency response an inference started with, how many and each one's file and
-#: frequency, put back as the rows of its table at the next launch, every one.
-DRIVEN_SIZE_KEY = "inference_infer/driven/size"
-DRIVEN_FILE_KEY = "inference_infer/driven/{}/file"
-DRIVEN_FREQUENCY_KEY = "inference_infer/driven/{}/frequency"
+#: What an inference on sets of recordings started with, written once its run has been started and put back as choices
+#: at the next launch: the mode; the table of recordings, its drives by their kinds and frequencies and its files with
+#: their drives, as one text (JSON); the cell file of a simulated cell with the model it is a cell of, chosen again only
+#: for that model; and the design it was simulated at. The amplitudes and the frame intervals are never written: they
+#: open blank at every launch. The keys an older build kept of today's inference, under ``inference_infer/``, are read
+#: by nothing.
+SET_INFER_MODE_KEY = "inference_sets/infer/mode"
+SET_RECORDINGS_KEY = "inference_sets/infer/recordings"
+SET_CELL_KEY = "inference_sets/infer/cell"
+SET_CELL_MODEL_KEY = "inference_sets/infer/cell_model"
+SET_DESIGN_KEY = "inference_sets/infer/design"
 #: The plan last used with a model, by its name, and when, each written with what comes into use or starts with it,
 #: blank when that had no plan: the hint beside the list of plans on step 1. The model's name in lower case completes
 #: each.
@@ -157,10 +154,10 @@ def _trained_for(manifest, *, model: str, prior: str, experiment: str) -> bool:
 
 def _observation_of(manifest, *, model: str, param_keys) -> bool:
     """Whether an observation's record is one of sets of recordings of ``model``, over the parameters ``param_keys`` in
-    their order (the prior's), as far as the records read say it."""
+    their order (the prior's): never when the prior's record names no parameters, whatever the observation's holds."""
     held = manifest.config or {}
-    return (held.get("model") == model and (manifest.body or {}).get("mode") == "sets"
-            and (param_keys is None or list(held.get("param_keys") or []) == list(param_keys)))
+    return (held.get("model") == model and (manifest.body or {}).get("mode") == "sets" and param_keys is not None
+            and list(held.get("param_keys") or []) == list(param_keys))
 
 
 def last_plan(model: str, name: str, *, plans_folder=None):

@@ -986,38 +986,10 @@ def narrowed_question(label: str, observation: str) -> tuple:
 
 
 # ── the fifth step, Inference ──
-#: What the table of driven recordings asks before it drops a row that holds a file or a frequency typed.
-INFER_REMOVE = RemoveQuestion("Remove this driven recording?",
-                              "The file and the frequency typed in this row go with it.", "Keep it", "Remove it")
-#: What the posterior in use reads, by the kind of observation, as "Before you start" names it.
-INFER_READS = {"chi": "frequency response, up to {} driven recordings",
-               "forced": "a spontaneous recording and one driven recording",
-               "spontaneous": "a spontaneous recording only"}
-INFER_USES_TEXT = "Posterior {}: {}."
-INFER_NAMED_TEXT = "Posterior {}."
-FREQUENCY_WORDS = "frequency response"
 INFER_NARROWED_TEXT = "This posterior was narrowed around the observation {} and is valid only near it."
 CELL_PROBLEM_TEXT = "This cell does not fit the bounds file in use: {}."
 CELL_BLOCKS = "the cell does not fit"
-ABOVE_TEXT = "{} s is above the {} s the posterior was trained on; it may extrapolate."
-BELOW_TEXT = "{} s is below the {} s the posterior was trained on; it may extrapolate."
-UNCHECKED_TEXT = ("The cell is not checked against what training saw: the prior in use is not the one this posterior "
-                  "was trained with.")
-SLOTS_TEXT = "This posterior takes at most {} driven recordings; remove {}."
-SLOTS_BLOCKS = "too many driven recordings"
 NEEDS_A_POSTERIOR = "Needs a posterior: train one in step 3, or load a saved one."
-#: What a row left blank says, by its field key, with the words beside the button.
-INFER_BLANKS = {"cell": ("Choose a cell file.", "no cell file is chosen"),
-                "t_obs": ("Type a recording length.", "no recording length is typed"),
-                "recording_spont": ("Choose the spontaneous recording.", "no spontaneous recording is chosen"),
-                "recording_forced": ("Choose the driven recording.", "no driven recording is chosen"),
-                "recording_probe": ("Add a driven recording.", "no driven recording is added"),
-                "driven_row": ("Every driven recording needs its file and the frequency it was driven at.",
-                               "a driven recording is not complete"),
-                "chi_f0_si": ("Type the drive amplitude.", "no drive amplitude is typed"),
-                "drive_amplitude": ("Type the drive's amplitude.", "the drive is not complete"),
-                "drive_frequency": ("Type the drive's frequency.", "the drive is not complete"),
-                "drive_phase": ("Type the drive's phase.", "the drive is not complete")}
 #: The question a narrowed posterior asks before every inference, in both modes: its title, its sentence, what it says
 #: beneath for a simulated cell and for recordings, what it says last, and the answer that runs.
 INFER_NARROWED_TITLE = "Run on another observation?"
@@ -1028,16 +1000,6 @@ SAME_RECORDINGS_TEXT = ("If these are the same recordings with the same descript
                         "observation is saved again as a new record.")
 EXTRAPOLATION_TEXT = "Elsewhere the result is an extrapolation. The inference records that you accepted this."
 RUN_ANYWAY = "Run inference anyway"
-#: A driven recording's reading under its row, by what the engine will do with it: used whole, cut at the lock-in
-#: limit, too short to be used, refused; the lead word stands before each.
-USED_TEXT = "{} drive cycles."
-CUT_TEXT = "{} drive cycles: only the first {} s are used."
-TOO_SHORT_TEXT = "Unusable: {} drive cycles, fewer than the {} needed. Record at least {} s at this frequency."
-#: What "Plan the driven recordings…" says on the page: the cell's own frequency and the band, or why it cannot plan.
-PLANNED_TEXT = "The cell's own frequency is {} Hz; the band runs from {} to {} Hz."
-PLAN_NEEDS_LENGTH_TEXT = "Type a recording length to plan the driven recordings."
-PLAN_NEEDS_SPONTANEOUS_TEXT = "Choose the spontaneous recording to plan the driven recordings."
-NOT_MEASURED_TEXT = "The cell's own frequency could not be measured from the spontaneous recording: {}."
 
 
 #: What the fifth step holds, said under its label: the observation in use, by where it came from and its length.
@@ -1065,14 +1027,11 @@ def observation_in_use(label: str, body) -> tuple[str, str]:
     return label, said.format(f"{seconds:g}")
 
 
-#: What Inference says after its run: the table of each parameter's estimate, its columns and how an assumed input is
-#: marked; how many of the observation's features fall inside what the posterior predicts; the records it saved; an
-#: observation saved without the name asked for; and an observation saved by a run whose inference was refused its
-#: name.
-RESULT_COLUMNS = ("Parameter", "5 %", "50 %", "95 %", "Unit")
+#: What Inference says after its run: the column of a simulated cell's true value and how an assumed input is marked;
+#: the records it saved; an observation saved without the name asked for; and an observation saved by a run whose
+#: inference was refused its name.
 TRUE_VALUE = "True value"
 ASSUMED_TEXT = "{} (assumed input)"
-COVERAGE_TEXT = "Of the observation's features, {} % fall inside what the posterior predicts (90 % interval)."
 SAVED_AS_TEXT = "Saved as the inference {} and the observation {}."
 UNNAMED_OBSERVATION_TEXT = "It was saved without its name: '{}' was taken while the run was going."
 OBSERVATION_KEPT_TEXT = "The observation was saved as {}; give the inference another name."
@@ -1089,131 +1048,6 @@ def _estimate(value) -> str:
     return f"{number:.4g}" if math.isfinite(number) else ""
 
 
-def result_table(summary, *, units, truth=None) -> "TableWords | None":
-    """Each parameter's estimate, from an inference's ``posterior_summary`` in the record's order: its name, an assumed
-    input marked so, its 5 %, 50 % and 95 % values and its unit (``units``, by the parameter's name; "" for none); and
-    for a simulated cell the value it was simulated with, from ``truth``. None for a record that holds no estimate."""
-    entries = [one for one in (summary or ()) if isinstance(one, dict) and isinstance(one.get("name"), str)]
-    if not entries:
-        return None
-    truth = truth if isinstance(truth, dict) else None
-    columns = RESULT_COLUMNS + ((TRUE_VALUE,) if truth is not None else ())
-    rows = []
-    for one in entries:
-        name = one["name"]
-        row = (ASSUMED_TEXT.format(name) if one.get("assumed") else name, _estimate(one.get("q05")),
-               _estimate(one.get("median")), _estimate(one.get("q95")), units.get(name, ""))
-        rows.append(row + ((_estimate(truth.get(name)),) if truth is not None else ()))
-    return TableWords(columns, tuple(rows), right=frozenset({1, 2, 3, *((5,) if truth is not None else ())}))
-
-
-def result_facts(*, inference: str, observation: str, coverage=None, asked: str = "", saved_as: str = "") -> tuple:
-    """What Inference says under its table: the share of the observation's features inside what the posterior predicts,
-    left out when the record holds none; the two records saved, by their labels; and, when the observation was asked a
-    name, ``asked``, that another record took while the run went, that it was saved without it (``saved_as`` its name
-    then)."""
-    facts = []
-    try:
-        share = float(coverage) if coverage is not None else None
-    except (TypeError, ValueError):
-        share = None
-    if share is not None and math.isfinite(share):
-        facts.append(Fact("info", COVERAGE_TEXT.format(_rounded(share * 100))))
-    facts.append(Fact("info", SAVED_AS_TEXT.format(inference, observation)))
-    if asked and saved_as != asked:
-        facts.append(Fact("warn", UNNAMED_OBSERVATION_TEXT.format(asked)))
-    return tuple(facts)
-
-
-def _cycles(count: float) -> str:
-    """Drive cycles as a reading says them: to a tenth below ten, whole above."""
-    return f"{count:.1f}" if count < 10 else f"{count:.0f}"
-
-
-def _sentence(words: str) -> str:
-    """The engine's own words as one sentence: its first letter up, a full stop at its end."""
-    words = str(words).strip()
-    if not words:
-        return ""
-    words = words[0].upper() + words[1:]
-    return words if words.endswith(".") else f"{words}."
-
-
-def driven_reading(verdict, *, least_cycles: float) -> tuple[str, str]:
-    """What the line under a driven recording says of the engine's verdict on it, ``verdict`` a ``chi.probe_verdict``:
-    its marker and the sentence after the marker's lead word. Used whole: how many drive cycles it gives. Cut at the
-    lock-in limit: the cycles used and how many seconds of it. Too short: how many it gives against the
-    ``least_cycles`` needed, and the length it needs at its frequency. Refused: the engine's reason, as an error. Read
-    from the verdict's numbers, never from its reason, but for a refusal."""
-    action = getattr(verdict, "action", "")
-    cycles = float(getattr(verdict, "cycles", 0.0) or 0.0)
-    if action == "use":
-        return "fine", USED_TEXT.format(_cycles(cycles))
-    if action == "truncate":
-        return "fine", CUT_TEXT.format(_cycles(cycles), f"{float(verdict.max_seconds):.3g}")
-    if action == "mask":
-        return "warn", TOO_SHORT_TEXT.format(_cycles(cycles), f"{least_cycles:g}", f"{float(verdict.min_seconds):.3g}")
-    return "err", _sentence(getattr(verdict, "reason", "")) or "This driven recording cannot be used."
-
-
-def inference_uses(label: str, kind, slots) -> str:
-    """What "Before you start" says the inference runs on: the posterior in use by its label and what it reads; "" while
-    there is no posterior in use."""
-    if not label:
-        return ""
-    reads = INFER_READS.get(kind)
-    if reads is None:
-        return INFER_NAMED_TEXT.format(label)
-    if kind == "chi" and _whole(slots) is None:
-        return INFER_USES_TEXT.format(label, FREQUENCY_WORDS)
-    return INFER_USES_TEXT.format(label, reads.format(_whole(slots)))
-
-
-def inference_facts(*, mode: str = "simulated", uses: str = "", narrowed_words: str = "", cell_problem: str = "",
-                    length=None, trained=None, checked=None, slots=None, rows: int = 0, blanks: Sequence = (),
-                    others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
-                    field_facts: Sequence[Fact] = (), plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the fifth step, in the order of its table, those that block first. ``uses``: what the inference runs
-    on, "" while no posterior is in use, which blocks: nothing can be inferred. ``narrowed_words``: the observation a
-    narrowed posterior was narrowed around, by its label ("" for a posterior that is not). ``cell_problem``: why the
-    cell chosen does not fit the configuration in use, which blocks until another is chosen. ``length``, the recording
-    length typed, against ``trained``, the shortest and the longest the posterior was trained on, in seconds: outside
-    them it may extrapolate, which never blocks. ``checked``: whether the cell is checked against what training saw
-    (None where nothing is checked, in the second mode). ``rows`` driven recordings against the posterior's ``slots``
-    (None where it reads none): more block, saying how many to remove. ``blanks``: the rows left blank, each by its
-    field key, or as a sentence with its words beside the button. Then the other steps' changes not applied, the names',
-    the fields' and the plan's facts. Reads nothing, and raises on nothing a reading or a session holds."""
-    facts = []
-    if uses:
-        facts.append(Fact("info", uses))
-    else:
-        facts.append(Fact("lock", NEEDS_A_POSTERIOR, NEEDS_A_POSTERIOR_BLOCKS))
-    if narrowed_words:
-        facts.append(Fact("warn", INFER_NARROWED_TEXT.format(narrowed_words)))
-    if mode == "simulated" and cell_problem:
-        facts.append(Fact("err", cell_problem, CELL_BLOCKS))
-    try:
-        low, high = (float(one) for one in trained) if trained is not None else (None, None)
-        typed = float(length) if length is not None else None
-    except (TypeError, ValueError):
-        low = high = typed = None
-    if typed is not None and typed > 0 and low is not None and high is not None:
-        if typed > high:
-            facts.append(Fact("warn", ABOVE_TEXT.format(f"{typed:g}", f"{high:g}")))
-        elif typed < low:
-            facts.append(Fact("warn", BELOW_TEXT.format(f"{typed:g}", f"{low:g}")))
-    if mode == "simulated" and uses and checked is False:
-        facts.append(Fact("info", UNCHECKED_TEXT))
-    most = _whole(slots)
-    if mode == "recordings" and most is not None and rows > most:
-        facts.append(Fact("err", SLOTS_TEXT.format(most, rows - most), SLOTS_BLOCKS))
-    for blank in blanks:
-        sentence, blocks = INFER_BLANKS[blank] if isinstance(blank, str) else blank
-        facts.append(Fact("err", sentence, blocks))
-    facts += [Fact("warn", said) for said in others_pending if said]
-    return ordered((*facts, *name_facts, *field_facts, *plan_lines))
-
-
 def narrowed_question_words(*, observation_words: str, simulated: bool) -> tuple[str, str, str, str]:
     """The question a narrowed posterior asks before every inference: its title, its sentence, naming the observation it
     was narrowed around by ``observation_words``, what it says beneath for a simulated cell or for recordings, and the
@@ -1221,6 +1055,154 @@ def narrowed_question_words(*, observation_words: str, simulated: bool) -> tuple
     beneath = f"{SIMULATED_NEVER_TEXT if simulated else SAME_RECORDINGS_TEXT} {EXTRAPOLATION_TEXT}"
     return (INFER_NARROWED_TITLE, INFER_QUESTION_TEXT.format(observation_words or NO_OBSERVATION_WORDS), beneath,
             RUN_ANYWAY)
+
+
+# ── the fifth step on sets of recordings ──
+#: What stops an inference: a posterior in use that was not trained on sets of recordings.
+TODAYS_POSTERIOR_INFER_TEXT = ("The posterior in use was not trained on sets of recordings, and this step reads only one "
+                               "that was: train one in step 3, or load a saved one.")
+TODAYS_POSTERIOR_INFER_BLOCKS = "the posterior in use is not one of sets of recordings"
+#: What the inference runs on, said first: the posterior in use, and the experiment it was trained for.
+SET_INFER_USES_TEXT = "Posterior {}, trained for the experiment {}."
+#: What a table of recordings left incomplete says, and the words beside the button.
+NO_RECORDING_TEXT = "Add a recording: choose its file."
+FILE_BLANK_TEXT = "Recording {}: its file is blank."
+INTERVAL_BLANK_TEXT = "Recording {}: its frame interval is blank."
+FREQUENCY_BLANK_TEXT = "{}: its frequency is blank."
+AMPLITUDE_BLANK_TEXT = "{}: its amplitude is blank."
+AMPLITUDES_BLANK_TEXT = "{}: an amplitude is blank."
+EMPTY_DRIVE_TEXT = "{} holds no recording: add a file, or remove the drive."
+TABLE_BLOCKS = "the table of recordings is not complete"
+TABLE_REFUSED_BLOCKS = "a recording cannot be used"
+#: What the run writes of the drives, said before it starts.
+BENCH_SAVED_TEXT = ("The drives are saved as an experiment named after the observation, {}, in the model's folder of "
+                    "bench experiments, when the inference starts.")
+BENCH_UNNAMED_TEXT = ("The drives are saved as an experiment named after the observation, in the model's folder of bench "
+                      "experiments, when the inference starts.")
+#: What a simulated cell says: one not chosen, one that does not fit, the design that cannot be read, and what is run.
+CHOOSE_A_CELL_TEXT = "Choose a cell file."
+CELL_BLANK_BLOCKS = "no cell file is chosen"
+DESIGN_UNREAD_TEXT = "The design '{}' cannot be read: {}"
+DESIGN_UNREAD_BLOCKS = "the design cannot be read"
+CELL_FINE_TEXT = "{} is a cell of {}, the model in use."
+CELL_DESIGN_TEXT = "The cell is simulated at {}, {}; then the posterior draws {} values."
+#: The result of an inference on sets of recordings: its table's columns and caption, each recording's reading against
+#: what the training saw, and what an outside reading means.
+SET_RESULT_COLUMNS = ("Parameter", "5 %", "Median", "95 %", "Unit")
+RANGES_CAPTION = "Ranges. 90 % of the draws lie between the 5 % and 95 % values."
+TRUTH_CAPTION = " True values from the cell file; this column is there only for a simulated cell."
+INSIDE_TEXT = "Recording {} ({}): inside what the training saw."
+OUTSIDE_TEXT = "Recording {} ({}): outside what the training saw: {}."
+PAST_RANGE_TEXT = "{} lies at {}, past the range the training read, {} to {}"
+FAR_TEXT = "its numbers lie far from those of the recordings the training read"
+OUTSIDE_MEANS_TEXT = ("Outside is a warning, never a stop: the training read no recording like this one, so read its "
+                      "ranges with that in mind.")
+SPONTANEOUS_KIND = "spontaneous, {} s"
+DRIVEN_KIND = "driven at {} Hz, {} s"
+#: The predictive check of the observation the result stands on: its button, what it says beneath, and its run's name.
+CHECK_OBSERVATION_WORDS = "Check this observation against the posterior's draws"
+CHECK_OBSERVATION_BENEATH = ("The predictive check of this observation: it informs, and decides nothing; it writes a "
+                             "record of its own.")
+CHECK_OBSERVATION_NAME = "Predictive check of the observation"
+#: What the page says once the predictive check of the observation has ended, as information: whether it flagged the
+#: observation, and that it decides nothing.
+CHECK_FLAGGED_TEXT = ("The predictive check flagged this observation: recordings simulated from the posterior's draws "
+                      "do not look like it. It informs, and decides nothing.")
+CHECK_NOT_FLAGGED_TEXT = ("The predictive check did not flag this observation: recordings simulated from the "
+                          "posterior's draws look like it. It informs, and decides nothing.")
+
+
+def check_observation_fact(results) -> "Fact | None":
+    """What the predictive check of one recorded observation found, from its record's ``results``, as information:
+    flagged or not, and that it decides nothing; None for results that do not say."""
+    flagged = results.get("flagged") if isinstance(results, dict) else None
+    if isinstance(flagged, bool) or not isinstance(flagged, int):
+        return None
+    return Fact("info", CHECK_FLAGGED_TEXT if flagged else CHECK_NOT_FLAGGED_TEXT)
+
+
+def set_inference_facts(*, uses: str = "", todays: bool = False, narrowed_words: str = "", troubles: Sequence = (),
+                        writes: str = "", others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (),
+                        field_facts: Sequence[Fact] = (), plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
+    """The facts of the fifth step on sets of recordings, those that block first. ``uses``: what the inference runs on,
+    "" while no posterior is in use, which blocks; ``todays``: the posterior in use is one of today's design, which
+    blocks. ``narrowed_words``: the observation a narrowed posterior was narrowed around ("" for one that is not).
+    ``troubles``: what stops the run in what the form holds, each ``(sentence, words beside the button)``. ``writes``:
+    what the run writes beyond its records. Then the other steps' changes not applied, the names', the fields' and the
+    plan's facts. Reads nothing."""
+    facts = []
+    if todays:
+        facts.append(Fact("lock", TODAYS_POSTERIOR_INFER_TEXT, TODAYS_POSTERIOR_INFER_BLOCKS))
+    elif uses:
+        facts.append(Fact("info", uses))
+    else:
+        facts.append(Fact("lock", NEEDS_A_POSTERIOR, NEEDS_A_POSTERIOR_BLOCKS))
+    if narrowed_words:
+        facts.append(Fact("warn", INFER_NARROWED_TEXT.format(narrowed_words)))
+    facts += [Fact("err", sentence, blocks) for sentence, blocks in troubles]
+    if writes:
+        facts.append(Fact("info", writes))
+    facts += [Fact("warn", said) for said in others_pending if said]
+    return ordered((*facts, *name_facts, *field_facts, *plan_lines))
+
+
+def set_result_table(summary, *, units) -> "TableWords | None":
+    """Each parameter's range, from a set inference's ``posterior_summary`` in the record's order: its name, its 5 %,
+    median and 95 % values and its unit, and its true value where the record holds one for a simulated cell; the caption
+    says what the range is, and where the true values come from. None for a record that holds no range."""
+    entries = [one for one in (summary or ()) if isinstance(one, dict) and isinstance(one.get("name"), str)]
+    if not entries:
+        return None
+    truth = any("truth" in one for one in entries)
+    columns = SET_RESULT_COLUMNS + ((TRUE_VALUE,) if truth else ())
+    rows = []
+    for one in entries:
+        name = one["name"]
+        row = (ASSUMED_TEXT.format(name) if one.get("assumed") else name, _estimate(one.get("q05")),
+               _estimate(one.get("median")), _estimate(one.get("q95")), units.get(name, ""))
+        rows.append(row + ((_estimate(one.get("truth")),) if truth else ()))
+    return TableWords(columns, tuple(rows), right=frozenset({1, 2, 3, *((5,) if truth else ())}),
+                      caption=RANGES_CAPTION + (TRUTH_CAPTION if truth else ""))
+
+
+def recording_kind(recording) -> str:
+    """How a recording of a set observation is said beside its number: "spontaneous, 10 s", or "driven at 31.64 Hz, 10
+    s" (each tone's frequency, joined), from its condition and its length in seconds."""
+    length = f"{float(getattr(recording, 'length', 0.0)):g}"
+    condition = getattr(recording, "condition", None)
+    if condition is None:
+        return SPONTANEOUS_KIND.format(length)
+    frequencies = [component.settings.get("freq") for component in getattr(condition, "components", ())]
+    said = " and ".join(f"{float(one):g}" for one in frequencies if one is not None) or condition.name
+    return DRIVEN_KIND.format(said, length)
+
+
+def recording_readings(readings, kinds) -> tuple[Fact, ...]:
+    """Each recording read against what the training saw, from a set inference's ``recordings`` readings, by its number
+    and its kind (``kinds``, by number, ``recording_kind``'s): inside as fine; outside as a warning, naming the first
+    number past the range the training read, or else that its numbers lie far from the training's; and, when any is
+    outside, that outside is a warning and never a stop."""
+    facts, outside = [], False
+    for reading in readings or ():
+        if not isinstance(reading, dict):
+            continue
+        number = reading.get("recording")
+        kind = kinds.get(number, "")
+        if not reading.get("outside"):
+            facts.append(Fact("fine", INSIDE_TEXT.format(number, kind)))
+            continue
+        outside = True
+        past = [one for one in reading.get("past_range") or () if isinstance(one, dict)]
+        if past:
+            first = past[0]
+            why = PAST_RANGE_TEXT.format(first.get("name"), _estimate(first.get("value")), _estimate(first.get("lo")),
+                                         _estimate(first.get("hi")))
+        else:
+            why = FAR_TEXT
+        facts.append(Fact("warn", OUTSIDE_TEXT.format(number, kind, why)))
+    if outside:
+        facts.append(Fact("info", OUTSIDE_MEANS_TEXT))
+    return tuple(facts)
 
 
 # ── the rules of a fit's settings, which a training and a narrowing round share ──
@@ -1518,4 +1500,4 @@ NOT_WITH_FREQUENCY_BLOCKS = "it does not apply with the frequency response"
 FINAL_BLOCKS = frozenset({UNUSABLE_BLOCKS, NO_MODEL_BLOCKS, BOUNDS_BLOCKS, PRIOR_BLOCKS, OTHER_MODEL_BLOCKS, NOTHING_TO_CONTINUE_BLOCKS,
                           POSTERIOR_BLOCKS, OTHER_MODEL_POSTERIOR_BLOCKS, NO_SIMULATIONS_KEPT_BLOCKS,
                           NO_ROTATION_BLOCKS, FREQUENCY_ONLY_BLOCKS, NADROWSKI_ONLY_BLOCKS, NO_FORCING_BLOCKS,
-                          NOT_WITH_FREQUENCY_BLOCKS, EXPERIMENT_UNREAD_BLOCKS})
+                          NOT_WITH_FREQUENCY_BLOCKS, EXPERIMENT_UNREAD_BLOCKS, DESIGN_UNREAD_BLOCKS})

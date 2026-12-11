@@ -2687,7 +2687,7 @@ def test_apply_icon_never_blank():
 
 
 def test_migrated_glyph_buttons_render():
-    """The migrated buttons (picker refresh, help badge, a driven recording's remove button) never render blank."""
+    """The migrated buttons (picker refresh, help badge, a recording's remove button) never render blank."""
     import tempfile
     from PySide6.QtWidgets import QPushButton
     from core.gui.widgets.artifact_picker import ArtifactPicker
@@ -2698,10 +2698,10 @@ def test_migrated_glyph_buttons_render():
     refresh = ap.findChild(QPushButton, "iconButton")
     assert refresh is not None and refresh.text()
     assert HelpBadge("some help text").text()
-    table = build_inference().infer_panel.driven
+    table = build_inference().infer_panel.groups.spontaneous.table
     remove = table.remove_button(table.rows()[0])
-    assert remove is not None and not remove.icon().isNull(), "a driven recording's remove button renders blank"
-    assert remove.accessibleName() == "Remove this driven recording"
+    assert remove is not None and not remove.icon().isNull(), "a recording's remove button renders blank"
+    assert remove.accessibleName() == "Remove this recording"
 
 
 def test_every_icon_name_has_a_real_glyph_in_the_bundled_font():

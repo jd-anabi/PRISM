@@ -169,34 +169,6 @@ def tiny_run(tmp_path_factory):
             run.teardown()
 
 
-@pytest.fixture(scope="module")
-def screen_run(tiny_run):
-    """An InferenceScreen whose session holds the tiny run's prior and posterior and a TRUTH-FREE
-    copy of its config -- the window's own shape: a session config is bounds-built at Build/Load prior
-    and never carries a cell. A COPY, because tiny_run is module-scoped and its siblings in the same
-    file need the truth it injected; a truth-carrying session would also make the pin vacuous, since
-    the composition re-injects the very same cell on its copy.
-
-    Module-scoped like tiny_run, so a file pays for one screen. Its panels restore from the session's
-    temporary settings file (_settings_home), never from the real PRISM.ini. The screen is let go when
-    its module ends, by its own deferred delete: left alive, its panels would stay among the panels
-    every later run locks and frees, and a later module's run would refresh them at its end, reading
-    whatever store that module has in use."""
-    from types import SimpleNamespace
-    from PySide6.QtCore import QCoreApplication, QEvent
-    from tests._fixtures import build_inference, qt_app
-    qt_app()
-    cfg = tiny_run.cfg.copy_for_run()
-    cfg.clear_ground_truth()
-    inf = build_inference(cfg=cfg)
-    inf.session.inf_prior = tiny_run.prior
-    inf.session.posterior = tiny_run.posterior
-    inf.refresh_gates()
-    yield SimpleNamespace(screen=inf, run=tiny_run, cell=tiny_run.cfg.sources["cell"])
-    inf.deleteLater()
-    QCoreApplication.sendPostedEvents(inf, QEvent.DeferredDelete)
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _checkpointing_off_unless_asked():
     """Training-data checkpointing OFF for the whole session. A test that wants a simulation cache
@@ -241,8 +213,7 @@ def _settings_home(tmp_path_factory):
     """The settings location is NEVER the real PRISM.ini during a test process, at any scope. This
     is the session half: a path under the session temp that does not exist until Qt writes it,
     installed before any module- or session-scoped fixture can build a panel (pytest sets higher
-    scopes up first), so a panel built by tiny_run's siblings or by screen_run restores from an empty
-    file too. The function half is _isolated_settings, below.
+    scopes up first), so a panel built by tiny_run's siblings restores from an empty file too. The function half is _isolated_settings, below.
 
     Teardown asserts the developer's real user-scope file is byte-identical, mirroring
     _sandbox_default_store's assertion on the real Artifacts/: a saved value winning over config.py is

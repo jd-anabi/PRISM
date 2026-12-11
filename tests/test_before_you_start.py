@@ -835,7 +835,7 @@ FINAL = ("this model cannot be used", "no model can be trained", "the bounds fil
          "this posterior is for another model", "the posterior was trained without keeping its simulations",
          "the posterior was trained without the rotation", "it applies only with the frequency response",
          "it applies only to the Nadrowski model", "the bounds file has no forcing section",
-         "it does not apply with the frequency response", "the experiment cannot be read")
+         "it does not apply with the frequency response", "the experiment cannot be read", "the design cannot be read")
 #: The blocks a person lifts on the page: a field, a choice (a model listed for the new design in place of one of
 #: today's design held), a name, a step applied, a record chosen or made, a prior or a posterior loaded (a posterior
 #: trained on sets of recordings in place of one of today's design, for the Checks step).
@@ -845,25 +845,21 @@ YET = ("a setting cannot be used", "this model is trained by today's design", "t
        "the name cannot be used", "a name is needed", "the note cannot be used",
        "the units file chosen cannot be used", "needs a posterior",
        "the posterior in use is not one of sets of recordings", "the prior in use is not the posterior's own",
-       "the cell does not fit", "too many driven recordings", "the values cannot be used", "the drive is not complete",
-       "a driven recording cannot be used", "no cell file is chosen", "no recording length is typed",
-       "no spontaneous recording is chosen", "no driven recording is chosen", "no driven recording is added",
-       "a driven recording is not complete", "no drive amplitude is typed", "needs an observation",
-       "the observation cannot be used", "needs an experiment")
+       "the cell does not fit", "no cell file is chosen", "the table of recordings is not complete",
+       "a recording cannot be used", "needs an observation", "the observation cannot be used", "needs an experiment")
 
 
 def test_every_block_the_pages_say_is_known_to_be_lifted_on_the_page_or_not():
     """Every block a page of the rebuilt steps can say beside its button, read from the names of the facts' module, the
-    form's and the pages' that end in BLOCKS, and the words of each row Inference says is left blank, is either lifted
-    on the page and reads "Cannot start yet:", or is not and reads "Cannot start:". A block added without a place in
-    one of the two fails here."""
+    form's and the pages' that end in BLOCKS, is either lifted on the page and reads "Cannot start yet:", or is not and
+    reads "Cannot start:". A block added without a place in one of the two fails here."""
     from core.gui import step_facts
     from core.gui.panels.inference import config_tab, infer_tab, posterior_tab, prior_tab, tsnpe_tab, validate_tab
     from core.gui.widgets import form
     said = {value for module in (step_facts, form, config_tab, prior_tab, posterior_tab, validate_tab, infer_tab,
                                  tsnpe_tab)
             for name, value in vars(module).items() if name.endswith("BLOCKS") and isinstance(value, str)}
-    said |= {form.NEEDS_A_NAME} | {blocks for _sentence, blocks in step_facts.INFER_BLANKS.values()}
+    said |= {form.NEEDS_A_NAME}
     assert set(step_facts.FINAL_BLOCKS) == set(FINAL)
     assert said == set(FINAL) | set(YET), (sorted(said - set(FINAL) - set(YET)), sorted((set(FINAL) | set(YET)) - said))
 
@@ -917,111 +913,52 @@ def test_the_pre_run_checks_line_stands_after_the_memory_and_never_blocks():
 
 
 # ── the fifth step, Inference ──
-def test_the_driven_readings_in_the_windows_words():
-    """Under each driven recording the window's words for the engine's verdict on it, read from its numbers: used
-    whole, the drive cycles it gives; cut at the lock-in limit, the cycles and the seconds used; too short, the cycles
-    against those needed and the length it needs at its frequency, an "Attention."; refused, the engine's reason as an
-    "Error.". Never the engine's word for a probe, nor "MASKED"."""
-    from core.SBI.chi import ProbeVerdict
-    from core.gui.step_facts import driven_reading
-    used = ProbeVerdict("use", "", 23.4, 4680, 0.087, 0.87)
-    cut = ProbeVerdict("truncate", "9000 samples give 45.0 drive cycles, above the 20-cycle ceiling; only the first "
-                       "4000 samples (3.2 s) are used", 20.0, 4000, 0.32, 3.2)
-    short = ProbeVerdict("mask", "280 samples give only 1.40 drive cycles, below the 2-cycle floor, so this probe is "
-                         "MASKED and contributes nothing. Record >= 0.4 s at this frequency to use it", 1.4, 280, 0.4,
-                         4.0)
-    refused = ProbeVerdict("refuse", "40 Hz is outside the band this posterior was trained over. For this cell "
-                           "(Omega_0 = 10 Hz) that is 3.7-37 Hz", 0.0, 0, 0.05, 0.5)
-    assert driven_reading(used, least_cycles=2) == ("fine", "23 drive cycles.")
-    assert driven_reading(cut, least_cycles=2) == ("fine", "20 drive cycles: only the first 3.2 s are used.")
-    assert driven_reading(short, least_cycles=2) == (
-        "warn", "Unusable: 1.4 drive cycles, fewer than the 2 needed. Record at least 0.4 s at this frequency.")
-    assert driven_reading(refused, least_cycles=2) == (
-        "err", "40 Hz is outside the band this posterior was trained over. For this cell (Omega_0 = 10 Hz) that is "
-               "3.7-37 Hz.")
-    for verdict in (used, cut, short):
-        words = driven_reading(verdict, least_cycles=2)[1]
-        assert "probe" not in words and "MASKED" not in words, words
-
-
-def test_more_driven_recordings_than_slots_blocks_and_names_how_many():
-    """More driven recordings than the posterior's slots block, saying the most it takes and how many to remove, beside
-    the button as words a person lifts on the page; as many as the slots, or a simulated cell, say nothing of them."""
-    from core.gui.step_facts import inference_facts
-    uses = "Posterior retrain_posterior: frequency response, up to 12 driven recordings."
-    held = inference_facts(mode="recordings", uses=uses, slots=12, rows=14)
-    assert ("err", "This posterior takes at most 12 driven recordings; remove 2.") in _said(held)
-    assert reason_beside(held, live=False, nothing_to_apply=False) == "Cannot start yet: too many driven recordings."
-    for kept in (inference_facts(mode="recordings", uses=uses, slots=12, rows=12),
-                 inference_facts(mode="simulated", uses=uses, slots=12, rows=14),
-                 inference_facts(mode="recordings", uses=uses, slots=None, rows=14)):
-        assert not any("at most" in fact.sentence for fact in kept), _said(kept)
-
-
 #: What the inference runs on, as the fifth step's facts are read with but where a test looks elsewhere.
-INFERRED = "Posterior retrain_posterior: frequency response, up to 12 driven recordings."
+INFERRED = "Posterior retrain_posterior, trained for the experiment development."
 
 
 def test_what_the_inference_runs_on_is_named():
-    """The first fact names the posterior in use and what it reads: a frequency response with its slots, one driven
-    recording, a spontaneous recording only; with no posterior in use it blocks, saying where to get one, as a block a
-    person lifts on the page."""
-    from core.gui.step_facts import inference_facts, inference_uses
-    assert inference_uses("retrain_posterior", "chi", 12) == INFERRED
-    assert inference_uses("retrain_posterior", "forced", 12) == (
-        "Posterior retrain_posterior: a spontaneous recording and one driven recording.")
-    assert inference_uses("retrain_posterior", "spontaneous", None) == (
-        "Posterior retrain_posterior: a spontaneous recording only.")
-    assert inference_uses("", "chi", 12) == ""
-    assert _said(inference_facts(mode="recordings", uses=INFERRED)) == [("info", INFERRED)]
-    none = inference_facts(mode="simulated", uses="")
+    """The first fact names the posterior in use, what it was trained for; with no posterior in use it blocks, saying
+    where to get one, and with one of today's design it blocks, saying it is not one of sets of recordings, each as a
+    block a person lifts on the page."""
+    from core.gui.step_facts import SET_INFER_USES_TEXT, TODAYS_POSTERIOR_INFER_TEXT, set_inference_facts
+    assert SET_INFER_USES_TEXT.format("retrain_posterior", "development") == (
+        "Posterior retrain_posterior, trained for the experiment development."), SET_INFER_USES_TEXT
+    assert _said(set_inference_facts(uses=INFERRED)) == [("info", INFERRED)]
+    none = set_inference_facts(uses="")
     assert _said(none) == [("lock", "Needs a posterior: train one in step 3, or load a saved one.")]
     assert reason_beside(none, live=False, nothing_to_apply=False) == "Cannot start yet: needs a posterior."
+    todays = set_inference_facts(uses="", todays=True)
+    assert _said(todays) == [("lock", TODAYS_POSTERIOR_INFER_TEXT)]
+    assert reason_beside(todays, live=False, nothing_to_apply=False) == (
+        "Cannot start yet: the posterior in use is not one of sets of recordings.")
 
 
 def test_a_narrowed_posterior_is_said():
     """A posterior narrowed around one observation is said, by that observation's label, as an "Attention." that
     blocks nothing: the question at the press asks for the consent. One that is not narrowed says nothing of it."""
-    from core.gui.step_facts import inference_facts
-    for mode in ("simulated", "recordings"):
-        held = inference_facts(mode=mode, uses=INFERRED, narrowed_words="cell_a")
-        assert ("warn", "This posterior was narrowed around the observation cell_a and is valid only near it.") in (
-            _said(held)), mode
-        assert not any(fact.blocks for fact in held), mode
-        assert not any("narrowed" in sentence for _kind, sentence in _said(inference_facts(mode=mode, uses=INFERRED)))
-
-
-@pytest.mark.parametrize("length, said", [
-    (75.0, "75 s is above the 60 s the posterior was trained on; it may extrapolate."),
-    (0.5, "0.5 s is below the 1 s the posterior was trained on; it may extrapolate."),
-    (60.0, None), (1.0, None), (4.5, None), (None, None), (0.0, None), (-2.0, None)])
-def test_a_length_outside_the_trained_range_is_said_and_does_not_block(length, said):
-    """A recording length outside the lengths the posterior was trained on is said, as the engine's judgement is, an
-    "Attention." that blocks nothing: the posterior may extrapolate. Inside them, at their ends, blank, or at or below 0
-    (which its row says), nothing of it is said here."""
-    from core.gui.step_facts import inference_facts
-    held = inference_facts(mode="recordings", uses=INFERRED, length=length, trained=(1.0, 60.0))
-    extrapolates = [sentence for kind, sentence in _said(held) if "extrapolate" in sentence]
-    assert extrapolates == ([] if said is None else [said]), extrapolates
+    from core.gui.step_facts import set_inference_facts
+    held = set_inference_facts(uses=INFERRED, narrowed_words="cell_a")
+    assert ("warn", "This posterior was narrowed around the observation cell_a and is valid only near it.") in (
+        _said(held))
     assert not any(fact.blocks for fact in held)
+    assert not any("narrowed" in sentence for _kind, sentence in _said(set_inference_facts(uses=INFERRED)))
 
 
-def test_the_cell_is_said_unchecked_when_the_prior_is_not_the_posteriors_own():
-    """A simulated cell is checked against what training saw only when the prior in use is the one the posterior was
-    trained with: else the page says so, as an "Information.", and blocks nothing. Recordings carry no truth to check,
-    and with no posterior nothing is said of it; a cell that does not fit the bounds file in use blocks, as an edit lifts
-    it."""
-    from core.gui.step_facts import UNCHECKED_TEXT, inference_facts
-    unchecked = inference_facts(mode="simulated", uses=INFERRED, checked=False)
-    assert ("info", UNCHECKED_TEXT) in _said(unchecked) and not any(fact.blocks for fact in unchecked)
-    assert UNCHECKED_TEXT.startswith("The cell is not checked against what training saw: the prior in use is not")
-    for quiet in (inference_facts(mode="simulated", uses=INFERRED, checked=True),
-                  inference_facts(mode="recordings", uses=INFERRED, checked=False),
-                  inference_facts(mode="simulated", uses="", checked=False)):
-        assert ("info", UNCHECKED_TEXT) not in _said(quiet)
-    misfit = inference_facts(mode="simulated", uses=INFERRED, cell_problem="This cell does not fit the bounds file in "
-                                                                             "use: missing ND parameters k.")
+def test_what_stops_the_table_or_the_cell_blocks_as_an_edit_lifts_it():
+    """What stops the table of recordings or the cell is said as an "Error.", first, and beside the button, as words a
+    person lifts on the page; what the run writes beyond its records is an "Information." that blocks nothing."""
+    from core.gui.step_facts import (BENCH_SAVED_TEXT, CELL_BLOCKS, CELL_PROBLEM_TEXT, NO_RECORDING_TEXT,
+                                     TABLE_BLOCKS, set_inference_facts)
+    table = set_inference_facts(uses=INFERRED, troubles=((NO_RECORDING_TEXT, TABLE_BLOCKS),),
+                                writes=BENCH_SAVED_TEXT.format("obs_1"))
+    assert _said(table) == [("err", NO_RECORDING_TEXT), ("info", INFERRED), ("info", BENCH_SAVED_TEXT.format("obs_1"))]
+    assert reason_beside(table, live=False, nothing_to_apply=False) == (
+        "Cannot start yet: the table of recordings is not complete.")
+    misfit = set_inference_facts(uses=INFERRED, troubles=((CELL_PROBLEM_TEXT.format("missing ND parameters k"),
+                                                           CELL_BLOCKS),))
     assert reason_beside(misfit, live=False, nothing_to_apply=False) == "Cannot start yet: the cell does not fit."
+    assert not any(fact.blocks for fact in set_inference_facts(uses=INFERRED, writes=BENCH_SAVED_TEXT.format("o")))
 
 
 # ── the sixth step, the narrowing round ──

@@ -46,7 +46,7 @@ PAGES = {"the stand-in": None, "Model and options": ConfigPanel, "Prior": PriorP
 #: A field of each page an edit is typed into, by the page's class; of the first step, which has no field to type into,
 #: the edit itself.
 EDITED = {None: "num_runs", ConfigPanel: lambda page: page.sets_choice.features_box.setChecked(True),
-          PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "observations", InferPanel: "t_obs",
+          PriorPanel: "num_iterations", PosteriorPanel: "trainings", ValidatePanel: "observations", InferPanel: "n_samples",
           TSNPEPanel: "num_runs"}
 #: A record's name of the length the store lets stand, which no line of an origin holds at the window's least width.
 LONG_NAME = "retrain_narrowing_round_of_the_second_of_november"
@@ -1140,32 +1140,43 @@ def _a_detail_open(page) -> None:
 
 
 def _on_recordings(page, *, posterior: bool = True) -> None:
-    """Inference on your own recordings: a configuration of a frequency response of twelve slots in use, with a
-    posterior of it unless ``posterior`` is False; the observation named."""
+    """Inference on your own recordings: a draft of the typed model and its configuration in use, with a posterior on
+    sets of recordings trained for its development experiment unless ``posterior`` is False; the observation named."""
     from types import SimpleNamespace
+    from core import config, experiments
     from core.gui.session import SbiSession
-    from tests._fixtures import prior_stub
+    from tests._fixtures import TYPED_MODEL, install_draft, prior_stub, sets_draft, typed_cfg
     screen = page.window().part("inference")
-    cfg = SimpleNamespace(model="NADROWSKI", params_dict={}, rescale_params={}, force_params_dict={}, has_forcing=False,
-                          chi_mode=True, chi_n_freqs=3, chi_k_pad=12, observation_mode="chi")
-    held = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior",
-                           posterior=SimpleNamespace(truncation=None, x_obs_digest=None)) if posterior else None
-    screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior_stub(), posterior=held)
+    install_draft(screen, sets_draft())
+    held = None
+    if posterior:
+        development = experiments.read_experiment(config.experiments_folder(TYPED_MODEL) / "development.json")
+        held = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior", experiment=development, region=None,
+                               manifest=SimpleNamespace(body={"mode": "sets", "conditioning": {
+                                   "experiment": {"name": "development"}}}, parents={}, created=None))
+    screen.session = SbiSession(draft=screen.session.draft, cfg=typed_cfg(), inf_prior=prior_stub(), posterior=held)
     screen.refresh_gates()
     page.modes.set_value("recordings")
     page.names.other_name.setText("cell_a")
     page.read_facts()
 
 
-def _twelve_driven_recordings_one_in_error(page) -> None:
-    """Inference on recordings of a frequency response, with a posterior of twelve slots in use: twelve driven
-    recordings, the eighth's frequency typed as 0, said under its row."""
+def _twelve_recordings_one_in_error(page) -> None:
+    """Inference on your own recordings, with a posterior on sets of recordings in use: twelve recordings, four
+    spontaneous and eight driven by one tone, the eighth's frame interval left blank, said under its row."""
     _on_recordings(page)
-    rows = [*page.driven.rows(), *(page.driven.add_row() for _ in range(11))]
+    groups = page.groups
+    rows = [groups.spontaneous.table.rows()[0], *(groups.add_file(groups.spontaneous) for _ in range(3))]
+    drive = groups.add_drive(1)
+    drive.frequencies[0].setText("31.64")
+    drive.amplitudes[0].setText("2e-12")
+    rows += [drive.table.rows()[0], *(groups.add_file(drive) for _ in range(7))]
     for at, row in enumerate(rows):
-        _typed(row, f"C:/recordings/driven_{at}.npy", "0" if at == 7 else f"{1.5 + at}")
+        row.path.set_value(f"C:/recordings/recording_{at}.npy")
+    page.every.setText("1")
+    rows[7].interval.setText("")
     page.redraw()
-    assert page.driven.reading_of(rows[7])[0] == "err"
+    assert len(groups.entries()) == 12 and groups.reading(8)[0] == "err", groups.reading(8)
 
 
 def _the_round_in_use(page, *, parent: str = "p1", network=(128, 8), digest=None) -> None:
@@ -1196,15 +1207,14 @@ def _every_round_fact(page) -> None:
 
 
 #: The pages the foot is held over at the smallest window, by a name: the stand-in, a table of rows on a page of the later
-#: steps, a list with a detail open, the Checks page with every row of its form in error, Inference with twelve driven
+#: steps, a list with a detail open, the Checks page with every row of its form in error, Inference with twelve
 #: recordings, one in error, and the Narrowing round with every fact it says; each with the class's maker (or the
 #: class), the step it stands on, and what is done to it.
 FOOT_PAGES = {"the stand-in": (None, "training", None),
               "a table of rows": ("stand_in_table_page", "infer", _twelve_rows_one_in_error),
               "a list with a detail open": ("stand_in_list_page", "checks", _a_detail_open),
               "the Checks page, every row in error": (ValidatePanel, "checks", the_most_rows_in_error),
-              "Inference, twelve driven recordings, one in error": (InferPanel, "infer",
-                                                                     _twelve_driven_recordings_one_in_error),
+              "Inference, twelve recordings, one in error": (InferPanel, "infer", _twelve_recordings_one_in_error),
               "the Narrowing round, every fact it says": (TSNPEPanel, "narrowing", _every_round_fact)}
 
 
@@ -3089,51 +3099,41 @@ def _the_rounds_blocks(tmp_path) -> None:
 
 
 def _the_inference_blocks(tmp_path, monkeypatch) -> None:
-    """Inference's own blocks, each alone in the state that makes it, read beside its main button: no posterior, a
-    recording length left blank, a cell that does not fit the bounds file in use, more driven recordings than the
-    posterior takes, and one with no file: each lifted by a load or an edit on the page."""
+    """Inference's own blocks, each alone in the state that makes it, read beside its main button: no posterior, one of
+    today's design, no cell chosen, a cell that does not fit the bounds file in use, a table with no recording, and a
+    recording whose frame interval is left blank: each lifted by a load or an edit on the page."""
     from types import SimpleNamespace
     from core import cli
-    from core.gui.session import SbiSession
     from tests._fixtures import prior_stub
     tmp_path.mkdir(parents=True, exist_ok=True)
     window, page = _a_stand_in(tmp_path, InferPanel, "infer")
     screen = page._screen
-    cell = tmp_path / "cell.txt"
-    cell.touch()
-    cfg = SimpleNamespace(model="NADROWSKI", params_dict={}, rescale_params={}, force_params_dict={}, has_forcing=False,
-                          chi_mode=True, chi_n_freqs=3, chi_k_pad=2, observation_mode="chi")
-    posterior = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior", manifest=None,
-                                posterior=SimpleNamespace(x_obs_digest=None))
-    rows = page.form.rows
 
-    def beside(session) -> str:
-        screen.session = session
+    def beside(posterior) -> str:
+        screen.session.posterior = posterior
         screen.refresh_gates()
         page.read_facts()
         return page.foot.reason.text()
 
-    page.cell_picker.selected_path = lambda: str(cell)
-    page.names.other_name.setText("cell_a")
-    rows["t_obs"].widget.setText("4.5")
+    _on_recordings(page)
+    sets = screen.session.posterior
+    page.modes.set_value("cell")
     monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: [])        # the cell fits until it is said not to
-    assert beside(SbiSession(cfg=cfg, inf_prior=prior_stub())) == "Cannot start yet: needs a posterior."
-    rows["t_obs"].widget.setText("")
-    assert beside(SbiSession(cfg=cfg, inf_prior=prior_stub(), posterior=posterior)) == (
-        "Cannot start yet: no recording length is typed.")
-    rows["t_obs"].widget.setText("4.5")
+    assert beside(None).startswith("Cannot start yet: needs a posterior"), page.foot.reason.text()
+    todays = SimpleNamespace(kind="posterior", id="q2", name="retrain_today", region=None,
+                             manifest=SimpleNamespace(body={"mode": "chi"}, parents={}, created=None))
+    assert beside(todays).startswith("Cannot start yet: the posterior in use is not one of sets of recordings"), (
+        page.foot.reason.text())
+    page.cell_picker.combo.setCurrentIndex(-1)
+    assert beside(sets) == "Cannot start yet: no cell file is chosen.", page.foot.reason.text()
+    page.cell_picker.restore_key("master_spont_tier1.txt")
     monkeypatch.setattr(cli, "validate_gt_file", lambda cfg, path: ["ND parameter k = 9 is outside its bounds (0, 1)"])
-    assert beside(SbiSession(cfg=cfg, inf_prior=prior_stub(), posterior=posterior)) == (
-        "Cannot start yet: the cell does not fit.")
+    assert beside(sets) == "Cannot start yet: the cell does not fit.", page.foot.reason.text()
     page.modes.set_value("recordings")
-    rows["chi_f0_si"].widget.setText("1.0")
-    rows["recording_spont"].widget.edit.setText(str(cell))
-    page.driven.set_value([(str(cell), 1.5 + at) for at in range(3)])
-    page.redraw()
-    assert page.foot.reason.text() == "Cannot start yet: too many driven recordings."
-    page.driven.set_value([(str(cell), 1.5), (None, 2.5)])
-    page.redraw()
-    assert page.foot.reason.text() == "Cannot start yet: a driven recording is not complete."
+    page.groups.restore(None)
+    assert beside(sets) == "Cannot start yet: the table of recordings is not complete.", page.foot.reason.text()
+    _twelve_recordings_one_in_error(page)
+    assert page.foot.reason.text() == "Cannot start yet: the table of recordings is not complete."
     window.hide()
 
 
@@ -3617,31 +3617,32 @@ WALKED_CHECKS = {
 }
 
 
-def _a_simulated_cell(page, *, typed: bool = False) -> None:
-    """Inference on a simulated cell, the first cell file of the model chosen and the observation named; with ``typed``,
-    its values typed by hand, from that file."""
-    page.read_facts()
+def _a_simulated_cell(page) -> None:
+    """Inference on a simulated cell of the typed model, with no posterior in use: the first cell file of the model
+    chosen and the observation named."""
+    _on_recordings(page, posterior=False)
+    page.modes.set_value("cell")
     page.cell_picker.combo.setCurrentIndex(0)
     page.names.other_name.setText("cell_a")
-    page.typed_tick.setChecked(typed)
     page.read_facts()
 
 
-def _the_inference_fold(page, *, typed: bool = False, recordings: bool = False) -> list:
-    """The fold of Inference: the posterior draws; then, in a simulated cell's mode, the tick that types the cell's
-    values, and the values under it while it is ticked."""
-    if recordings:
-        return [page.form.rows["n_samples"].widget]
-    return [page.form.rows["n_samples"].widget, page.typed_tick, *(page.values_grid._fields.values() if typed else ())]
+def _the_inference_fold(page, *, recordings: bool = False) -> list:
+    """The fold of Inference: the posterior draws, and on recordings the drive's phase at the first frame."""
+    return [page.form.rows["n_samples"].widget, *([page.form.rows["drive_phase"].widget] if recordings else [])]
+
+
+def _the_cells_rows(page) -> list:
+    """The main settings of Inference on a simulated cell: the mode, the cell file and the link that opens it for its
+    values to be edited by hand, and the design it is simulated at."""
+    return [page.modes.stops()[0], page.cell_picker.combo, page.typed_link, page.design_list]
 
 
 def _the_recordings_rows(page) -> list:
-    """The main settings of Inference on recordings of a frequency response: the mode, the spontaneous recording, each
-    driven recording's fields and its remove button, the button that adds one and the planner's, the drive amplitude
-    and the recording length."""
-    rows = page.form.rows
-    return [page.modes.stops()[0], rows["recording_spont"].widget.edit, rows["recording_spont"].widget.browse,
-            *page.driven.stops(), page.plan_button, rows["chi_f0_si"].widget, rows["t_obs"].widget]
+    """The main settings of Inference on recordings: the mode, every recording's frame interval, the table of recordings
+    (each group's kind, tones, files and their frame intervals, and the button that adds a drive), then the saved
+    experiments to fill the drives from and the button that fills them."""
+    return [page.modes.stops()[0], page.every, *page.groups.stops(), page.bench_picker.combo, page.fill_button]
 
 
 def _inference_names(page) -> list:
@@ -3654,25 +3655,19 @@ def _inference_foot(page, small: bool) -> list:
     return [*([page.foot.more] if small else []), page.foot.check_again]
 
 
-#: Inference's shapes, as ``WALKED`` reads them: a simulated cell, its values typed by hand or not, with no posterior in
-#: use, so the main button is greyed; recordings of a frequency response, twelve of them, one in error, which greys it;
-#: and the second mode with no posterior in use, which shows no form.
+#: Inference's shapes, as ``WALKED`` reads them: a simulated cell with no posterior in use, so the main button is
+#: greyed; recordings, twelve of them, one in error, which greys it; and recordings with no posterior in use, the table
+#: standing as it opens.
 WALKED_INFERENCE = {
     "a simulated cell": (
-        _a_simulated_cell, lambda page: [page.help_button],
-        lambda page: [page.modes.stops()[0], page.cell_picker.combo, page.form.rows["t_obs"].widget],
-        _the_inference_fold, _inference_names, _inference_foot),
-    "a simulated cell, its values typed by hand": (
-        lambda page: _a_simulated_cell(page, typed=True), lambda page: [page.help_button],
-        lambda page: [page.modes.stops()[0], page.cell_picker.combo, page.form.rows["t_obs"].widget],
-        lambda page: _the_inference_fold(page, typed=True), _inference_names, _inference_foot),
-    "recordings, twelve driven recordings, one in error": (
-        _twelve_driven_recordings_one_in_error, lambda page: [page.help_button], _the_recordings_rows,
+        _a_simulated_cell, lambda page: [page.help_button], _the_cells_rows, _the_inference_fold, _inference_names,
+        _inference_foot),
+    "recordings, twelve recordings, one in error": (
+        _twelve_recordings_one_in_error, lambda page: [page.help_button], _the_recordings_rows,
         lambda page: _the_inference_fold(page, recordings=True), _inference_names, _inference_foot),
     "recordings, no posterior": (
-        lambda page: _on_recordings(page, posterior=False), lambda page: [page.help_button],
-        lambda page: [page.modes.stops()[0]], lambda page: _the_inference_fold(page, recordings=True),
-        _inference_names, _inference_foot),
+        lambda page: _on_recordings(page, posterior=False), lambda page: [page.help_button], _the_recordings_rows,
+        lambda page: _the_inference_fold(page, recordings=True), _inference_names, _inference_foot),
 }
 
 
@@ -4921,9 +4916,8 @@ def test_the_training_buttons_stand_inside_the_smallest_window_with_real_metrics
 
 #: What stands beside Inference's main button in each state its test of the real screen reads, as a probe of the same
 #: state read it offscreen.
-INFERENCE_BESIDE = {"a simulated cell, nothing typed": "Cannot start yet: needs a posterior, and 3 more above.",
-                    "twelve driven recordings, one in error": (
-                        "Cannot start yet: no spontaneous recording is chosen, and 3 more above.")}
+INFERENCE_BESIDE = {"a simulated cell, nothing typed": "Cannot start yet: needs a posterior, and 1 more above.",
+                    "twelve recordings, one in error": "Cannot start yet: the table of recordings is not complete."}
 
 
 @pytest.mark.display
@@ -4932,7 +4926,7 @@ def test_the_inference_buttons_stand_inside_the_smallest_window_with_real_metric
     platform's fonts and their metrics, at the least size the window takes on the screen it stands on, at the ordinary
     text size and at one and a half times it, Inference's main button and the words beside it stand inside the window
     with nothing drawn over them: on a simulated cell with nothing typed, no posterior in use and the fold open; and on
-    recordings of a frequency response, twelve driven recordings, one in error. The window is laid out where no screen
+    recordings, twelve of them, one in error. The window is laid out where no screen
     shows it and is never shown or brought to the front: the window in front stays in front."""
     import ctypes
     from PySide6.QtCore import QPoint, QRect, Qt
@@ -4958,8 +4952,8 @@ def test_the_inference_buttons_stand_inside_the_smallest_window_with_real_metric
             window.go_to("inference", "infer")
             page = window.part("inference").infer_panel
             for state, said in INFERENCE_BESIDE.items():
-                if state == "twelve driven recordings, one in error":
-                    _twelve_driven_recordings_one_in_error(page)
+                if state == "twelve recordings, one in error":
+                    _twelve_recordings_one_in_error(page)
                 page.form.fold.set_open(True)
                 page.redraw()
                 for _ in range(5):
