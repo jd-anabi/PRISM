@@ -361,12 +361,6 @@ class PriorPanel(StepPage):
         of recordings; None for any other, and with nothing applied."""
         return set_models.twin_of(getattr(self._draft(), "model", None))
 
-    def _of_the_new_design(self) -> bool:
-        """Whether the draft applied trains for an experiment, as step 1's form applies it; a draft of today's design,
-        which only a test holds now, names none."""
-        experiment = getattr(self._draft(), "experiment", "")
-        return isinstance(experiment, str) and bool(experiment)
-
     def _say_the_twin(self, model) -> None:
         """Under the list, for a model whose prior its twin's stability screen screens, why the list holds the twin's
         bounds files; nothing for any other model."""
@@ -737,15 +731,13 @@ class PriorPanel(StepPage):
             return f"{type(error).__name__}: {error}"
 
     def _say_the_file(self) -> None:
-        """What the bounds file is, under its list, from the candidate built on it: with what a posterior trained on it
-        reads for a draft of today's design alone, for a draft that trains for an experiment reads what the experiment
-        records."""
+        """What the bounds file is, under its list, from the candidate built on it: never what a posterior trained on it
+        reads, for the draft trains for an experiment, which records it."""
         cfg = self._candidate
         words = ""
         if cfg is not None and not self._typed():
             try:
-                words = bounds_words(list(cfg.params_dict), list(cfg.rescale_params), bool(cfg.has_forcing),
-                                     None if self._of_the_new_design() else cfg.observation_mode)
+                words = bounds_words(list(cfg.params_dict), list(cfg.rescale_params), bool(cfg.has_forcing), None)
             except Exception:                # noqa: BLE001 -- a configuration that cannot say what it is
                 words = ""
         self.file_line.set_text(words)

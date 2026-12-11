@@ -6,6 +6,8 @@ from typing import Any
 #: The statistic sets a draft reads unless it is told otherwise, beside the learned part: the generic set, whole. With
 #: the learned part, the hybrid.
 HYBRID = (("generic", None),)
+#: Said, under the model, of a draft whose model the registry does not hold: no configuration can be made of it.
+UNKNOWN_MODEL_TEXT = "PRISM holds no model named {}, so no configuration can be made of it."
 
 
 @dataclass
@@ -22,7 +24,7 @@ class ConfigDraft:
     design on sets of recordings: no frequency response and no rotation, which no draft holds.
     """
     model: str
-    experiment: str = ""
+    experiment: str
     sets: tuple = HYBRID
     learned: bool = True
     units_override: Any = None          # units file path / token tuple; None => the per-model default
@@ -32,7 +34,8 @@ class ConfigDraft:
         labels and its noise's dependence on the state, as the registry holds them.
 
         Pass either a bounds FILE path or hand-entered ``bounds_dicts`` -- exactly one. ``hw``, the device the
-        configuration is made for, None for the one this computer offers, as with no ``hw`` at all.
+        configuration is made for, None for the one this computer offers, as with no ``hw`` at all. A model the
+        registry does not hold is refused under the model, before anything is read.
 
         A model whose prior its twin's stability screen screens (``set_models.twin_of``) is configured over a bounds
         file of its twin's folder alone (``set_models.bounds_model``): that screen hands its model the box's columns by
@@ -43,6 +46,9 @@ class ConfigDraft:
         from core.refusals import Refusal
         from core.SBI import set_models
         from .chain import model_label
+        spec = registry.get(self.model)
+        if spec is None:
+            raise Refusal(UNKNOWN_MODEL_TEXT.format(self.model), field="model")
         twin = set_models.twin_of(self.model)
         if twin is not None and bounds_path is not None:
             if config.bounds_folder(twin).resolve() not in Path(bounds_path).resolve().parents:
@@ -51,10 +57,8 @@ class ConfigDraft:
                     f"that model's stability screen, which screens this model's prior, takes the parameters by their "
                     f"place in its own order, which its files keep and this model's own do not. {bounds_path} is not "
                     f"one of them.", field="bounds")
-        spec = registry.get(self.model)
-        labels = list(spec.labels) if spec is not None else []
         return cli.make_sim_config(
-            self.model, labels, registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
+            self.model, list(spec.labels), registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
             units_override=self.units_override, chi_mode=False, reparam_rotate=False, hw=hw)
 
     def read_experiment(self):

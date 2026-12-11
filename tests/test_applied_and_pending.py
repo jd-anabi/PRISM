@@ -14,7 +14,7 @@ from core.gui.session import HYBRID, SbiSession
 from core.gui.step_facts import NOT_HELD, SelectionRow, units_words
 from tests._dialogs import all_asked, asked, choose, forget_asked
 from tests._fixtures import (TYPED_MODEL, build_inference, build_window, hopf_listed, install_draft, qt_app,
-                             todays_draft)
+                             sets_draft, todays_draft)
 from tests._window_helpers import _apply, _line, _pick, _units_file
 
 #: Every test lists the typed model on step 1, as the window does once the models of one's own are
@@ -1390,22 +1390,22 @@ def _held_records():
     return cfg, prior, posterior, observation
 
 
-def _hold_todays(monkeypatch, screen, model: str = "NADROWSKI") -> None:
-    """A draft of today's design held, ``model``'s, as a test holds one (no press of the window applies one), with
-    step 1's form showing that model: listed for the test beside the typed model and Hopf, and chosen, so that step 1
-    reads unchanged against it."""
+def _hold_listed(monkeypatch, screen, model: str = "NADROWSKI") -> None:
+    """A draft of ``model`` held, trained for the usual experiment, as a test holds one, with step 1's form showing that
+    model: listed for the test beside the typed model and Hopf, reading the typed model's experiments, and chosen, so
+    that step 1 reads unchanged against it."""
     hopf_listed(monkeypatch, *(() if model == "HOPF" else (model,)))
     first = screen.config_panel
     first.list_models()
     _pick(first.model_combo, model)
-    install_draft(screen, todays_draft(model))
+    install_draft(screen, sets_draft(model))
 
 
 @contextlib.contextmanager
 def _second_step(tmp_path, monkeypatch, *, held=True):
     """The second step in a whole window in sight, off the screen, on the test's own clock, its store the test's own:
-    a draft of today's design held, Nadrowski's, as a test holds one, so that the step builds and loads the prior of a
-    model with no twin, by the prior stage alone; with ``held``, a configuration, a prior, a posterior and an
+    a draft of Nadrowski held, trained for the usual experiment, as a test holds one, so that the step builds and
+    loads the prior of a model with no twin, by the prior stage alone; with ``held``, a configuration, a prior, a posterior and an
     observation held; the master bounds file selected, the build shown, a name and a note typed, and the stage's build
     a stand-in run: (window, screen, page, the stand-in run)."""
     from core import orchestrator
@@ -1413,7 +1413,7 @@ def _second_step(tmp_path, monkeypatch, *, held=True):
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _hold_todays(monkeypatch, screen)
+        _hold_listed(monkeypatch, screen)
         if held:
             cfg, prior, posterior, observation = _held_records()
             screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
@@ -1781,7 +1781,7 @@ def _second_step_with_the_ring(tmp_path, monkeypatch):
         window.go_to("inference", "model")
         _settle()
         screen = window.part("inference")
-        _hold_todays(monkeypatch, screen)
+        _hold_listed(monkeypatch, screen)
         cfg, prior, posterior, observation = _held_records()
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior, posterior=posterior,
                                     observation=observation)
@@ -2068,7 +2068,7 @@ def test_a_load_by_the_keyboard_hands_it_on_to_training_and_one_by_the_mouse_doe
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        _hold_todays(monkeypatch, screen)
+        _hold_listed(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -2141,7 +2141,7 @@ def test_a_press_that_starts_nothing_hands_no_keyboard_to_a_later_load(tmp_path,
     stand_in = StandIn(word="Prior load")
     monkeypatch.setattr(orchestrator, "build_prior", stand_in)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
-        _hold_todays(monkeypatch, screen)
+        _hold_listed(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
@@ -2508,11 +2508,12 @@ def test_the_page_shown_again_during_a_run_reads_neither_list_until_it_ends(tmp_
 
 @pytest.mark.parametrize("then", ["another model applied", "a prior built for it on limits typed by hand"])
 def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_with(then, tmp_path, monkeypatch):
-    """The bounds file a draft of today's design, as a test holds one, came into use on is held in this session with
-    the model it came into use with. Another model applied after it, or a prior built for that model on limits typed by
+    """The bounds file a draft of Nadrowski, as a test holds one, came into use on is held in this session with the
+    model it came into use with. Another model applied after it, or a prior built for that model on limits typed by
     hand, change nothing of it: that model says nothing of the file, and the model the file came into use with gives it
-    back. Nothing of it is written, neither under the keys of the new design, which the other model writes as its own,
-    nor under those an older build's Prior step wrote, so at the next launch the draft does not have it back."""
+    back. What is written is the model applied last, the file that came into use and the prior last in use (limits
+    typed by hand are no file), never under the keys an older build's Prior step wrote; so at the next launch the file
+    waits for the model applied last, and the draft of Nadrowski does not have it back."""
     from core.gui import settings as st
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
@@ -2532,7 +2533,7 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
         assert first.apply_quietly("HOPF", {})
         assert page.bounds_picker.key() == "" and page.gone_line.isHidden()
         if then == "another model applied":
-            _hold_todays(monkeypatch, screen)
+            _hold_listed(monkeypatch, screen)
             assert page.bounds_picker.key() == "master.txt", "the file a build came into use on was not given back"
             assert first.apply_quietly("HOPF", {})
         else:
@@ -2551,13 +2552,12 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
         qs = st.settings()
         qs.sync()
         written = [qs.value(key) for key in (SETS_MODEL_KEY, SETS_BOUNDS_KEY, SETS_PRIOR_KEY)]
-        assert written[0] == "HOPF" and written[1] != "master.txt" and written[2] != "p_new", (
-            "a draft of today's design wrote what the Prior step remembers", written)
+        assert written == ["HOPF", "master.txt", "p_new" if then == "another model applied" else "p_hopf"], written
         assert [qs.value(key) for key in ("inference_prior/bounds", "inference_prior/bounds_model",
                                           "inference_prior/prior")] == [None] * 3, "an older build's keys were written"
     again = build_inference()
     later = again.prior_panel
-    _hold_todays(monkeypatch, again)
+    _hold_listed(monkeypatch, again)
     assert later.bounds_picker.key() == "" and later.gone_line.isHidden()
     assert later.form.rows["bounds"].origin.text() == ""
 
@@ -2726,17 +2726,19 @@ def _held_posterior():
 @contextlib.contextmanager
 def _third_step(tmp_path, monkeypatch, *, held=True, name="retrain_2"):
     """The third step in a whole window in sight, off the screen, on the test's own clock, its store the test's own: a
-    draft of today's design held, Nadrowski's, as a test holds one; a real prior of the master bounds file in use, with
-    its configuration, the Prior page showing that file; with ``held``, a posterior and an observation held too; a name
-    and a note typed, the page read, and the stage's training a stand-in run: (window, screen, page, the stand-in run).
-    Its load view loads a posterior of today's design, as the page still loads one for such a draft."""
+    draft of today's design held, Nadrowski's, as a test holds one (step 1 reads changed against it, for it names no
+    experiment); a real prior of the master bounds file in use, with its configuration, the Prior page showing that
+    file; with ``held``, a posterior and an observation held too; a name and a note typed, the page read, and the
+    stage's training a stand-in run: (window, screen, page, the stand-in run). Its load view loads a posterior of
+    today's design, as the page still loads one for such a draft."""
     from core import orchestrator
     from core.artifacts import ArtifactStore, default_store, use_store
     from tests._fixtures import _nad_cfg, _prior_artifact
     from tests._runs import StandIn
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
-        _hold_todays(monkeypatch, screen)
+        _hold_listed(monkeypatch, screen)
+        install_draft(screen, todays_draft())
         cfg = _nad_cfg()
         made = _prior_artifact(default_store(), cfg, name="retrain_prior").id
         prior = default_store().load_prior(cfg, made)
@@ -3413,43 +3415,26 @@ def test_a_narrowed_posterior_asks_before_it_loads_and_a_consent_is_never_kept(t
 
 
 def test_the_load_views_facts_read_the_record_selected(tmp_path, monkeypatch):
-    """The load view's "Before you start" reads the record selected, not what the session holds: a posterior trained
-    with another prior says which, warns that calibration and a narrowing round will refuse the pair, and still loads;
-    one made for another model blocks the load and names that model; one whose record cannot be read blocks it and says
-    why."""
-    from core.artifacts import ArtifactStore, default_store
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        cfg, held = page.session.cfg, page.session.inf_prior.id
+    """The load view's "Before you start" reads the record selected, not what the session holds: a set posterior
+    trained with another prior says which, warns that calibration and a narrowing round will refuse the pair, says the
+    experiment it was trained for and what the pass rule said of it, and still loads. (One made for another model is not
+    listed: the list holds the model in use's alone.)"""
+    from core.artifacts import default_store
+    from tests._fixtures import _nad_cfg, _prior_artifact, set_posterior_record
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         store = default_store()
         other = _prior_artifact(store, _nad_cfg(), name="other_prior", seed=1).id
-        with_other = _posterior_artifact(store, cfg, name="with_other", parents={"prior": other}).id
-        for_hopf = _posterior_artifact(store, cfg, name="for_hopf", parents={"prior": held},
-                                       over={("config", "model"): "HOPF"}).id
-        unread = _posterior_artifact(store, cfg, name="unread", parents={"prior": held}).id
-        real = ArtifactStore.get
-
-        def get(self, kind, ref):
-            if ref == unread:
-                raise OSError("the disk said no")
-            return real(self, kind, ref)
-
-        monkeypatch.setattr(ArtifactStore, "get", get)
+        with_other = set_posterior_record(store, page.session.cfg, prior=other, name="with_other").id
         _to_the_load_view(page)
-        seen = {}
-        for ref in (with_other, for_hopf, unread):
-            page.post_picker.restore_key(ref)
-            page.read_facts()
-            seen[ref] = ([row.sentence.plain_text() for row in page.foot.facts.rows()],
-                         page.foot.main_button.isEnabled(), page.foot.reason.text())
-        assert seen[with_other] == (
+        page.post_picker.restore_key(with_other)
+        page.read_facts()
+        seen = ([row.sentence.plain_text() for row in page.foot.facts.rows()], page.foot.main_button.isEnabled(),
+                page.foot.reason.text())
+        assert seen == (
             ["Attention. Trained with other_prior; the prior in use is retrain_prior. Calibration and a narrowing "
-             "round "
-             "will refuse this pair. Load other_prior in step 2 first.", NO_PLAN], True, ""), seen[with_other]
-        assert seen[for_hopf] == (["Error. This posterior was made for the model Hopf.", NO_PLAN], False,
-                                  "Cannot start: this posterior is for another model."), seen[for_hopf]
-        assert seen[unread] == (["Error. The posterior cannot be read: OSError: the disk said no", NO_PLAN], False,
-                                "Cannot start: the posterior cannot be read."), seen[unread]
+             "round will refuse this pair. Load other_prior in step 2 first.", NO_PLAN,
+             "Information. It was trained for the experiment development, the one step 1 holds.",
+             "Information. The pass rule has not been read of it at its full size."], True, ""), seen
 
 
 def test_a_load_reads_none_of_the_training_settings(tmp_path, monkeypatch):

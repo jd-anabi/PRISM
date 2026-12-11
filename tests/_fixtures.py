@@ -1698,9 +1698,11 @@ def install_draft(screen, draft) -> None:
 
 def typed_cfg(bounds: str = "master.txt"):
     """A real SimConfig of the typed model, as a draft of it builds one on the bounds file ``bounds`` of its twin's, the
-    Nadrowski model's, folder (the one the Prior step lists for it), CPU device."""
+    Nadrowski model's, folder (the one the Prior step lists for it), CPU device: made while the typed model is
+    registered, as the window registers it as it starts, with its labels; the registration is taken out again after."""
     from core import config
-    return sets_draft().make_config(str(config.bounds_folder("NADROWSKI") / bounds), hw=config.cpu_device())
+    with models_of_your_own():
+        return sets_draft().make_config(str(config.bounds_folder("NADROWSKI") / bounds), hw=config.cpu_device())
 
 
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",

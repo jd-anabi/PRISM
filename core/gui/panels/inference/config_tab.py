@@ -593,12 +593,6 @@ class ConfigPanel(StepPage):
         """The draft the step holds, or None; None too on a page with no screen."""
         return getattr(getattr(self._screen, "session", None), "draft", None)
 
-    @staticmethod
-    def _of_the_new_design(draft) -> bool:
-        """Whether ``draft`` is one of the new design: it names the experiment it trains for."""
-        experiment = getattr(draft, "experiment", "")
-        return isinstance(experiment, str) and bool(experiment)
-
     def _shown_trainable(self) -> bool:
         """Whether the model shown is one the new design trains, whose rows of the new design stand."""
         return self.model_combo.currentText() in self._trainable
@@ -832,26 +826,21 @@ class ConfigPanel(StepPage):
         return self._draft() is not None and not any(row.changed() for row in self.selection_rows())
 
     def selection_rows(self) -> tuple:
-        """Every row of the step: each picks what the step holds. The experiment and the statistic sets are compared
-        only with a draft of the new design, which holds them."""
+        """Every row of the step: each picks what the step holds."""
         draft = self._draft()
-        new = self._of_the_new_design(draft)
 
         def held(name):
             return lambda: held_value(draft, name)
 
-        def new_design(name):
-            return lambda: held_value(draft, name) if new else NOT_HELD
-
         def sets_held():
             held_sets, held_learned = held_value(draft, "sets"), held_value(draft, "learned")
-            if not new or held_sets is NOT_HELD or held_learned is NOT_HELD:
+            if held_sets is NOT_HELD or held_learned is NOT_HELD:
                 return NOT_HELD
             return held_sets, held_learned
 
         model = getattr(draft, "model", None)
         return (SelectionRow("model", held("model"), self.model_combo.currentText, chain.model_label),
-                SelectionRow("experiment", new_design("experiment"), self._experiment_shown, str),
+                SelectionRow("experiment", held("experiment"), self._experiment_shown, str),
                 SelectionRow("sets", sets_held, self.sets_choice.value_or_none, lambda value: sets_words(*value)),
                 SelectionRow("units", lambda: self._held_units(draft), self._units_override,
                              lambda value: self._units_said(value, model) or THE_UNITS_FILE))
@@ -870,10 +859,8 @@ class ConfigPanel(StepPage):
         draft = self._draft()
         if draft is None:
             return {}
-        read = {}
-        if self._of_the_new_design(draft):
-            read = {"experiment": draft.experiment, "sets": engine_plans.sets_text(getattr(draft, "sets", ()) or ()),
-                    "learned": getattr(draft, "learned", True) is True}
+        read = {"experiment": getattr(draft, "experiment", ""), "sets": engine_plans.sets_text(getattr(draft, "sets", ()) or ()),
+                "learned": getattr(draft, "learned", True) is True}
         units = getattr(draft, "units_override", None)
         if isinstance(units, (str, Path)) and str(units) in self._file_units:
             units = self._file_units[str(units)]             # another units file, as a plan holds units
@@ -903,14 +890,12 @@ class ConfigPanel(StepPage):
                            plan_lines=self.plan_lines())
 
     def in_use_words(self) -> tuple:
-        """What the step holds. A draft of the new design names its units only when they are not the model's own
-        file."""
+        """What the step holds. The draft names its units only when they are not the model's own file."""
         draft = self._draft()
         if draft is None:
             return "", NOTHING_YET
         override = getattr(draft, "units_override", None)
-        units = ("" if self._of_the_new_design(draft) and override is None
-                 else self._units_said(override, getattr(draft, "model", None)))
+        units = "" if override is None else self._units_said(override, getattr(draft, "model", None))
         return model_in_use(draft, units)
 
     def main_pressed(self) -> None:

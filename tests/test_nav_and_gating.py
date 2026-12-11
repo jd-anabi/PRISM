@@ -1119,7 +1119,7 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
     before = screen.session.draft
     assert not cfgp.apply_quietly("NADROWSKI", {}) and screen.session.draft is before
     assert cfgp.cannot_take("NADROWSKI") == "the model Nadrowski is trained by today's design, from the command line"
-    draft = ConfigDraft(model="NADROWSKI")
+    draft = ConfigDraft(model="NADROWSKI", experiment="")
     assert not hasattr(draft, "chi_f0") and not hasattr(draft, "chi_freq_bounds"), draft
 
     bounds = bounds_folder("nadrowski") / "master.txt"
@@ -3440,6 +3440,31 @@ def test_no_draft_field_of_todays_design_is_left():
     cfg = typed_cfg()
     assert (cfg.chi_mode, cfg.reparam_rotate) == (False, False)
 
+
+
+def test_a_draft_names_its_experiment_and_a_model_no_registry_holds_is_refused(monkeypatch):
+    """A draft is made with the experiment it trains for, which it has no value of its own for: step 1 makes every draft
+    from what its rules read, which refuse a missing experiment. The configuration of a model the registry does not
+    hold is refused under the model before anything is asked of the configuration's builder, never made with no
+    parameters' labels."""
+    import dataclasses
+    from core import cli
+    from core.gui import fields
+    from core.gui.session import ConfigDraft
+    from core.refusals import Refusal
+    assert dataclasses.fields(ConfigDraft)[1].name == "experiment"
+    assert dataclasses.fields(ConfigDraft)[1].default is dataclasses.MISSING
+    with pytest.raises(TypeError):
+        ConfigDraft(model="NADROWSKI")
+    built = []
+    monkeypatch.setattr(cli, "make_sim_config", lambda *args, **kwargs: built.append(args))
+    for bounds in (("bounds.txt",), ()):
+        with pytest.raises(Refusal) as refused:
+            ConfigDraft(model="NO_SUCH_MODEL", experiment="development").make_config(
+                *bounds, **({} if bounds else {"bounds_dicts": ({}, {}, {})}))
+        assert (refused.value.field, str(refused.value)) == (
+            "model", "PRISM holds no model named NO_SUCH_MODEL, so no configuration can be made of it."), refused.value
+    assert built == [] and fields.CONTROL["model"] == ("model", "Model"), built
 
 def test_no_page_reads_the_kind_of_observation_or_the_rotation():
     """No module of the window reads the kind of observation, its slots, its lock-in limit or the rotation off step 1's
