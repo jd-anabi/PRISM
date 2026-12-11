@@ -1,6 +1,6 @@
 # Bringing recordings
 
-Checked against commit 2d8d2157.
+Checked against commit ff7f5cb7.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, the three observation modes and
@@ -159,9 +159,12 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
-drives. Five ship, all in the typed 3D model's folder; of the front ends, the command line's
-[sets](command-line.md#sets) family reads one, and the window's step 1 lists them and reads them, to
-say the family of the one chosen ([The experiment file](#the-experiment-file)).
+drives. Five ship, all in the typed 3D model's folder; the command line's
+[sets](command-line.md#sets) family reads one, and so does the window: step 1 lists them and says the
+family of the one chosen, the Training step trains on it, and the Checks and Inference steps read the
+pass rule's three designs ([The experiment file](#the-experiment-file)). A bench experiment, written
+from step 5's table of recordings, stands in the folder `experiments/bench/` inside it
+([The bench experiment](#the-bench-experiment)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
 `cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells, and an experiment that
@@ -258,7 +261,7 @@ the run writes read as made from a changed tree.
 A cell is checked against the bounds file it is given, and against no other: no run looks one up from
 a cell alone. Every inference, diagnostic and probe command takes `--bounds`
 ([Configuration flags](command-line.md#configuration-flags)), and in the window step 2, Prior,
-chooses it with its Bounds file list ([The Parameter Inference tabs](window.md#the-parameter-inference-tabs)). A
+chooses it with its Bounds file list ([The Parameter inference steps](window.md#the-parameter-inference-steps)). A
 cell given to `infer --cell`, to `probes` or to step 5, Inference, is checked against that bounds file
 by `SimConfig.inject_ground_truth` (`core.sim_config`): a cell that lacks a parameter the bounds file
 infers, or puts one outside its box, is refused (field `cell`); values the bounds file does not
@@ -379,11 +382,9 @@ cell's own oscillation, measured from the passive recording.
   driven recordings than the posterior's probe slots (12 unless it was trained with another number);
   and a set in which no probe survives.
 
-The window's **Plan the driven recordings…**, on step 5's frequency-response form, applies the same
-rules before you make the driven recordings: from the passive recording it measures Ω₀ and gives the
-band in hertz, and under each driven recording it says whether the recording is used whole, cut at
-the lock-in ceiling, masked as too short (with how long it must be at its frequency) or refused. The
-command line has no equivalent: no subcommand measures Ω₀ from a recording.
+Neither front end measures Ω₀ from a recording before the driven recordings are made: the window
+trains and infers on sets of recordings only, and no subcommand of the command line reads a
+recording's Ω₀. Work out the band from the passive recording's own peak before you drive.
 
 ## Recording length
 
@@ -429,9 +430,8 @@ measures a whole degeneracy map:
 python -m core identifiability jacobian --chi --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_weak.txt --t-obs 4.5
 ```
 
-The window's Plan the driven recordings… says how long a driven recording that is too short must be
-at its frequency. This project's own examples and checks use 4.5 s, above T* on the master cells and
-under the 7.4 s every t_scale allows.
+This project's own examples and checks use 4.5 s, above T* on the master cells and under the 7.4 s
+every t_scale allows.
 
 ## The chi assumptions, and checking them
 
@@ -448,11 +448,10 @@ clock it was 20:
 | `CHI_MIN_CYCLES` | 2 | the floor: a probe with fewer drive cycles is masked |
 | `CHI_MAX_CYCLES` | 64 | the lock-in ceiling: each probe is locked in over at most its first 64 cycles. A longer lock-in reads χ more reproducibly, but it is more selective in frequency, so it asks for the camera's frame interval to be exact (above), and past 64 cycles the gain flattens while that cost keeps growing |
 
-The band, the drive and the cycle floor come only from `core/config.py`. The lock-in ceiling, and
-the number of probe slots beside it, also have boxes on step 1, Model and options ("Lock-in limit" and "Slots for driven recordings")
-([The inference settings](window.md#the-inference-settings)); a posterior records both, and the
-store refuses a mismatch when it loads one. The command-line tool and the `probes` checks always use
-`core/config.py`'s values.
+The band, the drive and the cycle floor come only from `core/config.py`, and so do the lock-in
+ceiling and the number of probe slots beside it: the window trains no chi posterior and has no box
+for them, and the command-line tool and the `probes` checks always use `core/config.py`'s values. A
+posterior records the ceiling and the slots, and the store refuses a mismatch when it loads one.
 
 A preparation whose oscillation is much sharper or noisier than the master cells' may not share
 these values. The `probes` checks measure whether it does, from the command line (the window's
@@ -524,9 +523,9 @@ python -m core artifacts show diagnostic my_cell_band
 ```
 
 **When a check fails.** A check measures and changes nothing. The band, the drive and the cycle
-floor change only by a deliberate edit of `core/config.py`, followed by a retrain
-([The retrain runbook](retrain.md)); the lock-in ceiling and the number of probe slots change there
-too, or on step 1, Model and options, and a change to either also means a retrain. The store refuses
+floor change only by a deliberate edit of `core/config.py`, followed by a new training of today's
+design, from the command line ([train](command-line.md#train)); the lock-in ceiling and the number of
+probe slots change there too, and a change to either also means a new training. The store refuses
 to load a chi posterior trained at another band, drive, lock-in ceiling or number of probe slots
 (`core.artifacts.store.ArtifactStore.load_posterior`). The cycle floor is neither recorded with a
 posterior nor part of the simulation cache's identity
@@ -773,9 +772,10 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   that is not, an `f_scale` of 0 or a derived scale that a constant of 0 makes 0, would make the
   drive infinite, undefined or turned the other way, so it is refused (field `bounds`) before the
   drive is built, the sentence naming the entry point, the scale and the first row at fault.
-  Of the front ends, only the command line's [sets](command-line.md#sets) family drives a model
-  through its entry points, and the window drives none yet; today's parameter inference refuses a
-  model with an entry point ([Supported models](window.md#supported-models)).
+  The command line's [sets](command-line.md#sets) family drives a model through its entry points,
+  and so does the window's parameter inference, which trains on sets of recordings; today's
+  parameter inference, the command line's `prior` to `tsnpe`, refuses a model with an entry point
+  ([Supported models](window.md#supported-models)).
 - **A drive's units.** A component's settings are given in physical units: the amplitude and any
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
   an onset and a time constant in seconds, the phase in radians. Each is converted into the cell's
@@ -854,8 +854,8 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   built-in's; started alike, the two agree. A simulated observation starts either model from its
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Today's parameter inference refuses it**, because it declares an entry point; the command
-  line's [sets](command-line.md#sets) family trains and infers on it, from the prior the prior stage
-  makes for the built-in model over the same box. It is in every model list,
+  line's [sets](command-line.md#sets) family and the window's parameter inference train and infer
+  on it, from the prior the prior stage makes for the built-in model over the same box. It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
   model file, its bounds and cell files and its units file, as for any model of your own, and leaves
   its experiments in its folder; all of them are tracked in git, which can bring them back.
@@ -868,13 +868,14 @@ designs a training draws its recordings from. Each experiment is one JSON file,
 `Resources/Models/<model>/experiments/<name>.json`, in its model's folder
 (`core.config.experiments_folder`), and is named by its file's stem.
 `core.experiments.read_experiment` reads one and `experiment_text` makes one's text, with the
-standard library alone. Of the front ends, the command line's [sets](command-line.md#sets) family
-reads an experiment, named by its name with `--experiment`, to train a set posterior on its family
-or to infer from bench recordings made under its conditions; the window's step 1 lists the
-experiments at the top of the model's folder (a bench experiment, in the folder `bench/` inside it,
-is not listed) and reads them, to say the family of the one chosen in one line, and a run plan
-names one under its first heading (`experiment = development`); no step of the window trains or
-infers on one yet. The test suites read the shipped experiments, simulate their recordings
+standard library alone. The command line's [sets](command-line.md#sets) family reads an
+experiment, named by its name with `--experiment`, to train a set posterior on its family or to
+infer from bench recordings made under its conditions. The window's step 1 lists the experiments at
+the top of the model's folder (a bench experiment, in the folder `bench/` inside it, is not listed),
+says the family of the one chosen in one line, and requires one; the Training step trains on its
+family, the Checks step reads the pass rule's three designs, Inference simulates a cell at one of
+them and writes a bench experiment from its table, and a run plan names one under its first heading
+(`experiment = development`). The test suites read the shipped experiments, simulate their recordings
 ([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
 their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
 
@@ -1125,7 +1126,9 @@ nothing is written; another text there is refused under the observation's name, 
 as it was. A length the family does not draw is refused by the writer, as the reader would refuse
 it, and so is a name no file can take, or one Windows keeps for a device (`CON`, `NUL`, `COM1` and
 the like), and a place that holds what cannot be read as a file. The [sets](command-line.md#sets)
-family reads one as `bench/NAME`.
+family reads one as `bench/NAME`. A bench experiment is an input like any other file under the
+model's folder: until it is committed the tree is changed, and every record made after it is
+written is stamped as made from a changed tree, so commit it after the inference that wrote it.
 
 In the window, step 5's table of recordings is this table: "Spontaneous recordings" first, then a
 group a drive, one tone or two, each its frequency in Hz and its amplitude in N, its files under it,
@@ -1137,13 +1140,22 @@ the recording it names. **Run inference** writes the bench experiment under the 
 then infers with it; a bench experiment of another table already there under that name is refused
 under the observation's name. **Fill the table** fills the drives, their kinds, frequencies and
 amplitudes, from one saved before, a blank file row a recording. The drive's phase at the first
-frame is 0 rad unless changed under "Rarely changed".
+frame is 0 rad unless changed under "Rarely changed". The table, the frame intervals and the drives'
+amplitudes open blank at every launch; the files and the drives' kinds and frequencies are put back.
+
+| the table's row | what it holds | as the command line gives it |
+|---|---|---|
+| Spontaneous recordings | each file, with its frame interval in ms | `--recording FILE=spontaneous@S` |
+| a drive of one tone | its frequency in Hz and amplitude in N, then each file with its frame interval | `--recording FILE=tone_<hz>@S`, the condition the bench experiment names |
+| a drive of two tones ("Tones at … and … Hz") | each tone's frequency and amplitude, then each file | `--recording FILE=tones_<hz>_<hz>@S` |
+| Frame interval of every recording | one value in ms that fills every file's box | `--frame-interval S`, in seconds |
 
 ### Drawing designs from a family
 
 The designs a training draws from an experiment's family are drawn by `core.SBI.design_draws`, which
-writes nothing and runs nothing on the card; of the front ends, only the command line's
-[sets](command-line.md#sets) family reaches it, and the window does not yet.
+writes nothing and runs nothing on the card; the command line's [sets](command-line.md#sets)
+family reaches it, and so do the window's Training and Narrowing round steps, through the set
+trainer.
 
 - **A design** is one row of recordings (`Designs`), each recording with its length in frames and
   its condition's components, each a kind, an entry point, its settings in physical units and its

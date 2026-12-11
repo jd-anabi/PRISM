@@ -8,7 +8,8 @@ folder of experiments named ``DESIGNS``, in their order; the shipped model's are
 recordings of 10 s, ``bench``, the typical bench design, two spontaneous recordings and two driven at a tone, and
 ``largest``, the largest design of its family, 32 recordings. At each, a calibration and then a
 predictive check, each from the rule's seed, each written as the check writes its own, unnamed, under the rule's note.
-A design passes when:
+The three designs' checks all draw from the rule's one seed, so they draw largely the same truths, and their verdicts
+are paired, not independent: three passes are not three independent pieces of evidence. A design passes when:
     * its calibration's coverage holds, every parameter at every level (its ``passes``);
     * its predictive check passes, no more of its observations flagged than its share allows (its ``passes``);
     * and, where the floor is judged, the floor's reading is at or under ``FLOOR_BAR``.
@@ -22,7 +23,9 @@ reported apart. It is judged at ``FLOOR_DESIGN`` alone, on a box whose parameter
 representation reached over those twelve from one spontaneous recording of 10 s, and a set posterior given two such
 recordings is to narrow at least as far. No bar was measured at the driven designs, nor on another box, so there the
 reading is reported and not judged (``judged`` False, ``holds`` None); a narrowed posterior's narrowing is against its
-region's spread, not the prior's, so its floor is reported and not judged either.
+region's spread, not the prior's, so its floor is reported and not judged either. The design the floor is judged at is
+known by its name alone: whatever the model's file named ``spontaneous-pair`` holds is trusted to be the spontaneous
+pair, and the sha256 of its text is recorded beside the reading, so that a later look can tell which file it was.
 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Its round was trained at one design, read from its region: the design
 ``ROUND``, the experiment the posterior was trained for with its round's recordings in their order, each under the
@@ -42,16 +45,18 @@ each under its check and its design joined by an underscore (``parent_key``), wh
 keys, so that no check the rule names can be deleted under it. Its body is the store's four parts: ``diagnostic``
 ``"sets"``, ``variant`` ``"pass rule"``, ``settings`` (the designs checked, the three sizes and the seed, copied into
 the record's configuration) and ``results``: ``mode`` ``"sets"``, ``what`` ``"set pass rule"``, ``full_size``, the
-seed, and for each design in its order its name and the sha256 of its file's text, the ids of its calibration and its
-predictive check, whether its coverage holds, its parameter of least coverage at 0.95 (``LEAST_LEVEL``) with its line,
-its floor (its reading, the temperature's, whether it is judged, its bar and whether it holds), its predictive check's
-flagged and read observations and whether it passes, and whether the design passes; then the rule's verdict.
+seed, and for each design in its order its name and the sha256 of its text as the software writes it
+(``set_calibration.design_digest``; for ``ROUND``, which no file holds, of the round's experiment written so), the ids
+of its calibration and its predictive check, whether its coverage holds, its parameter of least coverage at 0.95
+(``LEAST_LEVEL``) with its line, its floor (its reading, the temperature's, whether it is judged, its bar and whether
+it holds), its predictive check's flagged and read observations and whether it passes, and whether the design passes;
+then the rule's verdict.
 ``results.json`` is a copy of the results. A number that is not finite is recorded as None. A seed of None draws one,
 records it and hands it to every check.
 
 Each check's record is written when it finishes, and the rule's once every design is checked: a rule stopped partway
 keeps the checks it finished and writes no record of its own. Every knob is an argument. The command line's
-``sets pass-rule`` (core/tool/sets.py) reaches this module, and the window does not yet.
+``sets pass-rule`` (core/tool/sets.py) and the window's Checks step reach this module.
 """
 from __future__ import annotations
 

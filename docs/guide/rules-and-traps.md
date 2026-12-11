@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit 2d8d2157.
+Checked against commit ff7f5cb7.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -116,7 +116,7 @@ assigning the constant, which keeps `core/config.py`'s value (0)
 pipeline also reads two environment variables of its own
 ([Environment variables](command-line.md#environment-variables)). Pinned by
 `tests/test_user_sbi.py::test_build_posterior_takes_the_budget_as_arguments_because_the_constants_are_snapshotted`,
-`tests/test_applied_and_pending.py::test_every_argument_of_the_table_reaches_the_stage`,
+`tests/test_applied_and_pending.py::test_start_hands_the_averaged_training_every_setting_as_typed`,
 `tests/test_settings_persistence.py::test_one_module_of_the_window_assigns_the_memory_limit` and
 `tests/test_settings_persistence.py::test_the_limit_in_force_is_the_planners_own_answer_over_a_table_of_texts`.
 
@@ -169,9 +169,13 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   (the rows of a pass and of the validation, the two frames budgets, the passes, the wall-clock
   budget, the statistic sets, the learned part, the count of trainings an average is trained from,
   the finished training of one to continue after, and the five of a bench recording) map to the flags
-  of the tool's [sets](command-line.md#sets) family and to no control in the window's
-  (`core/tool/fields.py`, `core/gui/fields.py`): no control of the window chooses an experiment, or
-  trains or infers on sets of recordings, yet, so the window is never handed a refusal under them.
+  of the tool's [sets](command-line.md#sets) family (`core/tool/fields.py`) and, in the window's table
+  (`core/gui/fields.py`), to the controls of the steps that take them: the experiment and the
+  statistic sets to step 1's rows, the training's sizes to the Training step's and the Narrowing
+  round step's, the bench recordings to the rows of step 5's table, the finished training to
+  continue after to the kept trainings' lists. The two frames budgets, which the card measures for
+  each training, and the predictive check's sizes, which only the command line sets, map to no
+  control of the window, so a refusal under one names no row.
 
 How the tool prints each is in [Exit codes](command-line.md#exit-codes). Pinned by
 `tests/test_refusals.py::test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_registered`,
@@ -188,7 +192,7 @@ the cycle floor below which a probe is masked come only from `core/config.py` (`
   before any comparison and before the payload is read. A different band or drive means editing
   `core/config.py` deliberately. The probe count is not checked, on purpose: it is what one
   observation supplies, and training draws its own for every batch.
-- The window's step 1, Model and options, also has boxes for the lock-in limit and the number of probe slots
+- The window offers no chi setting: it trains no posterior of today's design
   ([The inference settings](window.md#the-inference-settings)).
 - `ArtifactStore.load_posterior` refuses a chi posterior whose band, drive, lock-in ceiling or slot
   count differs from the loading configuration's.
@@ -202,7 +206,7 @@ the cycle floor below which a probe is masked come only from `core/config.py` (`
 Pinned by
 `tests/test_artifact_consistency.py::test_a_chi_run_at_a_non_default_band_is_refused_before_the_simulation_spend`,
 `tests/test_artifact_store.py::test_load_posterior_refuses_a_chi_posterior_trained_at_another_drive`,
-`tests/test_nav_and_gating.py::test_the_chi_drive_and_band_are_read_only_and_the_draft_carries_config`
+`tests/test_nav_and_gating.py::test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them`
 and
 `tests/test_diagnostics.py::test_a_probes_run_leaves_a_training_configuration_and_config_py_untouched`.
 
@@ -273,7 +277,7 @@ enforces it and the test that pins it.
 | **The eigenbasis rule:** the region is cut in the rotation's leading directions, flat ones left full width | barely constrained directions cut on noise | `core.SBI.truncate.region_from_posterior` takes intervals on the leading directions of the parent's latent only; `build_posterior` wraps the truncated prior around the rotated latent prior; `tsnpe_round` refuses more directions than the latent has | `tests/test_conditioning_repair.py::test_the_region_is_built_over_the_leading_fisher_directions_only`; `tests/test_conditioning_repair.py::test_tsnpe_round_refuses_bad_direction_counts_and_hpd_levels_before_any_spend` |
 | **The unweighted-draws rule:** the region comes from unweighted posterior draws, not best fits | a second, undeclared likelihood, with the discrepancy measure as a hidden setting | `truncate.region_from_posterior` takes per-direction quantiles of the flow's own draws (20,000, seeded from the observation), with no ranking step | structural, no dedicated test |
 | **The generous-region rule:** a 99.9 % region, with the truth-outside rate watched | a tight region deleting support no later round can recover | `truncate.DEFAULT_HPD`; `tsnpe_round` refuses a level outside (0, 1) and warns below 0.99; `build_posterior` reports, for a round around a simulated cell, whether the truth lies inside each truncated direction (`TruncationRegion.containment`), records it in `training.truth_containment` and warns when it is outside, and logs the fraction of the prior the region kept | `tests/test_conditioning_repair.py::test_tsnpe_round_refuses_bad_direction_counts_and_hpd_levels_before_any_spend`; `tests/test_conditioning_repair.py::test_a_tight_hpd_warns_through_the_preflight_channel_and_still_runs`; `tests/test_conditioning_repair.py::test_a_narrowing_round_reports_and_records_whether_the_truth_lies_inside_each_direction`; `tests/test_conditioning_repair.py::test_a_region_reports_containment_per_truncated_direction` |
-| **The cost-on-screen rule** | a round, a full simulation campaign, started without its cost in view | the Training step's "Before you start" says how many simulations the run makes, how long the last training of this size took, the memory limit in force and what the saved sets would do, from `core.orchestrator.training_reading` and the run history; the narrowing round's says the simulations it makes (or the batch it continues from), how long its fit should take and the memory limit in force (`core.gui.step_facts.round_facts`); on the command line `build_posterior` logs its `[budget]` line on every training run | `tests/test_artifact_store.py::test_the_budget_line_prints_with_default_arguments`; `tests/test_before_you_start.py::test_the_simulations_are_counted_for_each_kind_of_observation`; `tests/test_before_you_start.py::test_the_memory_lines_say_what_is_in_force_and_what_the_last_run_measured`; `tests/test_before_you_start.py::test_the_rounds_simulations_line_never_claims_to_continue_a_trainings_set` and `tests/test_before_you_start.py::test_the_rounds_time_comes_from_earlier_rounds_or_says_there_is_none` (the narrowing round's lines) |
+| **The cost-on-screen rule** | a round, a full simulation campaign, started without its cost in view | today's design is trained and narrowed from the command line alone, where `build_posterior` logs its `[budget]` line on every training run, a round's among them; the window trains and narrows only on sets of recordings, whose cost line is in the table below | `tests/test_artifact_store.py::test_the_budget_line_prints_with_default_arguments` |
 | **The region-carries-its-basis rule:** the child reuses the parent's rotation, never recomputes it, skips directions loaded on t_scale, and names its base prior | a region drawn in one rotation and enforced in another: one such round kept 0.01 % of its parent posterior and lost the truth | `build_truncation_region` records the parent's rotation, a probe of its training bijection, the observation's digest and the parent's prior fingerprint; `build_posterior` trains in that rotation without running the Fisher and refuses a basis mismatch (`TruncationRegion.check_basis`), a rotation setting that disagrees, a resumed cache from another region or rotation (`TruncationRegion.check_checkpoint_V`) and another prior (`run_guards._assert_prior_matches_region`); `region_from_posterior` skips a direction loaded on t_scale above `truncate.t_scale_loading_max` | `tests/test_conditioning_repair.py::test_a_region_measured_in_one_basis_is_refused_in_a_sign_flipped_one`; `tests/test_conditioning_repair.py::test_build_truncation_region_records_the_parents_basis`; `tests/test_conditioning_repair.py::test_a_truncated_round_refuses_a_prior_other_than_the_parents`; `tests/test_conditioning_repair.py::test_a_t_scale_loaded_direction_is_excluded_from_the_region`; `tests/test_user_sbi.py::test_a_tsnpe_round_reuses_the_parents_basis_and_refuses_every_mismatch`; `tests/test_user_sbi.py::test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest_is_untouched` |
 | **The calibrate-on-the-region rule** | a calibration drawn from the full prior, which reports a miscalibration that is not one | `orchestrator._calibration_prior`, shared by `validate_calibration` and `core.diagnostics.sbc_repeats`, restricts the rotated calibration prior to the region after checking its basis; `orchestrator._sbc_reference_sample` draws the rank test's reference from that same proposal, t_scale override included | `tests/test_user_sbi.py::test_calibration_theta_star_lies_inside_the_region_when_one_is_given`; `tests/test_diagnostics.py::test_the_calibration_draw_is_three_helpers_with_the_stratification_seam` |
 
@@ -308,9 +312,28 @@ above says.
 | **The eigenbasis rule** | the region is cut along the parent's own principal axes in the coordinates its flow was trained in, the best constrained first, the rest left full width | `set_rounds.principal_region`: the draws' covariance, its eigenvectors in ascending variance, each made to point where its largest entry is positive, intervals on the first K only; `round_sets` refuses more directions than the box's parameters | `tests/test_set_rounds.py::test_the_axes_are_the_draws_principal_axes_in_the_parents_coordinates`; `tests/test_set_rounds.py::test_round_sets_refuses_bad_levels_and_direction_counts_before_any_spend` |
 | **The unweighted-draws rule** | the region comes from 20,000 unweighted draws of the parent, a draw that is not finite left out and counted | `set_rounds.drawn_at`, seeded from the observation's digest, the level, the count of directions and the number of draws; `set_rounds.principal_region` takes per-direction quantiles, with no ranking step | `tests/test_set_rounds.py::test_the_axes_are_the_draws_principal_axes_in_the_parents_coordinates` (the same draws from the same digest) |
 | **The generous-region rule** | a 99.9 % region by default, below 0.99 warned, and the truth's place and the share of the prior kept recorded | `truncate.DEFAULT_HPD`; `round_sets` refuses a level outside (0, 1), warns below 0.99 and, for an observation whose record holds the truth it was simulated from, records its place along each direction narrowed (`set_rounds.SetRegion.containment`) in the posterior's `training.round.truth`, warning of each direction it lies outside; `set_training.trained_posterior` logs and records the share of the prior the region keeps (`training.round.prior_kept`) | `tests/test_set_rounds.py::test_round_sets_refuses_bad_levels_and_direction_counts_before_any_spend`; `tests/test_set_rounds.py::test_round_sets_warns_below_0_99`; `tests/test_set_rounds.py::test_a_round_reports_whether_the_truth_lies_inside_each_direction`; `tests/test_set_rounds.py::test_a_tiny_round_runs_on_the_card` (the shares recorded) |
-| **The cost-on-screen rule** | the round's cost is logged before anything is simulated; the window runs no round of a set posterior | `set_training.trained_posterior` logs the round's line (its rows a pass, its validation rows, its most passes, its budget in minutes and its seed), the share of the prior the region keeps and the set trainer's batch line before any row is drawn to train on | structural, no dedicated test |
+| **The cost-on-screen rule** | the round's cost is logged before anything is simulated, and the window's Narrowing round step says it before the press | `set_training.trained_posterior` logs the round's line (its rows a pass, its validation rows, its most passes, its budget in minutes and its seed), the share of the prior the region keeps and the set trainer's batch line before any row is drawn to train on; the Narrowing round step's "Before you start" (`core.gui.step_facts.round_facts`) says what the round uses, its trainings and their total time on the card, a level under 0.99, that the posterior made replaces the one in use, and the memory limit | structural, no dedicated test |
 | **The region-carries-its-basis rule** | the region records the parent's axes, its z-scoring and its id, the observation's digest, the design and the prior's fingerprint; a round reuses them and never recomputes them; no direction is skipped, since a row past the guard is drawn again whole | `set_rounds.SetRegion` (its body in the record, `as_body` and `from_body`); `SetRegion.check_basis` (another parent, or another z-scoring, bit for bit, refused); `round_sets` refuses a parent of another prior, and a resumed round, or a round of an average continued after its last finished training, of another level, count of directions or observation, or one whose finished trainings were narrowed around another observation record (`set_average.refuse_another_observation`, the comparison the round's average makes); the region's digest in the kept training's identity (`set_training.fit_identity`), so a kept round resumes in its own region alone; a kept round is resumed only as a round, and a kept training of the family only as a training (`set_training.trained_posterior`, `round_sets`); `set_training.RowDraws` draws a row past the guard again whole | `tests/test_set_rounds.py::test_a_region_is_refused_in_another_basis`; `tests/test_set_rounds.py::test_round_sets_refuses_bad_levels_and_direction_counts_before_any_spend` (another prior); `tests/test_set_rounds.py::test_a_kept_round_resumes_only_as_a_round_and_a_kept_training_only_as_one`; `tests/test_set_rounds.py::test_a_round_continuation_that_cannot_be_made_is_refused_before_anything_is_trained`; `tests/test_set_rounds.py::test_a_round_continued_or_resumed_with_another_observation_record_is_refused_before_any_training`; `tests/test_set_rounds.py::test_a_kept_round_stopped_after_a_pass_resumes_to_its_end` (on the card); `tests/test_set_training.py::test_every_row_lies_inside_the_region_redrawn_rows_included` |
 | **The calibrate-on-the-region rule** | a narrowed posterior's calibration, predictive check, step check and input use draw their truths from the region, at the round's design | `set_calibration.row_draws` hands `RowDraws` the posterior's region and its round's design (`set_rounds.designs_at`), for the calibration's and the predictive check's truths at a design, the step check's at half the step and the input use's rows; `set_calibration.design_of` refuses another design; `set_calibration.drawn_inside` refuses, under the posterior, a region its truths or rows cannot be drawn inside | `tests/test_set_rounds.py::test_a_calibration_of_a_narrowed_posterior_draws_its_truths_inside_the_region`; `tests/test_set_rounds.py::test_a_checks_region_it_cannot_draw_from_is_refused_under_a_flag_its_mode_takes` |
+
+**A round of an average.** An averaged parent is narrowed as one posterior: its region is drawn
+once, from the average's draws, in its first member's coordinates, and as many trainings as it has
+members are trained in that one region, each from its own seed, then averaged into a narrowed
+average. Each rule above holds for each of its trainings, and three more hold the round together:
+every training of one round is narrowed in the same region, around the same observation record (a
+continuation after the last finished training reads the region from that training's record and
+never draws it again, and a finished training narrowed in another region or around another record of
+the observation is refused, `set_average.refuse_another_observation`); the narrowed average is read
+only with the consent to read a narrowed posterior, which its record names among its members'
+(`accepted: ["truncated"]` among its `averaged`); and a kept training of a round of an average is
+resumed, and the round continued, only as a round (`sets round --resume-fit`, `--continue-after`),
+never as a training of the family. Pinned by
+`tests/test_set_rounds.py::test_a_round_continuation_that_cannot_be_made_is_refused_before_anything_is_trained`
+and
+`tests/test_set_rounds.py::test_a_round_continued_or_resumed_with_another_observation_record_is_refused_before_any_training`.
+In the window, the Narrowing round step trains as many trainings as the posterior in use averages
+("Trainings: 3, as the posterior in use"), never typed, and lists a round of an average stopped
+between two trainings with **Continue**.
 
 As for today's rounds, nothing keeps a rate of truths outside the region across rounds, and a round
 around a bench recording has no truth to check.
@@ -442,7 +465,7 @@ The design is in [The window](architecture.md#the-window); these are the rules i
 
 What the window remembers, and why, is in
 [What the window remembers](window.md#what-the-window-remembers); the steps and their gates are in
-[The Parameter Inference tabs](window.md#the-parameter-inference-tabs).
+[The Parameter inference steps](window.md#the-parameter-inference-steps).
 
 - **The restore order.** A picker's saved key re-applied before its folder is rescanned is wiped by
   the rescan. Guard: `ArtifactPicker.repoint` points, rescans, then re-applies.
@@ -452,7 +475,7 @@ What the window remembers, and why, is in
   `tests/test_settings_persistence.py::test_missing_picker_key_restores_to_default_not_blank`.
 - **The gating table, narrowing round included.** Checks and the narrowing round gate on the prior
   loaded in step 2, Prior, never on the drive prior
-  ([The Parameter Inference tabs](window.md#the-parameter-inference-tabs) says why). Guard:
+  ([The Parameter inference steps](window.md#the-parameter-inference-steps) says why). Guard:
   `InferenceScreen.refresh_gates`, re-run after every stage, and each page's own reading, which says
   what its start waits for under "Before you start" (the narrowing round's observation among it).
   Pinned by
@@ -538,11 +561,15 @@ What the window remembers, and why, is in
   reason. Guard: `core.plans.read_plan`. Pinned by
   `tests/test_plans.py::test_every_registered_key_is_allowed_or_refused_for_a_stated_reason` and
   `tests/test_plans.py::test_the_plan_reader_imports_neither_torch_nor_the_toolkit_nor_the_configuration`.
-- **A Resume is offered only where the record says it can be resumed.** A kept training resumes
-  only while its settings, its network's shape, the code that builds or trains the network, the
-  configuration constants, the libraries and its simulation set are what it was trained with. Guard: `core.gui.panels.inference.resume.resume_problems` is asked before anything is
-  read, and a kept training that cannot resume says why and offers only Delete. Pinned by
-  `tests/test_shell.py::test_a_page_never_offers_resume_where_the_record_says_it_cannot_be_resumed`.
+- **A Resume is offered only where the record says it can be resumed.** A kept training on sets
+  of recordings resumes only while its prior, its experiment's family, its statistic sets, the
+  model's file, the units file, its settings, the code that trains the network, the libraries, the
+  card's kernel sources and NVRTC's version are what it was trained with; a kept training of today's
+  design is listed with Delete alone, since the window no longer trains that design. Guard:
+  `core.gui.panels.inference.resume.set_resume_problems` (and `set_round_problems` for a kept round)
+  is asked before anything is read, and a kept training that cannot resume says why on its row and
+  offers only Delete. Pinned by
+  `tests/test_applied_and_pending.py::test_a_kept_set_training_that_cannot_be_resumed_says_why_on_its_row_and_its_resume_starts_nothing`.
 - **A painted device reads the look's table, and whatever the engine draws is drawn light.** A colour
   written into a painter, or a figure that followed the appearance, would split a stored figure
   across two palettes. Guard: every painter (`core/gui/paint.py`, the time axis, the marks) reads
@@ -964,9 +991,9 @@ and what it computes against today's simulator in
 How the statistic sets, the trainer's simulation call, the network and its trainer are built is in
 [The hybrid representation](architecture.md#the-hybrid-representation), and the reasons in
 [The statistic sets](science.md#the-statistic-sets) and
-[The hybrid representation](science.md#the-hybrid-representation). Of the front ends, only the
-command line's [sets](command-line.md#sets) family reaches them, through the set modules built on
-them; the window does not yet.
+[The hybrid representation](science.md#the-hybrid-representation). The command line's
+[sets](command-line.md#sets) family reaches them, through the set modules built on them, and so do
+the window's Training, Checks, Inference and Narrowing round steps.
 
 - **A set is the same, bit for bit, however it is cut.** The trainer's call cuts a pass into parts by
   the memory it finds, which another reading of the free memory, or a halving after an out-of-memory
@@ -1147,8 +1174,7 @@ seconds with no simulation: run it first after touching anything chi.
   floor. Three routes:
   - Build a new prior. A new fit changes `prior_fingerprint`, so the cache is keyed afresh. When the
     prior is the only difference, the first training run is refused as one setting away from the old
-    cache and goes ahead on consent (`--new-run`, or the Training step's question).
-    [The retrain runbook](retrain.md#decisions) takes this route.
+    cache and goes ahead on consent (`--new-run`).
   - Remove the old cache. `--resume never` refuses rather than start over it
     ([Training-cache flags](command-line.md#training-cache-flags)), and
     [artifacts rm](command-line.md#artifacts-rm) refuses while any record names it as a parent, so
@@ -1261,7 +1287,7 @@ What a seed buys, and on which devices, is in
   computes another rotation, and resumed rows would sit in a different coordinate from their stored
   targets. Guard: `orchestrator.build_posterior` resolves the cache before the rotation and reuses
   the rotation in its header; a narrowing round reuses its parent's
-  ([The Fisher settings on a resumed run](window.md#the-fisher-settings-on-a-resumed-run)). The card
+  ([Training-cache flags](command-line.md#training-cache-flags)). The card
   drill is in [The card smoke gate](testing.md#the-card-smoke-gate).
 - **A hybrid training repeats itself only when its network was built alike.**
   `core.SBI.hybrid_training.train` seeds torch's and numpy's generators for the call (the flow's
@@ -1301,12 +1327,8 @@ The narrowing-round rules themselves are in the table above.
   Guard: `SimulationIdentity` carries the region (None for an amortized run), so a round has a cache
   of its own; `training_checkpoint.near_miss_siblings` ignores a cache that differs in the region
   alone. The amortized identity's digest is pinned to a fixed value, and any change to the
-  identity's fields re-keys every cache on disk. The narrowing round's page therefore never claims
-  to continue a training's simulations: it says a round continues only its own set, when the same
-  round runs again with the same settings, since the region is drawn when the round starts. Pinned by
-  `tests/test_user_sbi.py::test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest_is_untouched`
-  and
-  `tests/test_before_you_start.py::test_the_rounds_simulations_line_never_claims_to_continue_a_trainings_set`.
+  identity's fields re-keys every cache on disk. Pinned by
+  `tests/test_user_sbi.py::test_a_truncated_round_routes_to_its_own_checkpoint_and_the_amortized_digest_is_untouched`.
 - **A direction loaded on t_scale turns the restriction into a reweighting.** Training overwrites
   every row's t_scale with its batch's after the draw, which carries rows out of a box along such a
   direction, and NPE does not correct a reweighting. Guard: `truncate.region_from_posterior` skips a

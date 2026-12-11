@@ -1,6 +1,6 @@
 # Getting started
 
-Checked against commit b80b0065.
+Checked against commit ff7f5cb7.
 
 This page takes you from a fresh installation to a first run in each front end, and shows where
 PRISM keeps what it reads and what it writes.
@@ -68,8 +68,8 @@ PRISM's dependencies installed.
   process's own under the system's temporary folder (`prism-kernels-` and eight random characters),
   which is removed when the process ends; a later build in the same process takes well under a
   second. A process stopped by force leaves its folder, and the next process's first build removes
-  it. Of the front ends, only the command line's `sets train` simulates on the fused simulator, and
-  the window does not yet ([The fused simulator](architecture.md#the-fused-simulator),
+  it. The command line's `sets` family simulates on the fused simulator, and so do the window's
+  Training, Checks, Inference and Narrowing round steps ([The fused simulator](architecture.md#the-fused-simulator),
   [sets train](command-line.md#sets-train)).
 
 ## Inputs and records
@@ -87,10 +87,13 @@ PRISM keeps its inputs apart from the records its runs generate.
   window, and no plan ships; only the typed 3D model's folder holds `experiments/`, with its
   acceptance experiment, its development experiment and three designs of the development family;
   the command line's [sets](command-line.md#sets) family reads an experiment by its name, and the
-  window's step 1 lists them and reads them, to say the family of the one chosen.
+  window's step 1 lists them and trains for the one chosen. The window's step 5 writes a bench
+  experiment, `experiments/bench/<observation>.json`, from its table of recordings as each inference
+  on recordings starts ([The bench experiment](recordings.md#the-bench-experiment)).
   Bounds, cell, units, plan and experiment files are edited by hand, and are tracked in git like the
-  rest of the inputs: commit a plan you saved before a long run, or every record the run writes is
-  stamped as made from a changed tree. The window's model
+  rest of the inputs: commit a plan you saved, and a bench experiment step 5 wrote, before a long run,
+  or every record the run writes is stamped as made from a changed tree; the Training and Narrowing
+  round steps say each such file under "Before you start". The window's model
   builder, under Your own models, writes a user model's definition, and a first bounds file, cell
   file and units file for that model, into the model's folder
   (`core.Helpers.model_store.save_user_model`). [Bringing recordings](recordings.md#input-files)
@@ -139,10 +142,9 @@ export PRISM_ARTIFACTS="$HOME/prism-scratch"
 The window opens on Home, which says what to do next. The inference chain is the six steps of
 Parameter inference, which the rail lists under that part while it is open; each step is a page of
 its own, Alt+1 to Alt+6 open them from anywhere, and they are used in order. All six are built the
-same way and are described here. [The window](window.md) describes the window as it was before its
-layout was redesigned and names the steps by their old tab names, Config, Prior, Posterior, Validate,
-Infer and TSNPE; [The Parameter Inference tabs](window.md#the-parameter-inference-tabs) says what each
-needs before it can start.
+same way and are described here. [The window](window.md) describes every setting, and
+[The Parameter inference steps](window.md#the-parameter-inference-steps) says what each step needs
+before it can start.
 
 **Home.** Home's heading says the next step and its button goes there. PRISM starts every launch
 with nothing loaded. When a model was in use last time and nothing is loaded yet, Home's button reads
@@ -161,8 +163,7 @@ Blocked), what needs attention and what is fine, with the words that go beside t
 your last edit, when a run ends, when the store changes, at **Check again** and at the press, and
 never while a run is live (on Checks an edit reads nothing: a check's form is judged against the
 page's last reading). Under each setting a small word says where its value came from: usual,
-changed from the usual, kept from last time, "from plan NAME", or changed from the plan ("from run
-NAME" after a Continue).
+changed from the usual, kept from last time, "from plan NAME", or changed from the plan.
 
 1. **Model and options.** Choose the model and the experiment its posterior is trained for, then
    press **Apply model and options**. The list holds the models a training on sets of recordings
@@ -286,10 +287,11 @@ kept narrowing round of today's design is listed on the Training step with **Del
 kept training of today's design is. The Training step lists no narrowing round on sets of
 recordings.
 
-A small training budget (a few batches in the Training step's Batches box) gives a posterior that
-shows the chain working and nothing more: at that size neither the posterior nor its calibration
-means anything. The default budget is a full-size training run. In chi mode, give a simulated cell a
-recording length of a few seconds (the Inference step opens it blank), for the reason given for `--t-obs` below.
+A short training (one training to average, a few minutes for it) gives a posterior that shows the
+chain working and nothing more: at that size neither the posterior nor its checks mean anything. The
+Training step opens at a full-size run, three trainings of up to 6 hours each, about 18 hours on the
+graphics card, which [The retrain runbook](retrain.md) walks through. The Checks step's card test
+runs the whole route at small sizes in a few minutes and keeps nothing.
 [The window](window.md) covers every setting, and
 [The inference settings](window.md#the-inference-settings) says what each setting really changes.
 
@@ -343,10 +345,10 @@ named in the singular, and its directory in the plural.
 | `prior` | `priors/` | `prior` | step 2, Prior |
 | `simulation` | `simulations/` | `train`, `tsnpe` | none: a training on sets of recordings keeps no simulation set |
 | `posterior` | `posteriors/` | `train`, `tsnpe`, `sets train`, `sets average`, `sets round` | steps 3 and 6, Training and Narrowing round |
-| `observation` | `observations/` | `infer` | step 5, Inference |
-| `calibration` | `calibrations/` | `validate` | step 4, Checks |
-| `inference` | `inferences/` | `infer` | step 5, Inference |
-| `diagnostic` | `diagnostics/` | `sbc`, `identifiability`, `ablation`, `probes` | step 4, Checks |
+| `observation` | `observations/` | `infer`, `sets infer` | step 5, Inference |
+| `calibration` | `calibrations/` | `validate`, `sets sbc`, `sets ppc`, `sets pass-rule` | steps 4 and 5, Checks and Inference (the predictive check of an observation) |
+| `inference` | `inferences/` | `infer`, `sets infer` | step 5, Inference |
+| `diagnostic` | `diagnostics/` | `sbc`, `identifiability`, `ablation`, `probes`, `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` | step 4, Checks |
 | `fit` | `fits/` | `train`, `tsnpe`, `sets train`, `sets round` | steps 3 and 6, Training and Narrowing round |
 
 `smoke` writes the first six kinds into its own root; it writes a simulation cache only with
@@ -373,9 +375,10 @@ two exceptions:
 - **The simulation cache** holds a training run's simulated rows. Its directory is named by a
   12-character digest of the run's identity, it is committed batch by batch, and a training run with
   the same identity resumes from it. It has no `log.txt`: it has no writer of its own.
-- **A kept training** (`fit`) is a training saved after every pass while its rows are in a kept
-  simulation set; one that stops or fails partway stays kept at its last saved pass, to be resumed,
-  and it is removed once its posterior is written.
+- **A kept training** (`fit`) is a training saved after every pass: a training on sets of
+  recordings always, today's training while its rows are in a kept simulation set; one that stops or
+  fails partway stays kept at its last saved pass, to be resumed, and it is removed once its
+  posterior is written.
 
 A folder `fdt/` beside the kind directories is where an older PRISM kept its effective-temperature
 records. PRISM no longer measures the effective temperature, and the folder is no kind: nothing lists,
@@ -405,12 +408,12 @@ the box; for a posterior or an observation the mode and the conditioning width.
 the recorded settings it leaves unchecked. The load path has exactly two escape hatches, the fields
 of `core.artifacts.Accept`, and neither lets a mismatch through:
 
-- `truncated`: load a posterior that a narrowing round (TSNPE) trained, which is valid only near the
-  observation its region was drawn around (`--accept-truncated`; in the window, a confirmation at
-  step 3, Training);
+- `truncated`: load a posterior that a narrowing round trained, which is valid only near the
+  observation its region was drawn around (`--accept-truncated`; in the window, the question "Load a
+  posterior from a narrowing round?" at step 3, Training);
 - `other_observation`: run such a posterior on an observation other than its region's
-  (`--accept-other-observation`; in the window, "Run on a different observation" at step 5,
-  Inference).
+  (`--accept-other-observation`; in the window, **Run inference anyway** in the question "Run on
+  another observation?" at step 5, Inference, asked at every such run).
 
 Each use is recorded downstream: an inference, a calibration and every diagnostic that loads a
 posterior record the acceptances they ran under, and a narrowing round records the ones its parent
@@ -420,7 +423,14 @@ was loaded under.
 
 **In the window**, the part Records (Ctrl+3), whose page is headed Artifacts, reads the store:
 
-- choose a kind, and a table lists its records;
+- choose a kind, and a table lists its records: name and created for every kind, then progress
+  and finished for a simulation cache; Mode, Design and Amortized for a posterior; Mode and Design
+  for an observation; Check, Design and Result for a calibration and a diagnostic; For, Passes and
+  State for an unfinished training; then the note. A record on sets of recordings says its Mode as
+  "sets", "sets, average of 3" or "sets, narrowed", and its Design as the experiment it was made for;
+  a narrowed posterior's names the observation it was narrowed around too, an observation's its count
+  of recordings, a check's the design it was read at ("Two spontaneous recordings", "The bench
+  design", "The largest design", "At its round's design"). `artifacts list` shows the same columns;
 - select a record, and the detail pane shows its manifest and its run's log; **Save…** writes what is
   shown to a text file, and **Lineage report…** writes the record and its parents, back through the
   chain;

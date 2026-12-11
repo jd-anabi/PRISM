@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit 0ed7262.
+Checked against commit ff7f5cb7.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -32,12 +32,16 @@ PRISM has two front ends over one core.
   prompts. `python -m core --help` lists the subcommands; its `artifacts` family is the command-line
   twin of the Records screen.
 
-Both front ends call the same stages (`core.orchestrator`) and the same diagnostics
-(`core.diagnostics`). The window's step 4, Checks, runs the checks of a posterior trained on sets of
-recordings: the pass rule at each of its designs, the step check, the use of each part of the input,
-the timing of a short fit and the card test, as the tool's `sets pass-rule`, `sets step`, `sets
-input-use`, `sets timing` and `sets smoke` do; today's checks (`validate`, `sbc`, `identifiability`,
-`ablation`, `probes` and `smoke`) the tool alone reaches. Every setting either front end offers reaches its stage
+The window's six Parameter inference steps run the design of sets of recordings, a posterior
+trained for a model of your own on sets of recordings drawn from an experiment, through the same
+stages as the tool's `sets` family: the Prior step builds or loads the prior, the Training step
+trains and averages as `sets train` and `sets average` do, the Checks step runs the pass rule at each
+of its designs, the step check, the use of each part of the input, the timing of a short fit and the
+card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, the
+Inference step infers as `sets infer` does, and the Narrowing round step narrows as `sets round`
+does. Today's design (`prior`, `train`, `validate`, `infer`, `tsnpe`, the built-in models) and
+today's checks (`validate`, `sbc`, `identifiability`, `ablation`, `probes` and `smoke`) the tool
+alone reaches. Every setting either front end offers reaches its stage
 as an argument, never as an edit to
 `core.config`, except the window's memory limit. That one is kept in the window's Settings, under This
 computer, is remembered for the computer it was set on, and changes only how a batch is planned in
@@ -58,14 +62,15 @@ You decide the science and run the full-size training.
    has, what the August 2026 retrain measured, and the questions still open.
 2. [The retrain runbook](retrain.md): the decisions, the pre-flight checks, the run in the window,
    what to watch while it runs, and the gates a new model must pass.
-3. [The inference settings](window.md#the-inference-settings): every setting on the Parameter
-   inference tabs as they were before the redesign, with its flag, the argument that receives it, its default and what it really
+3. [The inference settings](window.md#the-inference-settings): every setting of the Parameter
+   inference steps, with its flag, the argument that receives it, its default and what it really
    changes.
 4. [Settings that are not speed dials](window.md#settings-that-are-not-speed-dials): the settings
    that look like a trade of time for precision but change the prior or the measurement instead.
-5. [validate](command-line.md#validate), [tsnpe](command-line.md#tsnpe) and
-   [probes](command-line.md#probes): the calibration, a narrowing round, and the checks of the chi
-   probe settings, flag by flag.
+5. [sets pass-rule](command-line.md#sets-pass-rule), [sets round](command-line.md#sets-round) and
+   [sets sbc](command-line.md#sets-sbc): the pass rule, a narrowing round and a calibration at one
+   design, flag by flag; [validate](command-line.md#validate), [tsnpe](command-line.md#tsnpe) and
+   [probes](command-line.md#probes) do the same for today's design.
 6. [The card smoke gate](testing.md#the-card-smoke-gate): the short end-to-end run on the graphics
    card after any change to code that moves tensors.
 
@@ -81,7 +86,9 @@ You have recordings of a hair bundle and want to know what they say about its pa
    experiment file, which says what is recorded of a model of your own and how.
 3. [probes](command-line.md#probes): check a preparation, described by its cell file, before you
    record: whether the configured chi band and drive hold for it, and how hard it can be driven.
-4. [infer](command-line.md#infer): run a trained posterior on your recordings.
+4. [The Inference step](window.md#the-inference-settings) or
+   [sets infer](command-line.md#sets-infer): run a trained posterior on your recordings, grouped by
+   the drive each was made under; [infer](command-line.md#infer) does it for today's design.
 5. [What the window remembers](window.md#what-the-window-remembers) and
    [Supported models](window.md#supported-models): which boxes keep their values from one session to
    the next, and which models each screen accepts.
@@ -121,10 +128,11 @@ You want to judge what a trained model can claim, and check it for yourself.
    only written down.
 4. [Gates](retrain.md#gates) and [Afterwards](retrain.md#afterwards): the gates a retrained model must
    pass, and which record answers each one.
-5. [artifacts](command-line.md#artifacts) and [validate](command-line.md#validate): to reproduce a
-   calibration, print its record with `python -m core artifacts show calibration <ref>` and run
-   `validate` again with the posterior, the settings, the seed and the device it records; the
-   `validate` section lists the fields to read and gives the command.
+5. [artifacts](command-line.md#artifacts), [sets sbc](command-line.md#sets-sbc) and
+   [validate](command-line.md#validate): to reproduce a calibration, print its record with
+   `python -m core artifacts show calibration <ref>` and run it again with the posterior, the design,
+   the settings, the seed and the device it records (`sets sbc` for a set posterior, `validate` for
+   one of today's design).
 
 ## The pages
 

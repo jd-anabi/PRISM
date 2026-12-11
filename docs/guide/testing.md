@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit f810224e.
+Checked against commit ff7f5cb7.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the two runs on the graphics card that no suite replaces, the command
@@ -160,12 +160,17 @@ and the session guards).
   says before it starts, as values) and `tests/test_applied_and_pending.py` (what a step holds against
   what its page shows, the load view, the kept trainings and the kept narrowing rounds, Continue and
   Resume, and the Inference and Narrowing round steps' forms and results). Step 4 has a suite of its
-  own, `tests/test_checks.py`: what each check is, today's twelve and a set posterior's, how a record
-  of a deciding check is read, which records count for what is in use, the headline and the summary
-  the chain and Home read, the comparison of the unusable driven recordings with the audit, the
-  scratch store of the checks that keep nothing; then the page on sets of recordings: the headline,
-  each design's block and its result page, the table of the checks that inform, what each press
-  dispatches and remembers, the two sizes, how the page is made, and what it never says. The shared stand-ins and builders are
+  own, `tests/test_checks.py`: of today's twelve checks, which the step no longer lists and whose
+  records a past run's history of today's design still names, what each is, how a record of a
+  deciding check is read, and the comparison of a training's unusable driven recordings with its
+  prior's audit, which a past run's view reads back; the scratch store of the checks that keep
+  nothing; then the checks of a posterior trained on sets of recordings: what each is, how the pass
+  rule's record decides a design and how the informing checks read, the headline over the designs and
+  the summary the chain and Home read, the card test in a scratch store; and the page: each design's
+  block and its result page, the table of the checks that inform, what each press dispatches and
+  remembers, the two sizes, how the page is made, and what it never says. Every step that runs
+  something on sets of recordings is pinned with the engine standing in: the call each press
+  dispatches, with the settings it was handed, and what the step does with the record it returns. The shared stand-ins and builders are
   `tests/_fixtures.py` (`build_window`, `build_part`, `build_inference`, `build_run_host`),
   `tests/_runs.py` (the stand-in run and the window's clock moved by hand), `tests/_dialogs.py` (the
   record of every question, plain Windows message, file chooser and opening),
@@ -765,19 +770,26 @@ and the session guards).
     under `core/`, the files that import `core.drives`, directly or through other files that do, are
     exactly `core/SBI/recordings.py`, the trainer's simulation call `core/SBI/training_rows.py`, the
     set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
-    the set trainer `core/SBI/set_training.py`, its records `core/SBI/set_records.py`, the inference
-    from sets of recordings `core/SBI/set_inference.py`, the fused simulator's two modules, and the
+    the set trainer `core/SBI/set_training.py`, its records `core/SBI/set_records.py`, the average
+    `core/SBI/set_average.py`, the inference from sets of recordings `core/SBI/set_inference.py`, the
+    calibration `core/SBI/set_calibration.py`, the predictive check `core/SBI/set_predictive.py`, the
+    pass rule `core/SBI/set_pass_rule.py`, the step check and the input use `core/SBI/set_checks.py`,
+    the narrowing round `core/SBI/set_rounds.py`, the fused simulator's two modules, and the
     command line's `sets` family `core/tool/sets.py` with, through it, the tool's package
     `core/tool/__init__.py` and its entry `core/__main__.py` (a module taken from a package names that
     module alone, so the tool's other modules are not counted through the package); the two calls,
     the set trainer and the inference are the files that import `core.SBI.recordings`, and the set
     trainer is the one file that imports the trainer's call, so of the front ends the command line's
-    `sets` family and the window's Training step, whose averaged training runs the set trainer, run
-    the fused simulator, and three of the window's files enter the path of `core.drives`, each where a
-    press runs: the Prior step through `core/SBI/set_records.py`, the Training step through
-    `core/SBI/set_average.py`, `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and
-    `core/SBI/set_inference.py`, and the reading of what a reopened window offers through
-    `core/SBI/set_average.py` ([The fused simulator](architecture.md#the-fused-simulator));
+    `sets` family and the window's steps run the fused simulator, and seven of the window's files
+    enter the path of `core.drives`, each where a press runs: the card test of sets of recordings
+    through `core/SBI/set_records.py` and `core/tool/sets.py`; the Prior step through
+    `core/SBI/set_records.py`; the Inference step through `core/SBI/set_inference.py` and
+    `core/SBI/set_predictive.py`; the Training step through `core/SBI/set_average.py`,
+    `core/SBI/set_records.py`, `core/SBI/set_rounds.py` and `core/SBI/set_inference.py`; the reading
+    of what a reopened window offers through `core/SBI/set_average.py`; the Checks step through
+    `core/SBI/set_pass_rule.py`, `core/SBI/set_checks.py` and `core/SBI/set_training.py`; and the
+    Narrowing round step through `core/SBI/set_rounds.py`, `core/SBI/set_inference.py` and
+    `core/SBI/set_records.py` ([The fused simulator](architecture.md#the-fused-simulator));
   - `tests/test_recordings.py::test_no_module_reads_another_modules_private_name`: no module of the
     path that trains a posterior on recordings simulated on the card (the list in that file, which
     such a module joins as it lands) reads another module's private name, however it imports it,
@@ -1145,10 +1157,13 @@ posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_checks.py`, its pass rule, `core/SBI/set_pass_rule.py`, its narrowing round,
 `core/SBI/set_rounds.py`, and the averaged set posterior, `core/SBI/set_average.py`, are reached, of
 the front ends,
-by the command line's [sets](command-line.md#sets) family, and of the window's controls by step 2's
-build and load alone, which call the set records' `twin_config` and `load_training_prior` for a model
-trained on sets of recordings and run nothing on the card but the prior stage's own screen
-([The hybrid representation](architecture.md#the-hybrid-representation),
+by the command line's [sets](command-line.md#sets) family and by the window's steps 2 to 6, each
+where its press runs: the Prior step's build and load (`twin_config`, `load_training_prior`), the
+Training step's averaged training and average, the Checks step's pass rule, step check, input use,
+timing and card test, the Inference step's two forms and its predictive check, and the Narrowing
+round step's round, with each kept training's Resume and each average's Continue
+([The set path](architecture.md#the-window) in Architecture;
+[The hybrid representation](architecture.md#the-hybrid-representation),
 [The set simulation call](architecture.md#the-set-simulation-call),
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
@@ -1429,10 +1444,14 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   encoder's read up to sixty-four rows of recordings of 600 and 1,000 frames, and train on eight;
   the set trainer's train on passes of 64 rows of recordings of 1 to 2 s, and the inference's read
   two recordings with such a training's posterior; the card test of the whole route trains on the
-  development family's own lengths, but on passes of 256 rows, three of them;
+  development family's own lengths, but on passes of 256 rows, three of them; the checks', the pass
+  rule's, the narrowing round's and the average's run on such tiny trainings' posteriors;
   the smoke gate reaches none of these modules, and only a training at full size, such as the
-  comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features)),
-  runs them at real size ([The representation's card tests](#the-representations-card-tests)).
+  comparison's ([The comparison with the hand-made features](science.md#the-comparison-with-the-hand-made-features))
+  or the averaged trainings of the development experiment [The retrain runbook](retrain.md) names,
+  runs them at real size ([The representation's card tests](#the-representations-card-tests)). No
+  suite runs the window's steps on the card: every window suite stands the engine in, so a press of
+  the window on sets of recordings at full size is certified by a run from the window alone.
 - **TorchScript's first runs** are not bitwise-reproducible on CUDA; warm up before any bitwise
   comparison
   ([The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility)).
@@ -1500,8 +1519,8 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   comment that documents a fix contains the very text the check forbids.
 - **Pin that a knob reaches its target, not just the signature.** A setting a function accepts and
   never passes on satisfies a signature check. Follow it to where it is used, as
-  `tests/test_applied_and_pending.py::test_every_argument_of_the_table_reaches_the_stage`
+  `tests/test_applied_and_pending.py::test_start_hands_the_averaged_training_every_setting_as_typed`
   does: it sets the Training step's fields, presses its button, and asserts the values arrive as the
-  stage's keyword arguments, with no constant of the configuration written.
+  averaged training's keyword arguments, each as typed.
 - **Slow-mark a real simulation that takes more than about a minute** (`@pytest.mark.slow`), so the
   fast gate stays fast.

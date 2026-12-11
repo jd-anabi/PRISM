@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit ce9af6c4.
+Checked against commit ff7f5cb7.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -154,13 +154,23 @@ identity finds that cache; the flow's settings are not part of it.
 
 A resume never simulates again a batch that the state file it read commits, and prints
 `[checkpoint] resuming at batch <k>/<N> from <dir> (...)`. When `state.pt` cannot be read, it
-resumes from `state.prev.pt`, a generation back, with a warning
-([the retrain runbook](retrain.md#resuming) says what to do). On `train` and `smoke`, a rotated
+resumes from `state.prev.pt`, a generation back, with a warning, naming the shard files it leaves
+in place: stop the run while it is still on its first batch, where a stop commits nothing, and resume
+again; if `state.pt` reads then, nothing is lost. Only if it is really damaged, copy `state.prev.pt`
+over it in the cache's folder before resuming; that run then sets those files aside. Left to run, it
+simulates those batches again, and a later load may refuse the leftovers as overlapping. A cache
+that a resume refuses as holding two shards that overlap names both: move the one that does not fit
+the committed run, with its `th_` twin, into the cache's `uncommitted` folder, as the message says,
+and resume again. On `train` and `smoke`, a rotated
 run's resume reuses the Fisher rotation stored with the cache instead of computing a new one
 ([Randomness and reproducibility](rules-and-traps.md#randomness-and-reproducibility) says why); it
 prints `Reusing the Fisher rotation stored with the training checkpoint (...)` before the resume
 line. A `tsnpe` round never computes a rotation, resumed or not: it prints
-`[tsnpe] basis: reusing the PARENT posterior's rotation ...` instead.
+`[tsnpe] basis: reusing the PARENT posterior's rotation ...` instead. So the three Fisher settings
+(`--fisher-m`, `--fisher-dz`, `--fisher-points`) do nothing on a resume, and the posterior's record
+writes them as null: they are written only when the Fisher ran in that process. The rotation's
+eigenvalues carry over, from the cache's header (`"fisher_eigenvalues"`); a cache written before the
+header kept them still resumes, its log saying so, and the posterior records them as unknown.
 
 **Kept trainings.** On `train` and `tsnpe`, with the cache kept (`--checkpoint-every` above 0), the
 flow's fit is saved too, after every pass, as a kept training: a record of the kind `fit`, which
@@ -402,8 +412,8 @@ training rows batch by batch, and fits the flow.
 - `--resume auto|require|never` — see [Training-cache flags](#training-cache-flags) (default auto).
 - `--new-run` — see [Training-cache flags](#training-cache-flags).
 
-What each training setting really changes, and which are part of the cache's identity, is in
-[The inference settings](window.md#the-inference-settings).
+Which training settings are part of the cache's identity is in
+[Training-cache flags](#training-cache-flags); the window trains no posterior of today's design.
 
 **Writes** a posterior record whose parents are the prior and, with checkpointing on, the simulation
 cache, then prints `[prism] posterior <name>__<id>  <path>`. The cache itself is committed as the
@@ -427,9 +437,9 @@ run goes and keeps no `log.txt`. On the way it prints:
   follows its pass's `[fit] saved after pass <n>.`;
 - when the training's loss figure cannot be drawn or saved, a warning that says so and why; the
   posterior is saved all the same, without that figure, and its `loss.npz` holds the curves;
-- when the cache holds shards an earlier save left uncommitted, the line that sets them aside, or,
-  on a resume that could not read `state.pt`, a warning instead;
-  [What to watch](retrain.md#what-to-watch) quotes both and says what each asks of you.
+- when the cache holds shards an earlier save left uncommitted, the line that sets them aside, which
+  asks nothing of you and deletes nothing, or, on a resume that could not read `state.pt`, a warning
+  instead, answered as [Training-cache flags](#training-cache-flags) says.
 
 **Rules**, each checked before the Fisher step and before any simulation:
 
@@ -683,7 +693,12 @@ runs the whole route end to end at small sizes on the card, as [smoke](#smoke) r
 recordings stands ([The bench experiment](recordings.md#the-bench-experiment)). A name with any other
 folder in it is a usage error. The eleven build their
 configuration with chi mode off and take no chi flag, and their `[cfg]` line says `mode=SETS`. Each
-mode is a parser of its own, and none takes an abbreviated flag. The window runs none of them yet.
+mode is a parser of its own, and none takes an abbreviated flag. The window's steps run the same
+stages: the Training step `train` and `average`; the Checks step `pass-rule`, which runs `sbc` and
+`ppc` at each design, `step`, `input-use`, `timing` and, as its card test, `smoke`; the Inference
+step `infer`, and `ppc` of the observation it wrote; the Narrowing round step `round`
+([The inference settings](window.md#the-inference-settings) maps each control to its flag). Only the
+command line runs `sbc` or `ppc` at a design alone, and `sbc --half-step`.
 
 The family is made for a model of one's own whose drives enter at its entry points, as the typed 3D
 model's do ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)), which every other command
@@ -731,6 +746,13 @@ in turn, each from its own seed, and then averaged into one posterior, as
 - `--trainings N` — the trainings trained in turn and averaged, one to eight; with more than one, each is trained from its own seed, the `--seed` given and those after it, or as many drawn distinct without it, and is named `NAME_1`, `NAME_2` and so on after `--name`, unnamed when the average is (default 1).
 - `--resume-fit REF` — resume the kept set training REF, by the id `artifacts list fit` prints, given the settings it was trained with; a training of an average is resumed with the average's `--trainings` and goes on to the trainings after it and the average (default a new training).
 - `--continue-after REF` — continue an average stopped between two of its trainings after the last one finished, by its name or id, given the settings it was trained with: the trainings left are trained from the average's seeds and under its names, then the average is written; never beside `--resume-fit` (default a new training).
+
+The sizes it falls back to are the set trainer's own (`core.SBI.set_training`: `PASS_ROWS`,
+`VALIDATION_ROWS`, `MAX_PASSES`), and the window's Training step opens at the same, with a time of
+6 hours for each training, at three trainings to average where the tool's `--trainings` falls back
+to one. In December 2026 single trainings of the development experiment at these sizes missed the
+pass rule at two seeds of three, and averages of three passed it
+([The pass rule](science.md#the-pass-rule)).
 
 **Writes** a set posterior, a record of the kind `posterior` whose mode is `sets`, its parent the
 prior, and prints `[prism] posterior <name>__<id>  <path>`. Today's posterior loader refuses it by
@@ -868,6 +890,12 @@ Or, given a cell file and a design (`--cell` and `--design`, in place of `--expe
 gives, on the card (`core.SBI.set_inference.infer_cell_sets`): the recordings are put back in the
 channel's units, written as files of the observation's record, and read and drawn from as recordings
 given are, so an inference given those files reads what this one read.
+
+The window's Inference step is the same two forms: on "Your recordings" it writes its table's drives
+as the bench experiment `bench/<observation>` ([The bench experiment](recordings.md#the-bench-experiment))
+as the run starts and infers with it, as `--experiment bench/<observation>` with a `--recording` a
+file would, `--observation-name` its "Name of the observation", which it requires; on "A simulated
+cell" it is `--cell` and `--design`, the design one of the pass rule's three.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
@@ -1150,14 +1178,19 @@ each under its check and its design joined by an underscore (`calibration_bench`
 `[prism] diagnostic <name>__<id>  <path>`. Its `diagnostic` is `sets` and its `variant`
 `pass rule`; its settings hold the designs checked, the three sizes and the seed; its results, in
 the manifest and in `results.json`, hold `mode` `sets` and `what` `set pass rule`, `full_size`, the
-seed and, for each design in its order, its name and the hash of its file, its two records' ids,
+seed and, for each design in its order, its name and the sha256 of its text as the software writes
+it (for a narrowed posterior's `round`, which no file holds, of the experiment its region gives,
+written so), its two records' ids,
 whether its coverage holds, its parameter of least coverage at 0.95 with its line, its floor (the
 reading, the temperature's apart, whether it is judged, the bar and whether it holds; not judged
 but at the spontaneous pair on a box whose parameters but T are tier-1's twelve, and never for a
 narrowed posterior), its predictive check's flagged and read observations and whether it passes, and
 whether the design passes; then `passes`, None when a design was named alone. Each design's verdict
 and the rule's are logged as `[sets]` lines. With a narrowed posterior, `results.accepted` lists
-`truncated`.
+`truncated`. Every check draws from the one seed, so the designs' verdicts are paired readings of
+largely the same truths, not independent trials; and the floor's design is trusted by its name, its
+file's sha256 recorded beside it. The window's Checks step runs the rule at all three designs, or at
+one with **Run at this design**, at the full sizes alone.
 
 **Refuses**, before either check runs: a posterior that is not there, is not a set posterior or
 does not match `--bounds` `(--posterior)`; a narrowed posterior without `--accept-truncated`
@@ -1266,7 +1299,9 @@ narrowed posterior); the recordings not finite in each draw; the held-out loss a
 and, for each part in the encoder's order, its rise, its standard error, the rows it is read over and
 those left out (a row either of whose losses is not finite). For an average, the loss and the parts
 stand instead under `members`, one entry a member in the average's order, its place (from 1), its
-id, its loss as read and its parts' rises, the rows read those the first member's encoder reads.
+id, its loss as read and its parts' rises, the rows read those the first member's encoder reads. A
+member's loss is in its own z-scored coordinates, so two members' losses differ by that change of
+coordinates as well as by fit; the rises, each within one member, do not.
 Each part's rise is logged as a `[sets]` line. With a narrowed posterior, the rows are drawn inside its region at its round's design, and
 `results.accepted` lists `truncated`.
 
@@ -1287,7 +1322,9 @@ region is drawn from the parent's draws given the observation, along the parent'
 and a new posterior is trained, as `sets train` trains one, on rows drawn from the parent's prior
 restricted to that region, every row at the observation's own design
 ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). The result is valid only near
-that observation. It runs on the card alone.
+that observation. It runs on the card alone. The window's Narrowing round step runs it with the
+posterior in use as `--posterior`, its prior as `--prior`, and as many trainings as that posterior
+averages.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).

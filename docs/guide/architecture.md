@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit bf7714b4.
+Checked against commit ff7f5cb7.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -193,9 +193,9 @@ when it holds nothing but a docstring.
   trainer's call shares (`normalised`), the amplitude a drive is read over
   (`reference_amplitudes`), and what a part is counted at beside its kernel's outputs
   (`beside_bytes`: what the statistics' graphs hold of the card, `STATISTICS_BYTES`, and a
-  sub-batch's reduction), which the set trainer counts too. It writes nothing; of the front ends,
-  only the command line's [sets](command-line.md#sets) family reaches it
-  ([The set simulation call](#the-set-simulation-call)).
+  sub-batch's reduction), which the set trainer counts too. It writes nothing; the command line's
+  [sets](command-line.md#sets) family reaches it, and so do the window's steps, through the set
+  stages ([The set simulation call](#the-set-simulation-call)).
 - `set_encoder.py`: the set encoder (`SetEncoder`), the network that reads a batch's rows of
   recordings as sets: each recording an element, from the hybrid network's two branches over its
   trace and its drive's tracks, the chosen sets' numbers, its offset and its log scale, its
@@ -210,18 +210,19 @@ when it holds nothing but a docstring.
   (`most_padded`), which the set trainer's room counts; its scaling (`fit_set_scaling`), the hybrid
   network's with a flagged number fitted where its flag is 1; the range its training read
   (`seen_lo`, `seen_hi`, widened by `widen` from each training batch, read by `range_read`), part
-  of its state; and each chosen number's flag (`flags_of`). It writes nothing; of the front ends,
-  only the command line's [sets](command-line.md#sets) family reaches it
-  ([The set encoder](science.md#the-set-encoder)).
+  of its state; and each chosen number's flag (`flags_of`). It writes nothing; the command line's
+  [sets](command-line.md#sets) family reaches it, and so do the window's steps, through the set
+  stages ([The set encoder](science.md#the-set-encoder)).
 - `set_training.py`: the set trainer (`train_sets`): a posterior trained on rows each a set of
   recordings, drawn fresh every batch from an experiment's family (`RowDraws`), simulated by the set
   simulation call in calls of many training batches (`pass_calls`, `cut_call`), read by the set
   encoder and learnt by sbi's spline flow, its fit kept after every pass; the frames a training
   batch and a call hold, measured once (`measured_frames`), and the identity a kept set training is
   held to (`fit_identity`); and a training's place in an average of several trained in turn
-  (`Averaging`), which its kept fit and its posterior record. Of the front ends, only the command
-  line's [sets train](command-line.md#sets-train) reaches it, through the averaged training of
-  `set_average.py` ([The set trainer](#the-set-trainer)).
+  (`Averaging`), which its kept fit and its posterior record. The command line's
+  [sets train](command-line.md#sets-train) and the window's Training step reach it, through the
+  averaged training of `set_average.py`, and the Checks step's timing through `time_sets`
+  ([The set trainer](#the-set-trainer)).
 - `set_fit_state.py`: a set training's kept fit, a `fit` record whose identity names its design
   (`DESIGN`), kept through today's session with this design's parts (`SetFitSession`); the code it
   is held to (`SET_FIT_CODE`, `present_code`); and the list of those kept (`kept_set_fits`,
@@ -258,9 +259,10 @@ when it holds nothing but a docstring.
   and not written listed (`unfinished_averages`), a round's among them, `continued_as` saying of each
   which continues it; narrowed trainings are averaged only with the consent to read a narrowed
   posterior, which the average's record names, and only when narrowed around one observation record
-  (`refuse_another_observation`, which a round continued or resumed makes before any training). Of the
-  front ends, only the command line's [sets average](command-line.md#sets-average) and
-  [sets train](command-line.md#sets-train) reach it
+  (`refuse_another_observation`, which a round continued or resumed makes before any training). The
+  command line's [sets average](command-line.md#sets-average) and
+  [sets train](command-line.md#sets-train) reach it, and so does the window's Training step, its
+  averaged training, **Average these** and its list of averages begun
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
@@ -272,8 +274,9 @@ when it holds nothing but a docstring.
   written as records. A cell's values simulated once at a design, on the card (`infer_cell_sets`,
   through `core.SBI.set_calibration.simulated_truth`), are read and drawn from as recordings given
   are, its recordings written as `.npy` files of the observation's record and its truth, its cell,
-  its design and its seed in its source. Of the front ends, only the command line's
-  [sets infer](command-line.md#sets-infer) reaches it.
+  its design and its seed in its source. The command line's
+  [sets infer](command-line.md#sets-infer) reaches it, and so does the window's Inference step, in
+  both its forms.
 - `hybrid.py`: the hybrid network (`HybridEmbedding`), a trace branch and a spectrogram branch
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
@@ -902,7 +905,11 @@ is how the store is built, in `core/artifacts/`.
   lineage follows the same keys. The keys that can name a record of each kind are `_PARENT_KEYS`:
   a posterior is named as `posterior`, as `parent_posterior` (a narrowing round's parent) and, by an
   averaged set posterior, as `member_1` to `member_8`, its members in their order, so that no member is
-  removed under the average that reads it.
+  removed under the average that reads it; a calibration is named, by the pass rule of a set
+  posterior, as `calibration_<design>` and `predictive_<design>`, the calibration and the predictive
+  check it read at each design (`spontaneous-pair`, `bench`, `largest`, and a narrowed posterior's
+  `round`; `core.SBI.set_pass_rule`'s `parent_key`), so that no check is removed under the rule that
+  read it.
 - **A folder an older build left is no kind.** A folder `fdt/` beside the kind directories, where an
   older PRISM kept its effective-temperature records, is neither a kind nor a legacy directory: no
   listing, load or sweep reads, names or removes it.
@@ -955,7 +962,7 @@ is how the store is built, in `core/artifacts/`.
   - The flow's network settings are not in it, nor the Fisher settings, the checkpoint cadence or the
     memory ceiling, so a complete cache can be refit at another capacity, and a resumed run reuses the
     stored rotation
-    ([The Fisher settings on a resumed run](window.md#the-fisher-settings-on-a-resumed-run)).
+    ([Training-cache flags](command-line.md#training-cache-flags)).
   - On a resume, `training_checkpoint.verify` re-checks the header field by field and names the field
     that differs, and the bijection probe catches a changed box.
 - **A kept training** (`fit`) is a training saved partway; it has no writer, like the simulation set,
@@ -1135,6 +1142,20 @@ stage without freezing, shows its output and stops it.
   form that differs from what the step holds is said "Changed, not applied" and tells the rail
   (`pending`). A refusal the engine gives at a press is shown on its row and blocks the start until the
   facts are next read, since what cures it may be on another page.
+- **The set path.** Each step reaches the engine of sets of recordings where its press runs, never
+  at its module's top, so that only a press reaches the drives of an experiment
+  (`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
+  names the window's seven files that do, and where): the Prior step's build and
+  load call `set_records.twin_config` and `set_records.load_training_prior`; the Training step
+  dispatches `set_average.train_averaged_sets`, or `set_average.average_sets` for **Average these**;
+  the Checks step `set_pass_rule.pass_rule_sets`, `set_checks.step_check_sets`,
+  `set_checks.input_use_sets`, `set_training.time_sets` and, for the card test,
+  `check_scratch.set_card_check`, which runs the command line's `sets smoke` in a scratch store; the
+  Inference step `set_inference.infer_sets`, `set_inference.infer_cell_sets` and, for the check of
+  its observation, `set_predictive.predictive_check_sets`; the Narrowing round step
+  `set_rounds.round_sets`. A Resume dispatches the same call with `resume_fit`, and a Continue with
+  `continue_after`, each with the settings the kept record holds. Step 1 imports `set_models`, which
+  imports no torch, and `statistic_sets`, and Home's launch (`remembered.py`) `set_models` alone.
 - **Checks.** Step 4 reads what a set posterior's checks need once, at the page's reading, and
   works every block and row from it (`check_lineage`): a design's result page is made then, from the
   newest records at full size that count, and never while a run is live. Every check runs on the
@@ -1889,9 +1910,9 @@ Six modules build a new way for a posterior to read one spontaneous recording of
 generic set's code in the second), and `core.SBI.statistics_graphs`, the same numbers with the
 generic set's computed on the card by captured graphs; `core.SBI.training_rows`, a
 training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
-and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. Of the front ends,
-only the command line's [sets](command-line.md#sets) family reaches them, through the set modules
-built on them, and the window does not yet; none writes a file, and the suites run them
+and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. The command line's
+[sets](command-line.md#sets) family reaches them, through the set modules built on them, and so do
+the window's steps ([The window](#the-window), "The set path"); none writes a file, and the suites run them
 ([The representation's card tests](testing.md#the-representations-card-tests)). What they compute,
 and how the representation was set against the hand-made features, is in
 [The statistic sets](science.md#the-statistic-sets),
@@ -2220,10 +2241,10 @@ network and the trainer import and annotate with
 parameters its design (`core.SBI.design_draws`), the row's recordings at their own lengths and under
 their own drives, simulated on the card by the fused simulator's mixed-clock entry
 ([The fused simulator](#the-fused-simulator), "The mixed clock"), each on the record clock of its
-row's time scale, and each reduced on the card to what the trainer reads. Of the front ends, only
-the command line's [sets](command-line.md#sets) family calls it, `sets train` to simulate its rows
-and `sets infer` to reduce bench recordings (`reduce_group`), and the window does not yet; it writes
-no file, and the suites run it
+row's time scale, and each reduced on the card to what the trainer reads. The command line's
+[sets](command-line.md#sets) family calls it, `sets train` to simulate its rows and `sets infer` to
+reduce bench recordings (`reduce_group`), and so do the window's Training, Checks, Inference and
+Narrowing round steps through the same stages; it writes no file, and the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)).
 
 - **Prepared once** (`SetSimulator`), for a model of one's own and an experiment of one channel,
@@ -2354,9 +2375,9 @@ the set simulation call ([The set simulation call](#the-set-simulation-call)) an
 encoder ([The set encoder](science.md#the-set-encoder)), and sbi's neural spline flow
 (`hybrid_training.FLOW`) conditioned on the encoder's representation. Its fit is kept after every
 pass (`core.SBI.set_fit_state`) and its posterior written as a record of its own
-(`core.SBI.set_records`). Of the front ends, only the command line's
-[sets train](command-line.md#sets-train) calls it, through the averaged training
-(`core.SBI.set_average.train_averaged_sets`), and the window does not yet; the suites run it
+(`core.SBI.set_records`). The command line's [sets train](command-line.md#sets-train) calls it,
+through the averaged training (`core.SBI.set_average.train_averaged_sets`), and so does the window's
+Training step, through the same call; the suites run it
 ([The representation's card tests](testing.md#the-representations-card-tests)). Every knob is an
 argument, and the store's records are the only files it writes.
 

@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit bf7714b4.
+Checked against commit ff7f5cb7.
 
 ## Nondimensionalisation
 
@@ -101,9 +101,11 @@ equation the corrected step's stable region contains the plain step's (its growt
 (1 + w²) / 2 where the plain step's is w, so |w| ≤ 1 keeps it within 1); the drifts are nonlinear, so
 that is the reason to expect every parameter set the screen admits to stay stable, not a proof, and
 no row of the measurement below went non-finite. On the card a corrected step costs about 1.67 times
-a plain one (13.9 against 8.3 µs at a batch of 2,048), and a 10,000-batch training set about 46 card
-hours instead of 29
-([The figures that depend on the simulator's step](retrain.md#the-figures-that-depend-on-the-simulators-step)).
+a plain one (13.9 against 8.3 µs at a batch of 2,048), and a 10,000-batch training set of today's
+design about 46 card hours instead of 29: an estimate, not measured on a full set, from the solver's
+steps counted over a fresh draw of 10,000 batches, a count that gives the last full-size set's
+measured 26.85 hours at the earlier fixed step, with the solver's share of a batch's card time made
+1.67 times longer.
 
 **The step's error, measured.** The recorded step changes with t_scale, which this page once warned
 against: an integration error that is a function of t_scale, an inferred parameter, is a signal the
@@ -182,7 +184,7 @@ corrected one wherever the model admits it.
 ## Conditioning features
 
 The flow never sees a trace (the hybrid representation reads one, and so does the set encoder built
-on it, which of the front ends only the command line's [sets](command-line.md#sets) family reaches:
+on it, which the command line's [sets](command-line.md#sets) family and the window's steps reach:
 [The hybrid representation](#the-hybrid-representation)). It conditions on one row per
 observation, built by `core.SBI.statistics.conditioning_rows`. That function is the one constructor
 of the layout: training, the simulated observation, the posterior predictive check and the
@@ -630,8 +632,7 @@ the audit of the retrain's prior over 100 batches read 37.9 % on 1 October 2026,
 time, 36.8 % on 18 November 2026, on the record clock, and 36.8 % again on 20 November 2026, with
 every step corrected.
 
-The retrain checks the fraction twice ([Pre-flight](retrain.md#pre-flight) and
-[Gates](retrain.md#gates) in the runbook):
+A full-size training of today's design checks the fraction twice:
 
 - **Before the run, against 37 %.** `probes mask` runs training's own generator over the retrain's
   own prior for 100 batches, which brings its reading's own spread from about 3.5 points at the
@@ -1221,8 +1222,10 @@ calibration or informativeness exists for it, and its artifacts are gone too.
 - **Its "more capacity will not help" was measured on the broken conditioning.** The plateau was read
   to mean that more epochs, a larger flow or more simulations would not help. But that flow could not
   see two of its own channels ([Conditioning features](#conditioning-features)), and a larger network
-  may use what the repair restored. The retrain therefore trains a larger network, 256 hidden features
-  × 10 transforms ([Decisions](retrain.md#decisions)).
+  may use what the repair restored. A retrain of today's design was therefore to train a larger
+  network, 256 hidden features × 10 transforms. None was made: the next retrain is of the design of
+  sets of recordings, whose flow is the set trainer's own, 128 wide and 8 deep
+  ([Decisions](retrain.md#decisions)).
 
 ## The solver's physics check
 
@@ -1393,8 +1396,8 @@ they are computed is under
 [The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
 chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
 so that no number is read without the flag that says whether it is a measurement. Two sets ship;
-of the front ends, only the command line's [sets train](command-line.md#sets-train) chooses them
-(`--set`), and the window does not yet.
+the command line's [sets train](command-line.md#sets-train) chooses them with `--set`, and the
+window's step 1, Model and options, under "Rarely changed".
 
 - **The generic set** (`generic`, version 3) is computed the same way for any model, from a
   recording of one channel: 73 numbers, the 47 of its version 2 first, then 26 driven numbers read
@@ -1754,8 +1757,8 @@ The set encoder (`core.SBI.set_encoder`) reads a row of recordings as one set, s
 can be conditioned on several recordings of one cell, of different lengths and each under its own
 drive or none, where the hybrid representation reads one spontaneous recording. Each recording
 becomes one vector, its element; a row's elements are pooled; and the pool is mapped to the row's
-representation. Of the front ends, only the command line's [sets](command-line.md#sets) family
-reaches it, and the window does not yet.
+representation. The command line's [sets](command-line.md#sets) family reaches it, and so do the
+window's Training, Checks, Inference and Narrowing round steps.
 
 - **The element.** Its trace branch and its spectrogram branch are the hybrid representation's
   ([The hybrid representation](#the-hybrid-representation), above), of the same widths, each pooled
@@ -2041,6 +2044,36 @@ difference, a step check whose observations are made up, leaving out and countin
 read, and a tiny step check on the card; `tests/test_set_simulation.py` pins the simulation at half
 the step, the kernel's printed source the same at both steps.
 
+## The calibration at half the step
+
+The step check says whether the posterior's reading changes when the step is halved; the calibration
+at half the step says whether the change matters for what the posterior is read for, its intervals
+(the command line's [sets sbc](command-line.md#sets-sbc) with `--half-step`; the window's Checks step
+does not run it).
+
+- **One set of truths, two readings.** The truths are drawn once, as the calibration draws its own
+  ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)), each time scale
+  inside the simulator's fine-step guard at half the step. They are simulated at half the step and
+  then at the step, the same keys and starts at both, and each reading is ranked and judged against
+  the same lines, in the one record. The reading at the step is the control: the same truths at the
+  step the posterior was trained at.
+- **What is left out.** An observation unreadable at either step, none of its recordings finite, is
+  left out of both readings and counted, so the two readings are of the same observations; the
+  in-distribution shares beside them count the same recordings in both.
+- **The verdict.** The design passes when the reading at half the step does. The guard at half the
+  step draws again more of the shortest time scales than the training did, so the truths are a
+  little narrower than the ones the posterior was trained on; a miss at half the step that the
+  control does not share is the step's, and one the control shares is the narrower truths'.
+- **What was measured.** On 9 December 2026 an average of three trainings of the development
+  experiment, six hours each, passed at half the step at all three of the pass rule's designs, 997
+  of 1,000 observations read at both steps at each, its floor 0.649, 0.640 and 0.622 at the
+  spontaneous pair, the bench design and the largest; the control differed from the reading at half
+  the step by at most about 0.02 at any level. Halving the step moved neither the coverage nor the
+  narrowing.
+
+`tests/test_set_calibration.py` pins the calibration at half the step on a tiny training's posterior
+on the card, its truths drawn once with the guard read at half the step.
+
 ## The use of each part of the input
 
 A set posterior's encoder reads several parts of each recording: the learned part's response, drive
@@ -2073,7 +2106,11 @@ leans on each is read by replacing it, alone, by its mean, and measuring how far
   simulated once, and each batch is read by each member in turn, its means its own over the stand-in
   rows and the held-out truths put in its own coordinates, z-scored by its own mean and spread as its
   flow was trained (the first member's are the average's own). Each member's loss and rises are
-  recorded by its place and its id; a posterior of one training's record is as it always was.
+  recorded by its place and its id; a posterior of one training's record is as it always was. A
+  member's loss is a log density in its own z-scored coordinates, so two members' losses differ by
+  that change of coordinates, the sum of the logs of their spreads' ratios, as well as by how well
+  each fits; each rise is a difference of two losses in one member's coordinates, which the change
+  does not touch.
 
 The rises are reported, not judged: a part whose rise is near 0 is one the posterior reads little of,
 not one it should not read. `tests/test_set_encoder.py` pins the replacement, each part changing only
@@ -2133,6 +2170,15 @@ says where each rule is enforced on this path and the test that pins it.
   makes outside the region is simulated and judged as drawn.
 - **The region's mass has a bound,** as today's: the box misses at most K(1 − q) of the posterior's
   mass, so at 99.9 % along five directions it holds at least 99.5 %.
+- **A round of an average.** An averaged posterior ([An averaged set
+  posterior](#an-averaged-set-posterior)) is narrowed as one posterior: its region is drawn once,
+  from the average's draws given the observation, in its first member's coordinates, and then as
+  many trainings as it has members are trained in that one region, in turn, each from its own seed,
+  and averaged into a narrowed average. Each of them is a narrowed training of its own, read only
+  with the consent to read a narrowed posterior; the narrowed average names that consent among its
+  members'. A round of an average stopped between two of its trainings is continued in the region
+  the last finished one's record holds, never drawn again, so the trainings of one round are
+  narrowed in one region whatever stops it.
 
 ## An averaged set posterior
 
@@ -2207,16 +2253,26 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   `bench`, the typical bench design, two spontaneous recordings and two driven at a tone; and
   `largest`, the largest design of the development family, 32 recordings. A narrowed posterior is
   checked at its round's design alone, read from its region
-  ([Narrowing a set posterior](#narrowing-a-set-posterior)).
+  ([Narrowing a set posterior](#narrowing-a-set-posterior)). Each design is recorded with the sha256
+  of its text as the software writes it; the round's design, which no file holds, is the
+  experiment the posterior was trained for with the round's recordings, and its sha256 is of that
+  experiment written so.
 - **A design's verdict.** At each design, a calibration
   ([Calibration at a design, and the floor](#calibration-at-a-design-and-the-floor)) and a
   predictive check ([The readable predictive check](#the-readable-predictive-check)), each written as
   its own record from the rule's seed. The design passes when the calibration's coverage holds, every
   parameter at every level, the predictive check passes, and, where the floor is judged, it holds.
+- **Paired, not independent.** Every design's checks draw from the rule's one seed, each check's
+  streams salted by its name, so the three designs' calibrations draw largely the same truths, and
+  their predictive checks the same: the three verdicts are paired readings of one set of truths, not
+  three independent trials. A posterior that passes at all three has passed one draw of truths read
+  three ways; a second rule from another seed is the independent repeat.
 - **The floor.** Judged at the spontaneous pair alone, on a box whose parameters but T are tier-1's
   twelve, for an amortized posterior: its reading is to be at or under 0.69, the hybrid
   representation's narrowing over those twelve from one spontaneous recording of 10 s, since two
-  such recordings are to narrow at least as far. No bar was measured at the driven designs, nor on
+  such recordings are to narrow at least as far. The spontaneous pair is known by its name alone:
+  whatever the model's `spontaneous-pair.json` holds is trusted to be two spontaneous recordings of
+  10 s, and the sha256 recorded beside the reading says which file it was. No bar was measured at the driven designs, nor on
   another box, so there the reading is reported and not judged; a narrowed posterior's narrowing is
   read against its region's spread, not the prior's, so its floor is reported and not judged either.
 - **The rule.** It passes when every design passes, and is stated only when every design of the
@@ -2227,6 +2283,16 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   its lines are wider and its predictive share is read over fewer observations, so it is a reading,
   not a verdict to act on. The predictive check is not a sharp test: a design that passes it is one
   whose readable statistics the posterior's draws reproduce, no more.
+- **How long it takes.** On averages of three trainings of the development experiment the
+  calibrations took under a minute a design, and the predictive checks about 42 s at the spontaneous
+  pair, 69 to 82 s at the bench design and 2,727 to 2,823 s at the largest: about 50 minutes in
+  all, nearly all of it the predictive check at the largest design. The window's Checks step runs
+  the three designs one after another, or one design alone.
+- **What was measured.** In December 2026 single six-hour trainings of the development experiment
+  missed the rule at two seeds of three; two averages of three such trainings, from six seeds,
+  passed it, their least coverage at 0.95 at or above 0.948 against its line of 0.922 and their floors
+  0.649 and 0.655, no predictive check flagging any of its 100 observations. That is why the
+  window's Training step opens at three trainings to average.
 
 `tests/test_set_pass_rule.py` pins each design's verdict with the two checks standing in, the floor's
 bar and where it is judged, the rule stated only when every design ran, the sizes, a narrowed
@@ -2377,7 +2443,7 @@ and repeat-SBC cannot see probe-design variance. Seeding the probe draw from the
 let it.
 
 **One-probe simulated observations.** The tool accepts `--chi-k 1`: the configuration's own check
-allows one probe, while the window's Model and options step refuses fewer than two, and training draws at least
+allows one probe, while training draws at least
 two per batch (`core.config.CHI_K_MIN_TRAIN`). Training rows do end with a single live probe, since
 half of each batch's rows keep only a random number of their live probes
 (`core.SBI.chi_probes._subset_probe_rows`), and a one-probe simulated observation puts its probe at
