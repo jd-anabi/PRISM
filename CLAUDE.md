@@ -209,14 +209,15 @@ rules:
     an edited file is not established), and note `git rev-parse HEAD` when it starts: a posterior
     stamps the checkout's git revision and dirty flag when it is written at the end, so a commit of
     any file during the run, documents included, moves that stamp.
-  - A fit is saved after every pass when its rows are in a kept simulation set, which the window and
-    `train` keep by default (a commit every 50 batches): any stop loses at most the pass in progress
-    (about an hour at full size), and the stopped training is kept as a record of its own (kind
-    `fit`, under `Artifacts/fits/`). A fit trained with checkpointing off is not saved and cannot be
-    resumed. A set training (`python -m core sets train`, which no window reaches yet) trains every
-    batch on fresh rows, simulated in calls of many batches, and keeps no simulation set: its fit is
-    saved after every pass whatever its settings, as a `fit` record whose identity names its design;
-    today's lists of kept trainings skip it.
+  - A fit is saved after every pass when its rows are in a kept simulation set, which `train` keeps by
+    default (a commit every 50 batches): any stop loses at most the pass in progress (about an hour at
+    full size), and the stopped training is kept as a record of its own (kind `fit`, under
+    `Artifacts/fits/`). A fit trained with checkpointing off is not saved and cannot be resumed. A set
+    training (the Training step's averaged training, the Narrowing round step's round, or
+    `python -m core sets train`) trains every batch on fresh rows, simulated in calls of many batches,
+    and keeps no simulation set: its fit is saved after every pass whatever its settings (a pass is
+    about 75 s at the sizes the Training step opens at), as a `fit` record whose identity names its
+    design and, for one of an average, its place in it.
   - A kept training is resumed from the window: Resume on the run's page of a training that stopped
     or failed in its fit, until PRISM is closed, and after a reopening on the Training step's list of
     kept trainings and on Home (a kept narrowing round after a reopening on the Narrowing round step's
