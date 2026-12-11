@@ -110,8 +110,9 @@ NOT_LISTED_WORDS = "the model {} is not among the models"
 TODAYS_WORDS = "the model {} is trained by today's design, from the command line"
 FORCING_WORDS = "the model {} has external forcing, so parameter inference cannot use it"
 NO_PARAMETERS_WORDS = "the model {} has no free parameters to infer, so parameter inference cannot use it"
-#: The experiment for training: its family under it, or why it cannot be used.
-FAMILY_TEXT = "The family that passed: {}."
+#: The experiment for training: its family under it, or why it cannot be used. The line says of no family that it
+#: passed: the page holds no record of a check of it.
+FAMILY_TEXT = "Its family: {}."
 NO_EXPERIMENT_TEXT = "This model's folder of experiments holds no experiment file at its top."
 EXPERIMENT_TROUBLE_TEXT = "The experiment {} cannot be read: {}"
 #: The experiment a model's list opens on when nothing is remembered.

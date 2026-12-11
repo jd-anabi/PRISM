@@ -208,7 +208,9 @@ def test_the_experiment_picker_lists_the_top_of_the_models_folder_and_opens_on_d
 
 def test_the_family_reads_in_one_line():
     """The family an experiment draws from, said in one line under the list: development's, and acceptance's, whose
-    recordings run to a minute."""
+    recordings run to a minute. The line says of no experiment that its family passed: the page holds no record of a
+    check of it."""
+    from core.gui.panels.inference import config_tab
     from core import config, experiments
     from core.gui.step_facts import family_words
 
@@ -220,10 +222,15 @@ def test_the_family_reads_in_one_line():
             "frames")
     assert family_words(development.family, development.frame_interval) == said
     assert family_words(acceptance.family, acceptance.frame_interval) == said.replace("1 to 10 s", "1 to 60 s")
+    assert config_tab.FAMILY_TEXT == "Its family: {}."
     _screen, page = _first_step()
-    assert page.family_line.plain_text() == f"The family that passed: {said}."
+    assert page.family_line.plain_text() == f"Its family: {said}."
     _pick(page.experiment_choice, "acceptance")
-    assert page.family_line.plain_text() == f"The family that passed: {said.replace('1 to 10 s', '1 to 60 s')}."
+    assert page.family_line.plain_text() == f"Its family: {said.replace('1 to 10 s', '1 to 60 s')}."
+    for name in ("bench", "largest", "spontaneous-pair", "development"):
+        _pick(page.experiment_choice, name)
+        assert page.family_line.plain_text().startswith("Its family: ") and "passed" not in (
+            page.family_line.plain_text()), (name, page.family_line.plain_text())
 
 
 def test_the_statistic_sets_open_at_the_hybrid_at_every_launch_and_are_never_remembered():
