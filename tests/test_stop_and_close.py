@@ -882,6 +882,100 @@ def test_the_stop_question_says_what_an_averaged_training_keeps_and_loses(tmp_pa
     _ended(app, held)
 
 
+def _round(trainings: int):
+    """A narrowing round of a posterior averaging ``trainings`` trainings, as step 6 hands it to its run."""
+    from core.gui.panels.inference.base import set_training_spec
+    return set_training_spec("Narrowing round", ("inference", "narrowing"), "dev_round", "Stop the narrowing round…",
+                             trainings=trainings, wall_s=21_600.0, max_passes=1000)
+
+
+def test_the_stop_of_a_narrowing_round_of_one_training_says_what_it_keeps_and_ends_saying_it(tmp_path, monkeypatch):
+    """The stop of a narrowing round of a posterior that is one training asks "Stop the narrowing round?", says it
+    stops when the pass in progress ends, that it keeps the round's training to its last saved pass, which Resume trains
+    on from, and loses the pass in progress and the posterior; answered, the round ends stopped after that pass, saying
+    the training is kept up to it so it can be resumed, and asks whether to keep it, offering "Resume the training"."""
+    app = qt_app()
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn(word="Narrowing round")
+    start_run(host, stand_in, spec=_round(1), trainings=1, name="dev_round")
+    _runs.say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(5))
+    kept = "The training to pass 5. Resume trains on from there."
+    lost = "The pass in progress, about 75 seconds of work. The posterior is not made."
+    assert _stop_words(view) == (True, f"Kept. {kept}", f"Lost. {lost}", "Stop the narrowing round?",
+                                 "It stops when the pass in progress ends, up to about 75 seconds from now.",
+                                 f"Kept. {kept} Lost. {lost}", ("Stop training", "Keep training"), "Keep training",
+                                 False)
+    assert (held.is_live(), held.status.stop_requested) == (True, False), "an unanswered question stopped the round"
+    choose(monkeypatch, words="Stop training")
+    stand_in.kept_fit = _note("20261208T140000", 5)
+    view.stop_button.click()
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.startswith("Narrowing round was stopped on "), said.split(", ", 2)[-1]) == (
+        "stopped", True, "after pass 5. The training is kept up to pass 5, so you can resume it."), said
+    assert (view.keep_block.isVisibleTo(view), view.keep_words.text(), view.keep_beneath.text(),
+            view.resume_button.isVisibleTo(view), view.resume_button.text(),
+            view.continue_button.isVisibleTo(view)) == (
+        True, "Keep this training so you can resume it later?",
+        "It stopped after pass 5; the 5 passes are kept until you discard them.", True, "Resume the training", False)
+
+
+def test_the_stop_of_a_narrowing_round_of_an_average_says_what_it_keeps_and_ends_saying_it(tmp_path, monkeypatch):
+    """The stop of a narrowing round of an average of three asks "Stop the narrowing round?", says it keeps the
+    trainings finished and the one in progress to its last saved pass, which Resume trains on from, and loses the pass
+    in progress, the trainings after it and the average; answered, the round ends stopped in that training after that
+    pass, saying the trainings finished are saved and the one in progress is kept up to its pass, and asks whether to
+    keep it, offering "Resume the training". Stopped between two trainings, it keeps the finished ones, which Continue
+    goes on from, and ends saying the average can be continued after them, offering "Continue"."""
+    app = qt_app()
+    clock = Clock(_at(8, 13, 0))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    stand_in = StandIn(word="Narrowing round")
+    start_run(host, stand_in, spec=_round(3), trainings=3, name="dev_round")
+    _runs.say(app, stand_in, text, _runs.set_member(1, 3), *_runs.set_passes(30, best_at=25), _runs.set_stopped(30),
+              _runs.set_member(2, 3), *_runs.set_passes(40, low=-3.5))
+    kept = "Training 1, finished, and training 2 to pass 40. Resume trains on from there."
+    lost = "The pass in progress, about 74 seconds of work. Training 3 and the average are not made."
+    assert _stop_words(view) == (True, f"Kept. {kept}", f"Lost. {lost}", "Stop the narrowing round?",
+                                 "It stops when the pass in progress ends, up to about 74 seconds from now.",
+                                 f"Kept. {kept} Lost. {lost}", ("Stop training", "Keep training"), "Keep training",
+                                 False)
+    choose(monkeypatch, words="Stop training")
+    stand_in.kept_fit, stand_in.finished = _note("20261208T140000", 40), ("20261208T130000",)
+    view.stop_button.click()
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.startswith("Narrowing round was stopped on "), said.split(", ", 2)[-1]) == (
+        "stopped", True, "in training 2 of 3, after pass 40. Training 1 is saved, and training 2 is kept up to pass 40, "
+                         "so you can resume it."), said
+    assert (view.keep_block.isVisibleTo(view), view.resume_button.isVisibleTo(view), view.resume_button.text(),
+            view.continue_button.isVisibleTo(view)) == (True, True, "Resume the training", False)
+
+    between = StandIn(word="Narrowing round")
+    start_run(host, between, spec=_round(3), trainings=3, name="dev_round")
+    _runs.say(app, between, text, _runs.set_member(1, 3), *_runs.set_passes(30), _runs.set_stopped(30),
+              _runs.set_member(2, 3), *_runs.set_passes(30), _runs.set_stopped(30), _runs.set_member(3, 3))
+    forget_asked()
+    choose(monkeypatch, words="Stop training")
+    between.finished = ("20261208T130000", "20261208T150000")
+    view.stop_button.click()
+    question = asked()
+    assert (question.title, question.beneath) == (
+        "Stop the narrowing round?", "Kept. Trainings 1 and 2, finished. Continue trains the trainings left. Lost. The "
+                                     "pass in progress, about 74 seconds of work. Training 3 and the average are not "
+                                     "made."), question.beneath
+    _ended(app, held)
+    said = view.sentence.text()
+    assert (held.status.outcome, said.split(", ", 2)[-1]) == (
+        "stopped", "in training 3 of 3, before its first pass ended. Trainings 1 and 2 are saved; the average can be "
+                   "continued after them."), said
+    assert (view.continue_button.isVisibleTo(view), view.continue_button.text(), view.resume_button.isVisibleTo(view),
+            view.keep_block.isVisibleTo(view)) == (True, "Continue", False, False)
+
+
 # ── the keyboard ──
 def test_the_keyboard_stays_on_the_runs_page_through_a_stop(tmp_path, monkeypatch, store):
     """After a start made with a click the keyboard is on the run page's stop button, and Space there asks first:
