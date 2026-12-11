@@ -181,11 +181,9 @@ rules:
   downstream). No code outside `core/config.py` builds a literal `Resources/` or `Artifacts/` path
   (a test pins it).
 - A run plan fills the forms of every step, 1 to 6, only when a press asks it to: the picker's "Fill
-  the forms from this plan", Home's "Continue with these" when a plan was in use last time, or
-  "Continue from batch N" and "Fit again on the saved simulations", which fill the settings the run was
-  started with, only in the forms that run reads (the model's, the prior's and its own step's), and leave
-  the name and the note blank; a plan is never applied at launch, the picker opens on "No plan", and
-  only the name of the plan last used with each model, and when, is remembered, for the picker's hint.
+  the forms from this plan", or Home's "Continue with these" when a plan was in use last time; a plan
+  is never applied at launch, the picker opens on "No plan", and only the name of the plan last used
+  with each model, and when, is remembered, for the picker's hint.
 - The narrowing-round safety rules (where each is enforced and the test that pins it) and the traps
   that still bite are in `docs/guide/rules-and-traps.md`; the reasoning behind the science settings
   is in `docs/guide/science.md`. The handoff they were written from is archived (see `docs/STATE.md`).
