@@ -31,8 +31,10 @@ FIGURE_COLUMNS = ("Check", "Read", "Reading")
 #: The result page's heading and the sentence under it.
 RESULT_TITLE = "{}: {}"
 READ_FOR_TEXT = "Read for {} on {}."
-#: The marker of each state a section of the result page reads.
-SECTION_MARKERS = {"Passed": "fine", "Failed": "err", check_results.REPORTED: "info"}
+#: The marker of each state a section of the result page reads; a verdict that cannot be read is marked as the checks'
+#: list marks a check not run yet.
+SECTION_MARKERS = {"Passed": "fine", "Failed": "err", check_results.REPORTED: "info",
+                   check_results.UNREAD: check_readings.STATE_MARKERS[check_results.UNREAD]}
 
 
 def _heading(words: str, cls: str = "head") -> QLabel:

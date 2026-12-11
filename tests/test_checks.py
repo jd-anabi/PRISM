@@ -629,7 +629,9 @@ def test_a_design_reads_passed_only_from_a_full_size_pass_rule_record_that_says_
     """A design reads Passed or Failed from the newest record of the pass rule read at the checks' full sizes that holds
     it, for the posterior in use alone, and never from a record read smaller, whatever it says: that one is said as
     reported, and the design is not run yet. A later full-size record decides over an earlier one, which the row says
-    when it came out otherwise; a design a record holds no verdict of does not pass."""
+    when it came out otherwise; a record that holds no verdict of a design, True or False, neither passes nor fails it:
+    it does not count, and with no other the row says its record cannot be read; nor is it an earlier run that came out
+    otherwise."""
     from core.artifacts import ArtifactStore
     from tests._fixtures import build_pass_rule_record
     store = ArtifactStore(tmp_path / "Artifacts")
@@ -658,16 +660,54 @@ def test_a_design_reads_passed_only_from_a_full_size_pass_rule_record_that_says_
     assert bench.line == (f"Passed, {date_text(_at(8, 14, 0).astimezone())}. An earlier run failed "
                           f"({date_text(_at(8, 12, 41).astimezone())}).")
     assert rows["pass_rule:spontaneous-pair"].record.manifest["id"] == first
-    # a full-size record that states no verdict of a design does not pass it
+    # a full-size record that states no verdict of a design neither passes nor fails it: it cannot be read for it
     build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"largest": None},
                            created=_at(8, 15, 0))
-    assert _set_rows(store)["pass_rule:largest"].state == "Failed"
+    largest = _set_rows(store)["pass_rule:largest"]
+    assert (largest.state, largest.record, largest.line) == (
+        "Not run yet", None, f"Not run yet. {check_readings.UNREADABLE_TEXT}"), largest
+    # nor is an earlier full-size record that states none a run that came out otherwise
+    build_pass_rule_record(store, None, posterior=_SET_POSTERIOR, prior=_SET_PRIOR, designs={"bench": None},
+                           created=_at(8, 13, 30))
+    bench = _set_rows(store)["pass_rule:bench"]
+    assert (bench.state, bench.record.manifest["id"]) == ("Passed", later)
+    assert bench.line == (f"Passed, {date_text(_at(8, 14, 0).astimezone())}. An earlier run failed "
+                          f"({date_text(_at(8, 12, 41).astimezone())}).")
     # with no posterior in use the designs wait for one, and with no prior either, for a prior
     waiting = _set_rows(store, _set_held(posterior=None))
     assert [waiting[key].state for key in check_catalogue.SET_DECIDING[:3]] == ["Waiting for a posterior"] * 3
     assert {waiting[key].reason for key in check_catalogue.SET_DECIDING[:3]} == {check_lineage.NEEDS_POSTERIOR_TEXT}
     nothing = _set_rows(store, _set_held(posterior=None, prior=None))
     assert {nothing[key].state for key in nothing if key != "card_test"} == {"Waiting for a prior"}
+
+
+def test_a_result_pages_section_reads_passed_or_failed_only_from_true_or_false():
+    """Each section of a design's result page, the calibration, the floor where it is judged and the predictive check,
+    reads "Passed" only where the rule's entry holds True and "Failed" only where it holds False; a verdict the entry
+    holds as anything else, or not at all, is said as a record that cannot be read, never as failed, and its section
+    is marked as one not run yet."""
+    from core.gui.panels.inference import check_page, check_results
+    unread = check_readings.UNREADABLE_TEXT
+    least = {"level": 0.95, "parameter": "k_gs", "coverage": 0.953, "line": 0.92}
+    for verdict, state in ((True, "Passed"), (False, "Failed"), (None, "Not run yet"), (1, "Not run yet"),
+                           ("passed", "Not run yet")):
+        entry = {"coverage_holds": verdict, "least_coverage": least, "flagged": 0, "predictive_read": 100,
+                 "floor": {"spread": 0.645, "temperature": 0.97, "judged": True, "bar": 0.69, "holds": verdict},
+                 "predictive_passes": verdict}
+        lead = f"{unread} " if state == "Not run yet" else ""
+        calibration = check_results.calibration_section(entry, None)
+        floor = check_results.floor_section("spontaneous-pair", entry, None)
+        predictive = check_results.predictive_section(entry, None)
+        assert calibration[:2] == (state, f"{lead}The least coverage at 0.95 is 0.953, against its line of 0.920. "
+                                          f"{check_results.NO_CALIBRATION_TEXT}"), (verdict, calibration)
+        assert floor == (state, f"{lead}0.645. It is judged here, where it must be at most 0.69."), (verdict, floor)
+        assert predictive[:2] == (state, f"{lead}0 of 100 simulated cells flagged (at most 4 pass). "
+                                         f"{check_results.NO_PREDICTIVE_TEXT}"), (verdict, predictive)
+        assert check_page.SECTION_MARKERS[state] == check_readings.STATE_MARKERS[state], state
+    missing = {"least_coverage": least, "floor": {"spread": 0.645, "judged": True, "bar": 0.69}}
+    assert [section[0] for section in (check_results.calibration_section(missing, None),
+                                       check_results.floor_section("spontaneous-pair", missing, None),
+                                       check_results.predictive_section(missing, None))] == ["Not run yet"] * 3
 
 
 def test_a_designs_figures_say_its_calibration_its_floor_and_its_predictive_check():

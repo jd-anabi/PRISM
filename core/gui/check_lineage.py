@@ -266,8 +266,10 @@ def design_readings(held: SetHeld, records: Sequence[RecordRead]) -> "set_readin
 
 
 def _design_rows(held: SetHeld, records: Sequence[RecordRead]) -> list[CheckRow]:
-    """Each design's row: the state the newest full-size record that holds the design gives it, an earlier full-size
-    one that came out otherwise said; with none, "Not run yet", saying a record read smaller when there is one."""
+    """Each design's row: the state the newest full-size record that holds the design's verdict, True or False, gives
+    it, an earlier full-size one that came out otherwise said; with none, "Not run yet", saying that a full-size
+    record's verdict of it cannot be read when one holds it with a verdict of another kind or none, else a record read
+    smaller when there is one."""
     reading = design_readings(held, records)
     own = _rule_of_posterior(held, records)
     by_id = {_ident(record): record for record in own}
@@ -282,14 +284,17 @@ def _design_rows(held: SetHeld, records: Sequence[RecordRead]) -> list[CheckRow]
         earlier = tuple(_ident(other) for other in holding if other is not record)
         if record is None:
             reduced = any(not _full_size(other) for other in holding)
-            then = check_readings.REDUCED_RULE_TEXT if reduced else ""
+            then = (check_readings.UNREADABLE_TEXT if design.unread
+                    else check_readings.REDUCED_RULE_TEXT if reduced else "")
             found.append(CheckRow(key, "Not run yet", _line("Not run yet", None, then), None, None, earlier, ""))
             continue
         when, then = _local(record), ""
         for other in holding:
-            if other is record or not _full_size(other) or _newest_first(other) >= _newest_first(record):
+            verdict = _rule_entry(other, design.design).get("passes")
+            if (other is record or not _full_size(other) or not isinstance(verdict, bool)
+                    or _newest_first(other) >= _newest_first(record)):
                 continue
-            state = "Passed" if _rule_entry(other, design.design).get("passes") is True else "Failed"
+            state = "Passed" if verdict else "Failed"
             if state != design.state:
                 then = EARLIER_TEXT.format(EARLIER_WORDS[state], _date(_local(other)))
                 break

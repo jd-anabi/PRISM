@@ -8,9 +8,10 @@ because that module loads torch; ``tests/test_applied_and_pending.py`` holds the
 
 THE PASS RULE (``core/SBI/set_pass_rule.py``) writes one record of kind ``diagnostic`` (variant ``pass rule``) for each
 reading, its parents naming the posterior read. A design's state is read from the newest record read at the checks' full
-sizes that holds that design: a reading made smaller is a reading, not a verdict, and never counts here. An amortized
-posterior is checked at the rule's three designs; a narrowed one at its round's design alone, so its three rows say the
-designs do not apply and one row at its round's design decides.
+sizes that holds that design's verdict, True passed and False failed: a reading made smaller is a reading, not a
+verdict, and never counts here, nor does a verdict of any other kind, which is said as one that cannot be read. An
+amortized posterior is checked at the rule's three designs; a narrowed one at its round's design alone, so its three
+rows say the designs do not apply and one row at its round's design decides.
 """
 from dataclasses import dataclass
 
@@ -115,7 +116,8 @@ class DesignReading:
     """One design of the pass rule, as the last full-size reading that holds it says it: ``design`` as the record names
     it, ``state`` (Passed, Failed, Not run yet, or Does not apply for a narrowed posterior's three designs), the
     ``record`` that says it (None for none), the parameter of least coverage at 0.95 with its coverage and its line
-    (``least``), the floor's reading (``floor``), and the flagged and read observations of its predictive check."""
+    (``least``), the floor's reading (``floor``), and the flagged and read observations of its predictive check;
+    ``unread``, for a design not run yet, that a full-size record holds it with no verdict that can be read."""
     design: str
     state: str
     record: "str | None" = None
@@ -124,6 +126,7 @@ class DesignReading:
     flagged: "int | None" = None
     read: "int | None" = None
     deciding: bool = True
+    unread: bool = False
 
     @property
     def words(self) -> str:
@@ -187,9 +190,10 @@ def _design_entry(manifest, design: str) -> "dict | None":
 
 def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False) -> PassRuleReading:
     """What the pass rule has said of the posterior ``posterior_id``, read from ``manifests`` (the store's diagnostic
-    records): for each design, the newest record read at the checks' full sizes that holds it, its state that design's
-    verdict; a design no such record holds is not run yet. For a ``narrowed`` posterior the three designs do not apply
-    and its round's design alone decides. Reads nothing."""
+    records): for each design, the newest record read at the checks' full sizes that holds its verdict, True passed and
+    False failed, its state that design's; a design no such record holds is not run yet, and ``unread`` when a record
+    holds it with a verdict of any other kind, or none, which does not count. For a ``narrowed`` posterior the three
+    designs do not apply and its round's design alone decides. Reads nothing."""
     records = _rule_records(manifests, posterior_id)
     rows = []
     names = DESIGNS + (ROUND,) if narrowed else DESIGNS
@@ -198,13 +202,15 @@ def pass_rule_of(manifests, posterior_id: str, *, narrowed: bool = False) -> Pas
             rows.append(DesignReading(design, DOES_NOT_APPLY, deciding=False))
             continue
         found = next(((manifest, entry) for manifest in records
-                      if (entry := _design_entry(manifest, design)) is not None), None)
+                      if (entry := _design_entry(manifest, design)) is not None
+                      and isinstance(entry.get("passes"), bool)), None)
         if found is None:
-            rows.append(DesignReading(design, NOT_RUN))
+            unread = any(_design_entry(manifest, design) is not None for manifest in records)
+            rows.append(DesignReading(design, NOT_RUN, unread=unread))
             continue
         manifest, entry = found
         least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), dict) else None
         floor = entry.get("floor") if isinstance(entry.get("floor"), dict) else None
-        rows.append(DesignReading(design, PASSED if entry.get("passes") is True else FAILED, manifest.id, least, floor,
+        rows.append(DesignReading(design, PASSED if entry["passes"] else FAILED, manifest.id, least, floor,
                                   _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))))
     return PassRuleReading(tuple(rows), narrowed=narrowed)

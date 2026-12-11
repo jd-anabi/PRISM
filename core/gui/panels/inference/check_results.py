@@ -19,8 +19,10 @@ CALIBRATION_TITLE = "Calibration"
 FLOOR_TITLE = "The floor"
 PREDICTIVE_TITLE = "Predictive check"
 SECTION_TEXT = "{}: {}."
-#: The states a section reads: a deciding check's, and the floor's where it is reported, not judged.
+#: The states a section reads: a deciding check's, and the floor's where it is reported, not judged; and, where the
+#: rule's entry holds its verdict as neither True nor False, the state of a record that cannot be read, which says so.
 REPORTED = "Reported"
+UNREAD = "Not run yet"
 #: The coverage table: its columns, a coverage with its line, and the caption above it.
 COVERAGE_COLUMNS = ("Parameter", "Coverage at {:g}", "at {:g}", "at {:g}", "at {:g}", "Narrowing")
 COVERAGE_CELL = "{:.3f} ({:.3f})"
@@ -67,7 +69,14 @@ def _whole(value) -> "int | None":
 
 
 def _state(passes) -> str:
-    return "Passed" if passes is True else "Failed"
+    """A section's state from the verdict the rule's entry holds: "Passed" for True, "Failed" for False, and for
+    anything else, or none, the state of a record that cannot be read."""
+    return "Passed" if passes is True else "Failed" if passes is False else UNREAD
+
+
+def _said(state: str, said: str) -> str:
+    """A section's sentence, led, for a verdict that cannot be read, by the page's words for such a record."""
+    return " ".join(part for part in (check_readings.UNREADABLE_TEXT if state == UNREAD else "", said) if part)
 
 
 def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str, str, "TableWords | None"]:
@@ -77,7 +86,7 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
     state = _state(entry.get("coverage_holds"))
     least = entry.get("least_coverage") if isinstance(entry.get("least_coverage"), Mapping) else {}
     level, coverage, line = (_real(least.get(name)) for name in ("level", "coverage", "line"))
-    said = LEAST_TEXT.format(level, coverage, line) if None not in (level, coverage, line) else ""
+    said = _said(state, LEAST_TEXT.format(level, coverage, line) if None not in (level, coverage, line) else "")
     parameters = _results(manifest).get("parameters")
     if not isinstance(parameters, list) or not parameters:
         return state, " ".join(part for part in (said, NO_CALIBRATION_TEXT) if part), None
@@ -100,8 +109,8 @@ def calibration_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str
 
 
 def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tuple[str, str]:
-    """The floor's section: its state (Passed or Failed where it is judged, else Reported) and its sentence, its
-    narrowing averaged over every parameter but the temperature."""
+    """The floor's section: its state (Passed or Failed where it is judged, a verdict that cannot be read said as such,
+    else Reported) and its sentence, its narrowing averaged over every parameter but the temperature."""
     floor = entry.get("floor") if isinstance(entry.get("floor"), Mapping) else {}
     spread = _real(floor.get("spread"))
     held = _results(manifest).get("floor")
@@ -114,7 +123,8 @@ def floor_section(design: str, entry: Mapping, manifest: "Mapping | None") -> tu
     if floor.get("judged") is True:
         bar = _real(floor.get("bar"))
         judged = FLOOR_JUDGED_TEXT.format(bar) if bar is not None else ""
-        return _state(floor.get("holds")), " ".join(part for part in (read or FLOOR_NONE_TEXT, judged) if part)
+        state = _state(floor.get("holds"))
+        return state, _said(state, " ".join(part for part in (read or FLOOR_NONE_TEXT, judged) if part))
     reported = FLOOR_ROUND_TEXT if design == check_readings.ROUND_DESIGN else FLOOR_REPORTED_TEXT
     return REPORTED, " ".join(part for part in (read or FLOOR_NONE_TEXT, reported) if part)
 
@@ -125,8 +135,8 @@ def predictive_section(entry: Mapping, manifest: "Mapping | None") -> tuple[str,
     judged (None for a record that holds none)."""
     state = _state(entry.get("predictive_passes"))
     flagged, read = _whole(entry.get("flagged")), _whole(entry.get("predictive_read"))
-    said = (FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read)) if None not in (flagged, read)
-            else "")
+    said = _said(state, FLAGGED_TEXT.format(flagged, read, check_readings.flagged_at_most(read))
+                 if None not in (flagged, read) else "")
     if manifest is None:
         return state, " ".join(part for part in (said, NO_PREDICTIVE_TEXT) if part), None
     references = _results(manifest).get("references")

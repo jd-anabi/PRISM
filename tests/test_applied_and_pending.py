@@ -5687,6 +5687,30 @@ def test_pass_rule_of_reads_the_newest_full_size_record_for_each_design():
     assert (narrowed.passed, narrowed.of, narrowed.words) == (1, 1, "Passed at its round's design")
 
 
+def test_pass_rule_of_reads_a_verdict_only_from_true_or_false():
+    """A design's verdict is read only where its record holds True or False: an entry that holds none, or anything else,
+    does not count, so an older record's verdict decides; with none, the design is not run yet and is marked as a record
+    that cannot be read, never as failed."""
+    from core.gui import set_readings
+
+    def record(ident, created, designs):
+        return SimpleNamespace(id=ident, created=created, parents={"posterior": "post"}, body={
+            "diagnostic": "sets", "variant": "pass rule",
+            "results": {"full_size": True, "designs": [{"name": name, "passes": passed, "flagged": 0}
+                                                       for name, passed in designs.items()]}})
+
+    manifests = [record("a", "2026-12-07T10:00:00+00:00", {"bench": False}),
+                 record("b", "2026-12-08T10:00:00+00:00", {"spontaneous-pair": None, "bench": None, "largest": 1})]
+    reading = set_readings.pass_rule_of(manifests, "post")
+    assert [(one.design, one.state, one.record, one.unread) for one in reading.designs] == [
+        ("spontaneous-pair", "Not run yet", None, True), ("bench", "Failed", "a", False),
+        ("largest", "Not run yet", None, True)]
+    assert (reading.passed, reading.of, reading.words) == (0, 1, "Passed at 0 of 3 designs")
+    alone = set_readings.pass_rule_of(manifests[1:], "post")
+    assert ([one.state for one in alone.designs], alone.words) == (["Not run yet"] * 3, "Not checked")
+    assert not any(one.unread for one in set_readings.pass_rule_of(manifests[:1], "post").designs)
+
+
 def test_continue_on_a_rounds_unfinished_average_dispatches_the_round(tmp_path, monkeypatch):
     """An average begun and not finished stands in the list with Continue: a narrowing round's reads "Training 1 of 3
     of the round 'x' finished; 2 to come", and its Continue hands the round the posterior it narrows and the observation
