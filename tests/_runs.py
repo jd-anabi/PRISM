@@ -10,9 +10,10 @@ engine stops at its next line. Told nothing for a minute, it raises, so a run it
 the process at its end.
 
 The helpers the run suites share stand beside the stand-in: a moment of the test's day (``at``), the controller on a
-test's own clock and folder (``controller_on``), a training as its page hands it to its run (``training_spec``), a
-training brought to a stage by the engine's own lines (``say``, ``to_the_simulation``, ``to_the_fit``) and those lines
-(``writing``, ``complete``, ``epoch_line``).
+test's own clock and folder (``controller_on``), a training on sets of recordings as its page hands it to its run
+(``set_spec``), the engine's own lines said and waited for (``say``), those of a training on sets of recordings
+(``SETS_START``, ``set_passes`` and the rest), and those an older window's training wrote (``writing``, ``complete``,
+``epoch_line``) and the stages its history keeps (``TODAYS_STAGES``).
 
 A stand-in tells the ``on_stage`` it is handed of its stages as the engine's staged calls (the card test's) do, each
 in its turn among its lines (``stage``) or all at once as it is released (``stages``), and the engine's lines of a
@@ -56,11 +57,11 @@ HELD_STOP_S = 5.0
 _LEVELS = {"info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}
 #: The window's local time zone in a test, seven hours behind UTC: no test reads the computer's own.
 _ZONE = timezone(timedelta(hours=-7))
-#: A training's lines as the engine writes them, which a stand-in run says to be brought to a stage of its run.
+#: A training's lines as the engine wrote them for the design the window trained before it trained on sets of
+#: recordings, which a run's text or a check of today's design reads.
 BUDGET = "[budget] 10,000 batches x 2,048 rows = 20,480,000 training rows"
 ROTATING = "Computing decorrelating Fisher rotation (REPARAM_ROTATE=True)..."
 ROTATED = "[fisher] eigenvalue spread (best/worst direction): 412"
-NOT_SAVED = "[fit] saving is switched off: this training is not saved as it goes and cannot be resumed."
 #: What a stand-in's stage told "failed" raises when no error of the stage's own is handed with it.
 STAGE_FAILED_TEXT = "stand-in stage failed"
 #: The events the engine's staged calls report: a stage is skipped, begins, ends with its seconds, or fails with them.
@@ -468,23 +469,24 @@ def controller_on(tmp_path, clock):
     return held
 
 
-def training_spec(word="Training", **changed):
-    """A training, or with another ``word`` a narrowing round, as its page hands it to its run: the page's own
-    ``training_spec`` is called, so the stages, the kinds of record, the tries again and the facts follow the page.
-    It is called with a stand-in configuration holding what the page reads of one (the model, the kind of observation
-    and whether the rotation is on) and with the knobs a call hands it: the name ``retrain_3``, a patience of 20
-    epochs, a limit of 300, a network of 256 hidden features and 10 transforms, and no saving of the simulation set
-    between batches, so that the spec does not depend on whether the engine's setting of it has been switched off yet.
-    The place is the training step's, for both words. ``changed`` then replaces any field of the spec, whole, as
-    ``dataclasses.replace`` does (``facts`` among them)."""
+#: The stages of a training of the design the window trained before it trained on sets of recordings, as such a
+#: training's history keeps them: a history the window wrote then is read with them.
+TODAYS_STAGES = [["Rotation", ["rotation_begins"], None],
+                 ["Simulation", ["simulation_writing", "simulation_resuming"], "Generating training data"],
+                 ["Fitting", ["simulation_complete", "patho_total", "chi_total", "chi_none"], "fit_epoch"],
+                 ["Saving", ["fit_ended", "sbi_converged"], None]]
+
+
+def set_spec(word="Training", **changed):
+    """A training on sets of recordings of one training, or with another ``word`` a narrowing round of a posterior that
+    is one training, as its page hands it to its run (``set_training_spec``): named ``retrain_3``, each training for up to
+    six hours and 300 passes, at the training step's place for both words. ``changed`` then replaces any field of the
+    spec, whole, as ``dataclasses.replace`` does (``facts`` among them)."""
     from dataclasses import replace
-    from types import SimpleNamespace
-    from core.gui.panels.inference.base import training_spec as the_pages
-    cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
+    from core.gui.panels.inference.base import set_training_spec
     button = "Stop training…" if word == "Training" else "Stop the narrowing round…"
-    kwargs = {"name": "retrain_3", "stop_after_epochs": 20, "max_num_epochs": 300, "hidden_features": 256,
-              "num_transforms": 10, "checkpoint_every": 0}
-    spec = the_pages(word, ("inference", "training"), button, cfg, kwargs, narrowed=word != "Training")
+    spec = set_training_spec(word, ("inference", "training"), "retrain_3", button, trainings=1, wall_s=21_600.0,
+                             max_passes=300)
     return replace(spec, **changed)
 
 
@@ -592,14 +594,6 @@ def say(app, stand_in, text, *lines, level="info", again=True) -> None:
     turn_until(app, lambda: text.texts().count(lines[-1]) > said)
 
 
-def to_the_simulation(app, stand_in, text, held, folder, done, *, again=True) -> None:
-    """A training brought to its simulation in ``folder``, ``done`` of its 10,000 batches simulated."""
-    from core.gui.run.model import SIMULATION_ROW
-    say(app, stand_in, text, BUDGET, ROTATING, ROTATED, writing(folder), again=again)
-    stand_in.row(SIMULATION_ROW, done, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == done)
-
-
 # ── an averaged training on sets of recordings, as the set trainer and the average's trainer write its lines ──
 #: The first line of a training on sets of recordings, at the built-in sizes, seed 1.
 SETS_START = ("[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from the family of "
@@ -659,16 +653,6 @@ def set_resuming(kept: str, passes: int, since: int = 0, best: float = -3.1) -> 
     """The set trainer's line as it resumes the kept training ``kept`` after pass ``passes``."""
     return (f"[sets] resuming the kept training {kept} after pass {passes} (best validation loss {best:.4g}, {since} "
             f"passes since the best); nothing is read back first.")
-
-
-def to_the_fit(app, stand_in, text, clock, folder, epochs, *, saved=True, again=True) -> None:
-    """A training brought to its fit on the set in ``folder``, one epoch's time later, its records ``epochs``
-    ((epoch, since the best), ...) said; its fit not saved as it goes when not ``saved``."""
-    say(app, stand_in, text, BUDGET, ROTATING, ROTATED, writing(folder), *(() if saved else (NOT_SAVED,)),
-        complete(folder), again=again)
-    clock.advance(3780)
-    if epochs:
-        say(app, stand_in, text, *(epoch_line(epoch, since) for epoch, since in epochs), again=again)
 
 
 def note(kept_id, passes=62, resumed=False, saved_here=True, processes=1):

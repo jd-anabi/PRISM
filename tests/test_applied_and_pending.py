@@ -2809,7 +2809,7 @@ def _start_and_end(page, stand_in, end, monkeypatch, tmp_path):
     from core.gui.run.controller import RunController, controller
     from core.refusals import Refusal
     from tests._fixtures import build_set_fit_record
-    from tests._runs import RunText, note, to_the_fit, turn_until
+    from tests._runs import SETS_START, RunText, note, say, set_passes, turn_until
     app = qt_app()
     if end == "withdrawn":
         def broken(_self):
@@ -2828,7 +2828,7 @@ def _start_and_end(page, stand_in, end, monkeypatch, tmp_path):
     else:
         kept = build_set_fit_record(default_store(), prior=page.session.inf_prior.id, passes=3)
         stand_in.kept_fit = note(kept, passes=3)
-        to_the_fit(app, stand_in, text, controller()._clock, tmp_path / "set", ((1, 0), (2, 1), (3, 2)))
+        say(app, stand_in, text, SETS_START, *set_passes(3))
         choose(monkeypatch, words="Stop training")
         page.run_view.stop_button.click()
         turn_until(app, lambda: not controller().is_live(), 10.0)

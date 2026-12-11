@@ -27,9 +27,10 @@ from core.gui.widgets.rule_table import StateCell, TextCell
 from tests._fixtures import (build_part, build_run_host, build_step_page, build_window,
                              card_and_programs as _card_and_programs, install_config, out_of_memory, qt_app)
 from tests._dialogs import all_asked, asked, choose
+from tests import _runs
 from tests._runs import (BUDGET as _BUDGET, ROTATED as _ROTATED, ROTATING as _ROTATING, RunText, StandIn,
-                         a_worker_that_cannot_be_made, at as _at, epoch_line as _epoch, running, start_run,
-                         training_spec as _training_spec, turn_until, writing as _writing)
+                         a_worker_that_cannot_be_made, at as _at, running, set_spec as _set_spec, start_run,
+                         turn_until, writing as _writing)
 from tests._window_helpers import (given as _given, in_front as _in_front, press as _press, session as _session,
                                    shown_off_screen as _shown_off_screen)
 from tests._fixtures import TYPED_MODEL, hopf_listed
@@ -197,13 +198,13 @@ def _ended_history(folder, run, records_root, **changed):
     """A training's history file in ``folder``, as the window wrote it at the training's end: stopped on Sun 11 Oct
     at 12:31 during its fit, its 20,480,000 simulations kept and its training kept up to epoch 62, its end not yet
     seen; ``changed`` sets any field. The file's path."""
-    from core.gui.panels.inference.base import TRAINING_STAGES
+    from tests._runs import TODAYS_STAGES
     from core.gui.run import history
     ended = _at(11, 12, 31)
     record = {"id": run, "word": "Training", "name": "retrain_3", "place": ["inference", "training"],
               "records_root": str(records_root), "started": _at(8, 19, 2, 11), "ended": ended, "outcome": "stopped",
               "stage": "Fitting", "acknowledged": False,
-              "stages": [[stage.name, list(stage.begins), stage.counts] for stage in TRAINING_STAGES],
+              "stages": TODAYS_STAGES,
               "tries": [{"started": _at(8, 19, 2, 11), "ended": ended, "outcome": "stopped", "batches_after": 10_000}],
               "simulation_set": {"folder": "eda5c2a1e468", "batches": 10_000, "at_end": 10_000, "per_batch": 2_048},
               "fit": {"epochs": 62, "best_epoch": 60, "simulations": 20_480_000, "kept_id": "k1", "passes": 62}}
@@ -831,7 +832,6 @@ def test_home_reads_the_store_only_when_a_run_ends_or_home_is_shown(tmp_path, mo
     from core.artifacts import ArtifactStore, use_store
     from core.gui import main_window
     from core.gui.run import history
-    from core.gui.run.model import SIMULATION_ROW
     app = qt_app()
     held, _clock = _on_the_runs_clock(tmp_path)
     reads, records, latest = [], main_window._home_records, history.latest
@@ -845,12 +845,12 @@ def test_home_reads_the_store_only_when_a_run_ends_or_home_is_shown(tmp_path, mo
             assert reads == ["records", "runs"], reads
             del reads[:]
             text, stand_in = RunText(held), StandIn()
-            start_run(window.part("inference").posterior_panel, stand_in, spec=_training_spec())
-            for line in (_BUDGET, _ROTATING, _ROTATED, _writing(tmp_path / "simulations" / "_unnamed__set")):
-                stand_in.say(line)
-            for done in (50, 100, 150):
-                stand_in.row(SIMULATION_ROW, done, 10_000)
-                turn_until(app, lambda: held.model.batches_done() == done)
+            start_run(window.part("inference").posterior_panel, stand_in, spec=_set_spec())
+            stand_in.say(_runs.SETS_START)
+            for done in (1, 2, 3, 4):
+                for line in _runs.set_passes(1, first=done):
+                    stand_in.say(line)
+                turn_until(app, lambda: held.model.passes_read() == done)
             assert len(text.statuses) > 4 and home.next_heading.label.text() == (
                 "Next: nothing until the training ends"), [status.state for status in text.statuses]
             assert reads == [], f"Home read the store at a change of the run's status: {reads}"
@@ -1275,23 +1275,21 @@ def test_the_foots_words_are_written_in_digits_of_equal_width(tmp_path):
     Without the feature the same font gives two widths."""
     from PySide6.QtGui import QFont, QFontMetricsF
     from core.gui import fonts
-    from core.gui.run.model import SIMULATION_ROW
     app = qt_app()
     held, _clock = _on_the_runs_clock(tmp_path)
     window = build_window()
     text, stand_in = RunText(held), StandIn()
-    start_run(window.part("inference").posterior_panel, stand_in, spec=_training_spec())
-    for line in (_BUDGET, _ROTATING, _ROTATED, _writing(tmp_path / "simulations" / "_unnamed__20261008T190211")):
-        stand_in.say(line)
+    start_run(window.part("inference").posterior_panel, stand_in, spec=_set_spec())
+    stand_in.say(_runs.SETS_START)
     laid_out = []
-    for done in (6_111, 6_888):
-        stand_in.row(SIMULATION_ROW, done, 10_000)
-        turn_until(app, lambda: held.model.batches_done() == done)
+    for first, count in ((1, 10), (11, 77)):           # to its passes 10 and 87, in its passes 11 and 88
+        for line in _runs.set_passes(count, first=first):
+            stand_in.say(line)
+        turn_until(app, lambda: held.model.passes_read() == first + count - 1)
         laid_out.append(_foot(window)[2])
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
-    assert laid_out == ["Simulating, batch 6,111 of 10,000. Settings are locked.",
-                        "Simulating, batch 6,888 of 10,000. Settings are locked."], laid_out
+    assert laid_out == ["Training, pass 11. Settings are locked.", "Training, pass 88. Settings are locked."], laid_out
     font, equal, small = fonts.inter("small", tabular=True), QFont.Tag.fromString("tnum"), fonts.inter("small")
     assert font.isFeatureSet(equal)
     assert (font.family(), font.pixelSize(), font.weight()) == (small.family(), small.pixelSize(), small.weight())
@@ -1400,7 +1398,7 @@ def test_the_foot_says_each_state_of_a_run_in_its_words(tmp_path, monkeypatch):
     rail at any moment, whatever its parent."""
     from PySide6.QtCore import QTimer
     from core.artifacts import default_store
-    from core.gui.run.model import SILENCE_NEEDS_YOU_S, SIMULATION_ROW, RunModel, RunSpec
+    from core.gui.run.model import RunSpec
     from core.SBI.fit_state import KeptNote
     from tests._fixtures import choose
     app = qt_app()
@@ -1435,50 +1433,38 @@ def test_the_foot_says_each_state_of_a_run_in_its_words(tmp_path, monkeypatch):
     choose(monkeypatch, words="Stop training")
     stand_in = StandIn(takes_stops=False)
     stand_in.kept_fit = KeptNote("k1", 3, False, True, 1)
-    start_run(host, stand_in, spec=_training_spec())
+    start_run(host, stand_in, spec=_set_spec())
     assert foot() == running_words("Running")
-    said(stand_in, _BUDGET, _ROTATING)
-    assert foot() == running_words("Computing the rotation")
-    said(stand_in, _ROTATED, _writing(folder))
-    stand_in.row(SIMULATION_ROW, 6_150, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == 6_150)
-    assert foot() == running_words("Simulating, batch 6,150 of 10,000")
-    clock.advance(SILENCE_NEEDS_YOU_S + 1)
+    said(stand_in, _runs.SETS_START)
+    assert foot() == running_words("Training, pass 1")
+    clock.advance(3 * _runs.PASS_S)
+    said(stand_in, *_runs.set_passes(3))
+    assert foot() == running_words("Training, pass 4")
+    clock.advance(3 * _runs.PASS_S)                  # a silence past twice the last pass's time
     held.tick()
     assert held.status.needs_you and foot() == ("warn", "Training needs you", held.status.needs_you, True)
-    said(stand_in, f"[checkpoint] complete: 10000 batches in {folder}. Safe to delete once the posterior is saved; "
-                   f"keeping it lets you retrain the flow without re-simulating.")
-    clock.advance(3780)
-    said(stand_in, _epoch(1, 0), _epoch(2, 1), _epoch(3, 2))
-    assert foot() == running_words("Fitting, epoch 3")
-    estimated = RunModel(_training_spec(), clock=clock, expected=(130, "about 130 epochs"))
-    for line in (_BUDGET, _ROTATING, _ROTATED, _writing(folder), _epoch(1, 0)):
-        estimated.feed([(line, "info")])
-    estimated.feed([(f"[checkpoint] complete: 10000 batches in {folder}. Safe to delete once the posterior is "
-                     f"saved; keeping it lets you retrain the flow without re-simulating.", "info"),
-                    (_epoch(2, 0), "info")])
-    assert estimated.doing() == "Fitting, epoch 2 of about 130", estimated.doing()
+    said(stand_in, "a line of the training")
     host.run_view.stop_button.click()
-    assert foot() == ("now", "Training is stopping", "Stopping: takes effect when this epoch ends, up to about 63 "
-                                                     "minutes.", True)
-    stand_in.say(_epoch(4, 3))
+    assert foot() == ("now", "Training is stopping", "Stopping: takes effect when this pass ends, up to about 75 "
+                                                     "seconds.", True)
+    stand_in.say("the line at which the stop is taken")
     turn_until(app, lambda: not held.is_live())
-    stopped = ("Thu 8 Oct, 20:15. The 20,480,000 simulations are kept; the training is kept up to epoch 3, so you can "
-               "resume it.")
+    stopped = "Thu 8 Oct, 19:09. The training is kept up to pass 3, so you can resume it."
     assert foot() == ("half", "Training stopped", stopped, True)
     seen()
     stand_in = StandIn()
-    start_run(host, stand_in, spec=_training_spec())
+    start_run(host, stand_in, spec=_set_spec())
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
-    assert foot() == ("done", "Training finished", "Thu 8 Oct, 20:15.", True)
+    assert foot() == ("done", "Training finished", "Thu 8 Oct, 19:09.", True)
     seen()
     stand_in = StandIn()
-    start_run(host, stand_in, spec=_training_spec())
-    said(stand_in, _BUDGET, _ROTATING, _ROTATED, _writing(folder))
+    start_run(host, stand_in, spec=_set_spec())
+    said(stand_in, _runs.SETS_START)
     stand_in.fail(RuntimeError("the run broke"))
     turn_until(app, lambda: not held.is_live())
-    assert foot() == ("err", "Training failed", "Thu 8 Oct, 20:15. No simulation was saved.", True)
+    assert foot() == ("err", "Training failed", "Thu 8 Oct, 19:09. No training was kept: no pass had been saved.",
+                      True)
     seen()
     prior = window.part("inference").prior_panel
     builds = StandIn(word="Prior build")
@@ -1675,7 +1661,6 @@ def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, mo
     stopped, with batches saved in a simulation set, the Training step says no batch to continue from, in the rail or
     in Home's table, after its end has been seen too: it trains on sets of recordings, and continues no training of
     today's design."""
-    import torch
     from core.gui.session import SbiSession
     from tests._fixtures import choose
     app = qt_app()
@@ -1695,29 +1680,25 @@ def test_the_chain_says_running_and_stopping_on_the_step_of_the_run(tmp_path, mo
     with running(inference.validate_panel):
         assert spoken("training", "checks") == ["Step 3, Training. Now: setting up", "Step 4, Checks. Now: running"]
     held.acknowledge(held.status.run)
-    folder = tmp_path / "simulations" / "_unnamed__20261003T030211"
-    folder.mkdir(parents=True)
-    torch.save({"batches_done": 6_150, "complete": False}, folder / "state.pt")
     text, stand_in = RunText(held), StandIn(takes_stops=False)
-    start_run(inference.posterior_panel, stand_in, spec=_training_spec())
-    for line in (_BUDGET, _ROTATING, _ROTATED, _writing(folder)):
-        stand_in.say(line)
-    turn_until(app, lambda: _writing(folder) in text.texts())
+    start_run(inference.posterior_panel, stand_in, spec=_set_spec())
+    stand_in.say(_runs.SETS_START)
+    turn_until(app, lambda: _runs.SETS_START in text.texts())
     assert spoken("training") == ["Step 3, Training. Now: running"]
-    choose(monkeypatch, words="Stop and keep the simulations")
+    choose(monkeypatch, words="Stop training")
     inference.posterior_panel.run_view.stop_button.click()
     assert spoken("training") == ["Step 3, Training. Now: stopping"]
     stand_in.say("a line of the run")
     turn_until(app, lambda: not held.is_live())
     setting_up = ["Step 3, Training. Now: setting up"]
-    assert (held.status.continue_from, spoken("training")) == (6_150, setting_up)
+    assert (held.status.continue_from, spoken("training")) == (None, setting_up)
     held.acknowledge(held.status.run)
     window.go_to("home")
     assert spoken("training") == setting_up and "batch" not in repr(_cells(home.steps_table)[2]), (
         _cells(home.steps_table)[2])
     held.forget_offers()                              # as the end of every test does
     inference.read_offers()
-    assert spoken("training") == setting_up, "a training of today's design is offered to continue"
+    assert spoken("training") == setting_up, "a training that kept nothing is offered to continue"
     window.hide()
 
 
@@ -1823,19 +1804,19 @@ def test_a_past_view_stands_beside_the_pages_own_run_and_holds_none_of_its_figur
     never in its place, and holds no figures. A training that finished with a figure leaves the figure on its page;
     an older training's past view opened then shows none, the figure staying the page's own, and the finished run's
     page is as it was: "Back to the form" gives the figures back, "How the run went" above them opening the finished
-    run's page. A training that then stops with batches kept keeps its page: an older run's past opened over it,
-    "Back to the form" and "How the run went" bring the stopped run's page back as it was at its end, with its
-    "Continue from batch N", and so does the stopped run's row, also once a run of another page has ended since,
-    while the stopped run's page still offers to continue it."""
-    import torch
+    run's page. A training on sets of recordings that then stops with a training kept keeps its page: an older run's
+    past opened over it, "Back to the form" and "How the run went" bring the stopped run's page back as it was at its
+    end, with its "Resume the training", and so does the stopped run's row, also once a run of another page has ended
+    since, while the stopped run's page still offers to resume it."""
     from core.artifacts import ArtifactStore, use_store
     from core.gui.panels.inference_tabs import InferPanel
-    from core.gui.run.model import SIMULATION_ROW
+    from tests._fixtures import build_fit_record
+    from tests._runs import note
     app = qt_app()
     held, _clock = _on_the_runs_clock(tmp_path)
     folder, root = tmp_path / "runs", tmp_path / "Artifacts"
     older = "20261001T120000-training"
-    with use_store(ArtifactStore(root)):
+    with use_store(ArtifactStore(root)) as store:
         _ended_history(folder, older, root, outcome="finished", acknowledged=True, started=_at(1, 12, 0),
                        ended=_at(2, 12, 0), stage="Saving", fit=None)
         window = build_window()
@@ -1843,7 +1824,7 @@ def test_a_past_view_stands_beside_the_pages_own_run_and_holds_none_of_its_figur
         try:
             _shown_off_screen(window)
             text, finished = RunText(held), StandIn()
-            start_run(host, finished, spec=_training_spec(), provide_fig_sink=True)
+            start_run(host, finished, spec=_set_spec(), provide_fig_sink=True)
             finished.figure("the loss by epoch")
             turn_until(app, lambda: host.figure_stack.count() == 1)
             finished.release()
@@ -1865,40 +1846,37 @@ def test_a_past_view_stands_beside_the_pages_own_run_and_holds_none_of_its_figur
             assert (host.results.currentWidget() is host.run_view, host.run_view.sentence.text()) == (
                 True, own), "How the run went did not open the page's own run"
 
-            sets = tmp_path / "simulations" / "_unnamed__20261008T190211"
-            sets.mkdir(parents=True)
-            torch.save({"batches_done": 6_150, "complete": False}, sets / "state.pt")
             stopped = StandIn()
-            start_run(host, stopped, spec=_training_spec())
-            for line in (_BUDGET, _ROTATING, _ROTATED, _writing(sets)):
+            stopped.kept_fit = note(build_fit_record(store, passes=3), 3)
+            start_run(host, stopped, spec=_set_spec())
+            for line in (_runs.SETS_START, *_runs.set_passes(3)):
                 stopped.say(line)
-            stopped.row(SIMULATION_ROW, 6_150, 10_000)
-            turn_until(app, lambda: held.model.batches_done() == 6_150)
+            turn_until(app, lambda: held.model.passes_read() == 3)
             held.request_stop()
             turn_until(app, lambda: not held.is_live())
             run, page = held.status.run, host.run_view
 
             def offered():
-                return (host.results.currentWidget() is page, page.mode, page.continue_button.isVisibleTo(page),
-                        page.continue_button.text())
+                return (host.results.currentWidget() is page, page.mode, page.resume_button.isVisibleTo(page),
+                        page.resume_button.text())
 
-            assert offered() == (True, "ended", True, "Continue from batch 6,150"), offered()
+            assert offered() == (True, "ended", True, "Resume the training"), offered()
             _open_last_run(window, older)
             assert host.results.currentWidget() is host.past_view
             host.past_view.back_button.click()
             assert (host.results.currentWidget() is host.figures, host.run_view.how_link.isVisibleTo(host)) == (
                 True, True), "Back to the form left the stopped run's page out of reach"
             host.run_view.how_link.click()
-            assert offered() == (True, "ended", True, "Continue from batch 6,150"), (
+            assert offered() == (True, "ended", True, "Resume the training"), (
                 "How the run went did not bring back the stopped run's page and its offer", offered())
             _open_last_run(window, older)
             _open_last_run(window, run)
-            assert offered() == (True, "ended", True, "Continue from batch 6,150"), (
+            assert offered() == (True, "ended", True, "Resume the training"), (
                 "the stopped run's row did not bring back its page and its offer", offered())
             with running(window.panel(InferPanel)):
                 pass
             _open_last_run(window, run)
-            assert offered() == (True, "ended", True, "Continue from batch 6,150"), (
+            assert offered() == (True, "ended", True, "Resume the training"), (
                 "once another page's run had ended, the stopped run's row lost its page and its offer", offered())
         finally:
             window.hide()
@@ -1920,7 +1898,7 @@ def test_during_a_training_a_row_of_an_earlier_training_leaves_the_live_page_in_
         _ended_history(folder, earlier, root, started=_at(1, 12, 0))
         try:
             _shown_off_screen(window)
-            with running(host, spec=_training_spec()):
+            with running(host, spec=_set_spec()):
                 run = held.status.run
                 _open_last_run(window, earlier)
                 assert (window.current_place(), host.results.currentWidget() is host.run_view, host.run_view.mode,
@@ -7361,7 +7339,7 @@ def test_enter_presses_the_button_that_shows_the_ring(tmp_path, monkeypatch):
         assert window.current_place() != ("home", None), "Enter did not press Home's main button"
         stand_in = StandIn()
         window.go_to("inference", "infer")
-        with running(panel, stand_in, spec=_training_spec(place=("inference", "infer"))):
+        with running(panel, stand_in, spec=_set_spec(place=("inference", "infer"))):
             stop = panel.run_view.stop_button
             _ring_on(stop)
             forget_asked()
@@ -7442,7 +7420,7 @@ def test_a_held_enter_cannot_land_on_the_stop_button(tmp_path, monkeypatch):
         _ring_on(button)
         _a_repeat(button)
         assert pressed == [], "a repeat pressed the button"
-        button.clicked.connect(lambda: start_run(panel, stand_in, spec=_training_spec(place=("inference", "infer"))))
+        button.clicked.connect(lambda: start_run(panel, stand_in, spec=_set_spec(place=("inference", "infer"))))
         forget_asked()
         QTest.keyClick(button, Qt.Key_Return)
         assert pressed == [1] and controller().is_live(), "Enter did not start the run"
@@ -7676,7 +7654,7 @@ def test_a_start_taken_back_leaves_what_a_page_said_as_it_was(tmp_path):
 
     before = said()
     with pytest.raises(TypeError), a_worker_that_cannot_be_made():
-        start_run(runner, StandIn(), spec=_training_spec(place=("inference", "infer")))
+        start_run(runner, StandIn(), spec=_set_spec(place=("inference", "infer")))
     assert not controller().is_live()
     assert said() == before
     assert before[0] != NOT_READ_YET_TEXT

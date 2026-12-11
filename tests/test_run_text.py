@@ -1057,12 +1057,11 @@ def _training_history(folder, run, records_root, *, day=3, **changed) -> Path:
     """A training's history file in ``folder``, of the records folder ``records_root``, begun on the ``day`` of
     October 2026 at 01:00, as the window wrote it: still running, in its simulation, at batch 6,150 of 10,000, unless
     ``changed`` says otherwise. The file's path."""
-    from core.gui.panels.inference.base import TRAINING_STAGES
+    from tests._runs import TODAYS_STAGES
     from core.gui.run import history
     record = {"id": run, "word": "Training", "name": "retrain_3", "place": ["inference", "training"],
               "records_root": str(records_root), "started": _at(day, 1), "outcome": "running",
-              "stage": "Simulation", "stages": [[stage.name, list(stage.begins), stage.counts]
-                                                for stage in TRAINING_STAGES],
+              "stage": "Simulation", "stages": TODAYS_STAGES,
               "simulation_set": {"folder": "eda5c2a1e468", "batches": 10_000, "at_start": 0, "at_end": 6_150,
                                  "per_batch": 2_048}}
     record.update(changed)
@@ -1529,37 +1528,6 @@ def test_the_history_of_an_ended_run_is_amended_through_one_public_call(tmp_path
     assert controller() is held
 
 
-def test_an_amendment_of_a_run_the_controller_holds_stands_when_its_end_is_seen(tmp_path):
-    """An acceptance written into the history of the ended run the controller still holds stands through every later
-    write of that run's end: its end seen, then the training its stop kept discarded. A run still live is answered on
-    its page, never amended."""
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import SCOPE_WHOLE, Clock, StandIn, at, controller_on, masked_line, note, start_run
-    from tests._runs import training_spec, turn_until
-    app = qt_app()
-    held = controller_on(tmp_path, Clock(at(8, 12, 0)))
-    spec = training_spec(facts={"model": "NADROWSKI", "observation": "chi", "narrowed": False, "network": (256, 10),
-                                "cadence": 50, "audit": {"id": "20261002T081500", "fraction": 0.379, "batches": 100}})
-    stand_in = StandIn()
-    stand_in.kept_fit = note("20261008T120500")
-    start_run(build_run_host(), stand_in, spec=spec)
-    assert stand_in.started.wait(5)
-    run = held.status.run
-    stand_in.say(masked_line(417, 1000, 3, SCOPE_WHOLE))
-    turn_until(app, lambda: held.model.comparison() is not None)
-    assert held.amend(run, _accept) is None, "a run still live was amended"
-    held.request_stop()
-    turn_until(app, lambda: not held.is_live(), 10.0)
-    assert held.amend(run, _accept)["health"]["comparison"]["accepted"] == _ACCEPTED
-    held.acknowledge(run)
-    held.discard(run)
-    record = history.read(tmp_path / "runs" / f"{run}.json")
-    assert record["acknowledged"] is True and record["fit"]["discarded"] is True, record
-    assert record["health"]["comparison"]["accepted"] == _ACCEPTED
-    assert record["health"]["comparison"]["state"] == "Look closer"
-
-
 def test_a_sets_runs_are_found_by_its_id_whatever_its_folders_spelling(tmp_path):
     """The runs of a simulation set are found by the set's id, oldest first, however the folder was spelled: its
     slashes either way, a slash at its end, another drive and its letter in another case; a run of another set, or of
@@ -1578,27 +1546,3 @@ def test_a_sets_runs_are_found_by_its_id_whatever_its_folders_spelling(tmp_path)
     assert history.runs_for_set_id(folder, "000000000000") == [] and history.runs_for_set_id(folder, "") == []
     assert [one["id"] for one in history.runs_for(folder, r"C:\Users\J\PRISM\Artifacts\simulations\eda5c2a1e468")] \
         == ["20261003T080000-training"], "the whole path's match changed"
-
-
-def test_a_second_training_on_one_set_still_hears_the_first(tmp_path):
-    """A second training on one simulation set hears the failed simulations the first counted, through the set's runs
-    as the set's folder names them: its health counts them over both runs."""
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, at, controller_on, start_run, training_spec, turn_until, writing
-    app = qt_app()
-    held = controller_on(tmp_path, Clock(at(8, 12, 0)))
-    folder = r"C:\Users\J\PRISM\Artifacts\simulations\eda5c2a1e468"
-    total = ("[patho] run total: 2,000 pathological of 100,000 simulated trajectories (2.0000%) -- 2,000 non-finite, 0 "
-             "exactly constant, 0 over 1e+15")
-    for lines in ((writing(folder), total), (writing(folder),)):
-        stand_in = StandIn()
-        start_run(build_run_host(), stand_in, spec=training_spec())
-        assert stand_in.started.wait(5)
-        for line in lines:
-            stand_in.say(line)
-        turn_until(app, lambda: held.model.simulation_folder() == folder and len(held.model.health()) > 0)
-        turn_until(app, lambda: lines[-1] != total or held.model.failed() is not None)
-        heard = held.model.health()[0]
-        stand_in.release()
-        turn_until(app, lambda: not held.is_live(), 10.0)
-    assert heard.now == "2.0 % over 2 runs", heard

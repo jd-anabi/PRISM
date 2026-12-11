@@ -26,8 +26,8 @@ from core.gui import texts
 from core.gui.run import model, readings
 from core.gui.run.model import FIT_ENDED, SIMULATION_ROW, RunModel, RunSpec, Stage
 from tests import _runs
-from tests._runs import (at as _at, controller_on as _controller_on, epoch_line as _epoch,
-                         stops_off_the_windows_thread, training_spec)
+from tests._runs import (at as _at, controller_on as _controller_on, set_spec,
+                         stops_off_the_windows_thread)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -52,8 +52,6 @@ _TRAINING = (Stage("Rotation", ("rotation_begins",)),
              Stage("Saving", (FIT_ENDED, "sbi_converged")))
 # The stages of a run of another kind than a training, begun by lines of its own (``_other_rows``)
 _PARTS = (Stage("Checks"), Stage("Part one", ("part_one",)), Stage("Part two", ("part_two",)))
-# what the window is told of a training's expected epochs, and where the number comes from
-_EXPECTED = (130, "about 130 epochs: the last training of this kind, retrain_aug, ran 130")
 
 # One line of each row, as the engine writes it.
 _LINES = {
@@ -161,11 +159,6 @@ _LINES = {
     "sets_average_written": "[sets] every recording a check reads is read by all 3 members' encoders: its sizes are "
                             "the members' least over 3, frames 4,096, recordings 12.",
 }
-# One line of each of the rows ``_other_rows`` adds: a run of another kind than a training, whose stages begin with
-# lines of its own.
-_OTHER = {"part_one": "Part one begins.", "part_two": "Part two begins."}
-
-
 def _other_rows(monkeypatch):
     """The rows of a run of another kind than a training, added to the table of the engine's lines for one test: no
     page of the window starts such a run now, and the model still reads one -- stages begun by a line."""
@@ -210,13 +203,12 @@ class _Clock:
 
 
 def _training(word="Training", **changed) -> RunSpec:
-    """A training as the model reads it: the page's own spec (tests/_runs.py), with the four fields these tests have
-    always read set back to what they were -- no stop button, no kinds of record, no tries again, and the facts of a
-    training with the graphics card's limit and without the page's own two (whether it rotates, the batches between two
-    saves) -- so that it is the very spec they had. A test that wants another passes it, whole, in ``changed``."""
-    return training_spec(word, **{"stop_button": "", "kinds": (), "retries": False,
-                                  "facts": {"model": "NADROWSKI", "observation": "chi", "narrowed": False,
-                                            "network": (256, 10), "memory_limit": 6.0}, **changed})
+    """A training on sets of recordings as the model reads it: the page's own spec (tests/_runs.py), with three fields
+    set as these tests read them -- no stop button, no kinds of record, no tries again -- and the graphics card's limit
+    among its facts. A test that wants another passes it, whole, in ``changed``."""
+    spec = set_spec(word)
+    return set_spec(word, **{"stop_button": "", "kinds": (), "retries": False,
+                             "facts": {**spec.facts, "memory_limit": 6.0}, **changed})
 
 
 def _load() -> RunSpec:
@@ -245,37 +237,6 @@ def _status(text, row=1):
 
 def _status_line(run) -> list:
     return [(word.name, word.marker, word.word) for word in run.stage_line()]
-
-
-def _simulating(run, clock, *, writing=True):
-    """A training brought to its simulation: the budget, the rotation, the set's first line and its first frame."""
-    _feed(run, _LINES["budget"], _LINES["rotation_begins"])
-    clock.advance(90)
-    _feed(run, _LINES["rotation_done"])
-    clock.advance(9)
-    if writing:
-        _feed(run, _LINES["simulation_writing"])
-    run.rows([_frame(0)])
-
-
-def _fitting(run, clock):
-    """A training brought to its fit: simulated, the set complete."""
-    _simulating(run, clock)
-    clock.advance(60)
-    run.rows([_frame(10_000)])
-    _feed(run, _LINES["simulation_complete"])
-
-
-def _resumed(run, clock, progress="best validation loss -3.412, 2 passes since the best", passes=40):
-    """A kept training resumed and brought to its fit: its resume line, its complete simulation set read back (four
-    minutes) with the rotation it carries."""
-    _feed(run, f"[fit] resuming the kept training 20261011T121000 after pass {passes} ({progress}); its simulation "
-               f"set is read back first.", _LINES["budget"],
-          _LINES["rotation_reused"].replace("batches)", "batches — COMPLETE, so generation will be skipped)"),
-          f"[checkpoint] resuming at batch 10000/10000 from {_FOLDER} (reusing the stored rotation V)")
-    clock.advance(240)
-    run.rows([_frame(10_000)])
-    _feed(run, _LINES["simulation_complete"])
 
 
 # ── the table ──
@@ -511,108 +472,6 @@ def test_a_line_no_row_matches_is_text_and_never_an_error():
     assert (_status_line(run), run.epochs(), run.messages(), run.state) == (before, (), (), "running")
 
 
-def test_the_kept_trainings_lines_are_never_read_as_an_epoch():
-    """The lines of the training kept as it goes say "pass" and hold numbers, and share the record's opening; none
-    is read as an epoch. A window stop taken at a pass's save is said before that pass's record, which the training
-    then says once while it handles the stop: the epochs read and the kept training's passes agree."""
-    kept = [name for name in readings.NAMES
-            if name.startswith("fit_") and name not in ("fit_epoch", "fit_saving_off", "fit_not_kept")]
-    assert len(kept) == 17
-    for name in kept:
-        assert readings.read(_LINES[name], "info").name == name
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock)
-    _fitting(run, clock)
-    _feed(run, *(_LINES[name] for name in kept))
-    assert run.epochs() == () and run.stage == "Fitting"
-    for epoch in (1, 2):
-        clock.advance(3780)
-        _feed(run, f"[fit] saved after pass {epoch}.", _epoch(epoch, since=0))
-    clock.advance(3780)                             # the stop is taken at the third save's line, before it is said
-    _feed(run, _epoch(3, since=1), "[fit] the training stopped after pass 3 and is kept as fit 20261011T121000 "
-                                   "(stopped on purpose).")
-    note = SimpleNamespace(id="20261011T121000", passes=3, resumed=False, saved_here=True, processes=1)
-    run.ended("stopped", kept_fit=note)
-    assert [record.epoch for record in run.epochs()] == [1, 2, 3] and run.epochs()[-1].epoch == note.passes
-    assert run.kept_fit is note
-    assert ("Training saved", "after epoch 3", "Fine") in [tuple(vars(row).values()) for row in run.health()]
-
-
-def test_a_training_reads_through_its_stages_with_their_words(monkeypatch):
-    """A training's stage line: each stage "To come" until the line that begins it, "Now" while it runs, then its
-    words when done: the rotation "Done", or "Reused from the saved simulation set" when a continued set carries it,
-    "The parent posterior's" for a narrowing round, "Off" when the page says the training is not rotated or the
-    rotation is passed over; the simulation "Done, 20,480,000 simulations", or "Not needed: the saved simulations
-    are used" when the set was complete; the fit "Now, about 63 minutes per epoch" once it has a pace, from its
-    records or, when the training library writes none, from the gaps between its counter's values. Saving begins at
-    the record whose count since the best reaches the patience, at the record past the epoch limit, or at the
-    training library's own word that it converged."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock)
-    assert (run.state, run.stage) == ("starting", None)
-    assert _status_line(run) == [("Rotation", "later", "To come"), ("Simulation", "later", "To come"),
-                                 ("Fitting", "later", "To come"), ("Saving", "later", "To come")]
-    _feed(run, _LINES["budget"])
-    assert (run.state, run.stage, run.began_after_first()) == ("running", None, False)
-    _feed(run, _LINES["rotation_begins"])
-    assert run.stage == "Rotation" and _status_line(run)[0] == ("Rotation", "now", "Now")
-    _feed(run, _LINES["rotation_done"])
-    assert _status_line(run)[0] == ("Rotation", "done", "Done")
-    _feed(run, _LINES["simulation_writing"])
-    run.rows([_frame(0)])
-    assert run.stage == "Simulation" and run.began_after_first() and run.simulation_folder() == _FOLDER
-    assert _status_line(run)[:2] == [("Rotation", "done", "Done"), ("Simulation", "now", "Now")]
-    run.rows([_frame(10_000)])
-    _feed(run, _LINES["simulation_complete"])
-    assert run.stage == "Fitting" and run.batches_done() == 10_000
-    assert _status_line(run)[1:3] == [("Simulation", "done", "Done, 20,480,000 simulations"),
-                                      ("Fitting", "now", "Now")]
-    _feed(run, _epoch(1, took=3780.0))
-    assert _status_line(run)[2] == ("Fitting", "now", "Now, about 63 minutes per epoch")
-    _feed(run, *(_epoch(n, since=max(0, n - 3)) for n in range(2, 24)))
-    assert run.stage == "Saving" and run.best_epoch() == 3, "the count since the best reached the patience"
-    assert _status_line(run)[2:] == [("Fitting", "done", "Done"), ("Saving", "now", "Now")]
-    run.ended("finished")
-    assert _status_line(run)[3] == ("Saving", "done", "Done") and run.axis() is None
-
-    unrotated = RunModel(_training(facts={"rotated": False}), clock=clock)
-    assert _status_line(unrotated)[0] == ("Rotation", "none", "Off")
-    passed = RunModel(_training(), clock=clock)
-    _feed(passed, _LINES["budget"], _LINES["simulation_writing"])
-    assert _status_line(passed)[:2] == [("Rotation", "none", "Off"), ("Simulation", "now", "Now")]
-
-    continued = RunModel(_training(), clock=clock)
-    _feed(continued, _LINES["budget"], _LINES["rotation_reused"], _LINES["simulation_resuming"])
-    assert _status_line(continued)[:2] == [("Rotation", "done", "Reused from the saved simulation set"),
-                                           ("Simulation", "now", "Now")]
-    assert continued.batches_done() == 236
-    narrowing = RunModel(_training(), clock=clock)
-    _feed(narrowing, _LINES["budget"], _LINES["rotation_parent"])
-    assert _status_line(narrowing)[0] == ("Rotation", "done", "The parent posterior's")
-    complete = RunModel(_training(), clock=clock)
-    _feed(complete, _LINES["budget"], _LINES["rotation_reused"].replace("batches)", "batches — COMPLETE, so "
-                                                                                    "generation will be skipped)"),
-          f"[checkpoint] resuming at batch 10000/10000 from {_FOLDER} (reusing the stored rotation V)",
-          _LINES["simulation_complete"])
-    assert _status_line(complete)[1] == ("Simulation", "done", "Not needed: the saved simulations are used")
-
-    limited = RunModel(_training(epoch_limit=5), clock=clock)
-    _fitting(limited, clock)
-    _feed(limited, *(_epoch(n, since=0) for n in range(1, 6)))
-    assert limited.stage == "Fitting"
-    _feed(limited, _epoch(6, since=0))
-    assert limited.stage == "Saving", "the record past the epoch limit"
-    converged = RunModel(_training(patience=None), clock=clock)
-    _fitting(converged, clock)
-    converged.rows([_status("Training neural network. Epochs trained: 1")])
-    assert converged.stage == "Fitting" and _status_line(converged)[2] == ("Fitting", "now", "Now")
-    clock.advance(3780)                              # the library's counter, with no record: its pace from the gaps
-    converged.rows([_status("Training neural network. Epochs trained: 2")])
-    assert _status_line(converged)[2] == ("Fitting", "now", "Now, about 63 minutes per epoch")
-    converged.rows([_status("Neural network successfully converged after 131 epochs.")])
-    assert converged.stage == "Saving"
-
-
 def test_a_run_with_no_stages_says_and_times_the_count_of_its_driving_row():
     """A run with no stages whose progress row counts says its count, "<done> of <total>", and has a time axis from
     its start by the simulation's rule on that row: no end until enough steps are timed, then a firm one at its own
@@ -641,39 +500,6 @@ def test_a_run_with_no_stages_says_and_times_the_count_of_its_driving_row():
             clock.advance(30)
 
 
-def test_once_a_run_has_ended_nothing_begins_or_moves_a_stage(monkeypatch):
-    """An end is the last word on the stage line. A finished run's stages all read done but those passed over,
-    among them the saving after a fit the training library counted without a record and ended at its limit
-    without a word; and a line, a row or a record that would begin or end a stage, read after any end, moves nothing
-    and raises nothing."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    finished = RunModel(_training(patience=None), clock=clock)
-    _fitting(finished, clock)
-    finished.rows([_status("Training neural network. Epochs trained: 300")])
-    finished.ended("finished")
-    before = (finished.stage, _status_line(finished))
-    _feed(finished, "Neural network successfully converged after 131 epochs.", _LINES["simulation_complete"])
-    finished.rows([_status("Neural network successfully converged after 131 epochs.")])
-    assert (finished.stage, _status_line(finished)) == before, "nothing moves after the end"
-    assert before == ("Fitting", [("Rotation", "done", "Done"), ("Simulation", "done", "Done, 20,480,000 simulations"),
-                                  ("Fitting", "done", "Done"), ("Saving", "done", "Done")])
-    for outcome, word in (("stopped", "Stopped"), ("failed", "Failed")):
-        cut = RunModel(_training(), clock=clock)
-        _simulating(cut, clock)
-        cut.ended(outcome)
-        _feed(cut, _LINES["simulation_complete"], _epoch(1, since=20))
-        assert (cut.stage, _status_line(cut)) == ("Simulation", [
-            ("Rotation", "done", "Done"), ("Simulation", "half", word), ("Fitting", "later", "To come"),
-            ("Saving", "later", "To come")]), outcome
-    _other_rows(monkeypatch)
-    cell = RunModel(RunSpec("Study", ("inference", "checks"), name="cell_a", stages=_PARTS), clock=clock)
-    _feed(cell, "Writing record 20261008T190211 at C:\\x")
-    cell.ended("stopped")
-    _feed(cell, _OTHER["part_one"])
-    assert _status_line(cell) == [("Checks", "half", "Stopped"), ("Part one", "later", "To come"),
-                                  ("Part two", "later", "To come")]
-
-
 def test_a_stop_asked_while_starting_still_lets_the_first_stage_begin(monkeypatch):
     """A stop asked for before the run's first line (the window closed while the run starts) does not keep its first
     stage from beginning with that line, so the stage the stop cuts short is the one drawn stopped."""
@@ -688,483 +514,6 @@ def test_a_stop_asked_while_starting_still_lets_the_first_stage_begin(monkeypatc
     cell.ended("stopped")
     assert _status_line(cell) == [("Checks", "half", "Stopped"), ("Part one", "later", "To come"),
                                   ("Part two", "later", "To come")]
-
-
-def test_each_state_says_its_sentence(monkeypatch):
-    """One sentence says where the run stands, in the words the page uses: starting, the rotation, the simulation
-    with its pace and its end, the fit before its first epoch (with the pace of an earlier training of this size
-    when there is one), the fit with its epoch of the expected ones, past the estimate, and the saving. A time
-    within seven days carries its weekday and no year, any other its year. A run of another kind says its stage;
-    a stop asked for and an end each say theirs, and the stage an end
-    cuts short is drawn half done, with the end's word."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock)
-    assert run.sentence() == "Training retrain_3 is starting."
-    _feed(run, _LINES["budget"], _LINES["rotation_begins"])
-    assert run.sentence() == "The rotation is being computed before any simulation."
-    clock.set(_at(8, 19, 3, 41))
-    _feed(run, _LINES["rotation_done"])
-    assert run.sentence() == "Training retrain_3 is starting."
-    clock.set(_at(8, 19, 3, 50))
-    _feed(run, _LINES["simulation_writing"])
-    run.rows([_frame(0)])
-    assert run.sentence() == "Simulating: batch 0 of 10,000."
-    clock.advance(57_715)                            # 9.7 s a batch from here
-    run.rows([_frame(5_950)])
-    clock.advance(1_940)
-    run.rows([_frame(6_150)])
-    assert clock() == _at(9, 11, 38, 5)
-    assert run.sentence() == ("Simulating: batch 6,150 of 10,000, 9.7 s per batch; the simulations should be done by "
-                              "Fri 9 Oct, 22:00.")
-    run.stopping(True)
-    assert (run.state, run.sentence()) == ("stopping", "Stopping: the finished batches are being saved.")
-    run.stopping(False)
-    assert run.state == "running" and run.sentence().startswith("Simulating: batch 6,150 of 10,000")
-
-    clock = _Clock(_at(8, 19, 3, 50))
-    slow = RunModel(_training(), clock=clock)
-    _feed(slow, _LINES["budget"], _LINES["simulation_writing"])
-    slow.rows([_frame(0)])
-    clock.advance(40_000)                            # 200 s a batch: the end is more than a week away
-    slow.rows([_frame(200)])
-    assert slow.sentence() == ("Simulating: batch 200 of 10,000, 200.0 s per batch; the simulations should be done "
-                               "by 31 Oct 2026, 22:37.")
-
-    def estimate(per, size):
-        return (3780.0, "the last training of this size, retrain_aug, took about 63 minutes per epoch") \
-            if per == "epoch" else None
-
-    for given, said, bound in ((None, "", "."), (estimate, " At this size an epoch last took about 63 minutes.",
-                                                 ", up to about 63 minutes.")):
-        clock = _Clock(_at(8, 19, 2, 11))
-        fitting = RunModel(_training(), clock=clock, estimate=given)
-        _fitting(fitting, clock)
-        assert fitting.sentence() == ("The simulations are done. The fit has started; its first epoch has not "
-                                      "finished." + said)
-        fitting.stopping(True)                       # no epoch measured: the bound is the history's, or none
-        assert fitting.sentence() == "Stopping: takes effect when this epoch ends" + bound
-
-    for expected, of in ((_EXPECTED, " of about 130"), (None, "")):
-        clock = _Clock(_at(8, 19, 2, 11))
-        fitting = RunModel(_training(), clock=clock, expected=expected)
-        _fitting(fitting, clock)
-        _feed(fitting, *(_epoch(n, since=n % 5) for n in range(1, 63)))
-        clock.set(_at(11, 12, 10, 30))
-        assert fitting.sentence() == f"Now: Sun 11 Oct, 12:10, running 65 hours, epoch 62{of}."
-        fitting.stopping(True)
-        assert fitting.sentence() == "Stopping: takes effect when this epoch ends, up to about 63 minutes."
-    clock = _Clock(_at(8, 19, 2, 11))
-    young = RunModel(_training(), clock=clock)
-    _fitting(young, clock)
-    _feed(young, _epoch(1, took=600.0))
-    clock.set(_at(8, 19, 47, 50))
-    assert young.sentence() == "Now: Thu 8 Oct, 19:47, running 45 minutes, epoch 1."
-
-    clock = _Clock(_at(13, 9, 3, 51))                # the fit begins at 09:06:30, after the simulation's lines
-    past = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _fitting(past, clock)
-    assert clock() == _at(13, 9, 6, 30)
-    for n in range(1, 153):
-        took = 600.0 if n <= 142 else 3780.0
-        clock.advance(took)
-        _feed(past, _epoch(n, since=n % 3, took=took))
-        if n == 130:
-            assert past.sentence().endswith("epoch 130 of about 130.")
-        if n == 140:                                 # past the estimate, still inside its range
-            assert clock() == _at(14, 8, 26, 30)
-            assert past.sentence() == ("Epoch 140. The estimate was about 130. The fit ends by itself 20 epochs after "
-                                       "its last improvement: not before Wed 14 Oct, 11:26.")
-            axis = past.axis()                       # the range would end at epoch 150; it cannot end before 158
-            assert axis.end_from == axis.end_by == clock() + timedelta(seconds=18 * 600) > axis.now, "not late yet"
-    assert clock() == _at(14, 19, 16, 30)
-    assert past.sentence() == ("Epoch 152. The estimate was about 130. The fit ends by itself 20 epochs after its last "
-                               "improvement: not before Thu 15 Oct, 14:10.")
-    _feed(past, _epoch(153, since=20))
-    assert past.sentence() == "The fit ended after 153 epochs. The posterior is being saved."
-    converged = RunModel(_training(), clock=clock)
-    _fitting(converged, clock)
-    converged.feed([("Neural network successfully converged after 131 epochs.", "info")])
-    assert converged.sentence() == "The fit ended after 131 epochs. The posterior is being saved."
-
-    _other_rows(monkeypatch)
-    cell = RunModel(RunSpec("Study", ("inference", "checks"), name="cell_a", stages=_PARTS), clock=clock)
-    assert cell.sentence() == "Study cell_a is starting."
-    _feed(cell, "Writing record 20261008T190211 at C:\\x")
-    assert cell.sentence() == "Study cell_a is running: Checks."
-    _feed(cell, _OTHER["part_one"])
-    assert cell.sentence() == "Study cell_a is running: Part one."
-    assert _status_line(cell) == [("Checks", "done", "Done"), ("Part one", "now", "Now"),
-                                  ("Part two", "later", "To come")]
-    card = RunModel(RunSpec("Card test", ("inference", "checks")), clock=clock)
-    card.set_stage("Simulation")
-    assert (card.stage, card.sentence()) == ("Simulation", "Card test is running: Simulation.")
-
-    for outcome, said, simulation in (
-            ("finished", "Training retrain_3 finished.", ("done", "Done, 20,480,000 simulations")),
-            ("stopped", "Training retrain_3 was stopped.", ("half", "Stopped")),
-            ("failed", "Training retrain_3 failed.", ("half", "Failed")),
-            ("not seen to end", "Training retrain_3 was not seen to end.", ("half", "Not seen to end"))):
-        ending = RunModel(_training(), clock=clock)
-        _feed(ending, _LINES["budget"], _LINES["simulation_writing"])
-        ending.ended(outcome)
-        assert (ending.state, ending.outcome, ending.sentence()) == ("ended", outcome, said)
-        assert _status_line(ending)[:2] == [("Rotation", "none", "Off"), ("Simulation", *simulation)], outcome
-    with pytest.raises(ValueError):
-        RunModel(_training(), clock=clock).ended("vanished")
-    assert model.IDLE.state == "idle" and not model.IDLE.live and not model.IDLE.unacknowledged_end
-    assert [model.RunStatus(state=state).live for state in model.STATES] == [
-        False, True, True, True, True, False, False, False]
-    assert model.RunStatus(state="ended", outcome="failed").unacknowledged_end
-    assert not model.RunStatus(state="ended", acknowledged=True).unacknowledged_end
-    assert model.RunStatus(state="not_seen").unacknowledged_end
-    spec = _training()
-    called = spec.with_call(len, ["a"], {"b": 1})
-    assert (called.fn, called.args, called.kwargs, called.name, spec.fn) == (len, ("a",), {"b": 1}, "retrain_3", None)
-
-
-def test_the_simulations_end_is_firm_and_paced_on_the_last_two_hundred_batches():
-    """The simulation's end is firm: earliest and latest both now plus the batches left at the pace of the newest
-    200 batches of this try, recomputed at every look, so it is never late. Until 20 batches are timed the pace is
-    the history's for this size, and with none no end is known. A continued set times from where it resumed, and
-    counts the saves it passes from there. Every moment carries its zone, so the time axis can draw them."""
-    from core.gui.widgets.time_axis import axis_layout
-    clock = _Clock(_at(8, 19, 3, 50))
-    run = RunModel(_training(), clock=clock)
-    _feed(run, _LINES["budget"], _LINES["simulation_writing"])
-    run.rows([_frame(0)])
-    axis = run.axis()
-    assert (axis.start, axis.now, axis.end_from, axis.end_by, axis.unknown) == (
-        _at(8, 19, 3, 50), _at(8, 19, 3, 50), None, None, "No end time yet: the first batches are being timed.")
-    clock.advance(19 * 30)
-    run.rows([_frame(19)])
-    assert run.axis().end_by is None, "19 batches are not yet timed"
-    clock.advance(30)
-    run.rows([_frame(20)])
-    assert run.axis().end_by == clock() + timedelta(seconds=9_980 * 30.0)
-    clock.advance(279 * 20)                          # to 299 at 20 s a batch, one of 100 s, then 200 at 9.7 s
-    run.rows([_frame(299)])
-    clock.advance(100)
-    run.rows([_frame(300)])
-    clock.advance(1_940)
-    run.rows([_frame(500)])
-    axis = run.axis()                                # batches 300 to 500 exactly: one more would take in the slow one
-    assert axis.end_from == axis.end_by == clock() + timedelta(seconds=9_500 * 9.7) and axis.unknown == ""
-    clock.advance(600)                               # no batch for ten minutes: the end moves on with the clock
-    later = run.axis()
-    assert later.end_by == clock() + timedelta(seconds=9_500 * 9.7) and later.end_by > later.now
-    assert all(moment.tzinfo is not None for moment in (later.start, later.now, later.end_from, later.end_by))
-    assert axis_layout(later.start, later.now, later.end_from, later.end_by, 600, len)["late"] is False
-
-    asked = []
-
-    def estimate(per, size):
-        asked.append((per, size))
-        return (9.7, "the last training of this size, retrain_aug, took 9.7 s per batch") if per == "batch" else None
-
-    continued = RunModel(_training(facts={**_training().facts, "cadence": 50}), clock=clock, estimate=estimate)
-    _feed(continued, _LINES["budget"], _LINES["simulation_resuming"])
-    continued.rows([_frame(236)])
-    assert continued.axis().end_by == clock() + timedelta(seconds=(10_000 - 236) * 9.7), "the history's pace"
-    assert ("batch", {"per_batch": 2_048, "simulations": 20_480_000, "network": (256, 10)}) in asked
-    clock.advance(19 * 5)
-    continued.rows([_frame(255)])
-    assert continued.axis().end_by == clock() + timedelta(seconds=(10_000 - 255) * 9.7)
-    clock.advance(5)
-    continued.rows([_frame(256)])
-    assert continued.axis().end_by == clock() + timedelta(seconds=(10_000 - 256) * 5.0), "its own pace from 236"
-    assert (continued.batches_done(), continued.saves_passed()) == (256, 1), "resumed at 236: the save at 250"
-    assert len([a for a in asked if a[0] == "batch"]) == 1, "the history is read once for a size"
-    _feed(run, _LINES["stopping"])
-    assert run.axis() is not None and run.saves_passed() == 10, "a save passed at each 50 batches"
-
-
-def test_the_fits_end_is_a_range_one_patience_either_side_of_the_expected_epochs():
-    """The fit's end, from the median time of its newest ten epochs: it cannot end before its count since the best
-    reaches the patience; with the expected epochs, the range runs from the later of that and the expected epochs
-    less one patience to the expected epochs plus one patience; never past the epoch limit plus one. Before the
-    first epoch the pace is the history's for this size (none: no end is known); with no expected epochs only when
-    it cannot end before is said; past the range the axis is late, due at the record that closed it, or, with that
-    record missing, when it should have come."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    bare = RunModel(_training(), clock=clock)
-    _fitting(bare, clock)
-    began = clock()
-    axis = bare.axis()
-    assert (axis.start, axis.end_from, axis.end_by, axis.unknown) == (
-        began, None, None, "No end time yet: the first epoch has not finished.")
-
-    def estimate(per, size):
-        return (3780.0, "the last training of this size took about 63 minutes per epoch") if per == "epoch" else None
-
-    hour = timedelta(seconds=3780)
-    first = RunModel(_training(), clock=clock, estimate=estimate, expected=_EXPECTED)
-    _fitting(first, clock)
-    began = clock()
-    axis = first.axis()
-    assert (axis.start, axis.end_from, axis.end_by, axis.unknown) == (began, began + 110 * hour, began + 150 * hour, "")
-    assert axis.follows == "About 130 epochs: the last training of this kind, retrain_aug, ran 130."
-
-    clock = _Clock(_at(12, 5, 6, 51))                # the fit begins at 05:09:30, after the simulation's lines
-    alone = RunModel(_training(), clock=clock)
-    _fitting(alone, clock)
-    for n in range(1, 11):
-        clock.advance(3780)
-        _feed(alone, _epoch(n, since=min(n - 1, 3)))
-    assert clock() == _at(12, 15, 39, 30)
-    axis = alone.axis()
-    assert (axis.start, axis.end_from, axis.end_by) == (_at(12, 5, 9, 30), _at(13, 9, 30, 30), None)
-    assert axis.unknown == ("Cannot end before Tue 13 Oct, 09:30. No expected number of epochs was given, and there "
-                            "is no earlier training of this kind.")
-    assert axis.follows == ""
-
-    clock = _Clock(_at(8, 19, 2, 11))
-    ranged = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _fitting(ranged, clock)
-    for n in range(1, 63):                           # 52 short epochs, then ten of 63 minutes
-        took = 1000.0 if n <= 52 else 3780.0
-        clock.advance(took)
-        _feed(ranged, _epoch(n, since=4 if n == 62 else 0, took=took))
-    axis = ranged.axis()
-    assert (axis.end_from, axis.end_by) == (clock() + 48 * hour, clock() + 88 * hour), "epochs 110 and 150"
-    for n in range(63, 101):
-        clock.advance(3780)
-        _feed(ranged, _epoch(n))
-    axis = ranged.axis()
-    assert (axis.end_from, axis.end_by) == (clock() + 20 * hour, clock() + 50 * hour), "cannot end before epoch 120"
-    clock.advance(5000)
-    _feed(ranged, _epoch(101, took=5000.0))          # one long epoch among the newest ten moves no median
-    axis = ranged.axis()
-    assert (axis.end_from, axis.end_by) == (clock() + 20 * hour, clock() + 49 * hour)
-
-    clock = _Clock(_at(8, 19, 2, 11))
-    limited = RunModel(_training(epoch_limit=60), clock=clock, expected=_EXPECTED)
-    _fitting(limited, clock)
-    for n in range(1, 51):
-        clock.advance(3780)
-        _feed(limited, _epoch(n, since=3 if n == 50 else 0))
-    axis = limited.axis()
-    assert axis.end_from == axis.end_by == clock() + 11 * hour, "never past epoch 61"
-
-    clock = _Clock(_at(8, 19, 2, 11))
-    paced = RunModel(_training(), clock=clock)
-    _fitting(paced, clock)
-    for n, took in enumerate((100.0, *[3000.0] * 5, *[4000.0] * 5), start=1):
-        clock.advance(took)
-        _feed(paced, _epoch(n, took=took))
-    assert paced.axis().end_from == clock() + timedelta(seconds=20 * 3500), (
-        "the median of the newest ten, 3,000 s and 4,000 s five times each: one epoch fewer or more moves it")
-
-    clock = _Clock(_at(8, 19, 2, 11))
-    late = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _fitting(late, clock)
-    for n in range(1, 153):
-        clock.advance(3780)
-        _feed(late, _epoch(n, since=n % 3))
-        if n == 150:
-            closed = clock()
-    axis = late.axis()
-    assert axis.end_from == axis.end_by == closed and axis.now > axis.end_by
-    from core.gui.widgets.time_axis import axis_layout
-    assert axis_layout(axis.start, axis.now, axis.end_from, axis.end_by, 600, len)["late"] is True
-
-    clock = _Clock(_at(8, 19, 2, 11))
-    skipped = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _fitting(skipped, clock)
-    for n in (*range(1, 150), 151, 152):             # the record of epoch 150, which closes the range, is missing
-        clock.advance(3780 * (2 if n == 151 else 1))
-        _feed(skipped, _epoch(n, since=n % 3))
-    axis = skipped.axis()
-    assert axis.end_from == axis.end_by == clock() - 2 * hour < axis.now, "due when epoch 150 should have ended"
-
-
-def test_the_expected_epochs_typed_on_the_training_page_come_before_the_last_training_of_its_kind():
-    """The expected epochs a person types on the Training page, which its run's spec hands on, are the ones the fit's
-    end is drawn from, in the page's own words, even where a finished training of the same kind gives a number; with
-    none typed, that training's number is the one."""
-    def estimate(per, size):
-        return (3780.0, "the last training of this size took about 63 minutes per epoch") if per == "epoch" else None
-
-    for spec, said in ((_training(expected_epochs=90), "About 90 epochs: the number given on the Training page."),
-                       (_training(), "About 130 epochs: the last training of this kind, retrain_aug, ran 130.")):
-        clock = _Clock(_at(8, 19, 2, 11))
-        run = RunModel(spec, clock=clock, estimate=estimate, expected=_EXPECTED)
-        _fitting(run, clock)
-        assert (run.expected_epochs(), run.axis().follows) == (int(said.split()[1]), said), run.axis()
-
-
-def test_a_resumed_fit_counts_from_the_pass_it_resumed_after():
-    """A kept training resumed says the pass it resumes after and its epochs since the best. Before the first record
-    of this process its sentence and its end count from there, as its records then do: resumed after pass 40, two
-    passes since the best, the range runs from epoch 110 to 150; with no expected epochs it cannot end before 18
-    more, or 21 when no loss so far was a finite number, as before a fit's first epoch."""
-    def estimate(per, size):
-        return (3780.0, "the last training of this size took about 63 minutes per epoch") if per == "epoch" else None
-
-    hour = timedelta(seconds=3780)
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock, estimate=estimate, expected=_EXPECTED)
-    _resumed(run, clock)
-    began = clock()
-    assert run.stage == "Fitting" and run.epochs() == ()
-    assert run.sentence() == "Now: Thu 8 Oct, 19:06, running 4 minutes, epoch 40 of about 130."
-    axis = run.axis()
-    assert (axis.start, axis.end_from, axis.end_by) == (began, began + 70 * hour, began + 110 * hour)
-    for n in (41, 42):
-        clock.advance(3780)
-        _feed(run, _epoch(n, since=n - 38))
-    assert run.sentence() == "Now: Thu 8 Oct, 21:12, running 2 hours, epoch 42 of about 130."
-    axis = run.axis()
-    assert (axis.start, axis.end_from, axis.end_by) == (began, clock() + 68 * hour, clock() + 108 * hour)
-    for progress, least in (("best validation loss -3.412, 2 passes since the best", 18),
-                            ("no finite validation loss yet", 21)):
-        clock = _Clock(_at(8, 19, 2, 11))
-        alone = RunModel(_training(), clock=clock, estimate=estimate)
-        _resumed(alone, clock, progress)
-        assert alone.sentence() == "Now: Thu 8 Oct, 19:06, running 4 minutes, epoch 40.", progress
-        assert alone.axis().end_from == clock() + least * hour, progress
-
-
-def test_a_resumed_fit_past_its_range_is_due_no_earlier_than_its_start_here():
-    """A fit resumed past its expected range has no record, in this process, of the epoch that closed the range: its
-    axis is late, due no earlier than the fit began here, never before the axis starts."""
-    from core.gui.widgets.time_axis import axis_layout
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _resumed(run, clock, "best validation loss -3.412, 3 passes since the best", passes=155)
-    for n in (156, 157):
-        clock.advance(3780)
-        _feed(run, _epoch(n, since=n - 152))
-    axis = run.axis()
-    assert axis.end_from == axis.end_by == axis.start == clock() - timedelta(seconds=2 * 3780) < axis.now
-    assert axis_layout(axis.start, axis.now, axis.end_from, axis.end_by, 600, len)["late"] is True
-
-
-def test_the_axis_names_what_follows_the_stage_running():
-    """Under the simulation's axis, the fit that follows it, from the history's pace of an epoch at this size and
-    the expected epochs, one patience either side, in the unit of the shorter: "Then the fit: about 5 to 7 days.";
-    nothing without the pace or without the expected epochs. Under the fit's, where its expected epochs come from.
-    The rotation and the saving have no axis."""
-    def paced(seconds):
-        return lambda per, size: (seconds, "the last training of this size took that long") if per == "epoch" else None
-
-    for seconds, expected, patience, said in (
-            (3780.0, _EXPECTED, 20, "Then the fit: about 5 to 7 days."),
-            (600.0, (30, "about 30 epochs: the last training of this kind, a, ran 30"), 5,
-             "Then the fit: about 4 to 6 hours."),
-            (120.0, (30, "about 30 epochs: the last training of this kind, a, ran 30"), 5,
-             "Then the fit: about 50 to 70 minutes.")):
-        clock = _Clock(_at(8, 19, 2, 11))
-        run = RunModel(_training(patience=patience), clock=clock, estimate=paced(seconds), expected=expected)
-        _feed(run, _LINES["budget"], _LINES["rotation_begins"])
-        assert run.axis() is None
-        _feed(run, _LINES["rotation_done"], _LINES["simulation_writing"])
-        run.rows([_frame(0)])
-        assert run.axis().follows == said
-    for estimate, expected in ((None, _EXPECTED), (paced(3780.0), None)):
-        clock = _Clock(_at(8, 19, 2, 11))
-        run = RunModel(_training(), clock=clock, estimate=estimate, expected=expected)
-        _simulating(run, clock)
-        assert run.axis().follows == ""
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock, expected=_EXPECTED)
-    _fitting(run, clock)
-    _feed(run, _epoch(1))
-    assert run.axis().follows == "About 130 epochs: the last training of this kind, retrain_aug, ran 130."
-    _feed(run, _epoch(2, since=20))
-    assert run.stage == "Saving" and run.axis() is None
-
-
-def _health(run) -> list:
-    return [(row.measure, row.now, row.state) for row in run.health()]
-
-
-def test_the_health_table_reads_its_four_measures():
-    """A training's health: failed simulations as a share of those simulated ("Fine" up to 1 %), since the batch a
-    continued run resumed at, or over every run of the set once the earlier ones are handed in; unusable driven
-    recordings once simulation ends, as the comparison with the audit reads them; the graphics card's largest peak of its memory with the
-    limit, during simulation once the fit has begun, "Look closer" once a batch had to be split or failed whole;
-    and the training saved as it goes, "Look closer" after a failed save until the next save. A run that simulates
-    no training rows has none."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(), clock=clock)
-    assert _health(run) == [("Failed simulations", "None so far", "Fine"),
-                            ("Unusable driven recordings", "Counted when simulation ends", ""),
-                            ("Graphics-card memory", "Not measured yet", "")]
-    _simulating(run, clock)
-    _feed(run, _LINES["patho_batch"], _LINES["mem"])
-    assert _health(run) == [("Failed simulations", "0.15 %", "Fine"),
-                            ("Unusable driven recordings", "Counted when simulation ends", ""),
-                            ("Graphics-card memory", "10.4 of 15.9 GiB, limit 6 GiB", "Fine")]
-    _feed(run, _LINES["mem"].replace("10.42", "9.10"), _LINES["mem_unavailable"])
-    assert _health(run)[2] == ("Graphics-card memory", "10.4 of 15.9 GiB, limit 6 GiB", "Fine"), "the largest peak"
-    _feed(run, _LINES["oom_split_simulation"], level="warning")
-    assert _health(run)[2][2] == "Look closer"
-    _feed(run, "[patho] batch 6200: 9 new pathological trajectorie(s) -- 200,000 non-finite, 6,450 exactly constant, "
-               "0 over 1e+06 in magnitude, of 12,697,600 simulated", level="warning")
-    assert _health(run)[0] == ("Failed simulations", "1.63 %", "Look closer")
-    _feed(run, _LINES["patho_total"], _LINES["chi_total"], _LINES["simulation_complete"])
-    assert _health(run)[:2] == [("Failed simulations", "0.15 %", "Fine"),
-                                ("Unusable driven recordings", "There is no audit of the prior in use to compare with. "
-                                 "The simulation set holds 40.1 % unusable driven recordings. Run the audit in "
-                                 "step 4, Checks, when this run has ended.", "Waiting for the audit")]
-    assert _health(run)[2] == ("Graphics-card memory", "10.4 of 15.9 GiB, limit 6 GiB, during simulation",
-                               "Look closer")
-    assert len(_health(run)) == 3, "the training saved shows once it is saved"
-    _feed(run, "[fit] saved after pass 40.")
-    assert _health(run)[3] == ("Training saved", "after epoch 40", "Fine")
-    _feed(run, "[fit] the last save failed: OSError: [Errno 28] No space left on device; the kept training stands at "
-               "pass 40.", level="warning")
-    assert _health(run)[3] == ("Training saved", "epoch 40; the last save failed", "Look closer")
-    _feed(run, "[fit] saved after pass 42.")
-    assert _health(run)[3] == ("Training saved", "after epoch 42", "Fine")
-
-    unkept = RunModel(_training(), clock=clock)
-    _fitting(unkept, clock)
-    _feed(unkept, _LINES["fit_save_failed_nothing_kept"], level="warning")
-    assert _health(unkept)[-1] == ("Training saved", "nothing kept yet; the last save failed", "Look closer")
-    unsaved = RunModel(_training(), clock=clock)
-    _feed(unsaved, _LINES["fit_not_kept"])
-    _fitting(unsaved, clock)
-    _feed(unsaved, _LINES["chi_none"])
-    assert _health(unsaved)[1] == ("Unusable driven recordings", "Not compared: no driven recordings were counted.",
-                                   "Not compared")
-    assert [measure for measure, _, _ in _health(unsaved)] == [
-        "Failed simulations", "Unusable driven recordings", "Graphics-card memory"]
-    assert unsaved.fit_not_saved() and not run.fit_not_saved()
-
-    continued = RunModel(_training(facts={"observation": "forced"}), clock=clock)
-    _feed(continued, _LINES["budget"], _LINES["simulation_resuming"], _LINES["patho_batch"])
-    assert _health(continued)[0] == ("Failed simulations", "0.15 % since batch 236", "Fine")
-    assert [measure for measure, _, _ in _health(continued)] == ["Failed simulations", "Graphics-card memory"]
-    continued.set_earlier(((30_000, 485_376), (1_000, 100_000)))
-    assert _health(continued)[0] == ("Failed simulations", "0.38 % over 3 runs", "Fine"), "49,450 of 13,180,576"
-    assert RunModel(RunSpec("Check", ("inference", "checks")), clock=clock).health() == ()
-
-
-def test_a_runs_failed_simulations_are_counted_over_every_try_it_made():
-    """The engine counts a run's failed simulations from nought in each of its calls, and each try of a run the window
-    tries again after the graphics card ran out of memory is a call of its own. The run counts them over every try it
-    made, each try's last count added to those of the tries before it, since the batch its first try resumed its
-    simulation set at, wherever a later try resumed it: its health says so, and the count its history keeps
-    (``failed``) is the same. A batch a later try simulates again is counted again, as it was simulated again. A run
-    tried again that has counted nothing has no count."""
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_training(facts={"observation": "forced"}), clock=clock)
-    _feed(run, _LINES["budget"], _LINES["simulation_resuming"], _LINES["patho_batch"])
-    assert (run.failed(), _health(run)[0]) == ((18_450, 12_595_200), ("Failed simulations", "0.15 % since batch 236",
-                                                                       "Fine"))
-    run.trying(True)
-    run.trying(False)                                  # the next try, a new call of the engine's, counting from nought
-    _feed(run, _LINES["simulation_resuming"].replace("236/10000", "300/10000"),
-          "[patho] batch 320: 2 new pathological trajectorie(s) -- 1,000 non-finite, 50 exactly constant, 0 over 1e+06 "
-          "in magnitude, of 409,600 simulated")
-    assert (run.failed(), _health(run)[0]) == ((19_500, 13_004_800), ("Failed simulations", "0.15 % since batch 236",
-                                                                       "Fine")), "the last try's count alone"
-    untried = RunModel(_training(facts={"observation": "forced"}), clock=clock)
-    _feed(untried, _LINES["budget"])
-    untried.trying(True)
-    untried.trying(False)
-    assert (untried.failed(), _health(untried)[0]) == (None, ("Failed simulations", "None so far", "Fine"))
 
 
 def _openings(run, now) -> list:
@@ -1314,89 +663,18 @@ def test_a_message_that_came_again_says_how_many_times_and_each_message_is_one_p
         "drawn from the run's files, the page does not say the same counts and paragraphs")
 
 
-def test_silence_is_said_in_minutes_and_needs_you_after_its_limit():
-    """A run that says nothing, and whose solver does not move, is told: outside the fit "Attention" after 45 s and
-    "needs you" after 10 minutes; in the fit it is information while the silence is shorter than twice the last
-    epoch's time, and needs you from there, never while no epoch's time is known. Always in minutes or longer, never
-    in seconds. The next line, row or step of the solver clears it, and an ended run is never silent."""
-    clock = _Clock(_at(11, 12, 0, 0))
-    run = RunModel(_training(), clock=clock)
-    _simulating(run, clock)
-    clock.advance(44)
-    run.tick()
-    assert run.messages() == () and run.needs_you() is None
-    clock.advance(1)
-    run.tick()
-    assert [(m.kind, m.sentence, m.when) for m in run.messages()] == [("warn", "No output for 1 minute.", clock())]
-    raised = clock()
-    clock.advance(12 * 60 - 45 - 1)
-    run.tick()
-    assert [(m.sentence, m.when) for m in run.messages()] == [("No output for 12 minutes.", raised)]
-    assert run.needs_you() == "No output for 12 minutes.", "past ten minutes"
-    run.solver(1_000)
-    run.solver(1_000)
-    run.tick()
-    assert run.messages()[0].sentence == "No output for 12 minutes.", "a solver count that did not move"
-    run.solver(1_001)
-    run.tick()
-    assert run.messages() == () and run.needs_you() is None, "a step of the solver clears it"
-    clock.advance(599)
-    run.tick()
-    assert run.needs_you() is None and run.messages()[0].sentence == "No output for 10 minutes."
-    clock.advance(1)
-    run.tick()
-    assert run.needs_you() == "No output for 10 minutes."
-    _feed(run, "a print")
-    run.tick()
-    assert run.messages() == () and run.needs_you() is None
-    clock.advance(3 * 3600 + 25 * 60)
-    run.tick()
-    assert run.messages()[0].sentence == "No output for 3 hours 25 minutes."
-    run.rows([_frame(10)])
-    run.tick()
-    assert run.messages() == ()
-
-    fit = RunModel(_training(), clock=clock)
-    _fitting(fit, clock)
-    _feed(fit, _epoch(1, took=3780.0))
-    clock.advance(12 * 60)
-    fit.tick()
-    assert [(m.kind, m.sentence) for m in fit.messages()] == [
-        ("info", "No output for 12 minutes. This is normal during an epoch.")]
-    assert fit.needs_you() is None
-    clock.advance(2 * 3780 - 12 * 60 - 1)
-    fit.tick()
-    assert fit.needs_you() is None and fit.messages()[0].kind == "info"
-    clock.advance(1)
-    fit.tick()
-    assert [(m.kind, m.sentence) for m in fit.messages()] == [
-        ("warn", "No output for 2 hours 6 minutes, twice as long as the last epoch took.")]
-    assert fit.needs_you() == "No output for 2 hours 6 minutes, twice as long as the last epoch took."
-    waiting = RunModel(_training(), clock=clock)     # in the fit, before any epoch's time is known
-    _fitting(waiting, clock)
-    clock.advance(11 * 60)
-    waiting.tick()
-    assert [(m.kind, m.sentence) for m in waiting.messages()] == [
-        ("info", "No output for 11 minutes. This is normal during an epoch.")]
-    assert waiting.needs_you() is None, "never, while no epoch's time is known"
-    for quiet in range(45, 4 * 3600, 37):
-        assert "second" not in model._quiet_words(quiet), quiet
-    fit.ended("stopped")
-    fit.tick()
-    assert fit.messages() == () and fit.needs_you() is None
-
-
 def test_a_silence_under_an_hour_never_reads_sixty_minutes():
     """Under an hour a silence is said in whole minutes, 59 at the most, as a pace guards its own edge; from the
     hour on, as a length is written."""
     clock = _Clock(_at(11, 12, 0, 0))
     run = RunModel(_training(), clock=clock)
-    _simulating(run, clock)
+    _feed(run, _runs.SETS_START)
     heard = clock()
     for quiet, said in ((3569, "59 minutes"), (3570, "59 minutes"), (3599.9, "59 minutes"), (3600, "1 hour")):
         clock.set(heard + timedelta(seconds=quiet))
         run.tick()
-        assert [m.sentence for m in run.messages()] == [f"No output for {said}."], quiet
+        assert [m.sentence for m in run.messages() if m.sentence.startswith("No output")] == [
+            f"No output for {said}. This is normal during a pass."], quiet
 
 
 def test_the_progress_panes_three_rules_live_on_as_functions():
@@ -1481,82 +759,6 @@ def _entries(path) -> list:
     return out
 
 
-def test_a_run_goes_from_starting_to_running_to_ended_and_its_files_say_so(tmp_path, monkeypatch):
-    """A training of the window, through a page's own dispatch and the stand-in run, from the start to its end.
-    Its status goes from starting, at the start, to running at its first line, through its stages, and is
-    published again at a save of the simulation set passed, to ended. Its history file is written at the start
-    (running), at each change of state or stage, at the save passed and at an epoch, with what each says, and at
-    the end; its text file holds the window's head (the run, and the memory limit in force with where it was
-    set), every line of the run and how it ended, and the run's full text holds every line the file holds, in the
-    file's order. The fit's pace, network and simulations in the history are what the next training of that size
-    finds its pace by."""
-    import socket
-    from core.artifacts import default_store
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    app = qt_app()
-    monkeypatch.setenv("PRISM_VRAM_CEILING_GIB", "6")
-    clock = Clock(_at(8, 19, 2, 11))
-    held = _controller_on(tmp_path, clock)
-    folder, run = tmp_path / "runs", "20261008T190211-training"
-    text, stand_in = RunText(held), StandIn()
-
-    def record():
-        return history.read(folder / f"{run}.json")
-
-    start_run(build_run_host(), stand_in, spec=_training())
-    assert (held.status.state, held.status.run, held.status.place) == ("starting", run, ("inference", "training"))
-    first = record()
-    assert (first["outcome"], first["stage"], first["word"], first["name"], first["place"], first["memory_limit"],
-            first["records_root"], first["started"], first["text"]) == (
-        "running", None, "Training", "retrain_3", ["inference", "training"],
-        {"gib": 6.0, "source": "environment", "computer": socket.gethostname()}, str(default_store().root),
-        "2026-10-08T19:02:11-07:00", f"{run}.txt")
-    head = [("window", f"Training retrain_3, run {run}."),
-            ("window", "Memory limit: 6 GiB for each batch of simulations (set by PRISM_VRAM_CEILING_GIB).")]
-    assert _entries(folder / f"{run}.txt") == head == text.lines
-
-    def said(line):
-        stand_in.say(line)
-        turn_until(app, lambda: line in text.texts())
-
-    clock.advance(5)
-    said(_LINES["budget"])
-    assert (held.status.state, held.status.stage, record()["stage"]) == ("running", None, None)
-    said(_LINES["rotation_begins"])
-    assert (held.status.stage, record()["stage"]) == ("Rotation", "Rotation")
-    clock.advance(90)
-    said(_LINES["simulation_writing"])
-    assert (held.status.stage, record()["stage"], record()["simulation_set"]["folder"]) == (
-        "Simulation", "Simulation", _FOLDER)
-    published = len(text.statuses)
-    clock.advance(500)
-    stand_in.row(SIMULATION_ROW, 50, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == 50)
-    assert len(text.statuses) == published + 1 and text.statuses[-1].stage == "Simulation", "no status at the save"
-    assert record()["simulation_set"]["at_end"] == 50, record()["simulation_set"]
-    clock.advance(60)
-    said(_epoch(1, took=60.0))
-    fit = record()["fit"]
-    assert (held.status.stage, record()["stage"], fit["epochs"], fit["best_epoch"], fit["seconds_per_epoch"],
-            fit["network"], fit["simulations"]) == ("Fitting", "Fitting", 1, 1, 60.0, [256, 10], 20_480_000)
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-    assert [(status.state, status.stage) for status in text.statuses] == [
-        ("starting", None), ("running", None), ("running", "Rotation"), ("running", "Simulation"),
-        ("running", "Simulation"), ("running", "Fitting"), ("ended", "Fitting")]
-    assert [(status.state, status.outcome, status.run) for status in text.ended] == [("ended", "finished", run)]
-    last = record()
-    assert (last["outcome"], last["ended"], last["stage"]) == ("finished", "2026-10-08T19:13:06-07:00", "Fitting")
-    written = _entries(folder / f"{run}.txt")
-    assert written == text.lines, (written, text.lines)
-    assert written[-1] == ("window", "The run finished.") and _LINES["budget"] in [t for _l, t in written]
-    assert history.estimate(folder, word="Training", per="epoch", size={"network": (256, 10),
-                                                                        "simulations": 20_480_000}) == (
-        60.0, "the last training of this size, retrain_3, took about 1 minute per epoch")
-
-
 def test_one_run_at_a_time_in_the_whole_program():
     """While a run is live no other starts anywhere in the process: a second page's dispatch starts nothing,
     returns False and says why among that page's own lines; the controller itself refuses one handed to it; and
@@ -1610,10 +812,10 @@ def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
     assert (box.kind, box.sentence) == ("refusal", "The posterior name 'retrain_3' is taken."), box
 
 
-@pytest.mark.parametrize("spent", ["the solver stepped", "a later stage began", "a record was written"])
+@pytest.mark.parametrize("spent", ["the solver stepped", "a record was written"])
 def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_path):
-    """A refusal that comes once something is spent -- the solver's count moved, a stage after the run's first
-    began, or a record of a kind the run writes was made since the start -- ends the run as failed: its files are
+    """A refusal that comes once something is spent -- the solver's count moved, or a record of a kind the run writes
+    was made since the start -- ends the run as failed: its files are
     kept, saying so, and the run's page says the refusal as the failure it now is, with no box, and with where to
     fix it, as the window says a refusal."""
     from core.artifacts import ArtifactStore, use_store
@@ -1629,9 +831,6 @@ def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_p
         start_run(host, stand_in, spec=_training(kinds=("posterior", "simulation", "fit", "observation")))
         if spent == "the solver stepped":
             stand_in.solver(5)
-        elif spent == "a later stage began":
-            stand_in.say(_LINES["rotation_begins"])
-            stand_in.say(_LINES["simulation_writing"])
         else:
             write_observation(store, None)
         stand_in.fail(Refusal("The read-back of the posterior was refused.", field="name"))
@@ -1693,126 +892,6 @@ def test_a_load_and_a_run_that_keeps_no_file_leave_no_file(tmp_path):
         turn_until(app, lambda: not held.is_live())
         assert (sorted(folder.glob("*.json")), sorted(folder.glob("*.txt"))) == ([], []), spec.word
         assert held.status == IDLE and not held.status.unacknowledged_end, spec.word
-
-
-def test_the_model_is_handed_the_pace_of_the_last_run_of_the_same_size(tmp_path, monkeypatch):
-    """Before its first batches are timed, a training's sentence takes its pace, and its end, from the history:
-    the newest ended run of the same word and the same simulations per batch in the folder of runs in use, with
-    its source in words. A training that has timed its batches writes its own pace into its history, where the
-    next run of that size finds it."""
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, start_run, turn_until
-    app = qt_app()
-    folder = tmp_path / "runs"
-    history.write(folder, {"id": "20261001T090000-training", "word": "Training", "name": "retrain_aug",
-                           "started": _at(1, 9, 0), "outcome": "finished",
-                           "simulation_set": {"folder": "other", "per_batch": 2048, "seconds_per_batch": 9.7}})
-    answers, real = [], history.estimate
-
-    def estimate(where, **asked):
-        said = real(where, **asked)
-        answers.append((where, asked["word"], asked["per"], said))
-        return said
-
-    monkeypatch.setattr(history, "estimate", estimate)
-    clock = Clock(_at(8, 19, 2, 11))
-    held, stand_in = _controller_on(tmp_path, clock), StandIn()
-    start_run(build_run_host(), stand_in, spec=_training())
-    stand_in.say(_LINES["budget"])
-    stand_in.say(_LINES["simulation_writing"])
-    stand_in.row(SIMULATION_ROW, 5, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == 5)
-    now = clock()
-    assert held.model.sentence() == (
-        f"Simulating: batch 5 of 10,000, 9.7 s per batch; the simulations should be done by "
-        f"{texts.date_text(now + timedelta(seconds=9_995 * 9.7), now)}.")
-    assert (folder, "Training", "batch",
-            (9.7, "the last training of this size, retrain_aug, took 9.7 s per batch")) in answers, answers
-    clock.advance(80)
-    stand_in.row(SIMULATION_ROW, 25, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == 25)
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-    kept = history.read(folder / "20261008T190211-training.json")["simulation_set"]
-    assert (kept["per_batch"], kept["seconds_per_batch"]) == (2048, 4.0), kept
-    assert real(folder, word="Training", per="batch", size={"per_batch": 2048}) == (
-        4.0, "the last training of this size, retrain_3, took 4.0 s per batch")
-
-
-def test_the_fits_expected_epochs_are_read_once_from_the_newest_finished_training_of_its_kind(tmp_path):
-    """A training's expected epochs are read once, at its start, from the store's posteriors: the newest
-    finished one of the same model, kind of observation and narrowing, whose record holds its epochs, with its
-    label in the words; one that is not finished, one of a narrowing round, one of another kind of observation,
-    of another model, or with no epochs is passed over, and so is an older one of the kind. The store's
-    posteriors are listed once for each run; the count reads those lists alone, since another part of the
-    window may read the store in use while a run ends."""
-    import json
-    from core.artifacts import use_store
-    from core.artifacts.store import MANIFEST, Summary
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, start_run, turn_until
-    app = qt_app()
-    root = tmp_path / "Artifacts"
-
-    def posterior(name, mode, day, epochs, model="NADROWSKI", complete=True, amortized=True):
-        path = root / "posteriors" / f"{name}__x"
-        path.mkdir(parents=True)
-        (path / MANIFEST).write_text(json.dumps({"config": {"model": model}, "body": {
-            "mode": mode, "training": {"epochs_trained": epochs}}}), encoding="utf-8")
-        return Summary("posterior", name, name, _at(day, 10, 0).isoformat(), "", path, complete, None, mode=mode,
-                       amortized=amortized)
-
-    listed = [posterior("unfinished", "chi", 7, 70, complete=False),
-              posterior("narrowed", "chi", 7, 60, amortized=False), posterior("no_epochs", "chi", 7, None),
-              posterior("other_model", "chi", 6, 50, model="HOPF"), posterior("forced_one", "forced", 6, 90),
-              posterior("retrain_aug", "chi", 5, 130), posterior("older", "chi", 1, 77)]
-    calls = []
-    store = SimpleNamespace(root=root, list=lambda kind: (calls.append(kind), listed if kind == "posterior" else [])[1])
-    held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
-    with use_store(store):
-        for turn in (1, 2):
-            stand_in = StandIn()
-            start_run(build_run_host(), stand_in, spec=_training())
-            stand_in.say(_LINES["budget"])
-            stand_in.say(_epoch(1, took=60.0))
-            turn_until(app, lambda: held.model.stage == "Fitting")
-            assert held.model.axis().follows == (
-                "About 130 epochs: the last training of this kind, retrain_aug, ran 130."), held.model.axis()
-            stand_in.release()
-            turn_until(app, lambda: not held.is_live())
-            assert [kind for kind in calls if kind == "posterior"] == ["posterior"] * turn, calls
-
-
-def test_a_continued_runs_failed_simulations_count_its_earlier_runs(tmp_path):
-    """A training that continues a simulation set counts its failed simulations over every run of that set: the
-    earlier runs' counts are read from their history files once the set's folder is named, and the health table
-    says "over 3 runs". The run writes its own counts into its history for the next."""
-    from core.gui.run import history
-    from core.gui.run.model import HealthRow
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, start_run, turn_until
-    app = qt_app()
-    folder = tmp_path / "runs"
-    for name, day, failed in (("a", 1, 100), ("b", 3, 50)):
-        history.write(folder, {"id": f"2026100{day}T090000-training", "word": "Training", "started": _at(day, 9, 0),
-                               "outcome": "failed", "simulation_set": {"folder": _FOLDER},
-                               "health": {"failed": failed, "simulated": 10_000}})
-    history.write(folder, {"id": "20261004T090000-training", "word": "Training", "started": _at(4, 9, 0),
-                           "outcome": "failed", "simulation_set": {"folder": _FOLDER},
-                           "health": {"failed": None, "simulated": None, "memory_peak": 5.4, "batches_split": 0,
-                                      "out_of_memory": True}})
-    held, stand_in = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11))), StandIn()
-    start_run(build_run_host(), stand_in, spec=_training())
-    stand_in.say(_LINES["simulation_resuming"])
-    stand_in.say(_LINES["patho_total"])
-    turn_until(app, lambda: held.model.failed() is not None)
-    assert held.model.health()[0] == HealthRow("Failed simulations", "0.15 % over 3 runs", "Fine")
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-    kept = history.read(folder / "20261008T190211-training.json")
-    assert (kept["health"]["failed"], kept["health"]["simulated"], kept["simulation_set"]["at_start"]) == (
-        30_720, 20_480_000, 236), kept
 
 
 def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
@@ -2531,34 +1610,27 @@ def test_the_head_says_the_memory_limit_in_force_and_where_it_was_set(tmp_path, 
         turn_until(app, lambda: not held.is_live())
 
 
-def _memory_line(peak) -> str:
-    """The engine's line on a batch's memory, its peak ``peak`` GiB, every other figure of it another number."""
-    return _LINES["mem"].replace("peak allocated 10.42", f"peak allocated {peak}")
-
-
-def test_a_run_writes_what_it_was_handed(tmp_path):
-    """The plan a training followed and every setting it was started with, as its page hands them through its own
-    ``training_spec``, stand in its history as they were handed, each in its own field, from the first write to the
-    last, and the page's number of expected epochs goes with them. A page that hands none leaves both None. The check's
-    field stays None. The training's page offering to resume it starts a run of its own, with a history of its own that
-    holds the same."""
-    from core.gui.panels.inference.base import training_spec as the_pages
+def test_a_set_training_writes_what_it_was_handed(tmp_path):
+    """The plan a training on sets of recordings followed and every setting it was started with, as its page hands them
+    through its own ``set_training_spec``, stand in its history as they were handed, each in its own field, from the
+    first write to the last. A page that hands none leaves both None. The check's field stays None. The training's page
+    offering to resume it starts a run of its own, with a history of its own that holds the same."""
+    from core.gui.panels.inference.base import set_training_spec
     from core.gui.run import history
     from tests._fixtures import build_run_host, qt_app
     from tests._runs import Clock, StandIn, note, start_run, turn_until
     app = qt_app()
-    plan = {"name": "retrain", "path": "NADROWSKI/retrain.txt", "sha256": "ab" * 32, "changed": False}
-    settings = {"rows": [{"step": "Training", "name": "num_runs", "label": "Batches", "value": 10_000}],
-                "model": "NADROWSKI", "name": "retrain_3", "note": ""}
-    cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
+    plan = {"name": "retrain", "path": "HAIRBUNDLEGATINGSPRING3D/retrain.txt", "sha256": "ab" * 32, "changed": False}
+    settings = {"rows": [{"step": "Training", "name": "wall_s", "label": "Time for each training", "value": 21_600}],
+                "model": "HAIRBUNDLEGATINGSPRING3D", "name": "retrain_3", "note": ""}
 
     def pages(**handed):
-        return the_pages("Training", ("inference", "training"), "Stop training…", cfg, {"checkpoint_every": 0},
-                         narrowed=False, **handed)
+        return set_training_spec("Training", ("inference", "training"), "retrain_3", "Stop training…", trainings=1,
+                                 wall_s=21_600.0, max_passes=300, **handed)
 
-    spec = pages(expected_epochs=130, plan=plan, settings=settings)
-    assert (spec.expected_epochs, spec.plan, spec.settings) == (130, plan, settings)
-    assert (pages().expected_epochs, pages().plan, pages().settings) == (None, None, None)
+    spec = pages(plan=plan, settings=settings)
+    assert (spec.plan, spec.settings) == (plan, settings)
+    assert (pages().plan, pages().settings) == (None, None)
     held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
     for handed, kept_plan, kept_settings in ((spec, plan, settings), (pages(), None, None)):
         stand_in = StandIn()
@@ -2765,95 +1837,11 @@ def test_the_history_names_the_limit_its_source_and_this_computer(tmp_path, monk
     assert history.read(tmp_path / "runs" / f"{run}.json")["memory_limit"]["computer"] == ""
 
 
-def test_the_health_of_a_run_is_written_whole(tmp_path):
-    """A run's history holds its whole health once any part of it is known: the failed and the simulated counts, the
-    largest memory peak its lines said (not the last, not what was reserved, not the card's size), the batches split,
-    each once however often it was halved and by either way of halving (the line of a batch that failed after both
-    splits is no split), whether it ended for lack of memory, and the comparison with the audit (None for a run that
-    said no total of unusable driven recordings). A run that said none of it holds none; a run that said
-    some of it holds that, the rest None, nought or False. A run that ran out of memory and was tried again did not end
-    for lack of memory unless it ended so: finishing, stopped or failing otherwise afterwards, it holds no such end;
-    ended by "Stop trying", it does; and its file says no such thing during the pause. What its tries met stays: a try's
-    peak and its splits outlive it. A write while the run is live holds what is known by then."""
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, RunText, StandIn, say, start_run, turn_until
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held = _controller_on(tmp_path, clock)
-    text = RunText(held)
-    other_rows = _LINES["oom_split_rows"].replace("6151", "6152")
-    other_simulation = _LINES["oom_split_simulation"].replace("6151", "6153")
-    nothing = {"failed": None, "simulated": None, "memory_peak": None, "batches_split": 0, "out_of_memory": False,
-               "comparison": None}
-
-    def health(*lines, ending=None):
-        stand_in = StandIn()
-        start_run(build_run_host(), stand_in, spec=_training())
-        run = held.status.run
-        if lines:
-            say(app, stand_in, text, *lines)
-        if ending is None:
-            stand_in.release()
-        else:
-            stand_in.fail(ending)
-        turn_until(app, lambda: not held.is_live())
-        return history.read(tmp_path / "runs" / f"{run}.json")["health"]
-
-    lack = RuntimeError("CUDA error: out of memory")
-    assert health(_memory_line(3.25), _memory_line(5.4), _memory_line(4.75), _LINES["oom_split_simulation"],
-                  _LINES["oom_split_rows"], _LINES["batch_failed"], other_rows, other_simulation, _LINES["patho_total"],
-                  ending=lack) == {
-        "failed": 30_720, "simulated": 20_480_000, "memory_peak": 5.4, "batches_split": 3, "out_of_memory": True,
-        "comparison": None}
-    assert health() is None
-    assert health(ending=ValueError("a failure of another kind")) is None
-    assert health(_memory_line(5.4), ending=ValueError("a failure of another kind")) == {
-        **nothing, "memory_peak": 5.4}
-    assert health(other_rows) == {**nothing, "batches_split": 1}
-    assert health(other_simulation) == {**nothing, "batches_split": 1}
-    assert health(_LINES["patho_total"]) == {**nothing, "failed": 30_720, "simulated": 20_480_000}
-    assert health(ending=RuntimeError("CUDA error: out of memory")) == {**nothing, "out_of_memory": True}
-
-    def tried_again(*tried, end, said=()):
-        """A training that ran out of memory, and how it ended: at its pause, or tried again first."""
-        stand_in = StandIn()
-        start_run(build_run_host(), stand_in, spec=_training(retries=True))
-        run = held.status.run
-        if said:
-            say(app, stand_in, text, *said)
-        stand_in.fail(RuntimeError("CUDA error: out of memory"))
-        turn_until(app, lambda: held.status.state == "retrying")
-        paused = history.read(tmp_path / "runs" / f"{run}.json")["health"]
-        assert not (paused or {}).get("out_of_memory"), "the file during the pause says how the run ended"
-        if tried:
-            clock.advance(60)
-            held.tick()
-            turn_until(app, lambda: len(stand_in.calls) == 2)
-        end(stand_in)
-        turn_until(app, lambda: not held.is_live())
-        return history.read(tmp_path / "runs" / f"{run}.json")["health"]
-
-    assert tried_again(1, end=lambda stand_in: stand_in.release()) is None, "a run that finished ended well"
-    assert tried_again(1, end=lambda _stand_in: held.request_stop()) is None, "a stop is no lack of memory"
-    assert tried_again(end=lambda _stand_in: held.stop_trying()) == {**nothing, "out_of_memory": True}
-    assert tried_again(1, end=lambda stand_in: stand_in.release(), said=(_memory_line(5.4), other_rows)) == {
-        **nothing, "memory_peak": 5.4, "batches_split": 1}, "a try that recovered keeps what the run met"
-    assert tried_again(1, end=lambda stand_in: stand_in.fail(ValueError("a failure of another kind"))) is None
-
-    stand_in = StandIn()
-    start_run(build_run_host(), stand_in, spec=_training())
-    run = held.status.run
-    say(app, stand_in, text, _memory_line(5.4), _epoch(1))
-    assert history.read(tmp_path / "runs" / f"{run}.json")["health"]["memory_peak"] == 5.4, "a live write holds it"
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-
-
 def test_the_fits_wall_time_and_a_failed_save_come_from_the_note(tmp_path):
     """The note of a kept training says how long it has trained and the last save that failed: the history's fit holds
     each in its own field, after a stop as after a failure, and during the pause after a failure that is tried again. A
-    note that says neither, and a fit with no note, leave both None."""
+    note that says neither leaves both None; a training on sets of recordings that finished, which hands back no note,
+    keeps no fit in its history."""
     from dataclasses import replace
     from core.gui.run import history
     from tests._fixtures import build_run_host, qt_app
@@ -2868,11 +1856,11 @@ def test_the_fits_wall_time_and_a_failed_save_come_from_the_note(tmp_path):
         stand_in.kept_fit = kept
         start_run(build_run_host(), stand_in, spec=_training())
         run = held.status.run
-        say(app, stand_in, text, _epoch(1))
+        say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(1))
         end(stand_in)
         turn_until(app, lambda: not held.is_live())
         record = history.read(tmp_path / "runs" / f"{run}.json")["fit"]
-        return record["wall_seconds"], record["save_error"]
+        return None if record is None else (record["wall_seconds"], record["save_error"])
 
     def stop(_stand_in):
         held.request_stop()
@@ -2883,73 +1871,19 @@ def test_the_fits_wall_time_and_a_failed_save_come_from_the_note(tmp_path):
     assert fit(told, stop) == (120.0, "disk full")
     assert fit(told, fail) == (120.0, "disk full")
     assert fit(note("20261011T121000"), stop) == (None, None)
-    assert fit(None, lambda stand_in: stand_in.release()) == (None, None)
+    assert fit(None, lambda stand_in: stand_in.release()) is None
 
     stand_in = StandIn()
     stand_in.kept_fit = told
     start_run(build_run_host(), stand_in, spec=_training(retries=True))
     run = held.status.run
-    say(app, stand_in, text, _epoch(1))
+    say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(1))
     stand_in.fail(RuntimeError("CUDA error: out of memory"))
     turn_until(app, lambda: held.status.state == "retrying")
     record = history.read(tmp_path / "runs" / f"{run}.json")["fit"]
     assert (record["wall_seconds"], record["save_error"]) == (120.0, "disk full")
     held.stop_trying()
     turn_until(app, lambda: not held.is_live())
-
-
-def test_the_expected_epochs_are_the_typed_number_else_the_last_trainings(tmp_path, monkeypatch):
-    """The epochs a fit is expected to run are the number typed on its page, with the words that say so, and the store
-    is not read for it; else those of the newest finished training of its kind, with the words that name it; else there
-    are none. A run of no kind reads no store, and a typed number needs no kind. A run's start asks the very same
-    question: what the public call answers is what its model and its axis hold."""
-    import json
-    from core.artifacts import use_store
-    from core.artifacts.store import MANIFEST, Summary
-    from core.gui.run.controller import RunController
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, StandIn, start_run, turn_until
-    app = qt_app()
-    root = tmp_path / "Artifacts"
-    path = root / "posteriors" / "retrain_aug__x"
-    path.mkdir(parents=True)
-    (path / MANIFEST).write_text(json.dumps({"config": {"model": "NADROWSKI"}, "body": {
-        "mode": "chi", "training": {"epochs_trained": 90}}}), encoding="utf-8")
-    newest = Summary("posterior", "retrain_aug", "retrain_aug", _at(5, 10, 0).isoformat(), "", path, True, None,
-                     mode="chi", amortized=True)
-    listed, calls = [newest], []
-    store = SimpleNamespace(root=root, list=lambda kind: (calls.append(kind), listed if kind == "posterior" else [])[1])
-    held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
-    typed = (130, "about 130 epochs: the number given on the Training page")
-    last = (90, "about 90 epochs: the last training of this kind, retrain_aug, ran 90")
-
-    def started_with(spec):
-        stand_in = StandIn()
-        start_run(build_run_host(), stand_in, spec=spec)
-        stand_in.say(_LINES["budget"])
-        stand_in.say(_epoch(1, took=60.0))
-        turn_until(app, lambda: held.model.stage == "Fitting")
-        said = held.model.expected_epochs(), held.model.axis().follows
-        stand_in.release()
-        turn_until(app, lambda: not held.is_live())
-        return said
-
-    with use_store(store):
-        assert (held.expected_epochs(_training(expected_epochs=130)), calls) == (typed, [])
-        assert held.expected_epochs(RunSpec("Prior", ("inference", "prior"), expected_epochs=130)) == typed
-        assert (held.expected_epochs(RunSpec("Prior", ("inference", "prior"))), calls) == (None, [])
-        assert (held.expected_epochs(_training()), calls) == (last, ["posterior"])
-        listed.clear()
-        assert held.expected_epochs(_training()) is None
-        listed.append(newest)
-        calls.clear()
-        assert started_with(_training(expected_epochs=130)) == (
-            130, "About 130 epochs: the number given on the Training page.")
-        assert [kind for kind in calls if kind == "posterior"] == [], "a typed number read the store"
-        assert started_with(_training()) == (
-            90, "About 90 epochs: the last training of this kind, retrain_aug, ran 90.")
-        monkeypatch.setattr(RunController, "expected_epochs", lambda _held, _spec: (77, "about 77 epochs: one rule"))
-        assert started_with(_training()) == (77, "About 77 epochs: one rule."), "a run's start has a rule of its own"
 
 
 def test_a_resume_that_passes_no_name_still_says_when_the_kept_name_was_taken(tmp_path):
@@ -3006,7 +1940,7 @@ def test_the_controllers_look_hands_the_model_the_solvers_count_and_the_time(tmp
     clock.advance(60)
     held.tick()
     assert [(message.kind, message.sentence) for message in held.model.messages()] == [
-        ("warn", "No output for 1 minute.")], held.model.messages()
+        ("info", "No output for 1 minute. This is normal during a pass.")], held.model.messages()
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
 
@@ -3066,8 +2000,9 @@ def test_a_history_file_that_cannot_be_written_is_said_once_and_tried_again(fail
     held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
     text, stand_in, host = RunText(held), StandIn(), build_run_host()
     start_run(host, stand_in, spec=_training())
-    stand_in.say(_LINES["rotation_begins"])
-    turn_until(app, lambda: held.status.stage == "Rotation")
+    for line in (_runs.SETS_START, *_runs.set_passes(1)):
+        stand_in.say(line)
+    turn_until(app, lambda: held.model.passes_read() == 1)
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
     said = ("window", HISTORY_BROKEN_TEXT.format(f"{type(error).__name__}: {error}"))
@@ -3184,7 +2119,8 @@ def test_a_start_that_fails_before_its_worker_is_queued_leaves_nothing_locked_an
     with pytest.raises(TypeError), a_worker_that_cannot_be_made():
         start_run(host, StandIn(word="Prior load"), spec=_load())
     assert (host.results.currentWidget() is host.run_view, host.run_view.mode, host.run_view.sentence.text()) == (
-        True, "ended", "Training was stopped on Thu 8 Oct, 19:02, as it started. Nothing was simulated."), (
+        True, "ended", "Training was stopped on Thu 8 Oct, 19:02, before its first pass ended. No training was kept: "
+                       "no pass had been saved."), (
         "a load taken back lost the stopped run's page")
 
 
@@ -3237,15 +2173,12 @@ def test_a_run_page_that_cannot_be_drawn_holds_up_neither_the_runs_start_nor_its
 # ── this computer: kept awake while a run is live, and the reason Windows is given not to end the session ──
 # What the calls to Windows are named, which no file under core/ but the one that makes them names.
 _WINDOWS_CALLS = ("SetThreadExecutionState", "ShutdownBlockReason", ".alert(")
-# The reason a training gives at each stage, and one whose fit is not saved as it goes.
-_RUNNING = ("Training retrain_3 is running. Shutting down stops it. Nothing has been simulated yet. The rotation will "
-            "be computed again next time.")
-_SIMULATING = "Training retrain_3 is simulating. Shutting down stops it; the simulations done so far are saved first."
-_FITTING = ("Training retrain_3 is fitting. Shutting down loses the epoch in progress; the epochs finished so far are "
-            "kept.")
-_SAVING = ("Training retrain_3 is saving its posterior. Shutting down stops it; the training is kept with its fit "
-           "complete, and resuming it writes the posterior.")
-_LOSES_THE_FIT = "Shutting down loses the fit: nothing of it can be saved. The simulations are kept."
+# The reason a training on sets of recordings gives before its first pass is saved, and after its first: what its stop
+# keeps and loses, as its stop's question says it.
+_RUNNING = ("Training retrain_3 is running. Shutting down stops it. Kept. Nothing yet: no pass of the training has been "
+            "saved. Lost. The pass in progress. The posterior is not made.")
+_ONE_PASS = ("Training retrain_3 is running. Shutting down stops it. Kept. The training to pass 1. Resume trains on "
+             "from there. Lost. The pass in progress, about 72 seconds of work. The posterior is not made.")
 # Every other kind of run: its spec, as its page hands it, and the reason it gives.
 _OTHER_REASONS = (
     (RunSpec("Prior build", ("inference", "prior"), stop_button="Stop the prior build…", kinds=("prior",)),
@@ -3743,8 +2676,8 @@ def test_a_run_that_ends_with_no_outcome_ends_failed_and_lets_go_of_everything(k
     the run's end, as any run ends: its history says it failed, with no failure of its own to try again, its full text
     and its text file that it ended without saying how; every panel is free again, the computer let sleep, the reason
     against ending the session, registered while the run was live, withdrawn, and its page ended, with no stop to
-    press. A training and a narrowing round, whose failure after a lack of the card's memory the window tries again,
-    end so too."""
+    press. A training on sets of recordings, whose failure after a lack of the card's memory the window tries again, and
+    a narrowing round end so too."""
     from core.gui.panels.run_host import RunHost
     from core.gui.run import history
     from core.gui.worker import UNSAID_TEXT
@@ -3753,7 +2686,7 @@ def test_a_run_that_ends_with_no_outcome_ends_failed_and_lets_go_of_everything(k
     app = qt_app()
     held, host = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11))), build_run_host()
     text, view = RunText(held), host.run_view
-    spec = {"a training": training_spec(), "a narrowing round": training_spec("Narrowing round"),
+    spec = {"a training": set_spec(), "a narrowing round": set_spec("Narrowing round"),
             "an inference": RunSpec("Inference", ("inference", "infer"), name="cell_b",
                                     stop_button="Stop the inference…"),
             "a check": RunSpec("Check", ("inference", "checks"), name="Calibration",
@@ -3783,10 +2716,10 @@ def test_the_reason_against_shutting_down_follows_the_runs_stage(tmp_path, windo
     """From a run's first line to its end Windows is given the reason PRISM should not be shut down, the words Windows
     lists beside PRISM: registered on the newest window built as the run is running, set again at each change of its
     stage, standing through its stop, and withdrawn as it ends, each from the window's thread; none while it starts.
-    A training, and a narrowing round in its own name, says it is simulating, fitting, or saving its posterior, and
-    what shutting down then loses and keeps (a fit not saved as it goes is lost whole); before its simulation, and
-    every other kind of run, a live simulation's and a load's too, it says that shutting down stops it, then what its
-    stop keeps, as its stop's question says it."""
+    A training on sets of recordings, and a narrowing round in its own name, says that shutting down stops it, then what
+    its stop keeps and loses, as its stop's question says it, set again as that changes once a pass is saved; every
+    other kind of run, a live simulation's and a load's too, says that shutting down stops it, then what its stop
+    keeps."""
     from tests._fixtures import build_run_host, build_window, qt_app
     from tests._runs import Clock, RunText, StandIn, start_run, turn_until
     app = qt_app()
@@ -3807,54 +2740,32 @@ def test_the_reason_against_shutting_down_follows_the_runs_stage(tmp_path, windo
     def given(*words):
         return [(word, True, "MainThread") for word in words]
 
-    # a training through its stages, stopped in its simulation
+    # a training on sets of recordings, its words set again as what its stop keeps changes, stopped after a pass
     text, stand_in = RunText(held), StandIn(takes_stops=False)
     start_run(host, stand_in, spec=_training())
     held.tick()                                        # the controller's look, while the run starts
     assert (held.status.state, reasons()) == ("starting", []), "a reason was registered before the run's first line"
-    said(text, stand_in, _LINES["budget"])
+    said(text, stand_in, _runs.SETS_START)
     assert reasons() == given(_RUNNING)
-    said(text, stand_in, _LINES["rotation_begins"])
-    assert reasons() == given(_RUNNING, _RUNNING), "the reason was not set again at the rotation"
-    said(text, stand_in, _LINES["rotation_done"], _LINES["simulation_writing"])
-    assert reasons() == given(_RUNNING, _RUNNING, _SIMULATING)
+    said(text, stand_in, *_runs.set_passes(1))
+    assert reasons() == given(_RUNNING, _ONE_PASS), "the reason was not set again once a pass was saved"
     held.request_stop()
     clock.advance(30)
     held.tick()
-    assert (held.status.state, reasons()) == ("stopping", given(_RUNNING, _RUNNING, _SIMULATING)), (
+    assert (held.status.state, reasons()) == ("stopping", given(_RUNNING, _ONE_PASS)), (
         "the reason did not stand through the stop")
     stand_in.say("the line at which the stop is taken")
     turn_until(app, lambda: not held.is_live())
-    assert reasons() == given(_RUNNING, _RUNNING, _SIMULATING, None), "the reason was not withdrawn at the end"
+    assert reasons() == given(_RUNNING, _ONE_PASS, None), "the reason was not withdrawn at the end"
 
-    # a training to its fit and the saving of its posterior; then one whose fit is not saved as it goes
-    for saved, fitting, saving in ((True, _FITTING, _SAVING),
-                                   (False, f"Training retrain_3 is fitting. {_LOSES_THE_FIT}",
-                                    f"Training retrain_3 is saving its posterior. {_LOSES_THE_FIT}")):
-        windows_asked.clear()
-        text, stand_in = RunText(held), StandIn()
-        start_run(host, stand_in, spec=_training())
-        for line in (_LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"],
-                     _LINES["simulation_writing"], *(() if saved else (_LINES["fit_saving_off"],)),
-                     _LINES["simulation_complete"], _epoch(1), _epoch(2, since=20)):   # 20 since the best: it ends
-            said(text, stand_in, line)
-        assert held.model.stage == "Saving"
-        stand_in.release()
-        turn_until(app, lambda: not held.is_live())
-        assert reasons() == given(_RUNNING, _RUNNING, _SIMULATING, fitting, saving, None), (saved, reasons())
-
-    # a narrowing round, carried to its fit: a training's words, in the round's own name
+    # a narrowing round: a training's words, in the round's own name
     windows_asked.clear()
     text, stand_in = RunText(held), StandIn(word="Narrowing round")
-    start_run(host, stand_in, spec=_training(word="Narrowing round", name="round_2",
-                                             facts={**_training().facts, "narrowed": True}))
-    for line in (_LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"], _LINES["simulation_writing"],
-                 _LINES["simulation_complete"], _epoch(1)):
-        said(text, stand_in, line)
+    start_run(host, stand_in, spec=_training(word="Narrowing round", name="round_2"))
+    said(text, stand_in, _runs.SETS_START)
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
-    assert reasons() == given(*(words.replace("Training retrain_3", "Narrowing round round_2")
-                                for words in (_RUNNING, _RUNNING, _SIMULATING, _FITTING)), None), reasons()
+    assert reasons() == given(_RUNNING.replace("Training retrain_3", "Narrowing round round_2"), None), reasons()
 
     # every other kind of run
     for spec, reason in _OTHER_REASONS:
@@ -4100,71 +3011,6 @@ def test_each_end_says_how_and_when_and_never_finished_after_a_stop_or_a_failure
     assert said == [], f"a line of the window says a measurement finished, whatever its end: {said}"
 
 
-def test_the_end_is_said_from_what_the_controller_heard_of_the_run(tmp_path, monkeypatch):
-    """The end's words are said from the history the controller writes of what it heard. A training whose call was
-    handed the name to save its posterior under returns the posterior it saved, after a fit that ended by its
-    patience earlier than its estimate, a stop asked of it too late to stop anything: it is said finished, after how
-    long, with its posterior, how its fit ended and the late stop; and its history holds the record it wrote with
-    the name asked, how its fit ended, the epochs it was expected to run and its stages. A check whose call was
-    handed a name returns its calibration under that name and is said with it; one handed none, as the window
-    starts a check, is said saved, and never saved without its name: a run's own word for itself is no name. A
-    measurement's name is the name of the record its page made at the click, which its call is handed."""
-    import logging
-    import threading
-    from core.gui.run import controller as controller_module
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, start_run, turn_until
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held = _controller_on(tmp_path, clock)
-    monkeypatch.setattr(controller_module, "_expected", lambda store, facts: _EXPECTED)
-    asked, log = threading.Event(), logging.getLogger("core.SBI.train")
-
-    def training(*, name, **_kwargs):
-        for line in (_LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"],
-                     _LINES["simulation_writing"], _LINES["simulation_complete"], _epoch(1), _epoch(2), _epoch(3, 1)):
-            log.info(line)
-        asked.wait(10)
-        try:
-            raise RuntimeError("a last pass the fit recovered from")
-        except RuntimeError:
-            log.info(_epoch(4, 2))          # said inside a handler, the stop is carried: the fit ends by its patience
-        return SimpleNamespace(kind="posterior", id="q1", name=name)
-
-    start_run(build_run_host(), training, spec=_training(patience=2), name="retrain_3")
-    turn_until(app, lambda: len(held.model.epochs()) == 3)
-    held.request_stop()
-    clock.advance(4 * 3600 + 12 * 60)
-    asked.set()
-    turn_until(app, lambda: not held.is_live())
-    record = history.read(tmp_path / "runs" / f"{held.status.run}.json")
-    assert held.status.sentence == (
-        "Training finished on Thu 8 Oct, 23:14, after 4 hours 12 minutes. The posterior retrain_3 is saved. The fit "
-        "ended at epoch 4, earlier than the estimate of about 130: validation had not improved for 2 epochs (best at "
-        "epoch 2). A stop was asked for, but the run had already finished."), held.status.sentence
-    assert (record["result"], record["fit"]["ended_by"], record["fit"]["expected"], record["stages"]) == (
-        {"kind": "posterior", "id": "q1", "name": "retrain_3", "asked": "retrain_3"}, "patience", 130,
-        [[stage.name, list(stage.begins), stage.counts] for stage in _TRAINING]), record
-
-    check = RunSpec("Check", ("inference", "checks"), name="Calibration", stop_button="Stop the calibration…",
-                    kinds=("calibration",))                 # as the check's page names it: its word, no record's name
-    measurement = RunSpec("Measurement", ("temperature", "one_cell"), name="cell_a_3oct",
-                          stop_button="Stop measurement…", kinds=("fdt",))
-    for spec, given, kind, returned, saved in (
-            (check, {"name": "cal_oct"}, "calibration", "cal_oct", "The calibration cal_oct is saved."),
-            (check, {}, "calibration", "", "The calibration is saved."),
-            (measurement, {"writer": SimpleNamespace(name="cell_a_3oct", id="f1")}, "fdt", "cell_a_3oct",
-             "The record cell_a_3oct is saved.")):
-        start_run(build_run_host(), lambda **_kwargs: SimpleNamespace(kind=kind, id="c1", name=returned), spec=spec,
-                  **given)
-        turn_until(app, lambda: not held.is_live())
-        record = history.read(tmp_path / "runs" / f"{held.status.run}.json")
-        assert (held.status.sentence, record["result"]) == (
-            f"{spec.word} finished on Thu 8 Oct, 23:14, after less than a minute. {saved}",
-            {"kind": kind, "id": "c1", "name": returned, "asked": returned}), held.status.sentence
-
-
 def test_an_end_waiting_to_be_seen_is_set_aside_only_by_a_run_that_leaves_an_end_of_its_own(tmp_path, monkeypatch):
     """A run started while an end waits to be seen sets that end aside, written seen in its history, only once it has
     ended with an end of its own to say: a run that keeps a history file (a training, a narrowing round, a prior's
@@ -4350,7 +3196,6 @@ def test_the_taskbar_flashes_for_an_end_and_for_needs_you(tmp_path, windows_aske
     loads a record), nor at a refusal made before anything was spent."""
     import threading
     from PySide6.QtCore import QObject
-    from core.gui.run.model import SILENCE_NEEDS_YOU_S
     from core.refusals import Refusal
     from tests import _built
     from tests._fixtures import build_run_host, build_window, qt_app
@@ -4382,11 +3227,12 @@ def test_the_taskbar_flashes_for_an_end_and_for_needs_you(tmp_path, windows_aske
     heard = Heard()
     text, stand_in = RunText(held), StandIn()
     start_run(host, stand_in, spec=_training())
-    for line in (_LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"], _LINES["simulation_writing"]):
+    lines = (_runs.SETS_START, *_runs.set_passes(2))
+    for line in lines:
         stand_in.say(line)
-    turn_until(app, lambda: _LINES["simulation_writing"] in text.texts())
+    turn_until(app, lambda: lines[-1] in text.texts())
     windows_asked.clear()
-    clock.advance(SILENCE_NEEDS_YOU_S + 1)
+    clock.advance(3 * _runs.PASS_S)                   # a silence of more than twice the last pass's time
     held.tick()
     held.tick()
     assert held.status.needs_you, "the run does not need someone after its silence"
@@ -4413,39 +3259,6 @@ def test_the_taskbar_flashes_for_an_end_and_for_needs_you(tmp_path, windows_aske
 
 
 # ── the run's page: in the place of a page's results, drawn from the run's model ──
-def _page_says(view) -> dict:
-    """What the run's page shows, read off its parts, each only while it is in sight: its sentence, its stages as
-    markers and words, the four moments of its time axis and the two sides of the line under it, the line that names
-    what follows, the rows of its health table as written in their cells, and its messages, each a marker and its
-    words."""
-    def shown(part):
-        return part.isVisibleTo(view)
-
-    table = view.health.view.model()
-    return {"sentence": view.sentence.text(), "stages": view.stage_line.words() if shown(view.stage_line) else (),
-            "axis": view.axis._times if shown(view.axis) else None,
-            "caption": ((view.axis_caption.started.text(), view.axis_caption.words.text())
-                        if shown(view.axis_caption) else None),
-            "follows": view.follows.text() if shown(view.follows) else "",
-            "health": [tuple(table.index(row, column).data().strip() for column in range(3))
-                       for row in range(table.rowCount())] if shown(view.health) else [],
-            "messages": ([(row.kind, row.sentence.plain_text()) for row in view.message_rows()]
-                         if shown(view.messages) else [])}
-
-
-def _model_says(model, now, right) -> dict:
-    """The same, as the run's model reads it at ``now``: the time axis's right-hand words are ``right``."""
-    from core.gui.run.model import LEADS
-    from core.gui.widgets.message_row import opening
-    axis = model.axis()
-    return {"sentence": model.sentence(), "stages": tuple((word.name, word.marker, word.word)
-                                                          for word in model.stage_line()),
-            "axis": None if axis is None else (axis.start, axis.now, axis.end_from, axis.end_by),
-            "caption": None if axis is None else (f"Started {texts.date_text(axis.start, axis.now)}", right),
-            "follows": "" if axis is None else axis.follows,
-            "health": [(row.measure, row.now, row.state) for row in model.health()],
-            "messages": [(message.kind, f"{opening(LEADS[message.kind], message.when, now)} {message.sentence}")
-                         for message in model.messages()]}
 
 
 def test_a_run_takes_the_place_of_the_pages_results_and_gives_it_back(tmp_path, monkeypatch):
@@ -4509,12 +3322,13 @@ def test_a_run_takes_the_place_of_the_pages_results_and_gives_it_back(tmp_path, 
 
     choose(monkeypatch, words="Stop training")                # the stop's question, answered
     for how, said, load in ((lambda stand_in: view.stop_button.click(),
-                             "Training was stopped on Thu 8 Oct, 19:02, as it started. Nothing was simulated.", True),
+                             "Training was stopped on Thu 8 Oct, 19:02, before its first pass ended. No training was "
+                             "kept: no pass had been saved.", True),
                             (lambda stand_in: stand_in.fail(RuntimeError("the run broke")),
                              "Training retrain_3 failed.", False)):
         stand_in = StandIn()
         start_run(host, stand_in, spec=_training())
-        stand_in.say(_LINES["budget"])
+        stand_in.say(_runs.SETS_START)
         turn_until(app, lambda: held.status.state == "running")
         ended(stand_in, how)
         assert column() == ("run", True, False, True, True), f"the page went before 'Back to the form': {said}"
@@ -4536,14 +3350,15 @@ def test_a_run_takes_the_place_of_the_pages_results_and_gives_it_back(tmp_path, 
     assert [box.title for box in all_asked()] == ["Stop training?"], "the failure was told in a box"
     assert (view.failure.isVisibleTo(view), view.failure_message.text()) == (True, "the run broke"), (
         "the failure is not said on its page")
-    assert view.failure_row.sentence.plain_text() == ("On Thu 8 Oct, 19:02, before its simulation: the run broke. No "
-                                                      "simulation was saved."), "the failure is said twice on its page"
+    assert view.failure_row.sentence.plain_text() == ("On Thu 8 Oct, 19:02, in training, pass 1: the run broke. Kept: "
+                                                      "nothing yet. Lost: the pass in progress. The posterior is not "
+                                                      "made."), "the failure is said twice on its page"
     last = held.status.run
     record = history.read(tmp_path / "runs" / f"{last}.json")
     live_text = view.full_text.lines()
     view.show_past(record, tmp_path / "runs" / f"{last}.txt", clock=held.now)
-    assert page() == ("past", False, True, "Training failed on Thu 8 Oct, 19:02, before its simulation: the run broke. "
-                                           "No simulation was saved.")
+    assert page() == ("past", False, True, "Training failed on Thu 8 Oct, 19:02, before its first pass ended: the run "
+                                           "broke. No training was kept: no pass had been saved.")
     assert view.full_text.lines() == live_text, "the past page's full text is not its file's"
 
     refused = StandIn()
@@ -4804,71 +3619,6 @@ def test_the_way_back_from_a_run_with_no_figure_puts_the_figure_in_front_before_
         "the way back from a run that made no figure did not put the figure in front before it in front again", seen)
 
 
-def test_the_run_page_shows_what_the_model_says(tmp_path, monkeypatch):
-    """A training's lines and rows, fed through the stand-in run with the window's clock moved by hand, are drawn
-    on its page as its model reads them, at each moment: the sentence, the stages with their markers and words, the
-    time axis's four moments and the line under it, the line that names what follows, the health table's rows and
-    the messages, newest first, each opening with its marker's word and its date; each part read only while it is in
-    sight. The health table's cells are drawn as the look draws a value and a state: a figure's number apart from
-    what follows it, words alone plain, a state's marker beside its word."""
-    from PySide6.QtCore import Qt
-    from core.gui.widgets.rule_table import StateCell, TextCell, ValueCell
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    app = qt_app()
-    monkeypatch.setenv("PRISM_VRAM_CEILING_GIB", "6")
-    clock = Clock(_at(8, 19, 2, 11))
-    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
-    view, text = host.run_view, RunText(held)
-    start_run(host, stand_in, spec=_training())
-
-    def said(line, level="info"):
-        stand_in.say(line, level)
-        turn_until(app, lambda: line in text.texts())
-
-    def framed(done):
-        stand_in.row(SIMULATION_ROW, done, 10_000)
-        turn_until(app, lambda: held.model.batches_done() == done)
-
-    said(_LINES["budget"])
-    said(_LINES["rotation_begins"])
-    clock.advance(90)
-    said(_LINES["rotation_done"])
-    clock.advance(9)
-    said(_LINES["simulation_writing"])
-    said(_LINES["mem"])
-    framed(0)
-    assert _page_says(view) == _model_says(held.model, clock(), "No end time yet: the first batches are being timed.")
-    clock.advance(194)
-    framed(20)
-    said(_LINES["patho_batch"], "warning")
-    clock.advance(60)
-    said("a warning the window has no words of its own for", "warning")
-    axis = held.model.axis()
-    assert axis.end_from == axis.end_by is not None, axis
-    assert _page_says(view) == _model_says(held.model, clock(),
-                                           f"Expected to end by {texts.date_text(axis.end_by, axis.now)}")
-    clock.advance(600)
-    said(_LINES["simulation_complete"])
-    for epoch in (1, 2):
-        clock.advance(3780)
-        said(_epoch(epoch))
-    page = _page_says(view)
-    assert page == _model_says(held.model, clock(), held.model.axis().unknown)
-    assert [stage[1] for stage in page["stages"]] == ["done", "done", "now", "later"], page["stages"]
-    assert len(page["health"]) == 3 and len(page["messages"]) == 2, page
-    table = view.health.view.model()
-    cells = [[table.index(row, column).data(Qt.UserRole) for column in range(3)] for row in range(table.rowCount())]
-    assert cells == [                       # a number set apart from what follows it; a state's marker beside its word
-        [TextCell("Failed simulations", wrap=True), ValueCell("0.15", "%"), StateCell("fine", "Fine")],
-        [TextCell("Unusable driven recordings", wrap=True), ValueCell("", "Counted when simulation ends"),
-         TextCell("")],
-        [TextCell("Graphics-card memory", wrap=True), ValueCell("10.4", "of 15.9 GiB, limit 6 GiB, during simulation"),
-         StateCell("fine", "Fine")]], cells
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-
-
 def test_the_full_text_is_hidden_until_asked_and_follows_the_end_only_while_at_the_end(tmp_path):
     """The run's full text is hidden until "Show the full text", and "Hide the full text" hides it again. It holds
     one run's lines, the run's controller handing it each line as it says it, and the newest 5,000 of them,
@@ -5092,159 +3842,6 @@ def test_at_a_runs_end_the_keyboard_its_page_held_goes_to_a_named_place(tmp_path
             assert QApplication.focusWidget() is field and focus[given_before:] == [], focus[given_before:]
 
 
-def test_the_run_page_draws_with_the_looks_devices_at_every_scaling(tmp_path):
-    """The run's page draws with the look's devices, in both themes and at the four display scalings: its health
-    table between three rules, each a whole number of device pixels (2, 1, 2 at 100 % and 125 %, 3, 1, 3 at 150 %,
-    4, 2, 4 at 200 %); no pixel in the accent but in the marker of the stage in hand and on the time axis, the two
-    places the look gives the present; the sentence in the lettering face at the heading's size and at weight 400,
-    read from its font; the full text in the fixed-width face. Drawn as the look's suite draws, the page shown
-    where no screen sees it and rendered into a picture at each scaling; no assertion reads the pixels of
-    lettering. Laid out: the head's title at its left takes the room its buttons leave, each button at its own
-    width and the stop button at the right; the stages stand on one line, two to a line when the page is too
-    narrow for them, and on one line again when it is wide."""
-    import array
-    import math
-    from PySide6.QtCore import QPoint, QRect
-    from PySide6.QtGui import QFont
-    from core.gui import design, fonts
-    from core.gui.widgets.marker import Marker
-    from tests._fixtures import build_run_host, qt_app
-    from tests._look_helpers import _screen_of, _settle, _the_look
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
-    view, text = host.run_view, RunText(held)
-    start_run(host, stand_in, spec=_training())
-    for line, level in ((_LINES["budget"], "info"), (_LINES["rotation_begins"], "info"),
-                        (_LINES["rotation_done"], "info"), (_LINES["simulation_writing"], "info"),
-                        (_LINES["mem"], "info"), (_LINES["patho_batch"], "warning")):
-        stand_in.say(line, level)
-    stand_in.row(SIMULATION_ROW, 20, 10_000)
-    turn_until(app, lambda: held.model.batches_done() == 20 and _LINES["patho_batch"] in text.texts())
-    shown_off_screen(host, 1300, 1000)
-    _settle()
-    now_marker, = [shown for shown in view.stage_line.findChildren(Marker) if shown.kind == "now"]
-    rules = {1.0: [2, 1, 2], 1.25: [2, 1, 2], 1.5: [3, 1, 3], 2.0: [4, 2, 4]}
-    for dark in (False, True):
-        with _the_look(dark):
-            _settle()
-            font = view.sentence.font()
-            assert (font.family(), font.pixelSize(), font.weight()) == (
-                design.LETTERING, design.scaled(design.TYPE["head"][0]), QFont.Weight(400)), font.toString()
-            assert view.full_text.font().families() == fonts.fixed().families()
-            for ratio, want in rules.items():
-                image = _screen_of(view, ratio)
-                table = view.health.mapTo(view, QPoint(0, 0))
-                x = round((table.x() + 3) * ratio)
-                rows = range(math.floor(table.y() * ratio), math.ceil((table.y() + view.health.height()) * ratio))
-                column = [image.pixelColor(x, y).rgb() == design.colour("rule").rgb() for y in rows]
-                runs = [len(run) for run in "".join("1" if on else "0" for on in column).split("0") if run]
-                assert runs == want, (dark, ratio, runs)
-                allowed = [QRect(widget.mapTo(view, QPoint(0, 0)), widget.size()) for widget in (now_marker, view.axis)]
-                pixels = array.array("I")
-                pixels.frombytes(bytes(image.constBits()))
-                across, accent = image.bytesPerLine() // 4, design.colour("accent").rgba()
-                stray = [(at % across, at // across) for at, pixel in enumerate(pixels) if pixel == accent
-                         and not any(box.contains(QPoint(int((at % across) / ratio), int((at // across) / ratio)))
-                                     for box in allowed)]
-                assert stray == [], (dark, ratio, stray[:5])
-            title, show, stop = view.title.geometry(), view.text_button.geometry(), view.stop_button.geometry()
-            gap = design.scaled(design.GAP["head_buttons"])
-            assert (title.left(), title.right() + 1 + gap, show.right() + 1 + gap, stop.right() + 1, show.width(),
-                    stop.width()) == (0, show.left(), stop.left(), view.head.width(),
-                                      view.text_button.sizeHint().width(), view.stop_button.sizeHint().width()), (
-                dark, title, show, stop, view.head.width())
-
-    def places():
-        grid = view.stage_line._grid
-        return [grid.getItemPosition(grid.indexOf(holder))[:2] for holder, *_parts in view.stage_line._items]
-
-    with _the_look(False):
-        _settle()
-        assert places() == [(0, 0), (0, 1), (0, 2), (0, 3)], places()
-        host.resize(480, 1000)                          # too narrow for the four stages on one line
-        _settle()
-        assert places() == [(0, 0), (0, 1), (1, 0), (1, 1)], places()
-        host.resize(1300, 1000)
-        _settle()
-        assert places() == [(0, 0), (0, 1), (0, 2), (0, 3)], places()
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-
-
-def test_the_run_page_shows_the_loss_curve_during_the_fit_and_after_it(tmp_path):
-    """The fit's loss by epoch stands on the run's page under the training's health from the fit's first record on:
-    not before the fit, nor in the fit before its first record. Each record is drawn as its line arrives, the best
-    epoch marked as the model counts it, and the caption names the run's patience. It stays when the run has ended,
-    and on the page drawn again from the run's two files, where the patience is not known and the caption leaves out
-    when the fit ends. It stands between the health table and the messages, the look's gap between blocks before it
-    and after it; with no curve the messages stand that gap under the health table. The page's next run starts with
-    no curve."""
-    from PySide6.QtCore import QPoint
-    from core.gui import design
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._look_helpers import _settle
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
-    view, text = host.run_view, RunText(held)
-    start_run(host, stand_in, spec=_training())
-    shown_off_screen(host, 1300, 1000)
-
-    def said(line, level="info"):
-        stand_in.say(line, level)
-        turn_until(app, lambda: line in text.texts())
-
-    def curve():
-        """Whether the curve is in the page, the epochs it draws, and what its accessible description says."""
-        return view.loss.isVisibleTo(view), view.loss.drawn()["epochs"], view.loss.accessibleDescription()
-
-    def spans():
-        """Where the health table, the curve and the messages' head stand down the page: each one's top and bottom."""
-        _settle()
-        return [(part.mapTo(view, QPoint(0, 0)).y(), part.mapTo(view, QPoint(0, part.height())).y())
-                for part in (view.health, view.loss, view.messages_head)]
-
-    assert curve() == (False, [], ""), "the curve stood at the start"
-    said(_LINES["budget"])
-    said(_LINES["simulation_complete"])
-    said(_LINES["patho_batch"], "warning")                    # a message, so that the messages stand under the curve
-    assert (held.model.stage, curve()) == ("Fitting", (False, [], "")), "the curve stood before the fit's first record"
-    block = design.scaled(design.GAP["block"])
-    health, _hidden, head = spans()
-    assert head[0] - health[1] == block, ("with no curve the messages do not stand a block's gap under the health "
-                                          "table", health, head)
-    for epoch, since, validation in ((1, 0, -3.0), (2, 0, -3.4), (3, 1, -3.2)):
-        clock.advance(3780)
-        said(_epoch(epoch, since=since, validation=validation))
-        assert curve()[:2] == (True, list(range(1, epoch + 1))), epoch
-    assert held.model.best_epoch() == 2 and curve()[2] == "epochs 1 to 3; best so far: epoch 2"
-    health, fit, head = spans()
-    assert view.messages_head.isVisibleTo(view) and (fit[0] - health[1], head[0] - fit[1]) == (block, block), (
-        health, fit, head)
-    assert view.loss.caption.plain_text().endswith("Fitting ends when validation has not improved for 20 epochs.")
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-    view.how_link.click()
-    assert (view.mode, curve()) == ("ended", (True, [1, 2, 3], "epochs 1 to 3; best so far: epoch 2"))
-    run = held.status.run
-    view.show_past(history.read(tmp_path / "runs" / f"{run}.json"), tmp_path / "runs" / f"{run}.txt")
-    assert (view.mode, curve()) == ("past", (True, [1, 2, 3], "epochs 1 to 3; best so far: epoch 2"))
-    assert view.loss.caption.plain_text() == "Loss by epoch. Loss is the negative log-probability; lower is better."
-    view.begin(_training())                                  # a new run of the page, before it is first drawn
-    assert curve() == (False, [], ""), "a new run of the page kept the last run's curve"
-    second = StandIn()
-    start_run(host, second, spec=_training())
-    assert (view.mode, curve()) == ("live", (False, [], "")), "the page's next run kept the last run's curve"
-    second.release()
-    turn_until(app, lambda: not held.is_live())
-
-
 def test_a_run_page_with_no_health_keeps_no_room_for_it(tmp_path):
     """The health stands on a training's page alone, its head, its table and the look's gaps after each together: on
     the page of any other run all four are gone, and its messages stand at the top of the page's scrolling column,
@@ -5268,55 +3865,6 @@ def test_a_run_page_with_no_health_keeps_no_room_for_it(tmp_path):
             view.messages_head.mapTo(view.body.widget(), QPoint(0, 0)).y()) == (
         False, True, design.scaled(design.GAP["status_to_body"])), (
         "the messages stand under the room of a health table the page does not show")
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live())
-
-
-def test_the_loss_curve_never_widens_the_run_pages_column(tmp_path):
-    """At the window's least size the run's page is 326 px wide. The curve does not widen the page's scrolling column:
-    before the fit's first record and after three, the column is as wide as the room it scrolls in, and the health
-    table, the messages and the curve end inside it; the plot, at its least width or wider, ends inside it too."""
-    from PySide6.QtCore import QPoint
-    from core.gui import design
-    from tests._fixtures import build_run_host, qt_app
-    from tests._look_helpers import _settle
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
-    view, text = host.run_view, RunText(held)
-    start_run(host, stand_in, spec=_training())
-    view.setFixedWidth(326)                                   # the run's page at the window's least size
-    shown_off_screen(host, 1300, 1000)
-    for line, level in ((_LINES["budget"], "info"), (_LINES["simulation_complete"], "info"),
-                        (_LINES["patho_batch"], "warning")):
-        stand_in.say(line, level)
-    turn_until(app, lambda: _LINES["patho_batch"] in text.texts())
-
-    def widths():
-        """The room the column scrolls in, the column's width, and where the health table, the messages and the
-        curve end across it, each while in sight."""
-        _settle()
-        column = view.body.widget()
-        ends = [part.mapTo(column, QPoint(part.width(), 0)).x() if part.isVisibleTo(view) else None
-                for part in (view.health, view.messages, view.loss)]
-        return view.body.viewport().width(), column.width(), ends
-
-    room, wide, (health, messages, curve) = widths()
-    assert (wide, curve) == (room, None) and None not in (health, messages), (room, wide, health, messages, curve)
-    assert max(health, messages) <= room, (room, health, messages)
-    for epoch in (1, 2, 3):
-        clock.advance(3780)
-        stand_in.say(_epoch(epoch, validation=-3.1 - epoch / 10))
-    turn_until(app, lambda: len(held.model.epochs()) == 3)
-    room, wide, (health, messages, curve) = widths()
-    assert wide == room, ("the loss curve widened the run page's column", room, wide)
-    assert None not in (health, messages, curve), (health, messages, curve)
-    assert max(health, messages, curve) <= room, (room, health, messages, curve)
-    least, plot = design.scaled(design.FIGURE["loss"]["min_w"]), view.loss.plot
-    ends = plot.mapTo(view.body.widget(), QPoint(plot.width(), 0)).x()
-    assert least <= plot.width() and ends <= room, ("the plot is cut at its right", least, plot.width(), ends, room)
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
 
@@ -5431,408 +3979,6 @@ def _health_holds(view, why) -> None:
     widest = max(QFontMetricsF(face).horizontalAdvance(word) for face, word in words if word) + lead + gap
     assert table.columnWidth(1) >= widest, (why, "the health's \"Now\" column is narrower than its widest word",
                                             table.columnWidth(1), widest)
-
-
-def _written(table, monkeypatch) -> list:
-    """Every text a ruled table writes when it is drawn: each run of words its painter writes, and each text it lays
-    out and draws."""
-    from PySide6.QtGui import QPainter, QTextLayout
-    written, kept_words, kept_layout = [], QPainter.drawText, QTextLayout.draw
-
-    def write(painter, *told):
-        written.append(told[-1])
-        return kept_words(painter, *told)
-
-    def draw(layout, *told):
-        written.append(layout.text())
-        return kept_layout(layout, *told)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(QPainter, "drawText", write)
-        patch.setattr(QTextLayout, "draw", draw)
-        table.grab()
-    return written
-
-
-def _painted_name(title, monkeypatch) -> list:
-    """The words the run's name hands its style to write when it is drawn."""
-    written, style = [], title.style()
-
-    class Writer:
-        def drawItemText(self, painter, *told):
-            written.append(told[-2])
-            return style.drawItemText(painter, *told)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(title, "style", Writer)
-        title.grab()
-    return written
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_the_run_page_fits_its_column_at_the_windows_least_size(factor, tmp_path, monkeypatch, store):
-    """At the window's least size, 900 x 600 grown with the text, a training's page fits the column it stands in, at the
-    ordinary text size and at one and a half times it, in each state where it holds the most: starting; simulating, its
-    end firm; in its fit, with the fit's range named after a training of a long name, the health and the loss curve;
-    stopping, with three buttons on one row at the ordinary text size; asking whether to keep the training its stop
-    kept; failed in its fit, its own name longer than the head's row, cut at its end with "…" and drawn so, then with
-    the error's kind and traceback shown; a narrowing round failed so that only reopening PRISM can help, made from a
-    bounds file of a long path, which names no command; waiting to try again, with "Stop trying"; saving its posterior while the window waits to close,
-    with "Keep PRISM open"; and finished, its page brought back. A short name is whole in each. With the full text shown
-    and its find field opened at the least size, each of its tools is at least as wide as it asks and stands inside the
-    column, at once and after the window was made larger, where the field and its buttons stand on one row again, and
-    least again. At the opening size the page in the fit is as wide as in the simulation, the line under its time axis
-    stands beside the start while it fits there, and its health table writes every word of its figures whole, a failed
-    save's among them; there too, in each state seen there, the page asks for no more width than the window's least size
-    gives it, and the health's rows are as tall as their figures' lines. What a run's end leaves to say is in sight when
-    it comes on a page scrolled to its end: a kept stop's question, with the keyboard on Keep, and a failure; a page
-    whose end was in sight already is not scrolled again when Keep is answered; and with the full text shown at the
-    least size, the Keep the keyboard goes to is brought into sight. Before the page's first run, out of sight, it asks
-    for no width of its own; back at the form after its last run it asks for none again. The window is the whole program's, in the
-    look, on a screen as large as this computer's, its form and the run's page sharing the room as they do there."""
-    import torch
-    from collections import Counter
-    from types import SimpleNamespace
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
-    from core.gui import design
-    from core.gui.run import controller as controller_module
-    from core.SBI.fit_state import KeptNote
-    from tests._fixtures import build_fit_record, build_window, choose, qt_app
-    from tests._look_helpers import _settle, _the_look, text_size
-    from tests._runs import Clock, RunText, StandIn, turn_until
-    from tests._window_helpers import in_front, shown_off_screen
-    app = qt_app()
-    expected = (130, f"about 130 epochs: the last training of this kind, {_LONG_NAME}, ran 130")
-    monkeypatch.setattr(controller_module, "_expected", lambda store, facts: expected)
-    choose(monkeypatch, words="Stop training")                # the stop's question, answered
-    with text_size(factor), _the_look(False):
-        clock = Clock(_at(9, 18, 0))
-        held = _controller_on(tmp_path, clock)
-        text = RunText(held)
-        window = build_window()
-        design.set_room((3400, 1380))                          # what this computer's screen offers the window
-        window.setMinimumSize(1, 1)
-        opening, least = (design.scaled(1300), design.scaled(820)), (design.scaled(900), design.scaled(600))
-        shown_off_screen(window, *opening)
-        window.resize(*least)
-        _settle()
-        window.go_to("inference", "training")
-        host = window.part("inference").posterior_panel
-        view, column = host.run_view, host.results
-        _settle()
-        assert view.minimumWidth() == 0, ("the run's page, out of sight before its first run, asks for a width",
-                                          view.minimumWidth())
-        room = column.width()                                  # what the window's least size gives the run's page
-        window.resize(*opening)
-
-        def begin(stand_in, *args, run_name="retrain_3", retries=False, word="Training", **kwargs):
-            host.run_spec = lambda fn, *a, **k: _training(word, name=run_name, stop_button="Stop training…",
-                                                           retries=retries)
-            try:
-                assert host.dispatch(stand_in, *args, **kwargs), "the stand-in run was not started"
-            finally:
-                del host.run_spec
-
-        def said(stand_in, *lines, level="info"):
-            before = text.texts().count(lines[-1])
-            for line in lines:
-                stand_in.say(line, level)
-            turn_until(app, lambda: text.texts().count(lines[-1]) > before, 20)
-
-        def framed(stand_in, done):
-            stand_in.row(SIMULATION_ROW, done, 10_000)
-            turn_until(app, lambda: held.model.batches_done() == done, 20)
-
-        def fitted(stand_in, epochs):
-            said(stand_in, _LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"],
-                 _LINES["simulation_writing"], _LINES["simulation_complete"])
-            for epoch in range(1, epochs + 1):
-                clock.advance(3780)
-                said(stand_in, _epoch(epoch), f"[fit] saved after pass {epoch}.")
-
-        def at(size, why, whole=True):
-            window.resize(*size)
-            _settle()
-            if size == least:
-                _in_its_column(view, column, f"{why} at {factor}", whole=whole)
-                return
-            asked = view.minimumSizeHint().width()             # wide, it still asks for no more than the least gives
-            assert asked <= room, (f"{why} at {factor}", "the page asks for more width than the "
-                                                 "window's least size gives it", asked)
-            if view.health.isVisibleTo(view):
-                _health_holds(view, f"{why} at {factor}")
-
-        def kept(passes):
-            return KeptNote(build_fit_record(store, passes=passes), passes, False, True, 1)
-
-        def to_the_end():
-            """The middle scrolled to its end, as a person who watches the loss curve leaves it."""
-            _settle()
-            bar = view.body.verticalScrollBar()
-            bar.setValue(bar.maximum())
-            _settle()
-            assert bar.value() == bar.maximum() > 0, ("the middle does not scroll here", bar.maximum())
-
-        def in_sight(*parts):
-            """Whether every part lies inside the middle's viewport, and where each one's top and bottom are in it."""
-            port = view.body.viewport()
-            spans = [(part.mapTo(port, QPoint(0, 0)).y(), part.mapTo(port, QPoint(0, part.height())).y())
-                     for part in parts]
-            return all(0 <= top and bottom <= port.height() for top, bottom in spans), spans, port.height()
-
-        main = StandIn(takes_stops=False)
-        main.kept_fit = kept(12)
-        begin(main)
-        assert held.status.state == "starting", held.status.state
-        at(least, "starting")
-        said(main, _LINES["budget"], _LINES["rotation_begins"])
-        clock.advance(99)
-        said(main, _LINES["rotation_done"], _LINES["simulation_writing"], _LINES["mem"])
-        framed(main, 0)
-        clock.advance(194)
-        framed(main, 20)
-        clock.advance(5930 * 9.7)
-        framed(main, 5950)
-        clock.advance(200 * 9.7)
-        framed(main, 6150)
-        said(main, _LINES["patho_batch"], _LINES["chi_batch"], level="warning")
-        at(opening, "simulating")
-        caption = view.axis_caption
-        assert caption.words.mapTo(caption, QPoint(0, 0)).y() == caption.started.mapTo(caption, QPoint(0, 0)).y(), (
-            "the line under the time axis stands under its start where it fits beside it",
-            caption.started.geometry(), caption.words.mapTo(caption, QPoint(0, 0)), caption.width())
-        simulating = view.width()
-        at(least, "simulating")
-        clock.advance(3850 * 9.7)
-        framed(main, 10_000)
-        said(main, _LINES["simulation_complete"], _LINES["chi_total"], _LINES["patho_total"])
-        for epoch in range(1, 34):
-            clock.advance(3780)
-            validation = -0.6 - 2.8 * min(epoch, 14) / 14 + 0.006 * max(0, epoch - 14)
-            said(main, _epoch(epoch, since=max(0, epoch - 14), training=validation - 0.1, validation=validation),
-                 f"[fit] saved after pass {epoch}.")
-        said(main, _LINES["fit_save_failed"], level="warning")
-        view.loss.set_recent(True)
-        at(opening, "in the fit")
-        assert view.width() == simulating, ("the fit's page is wider than the simulation's", view.width(), simulating)
-        cut = [words for words in _written(view.health, monkeypatch) if chr(0x2026) in words]
-        assert cut == [], ("the health table cuts its words", cut)
-        at(least, "in the fit")
-        with in_front(window):
-            view.stop_button.setFocus(Qt.TabFocusReason)
-            QTest.keyClick(view.stop_button, Qt.Key_Space)    # the stop asked with the keyboard
-            turn_until(app, lambda: held.status.state == "stopping")
-            assert QApplication.focusWidget() is view.withdraw_button, QApplication.focusWidget()
-            at(least, "stopping")
-            rows = Counter(button.mapTo(view.head, QPoint(0, 0)).y() for button in
-                           (view.text_button, view.stop_button, view.withdraw_button) if button.isVisibleTo(view))
-            # the step page gives the run's page the column whole: at the ordinary text size the three stand on one row
-            assert factor != 1.0 or [rows[top] for top in sorted(rows)] == [3], (
-                "stopping's three buttons do not stand on one row", sorted(rows.items()))
-            at(opening, "stopping")
-            to_the_end()
-            clock.advance(3780)
-            main.say(_epoch(34, since=20))                    # the line at which the stop is taken
-            turn_until(app, lambda: not held.is_live(), 20)
-            _settle()
-            seen = in_sight(view.end, view.keep_button)
-            assert (QApplication.focusWidget() is view.keep_button, seen[0]) == (True, True), (
-                "a kept stop's question came out of sight, or the keyboard did not go to Keep", seen,
-                QApplication.focusWidget())
-        assert view.keep_block.isVisibleTo(view)
-        at(least, "asking whether to keep the training")
-        at(opening, "asking whether to keep the training")
-        cut = [words for words in _written(view.health, monkeypatch) if chr(0x2026) in words]
-        assert cut == [], ("the health table cuts its words", cut)
-        to_the_end()
-        view.keep_button.click()                              # answered: the offer to resume stays in sight
-        _settle()
-        bar = view.body.verticalScrollBar()
-        assert view.offers.isVisibleTo(view) and bar.value() == bar.maximum() > 0, (
-            "a page whose end was in sight already was scrolled again", bar.value(), bar.maximum())
-        view.back_button.click()
-
-        failing = StandIn()
-        failing.kept_fit = kept(5)
-        begin(failing, run_name=_LONG_NAME)
-        fitted(failing, 5)
-        window.resize(*opening)
-        to_the_end()
-        clock.advance(1800)
-        failing.fail(TypeError("unsupported operand type(s) for +: 'int' and 'NoneType'"))
-        turn_until(app, lambda: not held.is_live(), 20)
-        _settle()
-        seen = in_sight(view.end)
-        assert seen[0], ("a failure's end came out of sight", seen)
-        at(least, "failed in the fit, a long name", whole=False)
-        shown = view.title.shown()
-        assert shown.endswith(chr(0x2026)) and view.title.text().startswith(shown[:-1]), (
-            "a name longer than its row is not cut at its end", shown)
-        painted = _painted_name(view.title, monkeypatch)
-        assert painted == [shown], ("the name is not drawn as it is cut", painted, shown)
-        view.full_error_button.click()
-        assert view.full_error.isVisibleTo(view)
-        at(least, "failed in the fit, its error's kind and traceback shown", whole=False)
-        view.back_button.click()
-
-        reopening = StandIn(word="Narrowing round")
-        reopening.kept_fit = kept(2)
-        cfg = SimpleNamespace(sources={"bounds": _LONG_BOUNDS}, chi_mode=True,
-                              hw=SimpleNamespace(device=SimpleNamespace(type="cuda")))
-        prior = SimpleNamespace(kind="prior", id="20261001T150211", name="retrain_prior")
-        parent = SimpleNamespace(kind="posterior", id="20261002T120000", name="retrain",
-                                 posterior=SimpleNamespace(truncation=None))
-        observation = SimpleNamespace(kind="observation", id="20261002T130000", name="cell_a")
-        begin(reopening, cfg, parent, prior, observation, name="retrain_11", word="Narrowing round")
-        fitted(reopening, 2)
-        clock.advance(900)
-        reopening.fail(torch.AcceleratorError("CUDA error: an illegal memory access was encountered\nCUDA kernel "
-                                              "errors might be asynchronously reported at some other API call."))
-        turn_until(app, lambda: not held.is_live(), 20)
-        assert "Narrowing round step will offer 'Resume'" in view.failure_row.sentence.plain_text()
-        at(least, "only reopening can help")
-        view.back_button.click()
-
-        trying = StandIn()
-        begin(trying, retries=True)
-        said(trying, _LINES["budget"], _LINES["rotation_begins"], _LINES["rotation_done"],
-             _LINES["simulation_writing"])
-        framed(trying, 236)
-        try:
-            raise RuntimeError("CUDA error: out of memory")
-        except RuntimeError as card:
-            try:
-                raise RuntimeError("the simulation of batch 237 failed") from card
-            except RuntimeError as raised:
-                trying.fail(raised)                           # the graphics card's lack of memory
-        turn_until(app, lambda: held.status.state == "retrying", 20)
-        assert view.stop_trying_button.isVisibleTo(view)
-        at(least, "waiting to try again")
-        view.stop_trying_button.click()
-        turn_until(app, lambda: not held.is_live(), 20)
-        view.back_button.click()
-
-        saving = StandIn()
-        begin(saving)
-        fitted(saving, 1)
-        clock.advance(3780)
-        said(saving, _epoch(2, since=20))                    # the fit ends, and the posterior is saved
-        turn_until(app, lambda: held.model.stage == "Saving", 20)
-        held.request_stop(closing=True)                      # the window's close, which waits for the save
-        turn_until(app, lambda: view.keep_open_button.isVisibleTo(view), 20)
-        at(least, "saving while the window waits to close")
-        view.keep_open_button.click()
-        saving.release(SimpleNamespace(kind="posterior", id="20261011T091800", name="retrain_3"))
-        turn_until(app, lambda: not held.is_live(), 20)
-        assert held.status.outcome == "finished", held.status.outcome
-        view.how_link.click()
-        _settle()
-        assert view.isVisibleTo(window) and view.mode == "ended", (view.isVisibleTo(window), view.mode)
-        at(least, "finished")
-        view.back_button.click()
-
-        reading = StandIn(takes_stops=False)
-        reading.kept_fit = kept(3)
-        begin(reading)
-        fitted(reading, 3)
-
-        def tools_hold(when):
-            asked = view.minimumSizeHint().width()
-            tools = [(part.mapTo(column, QPoint(0, 0)).x(), part.width(), part.sizeHint().width())
-                     for part in (view.find_field, view.find_button, view.file_button, view.folder_button)]
-            assert asked <= room and all(left >= 0 and left + wide <= column.width() and wide >= asks
-                                                       for left, wide, asks in tools), (
-                f"the full text's tools at {factor}, {when}", "the page asks for more width than the window's least "
-                "size gives it, or a tool is narrower than it asks, or stands outside the column", asked,
-                column.width(), tools)
-
-        window.resize(*least)
-        _settle()
-        view.text_button.click()
-        _settle()
-        view.find_button.click()                             # opened at the least size: no resize follows it
-        _settle()
-        tools_hold("opened at the least size")
-        window.resize(*opening)
-        _settle()
-        spans = [(part.mapTo(column, QPoint(0, 0)).y(), part.height())
-                 for part in (view.find_field, view.find_button, view.file_button, view.folder_button)]
-        middle = spans[0][0] + spans[0][1] / 2
-        assert all(top <= middle <= top + high for top, high in spans[1:]), (
-            f"the full text's tools at {factor}", "made wider, the field and its buttons do not stand on one row again",
-            spans)
-        window.resize(*least)
-        _settle()
-        tools_hold("the window made larger and least again")
-        with in_front(window):
-            view.stop_button.setFocus(Qt.TabFocusReason)
-            QTest.keyClick(view.stop_button, Qt.Key_Space)
-            turn_until(app, lambda: held.status.state == "stopping")
-            clock.advance(3780)
-            reading.say(_epoch(4, since=20))                  # the line at which the stop is taken
-            turn_until(app, lambda: not held.is_live(), 20)
-            _settle()
-            seen = in_sight(view.keep_button)
-            assert (QApplication.focusWidget() is view.keep_button, seen[0]) == (True, True), (
-                "with the full text shown, the keyboard went to a Keep out of sight", seen, QApplication.focusWidget())
-        view.back_button.click()
-        _settle()
-        assert view.minimumWidth() == 0, ("back at the form, the run's page still holds its width",
-                                          view.minimumWidth())
-        window.hide()
-
-
-@pytest.mark.parametrize("factor", [1.0, 1.5])
-def test_with_no_message_the_figures_stand_where_they_stand_after_the_messages(factor, tmp_path):
-    """The figures the page holds stand right after what precedes them: a block's gap under the loss curve when no
-    message shows, and right under the messages' last row when one does, the messages a block's gap under the curve;
-    the gap after the messages' head comes and goes with the head. At the ordinary text size and at one and a half
-    times it."""
-    from PySide6.QtCore import QPoint
-    from core.gui import design
-    from tests._fixtures import build_run_host, qt_app
-    from tests._look_helpers import _settle, text_size
-    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    with text_size(factor):
-        clock = Clock(_at(8, 19, 2, 11))
-        held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
-        view, text = host.run_view, RunText(held)
-        start_run(host, stand_in, spec=_training())
-        host.figure_stack.add_figure("a figure", b"")                # the run's own
-        shown_off_screen(host, design.scaled(1300), design.scaled(1000))
-
-        def said(line, level="info"):
-            stand_in.say(line, level)
-            turn_until(app, lambda: line in text.texts())
-
-        def top(part):
-            return part.mapTo(view.body.widget(), QPoint(0, 0)).y()
-
-        def bottom(part):
-            return top(part) + part.height()
-
-        said(_LINES["budget"])
-        said(_LINES["simulation_complete"])
-        for epoch in (1, 2, 3):
-            clock.advance(3780)
-            said(_epoch(epoch))
-        _settle()
-        block = design.scaled(design.GAP["block"])
-        assert (view.loss.isVisibleTo(view), view.messages.isVisibleTo(view), view.figures.isVisibleTo(view)) == (
-            True, False, True), "the page does not hold the curve and the figures with no message"
-        assert top(view.figures) - bottom(view.loss) == block, (
-            "with no message the figures stand lower than a block's gap under the curve",
-            top(view.figures) - bottom(view.loss), block)
-        said(_LINES["patho_batch"], "warning")
-        _settle()
-        assert view.messages.isVisibleTo(view) and top(view.messages_head) - bottom(view.loss) == block
-        assert top(view.figures) == bottom(view.messages), (top(view.figures), bottom(view.messages))
-        stand_in.release()
-        turn_until(app, lambda: not held.is_live())
 
 
 # What this computer's screen offers the window, and what a screen of 1280 x 720 offers it: at one and a half times the
@@ -6068,77 +4214,6 @@ def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_widt
             assert right < window.width(), ("the main button is cut", factor, width, right)
         stand_in.release(None)
         turn_until(app, lambda: not controller().is_live())
-
-
-@pytest.mark.parametrize("factor, room", [(1.0, _LARGE_SCREEN), (1.5, _LARGE_SCREEN), (1.5, _SMALL_SCREEN)],
-                         ids=["text 1.0", "text 1.5", "text 1.5 on a small screen"])
-def test_nothing_of_a_trainings_run_page_is_cut_on_the_training_page_at_any_width(factor, room, tmp_path, monkeypatch):
-    """The Training page's run page carries more than a build's: in its fit, the loss curve over the epochs said, the
-    fit's lines and a figure; stopped in its fit, the question of keeping the training kept, with Keep, Discard and
-    "Resume the training"; failed in its fit, its failure with "Continue from batch N" or "Resume the training". At every
-    width a window of the text size at hand can have, each stands whole inside the window with nothing over it, the page
-    built with its fold open and a name typed, the window made as narrow as it can be and as wide as the screen, then
-    narrow again."""
-    from core.gui import design
-    from core.gui.run.controller import controller
-    from tests._dialogs import choose
-    from tests._fixtures import build_fit_record, build_window, qt_app
-    from tests._look_helpers import _settle, _the_look, text_size
-    from tests._runs import Clock, RunText, StandIn, note, start_run, to_the_fit, turn_until
-    from tests._window_helpers import shown_off_screen
-    from core.artifacts import ArtifactStore, use_store
-    app = qt_app()
-    place = ("inference", "training")
-    with text_size(factor), _the_look(False), use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
-        clock = Clock(_at(9, 18, 0))
-        held = _controller_on(tmp_path, clock)
-        window = build_window()
-        design.set_room(room)
-        window.setMinimumSize(1, 1)
-        opening, least = design.window_sizes(room)
-        host = window.part("inference").posterior_panel
-        host.form.fold.set_open(True)
-        host.names.name.setText("retrain_3")
-        shown_off_screen(window, *opening)
-        window.go_to(*place)
-        widths = sorted({*range(least[0], least[0] + _WHERE_THEY_MEET, 3), *range(least[0], opening[0], 40), opening[0],
-                         room[0]})
-        text = RunText(held)
-
-        def across(why):
-            _settle()
-            assert host.results.currentWidget() is host.run_view, why
-            for width in widths + widths[::-1]:
-                window.resize(width, least[1])
-                _settle()
-                assert window.width() == width, ("the window did not take the width", window.width(), width)
-                _the_two_share_the_width(window, host, (why, factor, width))
-            _in_its_column(host.run_view, host.results, (why, factor))
-
-        choose(monkeypatch, words="Stop training")
-        kept = build_fit_record(store, passes=3)
-        stand_in = StandIn()
-        stand_in.kept_fit = note(kept, passes=3)
-        start_run(host, stand_in, spec=_training(stop_button="Stop training…", place=place), provide_fig_sink=True)
-        to_the_fit(app, stand_in, text, clock, tmp_path / "set", ((1, 0), (2, 1), (3, 2)))
-        stand_in.figure("Training loss")
-        turn_until(app, lambda: host.figure_stack.count() == 1)
-        across("in the fit")
-        host.run_view.stop_button.click()
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert host.run_view.keep_block.isVisibleTo(host.run_view) and host.run_view.resume_button.isVisibleTo(
-            host.run_view)
-        across("stopped in the fit, the training kept")
-        host.run_view.keep_button.click()
-        host.run_view.back_button.click()
-        failed = StandIn()
-        failed.kept_fit = note(build_fit_record(store, passes=3), passes=3)
-        start_run(host, failed, spec=_training(stop_button="Stop training…", place=place), provide_fig_sink=True)
-        to_the_fit(app, failed, text, clock, tmp_path / "set", ((1, 0), (2, 1)))
-        failed.fail(RuntimeError("the fit failed for a reason of its own"))
-        turn_until(app, lambda: not controller().is_live(), 10.0)
-        assert host.run_view.resume_button.isVisibleTo(host.run_view)
-        across("failed in the fit")
 
 
 def test_a_page_hands_its_run_plain_settings(tmp_path, monkeypatch):
@@ -6892,40 +4967,6 @@ def test_the_run_keeps_the_first_masked_record_with_its_scope():
     assert round_.masked() == Masked(0, 0, 0, SCOPE_PROCESS)
 
 
-def test_the_comparison_is_made_only_for_a_training_or_a_round(tmp_path):
-    """STANDING. Only a training or a narrowing round keeps a total of unusable driven recordings, compares it with the
-    audit and draws a "Training health" table: a check's lines, a calibration's counted by the row that counts a
-    training's simulation among them, make none, and its run's page shows no such table."""
-    from core.gui.panels.inference import check_forms
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import CALIBRATION_LINES, SCOPE_WHOLE, Clock, RunText, StandIn, masked_line, start_run, turn_until
-    clock = _Clock(_at(8, 19, 2, 11))
-    line = masked_line(1201, 3000, 3, SCOPE_WHOLE)
-    for spec in (check_forms.check_spec("pass_rule:bench", sizes={}), check_forms.check_spec("timing", sizes={}),
-                 check_forms.check_spec("card_test", sizes={}), RunSpec("Inference", ("inference", "infer"))):
-        run = RunModel(spec, clock=clock)
-        run.rows([_frame(3, 10)])
-        _feed(run, line)
-        assert (run.masked(), run.comparison(), run.health(), run.needs_you()) == (None, None, (), None), spec.name
-    for word in ("Training", "Narrowing round"):
-        run = RunModel(_compared(word), clock=clock)
-        _feed(run, line)
-        assert run.masked() is not None and run.health(), word
-    app = qt_app()
-    held = _controller_on(tmp_path, Clock(_at(8, 12, 0)))
-    host, stand_in = build_run_host(), StandIn(word="Check")
-    text = RunText(held)
-    start_run(host, stand_in, spec=check_forms.check_spec("pass_rule:bench", sizes={}))
-    assert stand_in.started.wait(5)
-    stand_in.row(SIMULATION_ROW, 3, 10)
-    for said in (*CALIBRATION_LINES[1:], line):
-        stand_in.say(said)
-    turn_until(app, lambda: line in text.texts())
-    assert held.model.health() == () and host.run_view.health_head.isHidden() and host.run_view.health.isHidden()
-    stand_in.release(None)
-    turn_until(app, lambda: not held.is_live(), 10.0)
-
-
 #: Each band of the comparison, at the audit's 37.9 %: the unusable of 1,000 driven recordings counted over 3 batches,
 #: and the scope; the row's words and its state; and the one message, as its kind and its words.
 _BANDS = {
@@ -6955,21 +4996,6 @@ _BANDS = {
 }
 
 
-@pytest.mark.parametrize("band", list(_BANDS))
-def test_the_health_row_reads_the_checks_word_in_each_band(band):
-    """The row of the unusable driven recordings reads as the comparison with the audit does in each band: its
-    sentence beside the measure, "Fine" where the check reads "Passed" and the check's own word elsewhere, and one
-    "Attention" message in the comparison's words in every band but the first, saying no count of its own. Only the
-    band beyond 5 points asks for someone."""
-    from tests._runs import masked_line
-    unusable, scope, audit, row, messages = _BANDS[band]
-    run = RunModel(_compared(audit=audit), clock=_Clock(_at(8, 19, 2, 11)))
-    _feed(run, masked_line(unusable, 1000, 3, scope))
-    assert _row_and_messages(run) == (row, messages), _row_and_messages(run)
-    assert all(message.count_said for message in run.messages())
-    assert run.needs_you() == ("The comparison with the audit needs an answer." if band == "above 5" else None)
-
-
 def test_the_advice_to_stop_says_what_a_stop_keeps():
     """Beyond 5 points the advice to stop says what a stop keeps: the fit, saved after every epoch, when the simulation
     set is kept; the simulations and the fit lost when it is not."""
@@ -6980,20 +5006,6 @@ def test_the_advice_to_stop_says_what_a_stop_keeps():
         _feed(run, masked_line(450, 1000, 3, scope))
         assert [message.sentence for message in run.messages()] == [said], cadence
     assert STOP_NOT_KEPT_MESSAGE.endswith("so a stop loses its simulations and its fit.")
-
-
-def test_a_continued_training_that_simulates_nothing_is_still_compared():
-    """A training continued on a set already complete simulates nothing and still says its total, of the whole set:
-    it is compared, and its row reads as the comparison does."""
-    from tests._runs import SCOPE_WHOLE, masked_line
-    clock = _Clock(_at(8, 19, 2, 11))
-    run = RunModel(_compared(), clock=clock)
-    folder = r"C:\Users\J\PRISM\Artifacts\simulations\eda5c2a1e468"
-    _feed(run, _LINES["budget"], f"[checkpoint] resuming at batch 10000/10000 from {folder} (rotation stored)",
-          f"[checkpoint] complete: 10000 batches in {folder}. Safe to delete once the posterior is saved; keeping it "
-          f"lets you retrain the flow without re-simulating.", masked_line(8_212_345, 20_480_000, 10000, SCOPE_WHOLE))
-    assert run.batches_done() == 10000 and run.comparison().state == "Passed", run.comparison()
-    assert _row_and_messages(run)[0] == ("40.1 %. The audit read 37.9 %; within 3 points is fine.", "Fine")
 
 
 @pytest.mark.parametrize("band", list(_BANDS))
@@ -7021,53 +5033,6 @@ def test_the_window_never_stops_a_fit_on_the_comparison(band, tmp_path, monkeypa
     stand_in.release()
     turn_until(app, lambda: not held.is_live(), 10.0)
     assert held.status.outcome == "finished"
-
-
-def test_above_five_points_the_run_needs_you_until_one_answer_is_chosen(tmp_path, windows_asked):
-    """Beyond 5 points the run needs someone until one answer is chosen: under the health table its own stop, in its
-    stop button's words, and "Keep training"; its status says why, the taskbar is flashed once, and "Keep training"
-    lifts it, hides the two and is kept in its history with its moment. Within the other bands neither shows."""
-    from dataclasses import replace
-    from core.gui.run import history
-    from tests._fixtures import build_run_host, qt_app
-    from tests._runs import SCOPE_WHOLE, Clock, StandIn, masked_line, start_run, turn_until
-    app = qt_app()
-    clock = Clock(_at(8, 12, 0))
-    held = _controller_on(tmp_path, clock)
-    host, stand_in = build_run_host(), StandIn()
-    start_run(host, stand_in, spec=_compared())
-    assert stand_in.started.wait(5)
-    view = host.run_view
-    stand_in.say(masked_line(401, 1000, 3, SCOPE_WHOLE))
-    turn_until(app, lambda: held.model.comparison() is not None)
-    assert held.status.needs_you is None and view.answers.isHidden()
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live(), 10.0)
-    windows_asked.clear()
-    stand_in = StandIn()
-    start_run(host, stand_in, spec=replace(_compared(), stop_button="Stop training…"))
-    assert stand_in.started.wait(5)
-    run = held.status.run
-    stand_in.say(masked_line(450, 1000, 3, SCOPE_WHOLE))
-    turn_until(app, lambda: held.status.needs_you is not None)
-    assert held.status.needs_you == "The comparison with the audit needs an answer."
-    assert not view.answers.isHidden() and [view.comparison_stop_button.text(), view.keep_training_button.text()] == [
-        "Stop training…", "Keep training"]
-    for _ in range(5):
-        app.processEvents()
-    assert [name for name, _args, _thread in windows_asked].count("flash") == 1, windows_asked
-    clock.advance(60)
-    view.keep_training_button.click()
-    turn_until(app, lambda: held.status.needs_you is None)
-    assert view.answers.isHidden() and held.is_live(), "the answer stopped the fit"
-    entry = history.read(tmp_path / "runs" / f"{run}.json")["health"]["comparison"]
-    assert entry["kept_training"] == _at(8, 12, 1).isoformat() and entry["accepted"] is None, entry
-    assert (entry["state"], entry["audit"], entry["audit_fraction"], entry["unusable"], entry["total"]) == (
-        "Failed", _AUDIT["id"], _AUDIT["fraction"], 450, 1000), entry
-    assert (entry["batch_median"], entry["batch_low"], entry["batch_high"]) == (40.0, 31.2, 48.9), entry
-    assert tuple(entry) == history.COMPARISON_FIELDS
-    stand_in.release()
-    turn_until(app, lambda: not held.is_live(), 10.0)
 
 
 def test_the_comparison_asks_for_no_one_while_its_run_stops(tmp_path):
@@ -7187,7 +5152,7 @@ def test_each_sets_line_reads_as_its_sentence(name):
 
 def test_a_pass_line_is_a_pass_never_an_epoch():
     """A pass of a training on sets of recordings is read as a pass, never as an epoch of today's fit: no epoch record
-    comes of it, in an averaged training's run or in a training of today's, its line matches the pass's row alone, and
+    comes of it, in an averaged training's run or in a training of its own, its line matches the pass's row alone, and
     nothing the page says of the training (its sentence, its stage line, the foot's words, its message, the stop's
     question) says "epoch"."""
     from core.gui.run import questions
@@ -7295,3 +5260,336 @@ def test_the_sentence_and_the_stage_line_say_which_training_of_how_many_and_its_
     assert (alone.sentence(), alone.doing(), [word.name for word in alone.stage_line()]) == (
         "The training is in its pass 41; it stops at its time limit or when 20 passes bring no improvement.",
         "Training, pass 41", ["Training"])
+
+
+# ── a training on sets of recordings on its run's page: its silence, its files, its curve and its room ──
+
+def test_a_set_trainings_silence_is_normal_during_a_pass_and_needs_you_past_twice_the_last_pass():
+    """A training on sets of recordings that says nothing is told from 45 s on, in minutes and never in seconds: as
+    information, normal during a pass, while no pass's time is known or the silence is shorter than twice the last
+    pass's time, and as needing you from there. Its averaging, which makes no pass, is told as any run's silence is:
+    "Attention" after 45 s and needs you after 10 minutes. The next line clears it, and an ended run is never silent."""
+    def silent(run):
+        """What the run says of its silence: its message that says how long it has said nothing."""
+        return [m for m in run.messages() if m.sentence.startswith("No output")]
+
+    clock = _Clock(_at(11, 12, 0, 0))
+    run = RunModel(_training(), clock=clock)
+    _feed(run, _runs.SETS_START)
+    clock.advance(44)
+    run.tick()
+    assert silent(run) == [] and run.needs_you() is None
+    clock.advance(1)
+    run.tick()
+    assert [(m.kind, m.sentence, m.when) for m in silent(run)] == [
+        ("info", "No output for 1 minute. This is normal during a pass.", clock())]
+    clock.advance(3 * 3600)
+    run.tick()
+    assert (silent(run)[0].kind, run.needs_you()) == ("info", None), "it needed you while no pass's time was known"
+    _feed(run, *_runs.set_passes(1))
+    run.tick()
+    assert silent(run) == [] and run.needs_you() is None, "a line did not clear it"
+    pace = 72                                          # the pass's 1.2 minutes, as its line says them
+    clock.advance(2 * pace - 1)
+    run.tick()
+    assert (silent(run)[0].kind, run.needs_you()) == ("info", None)
+    clock.advance(1)
+    run.tick()
+    assert [(m.kind, m.sentence) for m in silent(run)] == [
+        ("warn", "No output for 2 minutes, twice as long as the last pass took.")]
+    assert run.needs_you() == "No output for 2 minutes, twice as long as the last pass took."
+    for quiet in range(45, 4 * 3600, 37):
+        assert "second" not in model._quiet_words(quiet), quiet
+    run.ended("stopped")
+    run.tick()
+    assert silent(run) == [] and run.needs_you() is None
+
+    averaging = RunModel(_sets(), clock=clock)
+    _feed(averaging, _runs.set_member(3, 3), *_runs.set_passes(2), _runs.set_averaged(3))
+    clock.advance(45)
+    averaging.tick()
+    assert ([(m.kind, m.sentence) for m in silent(averaging)], averaging.needs_you()) == (
+        [("warn", "No output for 1 minute.")], None)
+    clock.advance(600 - 45)
+    averaging.tick()
+    assert averaging.needs_you() == "No output for 10 minutes.", "the averaging's silence did not need you"
+
+
+def test_a_set_training_goes_from_starting_to_running_to_ended_and_its_files_say_so(tmp_path, monkeypatch):
+    """A training on sets of recordings, through the stand-in run, from the start to its end. Its status goes from
+    starting, at the start, to running at its first line, and to ended. Its history file is written at the start
+    (running), at each pass, with the trainings, the one in progress, its passes, its best pass and its seconds per
+    pass, and at the end; its text file holds the window's head (the run, and the memory limit in force with where it
+    was set), every line of the run and how it ended, and the run's full text holds every line the file holds, in the
+    file's order."""
+    import socket
+    from core.artifacts import default_store
+    from core.gui.run import history
+    from tests._fixtures import build_run_host, qt_app
+    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
+    app = qt_app()
+    monkeypatch.setenv("PRISM_VRAM_CEILING_GIB", "6")
+    clock = Clock(_at(8, 19, 2, 11))
+    held = _controller_on(tmp_path, clock)
+    folder, run = tmp_path / "runs", "20261008T190211-training"
+    text, stand_in = RunText(held), StandIn()
+
+    def record():
+        return history.read(folder / f"{run}.json")
+
+    start_run(build_run_host(), stand_in, spec=_training())
+    assert (held.status.state, held.status.run, held.status.place) == ("starting", run, ("inference", "training"))
+    first = record()
+    assert (first["outcome"], first["word"], first["name"], first["place"], first["memory_limit"],
+            first["records_root"], first["started"], first["text"]) == (
+        "running", "Training", "retrain_3", ["inference", "training"],
+        {"gib": 6.0, "source": "environment", "computer": socket.gethostname()}, str(default_store().root),
+        "2026-10-08T19:02:11-07:00", f"{run}.txt")
+    head = [("window", f"Training retrain_3, run {run}."),
+            ("window", "Memory limit: 6 GiB for each batch of simulations (set by PRISM_VRAM_CEILING_GIB).")]
+    assert _entries(folder / f"{run}.txt") == head == text.lines
+
+    def said(*lines):
+        for line in lines:
+            stand_in.say(line)
+        turn_until(app, lambda: lines[-1] in text.texts())
+
+    clock.advance(5)
+    said(_runs.SETS_START)
+    assert held.status.state == "running"
+    clock.advance(int(2 * _runs.PASS_S))
+    said(*_runs.set_passes(2, best_at=1))
+    assert record()["sets"] == {"trainings": 1, "member": 1, "finished": 0, "passes": 2, "best_pass": 1,
+                                "seconds_per_pass": 78.0}, record()["sets"]   # 2.5 minutes in, less 1.2
+    stand_in.release()
+    turn_until(app, lambda: not held.is_live())
+    assert [status.state for status in text.statuses][0] == "starting"
+    assert [(status.state, status.outcome, status.run) for status in text.ended] == [("ended", "finished", run)]
+    last = record()
+    assert (last["outcome"], last["ended"]) == ("finished", "2026-10-08T19:04:44-07:00"), last
+    written = _entries(folder / f"{run}.txt")
+    assert written == text.lines, (written, text.lines)
+    assert written[-1] == ("window", "The run finished.") and _runs.SETS_START in [t for _l, t in written]
+
+
+def test_the_run_page_shows_a_set_trainings_curve_by_pass_and_after_its_end(tmp_path):
+    """A training on sets of recordings draws its loss by pass on the run's page from its first pass on, never before
+    it: each pass as its line arrives, the best pass marked as the model counts it. What a stop now keeps and loses
+    stands the look's gap between blocks under the curve, and the messages under that. It stays when the run has ended.
+    The page's next run starts with no curve."""
+    from PySide6.QtCore import QPoint
+    from core.gui import design
+    from tests._fixtures import build_run_host, qt_app
+    from tests._look_helpers import _settle
+    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
+    from tests._window_helpers import shown_off_screen
+    app = qt_app()
+    clock = Clock(_at(8, 19, 2, 11))
+    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
+    view, text = host.run_view, RunText(held)
+    start_run(host, stand_in, spec=_training())
+    shown_off_screen(host, 1300, 1000)
+
+    def said(line, level="info"):
+        stand_in.say(line, level)
+        turn_until(app, lambda: line in text.texts())
+
+    def curve():
+        """Whether the curve is in the page, the passes it draws, and what its accessible description says."""
+        return view.loss.isVisibleTo(view), view.loss.drawn()["epochs"], view.loss.accessibleDescription()
+
+    def spans():
+        """Where the curve, what a stop now keeps and loses, and the messages' head stand down the page: each one's top
+        and bottom."""
+        _settle()
+        return [(part.mapTo(view, QPoint(0, 0)).y(), part.mapTo(view, QPoint(0, part.height())).y())
+                for part in (view.loss, view.stop_now, view.messages_head)]
+
+    assert curve() == (False, [], ""), "the curve stood at the start"
+    said(_runs.SETS_START)
+    said("a warning the window has no words of its own for", "warning")   # so that the messages stand under the curve
+    assert curve() == (False, [], ""), "the curve stood before the first pass"
+    for number, validation, best in ((1, -3.0, -3.0), (2, -3.4, -3.4), (3, -3.2, -3.4)):
+        clock.advance(_runs.PASS_S)
+        said(_runs.set_pass(number, validation=validation, best=best))
+        assert curve()[:2] == (True, list(range(1, number + 1))), number
+    assert held.model.best_pass() == 2 and curve()[2] == "passes 1 to 3; best so far: pass 2", curve()
+    block = design.scaled(design.GAP["block"])
+    drawn, stop_now, head = spans()
+    assert (view.stop_now.isVisibleTo(view), view.messages_head.isVisibleTo(view), stop_now[0] - drawn[1],
+            head[0] > stop_now[1]) == (True, True, block, True), (drawn, stop_now, head)
+    stand_in.release()
+    turn_until(app, lambda: not held.is_live())
+    view.how_link.click()
+    assert (view.mode, curve()) == ("ended", (True, [1, 2, 3], "passes 1 to 3; best so far: pass 2"))
+    view.begin(_training())                                  # a new run of the page, before it is first drawn
+    assert curve() == (False, [], ""), "a new run of the page kept the last run's curve"
+    second = StandIn()
+    start_run(host, second, spec=_training())
+    assert (view.mode, curve()) == ("live", (False, [], "")), "the page's next run kept the last run's curve"
+    second.release()
+    turn_until(app, lambda: not held.is_live())
+
+
+def test_a_set_trainings_curve_never_widens_the_run_pages_column(tmp_path):
+    """At the window's least size the run's page is 326 px wide. A training on sets of recordings' curve does not
+    widen the page's scrolling column: before its first pass and after three, the column is as wide as the room it
+    scrolls in, and the messages and the curve end inside it; the plot, at its least width or wider, ends inside it
+    too."""
+    from PySide6.QtCore import QPoint
+    from core.gui import design
+    from tests._fixtures import build_run_host, qt_app
+    from tests._look_helpers import _settle
+    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
+    from tests._window_helpers import shown_off_screen
+    app = qt_app()
+    clock = Clock(_at(8, 19, 2, 11))
+    held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
+    view, text = host.run_view, RunText(held)
+    start_run(host, stand_in, spec=_training())
+    view.setFixedWidth(326)                                   # the run's page at the window's least size
+    warning = "a warning the window has no words of its own for"
+    for line, level in ((_runs.SETS_START, "info"), (warning, "warning")):
+        stand_in.say(line, level)
+    turn_until(app, lambda: warning in text.texts())
+    shown_off_screen(host, 1300, 1000)
+
+    def widths():
+        """The room the column scrolls in, the column's width, and where the messages and the curve end across it,
+        each while in sight."""
+        _settle()
+        column = view.body.widget()
+        ends = [part.mapTo(column, QPoint(part.width(), 0)).x() if part.isVisibleTo(view) else None
+                for part in (view.messages, view.loss)]
+        return view.body.viewport().width(), column.width(), ends
+
+    room, wide, (messages, curve) = widths()
+    assert (wide, curve) == (room, None) and messages is not None and messages <= room, (room, wide, messages, curve)
+    for line in _runs.set_passes(3):
+        stand_in.say(line)
+    turn_until(app, lambda: len(held.model.passes()) == 3)
+    room, wide, (messages, curve) = widths()
+    assert wide == room, ("the curve widened the run page's column", room, wide)
+    assert None not in (messages, curve) and max(messages, curve) <= room, (room, messages, curve)
+    least, plot = design.scaled(design.FIGURE["loss"]["min_w"]), view.loss.plot
+    ends = plot.mapTo(view.body.widget(), QPoint(plot.width(), 0)).x()
+    assert least <= plot.width() and ends <= room, ("the plot is cut at its right", least, plot.width(), ends, room)
+    stand_in.release()
+    turn_until(app, lambda: not held.is_live())
+
+
+@pytest.mark.parametrize("factor", [1.0, 1.5])
+def test_a_set_trainings_figures_stand_right_under_its_messages(factor, tmp_path):
+    """The figures a training on sets of recordings' page holds stand right under the messages' last row, which its
+    start's own message keeps in sight, and still there with a message more; what a stop now keeps and loses stands a
+    block's gap under the curve. At the ordinary text size and at one and a half times it."""
+    from PySide6.QtCore import QPoint
+    from core.gui import design
+    from tests._fixtures import build_run_host, qt_app
+    from tests._look_helpers import _settle, text_size
+    from tests._runs import Clock, RunText, StandIn, start_run, turn_until
+    from tests._window_helpers import shown_off_screen
+    app = qt_app()
+    with text_size(factor):
+        clock = Clock(_at(8, 19, 2, 11))
+        held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
+        view, text = host.run_view, RunText(held)
+        start_run(host, stand_in, spec=_training())
+        host.figure_stack.add_figure("a figure", b"")                # the run's own
+        shown_off_screen(host, design.scaled(1300), design.scaled(1000))
+
+        def said(*lines, level="info"):
+            for line in lines:
+                stand_in.say(line, level)
+            turn_until(app, lambda: lines[-1] in text.texts())
+
+        def top(part):
+            return part.mapTo(view.body.widget(), QPoint(0, 0)).y()
+
+        def bottom(part):
+            return top(part) + part.height()
+
+        said(_runs.SETS_START, *_runs.set_passes(3))
+        _settle()
+        block = design.scaled(design.GAP["block"])
+        assert (view.loss.isVisibleTo(view), view.messages.isVisibleTo(view), view.figures.isVisibleTo(view)) == (
+            True, True, True), "the page does not hold the curve, the start's message and the figures"
+        assert top(view.stop_now) - bottom(view.loss) == block, (top(view.stop_now), bottom(view.loss), block)
+        assert top(view.figures) == bottom(view.messages), (top(view.figures), bottom(view.messages))
+        said("a warning the window has no words of its own for", level="warning")
+        _settle()
+        assert top(view.figures) == bottom(view.messages), (top(view.figures), bottom(view.messages))
+        stand_in.release()
+        turn_until(app, lambda: not held.is_live())
+
+
+@pytest.mark.parametrize("factor, room", [(1.0, _LARGE_SCREEN), (1.5, _LARGE_SCREEN), (1.5, _SMALL_SCREEN)],
+                         ids=["text 1.0", "text 1.5", "text 1.5 on a small screen"])
+def test_nothing_of_a_set_trainings_run_page_is_cut_on_the_training_page_at_any_width(factor, room, tmp_path,
+                                                                                     monkeypatch):
+    """The Training page's run page of a training on sets of recordings carries more than a build's: in its training,
+    the curve over the passes said, the passes' lines and a figure; stopped, the question of keeping the training kept,
+    with Keep, Discard and "Resume the training"; failed after a pass, its failure with "Resume the training". At every
+    width a window of the text size at hand can have, each stands whole inside the window with nothing over it, the page
+    built with its fold open and a name typed, the window made as narrow as it can be and as wide as the screen, then
+    narrow again."""
+    from core.gui import design
+    from core.gui.run.controller import controller
+    from tests._dialogs import choose
+    from tests._fixtures import build_fit_record, build_window, qt_app
+    from tests._look_helpers import _settle, _the_look, text_size
+    from tests._runs import Clock, RunText, StandIn, note, say, start_run, turn_until
+    from tests._window_helpers import shown_off_screen
+    from core.artifacts import ArtifactStore, use_store
+    app = qt_app()
+    place = ("inference", "training")
+    with text_size(factor), _the_look(False), use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
+        clock = Clock(_at(9, 18, 0))
+        held = _controller_on(tmp_path, clock)
+        window = build_window()
+        design.set_room(room)
+        window.setMinimumSize(1, 1)
+        opening, least = design.window_sizes(room)
+        host = window.part("inference").posterior_panel
+        host.form.fold.set_open(True)
+        host.names.name.setText("retrain_3")
+        shown_off_screen(window, *opening)
+        window.go_to(*place)
+        widths = sorted({*range(least[0], least[0] + _WHERE_THEY_MEET, 3), *range(least[0], opening[0], 40), opening[0],
+                         room[0]})
+        text = RunText(held)
+
+        def across(why):
+            _settle()
+            assert host.results.currentWidget() is host.run_view, why
+            for width in widths + widths[::-1]:
+                window.resize(width, least[1])
+                _settle()
+                assert window.width() == width, ("the window did not take the width", window.width(), width)
+                _the_two_share_the_width(window, host, (why, factor, width))
+            _in_its_column(host.run_view, host.results, (why, factor))
+
+        choose(monkeypatch, words="Stop training")
+        kept = build_fit_record(store, passes=3)
+        stand_in = StandIn()
+        stand_in.kept_fit = note(kept, passes=3)
+        start_run(host, stand_in, spec=_training(stop_button="Stop training…"), provide_fig_sink=True)
+        say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(3))
+        stand_in.figure("Training loss")
+        turn_until(app, lambda: host.figure_stack.count() == 1)
+        across("in its training")
+        host.run_view.stop_button.click()
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert host.run_view.keep_block.isVisibleTo(host.run_view) and host.run_view.resume_button.isVisibleTo(
+            host.run_view)
+        across("stopped, the training kept")
+        host.run_view.keep_button.click()
+        host.run_view.back_button.click()
+        failed = StandIn()
+        failed.kept_fit = note(build_fit_record(store, passes=2), passes=2)
+        start_run(host, failed, spec=_training(stop_button="Stop training…"), provide_fig_sink=True)
+        say(app, failed, text, _runs.SETS_START, *_runs.set_passes(2))
+        failed.fail(RuntimeError("the training failed for a reason of its own"))
+        turn_until(app, lambda: not controller().is_live(), 10.0)
+        assert host.run_view.resume_button.isVisibleTo(host.run_view)
+        across("failed after a pass")

@@ -461,9 +461,8 @@ when it holds nothing but a docstring.
   (`FigureNotShown`).
 - `panels/inference_tabs.py`: the import surface of the six inference steps' panels; Help reads it by
   string path.
-- `panels/inference/base.py`: what a training's page and a narrowing round's share: the stages of
-  their runs (`TRAINING_STAGES`) and the run itself as the page hands it to the controller
-  (`training_spec`).
+- `panels/inference/base.py`: what a training's page and a narrowing round's share: the run itself,
+  on sets of recordings, as the page hands it to the controller (`set_training_spec`).
 - `panels/inference/step_page.py`: `StepPage(RunHost, QWidget)`, what the rebuilt steps are made of: a
   heading, "In use", a form, and the foot ("Before you start", the reason, "Check again" and the one
   main button). A page says what it supplies (`main_words`, `main_pressed`, `read_disk`,

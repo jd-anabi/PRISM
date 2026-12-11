@@ -4580,29 +4580,30 @@ def test_a_refusal_before_anything_is_spent_comes_back_to_the_page_and_stands(ke
 
 # ── every end of a run, on a step page ──
 def _a_training(tmp_path, page):
-    """A training as its page hands it to its run, and what a test needs to bring it to a stage: (the run's text, the
-    simulation set's folder, the spec)."""
-    import torch
-    from tests._runs import RunText, training_spec
-    folder = tmp_path / "simulations" / "_unnamed__20261003T030211"
-    folder.mkdir(parents=True, exist_ok=True)
-    torch.save({"batches_done": 200, "complete": False}, folder / "state.pt")
-    return RunText(controller()), folder, training_spec(place=("inference", "training"), stop_button="Stop training…")
+    """A training on sets of recordings as its page hands it to its run, and what a test needs to bring it to a pass:
+    (the run's text, the spec)."""
+    from tests._runs import RunText, set_spec
+    return RunText(controller()), set_spec()
+
+
+def _to_its_passes(app, stand_in, text, passes=2) -> None:
+    """A training on sets of recordings brought to its pass ``passes``, each saved."""
+    from tests import _runs
+    _runs.say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(passes))
 
 
 def test_a_training_tried_again_keeps_the_run_page_and_the_lock_until_it_ends(tmp_path):
     """After the card ran out of memory the run waits to be tried again, live: the page stays on the run's page, locked, its
     reading owed; the try goes on the same page, and its finish gives the column back and reads once."""
     from core.gui.run import retry
-    from tests._runs import to_the_simulation
     app = qt_app()
     clock = Clock(at(3, 3, 2, 11))
     window, page, _clock = _a_page(tmp_path, clock=clock)
-    text, folder, spec = _a_training(tmp_path, page)
+    text, spec = _a_training(tmp_path, page)
     held = controller()
     stand_in = StandIn()
     _start(page, stand_in, spec=spec)
-    to_the_simulation(app, stand_in, text, held, folder, 236)
+    _to_its_passes(app, stand_in, text)
     stand_in.fail(out_of_memory())
     turn_until(app, lambda: held.status.state == "retrying")
     assert page.results.currentWidget() is page.run_view and not page.form.isEnabled() and page.readings == 0
@@ -4616,54 +4617,30 @@ def test_a_training_tried_again_keeps_the_run_page_and_the_lock_until_it_ends(tm
     assert page.results.currentWidget() is page.figures and page.form.isEnabled() and page.readings == 1
 
 
-def test_a_training_continued_from_its_page_starts_on_that_page_and_empties_its_figures(tmp_path):
-    """"Continue from batch N" on a failed training's page is the page's next run: the page is locked and takes the run again,
-    with the page's session the one the call was made in, and the figures of the failed try go. Its end reads once."""
-    from tests._runs import to_the_simulation
-    app = qt_app()
-    window, page, _clock = _a_page(tmp_path)
-    text, folder, spec = _a_training(tmp_path, page)
-    held, view = controller(), page.run_view
-    stand_in = StandIn()
-    _start(page, stand_in, spec=spec, name="retrain_3", num_runs=10_000)
-    page.figure_stack.add_figure("A figure", b"")
-    to_the_simulation(app, stand_in, text, held, folder, 236)
-    stand_in.fail(OSError(28, "No space left on device"))
-    turn_until(app, lambda: not held.is_live())
-    _settle()
-    assert view.continue_button.isVisibleTo(view) and page.results.currentWidget() is view
-    assert page.form.isEnabled() and page.readings == 1
-    view.continue_button.click()
-    turn_until(app, lambda: len(stand_in.calls) == 2)
-    assert (held.is_live(), not page.form.isEnabled(), page.figure_stack.count()) == (True, True, 0)
-    assert stand_in.calls[1][1]["resume"] == "require"
-    stand_in.release("the posterior")
-    turn_until(app, lambda: not held.is_live())
-    _settle()
-    assert page.results.currentWidget() is page.figures and page.readings == 2
-
-
-def test_a_continue_the_session_no_longer_allows_starts_nothing_and_says_why(tmp_path):
-    """The page's session is what the call is held against: once it holds another configuration the offer is no offer."""
+def test_a_resume_the_session_no_longer_allows_starts_nothing_and_says_why(tmp_path, store):
+    """The page's session is what the call is held against: once it holds another configuration the offer is no offer.
+    A training on sets of recordings that failed with a training kept, offering to resume it."""
     from core.gui.run import retry
-    from tests._runs import to_the_simulation
+    from tests._fixtures import build_fit_record
+    from tests._runs import note
     app = qt_app()
     window, page, _clock = _a_page(tmp_path)
-    text, folder, spec = _a_training(tmp_path, page)
+    text, spec = _a_training(tmp_path, page)
     held, view = controller(), page.run_view
     session = page.session
     session.cfg, session.inf_prior = object(), object()
     stand_in = StandIn()
+    stand_in.kept_fit = note(build_fit_record(store, passes=2), 2)
     page.run_spec = lambda fn, *args, **kw: spec
-    assert page.dispatch(stand_in, session.cfg, session.inf_prior, name="retrain_3", num_runs=10_000)
+    assert page.dispatch(stand_in, session.cfg, session.inf_prior, name="retrain_3")
     del page.run_spec
-    to_the_simulation(app, stand_in, text, held, folder, 236)
+    _to_its_passes(app, stand_in, text)
     stand_in.fail(OSError(28, "No space left on device"))
     turn_until(app, lambda: not held.is_live())
     _settle()
-    assert view.continue_button.isVisibleTo(view)
+    assert view.resume_button.isVisibleTo(view)
     session.cfg = object()
-    view.continue_button.click()
+    view.resume_button.click()
     _settle()
     live = held.is_live()
     if live:
@@ -4722,19 +4699,19 @@ def test_a_training_resumed_from_its_page_starts_on_that_page(tmp_path):
     from core.refusals import Refusal
     from tests._dialogs import choose
     from tests._fixtures import build_fit_record
-    from tests._runs import note, to_the_fit
+    from tests._runs import note
     from core.artifacts import default_store
     app = qt_app()
     clock = Clock(at(3, 3, 2, 11))
     window, page, _clock = _a_page(tmp_path, clock=clock)
-    text, folder, spec = _a_training(tmp_path, page)
+    text, spec = _a_training(tmp_path, page)
     held, view = controller(), page.run_view
     kept = build_fit_record(default_store(), passes=3)
     stand_in = StandIn()
     stand_in.kept_fit = note(kept, 3)
     _start(page, stand_in, spec=spec, name="retrain_3")
     page.figure_stack.add_figure("A figure", b"")
-    to_the_fit(app, stand_in, text, clock, folder, [(1, 0), (2, 1), (3, 2)])
+    _to_its_passes(app, stand_in, text, 3)
     with pytest.MonkeyPatch.context() as patch:
         choose(patch, words="Stop training")
         view.stop_button.click()

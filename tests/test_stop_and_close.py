@@ -17,23 +17,16 @@ import pytest
 from core.gui import this_computer
 from core.gui.panels.inference import check_forms
 from core.gui.run import questions
-from core.gui.run.model import SILENCE_NEEDS_YOU_S, RunSpec
+from core.gui.run.model import RunSpec
 from core.gui.step_facts import LIVE_TEXT
 from tests._fixtures import (all_asked, asked, build_fit_record, build_run_host, build_window, choose,
                              forget_asked, hold_open, qt_app)
 from tests import _runs
-from tests._runs import (BUDGET as _BUDGET, ROTATED as _ROTATED, ROTATING as _ROTATING, Clock, RunText, StandIn,
-                         at as _at, controller_on as _controller_on, ended as _ended, epoch_line as _epoch,
-                         note as _note, start_run, training_spec as _training, turn_until)
+from tests._runs import (Clock, RunText, StandIn, at as _at, controller_on as _controller_on, ended as _ended,
+                         note as _note, set_spec as _training, start_run, turn_until)
 
-# a simulation set's folder as the engine names it
-_FOLDER = r"C:\Users\J\PRISM\Artifacts\simulations\_unnamed__20261008T190211"
-# a training's lines, as the engine writes them
-_WRITING = f"[checkpoint] writing to {_FOLDER} every 50 batches (~10.3 GiB total, 120.5 GiB free)"
-_COMPLETE = (f"[checkpoint] complete: 10000 batches in {_FOLDER}. Safe to delete once the posterior is saved; keeping "
-             f"it lets you retrain the flow without re-simulating.")
-# what the stop of a training in its fit says while it is pending, an epoch having taken 63 minutes
-_STOPPING_FIT = "Stopping: takes effect when this epoch ends, up to about 63 minutes."
+# what the stop of a training on sets of recordings says while it is pending, a pass having taken 74 seconds
+_STOPPING_PASS = "Stopping: takes effect when this pass ends, up to about 74 seconds."
 # What a stop of a check keeps: the pass rule writes each check's record as it finishes and its own, which alone
 # decides, last; the card test works in a scratch store; every other check writes its one record at its end.
 _RULE_DECIDES = ("The pass rule's own record, which alone decides, is written only when it finishes: a stopped rule "
@@ -52,15 +45,18 @@ def _say(app, stand_in, text, *lines, level="info") -> None:
     _runs.say(app, stand_in, text, *lines, level=level, again=False)
 
 
-def _to_the_simulation(app, stand_in, text, held, done=6_150) -> None:
-    """A training brought to its simulation, ``done`` of its 10,000 batches simulated."""
-    _runs.to_the_simulation(app, stand_in, text, held, _FOLDER, done, again=False)
+def _to_the_simulation(app, stand_in, text, held) -> None:
+    """A training on sets of recordings begun, before its first pass ends: its first line heard, also when an earlier
+    run of the test said it."""
+    _runs.say(app, stand_in, text, _runs.SETS_START)
 
 
-def _to_the_fit(app, stand_in, text, clock, epochs, *, saved=True) -> None:
-    """A training brought to its fit, one epoch's time later, its records ``epochs`` ((epoch, since the best), ...)
-    said; its fit not saved as it goes when not ``saved``."""
-    _runs.to_the_fit(app, stand_in, text, clock, _FOLDER, epochs, saved=saved, again=False)
+def _to_the_fit(app, stand_in, text, clock, passes) -> None:
+    """A training on sets of recordings brought to its pass ``len(passes)``, each saved, a pass's time later: its lines
+    heard, also when an earlier run of the test said them."""
+    _runs.say(app, stand_in, text, _runs.SETS_START)
+    clock.advance(_runs.PASS_S)
+    _runs.say(app, stand_in, text, *_runs.set_passes(len(passes)))
 
 
 def _note_the_release(monkeypatch, folder, run, text, view) -> list:
@@ -86,43 +82,24 @@ def _note_the_release(monkeypatch, folder, run, text, view) -> list:
 # The table of what each stop asks, by kind of run and stage: the spec, how the run is brought to its stage, and the
 # question: its title, its sentence, what stands beneath it, the other answer, the safe one, and whether the other
 # loses work.
-_THREE_EPOCHS = ((1, 0), (2, 1), (3, 2))
+_THREE_PASSES = ((1, 0), (2, 1), (3, 2))
+# what the stop of a training on sets of recordings keeps and loses before its first pass is saved
+_NOTHING_KEPT_YET = ("Kept. Nothing yet: no pass of the training has been saved. Lost. The pass in progress. The "
+                     "posterior is not made.")
+# and what its pause before a try says it kept, when it ran out of memory as it started
+_NOTHING_KEPT_ON_A_TRY = "Kept: nothing yet."
 _CASES = {
-    "training, its rotation": (
-        _training(), "rotation", ("Stop training?", "Nothing has been simulated yet. The rotation will be computed "
-                                  "again next time.", "", "Stop training", "Keep training", False)),
-    "training, its simulation": (
-        _training(), "simulation", ("Stop training?", "The 6,150 batches simulated so far are kept; the batch in "
-                                    "progress is not. You can continue from batch 6,150.", "",
-                                    "Stop and keep the simulations", "Keep training", False)),
-    "training, its simulation, no batch yet": (
-        _training(), "no batch", ("Stop training?", "Nothing has been simulated yet; the batch in progress is not "
-                                  "kept.", "", "Stop and keep the simulations", "Keep training", False)),
-    "training, its simulation, one batch": (
-        _training(), "one batch", ("Stop training?", "The 1 batch simulated so far is kept; the batch in progress is "
-                                   "not. You can continue from batch 1.", "", "Stop and keep the simulations",
-                                   "Keep training", False)),
-    "training, its rotation off": (
-        _training(facts={"model": "NADROWSKI", "observation": "chi", "narrowed": False, "network": (256, 10),
-                         "rotated": False}), "budget",
-        ("Stop training?", "Nothing has been simulated yet.", "", "Stop training", "Keep training", False)),
-    "training, its fit": (
-        _training(), "fit", ("Stop training?", "The simulations are kept. The fit stops when the epoch in progress "
-                             "ends, up to about 63 minutes from now; every epoch finished so far is kept.", "",
-                             "Stop training", "Keep training", False)),
-    "training, its fit, an epoch that may be its last": (
-        _training(), "last epoch", ("Stop training?", "The simulations are kept. The fit stops when the epoch in "
-                                    "progress ends, up to about 63 minutes from now; every epoch finished so far is "
-                                    "kept.", "This epoch may be the last: if validation does not improve, the fit ends "
-                                    "by itself at about Thu 8 Oct, 21:08.", "Stop training", "Keep training", False)),
-    "training, its fit not saved as it goes": (
-        _training(), "fit not saved", ("Stop training?", "The simulations are kept. The fit stops when the epoch in "
-                                       "progress ends; this training is not saved as it goes, so the fit so far is "
-                                       "lost.", "", "Stop and lose the fit", "Keep training", True)),
-    "narrowing round": (
-        _training("Narrowing round"), "rotation", ("Stop the narrowing round?", "Nothing has been simulated yet. The "
-                                                   "rotation will be computed again next time.", "", "Stop training",
-                                                   "Keep training", False)),
+    "training on sets of recordings, before its first pass": (
+        _training(), "sets", ("Stop training?", "It stops when the pass in progress ends.", _NOTHING_KEPT_YET,
+                              "Stop training", "Keep training", False)),
+    "training on sets of recordings, after a pass": (
+        _training(), "passes", ("Stop training?", "It stops when the pass in progress ends, up to about 75 seconds "
+                                "from now.", "Kept. The training to pass 3. Resume trains on from there. Lost. The pass "
+                                "in progress, about 75 seconds of work. The posterior is not made.", "Stop training",
+                                "Keep training", False)),
+    "narrowing round on sets of recordings": (
+        _training("Narrowing round"), "sets", ("Stop the narrowing round?", "It stops when the pass in progress ends.",
+                                               _NOTHING_KEPT_YET, "Stop training", "Keep training", False)),
     "prior build": (
         RunSpec("Prior build", ("inference", "prior"), stop_button="Stop the prior build…"), None,
         ("Stop the prior build?", "Nothing of the prior is kept; it is built again from the start next time.", "",
@@ -165,22 +142,10 @@ def test_the_stop_button_names_the_run_and_asks_what_its_stage_keeps(case, tmp_p
     held, host, stand_in = _controller_on(tmp_path, clock), build_run_host(), StandIn()
     text = RunText(held)
     start_run(host, stand_in, spec=spec)
-    if stage == "rotation":
-        _say(app, stand_in, text, _BUDGET, _ROTATING)
-    elif stage == "budget":
-        _say(app, stand_in, text, _BUDGET)
-    elif stage == "simulation":
+    if stage == "sets":
         _to_the_simulation(app, stand_in, text, held)
-    elif stage == "no batch":
-        _say(app, stand_in, text, _BUDGET, _ROTATING, _ROTATED, _WRITING)
-    elif stage == "one batch":
-        _to_the_simulation(app, stand_in, text, held, done=1)
-    elif stage == "fit":
-        _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
-    elif stage == "last epoch":
-        _to_the_fit(app, stand_in, text, clock, [(epoch, epoch - 1) for epoch in range(1, 21)])
-    elif stage == "fit not saved":
-        _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS, saved=False)
+    elif stage == "passes":
+        _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
     elif stage is not None:
         clock.advance(stage)
     view = host.run_view
@@ -258,71 +223,13 @@ def test_what_a_stop_of_an_inference_keeps_is_said_alike_by_its_question_and_its
 
 
 # ── stopping, and withdrawing a stop ──
-def test_a_stop_during_the_fit_lands_when_the_epoch_ends_and_says_so_meanwhile(tmp_path, monkeypatch, store):
-    """A stop asked for during the fit is taken when the epoch in progress ends: the record that would carry it is
-    never said. Meanwhile the run is stopping, and says when the stop is taken -- before the fit's first epoch, at
-    that epoch's end; once an epoch is measured, at that epoch's end, up to about the time an epoch takes -- on its
-    page, where the stop button is greyed and "Don't stop after all" stands beside it, at the rail's foot, whose
-    title is that the run is stopping, on Home, which says the run is stopping, and on the run's step in the rail.
-    "Don't stop after all" puts each back as the run says it while running: the foot then says the stage the run is
-    in."""
-    from core.gui.widgets.page import Sentence
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    build_fit_record(store)                         # a record: Home states its next step, not its first page
-    clock = Clock(_at(8, 19, 2, 11))
-    held, window = _controller_on(tmp_path, clock), build_window()
-    shown_off_screen(window)
-    host, text = window.part("inference").posterior_panel, RunText(held)
-    choose(monkeypatch, words="Stop training")
-    young = StandIn()
-    start_run(host, young, spec=_training())
-    _to_the_fit(app, young, text, clock, ())
-    host.run_view.stop_button.click()
-    assert host.run_view.sentence.text() == "Stopping: takes effect when this epoch ends.", (
-        "no epoch measured, and the stop's line names a time")
-    _ended(app, held)
-
-    stand_in = StandIn(takes_stops=False)
-    start_run(host, stand_in, spec=_training())
-    _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
-    view, foot, home = host.run_view, window.shell.rail.foot, window.part("home")
-    step = window.shell.rail.row("training")
-
-    def home_says():
-        return [label.plain_text() for label in home.findChildren(Sentence) if label.isVisibleTo(home)]
-
-    view.stop_button.click()
-    assert (held.status.state, held.status.stop_requested, held._run.token.requested.is_set()) == (
-        "stopping", True, True)
-    assert (view.sentence.text(), view.stop_button.isEnabled(), view.withdraw_button.isVisibleTo(view),
-            view.withdraw_button.text()) == (_STOPPING_FIT, False, True, "Don't stop after all")
-    assert (foot._marker, foot._title, foot._words, foot.is_button()) == (
-        "now", "Training is stopping", _STOPPING_FIT, True), "the foot does not say the run is stopping"
-    assert step.accessibleName() == "Step 3, Training. Now: stopping", "the rail does not say the run is stopping"
-    window.go_to("home")
-    assert ("Training retrain_3 is stopping, and no other run can start until it ends. You can still move around and "
-            "read results. Keep PRISM open; you can minimise it.") in home_says(), home_says()
-    view.withdraw_button.click()
-    assert (held.status.state, foot._title, foot._words, step.accessibleName()) == (
-        "running", "Training is running", "Fitting, epoch 3. Settings are locked.", "Step 3, Training. Now: running"), (
-        "after 'Don't stop after all' the foot or the rail still says the run is stopping", foot._title, foot._words)
-    assert ("Training retrain_3 is running, and no other run can start until it ends. You can still move around and "
-            "read results. Keep PRISM open; you can minimise it.") in home_says(), home_says()
-    view.stop_button.click()
-    assert (held.status.state, foot._title) == ("stopping", "Training is stopping")
-    last = _epoch(4, 3)
-    stand_in.say(last)
-    _ended(app, held)
-    assert (stand_in.stopped_at, last in text.texts(), [status.outcome for status in text.ended][-1]) == (
-        last, False, "stopped"), "the stop was not taken at the epoch's record, or the record was said"
 
 
 def test_a_stop_can_be_withdrawn_until_it_lands(tmp_path, monkeypatch):
     """"Don't stop after all" withdraws a stop until it is taken: the run goes on, its stop no longer asked, the page
     says so in the run's own word, and the stop button can be pressed again. Once the run has begun to stop, a
-    withdraw changes nothing and the page says it came too late; the run stops. The stop button is greyed, with no
-    question, while the posterior is saved after the fit has ended."""
+    withdraw changes nothing and the page says it came too late; the run stops. A training on sets of recordings,
+    stopped in its pass."""
     app = qt_app()
     clock = Clock(_at(8, 19, 2, 11))
     held, host = _controller_on(tmp_path, clock), build_run_host()
@@ -330,7 +237,7 @@ def test_a_stop_can_be_withdrawn_until_it_lands(tmp_path, monkeypatch):
     stand_in = StandIn(takes_stops=False)
     start_run(host, stand_in, spec=_training())
     _to_the_simulation(app, stand_in, text, held)
-    choose(monkeypatch, words="Stop and keep the simulations")
+    choose(monkeypatch, words="Stop training")
     view.stop_button.click()
     token = held._run.token
     assert (held.status.state, token.requested.is_set(), view.withdraw_button.isVisibleTo(view)) == (
@@ -352,18 +259,6 @@ def test_a_stop_can_be_withdrawn_until_it_lands(tmp_path, monkeypatch):
     assert (token.fired, view.notice.text()) == (True, "Too late: the run had already begun to stop.")
     _ended(app, held)
     assert [status.outcome for status in text.ended][-1] == "stopped"
-
-    saving = StandIn()
-    start_run(host, saving, spec=_training())
-    _to_the_fit(app, saving, text, clock, [(1, 0), (2, 20)])          # 20 epochs since the best: the fit has ended
-    forget_asked()
-    assert (held.model.stage, view.stop_button.isVisibleTo(view), view.stop_button.isEnabled(),
-            view.sentence.text()) == (
-        "Saving", True, False, "The fit ended after 2 epochs. The posterior is being saved.")
-    view.stop_button.click()
-    assert (all_asked(), held.status.stop_requested) == ([], False), "a greyed stop button asked or stopped"
-    saving.release()
-    _ended(app, held)
 
 
 def test_a_withdraw_between_the_checks_two_readings_wins_every_time():
@@ -459,27 +354,11 @@ def test_a_stop_that_loses_nothing_and_a_loads_stop_ask_nothing_and_cannot_be_wi
 
 
 # ── what a stop keeps ──
-def test_a_stop_during_the_simulation_keeps_no_training_and_says_so(tmp_path, monkeypatch):
-    """A training stopped during its simulation, before its fit saved anything, hands back no kept training: its page
-    asks nothing about keeping one, and says, under the sentence that it was stopped, that none was kept."""
-    app = qt_app()
-    held, host = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11))), build_run_host()
-    text, view = RunText(held), host.run_view
-    stand_in = StandIn()
-    start_run(host, stand_in, spec=_training())
-    _to_the_simulation(app, stand_in, text, held)
-    choose(monkeypatch, words="Stop and keep the simulations")
-    view.stop_button.click()
-    _ended(app, held)
-    assert (view.mode, view.sentence.text(), view.notice.text(), view.notice.isVisibleTo(view),
-            view.keep_block.isVisibleTo(view)) == (
-        "ended", "Training was stopped on Thu 8 Oct, 19:02, during simulation. No simulation was saved.",
-        "No training was kept: the fit had not begun.", True, False)
-    assert held.status.kept_fit is None
 
 
 def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_path, monkeypatch, store):
-    """Once a stop in the fit has landed with a note of the training it kept, the run's page itself -- never a box --
+    """Once a stop of a training on sets of recordings has landed with a note of the training it kept, the run's page
+    itself -- never a box --
     asks whether to keep it, from the note's numbers: "Keep" first, then "Discard", drawn as losing work. Unanswered the
     training stays, and the question stays with the page. Discard deletes the kept training, says so, and asks no more;
     the run's end then says, on its page and in its history, that the training was discarded; Keep deletes nothing and
@@ -504,8 +383,7 @@ def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_pat
         stand_in = StandIn()
         stand_in.kept_fit = note
         start_run(host, stand_in, spec=_training())
-        _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
-        turn_until(app, lambda: len(held.model.epochs()) == 3)       # this run's own records, not an earlier run's
+        _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
         forget_asked()
         view.stop_button.click()
         _ended(app, held)
@@ -515,33 +393,32 @@ def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_pat
         return [summary.id for summary in store.list("fit")]
 
     def discarded(at):
-        """The end's words once the training a stop in the fit at ``at`` kept is discarded."""
-        return (f"Training was stopped on {at}, during the fit. The 20,480,000 simulations are kept; the training was "
-                f"discarded, as you asked.")
+        """The end's words once the training a stop after its third pass at ``at`` kept is discarded."""
+        return f"Training was stopped on {at}, after pass 3. The training was discarded, as you asked."
 
     first = build_fit_record(store, passes=62)
     run = stopped_in_the_fit(_note(first))
     assert [box.title for box in all_asked()] == ["Stop training?"], "a box asked to keep the training"
     assert (view.mode, view.keep_block.isVisibleTo(view), view.keep_words.text(), view.keep_beneath.text()) == (
         "ended", True, "Keep this training so you can resume it later?",
-        "It stopped after epoch 62; the 62 epochs are kept until you discard them.")
+        "It stopped after pass 62; the 62 passes are kept until you discard them.")
     assert [(button.text(), button.property("cls")) for button in (view.keep_button, view.discard_button)] == [
         ("Keep", "primary"), ("Discard", "danger")]
     view.back_button.click()
     view.how_link.click()
     assert view.keep_block.isVisibleTo(view) and kept() == [first], "an unanswered question lost the training"
-    said = "Training was stopped on Thu 8 Oct, 20:05, during the fit. The 20,480,000 simulations are kept; "
+    said = "Training was stopped on Thu 8 Oct, 19:03, after pass 3. "
     assert (view.sentence.text(), held.status.kept) == (
-        said + "the training is kept up to epoch 62, so you can resume it.",
-        "The 20,480,000 simulations are kept; the training is kept up to epoch 62, so you can resume it.")
+        said + "The training is kept up to pass 62, so you can resume it.",
+        "The training is kept up to pass 62, so you can resume it.")
     view.discard_button.click()
     assert [box.title for box in all_asked()] == ["Stop training?"], (
         "the page's Discard, itself the answer to the page's own question, asked another")
     assert (kept(), view.notice.text(), view.keep_block.isVisibleTo(view)) == (
         [], "The training was discarded.", False)
     assert (view.sentence.text(), held.status.sentence, history.read(tmp_path / "runs" / f"{run}.json")["fit"][
-        "discarded"]) == (said + "the training was discarded, as you asked.",
-                          said + "the training was discarded, as you asked.", True), (
+        "discarded"]) == (said + "The training was discarded, as you asked.",
+                          said + "The training was discarded, as you asked.", True), (
         "the end's words or its history still say the discarded training is kept")
     view.back_button.click()
     view.how_link.click()
@@ -575,7 +452,7 @@ def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_pat
         "the training an earlier run kept was not deleted by its history's id, from the records it names")
     assert history.read(tmp_path / "runs" / f"{run}.json")["fit"]["discarded"] is True, (
         "an earlier run's history does not say its training was discarded")
-    assert (view.sentence.text(), held.status.sentence) == (discarded("Thu 8 Oct, 23:14"),) * 2, (
+    assert (view.sentence.text(), held.status.sentence) == (discarded("Thu 8 Oct, 19:07"),) * 2, (
         "the page or the status still says the training an earlier run kept can be resumed")
 
     fourth = build_fit_record(store, passes=62)
@@ -597,11 +474,11 @@ def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_pat
     assert (held.status.run, view.mode, view.resume_button.isVisibleTo(view), view.keep_block.isVisibleTo(view)) == (
         run, "ended", True, True), "a load of the page's own took the stopped run's end, its page or its offer"
     view.discard_button.click()
-    gone = discarded("Fri 9 Oct, 01:20")
+    gone = discarded("Thu 8 Oct, 19:09")
     assert (sorted(kept()), view.sentence.text(), held.status.sentence, ends.foot(held.status, clock()),
             chain.next_step(None, {}, run=held.status).sentence) == (
-        sorted([second, fourth]), gone, gone, ("half", "Training stopped", "Fri 9 Oct, 01:20. The 20,480,000 "
-                                               "simulations are kept; the training was discarded, as you asked."),
+        sorted([second, fourth]), gone, gone, ("half", "Training stopped", "Thu 8 Oct, 19:09. The training was "
+                                               "discarded, as you asked."),
         gone), "after a load, the page, the status, the foot or Home still say the training can be resumed"
 
     meanwhile = build_fit_record(store, passes=62)
@@ -614,7 +491,7 @@ def test_once_a_stop_in_the_fit_lands_the_page_asks_to_keep_the_training(tmp_pat
     _ended(app, held)
     view.discard_button.click()
     assert (sorted(kept()), view.sentence.text(), held.status.sentence) == (
-        sorted([second, fourth]), discarded("Fri 9 Oct, 02:23"), discarded("Fri 9 Oct, 02:23")), (
+        sorted([second, fourth]), discarded("Thu 8 Oct, 19:10"), discarded("Thu 8 Oct, 19:10")), (
         "a Discard after a run of another page ended left the end's words saying the training is kept")
 
     fifth = build_fit_record(store, passes=62)
@@ -645,8 +522,7 @@ def test_a_discard_whose_history_cannot_be_written_again_still_says_the_training
     stand_in = StandIn()
     stand_in.kept_fit = _note(kept)
     start_run(host, stand_in, spec=_training())
-    _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
-    turn_until(app, lambda: len(held.model.epochs()) == 3)
+    _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
     view.stop_button.click()
     _ended(app, held)
     run = held.status.run
@@ -662,8 +538,7 @@ def test_a_discard_whose_history_cannot_be_written_again_still_says_the_training
 
     monkeypatch.setattr(history, "write", refused)
     view.discard_button.click()
-    gone = ("Training was stopped on Thu 8 Oct, 20:05, during the fit. The 20,480,000 simulations are kept; the "
-            "training was discarded, as you asked.")
+    gone = "Training was stopped on Thu 8 Oct, 19:03, after pass 3. The training was discarded, as you asked."
     assert ([summary.id for summary in store.list("fit")], view.notice.text()) == ([], "The training was discarded.")
     assert (view.sentence.text(), held.status.sentence, path.read_bytes() == before) == (gone, gone, True), (
         "the page or the status still says the training the Discard deleted can be resumed", view.sentence.text(),
@@ -684,7 +559,7 @@ def test_a_discard_of_the_run_the_controller_holds_says_its_end_again_however_th
     held, host = _controller_on(tmp_path, clock), build_run_host()
     text, view = RunText(held), host.run_view
     choose(monkeypatch, words="Stop training")
-    discarded = "the training was discarded, as you asked."
+    discarded = "The training was discarded, as you asked."
 
     def kept():
         return [summary.id for summary in store.list("fit")]
@@ -693,12 +568,11 @@ def test_a_discard_of_the_run_the_controller_holds_says_its_end_again_however_th
         stand_in = StandIn()
         stand_in.kept_fit = _note(build_fit_record(store, passes=62))
         start_run(host, stand_in, spec=spec)
-        _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
-        turn_until(app, lambda: len(held.model.epochs()) == 3)
+        _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
         end(stand_in)
         _ended(app, held)
 
-    in_the_fit(_training(), lambda stand_in: stand_in.fail(RuntimeError("the fit broke")))
+    in_the_fit(_training(), lambda stand_in: stand_in.fail(RuntimeError("the training broke")))
     failed = held.status.sentence
     assert (held.discard(held.status.run), kept(), held.status.sentence) == (
         (True, "The training was discarded.", ""), [], failed), "a failure's sentence was said again, or went"
@@ -781,24 +655,24 @@ def test_a_discard_of_an_earlier_run_says_its_end_again_from_its_history_however
     assert (held.discard("20261008T230000-training"), kept()) == ((True, "The training was discarded.", ""), [])
 
 
-def test_discard_of_a_resumed_training_says_it_deletes_every_epoch_kept_since_it_began(tmp_path, monkeypatch, store):
-    """A training that was resumed and kept nothing new in this process before it was stopped is the earlier
-    training as it was: the question says that Discard deletes the whole of it, its epochs and the sessions that
-    saved them, from the note; one resumed that saved, the same. Discard deletes it."""
+def test_discard_of_a_resumed_training_says_it_deletes_every_pass_kept_since_it_began(tmp_path, monkeypatch, store):
+    """A training on sets of recordings that was resumed and kept nothing new in this process before it was stopped is
+    the earlier training as it was: the question says that Discard deletes the whole of it, its passes and the sessions
+    that saved them, from the note; one resumed that saved, the same. Discard deletes it."""
     app = qt_app()
     clock = Clock(_at(8, 19, 2, 11))
     held, host = _controller_on(tmp_path, clock), build_run_host()
     text, view = RunText(held), host.run_view
     choose(monkeypatch, words="Stop training")
     for passes, saved_here, said in (
-            (62, False, "Nothing new was saved since it was resumed. Discard deletes the whole training: 62 epochs, "
+            (62, False, "Nothing new was saved since it was resumed. Discard deletes the whole training: 62 passes, "
                         "saved over 2 sessions."),
-            (64, True, "Discard deletes the whole training: 64 epochs, saved over 2 sessions.")):
+            (64, True, "Discard deletes the whole training: 64 passes, saved over 2 sessions.")):
         resumed = build_fit_record(store, passes=passes)
         stand_in = StandIn()
         stand_in.kept_fit = _note(resumed, passes=passes, resumed=True, saved_here=saved_here, processes=2)
         start_run(host, stand_in, spec=_training())
-        _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
+        _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
         view.stop_button.click()
         _ended(app, held)
         assert (view.keep_block.isVisibleTo(view), view.keep_words.text(), view.keep_beneath.text()) == (
@@ -806,8 +680,8 @@ def test_discard_of_a_resumed_training_says_it_deletes_every_epoch_kept_since_it
         view.discard_button.click()
         assert [summary.id for summary in store.list("fit")] == [] and view.notice.text() == (
             "The training was discarded.")
-    assert questions.keep_question(_note("x", passes=1)) == (
-        "Keep this training so you can resume it later?", "It stopped after epoch 1; the 1 epoch is kept until you "
+    assert questions.keep_question(_note("x", passes=1), "pass") == (
+        "Keep this training so you can resume it later?", "It stopped after pass 1; the 1 pass is kept until you "
                                                           "discard it.")
 
 
@@ -1006,7 +880,7 @@ def test_the_keyboard_stays_on_the_runs_page_through_a_stop(tmp_path, monkeypatc
         runs[-1].kept_fit = _note(build_fit_record(store, passes=62))
         QTest.mouseClick(start, Qt.LeftButton)          # a click: the keyboard goes to the stop button
         assert focus() is view.stop_button
-        _to_the_fit(app, runs[-1], text, clock, _THREE_EPOCHS)
+        _to_the_fit(app, runs[-1], text, clock, _THREE_PASSES)
         forget_asked()
         QTest.keyClick(view.stop_button, Qt.Key_Space)
         assert ([box.title for box in all_asked()], held.status.stop_requested, focus()) == (
@@ -1027,7 +901,7 @@ def test_the_keyboard_stays_on_the_runs_page_through_a_stop(tmp_path, monkeypatc
         runs.append(StandIn())
         QTest.mouseClick(start, Qt.LeftButton)          # a click: the keyboard goes to the stop button
         _to_the_simulation(app, runs[-1], text, held)
-        choose(monkeypatch, words="Stop and keep the simulations")
+        choose(monkeypatch, words="Stop training")
         QTest.keyClick(view.stop_button, Qt.Key_Space)
         _ended(app, held)
         assert focus() is view.sentence, "with nothing kept, the keyboard did not go to the page's sentence"
@@ -1061,8 +935,8 @@ def test_closing_during_a_run_asks_and_keeps_running_by_default(tmp_path, monkey
     """Closing the window while a run is live asks first, naming the run, how long it has run, where it is and what
     a stop keeps; "Keep running", the safe answer, is what a question nobody answers gives: the window stays, and
     the run goes on. With a stop asked for already, it asks whether to close once the run has stopped, "Wait" the
-    safe answer. The second answer is drawn as losing work where the stop's own is. A training in its simulation
-    is said to be there, at the batch it has reached."""
+    safe answer. The second answer is drawn as losing work where the stop's own is. A training on sets of recordings
+    is said to be in its pass, and one before its first pass ended to have kept nothing yet."""
     from core.gui.panels.inference_tabs import InferPanel
     from tests._window_helpers import shown_off_screen
     app = qt_app()
@@ -1072,16 +946,17 @@ def test_closing_during_a_run_asks_and_keeps_running_by_default(tmp_path, monkey
     host, text = window.panel(InferPanel), RunText(held)
     stand_in = StandIn(takes_stops=False)
     start_run(host, stand_in, spec=_training())
-    _say(app, stand_in, text, _BUDGET, _ROTATING, _ROTATED, _WRITING, _COMPLETE)
-    clock.advance(62 * 3780)                          # 62 epochs of 63 minutes: 2 days 17 hours
-    _say(app, stand_in, text, *(_epoch(epoch, epoch % 5) for epoch in range(1, 63)))
+    _say(app, stand_in, text, _runs.SETS_START)
+    clock.advance(62 * 3780)                          # 62 passes of 63 minutes: 2 days 17 hours
+    _say(app, stand_in, text, *_runs.set_passes(62))
     forget_asked()
     window.close()
     question = asked()
     assert (question.title, question.sentence, question.beneath) == (
         "Close PRISM?", "Training retrain_3 is running.",
-        "It has been running for 2 days 17 hours and is in its fit, at epoch 62. The simulations are kept. The fit "
-        "stops when the epoch in progress ends, up to about 63 minutes from now; every epoch finished so far is kept.")
+        "It has been running for 2 days 17 hours and is in training, pass 63. It stops when the pass in progress ends, "
+        "up to about 74 seconds from now. Kept. The training to pass 62. Resume trains on from there. Lost. The pass in "
+        "progress, about 74 seconds of work. The posterior is not made.")
     assert (question.answers, question.default, question.safe, question.loses_work) == (
         ("Stop the run and close", "Keep running"), "Keep running", "Keep running", False)
     assert (window.isVisible(), held.is_live(), held.status.stop_requested, held.status.closing) == (
@@ -1092,7 +967,7 @@ def test_closing_during_a_run_asks_and_keeps_running_by_default(tmp_path, monkey
     window.close()
     question = asked()
     assert (question.sentence, question.beneath, question.answers, question.default, question.loses_work) == (
-        "Training retrain_3 is stopping.", _STOPPING_FIT, ("Close when it has stopped", "Wait"), "Wait", False)
+        "Training retrain_3 is stopping.", _STOPPING_PASS, ("Close when it has stopped", "Wait"), "Wait", False)
     assert (window.isVisible(), held.is_live(), held.status.closing) == (True, True, False)
     stand_in.say("the line at which the stop is taken")
     _ended(app, held)
@@ -1110,9 +985,8 @@ def test_closing_during_a_run_asks_and_keeps_running_by_default(tmp_path, monkey
     _to_the_simulation(app, simulating, text, held)
     window.close()
     assert (asked().sentence, asked().beneath, asked().loses_work) == (
-        "Training retrain_3 is running.", "It has been running for less than a minute and is in its simulation, at "
-                                          "batch 6,150. The 6,150 batches simulated so far are kept; the batch in "
-                                          "progress is not. You can continue from batch 6,150.", False)
+        "Training retrain_3 is running.", "It has been running for less than a minute and is in training, pass 1. It "
+                                          f"stops when the pass in progress ends. {_NOTHING_KEPT_YET}", False)
     simulating.release()
     _ended(app, held)
     window.hide()
@@ -1142,7 +1016,7 @@ def test_stop_the_run_and_close_waits_for_the_end_then_closes_every_window(tmp_p
         figure = next(iter(host.figure_stack._windows))
         stand_in = StandIn(takes_stops=False)
         start_run(host, stand_in, spec=_training())
-        _say(app, stand_in, text, _BUDGET)
+        _say(app, stand_in, text, _runs.SETS_START, *_runs.set_passes(1))
         view = host.run_view
         choose(monkeypatch, words="Stop the run and close")
         window.close()
@@ -1160,7 +1034,7 @@ def test_stop_the_run_and_close_waits_for_the_end_then_closes_every_window(tmp_p
 
         window.close()
         app.processEvents()                           # what the run said before is heard
-        clock.advance(SILENCE_NEEDS_YOU_S + 1)        # then a long silence while the run stops: its status changes
+        clock.advance(3 * _runs.PASS_S)               # then a silence past twice a pass while it stops: its status changes
         held.tick()
         silent = held.status.needs_you
         app.processEvents()
@@ -1205,9 +1079,10 @@ def test_the_window_does_not_close_under_a_retry_pause_or_a_pending_stop(tmp_pat
         tried.fail(RuntimeError("CUDA error: out of memory"))          # a failure the window tries again
         turn_until(app, lambda: held.status.state == "retrying")
         closed_now()                                 # nobody answers
-        assert (asked().sentence, asked().beneath.endswith("No simulation is saved yet."), seen) == (
+        assert (asked().sentence, asked().beneath.endswith(_NOTHING_KEPT_ON_A_TRY), seen) == (
             "Training retrain_3 is waiting to try again.", True, [("retrying", True, True)]), (
-            "the window closed under a retry's pause, or its question does not say that nothing is saved yet")
+            "the window closed under a retry's pause, or its question does not say that nothing is saved yet",
+            asked().beneath)
 
         def the_pause_runs_out():
             clock.advance(60)
@@ -1227,7 +1102,7 @@ def test_the_window_does_not_close_under_a_retry_pause_or_a_pending_stop(tmp_pat
 
         start_run(host, stand_in, spec=_training())
         closed_now()                                 # nobody answers
-        _say(app, stand_in, text, _BUDGET)
+        _say(app, stand_in, text, _runs.SETS_START)
         closed_now()
         choose(monkeypatch, words="Stop training")
         host.run_view.stop_button.click()
@@ -1272,7 +1147,7 @@ def test_an_answer_given_after_the_run_ended_is_taken_as_too_late(tmp_path, monk
             _ended(app, held)
 
         start_run(host, stand_in, spec=_training())
-        _say(app, stand_in, text, _BUDGET)
+        _say(app, stand_in, text, _runs.SETS_START)
         choose(monkeypatch, words=answer, during=ends)
         ask()
         outcome = "finished" if how == "finishes" else "failed"
@@ -1285,140 +1160,12 @@ def test_an_answer_given_after_the_run_ended_is_taken_as_too_late(tmp_path, monk
     window.hide()
 
 
-def test_a_close_while_the_posterior_is_saved_stops_nothing_and_closes_once_it_is_saved(tmp_path, monkeypatch):
-    """While a training saves its posterior, which no stop interrupts, the close asks whether to close once it is
-    saved: "Keep running" the safe answer, "Close when it is saved" not drawn as losing work. That answer asks no stop
-    of the run, its token never set, and keeps the window open on the run's page, which says that PRISM closes when
-    the posterior is saved and offers "Keep PRISM open" where a stop offers "Don't stop after all". "Keep PRISM open",
-    pressed with Space, withdraws the close and hands the keyboard to the page's sentence: the run finishes, the
-    window stays, and what the page said goes with the run's end. Asked again, the window waits: the run finishes,
-    all of its end said, then the one-PRISM claim is let go, the figure window a page opened is closed, and the
-    window closes."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
-    from core.gui import one_instance
-    from tests._fixtures import whole_program
-    from tests._window_helpers import in_front, shown_off_screen
-    app = qt_app()
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
-    clock = Clock(_at(8, 19, 2, 11))
-    with whole_program() as (_app, window):
-        held = _controller_on(tmp_path, clock)
-        claim = one_instance.current()
-        shown_off_screen(window)
-        host = window.part("inference").posterior_panel
-        view = host.run_view
-        host.figure_stack.add_figure("a figure", _picture())
-        host.figure_stack._pop_out(host.figure_stack.widget(0))
-        figure = next(iter(host.figure_stack._windows))
-
-        def saving():
-            """A training brought to the saving of its posterior, its fit ended after two epochs, its lines heard by a
-            text of its own; a stop asked of it would be taken at once."""
-            stand_in, text = StandIn(), RunText(held)
-            start_run(host, stand_in, spec=_training())
-            _to_the_fit(app, stand_in, text, clock, [(1, 0), (2, 20)])
-            assert held.model.stage == "Saving"
-            return stand_in, held._run.token, text
-
-        stand_in, token, text = saving()
-        forget_asked()
-        window.close()                                # nobody answers
-        question = asked()
-        assert (question.title, question.sentence, question.beneath) == (
-            "Close PRISM?", "Training retrain_3 is running.",
-            "It has been running for 1 hour 3 minutes and is saving its posterior.")
-        assert (question.answers, question.default, question.loses_work) == (
-            ("Close when it is saved", "Keep running"), "Keep running", False)
-        assert (window.isVisible(), held.status.closing, token.requested.is_set()) == (True, False, False)
-        choose(monkeypatch, words="Close when it is saved")
-        window.close()
-        assert (window.isVisible(), held.status.state, held.status.closing, token.requested.is_set(),
-                window._close_at_end) == (True, "running", True, False, True), (
-            "the close during the save asked a stop, or the window did not wait")
-        assert (view.closing_line.text(), view.closing_line.isVisibleTo(view), view.keep_open_button.isVisibleTo(view),
-                view.withdraw_button.isVisibleTo(view), view.stop_button.isEnabled()) == (
-            "PRISM closes when the posterior is saved.", True, True, False, False)
-        with in_front(window):
-            view.keep_open_button.setFocus(Qt.OtherFocusReason)
-            assert QApplication.focusWidget() is view.keep_open_button
-            QTest.keyClick(view.keep_open_button, Qt.Key_Space)
-            focus = QApplication.focusWidget()
-        assert (held.status.closing, window._close_at_end, view.closing_line.isVisibleTo(view),
-                view.keep_open_button.isVisibleTo(view), view.notice.text()) == (
-            False, False, False, False, "PRISM stays open."), "'Keep PRISM open' did not withdraw the close"
-        assert focus is view.sentence, "the keyboard did not go to the page's sentence once the close was withdrawn"
-        stand_in.release()
-        _ended(app, held)
-        app.processEvents()
-        assert (window.isVisible(), one_instance.current() is claim, token.requested.is_set(),
-                [status.outcome for status in text.ended][-1], view.notice.text()) == (
-            True, True, False, "finished", ""), (
-            "a withdrawn close closed the window, the save was stopped, or the page still said PRISM stays open")
-
-        stand_in, token, text = saving()
-        window.close()                                # answered "Close when it is saved" again
-        released = _note_the_release(monkeypatch, tmp_path / "runs", held.status.run, text, view)
-        stand_in.release()
-        turn_until(app, lambda: not window.isVisible(), 10)
-        assert (released, token.requested.is_set(), one_instance.current(), _open(figure), held.is_live()) == (
-            [("finished", ["finished"], "ended")], False, None, False, False), (
-            "the save was stopped, the claim was let go before the run's history, its end and its page said it "
-            "finished, or a window outlived the close")
-    assert (held.is_live(), held.status.state, held.status.closing) == (False, "idle", False)
-
-
-def test_an_answer_given_once_the_save_has_begun_stops_nothing(tmp_path, monkeypatch):
-    """A question asked during the fit and answered once the fit has ended and the posterior is being saved: the stop
-    button's "Stop training" stops nothing, and the page says that the save cannot be stopped; the close's "Stop the
-    run and close" stops nothing either, and the window waits for the save, then closes."""
-    from core.gui import one_instance
-    from tests._fixtures import whole_program
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
-    clock = Clock(_at(8, 19, 2, 11))
-    with whole_program() as (_app, window):
-        held = _controller_on(tmp_path, clock)
-        shown_off_screen(window)
-        host = window.part("inference").posterior_panel
-        view = host.run_view
-        for answer, ask in (("Stop training", view.stop_button.click), ("Stop the run and close", window.close)):
-            stand_in, text = StandIn(), RunText(held)
-            start_run(host, stand_in, spec=_training())
-            _to_the_fit(app, stand_in, text, clock, [(1, 0)])
-            token = held._run.token
-
-            def saves(stand_in=stand_in):
-                _say(app, stand_in, text, _epoch(2, 20))     # 20 epochs since the best: the fit ends, the save begins
-
-            choose(monkeypatch, words=answer, during=saves)
-            ask()
-            assert (held.model.stage, held.status.stop_requested, token.requested.is_set()) == (
-                "Saving", False, False), f"{answer!r}, answered once the save had begun, asked a stop"
-            if answer == "Stop training":
-                assert (view.notice.text(), held.status.closing, window._close_at_end) == (
-                    "Too late: the posterior was already being saved, which cannot be stopped.", False, False)
-                stand_in.release()
-                _ended(app, held)
-                assert [status.outcome for status in text.ended][-1] == "finished"
-        assert (held.status.closing, window._close_at_end, view.closing_line.text(),
-                view.keep_open_button.isVisibleTo(view)) == (
-            True, True, "PRISM closes when the posterior is saved.", True), "the window did not wait for the save"
-        stand_in.release()
-        turn_until(app, lambda: not window.isVisible(), 10)
-        assert ([status.outcome for status in text.ended][-1], token.requested.is_set(), one_instance.current()) == (
-            "finished", False, None), "the save was stopped, or the window did not close once it was saved"
-
-
 def test_a_close_that_waits_is_not_carried_out_when_the_run_fails(tmp_path, monkeypatch):
-    """A close that waits for its run is carried out only once the run has stopped or finished. A run that fails
-    instead, after "Stop the run and close", and a save that fails after "Close when it is saved", leave the window
-    open on the run's page, which says the failure, with no box, and that PRISM stayed open, the event loop turning:
-    nothing closes the window, and the one-PRISM claim is held. So does "Stop trying" after a save that ran out of
-    memory under "Close when it is saved", a close that did not end the tries. A question of the person's own that is
-    open when a stopped run ends is answered first; the window then closes."""
+    """A close that waits for its run is carried out only once the run has stopped or finished. A training on sets of
+    recordings that fails instead, after "Stop the run and close", leaves the window open on the run's page, which says
+    the failure, with no box, and that PRISM stayed open, the event loop turning: nothing closes the window, and the
+    one-PRISM claim is held. A question of the person's own that is open when a stopped run ends is answered first;
+    the window then closes."""
     import time
     from core.gui import one_instance
     from core.gui.widgets.ask import ask
@@ -1441,14 +1188,10 @@ def test_a_close_that_waits_is_not_carried_out_when_the_run_fails(tmp_path, monk
         shown_off_screen(window)
         host = window.part("inference").posterior_panel
         view = host.run_view
-        for answer, broke in (("Stop the run and close", "the run broke"),
-                              ("Close when it is saved", "the posterior could not be written")):
+        for answer, broke in (("Stop the run and close", "the run broke"),):
             stand_in, text = StandIn(takes_stops=False), RunText(held)
             start_run(host, stand_in, spec=_training())
-            if answer == "Close when it is saved":
-                _to_the_fit(app, stand_in, text, clock, [(1, 0), (2, 20)])      # the fit has ended: the save
-            else:
-                _say(app, stand_in, text, _BUDGET)
+            _say(app, stand_in, text, _runs.SETS_START)
             choose(monkeypatch, words=answer)
             window.close()
             assert (window._close_at_end, held.status.closing) == (True, True), answer
@@ -1467,23 +1210,7 @@ def test_a_close_that_waits_is_not_carried_out_when_the_run_fails(tmp_path, monk
 
         stand_in, text = StandIn(takes_stops=False), RunText(held)
         start_run(host, stand_in, spec=_training())
-        _to_the_fit(app, stand_in, text, clock, [(1, 0), (2, 20)])          # the fit has ended: the save
-        choose(monkeypatch, words="Close when it is saved")
-        window.close()
-        stand_in.fail(RuntimeError("CUDA error: out of memory"))             # the save is tried again
-        turn_until(app, lambda: held.status.state == "retrying")
-        view.stop_trying_button.click()
-        _ended(app, held)
-        _settled(app)
-        turned_past_the_windows_look()
-        assert (window.isVisible(), one_instance.current() is claim, view.notice.text(), view.notice.isVisible()) == (
-            True, True, "PRISM stayed open: the run failed.", True), (
-            "'Stop trying' under a close that waited for the save closed the window, or the page did not say so")
-        view.back_button.click()
-
-        stand_in, text = StandIn(takes_stops=False), RunText(held)
-        start_run(host, stand_in, spec=_training())
-        _say(app, stand_in, text, _BUDGET)
+        _say(app, stand_in, text, _runs.SETS_START)
         choose(monkeypatch, words="Stop the run and close")
         window.close()
         seen = []
@@ -1503,10 +1230,9 @@ def test_a_close_that_waits_is_not_carried_out_when_the_run_fails(tmp_path, monk
 
 
 def test_a_yes_to_the_close_shows_the_runs_page_wherever_the_close_was_asked(tmp_path, monkeypatch):
-    """Whatever place is in sight when the window is closed during a run, a yes to the close -- "Stop the run and
-    close", "Close when it has stopped", "Close when it is saved" -- brings the run's page into sight, where its line
-    says that PRISM closes when the run has stopped, or when the posterior is saved, and where the close can be
-    withdrawn."""
+    """Whatever place is in sight when the window is closed during a training on sets of recordings, a yes to the
+    close -- "Stop the run and close", "Close when it has stopped" -- brings the run's page into sight, where its line
+    says that PRISM closes when the run has stopped, and where the close can be withdrawn."""
     from tests._window_helpers import shown_off_screen
     app = qt_app()
     clock = Clock(_at(8, 19, 2, 11))
@@ -1523,7 +1249,7 @@ def test_a_yes_to_the_close_shows_the_runs_page_wherever_the_close_was_asked(tmp
 
     stand_in = StandIn(takes_stops=False)
     start_run(host, stand_in, spec=_training())
-    _say(app, stand_in, text, _BUDGET)
+    _say(app, stand_in, text, _runs.SETS_START)
     assert closed_from(("home",), "Stop the run and close") == (
         ("inference", "training"), True, "PRISM closes when the run has stopped."), "the run's page is not in sight"
     assert view.withdraw_button.isVisible()
@@ -1536,21 +1262,11 @@ def test_a_yes_to_the_close_shows_the_runs_page_wherever_the_close_was_asked(tmp
     view.withdraw_button.click()
     stand_in.release()
     _ended(app, held)
-
-    saving = StandIn()
-    start_run(host, saving, spec=_training())
-    _to_the_fit(app, saving, text, clock, [(1, 0), (2, 20)])
-    assert closed_from(("models", "builder"), "Close when it is saved") == (
-        ("inference", "training"), True, "PRISM closes when the posterior is saved."), "the run's page is not in sight"
-    assert view.keep_open_button.isVisible()
-    view.keep_open_button.click()
-    saving.release()
-    _ended(app, held)
     window.hide()
 
 
 def test_a_close_while_a_close_waits_asks_nothing_and_the_window_closes_at_the_end(tmp_path, monkeypatch):
-    """A close of the window while a close already waits for its run -- for the save, or for a stop -- asks nothing
+    """A close of the window while a close already waits for a training on sets of recordings to stop asks nothing
     again and brings the run's page into sight, so that no question stands open to take the close the run's end
     makes: when the run ends, even where a question would have stayed open past its end, the window closes."""
     from core.gui import one_instance
@@ -1563,26 +1279,10 @@ def test_a_close_while_a_close_waits_asks_nothing_and_the_window_closes_at_the_e
         held = _controller_on(tmp_path, clock)
         shown_off_screen(window)
         host = window.part("inference").posterior_panel
-        view = host.run_view
-        saving, text = StandIn(), RunText(held)
-        start_run(host, saving, spec=_training())
-        _to_the_fit(app, saving, text, clock, [(1, 0), (2, 20)])
-        choose(monkeypatch, words="Close when it is saved")
-        window.close()
-        window.go_to("home")
-        forget_asked()
-        window.close()
-        assert (all_asked(), window.current_place(), window._close_at_end) == (
-            [], ("inference", "training"), True), "a close while the save's close waited asked again"
-        view.keep_open_button.click()
-        saving.release()
-        _ended(app, held)
-        app.processEvents()
-        assert window.isVisible()
-
+        text = RunText(held)
         stand_in = StandIn(takes_stops=False)
         start_run(host, stand_in, spec=_training())
-        _say(app, stand_in, text, _BUDGET)
+        _say(app, stand_in, text, _runs.SETS_START)
         choose(monkeypatch, words="Stop the run and close")
         window.close()
         window.go_to("home")
@@ -1601,25 +1301,6 @@ def test_a_close_while_a_close_waits_asks_nothing_and_the_window_closes_at_the_e
         stand_in.say("the line at which the stop is taken")
         turn_until(app, lambda: not window.isVisible(), 10)
         assert (one_instance.current(), held.is_live()) == (None, False)
-
-
-def test_the_end_of_a_test_stops_a_training_it_left_live_in_its_save(tmp_path):
-    """The end of a test stops a run it left live (tests/_built.py's end of a test) even while a training saves its
-    posterior, which takes no stop asked through the controller: the run's own token is set, the stand-in takes the
-    stop at its next line, and the end is handled within the end's wait, so that no later run is refused."""
-    from tests import _built
-    from tests._runs import STOP_LINE
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held, host = _controller_on(tmp_path, clock), build_run_host()
-    at_start = _built.noted()
-    stand_in, text = StandIn(), RunText(held)
-    start_run(host, stand_in, spec=_training())
-    _to_the_fit(app, stand_in, text, clock, [(1, 0), (2, 20)])
-    assert held.model.stage == "Saving"
-    with pytest.raises(AssertionError, match="ended with a run still live; it was asked to stop, and its end was"):
-        _built.end_of_test(at_start)
-    assert (stand_in.stopped_at, held.is_live()) == (STOP_LINE, False), "the end of the test did not stop the save"
 
 
 # ── Windows' end of a session: its question, "shut down anyway" and "cancel" ──
@@ -1758,44 +1439,6 @@ def test_shut_down_anyway_stops_the_run_once_and_cancel_never(tmp_path, monkeypa
     from core.gui import continuing
     offered = continuing.offers([record], (), records_root=record["records_root"])
     assert offered == () and continuing.for_home(offered) is None, "a run Windows shut down is offered on Home"
-
-
-def test_shut_down_anyway_while_the_posterior_is_saved_stops_nothing_and_waits_for_the_save(tmp_path, monkeypatch):
-    """A training saving its posterior is not stopped, whoever asks, Windows too: "shut down anyway" sets no stop and
-    its text says the save goes on, and the window's thread waits for the save as long as Windows lets PRISM live.
-    Until the run has ended its history says it, and the try it is in, was stopped because Windows shut down, which is
-    what stays should Windows end PRISM first (the finished training is kept, and resuming it writes the posterior);
-    once the posterior is saved the run has finished, and its history says so, with no reason for a stop and the
-    moment the save ended."""
-    from PySide6.QtCore import QTimer
-    from core.gui.run import history
-    from tests._window_helpers import shown_off_screen
-    app = qt_app()
-    clock = Clock(_at(8, 19, 2, 11))
-    held, window = _controller_on(tmp_path, clock), build_window()
-    shown_off_screen(window)
-    written = _histories_written(monkeypatch, held)
-    host, text, stand_in = build_run_host(), RunText(held), StandIn()
-    start_run(host, stand_in, spec=_training())
-    _to_the_fit(app, stand_in, text, clock, [(1, 0), (2, 20)])
-    assert held.model.stage == "Saving"
-    token, run = held._run.token, held.status.run
-    clock.advance(30)
-    window.session_asked(_Manager())
-    heard_at = clock()
-    QTimer.singleShot(0, lambda: (clock.advance(5), stand_in.release()))   # the save ends while the window waits
-    window.session_ending(True)
-    record = history.read(tmp_path / "runs" / f"{run}.json")
-    assert (held.is_live(), token.requested.is_set(), stand_in.stopped_at, [status.outcome for status in text.ended],
-            record["outcome"], record["stop_reason"], datetime.fromisoformat(record["ended"]),
-            record["tries"][-1]["outcome"], datetime.fromisoformat(record["tries"][-1]["ended"])) == (
-        False, False, None, ["finished"], "finished", None, clock(), "finished", clock()), (
-        "the save was stopped, or the window did not wait for it, or a finished run's history kept the reason, or did "
-        "not say when the run and its try ended")
-    assert ("stopped", "Windows shut down", heard_at, "stopped", heard_at, True) in written, (
-        "until the save ended the history did not say the run and its try were stopped because Windows shut down")
-    assert text.texts("window").count(
-        "Windows shut down: the posterior is still being saved, which no stop interrupts.") == 1
 
 
 def test_the_session_watch_hears_shut_down_anyway_apart_from_an_ordinary_quit_and_hears_a_cancel():
@@ -2148,7 +1791,7 @@ def test_stop_training_from_the_comparison_asks_the_usual_question(tmp_path):
     spec = _training(facts={"model": "NADROWSKI", "observation": "chi", "narrowed": False, "network": (256, 10),
                             "cadence": 50, "audit": {"id": "20261002T081500", "fraction": 0.379, "batches": 100}})
     start_run(host, stand_in, spec=spec)
-    _to_the_fit(app, stand_in, text, clock, _THREE_EPOCHS)
+    _to_the_fit(app, stand_in, text, clock, _THREE_PASSES)
     _say(app, stand_in, text, masked_line(450, 1000, 3, SCOPE_WHOLE))
     turn_until(app, lambda: held.status.needs_you is not None)
     view = host.run_view
