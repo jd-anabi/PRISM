@@ -1537,6 +1537,7 @@ class RunController(QObject):
                 "stages": [[stage.name, list(stage.begins), stage.counts] for stage in spec.stages],
                 "acknowledged": False, "tries": tries,
                 "plan": spec.plan, "settings": spec.settings,
+                "stop_keeps": str(spec.facts.get("stop_keeps") or "") or None,
                 "memory_limit": {"gib": spec.facts.get("memory_limit"), "source": spec.facts.get("memory_source"),
                                  "computer": spec.facts.get("computer")},
                 "simulation_set": None if folder is None else {

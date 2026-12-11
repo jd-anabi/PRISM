@@ -223,6 +223,40 @@ def test_what_a_stop_of_a_check_keeps_is_said_alike_wherever_a_stop_is_said(key,
     assert kept_said == kept and said.startswith("Check was stopped on ") and said.endswith(f". {kept}")
 
 
+@pytest.mark.parametrize("mode", ["recordings", "cell"])
+def test_what_a_stop_of_an_inference_keeps_is_said_alike_by_its_question_and_its_end(mode, tmp_path, monkeypatch):
+    """What a stop of an inference keeps is said in the same words by the stop's question, the close's question, and
+    the run's end, on its page and in its history, so that a window opened again says it too. On recordings: the
+    inference is not kept, an observation it has already written stays in Records, and the bench experiment its drives
+    were saved as stays in the model's folder of bench experiments. On a simulated cell, for which no bench experiment
+    is written, the words of every inference, which name none. The spec is the page's (its facts are pinned against
+    the page's own run spec in the suite of run states)."""
+    from core.gui.panels.inference import infer_tab
+    from core.gui.run import ends, history
+    app = qt_app()
+    clock = Clock(_at(8, 19, 2, 11))
+    held, host = _controller_on(tmp_path, clock), build_run_host()
+    text, view = RunText(held), host.run_view
+    recordings = mode == "recordings"
+    kept = infer_tab.STOP_KEEPS_TEXT if recordings else questions.what_a_stop_keeps("Inference", "")
+    assert ("bench experiments" in kept) == recordings, kept
+    spec = RunSpec("Inference", ("inference", "infer"), stop_button=infer_tab.STOP_WORDS,
+                   kinds=("observation", "inference"),
+                   facts={"stop_keeps": infer_tab.STOP_KEEPS_TEXT} if recordings else {})
+    stand_in = StandIn(word="Inference")
+    start_run(host, stand_in, spec=spec)
+    assert questions.close_question(held.status, held.model).beneath.endswith(kept)
+    choose(monkeypatch, words="Stop the inference")
+    forget_asked()
+    view.stop_button.click()
+    assert asked().sentence == kept, asked()
+    _ended(app, held)
+    sentence = f"Inference was stopped on Thu 8 Oct, 19:02. {kept}"
+    assert (view.mode, view.sentence.text(), held.status.sentence) == ("ended", sentence, sentence), text.ended
+    record = history.read(tmp_path / "runs" / f"{held.status.run}.json")
+    assert ends.words(record, _at(8, 19, 30)) == (sentence, kept), record
+
+
 # ── stopping, and withdrawing a stop ──
 def test_a_stop_during_the_fit_lands_when_the_epoch_ends_and_says_so_meanwhile(tmp_path, monkeypatch, store):
     """A stop asked for during the fit is taken when the epoch in progress ends: the record that would carry it is

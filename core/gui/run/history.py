@@ -21,9 +21,11 @@ A file holds every name of ``FIELDS``, in that order, None where its run has not
 - ``tries``: one entry per try, each of ``TRY_FIELDS``: its start and end, how it ended, the kind of failure, and
   the batches and the epochs the run had kept before the try began and after it ended. The try a run is in as
   Windows ends the session is written "stopped" with the run, from the moment that stop is asked.
-- ``plan``, ``settings``, ``memory_limit``: what the run was started with. ``plan`` and ``settings`` are what its page
-  hands, made plain (``plain``), None until it hands them; ``settings`` is for every argument, enough to start the
-  same run again.
+- ``plan``, ``settings``, ``stop_keeps``, ``memory_limit``: what the run was started with. ``plan`` and ``settings``
+  are what its page hands, made plain (``plain``), None until it hands them; ``settings`` is for every argument, enough
+  to start the same run again. ``stop_keeps`` is what its stop's question says a stop keeps, where its page handed
+  words of its own (an inference on recordings, a check whose stop keeps other than every check's), so that the run's
+  end says the same; None for a run whose stop says its kind's words, and in every file written before it was kept.
   ``memory_limit`` is ``{"gib", "source", "computer"}``: the limit in force for each batch of simulations (None for
   none), where it was set ("setting", "environment" or "none") and the computer the run ran on. A file written before
   these were kept holds a bare number or None, which names no computer.
@@ -80,8 +82,8 @@ from ..texts import date_text, is_size
 log = logging.getLogger(__name__)
 
 FIELDS = ("id", "word", "name", "place", "records_root", "started", "ended", "last_heard", "outcome", "stop_reason",
-          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "sets",
-          "health", "fit", "check", "result", "failure", "text")
+          "stage", "stages", "acknowledged", "tries", "plan", "settings", "stop_keeps", "memory_limit",
+          "simulation_set", "sets", "health", "fit", "check", "result", "failure", "text")
 #: What ``simulation_set`` holds.
 SET_FIELDS = ("folder", "batches", "at_start", "at_end", "per_batch", "seconds_per_batch")
 #: What ``sets`` holds.
@@ -112,8 +114,8 @@ PLAIN_DEPTH = 16
 #: What a name of a history holds when it holds anything but None, as the window writes it, for each name a reader
 #: takes as such; a place's two parts and each try are of their own shape too.
 SHAPES = {"id": str, "place": list, "records_root": str, "outcome": str, "stage": str, "stages": list,
-          "acknowledged": bool, "tries": list, "simulation_set": dict, "sets": dict, "health": dict, "fit": dict,
-          "check": dict}
+          "acknowledged": bool, "tries": list, "stop_keeps": str, "simulation_set": dict, "sets": dict,
+          "health": dict, "fit": dict, "check": dict}
 #: The window's log, the first time a file in the folder of runs is passed over as no run's history it can read:
 #: the file's path and why.
 PASSED_OVER_TEXT = "The file %s is no run's history the window can read (%s); it is passed over."

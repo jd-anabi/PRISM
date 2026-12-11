@@ -679,8 +679,8 @@ def test_another_threads_record_that_cannot_be_written_writes_nothing_on_the_run
 
 # ── the history file ─────────────────────────────────────────────────────────────────────────────
 FIELDS = ("id", "word", "name", "place", "records_root", "started", "ended", "last_heard", "outcome", "stop_reason",
-          "stage", "stages", "acknowledged", "tries", "plan", "settings", "memory_limit", "simulation_set", "sets",
-          "health", "fit", "check", "result", "failure", "text")
+          "stage", "stages", "acknowledged", "tries", "plan", "settings", "stop_keeps", "memory_limit",
+          "simulation_set", "sets", "health", "fit", "check", "result", "failure", "text")
 
 
 def _at(day, hour=12, minute=0, second=0):
@@ -712,7 +712,7 @@ def test_one_history_file_per_run_holds_what_its_run_did(tmp_path, monkeypatch):
         "tries": [{"started": started, "ended": ended, "outcome": "stopped", "failure": None, "batches_before": 0,
                    "batches_after": 10000, "epochs_before": 0, "epochs_after": 62}],
         "plan": {"name": "retrain", "sha256": "ab" * 32},
-        "settings": {"num_runs": 10000, "hidden_features": 128, "num_transforms": 5},
+        "settings": {"num_runs": 10000, "hidden_features": 128, "num_transforms": 5}, "stop_keeps": None,
         "memory_limit": {"gib": 6.0, "source": "setting", "computer": "LAB-PC"},
         "simulation_set": {"folder": "eda5c2a1e468", "batches": 10000, "at_start": 0, "at_end": 10000,
                            "per_batch": 2048, "seconds_per_batch": 9.7},
