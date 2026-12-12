@@ -347,9 +347,11 @@ when it holds nothing but a docstring.
   a call simulated by one thread of one kernel, generated from the model and compiled at run time
   (`build`, `simulate`, `Result`), with its keys (`draw_key`, `key_from_seed`), its packed drive
   (`pack_drive`), its memory (`peak_elements`, `rows_that_fit`), its guard (`MAX_FINE_STEPS`) and the
-  name its recordings carry (`SIMULATOR_VERSION`); and the mixed-clock entry, each recording of a
+  name its recordings carry (`SIMULATOR_VERSION`); the mixed-clock entry, each recording of a
   launch at a stride and a length of its own (`MixedClock`, `simulate_mixed`, `build`'s `mixed`)
-  ([The fused simulator](#the-fused-simulator)).
+  ([The fused simulator](#the-fused-simulator)); and `SimulationError`, the error a launch that fails
+  is raised as, its own and not today's simulator's error of that name (importing the fused
+  simulator brings the drives with it, which only the recordings' path may reach).
 - `Solvers/cpu_kernel.py`: the fused simulator's kernel on the processor: the card's kernel's text
   compiled by Zig's C compiler, which the `ziglang` package ships, loaded with ctypes and run over the
   processor's cores (`build`, `simulate`), in a folder of the process's own under the system's
@@ -1643,7 +1645,7 @@ does.
     anything is compiled
     (`::test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated`).
 - **When a launch fails.** Once the kernel was built and test-launched, a launch that fails stops the
-  call with `SimulationError` (`core.Simulator.simulator`), naming the engine it failed on, the error
+  call with `SimulationError` (`core.Solvers.fused`), naming the engine it failed on, the error
   chained. An out-of-memory error (`memory.is_oom`) reaches the caller as it is, for it to
   simulate fewer rows, and so does a `ValueError`, a refusal or a caller's mistake that the
   kernel's checks find before anything is launched

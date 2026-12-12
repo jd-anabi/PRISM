@@ -107,8 +107,8 @@ from core.refusals import Refusal
 from core.rng import seeded
 from core.SBI import clock, memory, pipeline, recordings
 from core.SBI.Priors.user_prior import drawn_inits
-from core.Simulator.simulator import SimulationError
 from core.Solvers import cpu_kernel, fused, nvrtc
+from core.Solvers.fused import SimulationError
 
 REPO = Path(__file__).resolve().parents[1]
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -1145,6 +1145,16 @@ def test_every_launch_s_drive_layout_is_test_launched_before_any_launch(typed, m
     assert len(said) == 1 and "drive layout" in said[0].getMessage(), [record.getMessage() for record in said]
     assert {name: len(calls) for name, calls in launches.items()} == {"card": 0, "processor": 2}
     assert all(bool(torch.isfinite(recording.channels).all()) for recording in got)
+
+
+def test_a_failed_launch_is_the_fused_simulators_own_error():
+    """The error a failed launch is raised as lives with the fused simulator, whose kernel calls the recordings make,
+    so the recordings import nothing of today's simulator to raise it."""
+    assert fused.SimulationError.__module__ == "core.Solvers.fused" and issubclass(fused.SimulationError, RuntimeError)
+    assert recordings.SimulationError is fused.SimulationError
+    imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(recordings)))
+                if isinstance(node, ast.ImportFrom) and node.module}
+    assert sorted(name for name in imported if name.startswith("core.Simulator")) == [], imported
 
 
 def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine(typed, monkeypatch):

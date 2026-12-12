@@ -114,6 +114,22 @@ SIMULATOR_VERSION = "fused/1"
 #: A call's Philox key: two unsigned 32-bit words.
 Key = tuple[int, int]
 
+
+class SimulationError(RuntimeError):
+    """A launch of the kernel that fails once the kernel was built and test-launched (``core.SBI.recordings``), naming
+    the engine it failed on.
+
+    Always raised ``from`` the underlying error, so the original traceback survives as ``__cause__`` and Python
+    prints both. Callers that need to branch on the cause can test it directly, e.g.
+    ``isinstance(err.__cause__, torch.OutOfMemoryError)``; ``memory.is_oom`` reads an out-of-memory error wrapped in
+    it as one.
+
+    Today's simulator raises an error of its own of the same name for a solver's failure
+    (``core.Simulator.simulator``), kept apart from this one: importing this module would bring the drives of an
+    experiment with it, which only the recordings' path may reach, and nothing catches either error by its class.
+    """
+
+
 _NAME = "prism_simulate"
 _BLOCK = 128
 # The name torch's processor allocator gives itself in the RuntimeError with which it refuses a request.

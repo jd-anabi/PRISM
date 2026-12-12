@@ -127,8 +127,8 @@ from core.Models import user_model
 from core.refusals import Refusal
 from core.SBI import clock, memory, pipeline
 from core.SBI.Priors.user_prior import drawn_inits
-from core.Simulator.simulator import SimulationError
 from core.Solvers import cpu_kernel, fused
+from core.Solvers.fused import SimulationError
 
 log = logging.getLogger(__name__)
 
