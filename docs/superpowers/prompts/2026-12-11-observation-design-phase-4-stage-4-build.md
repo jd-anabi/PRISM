@@ -76,7 +76,7 @@ way, then run the final review, the gates and the records.
 1. Read the usage card, and tell the owner where the weekly bar stands. Check that the tree is clean, that no window
    is open (no `PRISM.lock` in `%APPDATA%\PRISM`), that no Python process runs, and that no store holds a kept
    training (`fits/` of `Artifacts/` and of every scratch store under `.superpowers/sdd/`: all empty on 11 December).
-2. Task 4 was dispatched at 93 % of the bar, right after this prompt was committed (BASE `__T4BASE__`; report
+2. Task 4 was dispatched at 93 % of the bar, right after this prompt was committed (BASE `f98cfabe`; report
    `task-4-report.md`). The ledger's last lines say how far it got. If its builder committed but the ledger has no
    "Task 4: complete" line, its review is owed first: the diff from BASE to its last commit, two readers, the fix loop
    and the checks, as below. If the tree holds uncommitted edits of its builder, read `git status` and the report
