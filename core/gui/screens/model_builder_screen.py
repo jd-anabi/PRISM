@@ -441,7 +441,9 @@ class ModelBuilderScreen(QWidget):
             dt_nd = DT_EXP_S / (2.0 * t_scale)
             res = stepping.integrate(compiled, inits, params, _SMOKE_STEPS, dt_nd, normals=normals,
                                      corrected=False)
-            if not bool(torch.isfinite(res).all()):
+            # Every state must be finite in single precision too, the simulation kernel's precision:
+            # a path past float32's largest number is finite in double and infinite in the kernel.
+            if not bool(torch.isfinite(res.to(torch.float32)).all()):
                 self._set_status("Validation integration diverged (NaN/inf) -- check the drift/noise "
                                  "expressions or the initial conditions.", error=True)
                 return None

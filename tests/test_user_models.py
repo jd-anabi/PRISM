@@ -2666,6 +2666,25 @@ def test_a_model_whose_short_integration_diverges_is_refused(builder_without_tod
         _remove_user_model(name)
 
 
+def test_a_model_whose_short_integration_overflows_single_precision_is_refused(builder_without_todays_solver,
+                                                                               monkeypatch):
+    """dx/dt = k x at k = 40, noiseless, from x = 1: at the check's step of 0.05 each plain step triples x, and the 100
+    steps reach 3^100, about 5e47, finite in double precision but past single precision's largest number, the precision
+    the simulation kernel runs in. Save refuses it with the check's sentence and writes nothing, though the check
+    integrates in double precision."""
+    assert math.isfinite(3.0 ** 100) and 3.0 ** 100 > torch.finfo(torch.float32).max
+    calls = _spied(monkeypatch)
+    name = "UMTESTSINGLE"
+    mb = _typed_in(builder_without_todays_solver, name, "k*x", "0", "1", {"k": (40.0, 20.0, 60.0)})
+    try:
+        mb._save()
+        assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
+        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
+        assert not config.model_file(name).exists() and registry.get(name) is None
+    finally:
+        _remove_user_model(name)
+
+
 def test_a_sound_model_saves(builder_without_todays_solver, monkeypatch):
     """dx/dt = -k x with a noise strength d0, from x = 0.5: the check's short integration on the plain stepping stays
     finite, and Save writes the model and registers it, while today's solver cannot be imported."""
