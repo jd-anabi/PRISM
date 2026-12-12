@@ -349,6 +349,18 @@ def test_posterior_from_scratch_is_gated_on_a_prior():
     assert pp.foot.reason.text() == "Cannot start yet: needs a prior." and not pp.prior_row.is_shown()
 
 
+def test_the_inference_pickers_open_on_the_folders_of_the_model_step_one_opens_on(typed_listed):
+    """Before a model is in use, the Inference page's lists of saved bench experiments and of cell files stand in the
+    folders of the model step 1 opens on, the typed model's own, never in a built-in model's."""
+    from core import config
+    from tests._fixtures import TYPED_MODEL
+
+    qt_app()
+    page = build_inference().infer_panel
+    assert page.bench_picker.base_path == config.bench_experiments_folder(TYPED_MODEL)
+    assert page.cell_picker.base_path == config.cells_folder(TYPED_MODEL)
+
+
 def test_inference_pickers_repoint_from_draft_and_config():
     """The Prior page's list of bounds files follows the applied model (new_draft), and the Inference page's list of
     cell files follows the model in use as the page reads -- neither page has its own list of models."""

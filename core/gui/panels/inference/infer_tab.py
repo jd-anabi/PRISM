@@ -3,7 +3,9 @@ simulated now, and each parameter's range said once the run is over.
 
 "Run on" chooses: "Your recordings", a table of recordings grouped by drive (``widgets/recording_groups.py``), the
 spontaneous recordings first and a group a drive of one tone or two, each file with its frame interval; or "A simulated
-cell", a cell file of the model in use simulated at one of the pass rule's three designs. Rarely changed: the posterior
+cell", a cell file of the model in use simulated at one of the pass rule's three designs. The lists of saved bench
+experiments and of cell files stand in the model in use's own folders, and in those of the model step 1 opens on until
+a model is in use. Rarely changed: the posterior
 draws, and the drive's phase at the first frame. The observation is named, and its name is required: the drives are
 saved under it as a bench experiment, in the model's folder of bench experiments, when the inference starts.
 
@@ -37,6 +39,7 @@ from core import config, experiments
 from core.artifacts import Accept, default_store
 from core.Helpers import file_manager, labels
 from core.refusals import Refusal
+from core.SBI import set_models
 
 from ... import design, record_words, set_readings, settings, style
 from ...check_catalogue import DESIGN_KEY, DESIGNS, set_entry
@@ -199,13 +202,14 @@ class InferPanel(StepPage):
         self.groups = RecordingGroups()
         form.add_wide("recordings", self.groups)
         form.add_sentence(NUMBERED_TEXT, under="recordings")
-        self.bench_picker = ArtifactPicker(config.bench_experiments_folder("NADROWSKI"), keep=_is_bench_file,
+        opening = next(iter(set_models.trainable_models()), "")     # the model step 1 opens on; none, no folder
+        self.bench_picker = ArtifactPicker(config.bench_experiments_folder(opening), keep=_is_bench_file,
                                            parent=self, keeps_selection=True, hint=CHOOSE_BENCH)
         bench = form.add("bench", self.bench_picker.combo, label=BENCH_LABEL)
         self.fill_button = QPushButton(FILL_WORDS)
         self.fill_button.clicked.connect(self._fill_pressed)
         bench.add_under(self._beside(self.fill_button))
-        self.cell_picker = ArtifactPicker(config.cells_folder("NADROWSKI"), parent=self, keeps_selection=True,
+        self.cell_picker = ArtifactPicker(config.cells_folder(opening), parent=self, keeps_selection=True,
                                           hint=CHOOSE_CELL)
         cell = form.add("cell", self.cell_picker.combo, help_text=HELP["cell"])
         self.typed_link = style.set_class(QPushButton(TYPED_LABEL), cls="link")
