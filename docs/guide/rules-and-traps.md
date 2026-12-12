@@ -622,9 +622,10 @@ The rules themselves are in
 - **Re-fire a panel's model hook only on a real change.** The hooks reset the pickers, so firing
   after every save or delete would discard picker selections across the window. Guard:
   `MainWindow._refresh_model_combos`.
-- **The builder refuses while a run is live.** Its short integration runs on the GUI thread and would
-  write into the running task's redirected streams, and the control lock does not reach a screen that
-  is not a panel. Guard: `ModelBuilderScreen._validate` and `_save` ask the run controller
+- **The builder refuses while a run is live.** A save registers the models of one's own again and
+  refreshes every model list, which would fight the lock a run holds over the window's controls, and
+  that lock does not reach a screen that is not a panel; Validate refuses alike, so that the two
+  buttons answer the same. Guard: `ModelBuilderScreen._validate` and `_save` ask the run controller
   (`controller().is_live()`), as Your own models does before it deletes a model.
 - **A misspelt part of a model file is refused, never read as a part left out.** A model read
   without its `entry_points` would read its drive's name as a parameter and take the drive per

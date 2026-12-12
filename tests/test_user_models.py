@@ -2599,9 +2599,92 @@ def test_combo_refresh_preserves_picker_selections(monkeypatch):
     window.close()
 
 
+# ── the model builder's check: a short integration on the plain stepping ────────────────────────────────────────────
+@pytest.fixture
+def builder_without_todays_solver(tmp_path, monkeypatch):
+    """The model builder's screen class, its module imported afresh while today's solver cannot be imported, and every
+    model's folder a folder of the test's own; the solver, the screen's module and the folder are put back after."""
+    import importlib
+
+    import core.gui.screens as screens
+    import core.Solvers as solvers
+    monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "Models")
+    monkeypatch.setitem(sys.modules, "core.Solvers.sdeint", None)
+    monkeypatch.delattr(solvers, "sdeint", raising=False)
+    module = "core.gui.screens.model_builder_screen"
+    held = sys.modules.get(module)
+    monkeypatch.delitem(sys.modules, module, raising=False)
+    if held is not None:
+        monkeypatch.setattr(screens, "model_builder_screen", held)
+    qt_app()
+    return importlib.import_module(module).ModelBuilderScreen
+
+
+def _typed_in(screen_class, name: str, drift: str, noise: str, init: str, boxes: dict):
+    """A builder with one variable x typed in: its drift, its noise strength, its start and each parameter's value and
+    box, at the builder's own time scale."""
+    mb = build_part(screen_class)
+    mb.name_edit.setText(name)
+    mb.vars_edit.setText("x")
+    mb._set_variables()
+    mb._var_rows[0].drift.setText(drift)
+    mb._var_rows[0].noise.setText(noise)
+    mb._var_rows[0].init.setText(init)
+    mb._detect_params()
+    assert sorted(mb._param_fields) == sorted(boxes), list(mb._param_fields)
+    for name_, (value, lo, hi) in boxes.items():
+        mb._param_fields[name_].set_spec(value, lo, hi, "linear")
+    return mb
+
+
+def _spied(monkeypatch) -> list:
+    """Each call of the plain stepping's ``integrate``, recorded as (its starts' dtype, its steps, its step), and run."""
+    from core.Models import stepping
+    calls, integrate = [], stepping.integrate
+
+    def spy(compiled, inits, params, n_steps, dt, **kwargs):
+        calls.append((inits.dtype, n_steps, dt))
+        return integrate(compiled, inits, params, n_steps, dt, **kwargs)
+
+    monkeypatch.setattr(stepping, "integrate", spy)
+    return calls
+
+
+def test_a_model_whose_short_integration_diverges_is_refused(builder_without_todays_solver, monkeypatch):
+    """dx/dt = k x^2 from x = 1 at k = 1 runs off to infinity within the check's 100 steps of 0.05 (the frame interval
+    over twice the builder's time scale, 0.01 s): Save refuses it with the check's sentence and writes nothing, the
+    check run on the plain stepping in double precision while today's solver cannot be imported."""
+    calls = _spied(monkeypatch)
+    name = "UMTESTBLOWUP"
+    mb = _typed_in(builder_without_todays_solver, name, "k*x^2", "0", "1", {"k": (1.0, 0.5, 2.0)})
+    try:
+        mb._save()
+        assert "Validation integration diverged (NaN/inf)" in mb.status.text(), mb.status.text()
+        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
+        assert not config.model_file(name).exists() and registry.get(name) is None
+    finally:
+        _remove_user_model(name)
+
+
+def test_a_sound_model_saves(builder_without_todays_solver, monkeypatch):
+    """dx/dt = -k x with a noise strength d0, from x = 0.5: the check's short integration on the plain stepping stays
+    finite, and Save writes the model and registers it, while today's solver cannot be imported."""
+    calls = _spied(monkeypatch)
+    name = "UMTESTSOUND"
+    mb = _typed_in(builder_without_todays_solver, name, "-k*x", "d0", "0.5",
+                   {"k": (1.0, 0.5, 2.0), "d0": (0.05, 0.01, 0.1)})
+    try:
+        mb._save()
+        assert mb.status.text().startswith(f"Saved '{name}'"), mb.status.text()
+        assert calls == [(torch.float64, 100, pytest.approx(0.05))], calls
+        assert config.model_file(name).exists() and registry.get(name) is not None
+    finally:
+        _remove_user_model(name)
+
+
 def test_builder_validate_refuses_while_a_task_runs():
-    """The smoke integration writes tqdm frames to the process-wide redirected streams; it must not
-    run on the GUI thread while a worker owns them."""
+    """Validate refuses while a task runs anywhere in the app, as Save does, and checks the model again once the
+    app is idle."""
     from core.gui.screens.model_builder_screen import ModelBuilderScreen
     from tests._runs import running
     qt_app()

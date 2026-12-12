@@ -390,7 +390,8 @@ when it holds nothing but a docstring.
   (`step`, and `integrate` for a whole path, `(rows, variables, steps + 1)`), the step one value or
   one for each row, in the state's dtype. The corrected step asked of a model whose noise names its
   own variable is a `ValueError`, as the kernel's build refuses it. The kernel's suites hold the
-  kernel to it.
+  kernel to it, and the model builder's Validate and Save integrate a model with it, 100 plain steps
+  in double precision on seeded normals, before a model is saved.
 
 ### `core/artifacts`
 

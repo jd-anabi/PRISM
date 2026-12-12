@@ -1309,9 +1309,10 @@ computes, set against today's:
   stepping is today's compiled step to the bit, both steps, on the typed 3D model and on the
   synthetic model (`tests/test_stepping.py`); on the card torch's fuser contracts today's step into
   fused multiply-adds as well, and the two part by float32's rounding: measured from the same states,
-  by at most 4.2e-7 in one step of the typed 3D model. Set against today's card path directly, before the stepping took its place,
-  the kernel's plain step was today's to the bit, and its corrected step within 1e-4: bit for bit
-  for SHM and SHM2, and for the typed 3D model at about 78 % of its frames, the rest within 2.3e-6.
+  by at most 4.2e-7 in one step of the typed 3D model. Set against today's card path directly,
+  before the stepping took its place, the kernel's plain step was today's to the bit, and its
+  corrected step within 1e-4: bit for bit for SHM and SHM2, and for the typed 3D model at about 78 %
+  of its frames, the rest within 2.3e-6.
   A power of exactly 4 was the one known exception to the plain step's equality there: torch's
   fuser computes it as the square of a square, where the printer writes `powf`, as torch's own
   kernels compute it, and the two round apart in the last place. Measured on the drift −x + 0.1 x⁴,

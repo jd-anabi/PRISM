@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHB
 from core import config, registry
 from core.config import DT_EXP_S
 from core.Helpers import model_store
-from core.Models.user_model import ModelParseError, UserModel, parse_user_model
+from core.Models import stepping
+from core.Models.user_model import ModelParseError, parse_user_model
 from core.refusals import Refusal, refuse, require_positive
-from core.Solvers import sdeint
 
 from .. import fields as gui_fields
 from ..design import SPACE
@@ -61,6 +61,7 @@ HELP = {
 }
 
 _SMOKE_STEPS = 100          # validation integration length (batch 1 -- milliseconds)
+_SMOKE_SEED = 0             # the validation integration's unit normals: the same draws at every check
 
 
 class _VarRow(QGroupBox):
@@ -353,8 +354,8 @@ class ModelBuilderScreen(QWidget):
         variables, a bad name, a parse or integration failure -- stay status-line sentences and
         return None."""
         if controller().is_live():
-            # The smoke integration's tqdm writes to the process-wide redirected streams while a
-            # worker runs -- it would interleave into that run's own lines. Refuse instead.
+            # Refused while a task runs anywhere in the app, as Save is, so that the two buttons
+            # answer alike while a worker holds the app.
             self._set_status("A task is running -- wait for it to finish before validating.", error=True)
             return None
         if not self._var_rows:
@@ -429,17 +430,17 @@ class ModelBuilderScreen(QWidget):
                                     f"(got {e['lo']:g}); raise the minimum, or set this parameter "
                                     f"back to 'linear'.")
 
-        # Smoke integration at the stream's fine ND step (dt_exp over the t_scale upper bound).
+        # Smoke integration at the stream's fine ND step (dt_exp over the t_scale upper bound): the
+        # plain step of the plain stepping, in double precision, undriven, on seeded unit normals.
         try:
             n_vars = len(compiled.var_names)
-            params = torch.tensor([[doc["params"][p]["value"] for p in compiled.param_names]])
-            force = torch.zeros((1, n_vars, _SMOKE_STEPS + 1))
-            model = UserModel(compiled, torch.unbind(params, dim=1), force, batch_size=1)
-            inits = torch.tensor([[float(v["init"]) for v in doc["variables"]]])
+            params = torch.tensor([[doc["params"][p]["value"] for p in compiled.param_names]], dtype=torch.float64)
+            inits = torch.tensor([[float(v["init"]) for v in doc["variables"]]], dtype=torch.float64)
+            normals = torch.randn((_SMOKE_STEPS, 1, n_vars), dtype=torch.float64,
+                                  generator=torch.Generator().manual_seed(_SMOKE_SEED))
             dt_nd = DT_EXP_S / (2.0 * t_scale)
-            res = sdeint.Solver().euler(model, inits, torch.full((1, 1), dt_nd, dtype=torch.float64),
-                                        _SMOKE_STEPS + 1,
-                                        state_dep_drift=compiled.state_dep_noise)
+            res = stepping.integrate(compiled, inits, params, _SMOKE_STEPS, dt_nd, normals=normals,
+                                     corrected=False)
             if not bool(torch.isfinite(res).all()):
                 self._set_status("Validation integration diverged (NaN/inf) -- check the drift/noise "
                                  "expressions or the initial conditions.", error=True)
