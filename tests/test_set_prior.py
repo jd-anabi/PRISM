@@ -67,15 +67,18 @@ def _config(bounds, device: str = "cpu", model: str = _NAME):
 
 
 def _reordered(tmp_path) -> "tuple[object, list]":
-    """A copy of the model's master box with its non-dimensional lines in reverse order, in a model folder of the
-    model's own name under ``tmp_path``; the copy's path and its parameters' order."""
+    """A copy of the model's master box with its non-dimensional lines turned by one, the first of them put last, in a
+    model folder of the model's own name under ``tmp_path``; the copy's path and its parameters' order. The master box
+    lists them in the model's own order, so the copy's order is a turn of the model's, which, unlike a reversal, is not
+    its own inverse: a mapping from the copy's order to the model's that ran backwards would put the columns in another
+    order than the right one."""
     lines = (config.bounds_folder(_NAME) / "master.txt").read_text(encoding="utf-8").splitlines()
     start = lines.index("# Non-dimensional Parameters") + 1
     end = lines.index("", start)
-    lines[start:end] = list(reversed(lines[start:end]))
+    lines[start:end] = lines[start + 1:end] + [lines[start]]
     folder = tmp_path / _NAME.lower() / "bounds"
     folder.mkdir(parents=True)
-    path = folder / "master_reversed.txt"
+    path = folder / "master_turned.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path, [line.split(" in ")[0].strip() for line in lines[start:end]]
 
@@ -129,15 +132,18 @@ def test_a_parameter_set_that_diverges_is_screened_out_and_one_that_is_stable_is
 
 
 def test_the_screen_takes_each_parameter_by_its_name_whatever_the_files_order(models, tmp_path):
-    """The model's master box and a copy with its non-dimensional lines reversed, in a model folder of its own: a fixed
-    set of candidates drawn in the master box's order, some with the motor's time constant at the box's low end, and
-    the same candidates with their columns put in the copy's order, are kept and dropped alike by the screen built on
-    each. A prior built over the copy names its parameters in the copy's order, and is read back over it."""
+    """The model's master box and a copy with its non-dimensional lines turned by one, in a model folder of its own: a
+    fixed set of candidates drawn in the master box's order, some with the motor's time constant at the box's low end,
+    and the same candidates with their columns put in the copy's order, are kept and dropped alike by the screen built
+    on each, each screened under the same seed, so that the two draw the same noise. A prior built over the copy names
+    its parameters in the copy's order, and is read back over it."""
     master = _config(config.bounds_folder(_NAME) / "master.txt")
     path, order = _reordered(tmp_path)
     copy = _config(path)
     keys = list(master.params_dict)
     assert list(copy.params_dict) == order and order != keys and sorted(order) == sorted(keys)
+    turn = [order.index(p) for p in keys]
+    assert turn != [keys.index(p) for p in order], "the copy's order is its own inverse"
     generator = torch.Generator().manual_seed(4)
     lows = torch.tensor([lo for lo, _hi in master.nd_params_bounds])
     highs = torch.tensor([hi for _lo, hi in master.nd_params_bounds])
@@ -148,7 +154,8 @@ def test_the_screen_takes_each_parameter_by_its_name_whatever_the_files_order(mo
     verdicts = []
     for cfg, columns in ((master, keys), (copy, order)):
         prior = UserPrior(models, screen=set_prior.KernelScreen(models.compiled), param_keys=list(cfg.params_dict))
-        verdicts.append(prior.finite(candidates[:, [keys.index(p) for p in columns]], starts, grid, 1))
+        with seeded(7, _CPU):
+            verdicts.append(prior.finite(candidates[:, [keys.index(p) for p in columns]], starts, grid, 1))
     assert torch.equal(verdicts[0], verdicts[1]), (verdicts[0] ^ verdicts[1]).nonzero()
     assert 0 < int(verdicts[0].sum()) < 64, "the candidates hold no kept one or no dropped one"
 
