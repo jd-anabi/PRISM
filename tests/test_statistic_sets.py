@@ -27,7 +27,8 @@ WHAT THESE LOCK DOWN
     * Edges: a constant recording gives finite numbers with both flags 0; a recording with a frame that is not finite
       gives a row of NaN in either set, its neighbours untouched; a recording with no spectral peak sets the numbers the
       peak's flag marks to 0.
-    * Today's features: the set gives groups A to F and their eight flags, bit for bit, as today's code computes them.
+    * Today's features: the set gives groups A to F and their eight flags, bit for bit, as today's code computes them,
+      and computing them imports nothing of today's training.
     * Choosing: a subset brings the flags of what it names, a group stands for its names, the sets are joined in the
       order chosen, and an unknown set or name, or an empty choice, is refused, naming the known names, the nearest
       first.
@@ -38,6 +39,10 @@ The card's tests are marked for the card. Nothing here writes a file.
 """
 import logging
 import math
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -45,8 +50,7 @@ import scipy.signal
 import torch
 from numpy.polynomial import hermite_e
 
-# pipeline first: it imports summaries at its foot, and summaries imported first would meet it half-built
-from core.SBI import memory, pipeline
+from core.SBI import memory
 from core.SBI import generic_set
 from core.SBI import statistic_sets as sets
 from core.SBI import statistics, summaries
@@ -691,6 +695,23 @@ def test_the_features_set_is_todays_groups_a_to_f_bit_for_bit(device):
     n_features = len(statistics.FEATURE_LABELS)
     want = torch.cat([today[:, :30], today[:, n_features:]], dim=1)
     assert torch.equal(got.cpu(), want.cpu())
+
+
+def test_computing_the_features_set_imports_nothing_of_todays_training(tmp_path):
+    """The features set reads today's groups A to F through summaries.gen_stats alone: a process of its own that
+    computes it on the processor holds none of today's training, its pipeline, its trainer or its orchestrator."""
+    code = ("import sys, torch\n"
+            "from core.SBI import statistic_sets as sets\n"
+            "x = torch.randn(2, 1000, generator=torch.Generator().manual_seed(1))\n"
+            "got = sets.compute([sets.choose('features')], sets.SetInput(x, 0.25))\n"
+            "assert got.shape == (2, 38), got.shape\n"
+            "print(sorted({'core.SBI.pipeline', 'core.SBI.train', 'core.orchestrator'} & set(sys.modules)))\n")
+    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1", "KMP_DUPLICATE_LIB_OK": "TRUE",
+                   "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
+    child = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], env=environment,
+                           capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert child.returncode == 0, child.stderr[-2000:]
+    assert child.stdout.splitlines()[-1] == "[]", child.stdout[-2000:]
 
 
 # ── choosing ────────────────────────────────────────────────────────────────────────────────────────────────────────

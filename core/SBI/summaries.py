@@ -4,8 +4,10 @@ Consumers reach everything here as ``pipeline.gen_stats`` / ``gen_stats_features
 ``winsorize_summary_block`` / ``count_pathological`` -- pipeline.py re-imports the names at its
 bottom, which keeps monkeypatching ``pipeline.<name>`` effective (the kill-at test harness rebinds
 ``pipeline.gen_stats`` and gen_training_data's ``_rows`` reads it by bare name from that
-namespace). Calls back into pipeline machinery go through the module object (``_pipeline.``) at
-call time for the same reason.
+namespace). ``gen_stats_features`` reaches ``gen_stats`` through the pipeline's module object at call
+time for the same reason, and imports it there: this module imports nothing of today's training at its
+top, so that the features set of the sets of recordings (``statistic_sets``) computes ``gen_stats``
+without it. A sub-batch's memory goes back through the memory planner (``core.SBI.memory``).
 """
 import logging
 import warnings
@@ -13,8 +15,7 @@ import warnings
 import torch
 
 from core import config
-from core.SBI import statistics
-from core.SBI import pipeline as _pipeline
+from core.SBI import memory, statistics
 
 log = logging.getLogger(__name__)
 
@@ -118,11 +119,10 @@ def gen_stats(x_spont: torch.Tensor, x_forced: torch.Tensor, dt: float | torch.T
         result = stats.compute_statistics(spontaneous_only=spontaneous_only)
         results.append(result.cpu())
         del stats, xs_sub, xf_sub, result
-        # plans/graphs OFF: this loop's whole point is intra-batch cuFFT plan reuse across
-        # sub-batches, and a graph recapture per sub-batch would cost far more than the segments
-        # this hands back. Guarded all the same -- an empty_cache() that raises must not take the
-        # run down (2026-08-27).
-        _pipeline._release_device_memory(device, plans=False, graphs=False)
+        # plans OFF: this loop's whole point is intra-batch cuFFT plan reuse across sub-batches; the
+        # planner's release drops no captured graph either. Guarded all the same -- an empty_cache()
+        # that raises must not take the run down (2026-08-27).
+        memory.release_device_memory(device, plans=False)
     feats = torch.cat(results, dim=0)
     # [features | valid flags]. Appended HERE rather than at each call site: every conditioning
     # vector in the project is assembled by statistics.conditioning_rows over this block (training,
@@ -147,6 +147,7 @@ def gen_stats_features(*args, **kwargs) -> torch.Tensor:
     the flags are not features -- they are a statement about the OBSERVATION, carrying no gradient in
     theta at all.
     """
+    from core.SBI import pipeline as _pipeline    # at call time: a caller's patch of pipeline.gen_stats is read
     return statistics.split_summary_block(_pipeline.gen_stats(*args, **kwargs))[0]
 
 

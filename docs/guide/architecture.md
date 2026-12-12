@@ -1941,8 +1941,10 @@ network and the trainer import and annotate with
   `statistics.FEATURE_SET_VERSION`, today's groups A to F, 30 features, then their eight flags,
   computed by calling today's code unchanged (`summaries.gen_stats` on the spontaneous recordings,
   as today's training computes them), group G's eleven columns, the response to a tone, left out.
-  The features' function imports `core.SBI.pipeline` before `summaries`, inside it: the pipeline
-  imports `summaries` at its foot, and `summaries` imported first would meet it half-built.
+  The features' function imports `summaries` inside it, and `summaries` imports nothing of today's
+  training (it releases a sub-batch's memory through the memory planner, `core.SBI.memory`), so
+  computing the features set loads no pipeline, trainer or orchestrator
+  (`tests/test_statistic_sets.py::test_computing_the_features_set_imports_nothing_of_todays_training`).
 - **A choice** (`statistic_sets.choose`) is a set whole, or the numbers named one by one or by
   group, a flag coming with the numbers it marks, the columns in the set's order (`Chosen`). An
   unknown set or name is a `ValueError` naming the known names, the nearest first; an empty choice is

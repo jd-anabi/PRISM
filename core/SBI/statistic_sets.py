@@ -131,10 +131,7 @@ if tuple(_FEATURE_FLAGS) != tuple(statistics.VALID_FLAG_LABELS) or not all(
 def _features(inputs: SetInput) -> torch.Tensor:
     """Today's groups A to F and their flags, by today's code on the recordings' device, off the response alone; a
     recording that is not finite is handed over as zeros, and its row is then NaN."""
-    # here, not at the top: the pipeline brings the training stack with it, and it must be imported before summaries,
-    # which it imports at its foot (summaries imported first would meet it half-built)
-    from core.SBI import pipeline  # noqa: F401
-    from core.SBI import summaries
+    from core.SBI import summaries      # here, not at the top: today's features are read only when this set is chosen
     x, interval = inputs.traces, inputs.frame_interval
     width = len(_FEATURE_LABELS) + len(statistics.VALID_FLAG_LABELS)
     if x.shape[0] == 0:
