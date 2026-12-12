@@ -2333,9 +2333,9 @@ def test_a_mistyped_limit_is_not_applied_and_says_why(typed, line, monkeypatch):
     stored, and the line beside the field says why, the box marked. A good
     number then takes the line back, is applied and stored once, however often editing ends on it."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     memory_limit.set_memory_limit(6.0)
     page, written = _settings_page(), _each_write(monkeypatch)
     field = page.limit_field
@@ -2369,9 +2369,9 @@ def test_the_two_options_apply_a_limit_and_take_it_away(monkeypatch):
     and greys the field. Pressing "Limit each batch to" opens the field, and a good number it holds is applied at once;
     one that is not good is judged at once; a blank one waits for the person to type. A keystroke applies nothing."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     page, written = _settings_page(), _each_write(monkeypatch)
     key = f"computer/{memory_limit.computer()}/memory_limit_gib"
     assert (page.no_limit.isChecked(), page.limit_field.isEnabled()) == (True, False)
@@ -2434,11 +2434,11 @@ def test_a_number_in_the_environment_takes_precedence_and_says_so(variable, chos
     """A number in the variable decides: the options and the field are greyed and the line says what decides, and that
     the limit remembered is not in use, with a word for a number that means no limit. A variable that holds no number,
     a word, an infinity or a NaN, is ignored, and the line says that too and what is in force; the options stay free."""
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     memory_limit.set_memory_limit(chosen)
-    monkeypatch.setenv(pipeline.VRAM_CEILING_ENV, variable)
+    monkeypatch.setenv(memory.VRAM_CEILING_ENV, variable)
     page = _settings_page()
     assert page.in_force.plain_text() == line
     assert (page.no_limit.isEnabled(), page.limited.isEnabled(), page.limit_field.isEnabled()) == (
@@ -2739,8 +2739,8 @@ def test_a_settings_page_built_during_a_run_comes_up_locked(tmp_path, monkeypatc
     read, which it says. The appearance and the switch stay free. It reads once when the run ends, and what it reads
     then holds that run."""
     from core.gui import memory_limit
-    from core.SBI import pipeline
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    from core.SBI import memory
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     monkeypatch.setattr(this_computer, "on_windows", lambda: True)
     app = qt_app()
     held, clock = _on_the_runs_clock(tmp_path)
@@ -2785,8 +2785,8 @@ def test_settings_is_freed_when_the_run_ends(tmp_path, monkeypatch):
     from core import config
     from core.artifacts import provenance
     from core.gui import memory_limit
-    from core.SBI import pipeline
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    from core.SBI import memory
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     app = qt_app()
     held, _clock = _on_the_runs_clock(tmp_path)
     memory_limit.set_memory_limit(6.0)
@@ -2817,7 +2817,7 @@ def test_settings_is_freed_when_the_run_ends(tmp_path, monkeypatch):
     assert page.in_force.plain_text() == "In force: 6 GiB."
     assert page.free_memory.plain_text() == "Free graphics-card memory: 12.5 GiB, read 8 Oct 2026, 19:02."
     assert reads == [], "a page out of sight read the history as the run ended"
-    monkeypatch.setenv(pipeline.VRAM_CEILING_ENV, "2")
+    monkeypatch.setenv(memory.VRAM_CEILING_ENV, "2")
     with running():
         pass
     turn_until(app, lambda: not held.is_live())
@@ -2833,8 +2833,8 @@ def test_a_run_says_the_limit_it_started_with_and_no_limit_when_it_had_none(tmp_
     """The locked line says the limit the run itself started with, as its start read it, not what the constant holds
     now, and says when it had none."""
     from core.gui import memory_limit
-    from core.SBI import pipeline
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    from core.SBI import memory
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     app = qt_app()
     held, _clock = _on_the_runs_clock(tmp_path)
     page = _settings_page()
@@ -3140,9 +3140,9 @@ def test_enter_on_the_same_value_after_a_failed_write_tries_again(monkeypatch):
     import stat
     from pathlib import Path
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit, settings as st
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     memory_limit.set_memory_limit(4.0)
     path = Path(st.settings().fileName())
     page, written = _settings_page(), _each_write(monkeypatch)
@@ -3168,9 +3168,9 @@ def test_a_limit_typed_and_not_left_is_judged_as_the_window_closes(ending, limit
     Windows' messages. A close accepted ends the editing first: the limit is judged and stored before the window's own
     state is written. Windows' end of a session stays as it was: nothing is judged inside its message."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit, settings as st
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     qt_app()
     _on_the_runs_clock(tmp_path)
     memory_limit.set_memory_limit(6.0)
@@ -3294,9 +3294,9 @@ def test_a_field_greyed_with_the_keyboard_on_it_applies_nothing(tmp_path, monkey
     """A field greyed with the keyboard on it says its editing ended, inside the greying, so what stood in it as a run
     began is not judged: the page knows the run is live before it greys the field."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     qt_app()
     _on_the_runs_clock(tmp_path)
     memory_limit.set_memory_limit(6.0)
@@ -4299,36 +4299,36 @@ def test_the_memory_limit_in_force_does_not_wait_for_parameter_inference_to_be_o
     and with no part but Home built, and the variable of the environment wins over it. Opening Parameter inference
     or Settings then changes nothing a run started before it would plan with."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
     from tests._fixtures import whole_program
     qt_app()
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     memory_limit.set_memory_limit(2.5)
     for ceiling, in_force in ((None, 2.5), ("6", 6.0)):
         config.SIM_VRAM_CEILING_GIB = 0.0                       # as a launch finds it
         if ceiling is not None:
-            monkeypatch.setenv(pipeline.VRAM_CEILING_ENV, ceiling)
+            monkeypatch.setenv(memory.VRAM_CEILING_ENV, ceiling)
         with whole_program() as (_app, window):
             assert window.built_parts() == ("home",), ceiling
-            assert (pipeline.vram_ceiling_gib(), config.SIM_VRAM_CEILING_GIB) == (in_force, 2.5), ceiling
+            assert (memory.vram_ceiling_gib(), config.SIM_VRAM_CEILING_GIB) == (in_force, 2.5), ceiling
             window.go_to("inference")
             window.go_to("settings")
-            assert (pipeline.vram_ceiling_gib(), config.SIM_VRAM_CEILING_GIB) == (in_force, 2.5), ceiling
+            assert (memory.vram_ceiling_gib(), config.SIM_VRAM_CEILING_GIB) == (in_force, 2.5), ceiling
 
 
 def test_what_this_computer_remembers_stands_before_the_window(tmp_path, monkeypatch):
     """The limit and the switch this computer remembers are in force by the moment the window is made, so that nothing
     the window does as it is built plans with less, or starts a run that asks Windows otherwise."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import app as gui_app
     from core.gui import memory_limit
     from tests._fixtures import whole_program
     qt_app()
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     memory_limit.set_memory_limit(2.5)
     memory_limit.set_keep_awake_wish(False)
     config.SIM_VRAM_CEILING_GIB = 0.0                           # as a launch finds them

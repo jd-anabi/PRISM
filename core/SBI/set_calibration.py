@@ -148,7 +148,7 @@ from core.artifacts.store import check_if_name_taken, resolve_store
 from core.Helpers import file_manager, units
 from core.refusals import Refusal, require_at_least
 from core.runs import public_entry
-from core.SBI import (design_draws, hybrid, pipeline, reparam, set_inference, set_records, set_rounds, set_training,
+from core.SBI import (design_draws, hybrid, memory, reparam, set_inference, set_records, set_rounds, set_training,
                       training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_simulation import SetBatch, SetGroup, SetSimulator
@@ -571,7 +571,7 @@ def _draw_batch(estimator, condition: torch.Tensor, n_samples: int) -> tuple[int
             torch.cuda.synchronize(device)
             peak = torch.cuda.max_memory_allocated(device) - before
         each = max(1.0, set_training.MARGIN * peak / (observations * draws))
-        room = DRAW_SHARE * 4 * pipeline.sim_memory_budget_elements(device, torch.float32)
+        room = DRAW_SHARE * 4 * memory.sim_memory_budget_elements(device, torch.float32)
         fit = max(1, int(room // each))
     if fit >= n_samples:
         return min(rows, 2 ** int(math.log2(fit // n_samples))), n_samples

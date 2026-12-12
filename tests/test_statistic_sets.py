@@ -46,7 +46,7 @@ import torch
 from numpy.polynomial import hermite_e
 
 # pipeline first: it imports summaries at its foot, and summaries imported first would meet it half-built
-from core.SBI import pipeline
+from core.SBI import memory, pipeline
 from core.SBI import generic_set
 from core.SBI import statistic_sets as sets
 from core.SBI import statistics, summaries
@@ -896,7 +896,7 @@ def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
     driven too (a drive of one entry point holding two tones, which the recordings then follow): finite numbers (every
     recording is finite), each set's width, every driven flag up when driven, on the card, and no out-of-memory error.
     The shortest batch is 1,024 recordings; the longest is as many as the card's memory budget holds
-    (``pipeline.sim_memory_budget_elements``, as the planner reads it) at the most either set holds a frame a
+    (``memory.sim_memory_budget_elements``, as the planner reads it) at the most either set holds a frame a
     recording, the drive among it, at most 1,024 and at least one, so that a card short of memory runs fewer
     recordings rather than failing."""
     generator = torch.Generator(device="cuda").manual_seed(59)
@@ -905,7 +905,7 @@ def test_each_set_runs_on_the_card_at_1000_and_60000_frames():
     for n in (1000, 60000):
         rows = 1024
         if n == 60000:
-            budget = 4 * pipeline.sim_memory_budget_elements(card, torch.float32)
+            budget = 4 * memory.sim_memory_budget_elements(card, torch.float32)
             rows = max(1, min(1024, budget // (_SET_PEAK_BYTES_A_FRAME * n)))
         steps = 2 * math.pi * 0.02 + 0.05 * torch.randn(rows, n, device="cuda", generator=generator)
         x = torch.cos(torch.cumsum(steps, dim=1)) + 0.3 * torch.randn(rows, n, device="cuda", generator=generator)

@@ -45,7 +45,7 @@ import torch
 from core import config, drives
 from core.Models import cuda_model, user_model
 from core.refusals import Refusal
-from core.SBI import clock, pipeline
+from core.SBI import clock, memory
 from core.Solvers import cpu_kernel, fused, nvrtc
 from tests._kernels import (_CARD, _KNOWN_ANSWERS, _OUTPUTS, _PHILOX, _TONE, _TYPED, POINTWISE, _assert_same, _channels,
                             _check_long_drive, _check_rows_drive, _clock, _conditions, _long_drive, _params, _points,
@@ -523,8 +523,8 @@ def test_a_call_past_the_processors_budget_is_refused_before_anything_is_allocat
     kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
     rows, recordings, clk = 64, 2, _clock()
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(40, recordings, *sizes))
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(40, recordings, *sizes))
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     assert fused.rows_that_fit(rows, recordings, *sizes, _PROCESSOR) == 40
     allocate = torch.empty
 
@@ -534,7 +534,7 @@ def test_a_call_past_the_processors_budget_is_refused_before_anything_is_allocat
     monkeypatch.setattr(torch, "empty", forbidden)
     with pytest.raises(RuntimeError) as caught:
         _run(kernel, spec, rows, recordings, key=(1, 2), clk=clk)
-    assert pipeline._is_oom(caught.value)
+    assert memory.is_oom(caught.value)
     assert re.search(r"\b64 rows\b", str(caught.value)) and re.search(r"\b40 rows\b", str(caught.value))
     monkeypatch.setattr(torch, "empty", allocate)
     assert torch.isfinite(_run(kernel, spec, 40, recordings, key=(1, 2), clk=clk).channels).all()
@@ -556,8 +556,8 @@ def test_a_packed_drive_is_counted_in_a_call_s_memory(specs, monkeypatch):
     pack = fused.pack_drive(spec.compiled, [_conditions()[2]], torch.full((rows, 1), 10.0), clk, rows, recordings)
     assert pack.shape == (rows * recordings, 1, 1 + 3 * 9)
     outputs = rows * recordings * ((1 + 1) * clk.n_points + 2 * 3)    # the channel and the drive at each frame, x0, xf
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", outputs)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", outputs)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     allocate = torch.empty
 
     def forbidden(*args, **kwargs):
@@ -585,9 +585,9 @@ def test_an_allocation_the_processor_refuses_is_an_out_of_memory_error_that_leav
     memory."""
     spec = specs[_TYPED]
     kernel = cpu_kernel.build(spec.compiled, [("x", "x")], corrected=True)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
-    cap = pipeline._budget_cap()
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
+    cap = memory._budget_cap()
     allocate = torch.empty
 
     def short_of_memory(*args, **kwargs):
@@ -600,9 +600,9 @@ def test_an_allocation_the_processor_refuses_is_an_out_of_memory_error_that_leav
     monkeypatch.setattr(cpu_kernel, "_launch", launched)
     with pytest.raises(torch.OutOfMemoryError) as caught:
         _run(kernel, spec, 64, 2, key=(1, 2))
-    assert pipeline._is_oom(caught.value)
-    assert isinstance(caught.value.__cause__, RuntimeError) and not pipeline._is_oom(caught.value.__cause__)
-    assert pipeline._budget_cap() == cap
+    assert memory.is_oom(caught.value)
+    assert isinstance(caught.value.__cause__, RuntimeError) and not memory.is_oom(caught.value.__cause__)
+    assert memory._budget_cap() == cap
 
 
 def test_a_source_zig_cannot_compile_raises_its_report():

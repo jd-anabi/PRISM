@@ -48,7 +48,7 @@ simulated, every call before it is let go, its batches with it, and then the car
 (``_Training.simulated``).
 
 THE FRAMES. ``batch_frames`` and ``call_frames``, when not given, are measured once (``measured_frames``), in the room
-the memory limit (``pipeline.sim_memory_budget_elements``) leaves beside what the set call holds beside its parts, the
+the memory limit (``memory.sim_memory_budget_elements``) leaves beside what the set call holds beside its parts, the
 statistics' graphs and a sub-batch's reduction (``set_simulation.beside_bytes``). A training batch's step is the
 encoder's and the flow's forward and backward, measured on synthetic recordings of the family's shortest length, where a
 recording's own part weighs most on each frame, read beside one padded as far as the encoder pads any recording of the
@@ -148,7 +148,7 @@ from core.artifacts.store import check_if_name_taken, resolve_store
 from core.Helpers import file_manager, units
 from core.refusals import Refusal
 from core.runs import public_entry
-from core.SBI import (clock, design_draws, fit_state, hybrid_training, pipeline, recordings, reparam, set_fit_state,
+from core.SBI import (clock, design_draws, fit_state, hybrid_training, memory, recordings, reparam, set_fit_state,
                       set_records, statistic_sets, training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_encoder import FEWEST_LEARNED_FRAMES, fit_set_scaling, flags_of, most_padded
@@ -706,7 +706,7 @@ def measured_frames(encoder, estimator, family, grid, *, n_params: int, card,
         peaks = [_peak(encoder, estimator, family, shortest, count, n_params, card, beside=beside) for count in sizes]
     share = max(0.0, (peaks[1] - peaks[0]) / ((sizes[1] - sizes[0]) * shortest))
     fixed = max(0.0, peaks[0] - share * sizes[0] * shortest)
-    room = 4 * pipeline.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
+    room = 4 * memory.sim_memory_budget_elements(card, torch.float32) - beside_bytes(len(family.entry_points))
     results = 4 * (1 + len(family.entry_points)) + (4 * encoder.n_numbers + 25) / shortest
     each = MARGIN * share + results
     longest = longest_row(family, grid)

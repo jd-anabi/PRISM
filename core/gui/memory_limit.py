@@ -3,7 +3,7 @@ limit, the most graphics-card memory one batch of simulations may plan to use, a
 while a run is live.
 
 This is the one module of the window that assigns ``core.config.SIM_VRAM_CEILING_GIB``. Every other setting reaches
-its stage as an argument; this one the planner reads live at every batch (``pipeline.vram_ceiling_gib``), so a plain
+its stage as an argument; this one the planner reads live at every batch (``memory.vram_ceiling_gib``), so a plain
 assignment reaches every stage that simulates. It splits batches and costs time, and changes neither the rows nor a
 simulation set's identity. The variable ``PRISM_VRAM_CEILING_GIB``, when it holds a number, wins over it, as it does for
 the planner; what the screen says is in force is the planner's own answer, so the two cannot disagree.
@@ -19,7 +19,7 @@ import socket
 from dataclasses import dataclass
 
 from core import config
-from core.SBI import pipeline
+from core.SBI import memory
 
 from . import remembered, settings
 
@@ -28,7 +28,7 @@ LIMIT_TEXT = "Memory limit: {} GiB for each batch of simulations ({})."
 NO_LIMIT_TEXT = "No memory limit is set on this computer."
 #: Where the limit in force was set, as the run's line says it.
 SET_HERE_TEXT = "set in Settings, This computer"
-SET_BY_VARIABLE_TEXT = f"set by {pipeline.VRAM_CEILING_ENV}"
+SET_BY_VARIABLE_TEXT = f"set by {memory.VRAM_CEILING_ENV}"
 #: What the group says when the remembered limit cannot be read.
 NOT_READ_TEXT = "The remembered limit could not be read; no limit is in force."
 #: What stands for this computer's name in a key when it has none to give.
@@ -59,13 +59,13 @@ def computer() -> str:
 
 def memory_limit_in_force() -> InForce:
     """The limit in force, by the planner's own answer. The variable counts when the planner's own reading of its text
-    finds a number there (``pipeline.vram_ceiling_from_text``): 0 and a negative among them, which the planner reads as
+    finds a number there (``memory.vram_ceiling_from_text``): 0 and a negative among them, which the planner reads as
     no limit, and not a word, an infinity, a NaN or a number of GiB too large to count in bytes. A variable that holds
     no number is passed over, and the constant is read here as the planner reads it, because the planner would log its
     warning again at every draw of a page."""
-    raw = os.environ.get(pipeline.VRAM_CEILING_ENV, "")
+    raw = os.environ.get(memory.VRAM_CEILING_ENV, "")
     by_variable = _a_number(raw)
-    gib = pipeline.vram_ceiling_gib() if by_variable else _constant()
+    gib = memory.vram_ceiling_gib() if by_variable else _constant()
     source = "environment" if by_variable else "setting" if gib > 0 else "none"
     return InForce(gib if gib > 0 else None, source, raw)
 
@@ -86,7 +86,7 @@ def limit_words(force: InForce) -> str:
 def limit_line(force: InForce, held: float | None, read: bool) -> str:
     """The line under the two options: what is in force and why, ``held`` being the limit remembered and ``read``
     whether it could be read."""
-    named = pipeline.VRAM_CEILING_ENV
+    named = memory.VRAM_CEILING_ENV
     if force.source == "environment":
         meaning = "" if force.gib is not None else ", which means no limit"
         here = (f"the limit remembered here ({held:g} GiB) is not in use" if held is not None
@@ -180,7 +180,7 @@ def _force_words(force: InForce) -> str:
 
 def _a_number(raw: str) -> bool:
     """Whether the variable's text ``raw`` is a number as the planner reads one: by the planner's own reading."""
-    return pipeline.vram_ceiling_from_text(raw) is not None
+    return memory.vram_ceiling_from_text(raw) is not None
 
 
 def _constant() -> float:

@@ -144,10 +144,10 @@ def memory_budget_elements(device: torch.device, dtype: torch.dtype,
 
 
 # Hard ceiling, in GiB, on what ONE simulation batch may plan to hold on the GPU. 0 = off, which is
-# the historical behaviour: trust memory_budget_elements' reading and let pipeline's learned cap
+# the historical behaviour: trust memory_budget_elements' reading and let the memory planner's learned cap
 # tighten it after the fact.
 #
-# WHY A MANUAL CEILING EXISTS ALONGSIDE A LEARNED ONE. The learned cap (pipeline._BUDGET_CAP_ELEMENTS)
+# WHY A MANUAL CEILING EXISTS ALONGSIDE A LEARNED ONE. The learned cap (memory._BUDGET_CAP_ELEMENTS)
 # is REACTIVE: it only tightens once something has already failed, and on a card shared with a
 # Windows desktop the first failure can land hours into a multi-day run. mem_get_info cannot warn it
 # in advance, because under WDDM other processes' surfaces are evictable and get reported to you as
@@ -166,9 +166,9 @@ def memory_budget_elements(device: torch.device, dtype: torch.dtype,
 # identity digest would rename the checkpoint directory every time the knob moved, and a resumable
 # multi-day run would silently restart from zero -- the exact failure that orphaned 884 batches on
 # 2026-08-27.
-# Override for one run without editing this file: PRISM_VRAM_CEILING_GIB=6.5 (pipeline reads it
-# live from the environment via pipeline.vram_ceiling_gib, on every batch plan -- unlike
-# PRISM_MEM_LOG_EVERY, which is read once, when core.SBI.pipeline is imported).
+# Override for one run without editing this file: PRISM_VRAM_CEILING_GIB=6.5 (the planner reads it
+# live from the environment via memory.vram_ceiling_gib, on every batch plan -- unlike
+# PRISM_MEM_LOG_EVERY, which is read once, when core.SBI.memory is imported).
 SIM_VRAM_CEILING_GIB = 0.0
 
 
@@ -348,7 +348,7 @@ TARP_NUM_BINS = 30     # bins of the calibration's joint coverage test (TARP), F
 # --- Training-data checkpointing ------------------------------------------------------------------
 # Write a resumable checkpoint every N training batches; 0 disables it entirely.
 #
-# Deliberately NOT sharing pipeline._MEM_LOG_EVERY (250). That one is a DISPLAY volume, tuned to give
+# Deliberately NOT sharing memory.MEM_LOG_EVERY (250). That one is a DISPLAY volume, tuned to give
 # ~21 [mem] lines over a 5000-batch run; tying durability to it means a later decision to log less
 # often silently multiplies the crash-loss window. Two meanings, two knobs.
 #

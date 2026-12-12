@@ -63,10 +63,10 @@ memory budget counts as free though nothing but the graphs can use them, and wha
 cached on the graphs' own stream), counted as ``STATISTICS_BYTES``, and what one sub-batch of the statistics holds
 while it is copied out of a part's outputs or reduced (``_REDUCTION_BYTES_A_FRAME`` and ``_DRIVE_BYTES_A_FRAME`` a frame
 of it, a margin on them; ``beside_bytes``). That is checked against the budget the kernel's own check reads
-(``pipeline.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
+(``memory.sim_memory_budget_elements``), read again for each part; ``part_rows``, when given, makes no part longer.
 The batch's results are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
 its out-of-memory error with nothing drawn from the generator, and the budget each part reads has them taken off: the
-free memory the card reports leaves them out by itself, and the memory limit (``pipeline.vram_ceiling_gib``), which
+free memory the card reports leaves them out by itself, and the memory limit (``memory.vram_ceiling_gib``), which
 reads nothing of the card, has their count taken off it. An
 out-of-memory error in a part is noted in the learned cap and halves it, with a warning record, and the halves run
 again; one recording that does not fit raises ``torch.OutOfMemoryError``. A batch that completes is one unit of work for
@@ -105,7 +105,7 @@ from core import drives, experiments
 from core.Helpers import units
 from core.Models import user_model
 from core.refusals import Refusal
-from core.SBI import clock, design_draws, generic_set, pipeline, recordings, statistic_sets, statistics_graphs
+from core.SBI import clock, design_draws, generic_set, memory, recordings, statistic_sets, statistics_graphs
 from core.SBI.design_draws import Designs
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Solvers import fused
@@ -433,7 +433,7 @@ class SetSimulator:
             self._reduce_through(batch, start, stop)
             start = stop
         # The batch is one unit of work for the learned cap, as a training batch is today's, however many its parts.
-        pipeline._budget_note_ok(batch_level=True)
+        memory.budget_note_ok(batch_level=True)
         return SetBatch(groups=tuple(group for _first, group in batch.groups), designs=designs, rows=rows)
 
     def _refuse_past_the_strides(self, designs: Designs, pairs: torch.Tensor, ratios: torch.Tensor,
@@ -553,8 +553,8 @@ class SetSimulator:
         batch's results taken off. One recording the budget does not hold raises an out-of-memory error, before anything
         of the part is spent."""
         frames, components = int(batch.clk.frames[start]), batch.components
-        budget = pipeline.sim_memory_budget_elements(self._card, torch.float32)
-        limit = pipeline.vram_ceiling_gib()
+        budget = memory.sim_memory_budget_elements(self._card, torch.float32)
+        limit = memory.vram_ceiling_gib()
         if limit > 0:
             budget = min(budget, int(limit * 2 ** 30) // 4 - batch.held)
         one = self._counted(1, frames, components)
@@ -578,21 +578,21 @@ class SetSimulator:
             self._simulated(batch, start, stop)
             return
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
-            if not pipeline._is_oom(err):
+            if not memory.is_oom(err):
                 raise
-            note = pipeline._short_err(err)
+            note = memory.short_err(err)
             if stop - start == 1:
                 raise torch.OutOfMemoryError(
                     f"Out of memory: one recording of {frames:,} frames could not be simulated on the card, though its "
                     f"count, {self._counted(1, frames, batch.components):,} elements, was within the memory budget. "
                     f"{note}") from err
-            pipeline._budget_note_oom(self._counted(stop - start, frames, batch.components))
+            memory.budget_note_oom(self._counted(stop - start, frames, batch.components))
         # Outside the except: while the error is held, its traceback holds the failed part's tensors.
         middle = start + (stop - start) // 2
         log.warning(f"Out of memory simulating {stop - start:,} recordings of up to {frames:,} frames on the card; "
                     f"simulating them again in two parts, of {middle - start:,} and {stop - middle:,} recordings. "
                     f"{note}")
-        pipeline._release_device_memory(self._card)
+        memory.release_device_memory(self._card)
         self._part(batch, start, middle)
         self._part(batch, middle, stop)
 
@@ -646,9 +646,9 @@ class SetSimulator:
             reduced = reduce_group(group.traces[into], group.drive[into], batch.tones[begin:end], rows=group.row[into],
                                    slots=group.slot[into], frame_interval=self._dt_exp, statistics=self.statistics)
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
-            if not pipeline._is_oom(err):
+            if not memory.is_oom(err):
                 raise
-            note = pipeline._short_err(err)
+            note = memory.short_err(err)
             if end - begin == 1:
                 raise torch.OutOfMemoryError(f"Out of memory: one recording of {group.frames:,} frames could not be "
                                              f"reduced on the card. {note}") from err
@@ -663,7 +663,7 @@ class SetSimulator:
                     f"reducing them again in two parts, of {middle - begin:,} and {end - middle:,} recordings, where a "
                     f"set whose numbers depend on the recordings beside them may differ from the batch reduced whole. "
                     f"{note}")
-        pipeline._release_device_memory(self._card)
+        memory.release_device_memory(self._card)
         self._reduce(batch, first, group, begin, middle)
         self._reduce(batch, first, group, middle, end)
 

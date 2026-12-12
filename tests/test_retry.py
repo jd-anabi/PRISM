@@ -314,8 +314,8 @@ def test_any_other_failure_is_reported_at_once(failure, tmp_path, store):
         "it adds nothing, or not where it adds")
     if failure.endswith("in a check"):
         assert (_failure(view), view.continue_button.isVisibleTo(view)) == (f"On Sat 3 Oct, 03:02: {said}.", False)
-        from core.SBI.pipeline import _is_oom
-        assert [retry.is_tried_again(error(), spec, is_oom=_is_oom) for spec in (
+        from core.SBI.memory import is_oom
+        assert [retry.is_tried_again(error(), spec, is_oom=is_oom) for spec in (
             RunSpec("Check", ("inference", "checks"), name="Calibration"), _training())] == [False, True], (
             "the rule of the tries does not read the run's own word on whether it is tried again")
     else:
@@ -349,12 +349,12 @@ def _set_failure(tmp_path, monkeypatch, *, lines, kept=None, finished=None, erro
     ``lines`` and failed for lack of the graphics card's memory (or with ``error``), the training ``kept`` kept (a
     note) and the trainings ``finished`` finished, as its trainer's error names them: (app, held, view, stand_in, text,
     clock, the call)."""
-    from core.SBI.pipeline import _is_oom
+    from core.SBI.memory import is_oom
     app = qt_app()
     spec, call = _averaged_call(tmp_path, monkeypatch)
     call = {**call, "seed": 7}
     assert (spec.word, spec.members, spec.retries) == ("Training", call["trainings"], True), spec
-    assert retry.is_tried_again(out_of_memory(), spec, is_oom=_is_oom), "the averaged training is not tried again"
+    assert retry.is_tried_again(out_of_memory(), spec, is_oom=is_oom), "the averaged training is not tried again"
     clock = Clock(_at(8, 13, 0))
     held, host = _controller_on(tmp_path, clock), build_run_host()
     text, view = RunText(held), host.run_view

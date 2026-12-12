@@ -50,7 +50,7 @@ import torch
 from core import cli, config, experiments, registry
 from core.experiments import Channel, Recording
 from core.refusals import Refusal
-from core.SBI import clock, pipeline, recordings, statistic_sets, training_rows
+from core.SBI import clock, memory, recordings, statistic_sets, training_rows
 from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.reduced import Reduced
 from core.Solvers import fused, nvrtc
@@ -239,7 +239,7 @@ def test_a_set_is_the_same_bit_for_bit_however_it_is_cut(request, cfg, monkeypat
             whole = _pass(sim, nd, rescale, 3)
             whole_launches = len(launches)
             budget = sim._counted(held)
-            patched.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: budget)
+            patched.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: budget)
             launches.clear()
             parts = _pass(sim, nd, rescale, 3)
         assert (whole_launches, len(launches), max(launch.rows for launch in launches)) == (4, 6, 3), (sub_batch, held)
@@ -614,7 +614,7 @@ def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_er
     monkeypatch.setattr(fused, "build", _never)
     with pytest.raises(RuntimeError) as caught:
         _simulator(typed, cfg, _GENERIC)
-    assert caught.value is short and pipeline._is_oom(caught.value), repr(caught.value)
+    assert caught.value is short and memory.is_oom(caught.value), repr(caught.value)
 
 
 @pytest.mark.gpu
@@ -758,10 +758,10 @@ def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(request, 
     t_scales = (40.0, 40.0, 40.0, 40.0) + _FOUR_STRIDES[2:]
     nd, rescale = _rows(cfg, t_scales)
     monkeypatch.setattr(training_rows, "SUB_BATCH", 3)
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
     want = _pass(both, nd, rescale, 23)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     short = torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB, for the test")
     with monkeypatch.context() as failing:
         if at == "kernel":
@@ -785,12 +785,12 @@ def test_a_part_whose_allocation_fails_is_halved_and_changes_no_number(request, 
         assert max(launch.rows for launch in launches) == 3 and len(said) == 3, (len(said), launches)
     else:
         assert len(said) == 1 and calls[0] == 3, calls
-    cap = pipeline._BUDGET_CAP_ELEMENTS
+    cap = memory._BUDGET_CAP_ELEMENTS
     assert cap is not None
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._BUDGET_RECOVER_AFTER - 1)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._BUDGET_RECOVER_AFTER - 1)
     _pass(both, nd, rescale, 23)
-    raised = pipeline._BUDGET_CAP_ELEMENTS
-    assert raised == int(cap * pipeline._BUDGET_RECOVER_STEP), (cap, raised)
+    raised = memory._BUDGET_CAP_ELEMENTS
+    assert raised == int(cap * memory._BUDGET_RECOVER_STEP), (cap, raised)
 
 
 @pytest.mark.gpu
@@ -801,13 +801,13 @@ def test_a_pass_is_one_unit_of_work_for_the_learned_cap_however_many_its_parts(b
     so many clean passes, and holds on a card whose free memory reads high; and the cap is left where it was."""
     nd, rescale = _rows(cfg, _FOUR_STRIDES)
     three = both._counted(3)
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: three)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", 0)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: three)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
+    monkeypatch.setattr(memory, "_budget_clean_runs", 0)
     launches = _launches(monkeypatch)
     _pass(both, nd, rescale, 3)
     assert len(launches) == 6, len(launches)
-    assert (pipeline._budget_clean_runs, pipeline._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
+    assert (memory._budget_clean_runs, memory._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
 
 
 @pytest.mark.gpu
@@ -816,11 +816,11 @@ def test_a_pass_inside_a_training_batch_still_notes_its_peak(both, cfg, monkeypa
     unit of work, not the steps inside it. A pass is a unit of work of its own, as a training batch is: run while such a
     tag is set, it still adds one clean unit to the cap's count, and leaves the cap where it was."""
     nd, rescale = _rows(cfg, (30.0, 25.0, 22.0, 35.0))
-    monkeypatch.setattr(pipeline, "_BATCH_TAG", "training batch 3/10, for the test")
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", 0)
+    monkeypatch.setattr(memory, "_BATCH_TAG", "training batch 3/10, for the test")
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", 2 ** 40)
+    monkeypatch.setattr(memory, "_budget_clean_runs", 0)
     _pass(both, nd, rescale, 3)
-    assert (pipeline._budget_clean_runs, pipeline._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
+    assert (memory._budget_clean_runs, memory._BUDGET_CAP_ELEMENTS) == (1, 2 ** 40)
 
 
 @pytest.mark.gpu
@@ -836,7 +836,7 @@ def test_a_part_holds_no_more_on_the_card_than_its_count(both, cfg, monkeypatch)
     kernel_count = fused.peak_elements(rows, 1, 1, 1, frames, 3)
     count = both._counted(rows)
     assert count == kernel_count + rows * frames + both._fixed + rows * both._share
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: count)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: count)
     nd, rescale = _rows(cfg, tuple(21.0 + step for step in range(19)))
     card = torch.device("cuda", torch.cuda.current_device())
     _pass(both, nd, rescale, 4)
@@ -857,11 +857,11 @@ def test_one_row_that_does_not_fit_raises_out_of_memory(generic, cfg, monkeypatc
     before anything is launched; and an allocation that keeps failing halves the part down to one row and raises it
     there, an out-of-memory error whatever form the card's failure took."""
     nd, rescale = _rows(cfg, (30.0, 25.0, 22.0, 35.0))
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     with monkeypatch.context() as small:
         one_row = generic._counted(1)
-        small.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: one_row - 1)
+        small.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: one_row - 1)
         launches = _launches(small)
         with pytest.raises(torch.OutOfMemoryError) as caught:
             _pass(generic, nd, rescale, 2)

@@ -16,7 +16,7 @@ it, so how much randomness a batch consumes depends on what else the desktop was
 tries to fast-forward by counting draws is wrong on exactly the runs this exists to rescue.
 
 WHAT IS DELIBERATELY NOT PERSISTED
-  * ``pipeline._BUDGET_CAP_ELEMENTS`` / ``_budget_clean_runs``. Process-local by design: the right cap
+  * ``memory._BUDGET_CAP_ELEMENTS`` / ``_budget_clean_runs``. Process-local by design: the right cap
     depends on what is on the card NOW, and a resumed run must re-learn it against the current desktop.
   * numpy's RNG state. ``np.random`` is used exactly once in this path, for ``inits`` before the loop
     (``torch.manual_seed`` does not touch numpy). The TENSOR is persisted instead, which is

@@ -104,11 +104,11 @@ def _out_of_memory():
     """The engine's rule of a failure that is the graphics card running out of memory, asked for when a run has failed.
     The rule handed back answers False for an error the engine's rule cannot read (one whose message cannot be had), so
     that no error holds up a run's end."""
-    from core.SBI.pipeline import _is_oom
+    from core.SBI import memory
 
     def is_oom(exc) -> bool:
         try:
-            return bool(_is_oom(exc))
+            return bool(memory.is_oom(exc))
         except Exception:                        # noqa: BLE001 -- an error the rule cannot read is no lack of memory
             return False
     return is_oom

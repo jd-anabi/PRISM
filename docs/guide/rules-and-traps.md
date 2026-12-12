@@ -915,7 +915,7 @@ and what it computes against today's simulator in
   before the second's check could refuse it. Guard: `core.SBI.recordings._CallPeak`, before the
   card's kernel is built, and before the processor's copy is built (on a fallback too), counts the
   whole call against the budget its kernel's own check reads on that device
-  (`pipeline.sim_memory_budget_elements`, the memory limit within it) and raises
+  (`memory.sim_memory_budget_elements`, the memory limit within it) and raises
   `torch.OutOfMemoryError` naming the rows that fit, nothing built, drawn or noted in the learned
   cap. Pinned by
   `tests/test_recordings.py::test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent`
@@ -1204,8 +1204,8 @@ The planner, the ladders and the recovery order are in
 - **`torch.cuda.mem_get_info()` overstates free memory on Windows.** Under WDDM it counts other
   processes' evictable surfaces as free, so a batch sized from it plans against memory it does not
   have and fails as a raw driver `AcceleratorError`. Read `nvidia-smi` when measuring by hand.
-  Guard: `config.memory_budget_elements` is only a hint, `pipeline._BUDGET_CAP_ELEMENTS` learns the
-  real ceiling from failures, and `pipeline._is_oom` accepts the raw error.
+  Guard: `config.memory_budget_elements` is only a hint, `memory._BUDGET_CAP_ELEMENTS` learns the
+  real ceiling from failures, and `memory.is_oom` accepts the raw error.
 - **An unwrapped out-of-memory error rules out the solver.** Guard: `Simulator.__sols` wraps what
   the solver raises in a `SimulationError` that names the model, the method and the step count, so a
   bare `CUDA error: out of memory` came from the batch's own tensors: read the prefix before

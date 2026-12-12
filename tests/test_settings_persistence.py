@@ -91,17 +91,17 @@ def test_the_memory_limit_is_remembered_per_computer_and_still_read_live(monkeyp
     A PLAIN ASSIGNMENT IS ENOUGH, unlike every other knob the window offers. The sweep and flow fields had to become
     ARGUMENTS threaded into build_prior/build_posterior, because orchestrator does `from .config import ...` and binds
     them at import, so writing to the constant is a silent no-op (an imported name is a snapshot).
-    pipeline.vram_ceiling_gib() reads the module each time the planner asks, so this one takes effect, with no plumbing,
+    memory.vram_ceiling_gib() reads the module each time the planner asks, so this one takes effect, with no plumbing,
     and this test would catch it if that ever changed."""
     import socket
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from core import config as _cfg
-    from core.SBI import pipeline as _pipe
+    from core.SBI import memory as _memory
     from core.gui import memory_limit, settings as st
     from core.gui.screens.settings_screen import SettingsScreen
 
-    monkeypatch.delenv(_pipe.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(_memory.VRAM_CEILING_ENV, raising=False)
     monkeypatch.setattr(socket, "gethostname", lambda: "LAB-PC")
     assert _cfg.SIM_VRAM_CEILING_GIB == 0.0, "it must default to no limit"
     screen = build_part(SettingsScreen, on_mode=lambda _mode: None)
@@ -113,15 +113,15 @@ def test_the_memory_limit_is_remembered_per_computer_and_still_read_live(monkeyp
     QTest.keyClick(screen.limit_field, Qt.Key_Return)
     assert _cfg.SIM_VRAM_CEILING_GIB == 6.0, "the field must assign the config constant"
     assert st.settings().value("computer/LAB-PC/memory_limit_gib") == "6"
-    assert _pipe.vram_ceiling_gib() == 6.0, "and the planner must read it live"
+    assert _memory.vram_ceiling_gib() == 6.0, "and the planner must read it live"
     # 2 GiB, not 6: the budget is a min() and the CPU branch of memory_budget_elements caps at 4 GiB, so a ceiling
     # above that would not bind and the assertion would prove nothing.
     memory_limit.set_memory_limit(2.0)
-    saved_cap = _pipe._BUDGET_CAP_ELEMENTS
-    monkeypatch.setattr(_pipe, "_BUDGET_CAP_ELEMENTS", None)        # the other term in the same min()
-    assert _pipe.sim_memory_budget_elements(torch.device("cpu"), torch.float32) == (2 * 2 ** 30) // 4, (
+    saved_cap = _memory._BUDGET_CAP_ELEMENTS
+    monkeypatch.setattr(_memory, "_BUDGET_CAP_ELEMENTS", None)        # the other term in the same min()
+    assert _memory.sim_memory_budget_elements(torch.device("cpu"), torch.float32) == (2 * 2 ** 30) // 4, (
         "the ceiling must bind the budget the planner actually uses")
-    monkeypatch.setattr(_pipe, "_BUDGET_CAP_ELEMENTS", saved_cap)
+    monkeypatch.setattr(_memory, "_BUDGET_CAP_ELEMENTS", saved_cap)
 
     memory_limit.set_memory_limit(6.0)
     _cfg.SIM_VRAM_CEILING_GIB = 0.0                                 # as the next launch finds it
@@ -145,18 +145,18 @@ def test_the_limit_in_force_is_the_planners_own_answer_over_a_table_of_texts(con
     too large to count in bytes as a word is. Reading it logs nothing, though it is read at every draw of a page and
     the planner logs a warning at each call for a variable that is no number."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
     if raw is None:
-        monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+        monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     else:
-        monkeypatch.setenv(pipeline.VRAM_CEILING_ENV, raw)
+        monkeypatch.setenv(memory.VRAM_CEILING_ENV, raw)
     monkeypatch.setattr(config, "SIM_VRAM_CEILING_GIB", constant)
     said = []
-    monkeypatch.setattr(pipeline.log, "warning", lambda *args, **kwargs: said.append(args))
+    monkeypatch.setattr(memory.log, "warning", lambda *args, **kwargs: said.append(args))
     force = memory_limit.memory_limit_in_force()
     assert said == [], "reading the limit logged"
-    planner = pipeline.vram_ceiling_gib()
+    planner = memory.vram_ceiling_gib()
     assert len(said) == (bool(raw and raw.strip()) and not a_number), (
         "the planner's own warning is what the reading must not repeat")
     assert force.gib == (planner if planner > 0 else None), (raw, constant)
@@ -221,10 +221,10 @@ def test_a_remembered_limit_that_cannot_be_read_is_no_limit_and_says_so(written,
     library reads the value as it reads such a line. Nothing is rewritten by reading it."""
     import socket
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit, settings as st
     from core.gui.screens.settings_screen import SettingsScreen
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     monkeypatch.setattr(socket, "gethostname", lambda: "LAB-PC")
     path = Path(st.settings().fileName())
     held = f"[computer]\nLAB-PC\\memory_limit_gib={written}\n".encode("utf-8")
@@ -239,10 +239,10 @@ def test_a_remembered_limit_that_cannot_be_read_is_no_limit_and_says_so(written,
     screen = build_part(SettingsScreen, on_mode=lambda _mode: None)
     assert screen.in_force.plain_text() == "The remembered limit could not be read; no limit is in force."
     assert screen.no_limit.isChecked(), "no limit is what is in force"
-    monkeypatch.setenv(pipeline.VRAM_CEILING_ENV, "6.5")
+    monkeypatch.setenv(memory.VRAM_CEILING_ENV, "6.5")
     assert build_part(SettingsScreen, on_mode=lambda _mode: None).in_force.plain_text() == (
         "Set outside PRISM by PRISM_VRAM_CEILING_GIB = 6.5. It takes precedence; the remembered limit could not be read.")
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV)
     assert path.read_bytes() == held, "reading the limit wrote the file"
     memory_limit.set_memory_limit(6.0)
     assert memory_limit.stored_limit() == (6.0, True), "a new limit puts the file right"
@@ -267,13 +267,13 @@ def test_a_remembered_limit_of_none_and_no_key_at_all_are_no_limit_read(monkeypa
 def test_a_limit_as_large_as_the_planner_can_read_is_accepted(monkeypatch):
     """A value is too large when the planner cannot turn it into a count of bytes, and no sooner: what it can is a limit,
     in the field and in the file, and the planner takes it."""
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     assert memory_limit.judged("1e299", memory_limit.memory_limit_in_force()) == (1e299, "")
     memory_limit.set_memory_limit(1e299)
     assert memory_limit.stored_limit() == (1e299, True)
-    assert pipeline.sim_memory_budget_elements(torch.device("cpu"), torch.float32) > 0
+    assert memory.sim_memory_budget_elements(torch.device("cpu"), torch.float32) > 0
 
 
 def test_put_many_writes_every_pair_and_answers_for_the_file(monkeypatch):
@@ -308,13 +308,13 @@ def test_a_constant_that_is_no_limit_is_read_as_the_planner_reads_it(constant, m
     """The constant is read here as the planner reads it, and quietly: what is no number, nothing and a negative are no
     limit, and nothing is raised at a draw."""
     from core import config
-    from core.SBI import pipeline
+    from core.SBI import memory
     from core.gui import memory_limit
-    monkeypatch.delenv(pipeline.VRAM_CEILING_ENV, raising=False)
+    monkeypatch.delenv(memory.VRAM_CEILING_ENV, raising=False)
     monkeypatch.setattr(config, "SIM_VRAM_CEILING_GIB", constant)
     force = memory_limit.memory_limit_in_force()
     assert (force.gib, force.source, memory_limit.chosen()) == (None, "none", None), constant
-    assert pipeline.vram_ceiling_gib() == 0.0
+    assert memory.vram_ceiling_gib() == 0.0
 
 
 def test_the_free_vram_readout_does_not_use_mem_get_info():

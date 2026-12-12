@@ -51,7 +51,7 @@ its recordings, ``(row0 + row) * recordings + slot`` (core/Solvers/fused.py), be
 call's earlier launches took, so that no two recordings of a call draw the same normals.
 
 THE CALL'S MEMORY. Before anything is built, drawn or launched, a call on a kernel is counted whole against the budget
-its kernel's own check reads on the kernel's device (``_CallPeak``, against ``pipeline.sim_memory_budget_elements``: on
+its kernel's own check reads on the kernel's device (``_CallPeak``, against ``memory.sim_memory_budget_elements``: on
 the card the free memory reported, less its headroom; on the processor a fixed budget; either within the learned cap and
 the memory limit, which are the card's, so that a cap the card learned or the operator's limit lowers a processor call's
 budget too). The count is the most any launch holds while it runs and its recordings are cut from it, each recording
@@ -125,7 +125,7 @@ from core import config, drives, experiments, forcing
 from core.Helpers import helpers, units
 from core.Models import user_model
 from core.refusals import Refusal
-from core.SBI import clock, pipeline
+from core.SBI import clock, memory, pipeline
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Simulator.simulator import SimulationError
 from core.Solvers import cpu_kernel, fused
@@ -507,12 +507,12 @@ class _CallPeak:
 
     def refuse_past_the_budget(self, on: torch.device, card_failure: BaseException | None = None) -> None:
         """Nothing when the call's peak (``per_row``) is within the budget its kernel's own check reads on ``on``
-        (``pipeline.sim_memory_budget_elements``, as ``fused.simulate`` reads it). Past it, ``torch.OutOfMemoryError``,
-        which ``pipeline._is_oom`` recognises, naming the rows asked for and the rows that fit the whole call, and the
+        (``memory.sim_memory_budget_elements``, as ``fused.simulate`` reads it). Past it, ``torch.OutOfMemoryError``,
+        which ``memory.is_oom`` recognises, naming the rows asked for and the rows that fit the whole call, and the
         card's failure, ``card_failure``, when it sends the call to the processor's copy; before anything is built,
         drawn or allocated, and with nothing noted in the learned cap, since no allocation failed."""
         per_row = self.per_row(on)
-        budget = pipeline.sim_memory_budget_elements(on, torch.float32)
+        budget = memory.sim_memory_budget_elements(on, torch.float32)
         held = per_row * self.rows
         if held <= budget:
             return
@@ -573,7 +573,7 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
             card = torch.device("cuda", torch.cuda.current_device())
         torch.cuda.mem_get_info(card)
     except _FAILURES as err:
-        if pipeline._is_oom(err):
+        if memory.is_oom(err):
             raise
         failed = err
     else:
@@ -588,7 +588,7 @@ def card_kernel(compiled, model: str, channels: list[tuple[str, str]], noise: to
                          torch.ones((1, len(compiled.param_names))) if params is None else params, noise)
             return kernel
         except _FAILURES as err:
-            if pipeline._is_oom(err):
+            if memory.is_oom(err):
                 # A card short of memory is no card that cannot run its kernel: raised as it is, for the caller to
                 # simulate fewer rows, as a launch's out-of-memory error is.
                 raise
@@ -689,7 +689,7 @@ def _mixed_test_clock(count: int) -> fused.MixedClock:
 def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
     """One launch of the call, ``run(kernel, **call)``, ``run`` the kernel's simulate, waited for on the card. Once the
     kernel was built and test-launched, a failure stops the call with ``SimulationError``, naming the engine, the error
-    chained; but an out-of-memory error (``pipeline._is_oom``) is raised as it is, for the caller to simulate fewer
+    chained; but an out-of-memory error (``memory.is_oom``) is raised as it is, for the caller to simulate fewer
     rows, and so is a ValueError, a refusal or a caller's mistake that the kernel's checks find before anything is
     launched, which no launch failed on."""
     try:
@@ -700,7 +700,7 @@ def _launched(run, kernel, n_frames: int, **call) -> fused.Result:
     except ValueError:                             # a refusal (Refusal is one) or a caller's mistake, as it was raised
         raise
     except Exception as err:
-        if pipeline._is_oom(err):
+        if memory.is_oom(err):
             raise
         engine = (f"the card's simulation kernel ({kernel.device})" if kernel.device.type == "cuda"
                   else "the processor's copy of the simulation kernel")

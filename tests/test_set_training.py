@@ -103,7 +103,7 @@ from core.artifacts import ArtifactStore, provenance, use_store
 from core.artifacts.store import StoreError
 from core.experiments import Box, read_experiment
 from core.refusals import Refusal
-from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, pipeline, reparam, set_encoder,
+from core.SBI import (clock, design_draws, fit_state, hybrid, hybrid_training, memory, reparam, set_encoder,
                       set_fit_state, set_inference, set_records, set_simulation, set_training, statistic_sets,
                       training_rows)
 from core.SBI.set_encoder import flags_of
@@ -240,7 +240,7 @@ def _room_beside_the_call(monkeypatch, experiment, room: int) -> None:
     """The memory budget reads ``room`` bytes beside what the set call holds beside its parts: the statistics' graphs
     and a sub-batch's reduction."""
     beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: (beside + room) // 4)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: (beside + room) // 4)
 
 
 def _networks(experiment, n_params: int, card):
@@ -470,7 +470,7 @@ def stopped(cfg, tmp_path_factory):
             prior, experiment = _prior(store, cfg), _experiment()
             beside = set_simulation.beside_bytes(len(experiment.family.entry_points))
             reading = (beside + 2 ** 23) // 4
-            patch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
+            patch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: reading)
             save_pass = set_fit_state.SetFitSession.save_pass
             first = {}
 
@@ -489,7 +489,7 @@ def stopped(cfg, tmp_path_factory):
             whole = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="whole", **_RESUMED, **_TINY)
             # The card's memory now reads otherwise, twice as much, where a measurement would give other frames (a
             # batch of 2^15, and a call of other batches): the resume, given neither, reads both from the kept fit.
-            patch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
+            patch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 * reading)
             resumed = set_training.train_sets(cfg, prior, experiment, seed=_SEED, name="resumed", resume_fit=kept.id,
                                               **_TINY)
         yield SimpleNamespace(store=store, note=note, kept=kept, first=first, whole=whole, resumed=resumed)
@@ -889,7 +889,7 @@ def test_a_room_that_cannot_hold_a_training_batch_of_the_familys_longest_row_is_
     beside = set_simulation.beside_bytes(entries)
     for room in (int(need) - 2 ** 10, int(need) + 2 ** 20):
         reading = (beside + room) // 4
-        monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: reading)
+        monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: reading)
         held = 4 * reading - beside
         if held < need:
             with pytest.raises(Refusal) as refused:
@@ -925,7 +925,7 @@ def test_the_recording_the_step_is_measured_beside_is_padded_in_whole_frames(mon
         return 2 ** 20 + 2_000 * frames * count
 
     monkeypatch.setattr(set_training, "_peak", peak)
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 32)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 32)
     set_training.measured_frames(SimpleNamespace(n_numbers=3, learned=True), None, _experiment().family, grid,
                                  n_params=8, card=_CPU)
     assert handed and set(handed) == {(515, 592)}, handed

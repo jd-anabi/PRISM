@@ -52,7 +52,7 @@ import torch
 from core import cli, config, drives, registry
 from core.experiments import Box, Choice, ComponentSpec, Condition, Fixed, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import clock, generic_set, pipeline, recordings, set_simulation, statistic_sets, statistics_graphs
+from core.SBI import clock, generic_set, memory, recordings, set_simulation, statistic_sets, statistics_graphs
 from core.SBI.design_draws import designs_of, draw_designs
 from core.SBI.statistics_graphs import GraphedStatistics
 from core.Solvers import fused
@@ -262,7 +262,7 @@ def test_a_part_holds_as_many_recordings_as_the_budget_holds_at_its_first(cfg, s
     count, longest, widest = int(designs.present.sum()), max(_GRID), _widest(designs)
     for first, budget in ((9, simulator._counted(9, longest, widest)), (8, simulator._counted(9, longest, widest) - 1)):
         with monkeypatch.context() as tight:
-            tight.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: budget)
+            tight.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: budget)
             launches = _launches(tight)
             _same(_batch(simulator, designs, nd, rescale), whole)
         assert launches[0].count == first and launches[0].frames[0] == longest, launches[0]
@@ -289,11 +289,11 @@ def test_under_the_memory_limit_a_part_leaves_the_batchs_results_their_room(cfg,
     assert simulator._counted(0, longest, widest) == math.ceil(set_simulation.beside_bytes(entries) / 4)
     results = math.ceil(sum(getattr(group, name).numel() * getattr(group, name).element_size()
                             for group in whole.groups for name in ("row", "slot") + _FIELDS) / 4)
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
     for first, limit in ((9, results + simulator._counted(9, longest, widest)),
                          (8, results + simulator._counted(9, longest, widest) - 1)):
         with monkeypatch.context() as tight:
-            tight.setattr(pipeline, "vram_ceiling_gib", lambda: limit * 4 / 2 ** 30)
+            tight.setattr(memory, "vram_ceiling_gib", lambda: limit * 4 / 2 ** 30)
             launches = _launches(tight)
             _same(_batch(simulator, designs, nd, rescale), whole)
         assert launches[0].count == first and launches[0].frames[0] == longest, launches[0]
@@ -306,10 +306,10 @@ def test_a_part_whose_launch_runs_out_of_memory_is_halved_and_changes_no_number(
     first half next: the batch is the same, bit for bit, as the batch made with nothing failing."""
     designs = _designs()
     nd, rescale = _rows(cfg)
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
     want = _batch(simulator, designs, nd, rescale)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     launches = _short(monkeypatch, over=10)
     with caplog.at_level(logging.INFO, logger="core"):
         got = _batch(simulator, designs, nd, rescale)
@@ -322,7 +322,7 @@ def test_a_part_whose_launch_runs_out_of_memory_is_halved_and_changes_no_number(
     for launch, after in zip(launches, launches[1:]):
         if not launch.ran:
             assert (after.row0, after.count) == (launch.row0, launch.count // 2), (launch, after)
-    assert pipeline._BUDGET_CAP_ELEMENTS is not None
+    assert memory._BUDGET_CAP_ELEMENTS is not None
 
 
 def _failing_reductions(monkeypatch, failures: int) -> list:
@@ -349,8 +349,8 @@ def test_a_reduction_that_runs_out_of_memory_is_halved_and_changes_no_number(cfg
     designs = _designs()
     nd, rescale = _rows(cfg)
     want = _batch(simulator, designs, nd, rescale)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     calls = _failing_reductions(monkeypatch, 1)
     launches = _launches(monkeypatch)
     with caplog.at_level(logging.INFO, logger="core"):
@@ -360,7 +360,7 @@ def test_a_reduction_that_runs_out_of_memory_is_halved_and_changes_no_number(cfg
     assert len(said) == 1 and said[0].levelno == logging.WARNING, [one.getMessage() for one in said]
     assert "reducing them again in two parts" in said[0].getMessage(), said[0].getMessage()
     assert calls[1:3] == [calls[0] // 2, calls[0] - calls[0] // 2], calls
-    assert len(launches) == 1 and pipeline._BUDGET_CAP_ELEMENTS is None
+    assert len(launches) == 1 and memory._BUDGET_CAP_ELEMENTS is None
 
 
 @pytest.mark.gpu
@@ -374,15 +374,15 @@ def test_one_recording_that_does_not_fit_raises_out_of_memory(cfg, simulator, mo
     longest = max(_GRID)
     one = simulator._counted(1, longest, _widest(designs))
     with monkeypatch.context() as tight:
-        tight.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: one - 1)
+        tight.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: one - 1)
         launches = _launches(tight)
         with pytest.raises(torch.OutOfMemoryError) as caught:
             _batch(simulator, designs, nd, rescale)
     assert f"one recording of {longest:,} frames would hold {one:,} elements" in str(caught.value), str(caught.value)
     assert launches == []
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 2 ** 31)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     with monkeypatch.context() as short:
         launches = _short(short, over=0)
         with pytest.raises(torch.OutOfMemoryError) as caught:

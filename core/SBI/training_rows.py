@@ -40,7 +40,7 @@ so short that a frame holds 2^63 certified steps or more, whose stride no 64-bit
 
 THE MEMORY. A stride's rows are simulated in parts, each launched at its rows' global place, so that no cut changes a
 recording. A part's whole peak is counted against the budget the kernel's own check reads
-(``pipeline.sim_memory_budget_elements``: the free memory reported, less its headroom, within the learned cap and the
+(``memory.sim_memory_budget_elements``: the free memory reported, less its headroom, within the learned cap and the
 memory limit): for each row its kernel's outputs, start and final state (``fused.peak_elements``) and its recording
 copied out of the frame-major output; and the reduction's working memory, one sub-batch's at most, a fixed part and a
 share for each recording, measured at preparation from torch's own peak count of what one recording and one sub-batch
@@ -49,7 +49,7 @@ A part is as many whole sub-batches, counted from its stride's first row, as the
 one, as many rows as it holds. An allocation that fails in a part (an out-of-memory error anywhere in it: the
 kernel's outputs, the copy, the reduction) is noted in the learned cap and halves the part, in whole sub-batches down to
 one and only then in rows, with a warning record, and the halves run again. A pass that completes is one unit of work
-for the cap, however many its parts, as a training batch is in today's training (``pipeline._budget_note_ok``, noted as
+for the cap, however many its parts, as a training batch is in today's training (``memory.budget_note_ok``, noted as
 a training batch notes it, so that a pass counts inside one of today's training batches too, where the steps of a batch
 do not), so that after an out-of-memory error the cap climbs back a step only after so many passes: counted a part at a
 time, the dozens of parts of each pass would let it up within a few passes, and on a card whose free memory reads high a
@@ -90,7 +90,7 @@ import torch
 from core import config, drives
 from core.Helpers import units
 from core.Models import user_model
-from core.SBI import clock, pipeline, recordings, set_simulation, statistic_sets
+from core.SBI import clock, memory, recordings, set_simulation, statistic_sets
 from core.SBI.Priors.user_prior import drawn_inits
 from core.SBI.reduced import Reduced
 from core.Solvers import fused
@@ -289,7 +289,7 @@ class RowSimulator:
                 start = end
         # The pass is one unit of work for the learned cap, as a training batch is today's, however many its parts:
         # noted as a training batch notes it, so that it counts inside one of today's training batches too.
-        pipeline._budget_note_ok(batch_level=True)
+        memory.budget_note_ok(batch_level=True)
         return out
 
     # ── the memory ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -338,7 +338,7 @@ class RowSimulator:
         counted from ``first``, as the budget holds (the stride's last, shorter one among them); as many rows as it
         holds when it holds less than the sub-batch at ``start``, and only to that sub-batch's end. One row the budget
         does not hold raises an out-of-memory error, before anything of the part is spent."""
-        budget = pipeline.sim_memory_budget_elements(self._card, torch.float32)
+        budget = memory.sim_memory_budget_elements(self._card, torch.float32)
         room = self._room(budget)
         within = (start - first) % SUB_BATCH
         if within:
@@ -365,19 +365,19 @@ class RowSimulator:
             self._simulated(out, order, in_order, first, start, stop, clk, key, noise_key)
             return
         except RuntimeError as err:              # every form of an out-of-memory error derives from it
-            if not pipeline._is_oom(err):
+            if not memory.is_oom(err):
                 raise
-            note = pipeline._short_err(err)
+            note = memory.short_err(err)
             if stop - start == 1:
                 raise torch.OutOfMemoryError(
                     f"Out of memory: one row of {self.frames:,} frames could not be simulated and reduced on the card, "
                     f"though its count, {self._counted(1):,} elements, was within the memory budget. {note}") from err
-            pipeline._budget_note_oom(self._counted(stop - start))
+            memory.budget_note_oom(self._counted(stop - start))
         # Outside the except: while the error is held, its traceback holds the failed part's tensors.
         (low, middle), (_middle, high) = _halves(first, start, stop)
         log.warning(f"Out of memory simulating and reducing {stop - start:,} rows of {self.frames:,} frames on the "
                     f"card; simulating them again in two parts, of {middle - low:,} and {high - middle:,} rows. {note}")
-        pipeline._release_device_memory(self._card)
+        memory.release_device_memory(self._card)
         for part_start, part_stop in ((low, middle), (middle, high)):
             self._part(out, order, in_order, first, part_start, part_stop, clk, key, noise_key)
 

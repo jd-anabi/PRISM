@@ -225,7 +225,7 @@ line's `sets sbc --half-step` alone.
 number of GiB, remembered for this computer and applied as PRISM starts. It is the one setting the
 window assigns to a `core.config` attribute (`SIM_VRAM_CEILING_GIB`, in `core/gui/memory_limit.py`),
 which works because the batch planner reads the limit afresh every time it plans a batch
-(`core.SBI.pipeline.vram_ceiling_gib`), not through a binding made at import. It caps what one batch
+(`core.SBI.memory.vram_ceiling_gib`), not through a binding made at import. It caps what one batch
 of simulations may plan to hold on the card; a batch that would need more is split, which costs
 wall-clock and changes nothing in what is simulated. It cannot free memory. What it buys is keeping a
 run inside the card's own memory, where otherwise Windows pages the batch into shared system memory

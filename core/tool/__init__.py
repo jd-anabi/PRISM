@@ -34,8 +34,8 @@ environment -- the only variables PRISM reads; none stands in for a flag:
   PRISM_VRAM_CEILING_GIB  GiB one simulation batch may plan to occupy
                           (0 = automatic); read afresh for every batch plan
   PRISM_MEM_LOG_EVERY     batches between memory log lines; read once, when the
-                          simulation pipeline is first imported
-The last two are read by the simulation pipeline, never by this tool, and are
+                          memory planner is first imported
+The last two are read by the memory planner, never by this tool, and are
 deliberately not flags: they change the memory plan for a batch, not the rows
 it produces.
 """

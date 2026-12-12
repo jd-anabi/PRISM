@@ -30,7 +30,7 @@ import torch                                                      # noqa: E402
 
 from core import config, registry, orchestrator, cli, forcing    # noqa: E402
 from core.Helpers import model_store                             # noqa: E402
-from core.SBI import chi as chi_mod, pipeline as pipeline_mod    # noqa: E402
+from core.SBI import chi as chi_mod, memory as memory_mod, pipeline as pipeline_mod    # noqa: E402
 from core.Solvers import sdeint as _sdeint_mod              # noqa: E402
 from core.SBI.statistics import FEATURE_LABELS, SUMMARY_WIDTH    # noqa: E402
 from core.config import VALID_MODELS, VALID_LABELS               # noqa: E402
@@ -1156,27 +1156,6 @@ def test_gen_obs_stops_halving_at_the_floor_and_re_raises_the_original():
     assert widths == [8, 4, 2], f"halving must stop at the floor, got {widths}"
 
 
-def test_oom_detection_covers_the_allocator_and_the_raw_driver_form():
-    """torch.OutOfMemoryError and torch.AcceleratorError both derive DIRECTLY from RuntimeError and
-    NEITHER subclasses the other, so no single isinstance() covers both. The 2026-07-28 cuFFT leak and
-    the 2026-08 chi retrain BOTH produced the driver form -- a predicate that only knew
-    torch.OutOfMemoryError would have retried on neither."""
-    from core.Simulator.simulator import SimulationError
-    is_oom = pipeline_mod._is_oom
-    assert is_oom(torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 2.00 GiB"))
-    assert is_oom(torch.AcceleratorError("CUDA error: out of memory"))
-    try:                                              # how it actually arrives: wrapped by the solver
-        try:
-            raise torch.AcceleratorError("CUDA error: out of memory")
-        except RuntimeError as e:
-            raise SimulationError("NadrowskiModel euler_compiled failed after 81616 steps") from e
-    except SimulationError as e:
-        assert is_oom(e), "an OOM wrapped by Simulator.__sols must still be recognised"
-    # ...and must NOT fire on ordinary failures, or a real bug becomes a silent retry loop.
-    assert not is_oom(RuntimeError("shape '[2, 3]' is invalid for input of size 5"))
-    assert not is_oom(ValueError("bounds are out of order"))
-
-
 def test_a_cancel_is_not_mistaken_for_an_oom_and_retried():
     """A cooperative cancel must reach Worker.run untouched -- not be read as a resource problem and
     re-run at ever-smaller widths. WorkerCancelled derives from BaseException exactly so it slips
@@ -1199,47 +1178,17 @@ def test_a_cancel_is_not_mistaken_for_an_oom_and_retried():
     assert calls == [8], f"a cancel must not be retried, but the batch was re-run: {calls}"
 
 
-def test_the_memory_budget_learns_from_an_oom_and_recovers():
-    """The learned cap is the fix for a free-memory reading that Windows overstates by the size of the
-    desktop. It must tighten below what just failed, and must climb back afterwards -- a card that was
-    busy when the first OOM landed may be idle an hour later, and a run throttled to that one moment
-    for days would be the wrong kind of safe."""
-    saved_cap, saved_clean = pipeline_mod._BUDGET_CAP_ELEMENTS, pipeline_mod._budget_clean_runs
-    try:
-        pipeline_mod._BUDGET_CAP_ELEMENTS, pipeline_mod._budget_clean_runs = None, 0
-        assert pipeline_mod._budget_cap() == math.inf, "no cap until something has actually failed"
-
-        pipeline_mod._budget_note_oom(1_000_000)
-        assert pipeline_mod._budget_cap() == 800_000, pipeline_mod._budget_cap()
-        pipeline_mod._budget_note_oom(2_000_000)      # a LARGER failure must not loosen the cap
-        assert pipeline_mod._budget_cap() == 800_000, "the cap must be a running minimum"
-        pipeline_mod._budget_note_oom(500_000)
-        assert pipeline_mod._budget_cap() == 400_000, "a smaller failure must tighten it further"
-
-        for _ in range(pipeline_mod._BUDGET_RECOVER_AFTER - 1):
-            pipeline_mod._budget_note_ok()
-        assert pipeline_mod._budget_cap() == 400_000, "must not probe upward before the run of successes"
-        pipeline_mod._budget_note_ok()
-        assert pipeline_mod._budget_cap() > 400_000, "the cap must recover once the card settles"
-
-        pipeline_mod._budget_note_oom(100_000)        # a fresh OOM resets the success counter
-        assert pipeline_mod._budget_clean_runs == 0
-
-        # A batch that SPLIT must still count as clean, and this is the deadlock the first cut had:
-        # once an OOM tightens the cap, the tighter cap makes _max_sim_batch split every subsequent
-        # batch, so if recovery were keyed on un-split batches no batch would ever count and the cap
-        # could never climb back for the remaining days of the run.
-        saved_planner = pipeline_mod._max_sim_batch
-        try:
-            pipeline_mod._max_sim_batch = lambda batch_size, *a, **k: 3      # force a split on CPU
-            pipeline_mod._budget_clean_runs = 0
-            pipeline_mod.gen_obs(**_oom_gen_obs_setup())
-            assert pipeline_mod._budget_clean_runs == 1, \
-                "a split batch must count toward recovery, or the cap deadlocks once it tightens"
-        finally:
-            pipeline_mod._max_sim_batch = saved_planner
-    finally:
-        pipeline_mod._BUDGET_CAP_ELEMENTS, pipeline_mod._budget_clean_runs = saved_cap, saved_clean
+def test_a_split_batch_still_counts_toward_the_learned_caps_recovery(monkeypatch):
+    """A batch that SPLIT must still count as clean, and this is the deadlock the first cut had: once an out-of-memory
+    error tightens the cap, the tighter cap makes _max_sim_batch split every subsequent batch, so if recovery were keyed
+    on un-split batches no batch would ever count and the cap could never climb back for the remaining days of the
+    run. The cap's own arithmetic is the memory planner's, pinned in its own suite."""
+    monkeypatch.setattr(memory_mod, "_BUDGET_CAP_ELEMENTS", 400_000)
+    monkeypatch.setattr(memory_mod, "_budget_clean_runs", 0)
+    monkeypatch.setattr(pipeline_mod, "_max_sim_batch", lambda batch_size, *a, **k: 3)      # force a split on CPU
+    pipeline_mod.gen_obs(**_oom_gen_obs_setup())
+    assert memory_mod._budget_clean_runs == 1, \
+        "a split batch must count toward recovery, or the cap deadlocks once it tightens"
 
 
 def _oom_at(width, seen):
@@ -2516,8 +2465,8 @@ def test_the_probe_observer_sees_each_committed_row_range_once_under_a_row_halvi
 
     monkeypatch.setattr(pipeline_mod, "gen_obs", stand_in_gen_obs)
     # the out-of-memory path teaches the learned budget; put it back afterwards
-    monkeypatch.setattr(pipeline_mod, "_BUDGET_CAP_ELEMENTS", pipeline_mod._BUDGET_CAP_ELEMENTS)
-    monkeypatch.setattr(pipeline_mod, "_budget_clean_runs", pipeline_mod._budget_clean_runs)
+    monkeypatch.setattr(memory_mod, "_BUDGET_CAP_ELEMENTS", memory_mod._BUDGET_CAP_ELEMENTS)
+    monkeypatch.setattr(memory_mod, "_budget_clean_runs", memory_mod._budget_clean_runs)
     monkeypatch.setattr(pipeline_mod, "_subset_probe_rows", _flaky)
     monkeypatch.setattr(pipeline_mod, "_MIN_SIM_CHUNK", 1)
     seen = []
@@ -2664,8 +2613,8 @@ def _kill_at(batch_index):
     seen = {"n": -1, "last": None}
 
     def _spy(x_spont, *a, **k):
-        if seen["last"] is not pipeline_mod._BATCH_TAG:
-            seen["last"] = pipeline_mod._BATCH_TAG
+        if seen["last"] is not memory_mod._BATCH_TAG:
+            seen["last"] = memory_mod._BATCH_TAG
             seen["n"] += 1
         if seen["n"] >= batch_index:
             raise _KillRun(f"killed during batch {seen['n']}")
@@ -3214,8 +3163,8 @@ def test_a_batch_re_run_in_halves_is_counted_once(monkeypatch):
     it, so the batch commits the halves' counts and nothing more."""
     from tests._fixtures import stand_in_gen_obs
     monkeypatch.setattr(pipeline_mod, "gen_obs", stand_in_gen_obs)
-    monkeypatch.setattr(pipeline_mod, "_BUDGET_CAP_ELEMENTS", pipeline_mod._BUDGET_CAP_ELEMENTS)
-    monkeypatch.setattr(pipeline_mod, "_budget_clean_runs", pipeline_mod._budget_clean_runs)
+    monkeypatch.setattr(memory_mod, "_BUDGET_CAP_ELEMENTS", memory_mod._BUDGET_CAP_ELEMENTS)
+    monkeypatch.setattr(memory_mod, "_budget_clean_runs", memory_mod._budget_clean_runs)
     monkeypatch.setattr(pipeline_mod, "_MIN_SIM_CHUNK", 1)
     tally = _tally_spy(monkeypatch)
     real = pipeline_mod._subset_probe_rows
@@ -3239,8 +3188,8 @@ def test_an_abandoned_batch_attempt_is_discarded_before_the_re_run(monkeypatch):
     attempt's counts are discarded before the re-run, and the batch commits the re-run's."""
     from tests._fixtures import stand_in_gen_obs
     monkeypatch.setattr(pipeline_mod, "gen_obs", stand_in_gen_obs)
-    monkeypatch.setattr(pipeline_mod, "_BUDGET_CAP_ELEMENTS", pipeline_mod._BUDGET_CAP_ELEMENTS)
-    monkeypatch.setattr(pipeline_mod, "_budget_clean_runs", pipeline_mod._budget_clean_runs)
+    monkeypatch.setattr(memory_mod, "_BUDGET_CAP_ELEMENTS", memory_mod._BUDGET_CAP_ELEMENTS)
+    monkeypatch.setattr(memory_mod, "_budget_clean_runs", memory_mod._budget_clean_runs)
     monkeypatch.setattr(pipeline_mod, "_MIN_SIM_CHUNK", 64)
     monkeypatch.setattr(config, "TRAINING_BATCH_RETRY_DELAYS_S", (0.0,))
     tally = _tally_spy(monkeypatch)
@@ -3959,25 +3908,6 @@ def test_build_posterior_takes_the_budget_as_arguments_because_the_constants_are
         assert frozen in body, \
             f"build_posterior no longer resolves the budget from its arguments ({frozen!r} missing)"
 
-
-def test_peak_sim_elements_is_the_formula_the_memory_planner_actually_uses():
-    """The GUI shows a peak-memory estimate, and it must not carry its own copy of the cost model --
-    a second copy drifts the first time either is tuned, and a display that reassures you about a
-    number the planner does not use is worse than no display. So `_max_sim_batch` was refactored onto
-    the public `peak_sim_elements`; this pins that they are still one formula."""
-    from core.SBI import pipeline as pl
-
-    n_fine, steady, n_vars, n_ch, n_out = 283_000, 500, 3, 1, 1
-    seg = min(n_fine, config.CHUNK_LEN)
-    n_keep = n_out * max(0, n_fine - steady)
-    by_hand = n_vars * n_fine + n_ch * n_fine + max(n_vars * seg, n_keep)
-
-    assert pl.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) == by_hand
-    assert pl.sim_keep_elements(n_fine, steady, n_out) == n_keep
-    # Linear in the batch, which is the whole reason splitting the batch is the lever.
-    assert pl.peak_sim_elements(2048, n_fine, steady, n_vars, n_ch, n_out) == by_hand * 2048
-    # The post-transient copy is what `steady_idx` removes; a config with no transient keeps more.
-    assert pl.sim_keep_elements(n_fine, 0, n_out) > pl.sim_keep_elements(n_fine, steady, n_out)
 
 def test_a_mismatched_sibling_checkpoint_is_reported_by_name():
     """The message that stands between the user and a silent restart from zero.
@@ -5097,7 +5027,7 @@ def test_the_release_survives_a_plan_cache_that_cannot_be_reached(monkeypatch, c
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("empty_cache"))
     monkeypatch.setattr(torch.backends.cuda, "cufft_plan_cache", _Unreachable())
     monkeypatch.setattr(_sdeint_mod, "drop_graph_cache", lambda: calls.append("graphs") or 0)
-    monkeypatch.setattr(pipeline_mod, "_BATCH_TAG", "")
+    monkeypatch.setattr(memory_mod, "_BATCH_TAG", "")
     caplog.clear()
     _cuda_release_probe(pipeline_mod._release_device_memory)
     assert calls == ["graphs", "empty_cache"], calls
@@ -5133,37 +5063,6 @@ def test_the_oom_notice_is_printed_before_the_release(caplog):
         f"the original error text was not carried into the notice:\n{notices[0].getMessage()}"
 
 
-def test_the_budget_credits_once_per_training_batch_not_once_per_gen_obs():
-    """_BUDGET_RECOVER_AFTER is 32 and every description of it says "32 clean BATCHES". But gen_obs
-    is what called _budget_note_ok, and a chi batch makes 1 + K of those -- one spontaneous run plus
-    one per probe -- so at the production K the cap probed upward every ~3 batches instead of every
-    32. An 0.8x backoff unwound in three batches and kept climbing: the throttle never held, which is
-    why a busy card produced repeated OOMs rather than settling into a slower surviving state."""
-    saved_cap, saved_clean = pipeline_mod._BUDGET_CAP_ELEMENTS, pipeline_mod._budget_clean_runs
-    saved_tag = pipeline_mod._BATCH_TAG
-    try:
-        pipeline_mod._BUDGET_CAP_ELEMENTS, pipeline_mod._budget_clean_runs = 1_000_000, 0
-        pipeline_mod._BATCH_TAG = "training batch 1/5000 [t_scale=1, T=1, n_fine=1, N_points=1, rows=1]"
-        for _ in range(1 + 11):                     # a chi batch at K=11
-            pipeline_mod._budget_note_ok()
-        assert pipeline_mod._budget_clean_runs == 0, (
-            f"gen_obs' own calls must not count inside a batch, got "
-            f"{pipeline_mod._budget_clean_runs} credits from 12 calls")
-        pipeline_mod._budget_note_ok(batch_level=True)
-        assert pipeline_mod._budget_clean_runs == 1, "the batch tail must credit exactly once"
-
-        # Outside gen_training_data there is no batch, so the historical per-call credit stands.
-        pipeline_mod._BATCH_TAG = ""
-        pipeline_mod._budget_note_ok()
-        assert pipeline_mod._budget_clean_runs == 2, (
-            "outside a training batch every call must still count -- the PPC and the prior sweeps "
-            "have no batch to key on and would otherwise never recover the cap")
-    finally:
-        pipeline_mod._BUDGET_CAP_ELEMENTS = saved_cap
-        pipeline_mod._budget_clean_runs = saved_clean
-        pipeline_mod._BATCH_TAG = saved_tag
-
-
 def test_dropping_the_graph_cache_is_available_and_empties_it():
     """The OOM path drops captured graphs because their memory lives in a PRIVATE pool that
     empty_cache() cannot reclaim -- and the halving retry that follows is about to capture ANOTHER
@@ -5175,34 +5074,14 @@ def test_dropping_the_graph_cache_is_available_and_empties_it():
     assert len(_sdeint_mod._GRAPH_CACHE) == 0, "the cache must be empty afterwards"
 
 
-def test_the_vram_ceiling_bounds_the_plan_and_stays_out_of_the_identity():
-    """SIM_VRAM_CEILING_GIB is the PROACTIVE half of the memory budget: the learned cap can only
-    tighten after something has already died, and on a shared Windows card that can be hours in.
-
-    It must NOT reach training_identity. The identity digest names the checkpoint DIRECTORY, so a
+def test_the_vram_ceiling_stays_out_of_the_identity():
+    """SIM_VRAM_CEILING_GIB is the PROACTIVE half of the memory budget (the memory planner's suite
+    pins that it bounds the plan). It must NOT reach training_identity. The identity digest names
+    the checkpoint DIRECTORY, so a
     memory knob inside it would rename the directory whenever it moved and silently restart a
     resumable multi-day run from zero -- which is exactly how 884 batches were orphaned on
     2026-08-27. A split batch is row-aligned and produces the same training distribution, so the
     knob genuinely does not describe the data."""
-    dev, dt = torch.device("cpu"), torch.float32
-    saved = getattr(config, "SIM_VRAM_CEILING_GIB", 0.0)
-    # The LEARNED cap is a module global and the OOM tests above leave one behind; it is the other
-    # term in the same min(), so without neutralising it this measures that instead of the ceiling.
-    saved_cap = pipeline_mod._BUDGET_CAP_ELEMENTS
-    try:
-        pipeline_mod._BUDGET_CAP_ELEMENTS = None
-        config.SIM_VRAM_CEILING_GIB = 0.0
-        base = pipeline_mod.sim_memory_budget_elements(dev, dt)
-        config.SIM_VRAM_CEILING_GIB = 2.0
-        capped = pipeline_mod.sim_memory_budget_elements(dev, dt)
-        assert capped == (2.0 * 2 ** 30) // 4, f"ceiling not applied in elements: {capped}"
-        assert capped < base, "a 2 GiB ceiling must bind below the CPU default budget"
-        config.SIM_VRAM_CEILING_GIB = 0.0
-        assert pipeline_mod.sim_memory_budget_elements(dev, dt) == base, "0 must mean off"
-    finally:
-        config.SIM_VRAM_CEILING_GIB = saved
-        pipeline_mod._BUDGET_CAP_ELEMENTS = saved_cap
-
     import inspect as _inspect
     src = _inspect.getsource(orchestrator.training_identity)
     assert "SIM_VRAM_CEILING" not in src, (
@@ -5306,38 +5185,6 @@ def test_cancellable_wait_returns_and_stays_short(caplog):
     caplog.clear()
     pipeline_mod._cancellable_wait(0.0, "zero")          # must not hang or raise
     assert not any("zero" in r.getMessage() for r in caplog.records), "a zero wait has nothing to say"
-
-
-# ── 2026-08-28: the recovery step added the day before became the next failure point ─────────────
-def test_short_err_survives_an_empty_message():
-    """`str(err).splitlines()[0]` raises IndexError when the message is empty, because "".splitlines()
-    is [] and not [""]. That is reachable: _is_oom returns True on the TYPE test alone, so a
-    zero-message torch.OutOfMemoryError reaches the ladders' note lines -- and reached the error path
-    of _release_device_memory, the one function documented never to raise."""
-    assert pipeline_mod._short_err(torch.OutOfMemoryError("")) == "OutOfMemoryError"
-    assert pipeline_mod._short_err(RuntimeError("boom")) == "RuntimeError: boom"
-    assert pipeline_mod._short_err(RuntimeError("first\nsecond")) == "RuntimeError: first"
-    assert pipeline_mod._short_err(RuntimeError("x" * 500), 10) == "RuntimeError: xxxxxxxxxx"
-    # ⚠ AND IT MUST BE TOTAL, because it is called from inside the `except` clause of every guard in
-    # the module -- _release_device_memory._try, _try_rng_snapshot, _try_rng_restore, _log_memory.
-    # If _short_err can raise, all of them can, and the whole best-effort layer is a fiction. An
-    # exception whose __str__ raises is the case that would do it.
-    class _Nasty(RuntimeError):
-        def __str__(self):
-            raise ValueError("this exception's __str__ is broken")
-
-    assert pipeline_mod._short_err(_Nasty()) == "_Nasty", (
-        "_short_err must never raise -- it is the terminal primitive every other guard calls")
-
-    # And the guard that uses it must survive an exception with no message at all.
-    saved = torch.cuda.empty_cache
-    try:
-        def _blank():
-            raise torch.AcceleratorError("")
-        torch.cuda.empty_cache = _blank
-        _cuda_release_probe(pipeline_mod._release_device_memory)   # must not raise
-    finally:
-        torch.cuda.empty_cache = saved
 
 
 def test_log_memory_can_never_kill_a_run(caplog):
@@ -5471,55 +5318,6 @@ def test_a_failed_snapshot_never_writes_a_stale_restore_point():
         assert needle in inside, f"{needle!r} is outside the rescue block's cancel_deferred() section"
 
 
-def test_the_vram_ceiling_env_override_wins_and_tolerates_junk():
-    """A per-run throttle has to be settable without editing a tracked file, so it is read live from
-    the environment on every batch plan (PRISM_MEM_LOG_EVERY, by contrast, is read once at import).
-    A typo in an env var must not end a multi-day run."""
-    import os as _os
-    saved_env = _os.environ.get(pipeline_mod.VRAM_CEILING_ENV)
-    saved_cfg = config.SIM_VRAM_CEILING_GIB
-    try:
-        _os.environ.pop(pipeline_mod.VRAM_CEILING_ENV, None)
-        config.SIM_VRAM_CEILING_GIB = 3.0
-        assert pipeline_mod.vram_ceiling_gib() == 3.0, "the config constant is the fallback"
-        _os.environ[pipeline_mod.VRAM_CEILING_ENV] = "6.5"
-        assert pipeline_mod.vram_ceiling_gib() == 6.5, "the env override must win"
-        _os.environ[pipeline_mod.VRAM_CEILING_ENV] = "not-a-number"
-        assert pipeline_mod.vram_ceiling_gib() == 3.0, "junk must fall back, not raise"
-        _os.environ[pipeline_mod.VRAM_CEILING_ENV] = ""
-        assert pipeline_mod.vram_ceiling_gib() == 3.0, "empty means unset"
-    finally:
-        _os.environ.pop(pipeline_mod.VRAM_CEILING_ENV, None)
-        if saved_env is not None:
-            _os.environ[pipeline_mod.VRAM_CEILING_ENV] = saved_env
-        config.SIM_VRAM_CEILING_GIB = saved_cfg
-
-
-@pytest.mark.parametrize("raw, read", (("inf", None), ("-inf", None), ("+Infinity", None), ("nan", None),
-                                       ("NaN", None), ("-nan", None), ("1e999", None), ("1e300", None),
-                                       ("1e299", 1e299), ("-1e300", 0.0), ("0", 0.0), ("6.5", 6.5)))
-def test_a_ceiling_that_is_no_finite_number_is_passed_over_as_a_word_is(raw, read, monkeypatch, caplog):
-    """The variable holds a number when the planner can plan with it: a finite number whose GiB, counted in bytes,
-    are finite too, the rule of the window's own field. An infinity, a NaN and a number too large to count in bytes
-    are passed over as a word is, with the same warning, and the constant is the ceiling: an infinity was taken as
-    the ceiling and the count of bytes raised at the first batch of a run, and a NaN or a negative infinity meant no
-    limit without a word, the constant set aside. A number, the largest that can be counted and one that means no
-    limit among them, is read as before, with nothing said; the budget never raises."""
-    monkeypatch.setattr(config, "SIM_VRAM_CEILING_GIB", 2.0)
-    monkeypatch.setattr(pipeline_mod, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setenv(pipeline_mod.VRAM_CEILING_ENV, raw)
-    caplog.clear()
-    assert pipeline_mod.vram_ceiling_gib() == (2.0 if read is None else read), raw
-    said = [(r.levelname, r.getMessage()) for r in caplog.records if r.name == pipeline_mod.__name__]
-    assert said == ([] if read is not None else [("WARNING", f"PRISM_VRAM_CEILING_GIB={raw!r} is not a number; "
-                                                             f"ignoring it and using config.SIM_VRAM_CEILING_GIB "
-                                                             f"instead")]), said
-    budget = pipeline_mod.sim_memory_budget_elements(torch.device("cpu"), torch.float32)
-    if read is None:
-        assert budget == (2 * 2 ** 30) // 4, (raw, budget)
-    assert pipeline_mod.vram_ceiling_from_text(raw) == read
-
-
 def test_the_planner_budget_survives_an_unreadable_card():
     """Every OOM retry re-enters _max_sim_batch to re-plan, so config.memory_budget_elements' driver
     reads run on a card that is already refusing service. pipeline._free_gib_note guards the
@@ -5589,41 +5387,8 @@ def test_the_mem_line_is_printed_on_every_oom_and_its_cadence_is_overridable():
     src = code_only(pipeline_mod.gen_training_data)
     assert "_log_memory(device, f'after OOM on " in src or "after OOM on" in src, (
         "every OOM must emit a [mem] line -- that is the moment the numbers matter")
-    assert isinstance(pipeline_mod._MEM_LOG_EVERY, int) and pipeline_mod._MEM_LOG_EVERY >= 1
-    assert "PRISM_MEM_LOG_EVERY" in code_only(pipeline_mod), (
-        "the cadence must be overridable for a diagnostic run without editing a tracked file")
-
-
-@pytest.mark.parametrize("raw, every, warned", (
-        (None, 250, False), ("", 250, False), ("  ", 250, False), ("1", 1, False), ("7", 7, False),
-        (" 40 ", 40, False), ("x", 250, True), ("0", 250, True), ("-3", 250, True), ("2.5", 250, True),
-        ("7.0", 250, True)))
-def test_the_memory_line_cadence_is_a_whole_number_of_at_least_one_or_else_the_default(raw, every, warned, caplog):
-    """The batches between memory lines, as the variable's text gives them: a whole number of at least 1 counts;
-    unset or blank is the default, 250; anything else, a word, 0, a negative or a fraction, is taken as unset and
-    said in one warning, never raised. It is read as the simulation pipeline is imported, where a word stopped the
-    program loading, and a 0 divided by zero at the second batch."""
-    caplog.clear()
-    assert pipeline_mod._mem_log_every(raw) == every, raw
-    said = [(r.levelname, r.getMessage()) for r in caplog.records if r.name == pipeline_mod.__name__]
-    assert said == ([("WARNING", f"PRISM_MEM_LOG_EVERY={raw!r} is not a whole number of at least 1; ignoring it and "
-                                 f"writing a memory line every 250 batches")] if warned else []), said
-
-
-def test_a_memory_line_cadence_that_is_no_whole_number_never_stops_the_import(tmp_path):
-    """The cadence is read once, as the simulation pipeline is imported, and a word there stopped the import with a
-    bare error. In a process of its own, so that the module this process holds is not imported again: the import goes
-    through with the default cadence, and the warning is said on the error stream."""
-    import subprocess
-    environment = {**os.environ, "PRISM_MEM_LOG_EVERY": "x", "CUDA_VISIBLE_DEVICES": "-1",
-                   "KMP_DUPLICATE_LIB_OK": "TRUE", "PRISM_ARTIFACTS": str(tmp_path / "Artifacts")}
-    environment.pop("PRISM_VRAM_CEILING_GIB", None)
-    child = subprocess.run([sys.executable, "-c", "import core.SBI.pipeline as p; print(p._MEM_LOG_EVERY)"],
-                           cwd=Path(__file__).resolve().parents[1], env=environment, capture_output=True, text=True,
-                           encoding="utf-8", timeout=300)
-    assert child.returncode == 0, child.stderr[-2000:]
-    assert child.stdout.splitlines()[-1] == "250", child.stdout[-2000:]
-    assert "PRISM_MEM_LOG_EVERY='x' is not a whole number of at least 1" in child.stderr, child.stderr[-2000:]
+    assert pipeline_mod._MEM_LOG_EVERY is memory_mod.MEM_LOG_EVERY, (
+        "the cadence is the memory planner's, read once as it is imported (pinned in its own suite)")
 
 
 def test_retry_on_oom_notices_releases_and_honours_the_holder_gate():
@@ -5735,7 +5500,8 @@ def test_the_fisher_wraps_each_operating_point_and_skips_on_exhausted_oom():
 # ── core/SBI and the solver speak through logging ────────────────────────────────────────────────
 def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
     """Standard logging for core/SBI and the solver. The in-stage prints of pipeline, decorrelate,
-    truncate, summaries, Priors/prior and Solvers/sdeint are logging calls on each module's own
+    truncate, summaries, Priors/prior and Solvers/sdeint, and the memory planner's (core/SBI/memory.py,
+    which they were part of), are logging calls on each module's own
     ``log = logging.getLogger(__name__)``, each at its own level -- pinned here AS a table, one row
     per call, so a call added without a row, a row whose call went, or a level changed in passing
     fails by name.
@@ -5747,7 +5513,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
 
     Parsed, not grepped: each row matches a call's STATIC template -- an f-string's literal parts,
     "{}" for each field, "{name}" for a bare variable -- so a comment or docstring that quotes a
-    message cannot satisfy it. Also pinned: no print() call is left in the six modules, and the one
+    message cannot satisfy it. Also pinned: no print() call is left in the seven modules, and the one
     message that named a window control ("the VRAM ceiling on the Config tab") names the core's own
     settings instead: a core message names no box or tab."""
     import logging
@@ -5763,9 +5529,6 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
             (" -- {}s remaining", "INFO"),                        # _cancellable_wait
             ("could not snapshot the RNG", "WARNING"),
             ("could not restore the RNG before re-running", "WARNING"),
-            ("is not a whole number of at least 1", "WARNING"),       # the memory lines' cadence, at import
-            ("is not a number; ignoring it", "WARNING"),
-            ("config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", "WARNING"),
             ("OOM at simulation batch", "WARNING"),
             ("OUTSIDE the simulator retry", "WARNING"),
             ("hit a device error", "WARNING"),
@@ -5787,6 +5550,12 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
             ("[tsnpe] post-override containment:", "INFO"),
             ("[checkpoint] complete:", "INFO"),
         ),
+        memory_mod: (
+            ("failed during recovery and was ignored", "WARNING"),
+            ("is not a whole number of at least 1", "WARNING"),       # the memory lines' cadence, at import
+            ("is not a number; ignoring it", "WARNING"),
+            ("config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", "WARNING"),
+        ),
         decorrelate: (
             ("failed on device memory after retries", "WARNING"),
             ("gave non-finite features; skipping", "WARNING"),
@@ -5807,7 +5576,7 @@ def test_every_sbi_message_is_a_record_at_its_level_and_nothing_prints():
         ),
         _sdeint_mod: (("[solver] CUDA graph capture unavailable", "WARNING"),),
     }
-    assert sum(len(rows) for rows in table.values()) == 41
+    assert sum(len(rows) for rows in table.values()) == 42
 
     def _template(node) -> str:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -5915,15 +5684,15 @@ def test_the_sbi_records_carry_their_levels_at_run_time(monkeypatch, caplog):
     monkeypatch.delenv(pipeline_mod.VRAM_CEILING_ENV)
     monkeypatch.setattr(config, "SIM_VRAM_CEILING_GIB", "not-a-number")
     assert pipeline_mod.vram_ceiling_gib() == 0.0, "a junk config ceiling reads as off"
-    said = _said(pipeline_mod.__name__)
+    said = _said(memory_mod.__name__)
     assert [lv for lv, _ in said] == ["WARNING", "WARNING"], said
     assert "'not-a-number' is not a number; ignoring it" in said[0][1], said
     assert said[1][1] == "config.SIM_VRAM_CEILING_GIB is not a number; treating the ceiling as off", said
     monkeypatch.undo()
 
     # error: the whole-batch retry, on the CPU, through the real loop
-    monkeypatch.setattr(pipeline_mod, "_BUDGET_CAP_ELEMENTS", pipeline_mod._BUDGET_CAP_ELEMENTS)
-    monkeypatch.setattr(pipeline_mod, "_budget_clean_runs", pipeline_mod._budget_clean_runs)
+    monkeypatch.setattr(memory_mod, "_BUDGET_CAP_ELEMENTS", memory_mod._BUDGET_CAP_ELEMENTS)
+    monkeypatch.setattr(memory_mod, "_budget_clean_runs", memory_mod._budget_clean_runs)
     real_rows, calls, waits = pipeline_mod._rows_with_oom_retry, [], []
 
     def _oom_once(fn, lo, hi, **kw):
@@ -6153,8 +5922,8 @@ def _crash_batch_3_with_a_cancel_pending(monkeypatch, crash):
     seen = {"n": -1, "last": None}
 
     def _crash_in_batch_3(x_spont, *a, **k):
-        if seen["last"] is not pipeline_mod._BATCH_TAG:
-            seen["last"] = pipeline_mod._BATCH_TAG
+        if seen["last"] is not memory_mod._BATCH_TAG:
+            seen["last"] = memory_mod._BATCH_TAG
             seen["n"] += 1
         if seen["n"] >= 3:
             crash(token)

@@ -1570,7 +1570,7 @@ does.
   starts of the wrong shape, are a `ValueError`, a caller's mistake.
 - **The call's memory, counted whole.** Before either kernel is built, `recordings._CallPeak` counts
   the call against the budget its kernel's own check reads on the kernel's device
-  (`pipeline.sim_memory_budget_elements`, within the learned cap and the operator's memory limit):
+  (`memory.sim_memory_budget_elements`, within the learned cap and the operator's memory limit):
   the most any launch holds while it runs and its recordings are cut from it (`fused.peak_elements`
   of the launch, its packed drive counted, and, while a slot of it is cut, that slot's channels
   copied and its drive held twice in double), and, when the recordings are kept on that device,
@@ -1633,7 +1633,7 @@ does.
     (`::test_a_constant_the_printer_refuses_is_refused_before_anything_is_simulated`).
 - **When a launch fails.** Once the kernel was built and test-launched, a launch that fails stops the
   call with `SimulationError` (`core.Simulator.simulator`), naming the engine it failed on, the error
-  chained. An out-of-memory error (`pipeline._is_oom`) reaches the caller as it is, for it to
+  chained. An out-of-memory error (`memory.is_oom`) reaches the caller as it is, for it to
   simulate fewer rows, and so does a `ValueError`, a refusal or a caller's mistake that the
   kernel's checks find before anything is launched
   (`::test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_engine`). A launch is
@@ -1810,9 +1810,9 @@ reaches it through those.
   numbers a row, are left out). Its outputs are its result, so a call is held
   whole, in one launch: no split inside a call could lower what it holds. Before allocating anything,
   `simulate` checks the call against the budget today's planner plans against on the kernel's device
-  (`pipeline.sim_memory_budget_elements`: on the card the free memory reported less its headroom, on
+  (`memory.sim_memory_budget_elements`: on the card the free memory reported less its headroom, on
   the processor a fixed 4 GiB, either within the learned cap and the memory limit); over it, it
-  raises `torch.OutOfMemoryError`, which `pipeline._is_oom` recognises, naming the rows asked for and
+  raises `torch.OutOfMemoryError`, which `memory.is_oom` recognises, naming the rows asked for and
   the rows that fit, having allocated nothing and noted nothing. The split to fit is the caller's: it
   sizes its calls by `fused.rows_that_fit` (told the components too), splitting a batch by whole
   rows, each call at its rows' global place (`row0`), which changes no number
@@ -1821,7 +1821,7 @@ reaches it through those.
   out-of-memory in allocating a call, where the free memory was read too high, is noted in the
   learned cap with the call's elements and raised
   ([Memory planning](#memory-planning-and-out-of-memory-recovery)). On the processor, torch's
-  allocator refuses in a plain `RuntimeError`, which `pipeline._is_oom` does not recognise, so a
+  allocator refuses in a plain `RuntimeError`, which `memory.is_oom` does not recognise, so a
   call's allocation it refuses is raised as an out-of-memory error, chained from torch's own, and the
   learned cap, which is the card's, is left as it was; the cap and the memory limit, the card's,
   bound the processor's budget too. Its callers hold more. A call of `simulate_recordings` cuts each
@@ -2103,7 +2103,7 @@ network and the trainer import and annotate with
   their batch.
 - **The memory.** A stride's rows are simulated in parts, each launched at its rows' global place. A
   part's whole peak is counted against the budget the kernel's own check reads
-  (`pipeline.sim_memory_budget_elements`: the free memory reported, less its headroom, within the
+  (`memory.sim_memory_budget_elements`: the free memory reported, less its headroom, within the
   learned cap and the memory limit): for each row its kernel's outputs, start and final state
   (`fused.peak_elements`) and its recording copied out of the frame-major output; and the
   reduction's working memory, a fixed part and a share for each recording of one sub-batch at most,
@@ -2124,7 +2124,7 @@ network and the trainer import and annotate with
   reading of the free memory and the test launch included, reaches the caller as an out-of-memory
   error, never as a failure of the card.
 - **One credit a pass.** A pass that completes is one unit of work for the learned cap, however many
-  its parts, as a training batch is for today's training (`pipeline._budget_note_ok`, once at the end
+  its parts, as a training batch is for today's training (`memory.budget_note_ok`, once at the end
   of `simulate`): counted a part at a time, the dozens of parts of each pass would let the cap up
   within a few passes, and on a card whose free memory reads high a part would fail, and be run
   again, every few passes for the whole training
@@ -2307,7 +2307,7 @@ Narrowing round steps through the same stages; it writes no file, and the suites
   development family's grid captured) and what one sub-batch holds while it is copied out of a
   part's outputs or reduced (24 bytes a frame, and 16 for each of the family's entry points, times
   1.25). That is checked against the budget the kernel's own check reads
-  (`pipeline.sim_memory_budget_elements`), read again for each part, and `part_rows`, when given,
+  (`memory.sim_memory_budget_elements`), read again for each part, and `part_rows`, when given,
   makes no part longer: a part holds as many recordings as the budget holds at its first, and no more
   (`::test_a_part_holds_as_many_recordings_as_the_budget_holds_at_its_first`). The batch's results
   are allocated before anything is drawn, so that a batch whose results the card cannot hold raises
@@ -2447,7 +2447,7 @@ argument, and the store's records are the only files it writes.
   recordings' starts from a `numpy` generator seeded alike, and the parameters from torch's
   generators, seeded for the call (`core.rng.seeded`).
 - **The frames a batch and a call hold** (`measured_frames`), when not given, are measured once, in
-  the room the memory limit (`pipeline.sim_memory_budget_elements`) leaves beside what the set call
+  the room the memory limit (`memory.sim_memory_budget_elements`) leaves beside what the set call
   holds beside its parts (`set_simulation.beside_bytes`: the statistics' graphs and a sub-batch's
   reduction). A training batch's step is the encoder's and the flow's forward and backward,
   measured on synthetic recordings of the family's shortest length, where a recording's own part
@@ -2585,11 +2585,16 @@ argument, and the store's records are the only files it writes.
 
 ## Memory planning and out-of-memory recovery
 
-Everything here is in `core.SBI.pipeline` unless named otherwise. The settings
-(`SIM_VRAM_CEILING_GIB`, the batch-retry attempts and delays, the allocator policy) are in
-`core/config.py`; the planner's own constants (`_SIM_MEM_FRACTION`, `_MIN_SIM_CHUNK`,
-`_FORCE_BUILD_PEAK_MULTIPLE`, the learned budget's back-off and recovery, `_MEM_LOG_EVERY`) are
-module constants of `core.SBI.pipeline`.
+The memory planner is `core.SBI.memory`: the budget, the learned cap, the memory limit, the
+peak's arithmetic, the test of an out-of-memory error (`is_oom`), a failure in one line
+(`short_err`), the release of the cuFFT plans and the allocator's cache (`release_device_memory`)
+and the memory lines' cadence. It imports nothing of today's training, so every simulation call,
+the window and the command line reach it alone. Today's training's recovery, everything else
+here unless named otherwise, is in `core.SBI.pipeline`, which re-imports the planner's names under
+the names its own code reads. The settings (`SIM_VRAM_CEILING_GIB`, the batch-retry attempts and
+delays, the allocator policy) are in `core/config.py`; the planner's constants (`_SIM_MEM_FRACTION`,
+the learned budget's back-off and recovery, `MEM_LOG_EVERY`) are module constants of
+`core.SBI.memory`, and `_MIN_SIM_CHUNK` and `_FORCE_BUILD_PEAK_MULTIPLE` of `core.SBI.pipeline`.
 
 - **The planner.** `gen_obs` asks `_max_sim_batch` for the largest batch whose peak fits the budget.
   - The peak is `peak_sim_elements`: the solution buffer and the drive, which live throughout, plus
@@ -2603,8 +2608,9 @@ module constants of `core.SBI.pipeline`.
     are) would be planned as a smaller buffer than it is. Every place that counts the buffer calls it:
     `peak_sim_elements`, the charge an out-of-memory error teaches the learned cap
     (`_gen_obs_retry`) and a training batch's cost per parameter row (`_per_row`, in
-    `gen_training_data`) (`tests/test_recordings.py::test_the_settling_counts_as_one_segment`, and
-    `::test_the_planner_counts_the_largest_segment_of_the_clock` against the record clock's own plan).
+    `gen_training_data`) (`tests/test_memory_planner.py::test_the_settling_counts_as_one_segment`,
+    `::test_the_planner_counts_the_largest_segment_of_the_clock` against the record clock's own plan,
+    and `tests/test_recordings.py::test_the_settling_counts_as_one_segment` for every box on disk).
   - The budget is `sim_memory_budget_elements`: `config.memory_budget_elements` (the free memory plus
     the allocator's reusable cache, times `_SIM_MEM_FRACTION`, 0.85; a failed reading falls back to a
     small, safe 1 GiB), capped by the learned cap below, then by `vram_ceiling_gib()` when that is
@@ -2628,11 +2634,11 @@ module constants of `core.SBI.pipeline`.
 - **The learned budget.** On Windows, `torch.cuda.mem_get_info` counts other processes' evictable
   surfaces as free (measured: 15,037 MiB reported against the 5,814 MiB `nvidia-smi` showed), so the
   reading is only an upper bound. `_BUDGET_CAP_ELEMENTS` learns the real ceiling from outcomes:
-  - an out-of-memory error at N elements caps the budget at 0.8 N (`_budget_note_oom`); the row
+  - an out-of-memory error at N elements caps the budget at 0.8 N (`budget_note_oom`); the row
     ladder charges it at `_per_row`, the element cost of one row at that batch's geometry;
-  - after 32 clean units the cap rises by 10 % (`_budget_note_ok`), still clamped by the reading;
-  - the credit is per batch: inside `gen_training_data` only the batch tail's
-    `_budget_note_ok(batch_level=True)` counts, once per completed batch, because a chi batch makes
+  - after 32 clean units the cap rises by 10 % (`budget_note_ok`), still clamped by the reading;
+  - the credit is per batch: inside `gen_training_data`, which tags its batch
+    (`memory.set_batch_tag`), only the batch tail's `budget_note_ok(batch_level=True)` counts, once per completed batch, because a chi batch makes
     1 + K `gen_obs` calls and counting those unwound the back-off in about three batches;
   - the trainer's simulation call credits once a pass, however many its parts, for the same reason,
     as a batch's tail does (`batch_level=True`), so that a pass counts inside a tagged batch too
@@ -2644,7 +2650,7 @@ module constants of `core.SBI.pipeline`.
   tensors the size of the one it returns (measured 4.10× on the card). `_per_row` charges it, so an
   out-of-memory error teaches the cap what really failed.
 - **The ladders.** Each catches `RuntimeError` alone, so a `WorkerCancelled` passes straight through,
-  and re-raises anything that is not an out-of-memory error at once, traceback intact. `_is_oom`
+  and re-raises anything that is not an out-of-memory error at once, traceback intact. `is_oom`
   accepts `torch.OutOfMemoryError`, a raw driver `AcceleratorError`, and either wrapped in a
   `SimulationError`.
   - `_gen_obs_retry`, inside `gen_obs`, halves the simulator batch and re-runs it, down to 256 rows;
@@ -2670,7 +2676,9 @@ module constants of `core.SBI.pipeline`.
 - **Notice first, release outside the handler.** Every ladder logs its warning before it releases,
   and releases after the `except` clause has closed, when the failed attempt's tensors are gone.
   `_release_device_memory` never raises: the allocator cache, the cuFFT plan cache and the captured
-  graphs are released under separate guards. The plan cache and the graphs go first and the
+  graphs are released under separate guards; the planner's own release (`memory.release_device_memory`),
+  which empties the allocator's cache last, hands back the plans and the cache alone, since the
+  captured graphs are today's solver's. The plan cache and the graphs go first and the
   allocator's cache last, so that what the graph drop lets go is in what it returns: emptied first,
   the dropped graphs' pools stayed reserved until the next capture emptied the cache as it began
   (`torch.cuda.graph` does), and the `[mem]` line, `_we_are_the_holder`, the wait and the retry's

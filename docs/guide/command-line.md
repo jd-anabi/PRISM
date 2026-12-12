@@ -232,9 +232,9 @@ The tool reads no environment variable itself; every setting is a flag. PRISM re
 | `PRISM_RESOURCES` | the inputs root | see [Inputs and records](getting-started.md#inputs-and-records) |
 | `PRISM_ARTIFACTS` | the records root | see [Inputs and records](getting-started.md#inputs-and-records); the tool resolves it once, when a command starts, except for `smoke` and `sets smoke`, which use another root |
 | `PRISM_VRAM_CEILING_GIB` | the GiB one simulation batch may plan to hold on the card; 0 or unset is automatic; in the window, a number here takes precedence over the memory limit kept in Settings; a value that is no number (a word, an infinity, NaN, or more GiB than can be counted in bytes) is ignored, with a warning | afresh for every batch plan |
-| `PRISM_MEM_LOG_EVERY` | the batches between `[mem]` memory lines, 250 when unset; a value that is not a whole number of at least 1 is taken as unset, with a warning | once, when the simulation pipeline is first imported |
+| `PRISM_MEM_LOG_EVERY` | the batches between `[mem]` memory lines, 250 when unset; a value that is not a whole number of at least 1 is taken as unset, with a warning | once, when the memory planner is first imported |
 
-The last two are read by the simulation pipeline (`core.SBI.pipeline`), never by the tool, and are
+The last two are read by the memory planner (`core.SBI.memory`), never by the tool, and are
 deliberately not flags: they change how a batch is planned in memory, or how often memory is
 reported, never the rows it produces. The window keeps the first in Settings (This computer); in a run
 of the tool only the variable sets it. [The inference settings](window.md#the-inference-settings)

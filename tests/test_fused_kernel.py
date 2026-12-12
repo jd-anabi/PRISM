@@ -41,7 +41,7 @@ from scipy import stats
 from core import config, drives
 from core.Models import user_model
 from core.refusals import Refusal
-from core.SBI import clock, pipeline
+from core.SBI import clock, memory
 from core.Solvers import fused, nvrtc, sdeint
 from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _check_long_drive,
                             _check_rows_drive, _clock, _conditions, _long_drive, _params, _rows_drive,
@@ -192,7 +192,7 @@ def test_a_split_batch_equals_the_whole(typed, monkeypatch):
 
     whole = call(0, rows)
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(250, recordings, *sizes, components=3))
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", fused.peak_elements(250, recordings, *sizes, components=3))
     fit = fused.rows_that_fit(rows, recordings, *sizes, _CARD, components=3)
     assert fit == 250
     with pytest.raises(torch.OutOfMemoryError):
@@ -236,8 +236,8 @@ def test_a_call_over_the_memory_budget_is_refused_before_anything_is_allocated(t
     rows, recordings, clk = 64, 2, _clock()
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
     cap = fused.peak_elements(40, recordings, *sizes)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", cap)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", cap)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
     assert fused.rows_that_fit(rows, recordings, *sizes, _CARD) == 40
     given = dict(params=_params(spec, rows), inits=_starts(rows, recordings), clk=clk, recordings_per_row=recordings,
@@ -248,10 +248,10 @@ def test_a_call_over_the_memory_budget_is_refused_before_anything_is_allocated(t
     held = torch.cuda.memory_allocated(_CARD)
     with pytest.raises(RuntimeError) as caught:
         fused.simulate(kernel, **given)
-    assert pipeline._is_oom(caught.value)
+    assert memory.is_oom(caught.value)
     assert re.search(r"\b64 rows\b", str(caught.value)) and re.search(r"\b40 rows\b", str(caught.value))
     assert torch.cuda.memory_allocated(_CARD) == held
-    assert pipeline._BUDGET_CAP_ELEMENTS == cap
+    assert memory._BUDGET_CAP_ELEMENTS == cap
 
 
 def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, monkeypatch):
@@ -261,8 +261,8 @@ def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, m
     spec, kernel = typed
     rows, recordings, clk = 64, 2, _clock()
     sizes = (kernel.n_channels, kernel.n_entries, clk.n_points, kernel.n_vars)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
     allocate = torch.empty
 
@@ -275,7 +275,7 @@ def test_an_out_of_memory_at_the_allocation_is_noted_in_the_learned_cap(typed, m
     with pytest.raises(torch.OutOfMemoryError):
         _simulate(kernel, spec, rows, recordings, key=(1, 2), clk=clk)
     failed = fused.peak_elements(rows, recordings, *sizes)
-    assert pipeline._BUDGET_CAP_ELEMENTS == int(failed * pipeline._BUDGET_OOM_BACKOFF)
+    assert memory._BUDGET_CAP_ELEMENTS == int(failed * memory._BUDGET_OOM_BACKOFF)
 
 
 # ── the mixed clock ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -371,13 +371,13 @@ def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):
     whose recordings each stop one step short of it reaches the launch."""
     kernel = fused.build(specs["SHM"].compiled, [("x", "x")], corrected=True, mixed=True)
     monkeypatch.setattr(nvrtc.Function, "__call__", _no_launch)
-    budget, read = pipeline.sim_memory_budget_elements, []
+    budget, read = memory.sim_memory_budget_elements, []
 
     def reading(*args, **kwargs):
         read.append(args)
         return budget(*args, **kwargs)
 
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", reading)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", reading)
 
     def run(strides: list, frames: list, n_transient: int):
         count = len(strides)

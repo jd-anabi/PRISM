@@ -105,7 +105,7 @@ from core.Helpers import file_manager, helpers, model_store, units
 from core.Models import user_model
 from core.refusals import Refusal
 from core.rng import seeded
-from core.SBI import clock, pipeline, recordings
+from core.SBI import clock, memory, pipeline, recordings
 from core.SBI.Priors.user_prior import drawn_inits
 from core.Simulator.simulator import SimulationError
 from core.Solvers import cpu_kernel, fused, nvrtc
@@ -1067,7 +1067,7 @@ def test_an_out_of_memory_error_reading_the_card_s_memory_is_an_out_of_memory_er
     with caplog.at_level(logging.INFO, logger="core"), pytest.raises(RuntimeError) as caught:
         _run(typed, _acceptance(), _config("master.txt", "master_entrained.txt"), recordings=(Recording(None, 0.05),),
              engine="card", fallback=fallback)
-    assert caught.value is short and pipeline._is_oom(caught.value), repr(caught.value)
+    assert caught.value is short and memory.is_oom(caught.value), repr(caught.value)
     said = [record for record in caplog.records if record.name.startswith("core") and record.levelno >= logging.WARNING]
     assert said == [], [record.getMessage() for record in said]
 
@@ -1174,7 +1174,7 @@ def test_a_launch_that_fails_after_the_test_launch_stops_the_call_naming_its_eng
 
 def _budget(monkeypatch, elements: list) -> list:
     """The memory budget every call and every launch is checked against, on any device, made ``elements[0]`` by a
-    stand-in for ``pipeline.sim_memory_budget_elements``, so that a test may change it between calls. The list returned
+    stand-in for ``memory.sim_memory_budget_elements``, so that a test may change it between calls. The list returned
     keeps each device the budget was read for, in order."""
     asked = []
 
@@ -1182,13 +1182,13 @@ def _budget(monkeypatch, elements: list) -> list:
         asked.append(torch.device(device))
         return elements[0]
 
-    monkeypatch.setattr(pipeline, "sim_memory_budget_elements", budget)
+    monkeypatch.setattr(memory, "sim_memory_budget_elements", budget)
     return asked
 
 
 def test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent(typed, monkeypatch, caplog):
     """On a kernel the whole call is counted before anything is built, drawn or launched, against the budget its
-    kernel's own check reads on the kernel's device (pipeline.sim_memory_budget_elements, made small here by a
+    kernel's own check reads on the kernel's device (memory.sim_memory_budget_elements, made small here by a
     stand-in): the largest of its launches while it runs and its recordings are cut from it (its outputs, starts, final
     states and packed drive, and one slot's channels copied and its drive twice in double), with every recording once
     cut and every start drawn, which are kept on that device. Four rows of a tone recording of 0.05 s and a spontaneous
@@ -1213,8 +1213,8 @@ def test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent
     assert (quiet_launch, tone_launch, kept, per_row) == (1406, 366, 506, 1912)
     elements = [rows * per_row - 1]
     asked = _budget(monkeypatch, elements)
-    monkeypatch.setattr(pipeline, "_BUDGET_CAP_ELEMENTS", None)
-    monkeypatch.setattr(pipeline, "_budget_clean_runs", pipeline._budget_clean_runs)
+    monkeypatch.setattr(memory, "_BUDGET_CAP_ELEMENTS", None)
+    monkeypatch.setattr(memory, "_budget_clean_runs", memory._budget_clean_runs)
     box = dict(recordings=(Recording("tone", 0.05), Recording(None, 0.2)), nd=cfg.params_tensor.expand(rows, -1),
                rescale=_cell_rescale(cfg).expand(rows, -1), inits=None)
     generator, torch_state = np.random.RandomState(3), torch.get_rng_state()
@@ -1223,12 +1223,12 @@ def test_a_call_past_its_memory_budget_is_refused_whole_before_anything_is_spent
         _nothing_simulated(guarded)
         with pytest.raises(torch.OutOfMemoryError) as refused:
             _run(typed, _acceptance(), cfg, rng=generator, engine="processor", **box)
-    assert pipeline._is_oom(refused.value)
+    assert memory.is_oom(refused.value)
     assert re.search(r"\b4 rows\b", str(refused.value)) and re.search(r"\b3 rows\b", str(refused.value)), refused.value
     assert asked == [_CPU], asked
     now = generator.get_state()
     assert np.array_equal(now[1], held[1]) and now[2:] == held[2:], "starts were drawn before the refusal"
-    assert torch.equal(torch.get_rng_state(), torch_state) and pipeline._BUDGET_CAP_ELEMENTS is None
+    assert torch.equal(torch.get_rng_state(), torch_state) and memory._BUDGET_CAP_ELEMENTS is None
     assert fused.rows_that_fit(rows, 1, channels, entries, quiet, n_vars, _CPU) == rows
 
     elements[0] = rows * per_row
@@ -1264,7 +1264,7 @@ def test_a_call_holds_no_more_on_the_card_than_its_count(typed, monkeypatch):
                nd=cfg.params_tensor.expand(rows, -1), rescale=_cell_rescale(cfg).expand(rows, -1),
                inits=cfg.inits_tensor.expand(rows, -1), device=_CARD, engine="card", fallback=False, seed=5)
     with monkeypatch.context() as small:
-        small.setattr(pipeline, "sim_memory_budget_elements", lambda device, dtype: 0)
+        small.setattr(memory, "sim_memory_budget_elements", lambda device, dtype: 0)
         with pytest.raises(torch.OutOfMemoryError) as refused:
             _run(typed, _acceptance(), cfg, **box)
     counted = int(re.search(r"would hold ([\d,]+) elements", str(refused.value)).group(1).replace(",", ""))
@@ -1431,17 +1431,12 @@ def test_the_settling_counts_as_one_segment(models):
     two, whose time scales are in seconds, settle in 200,000 steps and are planned larger. A box a person adds, to the
     folder of a model the registry knows, is planned by the same rule; one in a folder the registry does not know, or
     one the bounds reader cannot read, fails the test, as it always has. The boxes of the built-in BP model declare no
-    time scale, so no record clock is ever planned on them. And each of the three places the planner counts the largest
-    segment counts it so."""
+    time scale, so no record clock is ever planned on them. And the two places today's training counts the largest
+    segment count it so."""
     n_fine, steady, n_vars, n_ch = 260_000, 200_000, 2, 2
-    assert pipeline.largest_segment(n_fine, steady) == steady + 1
     for n_out in (1, n_vars):
-        want = n_vars * n_fine + n_ch * n_fine + max(n_vars * (steady + 1), n_out * (n_fine - steady))
-        assert pipeline.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) == want
-        assert pipeline.peak_sim_elements(64, n_fine, steady, n_vars, n_ch, n_out) == 64 * want
-        assert want > _planned_as_before(1, n_fine, steady, n_vars, n_ch, n_out)
-    assert pipeline.largest_segment(5_000, 4_000) == 5_000                     # a run shorter than a segment
-    assert pipeline.largest_segment(2_404_000, 4_000) == config.CHUNK_LEN       # a recorded segment, the larger
+        assert memory.peak_sim_elements(1, n_fine, steady, n_vars, n_ch, n_out) > _planned_as_before(
+            1, n_fine, steady, n_vars, n_ch, n_out)
 
     paths = sorted(config.MODELS_PATH.glob("*/bounds/*.txt"))
     timeless = [p for p in paths if "t_scale" not in file_manager.parse_bounds_file(str(p))[1]]
@@ -1462,7 +1457,7 @@ def test_the_settling_counts_as_one_segment(models):
             clk = clock.frame_clock(cfg.dt_exp, t_scale, round(length / cfg.dt_exp), cfg.dt_nd_min, cfg.steady_idx,
                                     config.CHUNK_LEN)
             for n_out in (1, n_vars):
-                now = pipeline.peak_sim_elements(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
+                now = memory.peak_sim_elements(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
                 before = _planned_as_before(2048, clk.n_fine, cfg.steady_idx, n_vars, n_ch, n_out)
                 where = (path.parent.parent.name, path.name, t_scale, length, n_out)
                 if cfg.steady_idx + 1 > config.CHUNK_LEN:          # a settling longer than a recorded segment
@@ -1473,27 +1468,8 @@ def test_the_settling_counts_as_one_segment(models):
                     assert cfg.steady_idx + 1 <= config.CHUNK_LEN and now == before, where
 
     # The other two places: the charge an out-of-memory teaches the learned cap, and a training batch's cost per row.
-    held = re.findall(r"min\([^()]*,\s*CHUNK_LEN\)", inspect.getsource(pipeline))
-    assert held == ["min(n_fine, CHUNK_LEN)"], held
     for place in (pipeline._gen_obs_retry, pipeline.gen_training_data):
         assert "largest_segment(" in inspect.getsource(place), place.__name__
-
-
-def test_the_planner_counts_the_largest_segment_of_the_clock():
-    """The planner's largest segment is the largest one the record clock hands the solver (FrameClock.segments), so
-    that a change to the clock's plan cannot leave the planner counting another. After a settling of 200,000 steps the
-    largest is the settling's own segment, its steady_idx + 1 points; after one of 4,000, in a recording too long for
-    one segment, it is a recorded segment of CHUNK_LEN steps, which the planner counts at its CHUNK_LEN steps, one point
-    fewer than it holds, as it always has, so that no plan of today's moves."""
-    settling = clock.frame_clock(0.001, 2.0, 60_000, 0.0005, 200_000, config.CHUNK_LEN)
-    points = [b - a + 1 for a, b, _step in settling.segments()]
-    assert settling.segments()[0][:2] == (0, 200_000) and max(points) == points[0] == 200_001, points
-    assert pipeline.largest_segment(settling.n_fine, settling.n_transient) == max(points)
-
-    long = clock.frame_clock(0.001, 2.0, 2_400_000, 0.0005, 4_000, config.CHUNK_LEN)
-    steps = [b - a for a, b, _step in long.segments()]
-    assert steps[0] == 4_000 and max(steps[1:]) == max(steps) == config.CHUNK_LEN, steps
-    assert pipeline.largest_segment(long.n_fine, long.n_transient) == max(steps)
 
 
 def _is_module(dotted: str) -> bool:
@@ -1632,11 +1608,8 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/set_training.py", "core/SBI/set_fit_state.py", "core/SBI/set_records.py",
                          "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
                          "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/SBI/set_average.py",
-                         "core/SBI/set_pass_rule.py", "core/SBI/set_models.py", "core/tool/sets.py")
-# Today's training module is left as it stands while today's training runs on it: the helpers of its learned memory cap
-# and of its out-of-memory handling, which the modules above read, keep their names.
-_TODAY_S_TRAINING_HELPERS = frozenset(f"core.SBI.pipeline.{name}" for name in (
-    "_budget_note_ok", "_budget_note_oom", "_is_oom", "_release_device_memory", "_short_err"))
+                         "core/SBI/set_pass_rule.py", "core/SBI/set_models.py", "core/SBI/memory.py",
+                         "core/tool/sets.py")
 
 
 def _private(name: str) -> bool:
@@ -1684,9 +1657,9 @@ def _private_reads(source: str, package: tuple) -> set:
 
 def test_no_module_reads_another_modules_private_name():
     """A module's private names are its own: none of the modules listed reads another module's private name, however it
-    imports it, but today's training module's helpers, which keep their names while today's training runs on it. The
-    scan is not blind: in a file written for it, it finds a read of each kind it looks for, and nothing else."""
-    seen = _private_reads("import core.SBI.pipeline\n"
+    imports it. The scan is not blind: in a file written for it, it finds a read of each kind it looks for, and nothing
+    else."""
+    seen = _private_reads("import core.SBI.memory\n"
                           "import torch\n"
                           "from core.Solvers import fused as f\n"
                           "from . import clock\n"
@@ -1694,8 +1667,8 @@ def test_no_module_reads_another_modules_private_name():
                           "def read(self):\n"
                           "    from core.SBI import recordings\n"
                           "    return (recordings._why, recordings.Peak._kept, f._x, clock._BELOW_ONE, self._own,\n"
-                          "            core.SBI.pipeline._is_oom, torch._C, recordings.__name__)\n", ("core", "SBI"))
-    assert seen == {"core.SBI.pipeline._is_oom", "core.Solvers.fused._x", "core.SBI.clock._BELOW_ONE",
+                          "            core.SBI.memory._budget_cap, torch._C, recordings.__name__)\n", ("core", "SBI"))
+    assert seen == {"core.SBI.memory._budget_cap", "core.Solvers.fused._x", "core.SBI.clock._BELOW_ONE",
                     "core.drives._scale", "core.SBI.recordings._why", "core.SBI.recordings.Peak._kept"}, seen
     missing = [name for name in _KEEP_TO_PUBLIC_NAMES if not (REPO / name).is_file()]
     strays = {}
@@ -1703,6 +1676,6 @@ def test_no_module_reads_another_modules_private_name():
         if name not in missing:
             path = REPO / name
             read = _private_reads(path.read_text(encoding="utf-8"), path.relative_to(REPO).parts[:-1])
-            if read - _TODAY_S_TRAINING_HELPERS:
-                strays[name] = sorted(read - _TODAY_S_TRAINING_HELPERS)
+            if read:
+                strays[name] = sorted(read)
     assert (strays, missing) == ({}, []), (strays, missing)
