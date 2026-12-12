@@ -730,7 +730,9 @@ _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inf
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_records.load_set_posterior"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_rounds.round_sets"),
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "orchestrator.build_prior"),
-               # the load of the prior a training on sets of recordings draws from
+               # the build of a typed model's prior on its own kernel, and the load of the prior a training on sets of
+               # recordings draws from
+               ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_prior.build_set_prior"),
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_records.load_training_prior"),
                # a narrowing round on sets of recordings, started, resumed or continued, and the load of a saved
                # observation on sets of recordings, a chain's link
@@ -916,8 +918,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     from core.gui.run.model import Stage
     from core.gui import set_readings
     from core.gui.panels.inference import infer_tab
-    from core.SBI import (set_average, set_checks, set_inference, set_pass_rule, set_predictive, set_records,
-                          set_rounds, set_training)
+    from core.SBI import (set_average, set_checks, set_inference, set_pass_rule, set_predictive, set_prior,
+                          set_records, set_rounds, set_training)
     from tests import _runs
     from tests._fixtures import build_window, qt_app
     qt_app()
@@ -957,6 +959,10 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                          yes)),
         "prior loaded": (inference.prior_panel, orchestrator.build_prior, (cfg, "p1", False), {},
                          ("Prior load", ("inference", "prior"), "Stop loading", (), yes, no, no, no)),
+        "prior built on the model's own kernel": (inference.prior_panel, set_prior.build_set_prior, (cfg,),
+                                                  {"name": "own_prior"},
+                                                  ("Prior build", ("inference", "prior"), "Stop the prior build…",
+                                                   ("prior",), no, yes, no, yes)),
         "prior loaded for a set training": (inference.prior_panel, set_records.load_training_prior,
                                             (None, cfg, "p1"), {},
                                             ("Prior load", ("inference", "prior"), "Stop loading", (), yes, no, no,
@@ -4178,7 +4184,7 @@ def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_widt
     with text_size(factor), _the_look(False), use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
         _controller_on(tmp_path, Clock(_at(9, 18, 0)))
         cfg = typed_cfg()
-        made = _prior_artifact(store, set_records.twin_config(cfg), name="tier1_prior").id
+        made = _prior_artifact(store, cfg, name="tier1_prior").id
         prior = set_records.load_training_prior(store, cfg, made)
         ref = set_posterior_record(store, cfg, prior=made, name="retrain_narrowing_round_of_the_second_of_november").id
         window = build_window()

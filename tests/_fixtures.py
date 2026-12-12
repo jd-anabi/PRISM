@@ -292,9 +292,21 @@ def _gmm_in_box(lows, highs, mask, seed=0, weights=None):
     return torch.distributions.TransformedDistribution(base, T)
 
 
+#: ``_prior_artifact``'s screen when none is named: the mark the stage that builds such a prior writes.
+_AS_BUILT = object()
+#: The built-in models, whose priors today's prior stage screens: the configuration's list of models holds them first,
+#: and every model of one's own registered after them, so the list as it stands is not the built-ins alone.
+_BUILT_IN_MODELS = ("BP", "NADROWSKI", "HOPF")
+
+
 def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, model=None, seed=0,
-                    mask=None):
+                    mask=None, screen=_AS_BUILT):
     """A prior artifact with a real 2-component GMM payload, laid out exactly as build_prior writes it.
+
+    ``screen`` is the mark its body's ``stability`` holds (None for none): by default the one the stage that builds a
+    prior of its model writes, none for a built-in model, whose prior today's prior stage screens, and ``"kernel"`` for
+    a model of one's own, whose prior is screened on its own kernel (core/SBI/set_prior.py). A model of one's own's prior
+    with ``screen=None`` is one an earlier PRISM made.
 
     ``mask`` records a DIFFERENT log-box mask in the manifest than the one the payload's box was
     actually built in. It is the only way to provoke load_prior's log-mask refusal: the mask is
@@ -305,6 +317,8 @@ def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, m
     from core.Helpers import file_manager
     from core.SBI.reparam import nd_log_mask
     from core.SBI.prior_parts import gmm_fingerprint as _gmm_fingerprint, log_params_for as _log_params_for
+    if screen is _AS_BUILT:
+        screen = None if str(model or cfg.model).upper() in _BUILT_IN_MODELS else "kernel"
     keys = keys or list(cfg.params_dict)
     lows = lows or [b[0] for _, b in cfg.params_dict.values()]
     highs = highs or [b[1] for _, b in cfg.params_dict.values()]
@@ -319,7 +333,8 @@ def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, m
         w.body = {"gmm": {"n_components": 2, "param_keys": list(keys),
                           "box": {"nd_lows": [float(v) for v in lows], "nd_highs": [float(v) for v in highs],
                                   "log_mask": recorded}},
-                  "sweep": {}, "stability": {"accepted_sets": None, "iterations": 1}}
+                  "sweep": {}, "stability": {"accepted_sets": None, "iterations": 1,
+                                             **({} if screen is None else {"screen": screen})}}
     return w
 
 
@@ -1703,12 +1718,12 @@ def install_draft(screen, draft) -> None:
 
 
 def typed_cfg(bounds: str = "master.txt"):
-    """A real SimConfig of the typed model, as a draft of it builds one on the bounds file ``bounds`` of its twin's, the
-    Nadrowski model's, folder (the one the Prior step lists for it), CPU device: made while the typed model is
-    registered, as the window registers it as it starts, with its labels; the registration is taken out again after."""
+    """A real SimConfig of the typed model, as a draft of it builds one on the bounds file ``bounds`` of its own folder
+    (the one the Prior step lists for it), CPU device: made while the typed model is registered, as the window registers
+    it as it starts, with its labels; the registration is taken out again after."""
     from core import config
     with models_of_your_own():
-        return sets_draft().make_config(str(config.bounds_folder("NADROWSKI") / bounds), hw=config.cpu_device())
+        return sets_draft().make_config(str(config.bounds_folder(TYPED_MODEL) / bounds), hw=config.cpu_device())
 
 
 def set_posterior_record(store, cfg, *, prior: str, experiment: str = USUAL_EXPERIMENT, name: str = "post",
@@ -1735,8 +1750,8 @@ SET_PRIOR = "tier1_prior"
 def training_of_the_typed_model(tmp_path, monkeypatch, *, view: str = "training", experiment: str = "development",
                                  prior: bool = True):
     """The Training step of the inference screen on its own store: a draft of the typed model trained for
-    ``experiment`` held, its configuration on the twin's file, and, with ``prior``, a prior made for the twin in use as
-    the set training takes it; ``view`` shown and read: (screen, page, cfg, prior)."""
+    ``experiment`` held, its configuration on the model's own master file, and, with ``prior``, a prior made for the
+    model on its own kernel in use as the set training takes it; ``view`` shown and read: (screen, page, cfg, prior)."""
     from core import cli, config
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.SBI import set_records
@@ -1749,7 +1764,7 @@ def training_of_the_typed_model(tmp_path, monkeypatch, *, view: str = "training"
         install_config(screen, cfg)
         loaded = None
         if prior:
-            made = _prior_artifact(default_store(), set_records.twin_config(cfg), name=SET_PRIOR).id
+            made = _prior_artifact(default_store(), cfg, name=SET_PRIOR).id
             loaded = set_records.load_training_prior(default_store(), cfg, made)
             screen.session.inf_prior = loaded
             screen.refresh_gates()

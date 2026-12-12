@@ -93,27 +93,25 @@ def test_a_prior_of_another_model_blocks_and_says_which():
     assert reason_beside(facts, live=False, nothing_to_apply=False) == "Cannot start: this prior is for another model."
 
 
-#: What "Before you start" says of a prior of a model trained on sets of recordings.
-SCREENED = ("info", "The prior is screened by the Nadrowski model's stability screen, which shares this model's "
-                    "parameters, until PRISM screens with the model's own simulator.")
+#: What "Before you start" says of the prior of a typed model, screened on its own kernel.
+SCREENED = ("info", "The prior is screened by the model's own simulator, each parameter under its own name.")
 
 
-def test_before_you_start_says_the_prior_is_screened_by_the_twin():
-    """For a model trained on sets of recordings, whose prior its twin's stability screen screens, a build says so; a
-    saved prior made for the twin is no prior of another model: it loads, and says so too, beside what its file and its
-    sets say; one made for the model itself loads and says nothing of the twin; one made for any other model still
-    blocks. A model with no twin says nothing of one."""
-    typed = dict(model="HAIRBUNDLEGATINGSPRING3D", twin="NADROWSKI")
+def test_before_you_start_says_the_prior_is_screened_by_the_models_own_simulator():
+    """For a typed model, whose prior is screened on its own simulation kernel, a build says so; so does a saved prior
+    made for the model itself, beside what its file and its sets say; one made for any other model, the built-in model
+    whose parameters it shares among them, blocks, saying which, and says nothing of the screen. A built-in model's
+    prior says nothing of it."""
+    typed = dict(model="HAIRBUNDLEGATINGSPRING3D", own_screen=True)
     built = prior_facts(**BUILD, **typed)
     assert SCREENED in _said(built) and not any(fact.blocks for fact in built)
-    twins = prior_facts(**{**SAVED, **typed, "record_model": "NADROWSKI"}, sets_of_prior=[])
-    assert _said(twins) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED,
-                            ("info", "No saved simulation set was made with this prior.")]
-    assert not any(fact.blocks for fact in twins)
-    own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"})
-    assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected.")]
-    other = prior_facts(**{**SAVED, **typed, "record_model": "BP"})
-    assert _said(other) == [("err", "This prior was made for the model BP.")]
+    own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"}, sets_of_prior=[])
+    assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED,
+                          ("info", "No saved simulation set was made with this prior.")]
+    assert not any(fact.blocks for fact in own)
+    for other, words in (("NADROWSKI", "Nadrowski"), ("BP", "BP")):
+        said = _said(prior_facts(**{**SAVED, **typed, "record_model": other}))
+        assert said == [("err", f"This prior was made for the model {words}.")], said
     assert SCREENED not in _said(prior_facts(**BUILD, model="NADROWSKI"))
     assert SCREENED not in _said(prior_facts(**SAVED))
 

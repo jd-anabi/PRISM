@@ -416,11 +416,10 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
     of the steps nor of the plans."""
     from types import SimpleNamespace
     from PySide6.QtCore import QSettings
-    from core import orchestrator
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import settings as st
     from core.gui.run.controller import controller
-    from core.SBI import set_average, set_records
+    from core.SBI import set_average, set_prior, set_records
     from tests._fixtures import TYPED_MODEL, build_run_host, build_window, typed_cfg, write_set_observation
     from tests._runs import Clock, StandIn, at, controller_on, running, turn_until
     app = qt_app()
@@ -452,15 +451,15 @@ def test_the_written_keys_are_exactly_the_remembered_table(tmp_path, monkeypatch
         assert [st.settings().value(key) for key in typed] == ["", ""], "a plan was remembered with none in use"
         prior_page.show_view("build")
         prior_page.bounds_picker.restore_key("master.txt")
-        prior_page.names.name.setText("twins_prior")
+        prior_page.names.name.setText("own_prior")
         prior_page.read_facts()
         built = StandIn(word="Prior build")
-        monkeypatch.setattr(orchestrator, "build_prior", built)
+        monkeypatch.setattr(set_prior, "build_set_prior", built)
         monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: SimpleNamespace(
-            kind="prior", id=ref, name="twins_prior", manifest=None))
+            kind="prior", id=ref, name="own_prior", manifest=None))
         prior_page.main_pressed()
         assert built.started.wait(5) and at_the_moment() == [], "a prior's build wrote as it started"
-        built.release(SimpleNamespace(kind="prior", id="20261008T120000", name="twins_prior", manifest=None))
+        built.release(SimpleNamespace(kind="prior", id="20261008T120000", name="own_prior", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert at_the_moment() == ["inference_sets/bounds", "inference_sets/prior", *typed]
         assert st.settings().value("inference_sets/prior") == "20261008T120000"
@@ -1021,8 +1020,8 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     from core.gui import settings as st
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
-    from core.SBI import set_records
-    from tests._fixtures import install_draft, qt_app, sets_draft, todays_draft
+    from core.SBI import set_prior, set_records
+    from tests._fixtures import TYPED_MODEL, install_draft, qt_app, sets_draft, todays_draft
     from tests._runs import Clock, StandIn, at, controller_on, turn_until
     app = qt_app()
     controller_on(tmp_path, Clock(at(8, 12, 4)))
@@ -1030,7 +1029,8 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     install_draft(screen, sets_draft())
     page = screen.prior_panel
     stand_in = StandIn(word="Prior build")
-    monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+    monkeypatch.setattr(set_prior, "build_set_prior", stand_in)          # the typed model's, on its own kernel
+    monkeypatch.setattr(orchestrator, "build_prior", stand_in)           # a built-in model's, by today's stage
     monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: SimpleNamespace(
         kind="prior", id=ref, name="", manifest=None))
     older = ("inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior")
@@ -1050,7 +1050,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     stand_in.release(SimpleNamespace(kind="prior", id="20261008T120400", name="retrain_prior", manifest=None))
     turn_until(app, lambda: not controller().is_live(), 10.0)
     assert remembered() == ("master_tier1.txt", "20261008T120400")
-    assert screen.session.cfg.sources["bounds"] == str(bounds_folder("nadrowski") / "master_tier1.txt")
+    assert screen.session.cfg.sources["bounds"] == str(bounds_folder(TYPED_MODEL) / "master_tier1.txt")
     page.typed_tick.setChecked(True)
     page.names.name.setText("retrain_prior_2")
     page.read_facts()
@@ -1108,9 +1108,8 @@ _LAST_PLAN = "# Prior\nbounds = master_tier1.txt\n\n# Training\ntrainings = 4\n"
 
 
 def _last_time(store, tmp_path, monkeypatch, **changed) -> dict:
-    """What a launch before this one left, as a training on sets of recordings leaves it: an unnamed prior made for
-    Nadrowski, the built-in model the typed model shares its parameters with, on master.txt over the typed model's
-    parameters; a posterior zz_retrain of a training on sets of recordings of the typed model from it, for the
+    """What a launch before this one left, as a training on sets of recordings leaves it: an unnamed prior made for the
+    typed model on its own kernel, on its own master.txt; a posterior zz_retrain of a training on sets of recordings of the typed model from it, for the
     experiment development; an observation zz_cell of sets of recordings of the typed model; a plan zz_last in the
     test's own folder of plans of the typed model; each remembered as in use last time. ``changed`` names keys of the
     settings file to write otherwise (None leaves one out). The records, the plans folder and what was written, by
@@ -1120,8 +1119,8 @@ def _last_time(store, tmp_path, monkeypatch, **changed) -> dict:
     from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _prior_artifact, set_posterior_record, typed_cfg,
                                  write_observation)
     cfg = typed_cfg()
-    prior = _prior_artifact(store, cfg, name="", model="NADROWSKI").id
-    posterior = set_posterior_record(store, cfg, prior=prior, name="zz_retrain", prior_model="NADROWSKI").id
+    prior = _prior_artifact(store, cfg, name="").id
+    posterior = set_posterior_record(store, cfg, prior=prior, name="zz_retrain").id
     observation = write_observation(store, cfg, name="zz_cell", mode="sets")
     plans = tmp_path / "plans"
     window_plans.model_folder(plans, TYPED_MODEL).mkdir(parents=True)
@@ -1166,6 +1165,7 @@ def _rewrite_manifest(store, kind: str, ident: str, change) -> None:
 _PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a model of today's design", "no model",
                 "the experiment gone", "the bounds file gone", "the bounds file renamed in case alone",
                 "the prior deleted", "a prior made on another bounds file", "a prior made for another model",
+                "a prior of the model an earlier PRISM made", "a prior the built-in model's screen made over its box",
                 "a posterior of another prior", "a posterior of today's design",
                 "a posterior for another experiment", "a posterior of another model", "the observation deleted",
                 "an observation of today's design", "an observation of another model",
@@ -1179,16 +1179,16 @@ _PICKS_CASES = ["everything", "a model of your own whose file was deleted", "a m
 def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, monkeypatch, typed_listed):
     """What was in use last time, each left out when it can no longer be found as it was used: the model, while a
     training on sets of recordings trains it, else nothing at all; the experiment, while the model's folder of
-    experiments holds it at its top; the bounds file, while the folder of bounds files the model is configured from,
-    its twin's, lists it by exactly that name; the prior, while the bounds file stands and its record, made on that very
-    file for the model or for the built-in model
-    it shares its parameters with, can be read; the posterior, while the prior and the experiment stand and its record
+    experiments holds it at its top; the bounds file, while the model's own folder of bounds files lists it by exactly
+    that name; the prior, while the bounds file stands and its record, made on that very file for the model by this
+    PRISM, on the model's own kernel, can be read (one an earlier PRISM made, the built-in model's that the typed model
+    shares its parameters with among them, is left out); the posterior, while the prior and the experiment stand and its record
     is a training on sets of recordings of the model from that prior for that experiment; the observation, while the
     posterior stands and its record is one of sets of recordings of the model over the prior's parameters in their
     order, which the prior's record names; the plan, while its file is there, found without regard to case and named
     as the folder lists it, and has no problem. Each is
-    read from the model's own places: its folder of experiments, the folder of bounds files it is configured from, its
-    records and its folder of plans."""
+    read from the model's own places: its folder of experiments, its folder of bounds files, its records and its folder
+    of plans."""
     from core import config
     from core.gui import remembered
     from tests._fixtures import (TYPED_MODEL, _nad_cfg, _posterior_artifact, _prior_artifact, set_posterior_record,
@@ -1217,7 +1217,13 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     held = _last_time(store, tmp_path, monkeypatch, **changed)
     folder, cfg = _plans_of(held, TYPED_MODEL), held["cfg"]
     if case == "a prior made on another bounds file":
-        other = _prior_artifact(store, typed_cfg("master_tier1.txt"), name="zz_tier1", model="NADROWSKI").id
+        other = _prior_artifact(store, typed_cfg("master_tier1.txt"), name="zz_tier1").id
+        remembered.put(remembered.SETS_PRIOR_KEY, other)
+    elif case == "a prior of the model an earlier PRISM made":
+        other = _prior_artifact(store, cfg, name="zz_earlier", screen=None).id
+        remembered.put(remembered.SETS_PRIOR_KEY, other)
+    elif case == "a prior the built-in model's screen made over its box":
+        other = _prior_artifact(store, cfg, name="zz_twin", model="NADROWSKI").id
         remembered.put(remembered.SETS_PRIOR_KEY, other)
     elif case == "a prior made for another model":
         other = _prior_artifact(store, cfg, name="zz_hopf", model="HOPF").id
@@ -1275,6 +1281,8 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
         "the prior deleted": up_to_the_bounds,
         "a prior made on another bounds file": up_to_the_bounds,
         "a prior made for another model": up_to_the_bounds,
+        "a prior of the model an earlier PRISM made": up_to_the_bounds,
+        "a prior the built-in model's screen made over its box": up_to_the_bounds,
         "a posterior of another prior": up_to_the_prior,
         "a posterior of today's design": up_to_the_prior,
         "a posterior for another experiment": up_to_the_prior,

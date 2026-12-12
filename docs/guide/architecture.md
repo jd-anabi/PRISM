@@ -284,7 +284,8 @@ when it holds nothing but a docstring.
   variable is finite at the horizon's end, which a plain step makes the same as finite at every step;
   a seed draws the whole build. Its record is a `prior` whose body's `stability` marks the screen
   (`"screen": "kernel"`) and the simulator, read back by `store.load_prior`. A bounds file of another
-  model's folder, the twin's among them, is refused under the bounds. No front end runs it yet.
+  model's folder, that of the built-in model whose parameters the typed 3D model shares among them, is
+  refused under the bounds. The window's Prior step runs it for a typed model.
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
@@ -516,10 +517,11 @@ when it holds nothing but a docstring.
 - `panels/inference/config_tab.py`: step 1, Model and options: the model, its options, the units
   (the model's file, units typed, or a units file of any folder) and the plan row.
 - `panels/inference/prior_tab.py`: step 2, Prior, in two views (a saved prior; a new one), which builds
-  the configuration as it reads and dispatches `build_prior`; for a model trained on sets of recordings
-  it lists the twin's bounds files, builds the twin's prior on `set_records.twin_config` and reads the
-  prior in use, built or saved, by `set_records.load_training_prior`, importing the set path only as
-  such a build or load runs.
+  the configuration as it reads and dispatches `build_prior`; for a typed model it lists the model's
+  own bounds files, builds its prior on its own kernel (`set_prior.build_set_prior`) and reads the
+  prior in use, built or saved, by `set_records.load_training_prior`, a saved one an earlier PRISM made
+  said so and not loaded (`core.artifacts.earlier`), importing the set path only as such a build or
+  load runs.
 - `panels/inference/posterior_tab.py`: step 3, Training, in two views (a training; a saved
   posterior): the form of an averaged training on sets of recordings, which dispatches
   `set_average.train_averaged_sets`, the list of kept trainings and of averages to continue, the
@@ -1182,7 +1184,7 @@ stage without freezing, shows its output and stops it.
   at its module's top, so that only a press reaches the drives of an experiment
   (`tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
   names the window's seven files that do, and where): the Prior step's build and
-  load call `set_records.twin_config` and `set_records.load_training_prior`; the Training step
+  load call `set_prior.build_set_prior` and `set_records.load_training_prior`; the Training step
   dispatches `set_average.train_averaged_sets`, or `set_average.average_sets` for **Average these**;
   the Checks step `set_pass_rule.pass_rule_sets`, `set_checks.step_check_sets`,
   `set_checks.input_use_sets`, `set_training.time_sets` and, for the card test,

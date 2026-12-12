@@ -18,15 +18,15 @@ record's facts and the candidate are read again once the run has ended.
 A plan's bounds file is selected by its fill when the model on step 1's form is the one applied; else it waits, and the
 model step 1 applies next has it selected by name in that model's folder.
 
-A MODEL TRAINED ON SETS OF RECORDINGS (``core.SBI.set_models``) has its prior screened by its twin's stability screen,
-the built-in model it shares its parameters with, until PRISM screens with the model's own simulator. That screen hands
-its model the box's columns by their place in the twin's own order, so the list stands in the twin's folder of bounds
-files, whose files keep that order, and says why under itself; a build runs the prior stage for the twin over the box
-of the file selected (``set_records.twin_config``), and the prior it makes, like a saved one, made for the twin or for
-the model, comes into use read as the model's set training takes it (``set_records.load_training_prior``). The set path
-is imported only as such a build or load runs. The bounds file and the prior that came into use are remembered for the
-new design, a draft that trains for an experiment; a draft of today's design, which no press of the window applies
-any more and only a test holds, remembers neither.
+The list stands in the model's own folder of bounds files. A TYPED MODEL (``core.SBI.set_models.is_typed``), a model of
+one's own with a parameter to infer, has its prior screened on its own simulation kernel, each parameter under its own
+name whatever the file's order: a build runs ``core.SBI.set_prior.build_set_prior`` on the box of the file selected,
+and the prior it makes, like a saved one, comes into use read as the model's set training takes it
+(``set_records.load_training_prior``), which refuses a prior made by an earlier PRISM; a saved prior of the model that
+an earlier PRISM made is said to be one, and not loaded. The set path is imported only as such a build or load runs.
+A built-in model's prior, which only a test's draft asks for now, is built and loaded by today's prior stage. The
+bounds file and the prior that came into use are remembered for the new design, a draft that trains for an experiment;
+a draft of today's design, which no press of the window applies any more and only a test holds, remembers neither.
 """
 import math
 import sys
@@ -38,13 +38,13 @@ from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 
 from core import config, orchestrator
 from core.artifacts import default_store
+from core.artifacts.earlier import refused_as_earlier, todays_design
 from core.artifacts.provenance import file_ref
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
 from core.SBI import set_models, training_checkpoint
 
 from ... import plans, record_words, settings, style, texts
-from ...chain import model_label
 from ...reported import reported
 from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
@@ -88,9 +88,6 @@ GO_TO_TRAINING = "Go to Training"
 KEPT = "kept from last time"
 UNITS = "model time units"
 SAVED_WITHOUT_NAME = "It was saved without its name: '{}' was taken while the run was going."
-#: Under the list of a model whose prior its twin's stability screen screens: why the list holds the twin's files.
-TWIN_FILES_TEXT = ("The {} model's bounds files: its stability screen, which screens this model's prior, takes the "
-                   "parameters by their place in its own order, which its files keep and this model's own files do not.")
 #: After a build for a model trained on sets of recordings whose prior its training cannot take, the record saved.
 NOT_TAKEN_TEXT = "The prior was saved, but a training on sets of recordings of this model cannot take it: {}"
 _FORCE_SCALE_WHY = ("reads a spontaneous recording only, where no drive acts: f_scale cannot change what is observed, "
@@ -121,6 +118,9 @@ _KNOB_RULES = (
 )
 #: The rows only a build reads: the seven settings and the limits typed by hand.
 _BUILD_ROWS = ("bounds_typed", *(key for key, _ in _KNOB_RULES))
+#: The keywords of the build on a typed model's own kernel (``set_prior.build_set_prior``) that name three of the
+#: settings otherwise than their field keys do: the sweep's candidates a round, the sets that stop the walk, its step.
+_KERNEL_KEYWORDS = {"sweep_batch": "global_batch_size", "max_sets": "n_max", "walk_step": "step"}
 
 # Where the window shows this step's runs: Parameter inference, its step Prior.
 _PLACE = ("inference", "prior")
@@ -138,9 +138,8 @@ def _rule_words(minimum) -> str:
 
 
 def bounds_folder_of(model) -> Path:
-    """The folder of bounds files the list stands in for ``model`` and a configuration of it is built from: its twin's
-    for a model whose prior its twin's stability screen screens (``set_models.bounds_model``), else its own."""
-    return config.bounds_folder(set_models.bounds_model(model))
+    """The folder of bounds files the list stands in for ``model`` and a configuration of it is built from: its own."""
+    return config.bounds_folder(model)
 
 
 def bounds_in_use(cfg) -> "str | None":
@@ -166,9 +165,10 @@ def _named(key: str) -> str:
 
 def _opening_model() -> str:
     """The model whose folder the list of bounds files shows until step 1 applies one (``bounds_folder_of``): the model
-    step 1 opens on, the first a training on sets of recordings trains, else Nadrowski."""
+    step 1 opens on, the first a training on sets of recordings trains; "" while none is, whose folder no model has,
+    so that the list holds nothing."""
     listed = set_models.trainable_models()
-    return listed[0] if listed else "NADROWSKI"
+    return listed[0] if listed else ""
 
 
 def recorded_file(bounds) -> "str | None":
@@ -291,7 +291,7 @@ class PriorPanel(StepPage):
         self._dispatched_key = None              # what that candidate was built from: a file by when it was written
         self._held_at = (None, None)             # the configuration in use and when its bounds file was written then
         self._made = None                        # the prior a run of this page returned, until the run has ended
-        self._for_a_set_training = False         # the run in hand builds the twin's prior for a set training
+        self._for_a_set_training = False         # the run in hand builds a typed model's prior for its set training
         self._not_taken = ""                     # why the prior that run made cannot be taken, until the run has ended
         self._bounds_pick = ("", "")             # the model and the bounds file that came into use last
         self._kept_pick = None                   # the same, as the settings file gave it, until a model is applied
@@ -314,8 +314,6 @@ class PriorPanel(StepPage):
         self.bounds_picker.combo.currentIndexChanged.connect(self._bounds_chosen)
         self.typed_tick.toggled.connect(self._typed_toggled)
         form.add("bounds", self.bounds_picker.combo, help_text=HELP["bounds_source"])
-        self.twin_line = form.add_sentence("", under="bounds")
-        self._say_the_twin(opening)
         self.gone_line = form.add_sentence("", under="bounds")
         self.gone_line.setVisible(False)
         self.waiting_line = form.add_sentence("", under="bounds")
@@ -355,17 +353,10 @@ class PriorPanel(StepPage):
     def _draft(self):
         return getattr(getattr(self._screen, "session", None), "draft", None)
 
-    def _twin(self) -> "str | None":
-        """The built-in model whose stability screen screens the prior of the model applied, for a model trained on sets
-        of recordings; None for any other, and with nothing applied."""
-        return set_models.twin_of(getattr(self._draft(), "model", None))
-
-    def _say_the_twin(self, model) -> None:
-        """Under the list, for a model whose prior its twin's stability screen screens, why the list holds the twin's
-        bounds files; nothing for any other model."""
-        twin = set_models.twin_of(model)
-        self.twin_line.set_text(TWIN_FILES_TEXT.format(model_label(twin)) if twin else "")
-        self.twin_line.setVisible(twin is not None)
+    def _on_its_kernel(self) -> bool:
+        """Whether the model applied is typed (``set_models.is_typed``): its prior screened on its own kernel and read
+        as its set training takes it. False for a built-in model, and with nothing applied."""
+        return set_models.is_typed(getattr(self._draft(), "model", None))
 
     def _held(self) -> tuple:
         """The configuration and the prior the step holds, or ``(None, None)``: the one is held only with the other."""
@@ -478,7 +469,7 @@ class PriorPanel(StepPage):
 
     def _on_the_plans_folder(self) -> bool:
         """Whether the list stands in the folder of the model a plan's file that waits was filled for, else of the model
-        on step 1's form: with nothing applied the list stands in Nadrowski's."""
+        on step 1's form: with nothing applied the list stands in the folder of the model step 1 opens on."""
         shown = getattr(getattr(self._screen, "config_panel", None), "model_combo", None)
         model = self._pending_model or (shown.currentText() if shown is not None else None)
         return model is not None and Path(self.bounds_picker.base_path) == bounds_folder_of(model)
@@ -577,7 +568,8 @@ class PriorPanel(StepPage):
         return prior_facts(
             view=self.view, needs=self._draft() is None, bounds_error=bounds_error, bounds_blocks=bounds_blocks,
             prior_error=prior_error, prior_blocks=prior_blocks, record_model=read.get("record_model"),
-            model=getattr(self._draft(), "model", None), twin=self._twin(), built_on=read.get("built_on"),
+            model=getattr(self._draft(), "model", None), own_screen=self._on_its_kernel(),
+            built_on=read.get("built_on"),
             selected=_named(self.bounds_picker.key()),
             edited=read.get("edited", False),
             same_box=read.get("same_box", True), sets_of_prior=read.get("sets_of_prior"),
@@ -756,6 +748,9 @@ class PriorPanel(StepPage):
         except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
             self._read["prior_error"] = f"The prior cannot be read: {type(error).__name__}: {error}"
             return
+        if self._on_its_kernel() and todays_design(manifest):
+            self._read["prior_error"] = str(refused_as_earlier("prior", manifest.name or manifest.id))
+            return
         recorded = (manifest.inputs or {}).get("bounds")
         self._read["record_model"] = (manifest.config or {}).get("model")
         self._read["built_on"] = recorded_file(recorded)
@@ -887,15 +882,13 @@ class PriorPanel(StepPage):
         self._a_stop_joined()
 
     def on_draft_set(self, draft) -> None:
-        """Step 1 applied: the list of bounds files points at the folder a configuration of the model is built from (its
-        own, or its twin's for a model whose prior its twin's stability screen screens, said under the list), its
-        selection kept where that folder holds it, else the file that came into use last for this model, which is said
+        """Step 1 applied: the list of bounds files points at the folder a configuration of the model is built from, its
+        own, its selection kept where that folder holds it, else the file that came into use last for this model, which is said
         when it has gone; a plan's bounds file that waits, which waits only for the model it was filled for, is selected
         by its name in that folder before either, and said in the plan's words when it is not there; for another model
         it is let go, unsaid; the limits typed by hand follow."""
         model = getattr(draft, "model", None)
-        folder = bounds_folder_of(model) if model else config.bounds_folder("nadrowski")
-        self._say_the_twin(model)
+        folder = bounds_folder_of(model if model else _opening_model())
         pending = self._pending if self._pending_model == model else None
         self._stop_waiting()
         key = self.bounds_picker.key() if Path(folder) == Path(self.bounds_picker.base_path) else ""
@@ -1031,22 +1024,23 @@ class PriorPanel(StepPage):
             self._dispatch_load(candidate, key)
 
     def _dispatch_build(self, cfg, kwargs: dict) -> bool:
-        """The build on ``cfg``: for a model whose prior its twin's stability screen screens, the prior stage run for the
-        twin over ``cfg``'s box, its prior read back as the model's set training takes it when it returns; else on
-        ``cfg`` itself. True when its run was started."""
-        self._for_a_set_training = self._twin() is not None
+        """The build on ``cfg``: for a typed model, on its own kernel (``set_prior.build_set_prior``), its prior read
+        back as the model's set training takes it when it returns; else by today's prior stage. True when its run was
+        started."""
+        self._for_a_set_training = self._on_its_kernel()
         if self._for_a_set_training:
-            from core.SBI import set_records
-            cfg = set_records.twin_config(cfg)
+            from core.SBI import set_prior
+            kwargs = {_KERNEL_KEYWORDS.get(key, key): value for key, value in kwargs.items()}
+            return self.dispatch(set_prior.build_set_prior, cfg, provide_fig_sink=True, on_result=self._on_prior,
+                                 **kwargs)
         return self.dispatch(orchestrator.build_prior, cfg, None, True, provide_fig_sink=True, on_result=self._on_prior,
                              **kwargs)
 
     def _dispatch_load(self, cfg, ref: str) -> bool:
-        """The load of the saved prior ``ref`` with ``cfg``: for a model whose prior its twin's stability screen screens,
-        as the model's set training takes it, made for the twin or for the model; else as the prior stage loads it.
-        True when its run was started."""
+        """The load of the saved prior ``ref`` with ``cfg``: for a typed model, as the model's set training takes it;
+        else as today's prior stage loads it. True when its run was started."""
         self._for_a_set_training = False
-        if self._twin() is not None:
+        if self._on_its_kernel():
             from core.SBI import set_records
             return self.dispatch(set_records.load_training_prior, default_store(), cfg, ref, on_result=self._on_prior)
         return self.dispatch(orchestrator.build_prior, cfg, ref, False, provide_fig_sink=True, on_result=self._on_prior)
@@ -1078,12 +1072,16 @@ class PriorPanel(StepPage):
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
         """The prior's build, which writes a prior; or its load, which writes nothing, keeps no file and stops
-        without a question: the prior stage's third argument says which, as the stage reads it, and the load a set
-        training's prior is read by is a load."""
+        without a question: the build on a typed model's own kernel is a build; the load a set training's prior is read
+        by is a load; and today's prior stage's third argument says which, as the stage reads it."""
         held = sys.modules.get("core.SBI.set_records")
         if held is not None and fn is getattr(held, "load_training_prior", None):
             return RunSpec("Prior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
                            stop_asks=False)
+        kernel = sys.modules.get("core.SBI.set_prior")
+        if kernel is not None and fn is getattr(kernel, "build_set_prior", None):
+            return RunSpec("Prior build", _PLACE, name=kwargs.get("name", ""), stop_button="Stop the prior build…",
+                           kinds=("prior",))
         if fn is not orchestrator.build_prior:
             return super().run_spec(fn, *args, **kwargs)
         if args[2]:
@@ -1094,10 +1092,10 @@ class PriorPanel(StepPage):
 
     def _on_prior(self, payload) -> None:
         """The run returned its prior, while it is still live: the prior and the candidate it was made on come into
-        use, and nothing is read until the run has ended. A build for a model trained on sets of recordings returns the
-        prior it made for the twin, which comes into use read as the model's set training takes it; one that training
-        cannot take, refused or failing any other way as it is read, stays saved, not in use, and why is said when the
-        run has ended."""
+        use, and nothing is read until the run has ended. A build for a typed model returns the prior it made on the
+        model's own kernel, which comes into use read as the model's set training takes it; one that training cannot
+        take, refused or failing any other way as it is read, stays saved, not in use, and why is said when the run has
+        ended."""
         if self._for_a_set_training:
             from core.SBI import set_records
             try:

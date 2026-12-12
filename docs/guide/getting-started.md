@@ -174,11 +174,10 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    file ([Run plans](recordings.md#run-plans)).
 2. **Prior.** Choose a bounds file, give the prior a Name, and press **Build a new prior**, which
    runs the stability sweep and fits the prior. **Use a saved prior instead…** switches the page to
-   its list of saved priors, and **Load this prior** loads the one you chose. For the typed 3D model
-   the list holds the built-in Nadrowski model's bounds files, and the line under it says why: the
-   prior is made for Nadrowski, which shares the model's parameters, and screened by Nadrowski's
-   stability screen, which takes the parameters in Nadrowski's order, until PRISM screens with the
-   model's own simulator; **Before you start** says so too.
+   its list of saved priors, and **Load this prior** loads the one you chose. The list holds the
+   model's own bounds files, and the prior is screened by the model's own simulator, each parameter
+   under its own name, as **Before you start** says; a saved prior an earlier PRISM made is said so
+   and not loaded.
 3. **Training.** Set how many trainings to average (1 to 8) and the time for each, give the
    posterior a Name, and press **Start training**. Each training, from a seed of its own, trains on
    recordings simulated afresh at every pass, for the experiment and with the statistic sets step 1

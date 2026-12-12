@@ -297,7 +297,7 @@ def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
     type(inf.session.cfg).params_dict = {"k": (None, (0.01, 5.0))}      # a parameter, with its limits
     inf.session.draft = type("D", (), {"make_config": lambda self, **kw: inf.session.cfg, "model": "NADROWSKI"})()
     pp.show_view("build")
-    pp.bounds_picker.restore_key("master.txt")
+    pp.bounds_picker.repoint(_cfg.bounds_folder("NADROWSKI"), "master.txt")    # the draft's model's folder
     pp.names.name.setText("forwarded_knobs_prior")
     pp.names.note.setText("from the master file")
     rows = pp.form.rows
@@ -426,7 +426,7 @@ def test_config_units_control_declares_units_and_validates_them(typed_listed):
     draft = screen.session.draft
     assert draft is not None and draft.units_override == ("nm", "s", "pN", "Hz")
 
-    bounds = bounds_folder("NADROWSKI") / "master.txt"      # the typed model is configured on its twin's files
+    bounds = bounds_folder(TYPED_MODEL) / "master.txt"      # the typed model is configured on its own files
     if bounds.exists():
         cfg = draft.make_config(str(bounds))
         assert (cfg.time_unit, cfg.freq_unit) == ("s", "Hz")
@@ -1028,6 +1028,7 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
     step reintroducing the call."""
     import types
     import core.gui.panels.inference as inference_pkg
+    from core import config
     from core.gui.session import SbiSession
     from core.refusals import Refusal
     from tests._fixtures import all_asked, forget_asked, qt_app
@@ -1037,7 +1038,7 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
     pp = inf.prior_panel
     reached = []
     pp.dispatch = lambda fn, *a, **k: reached.append(("dispatched", fn))
-    pp.bounds_picker.restore_key("master.txt")
+    pp.bounds_picker.repoint(config.bounds_folder("NADROWSKI"), "master.txt")   # the drafts' model's folder
     pp.names.name.setText("retrain_prior")
 
     def _refusing(bounds_path=None, *, bounds_dicts=None):
@@ -1284,8 +1285,8 @@ def test_the_prior_page_opens_on_the_saved_view_when_a_prior_exists(store, tmp_p
 
 
 def test_a_remembered_file_gone_shows_no_selection_and_says_so(store, typed_listed, monkeypatch):
-    """The bounds file that came into use last is put back as the choice of the folder its model is configured from
-    (the typed model's twin's) once step 1 applies that model, said to be kept from last time; one no longer in the
+    """The bounds file that came into use last is put back as the choice of its model's own folder once step 1 applies
+    that model, said to be kept from last time; one no longer in the
     folder is selected not at all, never the first file, and the page says it has gone. Another model applied says
     nothing of it."""
     from core.gui import settings as st
@@ -1432,26 +1433,24 @@ def test_what_the_bounds_file_is_is_said_under_its_list(name, store, typed_liste
     page.read_facts()
     said = page.file_line.plain_text()
     if name == "master.txt":
-        assert said.startswith("13 parameters: 10 of the model (k, lam, f_max, tau, tau_c, s, delta_E, beta, n, temp) "
+        assert said.startswith("13 parameters: 10 of the model (k, n, beta, f_max, s, lam, temp, tau, tau_c, delta_E) "
                                "and 3 scales (x_scale, t_scale, f_scale). It has a forcing section."), said
     else:
         assert "It has no forcing section." in said, said
     assert "kind of observation" not in said and page.file_line.isVisibleTo(page), said
 
 
-def _twin_folder_in(tmp_path, monkeypatch) -> Path:
-    """A copy of the folder of bounds files the typed model is configured from, its twin's, made under ``tmp_path`` and
-    taken for that folder by the window for the test, so that a test can save a file of its own among them."""
+def _own_folder_in(tmp_path, monkeypatch) -> Path:
+    """A copy of the typed model's own folder of bounds files, made under ``tmp_path`` and taken for that folder by the
+    window for the test, so that a test can save a file of its own among them."""
     import shutil
     from core import config
-    from core.SBI import set_models
-    twin = set_models.twin_of(TYPED_MODEL)
-    real = config.bounds_folder(twin)
-    folder = tmp_path / "twin_bounds"
+    real = config.bounds_folder(TYPED_MODEL)
+    folder = tmp_path / "own_bounds"
     shutil.copytree(real, folder)
     own = config.bounds_folder
     monkeypatch.setattr(config, "bounds_folder",
-                        lambda model: folder if str(model).lower() == str(twin).lower() else own(model))
+                        lambda model: folder if str(model).lower() == TYPED_MODEL.lower() else own(model))
     return folder
 
 
@@ -1466,7 +1465,7 @@ def test_a_malformed_bounds_file_is_refused_beside_the_list(line, said, tmp_path
     own words, as an "Error." that greys the build, and nothing raises. Ticked, the limits typed by hand start from the
     file, the line it could not read blank, and say so under the tick; another file mends both. The files stand among
     those of the folder the typed model is configured from."""
-    folder = _twin_folder_in(tmp_path, monkeypatch)
+    folder = _own_folder_in(tmp_path, monkeypatch)
     screen, page = _prior_step()
     master = (folder / "master.txt").read_text(encoding="utf-8")
     (folder / "broken.txt").write_text(master.replace("k in (0.01, 5)", line), encoding="utf-8")
@@ -1501,7 +1500,7 @@ def test_a_bounds_line_the_reader_cannot_read_is_refused_beside_the_list_in_the_
     naming the line, and the page says that refusal under the list, as an "Error." that greys the build: the file was
     used as though the line were not there, a parameter short. A line that holds a parameter with limits no rule
     allows is said in the page's own words before the configuration is built (the test above)."""
-    folder = _twin_folder_in(tmp_path, monkeypatch)
+    folder = _own_folder_in(tmp_path, monkeypatch)
     screen, page = _prior_step()
     master = (folder / "master.txt").read_text(encoding="utf-8")
     (folder / "broken.txt").write_text(master.replace("k in (0.01, 5)", "k 0.01 5"), encoding="utf-8")
@@ -1897,7 +1896,7 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
         monkeypatch.setattr(set_average, "train_averaged_sets", stand_in)
         install_draft(screen, sets_draft())               # step 1 applied on the new design: a training on sets
         typed = typed_cfg()
-        made = _prior_artifact(default_store(), set_records.twin_config(typed), name="retrain_prior_sets").id
+        made = _prior_artifact(default_store(), typed, name="retrain_prior_sets").id
         screen.session = SbiSession(draft=screen.session.draft, cfg=typed,
                                     inf_prior=set_records.load_training_prior(default_store(), typed, made))
         screen.refresh_gates()
@@ -2681,8 +2680,8 @@ def test_the_units_line_is_sorted_and_names_the_file(monkeypatch, typed_listed):
 @contextlib.contextmanager
 def _inference_on_sets(tmp_path, monkeypatch, *, narrowed: bool = False, mode: str = "recordings"):
     """The Inference step of the inference screen on its own store, the typed model's draft and configuration held, a
-    prior made for its twin and a set posterior trained from it for the development experiment held as a load holds
-    one (narrowed around the observation of digest 0123456789abcdef with ``narrowed``), the bench experiments written
+    prior made for it on its own kernel and a set posterior trained from it for the development experiment held as a
+    load holds one (narrowed around the observation of digest 0123456789abcdef with ``narrowed``), the bench experiments written
     to a folder of the test's own, ``mode`` chosen, then read: (screen, page, cfg, posterior, the bench folder)."""
     from types import SimpleNamespace
     from core import config, experiments
@@ -3106,8 +3105,8 @@ def test_the_observations_predictive_check_is_offered_and_read_as_informing(tmp_
 @contextlib.contextmanager
 def _round_on_sets(tmp_path, monkeypatch, *, members: int = 0, narrowed: bool = False):
     """The Narrowing round step of the inference screen on its own store: the typed model's draft and configuration
-    held, a prior made for its twin, and a set posterior trained from it for the development experiment held as a load
-    holds one, the average tier1_avg of ``members`` trainings when ``members`` says so, else dev_long alone (narrowed
+    held, a prior made for it on its own kernel, and a set posterior trained from it for the development experiment held
+    as a load holds one, the average tier1_avg of ``members`` trainings when ``members`` says so, else dev_long alone (narrowed
     around the observation of digest 0123456789abcdef with ``narrowed``); in the store two observations on sets of
     recordings, cell_a of that digest and cell_b of another, each two recordings of 2 s, and one of today's design,
     todays_cell; then read: (screen, page, cfg, prior, posterior, the observations' ids by their names)."""

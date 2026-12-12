@@ -221,9 +221,8 @@ wall_s = 21600                 # Time for each training
   file at the top of the model's folder of experiments, without `.json`; `sets` is written as the
   command line's `--set` is, one after another with a space between (`generic` for the generic
   numbers whole, `generic=spectrum,peak` for some of their groups, `generic features` for both sets,
-  `none` for the learned part alone); `bounds` is the name of a file in the folder of bounds files the
-  model is configured from, for the typed 3D model its twin's, Nadrowski's (a sub-folder is written
-  with a forward slash); `units` is the units' words; a whole-number setting is
+  `none` for the learned part alone); `bounds` is the name of a file in the model's own folder of
+  bounds files (a sub-folder is written with a forward slash); `units` is the units' words; a whole-number setting is
   digits alone (10000, never 10000.0 or 1e4), and a number takes a point as its decimal mark,
   whatever Windows' number format is (0.0005, or 5e-4). A value
   that breaks the setting's own rule is refused with that rule's sentence.

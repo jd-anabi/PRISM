@@ -917,6 +917,39 @@ def test_the_window_opens_on_home_whatever_was_open():
     assert window.current_place() == ("home", None) and _marked(window.shell.rail) == ["home"]
 
 
+def test_the_window_opens_over_a_settings_file_of_todays_design(store, tmp_path, monkeypatch, typed_listed):
+    """A settings file an earlier PRISM left, of today's design: the keys its first two steps wrote, the folder of
+    bounds files it configured the typed model on remembered (the built-in model's whose parameters the typed model
+    shares), and the prior that model's screen made, remembered as in use last time with the posterior and the
+    observation of a run long gone. The window opens on Home, says what comes next, and every part and step builds
+    and shows; nothing raises."""
+    from core.gui import remembered
+    from core.gui import settings as st
+    from tests._fixtures import _prior_artifact, typed_cfg
+    twins = _prior_artifact(store, typed_cfg("master_tier1.txt"), name="twins_prior", model="NADROWSKI").id
+    qs = st.settings()
+    for key, value in (("inference_config/model", "NADROWSKI"), ("inference_config/chi_mode", "true"),
+                       ("inference_config/reparam_rotate", "true"), ("inference_prior/bounds", "master_tier1.txt"),
+                       ("inference_prior/bounds_model", "NADROWSKI"), ("inference_prior/prior", twins),
+                       ("inference_posterior/posterior", "20261124T101500"),
+                       ("inference_tsnpe/observation", "20261124T113000"),
+                       (remembered.SETS_MODEL_KEY, TYPED_MODEL), (remembered.EXPERIMENT_KEY, "development"),
+                       (remembered.SETS_BOUNDS_KEY, "master_tier1.txt"), (remembered.SETS_PRIOR_KEY, twins),
+                       (remembered.SETS_POSTERIOR_KEY, "20261124T101500"),
+                       (remembered.SETS_OBSERVATION_KEY, "20261124T113000")):
+        qs.setValue(key, value)
+    qs.sync()
+    window, home = _home_of_last_time(tmp_path)
+    assert window.current_place() == ("home", None) and _marked(window.shell.rail) == ["home"]
+    assert home._next_sentence.plain_text(), "Home said nothing of what comes next"
+    for place in keys.PARTS:
+        window.go_to(place.key)
+    for step in keys.STEPS:
+        window.go_to("inference", step.key)
+    window.go_to("home")
+    assert window.current_place() == ("home", None)
+
+
 def test_go_to_shows_the_part_marks_the_rail_and_says_so_before_it_returns():
     """``go_to`` shows the part and its page, marks the row of what is shown and says where the window is, all
     before it returns, once a call, the same place too. Parameter inference opened with no step shows the step in
@@ -7684,8 +7717,8 @@ def test_a_panel_with_a_problem_says_the_problem_while_a_run_is_live(tmp_path, t
 def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False, **changed):
     """What a launch before this one left, for Home to read as this one opens: a prior retrain_prior made for Nadrowski
     on master.txt and a posterior zz_trained of today's design trained with it, which a Resume and a Continue of a run
-    of today's design load; a prior typed_prior of the typed model on the master.txt of its twin's folder, the one the
-    Prior step lists for it, which that step loads, and a posterior zz_sets of a training on sets of recordings of the
+    of today's design load; a prior typed_prior of the typed model on the master.txt of its own folder, the one the
+    Prior step lists for it, made on its own kernel, which that step loads, and a posterior zz_sets of a training on sets of recordings of the
     typed model from that prior for the experiment development, which "Continue with these" loads; each posterior from
     a narrowing round when ``narrowed`` says so; all in the test's store. Remembered as in use last time: the typed
     model, that experiment, master.txt, typed_prior and zz_sets, as "Continue with these" reads them and the Prior step
@@ -8176,40 +8209,44 @@ def test_continue_with_these_brings_back_the_observation(store, tmp_path, monkey
     assert (picks.prior, picks.posterior, picks.observation) == (held.sets_prior, None, None), picks
 
 
-def test_continue_with_these_takes_the_prior_the_twins_screen_made(store, tmp_path, monkeypatch, typed_listed):
-    """The prior of last time made as the Prior step builds one for the typed model, by the prior stage run for its twin
-    over the box of the twin's file, is no prior of another model: Home names it, and the one press goes through step 2,
-    which loads it as the typed model's set training takes it, and on to the posterior trained from it."""
-    from matplotlib import pyplot as plt
-    from core import cli, config, orchestrator
+def test_continue_with_these_takes_the_prior_the_models_own_kernel_screened(store, tmp_path, monkeypatch,
+                                                                            typed_listed):
+    """The prior of last time made as the Prior step builds one for the typed model, on the model's own kernel over its
+    own bounds file, is named by Home, and the one press goes through step 2, which loads it as the typed model's set
+    training takes it, and on to the posterior trained from it. A prior of last time that an earlier PRISM made is
+    named by none and loaded by none: one of the model itself unmarked by the kernel's screen, and one the built-in
+    model's screen made over its box for a training of the typed model, as the window built one before."""
+    from core import orchestrator
     from core.gui import remembered
     from core.SBI import set_records
-    from tests._fixtures import _tiny_nadrowski_gen_prior, set_posterior_record, typed_cfg
-    monkeypatch.setattr(orchestrator.pipeline, "gen_prior", _tiny_nadrowski_gen_prior)
-    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    from tests._fixtures import _prior_artifact, set_posterior_record, typed_cfg
     typed = typed_cfg()
-    twins = orchestrator.build_prior(set_records.twin_config(typed), None, True, name="twins_prior", store=store,
-                                     fig_sink=lambda _title, fig: plt.close(fig), num_iterations=1,
-                                     stability_units=25).id
-    trained = set_posterior_record(store, typed, prior=twins, name="zz_twins", prior_model="NADROWSKI").id
-    held = _a_launch_before(store, tmp_path, monkeypatch, **{remembered.SETS_PRIOR_KEY: twins,
+    own = _prior_artifact(store, typed, name="own_prior").id            # marked as the kernel's screen marks it
+    assert store.get("prior", own).body["stability"]["screen"] == "kernel"
+    trained = set_posterior_record(store, typed, prior=own, name="zz_own").id
+    held = _a_launch_before(store, tmp_path, monkeypatch, **{remembered.SETS_PRIOR_KEY: own,
                                                              remembered.SETS_POSTERIOR_KEY: trained})
-    assert remembered.remembered_picks(store=store).prior == twins
+    assert remembered.remembered_picks(store=store).prior == own
     posterior_load = StandIn(word="Posterior load")
-    posterior_load.release(SimpleNamespace(kind="posterior", id=trained, name="zz_twins",
+    posterior_load.release(SimpleNamespace(kind="posterior", id=trained, name="zz_own",
                                            manifest=store.get("posterior", trained),
                                            posterior=SimpleNamespace(truncation=None)))
     monkeypatch.setattr(orchestrator, "build_posterior", posterior_load)
     monkeypatch.setattr(set_records, "load_set_posterior", posterior_load)
     window, home = _home_of_last_time(tmp_path)
-    assert "twins_prior" in home._next_sentence.plain_text(), home._next_sentence.plain_text()
+    assert "own_prior" in home._next_sentence.plain_text(), home._next_sentence.plain_text()
     _press_continue(window, home)
     inference = window.part("inference")
     session = inference.session
     assert inference.loads.why == "", inference.loads.why
-    assert (session.inf_prior.id, session.inf_prior.manifest.config["model"]) == (twins, "NADROWSKI")
-    assert session.cfg.model == "HAIRBUNDLEGATINGSPRING3D" and session.posterior.id == trained
-    assert held.sets_prior != twins
+    assert (session.inf_prior.id, session.inf_prior.manifest.config["model"]) == (own, TYPED_MODEL)
+    assert session.cfg.model == TYPED_MODEL and session.posterior.id == trained
+    assert held.sets_prior != own
+    for name, made in (("earlier_prior", dict(screen=None)), ("twins_prior", dict(model="NADROWSKI"))):
+        earlier = _prior_artifact(store, typed, name=name, **made).id
+        remembered.put(remembered.SETS_PRIOR_KEY, earlier)
+        picks = remembered.remembered_picks(store=store)
+        assert (picks.bounds, picks.prior, picks.posterior) == ("master.txt", None, None), (name, picks)
 
 
 @pytest.mark.parametrize("plan", [None, _ZZ_LAST], ids=["no plan", "a plan"])

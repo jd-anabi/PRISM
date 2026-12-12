@@ -29,24 +29,23 @@ built-in Nadrowski model, and holds an experiment in its folder of experiments
 ([Supported models](window.md#supported-models)). The built-in models are trained by today's design,
 from the command line alone.
 
-**The tier-1 box, `master_tier1.txt`, from the Nadrowski model's folder of bounds files.** The master
+**The tier-1 box, `master_tier1.txt`, from the typed model's own folder of bounds files.** The master
 box samples the gating-spring energy twice, and nothing holds the two samples to agree, so the bath
 temperature they imply is spread over decades. The tier-1 box infers the temperature T, in (280,
 310) K, in place of f_scale, and derives the force scale from it
 ([The tier-1 constraint and temperature](science.md#the-tier-1-constraint-and-temperature)):
 thirteen parameters in all. Temperature is an assumed input: every report marks it "(assumed
-input)", and the pass rule judges it like every other parameter. The file is the twin's because the
-prior is screened by the Nadrowski model's stability screen, which takes the parameters by their
-place in its own order, which its files keep and the typed model's own do not; the Prior step lists
-only the twin's files for this model, and says why.
+input)", and the pass rule judges it like every other parameter. The prior is screened by the
+model's own simulator, each parameter under its own name, so the file is the model's own; the Prior
+step lists the model's own files.
 
 **A fresh prior, built on that box.** A training's record names its prior by id and fingerprint, and
 a kept training is held to it, so a prior built for this run belongs to this run. The prior is the
-Nadrowski model's stability screen over the box, read as the typed model's training takes it
-([The prior](science.md#the-prior)). The development prior, `dev_prior`, built on this file at the
-Prior step's usual settings, took about two minutes on this card on 4 December 2026, and said that
-no clusters were found, defaulting to one: on this box nearly all of it is stable, and that warning
-is expected.
+model's own stability screen over the box, run on its own kernel with each parameter under its own
+name, read as the typed model's training takes it ([The prior](science.md#the-prior)). A prior built
+on this file at the Prior step's usual settings took 78 seconds on this card on 12 December 2026 and
+fitted one component: on this box nearly all of it is stable, and a warning that no clusters were
+found, defaulting to one, is expected.
 
 **The development experiment.** The posterior is trained on rows each a set of recordings, drawn
 fresh every pass from the experiment's family: from one to 32 recordings of 1 to 10 s at a frame
@@ -101,7 +100,7 @@ plan to hold on the card.
 
 Every figure here is an estimate from the development runs, not a measurement of this run.
 
-- **The prior**: about two minutes (`dev_prior`). The Prior step's button says how long the last
+- **The prior**: about a minute and a half (78 seconds on 12 December 2026). The Prior step's button says how long the last
   build on this computer took.
 - **Each training**: up to six hours. A pass took 71.5 to 75.1 s on average in each of the six
   development trainings, which made 257 to 302 passes; four of them reached the six-hour limit, and
@@ -123,9 +122,8 @@ In this order. Nothing here trains, and any item can stop the run.
 
 1. **The card tests of the path**, from the command line, after any change since they last passed to
    the code a training on sets of recordings runs
-   ([What stays on the command line](#what-stays-on-the-command-line)). The Prior step's build runs
-   the Nadrowski model's stability screen on today's simulator, so after a change to code that moves
-   its tensors the card smoke gate passes as well.
+   ([What stays on the command line](#what-stays-on-the-command-line)). The Prior step's build
+   screens on the model's own kernel, which those card tests reach.
 
 2. **This computer, in Settings.** Under "This computer", **Memory limit**: choose "Limit each batch
    to" and type 6 (GiB). The limit is remembered for this computer, and the Training and Narrowing
@@ -145,8 +143,7 @@ In this order. Nothing here trains, and any item can stop the run.
 4. **Step 2, Prior.** **Build a new prior instead…**; Bounds file `master_tier1.txt`, whose line says
    the box's thirteen parameters; the sweep's settings as they open; a Name not taken; then **Build a
    new prior**. "Before you start" says
-   "The prior is screened by the Nadrowski model's stability screen, which shares this model's
-   parameters, until PRISM screens with the model's own simulator." Close what uses the card first
+   "The prior is screened by the model's own simulator, each parameter under its own name." Close what uses the card first
    (item 7). Its record's text says how much of the box was stable: nearly all of it, and a warning
    that no clusters were found, defaulting to one, is expected and does not stop the run.
 
@@ -386,10 +383,8 @@ Only what the window cannot do, one line each, from the repository root in Power
   with `$LASTEXITCODE`. The window's card test runs the command line's `sets smoke` at a small size;
   the suites' card tests also pin the trainer's resume, the average, the pass rule and the round on
   the card, which no check of the window does.
-- **The card smoke gate**, after a change to code that moves today's simulator's tensors, which the
-  Prior step's build runs: [The card smoke gate](testing.md#the-card-smoke-gate).
 - **The calibration at half the step**, for each design:
-  `python -m core sets sbc --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --posterior tier1_avg --design spontaneous-pair --half-step`,
+  `python -m core sets sbc --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior tier1_avg --design spontaneous-pair --half-step`,
   then `--design bench` and `--design largest` ([sets sbc](command-line.md#sets-sbc)). The window's
   Checks step does not run it.
 - **The revision**: `git rev-parse HEAD`, and `git status --short`, which must print nothing (item 6

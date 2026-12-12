@@ -35,28 +35,14 @@ class ConfigDraft:
 
         Pass either a bounds FILE path or hand-entered ``bounds_dicts`` -- exactly one. ``hw``, the device the
         configuration is made for, None for the one this computer offers, as with no ``hw`` at all. A model the
-        registry does not hold is refused under the model, before anything is read.
-
-        A model whose prior its twin's stability screen screens (``set_models.twin_of``) is configured over a bounds
-        file of its twin's folder alone (``set_models.bounds_model``): that screen hands its model the box's columns by
-        their place in the twin's own order, which the twin's files keep and the model's own files do not, so a file of
-        any other folder is refused under the bounds, saying why."""
-        from pathlib import Path
-        from core import cli, config, registry
+        registry does not hold is refused under the model, before anything is read. The file is taken in whatever
+        order it lists the parameters: the Prior step lists the model's own folder, and a typed model's prior is built
+        over a file of that folder alone, each parameter screened under its own name."""
+        from core import cli, registry
         from core.refusals import Refusal
-        from core.SBI import set_models
-        from .chain import model_label
         spec = registry.get(self.model)
         if spec is None:
             raise Refusal(UNKNOWN_MODEL_TEXT.format(self.model), field="model")
-        twin = set_models.twin_of(self.model)
-        if twin is not None and bounds_path is not None:
-            if config.bounds_folder(twin).resolve() not in Path(bounds_path).resolve().parents:
-                raise Refusal(
-                    f"{model_label(self.model)} is configured on one of the {model_label(twin)} model's bounds files: "
-                    f"that model's stability screen, which screens this model's prior, takes the parameters by their "
-                    f"place in its own order, which its files keep and this model's own do not. {bounds_path} is not "
-                    f"one of them.", field="bounds")
         return cli.make_sim_config(
             self.model, list(spec.labels), registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
             units_override=self.units_override, chi_mode=False, reparam_rotate=False, hw=hw)

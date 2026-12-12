@@ -1192,10 +1192,10 @@ posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_predictive.py`, its step check and use of each part of the input,
 `core/SBI/set_checks.py`, its pass rule, `core/SBI/set_pass_rule.py`, its narrowing round,
 `core/SBI/set_rounds.py`, the averaged set posterior, `core/SBI/set_average.py`, and the prior of a
-model of one's own screened on its own kernel, `core/SBI/set_prior.py`, which no front end runs yet,
-are reached, of the front ends,
+model of one's own screened on its own kernel, `core/SBI/set_prior.py`, are reached, of the front
+ends,
 by the command line's [sets](command-line.md#sets) family and by the window's steps 2 to 6, each
-where its press runs: the Prior step's build and load (`twin_config`, `load_training_prior`), the
+where its press runs: the Prior step's build and load (`build_set_prior`, `load_training_prior`), the
 Training step's averaged training and average, the Checks step's pass rule, step check, input use,
 timing and card test, the Inference step's two forms and its predictive check, and the Narrowing
 round step's round, with each kept training's Resume and each average's Continue

@@ -1531,8 +1531,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     readable predictive check, which runs it too, the step check and the use of each part of the input, which run it
     too, the pass rule, which runs the calibration and the predictive check, the narrowing round, which runs the set
     trainer, the average of set posteriors, which reads their records, and the prior of a model of one's own screened on
-    its own kernel, which runs the fused simulator with no drive and which no front end runs yet; and, of the front
-    ends, through the command
+    its own kernel, which runs the fused simulator with no drive; and, of the front ends, through the command
     line's family of sets of recordings, which runs the set trainer, the average, the inference, the calibration, the
     predictive check, the pass rule, the step check, the input use and the narrowing round, and the window's steps that
     run the set path where a press runs. Under
@@ -1547,8 +1546,10 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
     which takes the tool's entry from the package. Of the window's files, seven enter the drives' path, each where a
     press runs: the card test of sets of recordings, through core/SBI/set_records.py, whose configuration of the twin
-    it reads, and core/tool/sets.py, the command line's own run of it, which it runs in a scratch store; the Prior step, through core/SBI/set_records.py, as its build or its load of the prior a training on
-    sets of recordings draws from runs, which reads no drive for either; the Inference step, through
+    it reads, and core/tool/sets.py, the command line's own run of it, which it runs in a scratch store; the Prior step,
+    through core/SBI/set_prior.py, as its build of a typed model's prior on the model's own kernel runs, which drives
+    nothing, and core/SBI/set_records.py, as its load of the prior a training on sets of recordings draws from runs,
+    which reads no drive; the Inference step, through
     core/SBI/set_inference.py, which its inference on recordings, of a bench experiment's drives, or on a simulated cell
     at a design runs, and core/SBI/set_predictive.py, which the predictive check of the observation it made runs; the
     Training step, through
@@ -1586,7 +1587,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
         "core/gui/check_scratch.py": ["core.SBI.set_records", "core.tool.sets"],
-        "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_records"],
+        "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_prior", "core.SBI.set_records"],
         "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_predictive"],
         "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_records",
                                                        "core.SBI.set_rounds"],
