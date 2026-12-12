@@ -169,6 +169,15 @@ def _compile_tree(expr: sympy.Expr, arg_index: dict, where: str):
     raise ModelParseError(f"{where}: unsupported construct '{expr}'.")
 
 
+def compile_expression(expr: sympy.Expr, names: list[str], where: str):
+    """``expr`` compiled as ``parse_user_model`` compiles every expression of a model: a closure ``fn(args)``, ``args``
+    holding the value of each of ``names`` in their order, each a tensor or a number. A number in the expression is a
+    Python float, a sum and a product fold left to right, and a function takes torch's form on a tensor and Python's on
+    a number, so the closure returns a tensor where the expression reads one and a float where it reads none. A
+    construct the closures cannot compute is a ModelParseError naming ``where``."""
+    return _compile_tree(expr, {sympy.Symbol(name): i for i, name in enumerate(names)}, where)
+
+
 # ── torchscript codegen (the euler_compiled fast path) ───────────────────────
 _STEP_ID = itertools.count()   # unique compile filenames so each model's linecache entry is distinct
 

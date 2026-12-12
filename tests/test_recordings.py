@@ -73,8 +73,9 @@ AND ELSEWHERE
       only the two calls and the set trainer import core.SBI.recordings, and only the set trainer imports the
       trainer's call.
     * No module of the trainer's path (the recordings call, the trainer's call, the set simulation call, what they
-      hand back, the network, the trainers, the set trainer's kept fits and records, and the fused simulator) reads
-      another module's private name, but today's training module's helpers.
+      hand back, the network, the trainers, the set trainer's kept fits and records, and the fused simulator), nor the
+      fused simulator's reference, the plain stepping, reads another module's private name, but today's training
+      module's helpers.
 
 Nothing here writes a file but today's observations, which generate_observations writes into a store of the test's own,
 and the processor's copy of the kernel, which writes its sources, its libraries and Zig's caches into a folder of the
@@ -1610,7 +1611,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
 
 
 # The modules that read no other module's private name, by their paths under the repository. A module of the path that
-# trains a posterior on recordings simulated on the card joins the list as it lands.
+# trains a posterior on recordings simulated on the card joins the list as it lands; so does the fused simulator's
+# reference, the plain stepping of a typed model.
 _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "core/SBI/hybrid.py",
                          "core/SBI/hybrid_training.py", "core/SBI/recordings.py", "core/Solvers/fused.py",
                          "core/SBI/generic_set.py", "core/SBI/statistic_sets.py", "core/SBI/statistics_graphs.py",
@@ -1619,7 +1621,7 @@ _KEEP_TO_PUBLIC_NAMES = ("core/SBI/reduced.py", "core/SBI/training_rows.py", "co
                          "core/SBI/set_inference.py", "core/SBI/set_calibration.py", "core/SBI/set_predictive.py",
                          "core/SBI/set_checks.py", "core/SBI/set_rounds.py", "core/SBI/set_average.py",
                          "core/SBI/set_pass_rule.py", "core/SBI/set_models.py", "core/SBI/memory.py",
-                         "core/tool/sets.py")
+                         "core/tool/sets.py", "core/Models/stepping.py")
 
 
 def _private(name: str) -> bool:
