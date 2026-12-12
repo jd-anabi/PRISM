@@ -23,7 +23,7 @@ import time
 import typing
 import warnings
 import weakref
-from typing import Callable, Sequence
+from typing import Callable
 
 import torch
 from tqdm import tqdm
@@ -34,6 +34,9 @@ from sbi.neural_nets.net_builders import flow as _sbi_flow
 from torch.distributions.transforms import Transform
 
 from core.SBI import fit_state
+# The record of each epoch is the kept fit's machinery's (fit_state), re-imported under the names this
+# module's code and its callers read them by.
+from core.SBI.fit_state import epochs_since_best, fit_epoch_line  # noqa: F401
 from core.SBI import pipeline as _pipeline
 
 log = logging.getLogger(__name__)
@@ -196,35 +199,6 @@ class _NoTracker:
 
     def flush(self):
         pass
-
-
-# ── the record of each epoch ────────────────────────────────────────────────────────────────────────
-# Every pass of a fit (an epoch, on screen) is said in one record once sbi has summarised it and, when the
-# fit is saved as it goes, once it is saved: the window and the command line follow a fit by these, and the
-# run's log keeps them. sbi reports its curves to a tracker only after its loop has ended, so they are the
-# fit's only account while it runs. None of these functions is in the code a kept fit's identity names:
-# they only read, and a rewording of the record must not make a kept fit unresumable.
-def fit_epoch_line(epoch: int, training_loss: float, validation_loss: float, seconds: float,
-                   since_best: int) -> str:
-    """The record of one epoch, as the window reads it back: its number, counted from one, its training
-    and validation losses to six significant digits, the seconds it took to one decimal, and the epochs
-    since the best one."""
-    return (f"[fit] epoch {int(epoch)}: training loss {float(training_loss):.6g}, validation loss "
-            f"{float(validation_loss):.6g}, took {float(seconds):.1f} s, epochs since the best {int(since_best)}")
-
-
-def epochs_since_best(validation_losses: Sequence[float]) -> int:
-    """The epochs since the best one, read from a fit's validation losses so far, the last entry being the
-    epoch just ended: counted back from the last entry to the first least loss that is a finite number. A
-    tie is no improvement, as sbi counts its patience, and a loss that is not a finite number is never the
-    best, minus infinity included (sbi would take that one as its best), as the kept training's record
-    counts it. With no finite loss, the number of entries; 0 with none. Read from the history and kept
-    nowhere, so it holds in a fit resumed in a new process, whose history comes back with it."""
-    losses = [float(v) for v in validation_losses]
-    finite = [i for i, v in enumerate(losses) if math.isfinite(v)]
-    if not finite:
-        return len(losses)
-    return len(losses) - 1 - min(finite, key=lambda i: losses[i])
 
 
 # The trainers that have said an epoch's record could not be written: a training says it once, not at

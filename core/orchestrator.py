@@ -605,9 +605,9 @@ def matching_fits(cfg, prior, *, num_runs, run_size_cap, hidden_features, num_tr
             z_score_x="none" if cfg.chi_mode else "independent",
             device=cfg.hw.device, dtype=cfg.hw.dtype, num_rounds=TRAINING_NUM_ROUNDS)
         simulation = training_identity(_cfg_for_a_reading(cfg), prior, _training_run_size(cfg, size_cap), n_runs)
-        identity = {"simulation": simulation, "batches": n_runs, "code": fit_state.loaded_code(),
-                    "constants": fit_state.constants(), "libraries": fit_state.loaded_libraries(),
-                    "settings": settings}
+        identity = {"simulation": simulation, "batches": n_runs, "code": fit_state.loaded_code(fit_state.FIT_CODE),
+                    "constants": fit_state.constants(fit_state.FIT_CONSTANTS),
+                    "libraries": fit_state.loaded_libraries(), "settings": settings}
         return tuple(fit_state.matching_kept_fits(resolve_store(store), identity))
     except Exception:                        # noqa: BLE001 -- a page's fact must never raise
         return ()
@@ -1731,8 +1731,9 @@ def build_posterior(
     # A resumed training's session is the kept record's own, reopened as the first step of the fit below.
     session = None
     if kept is None and save_fit is not False and ckpt_dir is not None:
-        fit_identity = {"simulation": ident, "batches": n_runs, "code": fit_state.loaded_code(),
-                        "constants": fit_state.constants(), "libraries": fit_state.loaded_libraries()}
+        fit_identity = {"simulation": ident, "batches": n_runs, "code": fit_state.loaded_code(fit_state.FIT_CODE),
+                        "constants": fit_state.constants(fit_state.FIT_CONSTANTS),
+                        "libraries": fit_state.loaded_libraries()}
         # The kept trainings this one could have resumed instead, named before its fit: the settings
         # are the ones the fit itself records, as sbi will use them.
         _settings = pipeline.fit_settings(
@@ -3204,4 +3205,4 @@ from .SBI.observations import (build_experiment_obs, build_experiment_obs_sponta
 # Last, once everything the named code needs has loaded: its digests are taken now and kept for the
 # process, with the libraries, so a fit records the code and the libraries this process runs, even when
 # a file is edited or a library reinstalled while the window stays open. Nothing may follow this line.
-fit_state.remember_loaded_code()
+fit_state.remember_loaded_code(fit_state.FIT_CODE)

@@ -433,7 +433,7 @@ run goes and keeps no `log.txt`. On the way it prints:
   `[fit] the simulation set is not kept (checkpointing off), so this training is not saved as it goes and cannot be resumed.`;
 - while the flow fits, one record per epoch,
   `[fit] epoch <n>: training loss <a>, validation loss <b>, took <s> s, epochs since the best <k>`
-  (`core.SBI.train.fit_epoch_line`), which the record's `log.txt` keeps; with the cache kept, each
+  (`core.SBI.fit_state.fit_epoch_line`), which the record's `log.txt` keeps; with the cache kept, each
   follows its pass's `[fit] saved after pass <n>.`;
 - when the training's loss figure cannot be drawn or saved, a warning that says so and why; the
   posterior is saved all the same, without that figure, and its `loss.npz` holds the curves;

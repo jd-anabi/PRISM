@@ -77,6 +77,7 @@ import torch
 
 from core.Helpers.file_manager import atomic_torch_save
 from core.runs import cancel_deferred
+from core.SBI.fit_state import canonical as _canonical
 
 # Bumped when the on-disk layout changes in a way an older/newer PRISM cannot read. It is written
 # into header.pt, not the identity, so a bump keeps the directory name and ``verify`` refuses a
@@ -92,22 +93,6 @@ _UNCOMMITTED = "uncommitted"       # a sibling of _SHARDS, so no shard glob can 
 
 
 # ── identity ─────────────────────────────────────────────────────────────────────────────────────
-def _canonical(obj):
-    """JSON-able form of an identity value. Tensors become nested lists, tuples become lists, so the
-    digest does not depend on whether a caller passed a tuple or a list for the same numbers."""
-    if isinstance(obj, torch.Tensor):
-        return _canonical(obj.detach().cpu().tolist())
-    if isinstance(obj, dict):
-        return {str(k): _canonical(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
-    if isinstance(obj, (list, tuple)):
-        return [_canonical(v) for v in obj]
-    if isinstance(obj, (str, int, bool)) or obj is None:
-        return obj
-    if isinstance(obj, float):
-        return repr(obj)                     # repr, not float: exact and stable across json round-trips
-    return str(obj)                          # torch.device, torch.dtype, Path, ...
-
-
 def identity_digest(identity: dict) -> str:
     """12 hex chars over the canonicalised identity. Same shape as orchestrator._gmm_fingerprint."""
     blob = json.dumps(_canonical(identity), sort_keys=True, separators=(",", ":"))

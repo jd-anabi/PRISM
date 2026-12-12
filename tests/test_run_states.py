@@ -325,9 +325,9 @@ def _formatted(name):
     """For a row whose line the engine builds with a function of its own: that function's line, the values it was
     handed, and the window's literal copy where it keeps one."""
     if name == "fit_epoch":
-        from core.SBI import train
+        from core.SBI import fit_state
         values = {"epoch": 12, "training_loss": -3.41274, "validation_loss": -3.39812, "seconds": 3541.2, "since": 0}
-        return train.fit_epoch_line(12, -3.41274, -3.39812, 3541.2, 0), values, _LINES["fit_epoch"]
+        return fit_state.fit_epoch_line(12, -3.41274, -3.39812, 3541.2, 0), values, _LINES["fit_epoch"]
     from core.SBI.pipeline import _BatchProbeLedger
     if name == "chi_total":
         scope = ("only the batches this process generated; the cache's first 237 batches were committed without "
@@ -1403,9 +1403,9 @@ def test_the_lines_the_helpers_say_are_the_ones_the_engine_writes():
     assert [readings.read(line, "info").name for line in (writing, masked, epoch)] == [
         "simulation_writing", "chi_total", "fit_epoch"]
     assert epoch == _runs.epoch_line(1)
-    from core.SBI import train
+    from core.SBI import fit_state
     for n, since, took, training, validation in ((1, 0, 3780.0, -3.0, -3.1), (12, 3, 3541.25, -3.41274, -3.398126)):
-        assert _runs.epoch_line(n, since, took, training, validation) == train.fit_epoch_line(
+        assert _runs.epoch_line(n, since, took, training, validation) == fit_state.fit_epoch_line(
             n, training, validation, took, since), "the helper's epoch line is not the engine's"
 
     # an averaged training on sets of recordings: each line the helpers say is read by its row, which is held to the
@@ -4773,8 +4773,10 @@ def _kept_many(store, count=12):
     prior, made = _prior_artifact(store, _nad_cfg(), name="retrain_prior").id, []
     for at in range(count):
         folder = write_simulation_set(store.kind_dir("simulation"), {"kept": at}, 4, complete=True)
-        identity = {"simulation": {"kept": at}, "batches": 4, "settings": {}, "code": fit_state.loaded_code(),
-                    "constants": fit_state.constants(), "libraries": fit_state.libraries(), "network": "0" * 16}
+        identity = {"simulation": {"kept": at}, "batches": 4, "settings": {},
+                    "code": fit_state.loaded_code(fit_state.FIT_CODE),
+                    "constants": fit_state.constants(fit_state.FIT_CONSTANTS), "libraries": fit_state.libraries(),
+                    "network": "0" * 16}
         body = {**_fit_body(passes=at + 1, posterior_name=_LONG_NAME if at == 0 else f"retrain_{at}",
                             identity=identity), "region": None}
         cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": _LONG_BOUNDS})

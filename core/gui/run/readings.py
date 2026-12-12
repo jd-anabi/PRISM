@@ -124,7 +124,7 @@ ROWS: tuple[Row, ...] = (
          "<lower>/<upper> percentiles", "core.SBI.summaries"),
     # the fit
     _row("fit_epoch", "[fit] epoch <epoch>: training loss <training_loss>, validation loss <validation_loss>, took "
-         "<seconds> s, epochs since the best <since>", _TRAIN, formatter="core.SBI.train.fit_epoch_line"),
+         "<seconds> s, epochs since the best <since>", _FIT, formatter="core.SBI.fit_state.fit_epoch_line"),
     _row("sbi_converged", "Neural network successfully converged after <n> epochs.", "sbi.inference.trainers.base"),
     # failed simulations, unusable driven recordings, the graphics card's memory
     _row("patho_batch", "[patho] batch <k>: <new> new pathological trajectorie(s) -- <nonfinite> non-finite, "

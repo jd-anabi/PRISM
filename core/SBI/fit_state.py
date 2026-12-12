@@ -60,6 +60,7 @@ import logging
 import math
 import os
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,15 +126,62 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
+# ── the identity's values ────────────────────────────────────────────────────────────────────────
+def canonical(obj):
+    """JSON-able form of an identity value. Tensors become nested lists, tuples become lists, so the
+    digest does not depend on whether a caller passed a tuple or a list for the same numbers."""
+    if isinstance(obj, torch.Tensor):
+        return canonical(obj.detach().cpu().tolist())
+    if isinstance(obj, dict):
+        return {str(k): canonical(v) for k, v in sorted(obj.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(obj, (list, tuple)):
+        return [canonical(v) for v in obj]
+    if isinstance(obj, (str, int, bool)) or obj is None:
+        return obj
+    if isinstance(obj, float):
+        return repr(obj)                     # repr, not float: exact and stable across json round-trips
+    return str(obj)                          # torch.device, torch.dtype, Path, ...
+
+
+# ── the record of each epoch ────────────────────────────────────────────────────────────────────────
+# Every pass of a fit (an epoch, on screen) is said in one record once sbi has summarised it and, when the
+# fit is saved as it goes, once it is saved: the window and the command line follow a fit by these, and the
+# run's log keeps them. sbi reports its curves to a tracker only after its loop has ended, so they are the
+# fit's only account while it runs. None of these functions is in the code a kept fit's identity names:
+# they only read, and a rewording of the record must not make a kept fit unresumable.
+def fit_epoch_line(epoch: int, training_loss: float, validation_loss: float, seconds: float,
+                   since_best: int) -> str:
+    """The record of one epoch, as the window reads it back: its number, counted from one, its training
+    and validation losses to six significant digits, the seconds it took to one decimal, and the epochs
+    since the best one."""
+    return (f"[fit] epoch {int(epoch)}: training loss {float(training_loss):.6g}, validation loss "
+            f"{float(validation_loss):.6g}, took {float(seconds):.1f} s, epochs since the best {int(since_best)}")
+
+
+def epochs_since_best(validation_losses: Sequence[float]) -> int:
+    """The epochs since the best one, read from a fit's validation losses so far, the last entry being the
+    epoch just ended: counted back from the last entry to the first least loss that is a finite number. A
+    tie is no improvement, as sbi counts its patience, and a loss that is not a finite number is never the
+    best, minus infinity included (sbi would take that one as its best), as the kept training's record
+    counts it. With no finite loss, the number of entries; 0 with none. Read from the history and kept
+    nowhere, so it holds in a fit resumed in a new process, whose history comes back with it."""
+    losses = [float(v) for v in validation_losses]
+    finite = [i for i, v in enumerate(losses) if math.isfinite(v)]
+    if not finite:
+        return len(losses)
+    return len(losses) - 1 - min(finite, key=lambda i: losses[i])
+
+
 # ── the identity's digests ───────────────────────────────────────────────────────────────────────
-def code_digests(names: tuple[str, ...] = FIT_CODE) -> dict[str, str]:
+def code_digests(names: tuple[str, ...]) -> dict[str, str]:
     """``{dotted name: digest of its source}``, the source read as the file stands now.
 
-    Each name is a module path and an attribute (``"core.SBI.chi.band_norm"``). ``core.orchestrator`` is
-    imported first: it loads the pipeline before the trainer, and importing ``core.SBI.train`` on its
-    own is a circular import. An object whose source cannot be read digests to ``"unreadable"``.
+    Each name is a module path and an attribute (``"core.SBI.chi.band_norm"``), each module imported as
+    it is named and nothing else: a design's code is read without loading another design's. A caller
+    of today's training names code of ``core.SBI.train``, which imported on its own is a circular
+    import, so it reads its digests once ``core.orchestrator`` is loaded (``kept_fits``). An object
+    whose source cannot be read digests to ``"unreadable"``.
     """
-    importlib.import_module("core.orchestrator")
     out = {}
     for dotted in names:
         module, _, attr = dotted.rpartition(".")
@@ -151,7 +199,7 @@ _LOADED: dict[str, str] = {}
 _LOADED_LIBRARIES: dict[str, str] = {}
 
 
-def remember_loaded_code(names: tuple[str, ...] = FIT_CODE) -> None:
+def remember_loaded_code(names: tuple[str, ...]) -> None:
     """Keep, for the rest of the process, the digest of each named function or class as its file
     stands now; a name already kept keeps its first digest. The libraries (``libraries``) are kept
     with the first call too, and keep their first reading.
@@ -177,7 +225,7 @@ def remember_loaded_code(names: tuple[str, ...] = FIT_CODE) -> None:
             pass
 
 
-def loaded_code(names: tuple[str, ...] = FIT_CODE) -> dict[str, str]:
+def loaded_code(names: tuple[str, ...]) -> dict[str, str]:
     """``{dotted name: digest}`` of the named code as this process loaded it: what a fit records as
     its code. A name not kept yet is read now and kept (``remember_loaded_code``)."""
     remember_loaded_code(names)
@@ -190,7 +238,7 @@ def _as_lists(value):
     return value
 
 
-def constants(names: tuple[str, ...] = FIT_CONSTANTS) -> dict:
+def constants(names: tuple[str, ...]) -> dict:
     """``{name: value}`` of each constant of ``core.config`` as the configuration stands now, tuples as
     lists so the record's text can carry them."""
     from core import config        # here, so a value is read when the identity is made
@@ -265,17 +313,15 @@ def first_difference(kept: dict, now: dict, parts: tuple[str, ...] = IDENTITY_PA
     compared as the simulation cache's identity compares them: floats by their exact text, tuples as
     lists.
     """
-    from core.SBI.training_checkpoint import _canonical
-
     for part in parts:
         if part not in now:
             continue
         old, new = kept.get(part), now[part]
         if isinstance(old, dict) and isinstance(new, dict):
             for name in [*old, *(n for n in new if n not in old)]:
-                if (name in old) != (name in new) or _canonical(old.get(name)) != _canonical(new.get(name)):
+                if (name in old) != (name in new) or canonical(old.get(name)) != canonical(new.get(name)):
                     return Difference(part, name, old.get(name), new.get(name))
-        elif part not in kept or _canonical(old) != _canonical(new):
+        elif part not in kept or canonical(old) != canonical(new):
             return Difference(part, part, old, new)
     return None
 
@@ -878,11 +924,11 @@ class FitSession:
             said = f"info [fit] epoch {self.passes}: "
             if any(line.split(" ", 1)[-1].startswith(said) for line in run_log.lines):
                 return
-            from core.SBI import train
             summary = kept[1]
-            train.log.info(train.fit_epoch_line(self.passes, summary["training_loss"][-1],
-                                                summary["validation_loss"][-1], summary["epoch_durations_sec"][-1],
-                                                train.epochs_since_best(summary["validation_loss"])))
+            # said under the trainer's logger, as the trainer says every other epoch of today's training
+            logging.getLogger("core.SBI.train").info(fit_epoch_line(
+                self.passes, summary["training_loss"][-1], summary["validation_loss"][-1],
+                summary["epoch_durations_sec"][-1], epochs_since_best(summary["validation_loss"])))
         except Exception:                           # noqa: BLE001 -- the stop that is propagating comes first
             pass
 
@@ -1007,7 +1053,10 @@ def kept_fits(store) -> "list[KeptFit]":
     as this process loaded them. A record whose identity names a design is a trainer of another design's
     (core/SBI/set_fit_state.py lists its own) and is skipped, so neither this list nor the two that read
     it (``matching_kept_fits`` and ``kept_fit``) holds one."""
-    now = {"code": loaded_code(), "constants": constants(), "libraries": loaded_libraries()}
+    # Today's trainer is read once the orchestrator is loaded: it loads the pipeline before the trainer, and
+    # the trainer imported on its own is a circular import.
+    importlib.import_module("core.orchestrator")
+    now = {"code": loaded_code(FIT_CODE), "constants": constants(FIT_CONSTANTS), "libraries": loaded_libraries()}
     out = []
     for row in store.list("fit"):
         if not row.complete:

@@ -292,13 +292,35 @@ def test_the_code_digest_kept_for_a_process_is_the_code_it_loaded(tmp_path, monk
         sys.modules.pop("fit_code_probe", None)         # for the reason the test above gives
 
 
+# Reads the digests of one name of the kept fit's machinery and compares two identities, then prints which modules of
+# today's training the process holds.
+_READS_NOTHING_OF_TODAY = (
+    "import json, sys\n"
+    "from core.SBI import fit_state\n"
+    "fit_state.code_digests(('core.SBI.fit_state.first_difference',))\n"
+    "fit_state.first_difference({'settings': {'a': 1.0}}, {'settings': {'a': 2.0}}, ('settings',))\n"
+    "print(json.dumps([m for m in ('core.orchestrator', 'core.SBI.pipeline', 'core.SBI.train',\n"
+    "                              'core.SBI.training_checkpoint') if m in sys.modules]))\n")
+
+
+def test_reading_a_codes_digests_imports_no_module_of_todays_training():
+    """The kept fit's machinery reads the digests of the code it is handed, importing each name's module as it is
+    named and nothing else, and compares two identities with its own canonical form: a set training, which holds its
+    own code to its digests, loads no module of today's training by doing so."""
+    env = dict(os.environ, KMP_DUPLICATE_LIB_OK="TRUE")
+    done = subprocess.run([sys.executable, "-c", _READS_NOTHING_OF_TODAY], cwd=str(config.REPO_ROOT), env=env,
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().splitlines()[-1] == "[]", done.stdout
+
+
 def test_the_training_code_keeps_its_digests_as_it_finishes_loading():
     """The module that builds and trains the network takes the digests of the named code as its last
     statement, once every named module has loaded, so the code a process keeps is the code it runs."""
     orchestrator = importlib.import_module("core.orchestrator")
     last = ast.parse(inspect.getsource(orchestrator)).body[-1]
-    assert ast.unparse(last) == "fit_state.remember_loaded_code()", ast.unparse(last)
-    kept = fit_state.loaded_code()
+    assert ast.unparse(last) == "fit_state.remember_loaded_code(fit_state.FIT_CODE)", ast.unparse(last)
+    kept = fit_state.loaded_code(FIT_CODE)
     assert set(kept) == set(FIT_CODE)
     assert [name for name, digest in kept.items() if digest == "unreadable"] == []
 
@@ -320,7 +342,7 @@ def test_the_named_code_is_the_code_that_builds_or_trains_the_network():
     assert SBI_TRAINER_FILES == (
         "inference/trainers/base.py", "inference/trainers/npe/npe_base.py", "inference/trainers/npe/npe_c.py",
         "neural_nets/factory.py", "neural_nets/net_builders/flow.py")
-    digests = code_digests()
+    digests = code_digests(FIT_CODE)
     assert set(digests) == set(FIT_CODE)
     assert [name for name, digest in digests.items() if digest == "unreadable"] == []
     installed = Path(sbi.__file__).parent
@@ -334,7 +356,7 @@ def test_the_named_training_code_is_as_recorded():
     every training kept before it unresumable. Such an edit, when it is meant, changes the digests below in
     the same commit and says so there; one that is not meant fails here first. An edit outside them, or
     lines added above them, moves nothing."""
-    assert code_digests() == {
+    assert code_digests(FIT_CODE) == {
         "core.SBI.chi.band_norm": "4c840c4007eba80b",
         "core.SBI.chi.n_chi_features": "972304c5ef59acee",
         "core.SBI.chi_encoder.ChiSetEncoder": "9d6313ca9c5bca10",
@@ -551,12 +573,12 @@ def test_the_libraries_are_kept_at_load_and_read_at_first_use_when_they_cannot_b
 def test_the_constants_are_read_as_the_configuration_stands(monkeypatch):
     """The constants are read when the identity is made, not when the module was imported, and kept
     in a form the record's text can carry."""
-    now = constants()
+    now = constants(FIT_CONSTANTS)
     assert list(now) == list(FIT_CONSTANTS)
     assert now["WINSOR_PCT"] == [0.001, 0.999] and now["CHI_KNOTS"] == [-1.0, 0.0, 1.0], now
     monkeypatch.setattr(config, "WINSOR_PCT", (0.01, 0.99))
-    assert constants()["WINSOR_PCT"] == [0.01, 0.99]
-    json.dumps(constants())
+    assert constants(FIT_CONSTANTS)["WINSOR_PCT"] == [0.01, 0.99]
+    json.dumps(constants(FIT_CONSTANTS))
 
 
 def test_the_first_difference_is_named_by_its_part_and_its_name():
@@ -1052,7 +1074,7 @@ def test_a_training_stopped_on_purpose_is_kept_and_says_how_it_stopped(tiny_run,
     r = tiny_run
     real_code = fit_state.loaded_code
 
-    def as_loaded(names=FIT_CODE):
+    def as_loaded(names):
         return {**real_code(names), "core.orchestrator.build_embedding_net": "1" * 16}
 
     monkeypatch.setattr(fit_state, "loaded_code", as_loaded)
@@ -1078,8 +1100,8 @@ def test_a_training_stopped_on_purpose_is_kept_and_says_how_it_stopped(tiny_run,
          "last_validation_loss": losses[-1]}, (m.body["progress"], losses)
     header = fit_state.read_header(row.path)
     assert list(header["identity"]) == list(fit_state.IDENTITY_PARTS)
-    loaded = as_loaded()
-    assert loaded != code_digests()
+    loaded = as_loaded(FIT_CODE)
+    assert loaded != code_digests(FIT_CODE)
     assert header["identity"]["code"] == loaded, "the training must record the code as this process loaded it"
     assert m.body["identity"]["code"] == loaded
     assert first_difference(header["identity"], m.body["identity"]) is None
@@ -1551,7 +1573,7 @@ def test_the_listing_of_kept_trainings_says_which_can_be_resumed_and_why_not(
 
     real_code = fit_state.loaded_code
 
-    def edited(names=FIT_CODE):
+    def edited(names):
         return {**real_code(names), "core.orchestrator.build_embedding_net": "0" * 16}
 
     with monkeypatch.context() as patch:
@@ -1725,7 +1747,7 @@ def _clip(r, patch):
 def _edited_code(r, patch):
     real = fit_state.loaded_code
     patch.setattr(fit_state, "loaded_code",
-                  lambda names=FIT_CODE: {**real(names), "core.SBI.train.restore_trainer": "0" * 16})
+                  lambda names: {**real(names), "core.SBI.train.restore_trainer": "0" * 16})
     return {}
 
 
@@ -2357,8 +2379,8 @@ def test_a_window_stop_during_the_fit_keeps_every_pass_saved_before_it(tiny_run,
     assert "[fit] saved after pass 2." not in said, said
     summary = torch.load(row.path / STATE, weights_only=False)["summary"]
     losses = summary["validation_loss"]
-    second = train.fit_epoch_line(2, summary["training_loss"][-1], losses[-1], summary["epoch_durations_sec"][-1],
-                                  train.epochs_since_best(losses))
+    second = fit_state.fit_epoch_line(2, summary["training_loss"][-1], losses[-1],
+                                      summary["epoch_durations_sec"][-1], fit_state.epochs_since_best(losses))
     kept = next(i for i, text in enumerate(said) if text.startswith("[fit] the training stopped after pass 2"))
     assert [text for text in said if text.startswith("[fit] epoch 2: ")] == [second] and said[kept - 1] == second, said
     assert _epochs_in(_log(row)) == [1, 2]
@@ -2451,7 +2473,7 @@ def test_the_epoch_record_says_each_epochs_numbers_once(tiny_run, fits_left):
         assert (training, validation) == (f"{curves['training_loss'][n - 1]:.6g}",
                                           f"{curves['validation_loss'][n - 1]:.6g}"), record
         assert re.fullmatch(r"\d+\.\d", took), record
-        assert int(since) == train.epochs_since_best(curves["validation_loss"][:n]), record
+        assert int(since) == fit_state.epochs_since_best(curves["validation_loss"][:n]), record
         counts.append(int(since))
         saved = next(i for i, line in enumerate(lines) if line.endswith(f" info [fit] saved after pass {n}."))
         assert lines[saved + 1].endswith(f" info {record}"), (n, lines[saved:saved + 2])
@@ -2519,14 +2541,14 @@ def test_epochs_since_the_best_is_read_from_the_history_and_holds_across_a_resum
     record keeping its own would have started again from nothing. The pass the stop came with is said by
     neither part: the stop is raised by its save, and its record would come after it."""
     nan, minus_infinity = float("nan"), float("-inf")
-    assert train.epochs_since_best([3.0, 2.0, 2.5, 2.0, nan]) == 3
-    assert train.epochs_since_best([5.0, minus_infinity, 6.0]) == 2
-    assert train.epochs_since_best([]) == 0
-    assert train.epochs_since_best([nan, nan]) == 2
-    assert train.epochs_since_best([1.0]) == 0
+    assert fit_state.epochs_since_best([3.0, 2.0, 2.5, 2.0, nan]) == 3
+    assert fit_state.epochs_since_best([5.0, minus_infinity, 6.0]) == 2
+    assert fit_state.epochs_since_best([]) == 0
+    assert fit_state.epochs_since_best([nan, nan]) == 2
+    assert fit_state.epochs_since_best([1.0]) == 0
     for history in ([3.0, 2.0, 2.5, 2.0, nan], [5.0, minus_infinity, 6.0]):
         kept = fit_state._progress({"summary": {"validation_loss": history}, "passes": len(history)}, 0.0, 1)
-        assert kept["passes_since_best"] == train.epochs_since_best(history), history
+        assert kept["passes_since_best"] == fit_state.epochs_since_best(history), history
 
     toy = _toy(monkeypatch, tmp_path)
     caplog.set_level(logging.INFO, logger="core")
@@ -2553,7 +2575,7 @@ def test_epochs_since_the_best_is_read_from_the_history_and_holds_across_a_resum
 
 def test_the_epoch_line_is_written_as_the_window_reads_it():
     """The record of an epoch, word for word: the window reads its numbers back from this text."""
-    assert train.fit_epoch_line(12, -3.41274, -3.39812, 3541.2, 0) == (
+    assert fit_state.fit_epoch_line(12, -3.41274, -3.39812, 3541.2, 0) == (
         "[fit] epoch 12: training loss -3.41274, validation loss -3.39812, took 3541.2 s, epochs since the best 0")
 
 

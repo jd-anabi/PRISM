@@ -143,9 +143,12 @@ when it holds nothing but a docstring.
   computes the same from its two halves).
 - `fit_state.py`: a kept training on disk: its header, its two generations of state, its lock, and
   the digests of the code, the constants and the libraries that make up its identity (`FIT_CODE`,
-  `FIT_CONSTANTS`). `kept_fits` lists the kept trainings with the facts a window offers them by: how
-  and when each stopped, its processes, its wall time and a failed save; it skips a record whose
-  identity names a design, a set training's, which `set_fit_state.py` lists. Its session
+  `FIT_CONSTANTS`; `code_digests` imports each named module as it is named and nothing else, and
+  `canonical` is the form two identities are compared in), and each epoch's record
+  (`fit_epoch_line`, `epochs_since_best`), which `train.py` re-imports. `kept_fits` lists the kept
+  trainings with the facts a window offers them by: how and when each stopped, its processes, its
+  wall time and a failed save; it skips a record whose identity names a design, a set training's,
+  which `set_fit_state.py` lists. Its session
   (`FitSession`) is the one a trainer of another design keeps its fits through, with that design's
   identity and its own lines of a resume and of a stop before the first pass.
 - `run_guards.py`: the checks that stop an expensive run before the spend; it re-imports the prior's

@@ -8684,8 +8684,10 @@ def _a_kept_training(store, held, *, name="retrain_3", passes=7, stopped="on_pur
     block = {**config_from_cfg(cfg), "num_runs": 4, "run_size": 64, "run_size_cap": 0, "hidden_features": 8,
              "num_transforms": 2, "learning_rate": 5e-4, "stop_after_epochs": 3, "max_num_epochs": None,
              "checkpoint_every": 1, **(config or {})}
-    whole = {"simulation": {"reopened": "kept"}, "batches": batches, "settings": {}, "code": fit_state.loaded_code(),
-             "constants": fit_state.constants(), "libraries": fit_state.libraries(), "network": "0" * 16,
+    whole = {"simulation": {"reopened": "kept"}, "batches": batches, "settings": {},
+             "code": fit_state.loaded_code(fit_state.FIT_CODE),
+             "constants": fit_state.constants(fit_state.FIT_CONSTANTS), "libraries": fit_state.libraries(),
+             "network": "0" * 16,
              **(identity or {})}
     path = store.new_fit_dir()
     path.mkdir(parents=True)
