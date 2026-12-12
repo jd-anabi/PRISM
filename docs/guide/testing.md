@@ -209,6 +209,16 @@ and the session guards).
   with no condition; an experiment's own design; a slot's components as a drive's; the tones; the
   tags and their indifference to the order of components; the grid of lengths; and every refusal.
   It writes no file and runs nothing on the card.
+  `tests/test_memory_planner.py` (37 tests): the memory planner (`core.SBI.memory`), by which every
+  simulation call plans its memory: it imports nothing of today's training; an out-of-memory error
+  recognised in each of its forms, a cause cycle among them; the learned cap learning from a failure
+  and recovering after clean batches, credited once a training batch; the peak's formula, a long
+  settling counted as one segment, and the largest segment of a record clock; the memory limit
+  bounding the plan, the environment's variable over the constant, and a value that is no finite
+  number, or no number, passed over with a warning; the short form of an error; the release of the
+  card's memory, its plans before its cache and nothing on the processor, which never raises; and
+  the memory line's cadence, read once, when the planner is imported. It writes no file and runs
+  nothing on the card.
   `tests/test_recordings.py` (52 tests, 17 of them on the card): an observation's recordings
   simulated from an experiment (`core.SBI.recordings`). On today's simulator, asked for by name,
   against the observation and the forced drive the simulated observation makes today, with its
@@ -220,13 +230,13 @@ and the session guards).
   call's memory counted before anything is built (and, on the card, its peak within the count),
   every launch's layout test-launched before any launch, and what a kernel that cannot be built, a
   card whose free memory cannot be read, an out-of-memory error in reading it or in the card's test
-  launch, or a launch that fails, does; and the memory planner's count of a long settling, the check
+  launch, or a launch that fails, does, the error it is raised as the fused simulator's own; and the
+  memory planner's count of a long settling for every box on disk, the check
   of the files that reach an experiment's drives (the recordings path, the trainer's and the set
   simulation calls, the design draws, the set trainer, its records, the inference from sets of
   recordings, the fused simulator and the command line's `sets` family, and no other), and the
-  check that no module of the path that trains on simulated recordings
-  reads another module's private name (today's training module's memory helpers named as the
-  exceptions). It writes
+  check that no module of the path that trains on simulated recordings, the memory planner among
+  them, reads another module's private name. It writes
   nothing but today's observations, into a store of the test's own, and the processor's kernels, into the
   process's own temporary folder, and it registers the models of your own from their files and
   takes out at its end those it registered.
@@ -262,12 +272,13 @@ and the session guards).
   either target, with those forms, and Random123's published answers. `tests/test_recordings.py`,
   above, runs the kernels through the recordings path.
 - **The hybrid representation's suites** ([The hybrid representation](architecture.md#the-hybrid-representation)).
-  `tests/test_statistic_sets.py` (40 tests, 8 of them on the card): the generic set's first 47
+  `tests/test_statistic_sets.py` (41 tests, 8 of them on the card): the generic set's first 47
   numbers against independent float64 computations of their definitions in numpy and scipy, and
   against known answers; its properties (an offset or a scale, a stationary recording's start, a
   batch against its rows one at a time, float32 against float64) and its edges (a constant
   recording, a non-finite one, no peak); version 3 opening with version 2's numbers, bit for bit;
-  today's features bit for bit as today's code computes them; what a set is given and its refusals;
+  today's features bit for bit as today's code computes them, their computation importing nothing
+  of today's training; what a set is given and its refusals;
   and choosing (a subset bringing its flags, the groups, the order chosen, the refusals naming the
   nearest names). `tests/test_driven_numbers.py` (22 tests, 5 of them on the card): the generic
   set's 26 driven numbers against known answers (a linear filter's gain and phase, a quadratic
