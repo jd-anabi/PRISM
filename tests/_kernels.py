@@ -3,9 +3,9 @@
 
 The shipped typed models, registered from their files and taken out again (``shipped_models``), and the synthetic model
 typed for the printer's check alone; the points the printed expressions are checked at, on the card or the processor,
-and the reference they are checked against, the closures of the forms today's compiled step computes; the typed 3D
-model's parameters, starts, record clock and recording conditions; the card's short integration of a model, on which a
-kernel's step is checked; the drives checked against their exact forms, on either target, and those forms; and
+and the reference they are checked against, the plain stepping's evaluation (core/Models/stepping.py) of the forms the
+kernel computes; the typed 3D model's parameters, starts, record clock and recording conditions; the card's short
+integration of a model, on which a kernel's step is checked against the plain stepping; the drives checked against their exact forms, on either target, and those forms; and
 Random123's published answers for Philox4x32-10, with the kernel the card draws them by.
 """
 import contextlib
@@ -17,7 +17,7 @@ import sympy
 import torch
 
 from core import config, drives, registry
-from core.Models import user_model
+from core.Models import stepping, user_model
 from core.SBI import clock
 from core.Solvers import fused
 
@@ -36,7 +36,7 @@ class _Synthetic:
     general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a noise strength
     that goes negative and one that goes NaN, and two number intermediates: k1, read by a drift as a factor, where
     writing it in changes no rounding, and z, which joins a run of numbers once written in, read by a drift and by the
-    channel run, where the compiled step's forms and the model's own closures part."""
+    channel run, where the kernel's forms and the model's own closures part."""
 
     def __init__(self):
         self.compiled = user_model.parse_user_model(
@@ -113,8 +113,8 @@ def _channels(spec) -> list[tuple[str, str]]:
 
 
 def _folded(compiled) -> dict:
-    """Each intermediate whose value is a number, by symbol, as today's compiled step writes it into its readers
-    (``user_model._step_sources``): one that reads nothing, or only intermediates that are numbers, is that number."""
+    """Each intermediate whose value is a number, by symbol, as the kernel's printer and the plain stepping write it
+    into its readers: one that reads nothing, or only intermediates that are numbers, is that number."""
     numbers: dict = {}
     for name, expr in zip(compiled.intermediate_names, compiled.intermediate_exprs):
         folded = expr.xreplace(numbers)
@@ -141,45 +141,27 @@ def _column(value, n: int, device: torch.device = _CARD) -> torch.Tensor:
 
 
 def _reference(spec, channels, states, params, drives) -> dict:
-    """The reference: the closures (``_compile_tree``) of the forms today's compiled step computes, on float32 tensors
-    on the states' device, the card or the processor. Each number intermediate is written into its readers as the step
-    writes it; a model without entry points adds its drive after each drift, and a model with entry points anchors a
-    drift that is a number with + 0; each noise strength is as typed, and its amplitude takes the step's noise law,
-    2 D + 0, a strength that is a number doubled as Python float arithmetic, in double, as the step doubles it; each
-    channel is written as the drifts are."""
+    """The reference: the plain stepping's evaluation (``stepping.evaluate``) of the forms the fused simulator computes,
+    on float32 tensors on the states' device, the card or the processor, and each channel compiled in the same forms.
+    Each number intermediate is written into its readers; a model without entry points adds its drive after each drift,
+    and a model with entry points anchors a drift that is a number with + 0; each noise strength is as typed, and its
+    amplitude takes the noise law, 2 D + 0, a strength that is a number doubled as Python float arithmetic, in double;
+    each channel is written as the drifts are."""
     compiled = spec.compiled
     n, device = states.shape[0], states.device
+    evaluated = stepping.evaluate(compiled, states, params, drives)
     numbers = _folded(compiled)
     layout = compiled.var_names + compiled.param_names + compiled.entry_names + compiled.intermediate_names
-    index = {sympy.Symbol(name): i for i, name in enumerate(layout)}
-
-    def closure(expr):
-        return user_model._compile_tree(expr.xreplace(numbers), index, "the reference")
-
-    args = _arguments(compiled, states, params, drives)
-    for expr in compiled.intermediate_exprs:
-        args = args + (closure(expr)(args),)
-    inter = (torch.stack([_column(v, n, device) for v in args[len(args) - len(compiled.intermediate_exprs):]], dim=1)
-             if compiled.intermediate_exprs else torch.zeros((n, 0), device=device))
-    drift = []
-    for j, expr in enumerate(compiled.drift_exprs):
-        value = _column(closure(expr)(args), n, device)
-        if compiled.implicit_drive:
-            value = value + drives[:, j]
-        elif expr.xreplace(numbers).is_number:
-            value = value + torch.zeros_like(states[:, 0])
-        drift.append(value)
-    strength = [closure(expr)(args) for expr in compiled.diff_exprs]
-    two_d = [2.0 * d + torch.zeros_like(states[:, 0]) for d in strength]
-    g = [torch.sqrt(torch.clamp(v, min=0.0)) if compiled.state_dep_noise else torch.sqrt(v) for v in two_d]
+    args = (_arguments(compiled, states, params, drives)
+            + tuple(column.contiguous() for column in evaluated.intermediates.unbind(1)))
     local = {name: sympy.Symbol(name) for name in compiled.var_names + compiled.param_names
              + compiled.intermediate_names}
     local.update({name: cls for name, (cls, _, _) in user_model._FUNCS.items()})
     local.update(user_model._CONSTANTS)
-    chans = [_column(closure(user_model._parse_one(text, name, local))(args), n, device) for name, text in channels]
-    return {"intermediates": inter, "drift": torch.stack(drift, dim=1),
-            "D": torch.stack([_column(d, n, device) for d in strength], dim=1), "g": torch.stack(g, dim=1),
-            "channels": torch.stack(chans, dim=1)}
+    chans = [_column(user_model.compile_expression(user_model._parse_one(text, name, local).xreplace(numbers), layout,
+                                                   "the reference")(args), n, device) for name, text in channels]
+    return {"intermediates": evaluated.intermediates, "drift": evaluated.drift, "D": evaluated.strength,
+            "g": evaluated.amplitude, "channels": torch.stack(chans, dim=1)}
 
 
 # ── the typed 3D model's recordings ───────────────────────────────────────────────────────────────────────────────────

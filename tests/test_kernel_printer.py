@@ -6,13 +6,13 @@ torch's own rule for its exponent; each whitelisted function prints as its float
 single precision is refused under the model (under the experiment in a recorded channel); and no name a user typed
 reaches the printed text.
 
-On the card, the printed text compiled by NVIDIA's runtime compiler, its arithmetic today's compiled step's: every
-intermediate, drift, noise strength, noise amplitude and channel of each shipped typed model, and of a synthetic model
-that uses every function and every power of the grammar, evaluated at random points of its box (the first at plus and
-minus zero and at the smallest numbers either side) against the reference, the closures of the forms the compiled step
-computes (each number intermediate written into its readers, a noise strength that is a number doubled in double),
-which are checked equal to the step's own sources. Equal to the bit when compiled without contraction into fused
-multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
+On the card, the printed text compiled by NVIDIA's runtime compiler, its arithmetic the plain stepping's
+(core/Models/stepping.py): every intermediate, drift, noise strength, noise amplitude and channel of each shipped typed
+model, and of a synthetic model that uses every function and every power of the grammar, evaluated at random points of
+its box (the first at plus and minus zero and at the smallest numbers either side) against the reference, the
+stepping's evaluation of the forms the kernel computes (each number intermediate written into its readers, a noise
+strength that is a number doubled in double), which is checked equal to today's compiled step's own sources. Equal to
+the bit when compiled without contraction into fused multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
 value, agree wherever writing a number in changes no rounding, as in every shipped model; the synthetic model holds a
 place where they part, a number intermediate that joins a run of numbers once written in. Besides: no double precision
 in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the
@@ -29,7 +29,7 @@ import pytest
 import sympy
 import torch
 
-from core.Models import cuda_model, user_model
+from core.Models import cuda_model, stepping, user_model
 from core.refusals import Refusal
 from core.Solvers import nvrtc
 from tests._kernels import (POINTWISE, SHIPPED, _CARD, _OUTPUTS, _arguments, _channels, _column, _folded, _points,
@@ -231,8 +231,9 @@ def test_no_users_name_is_printed(specs):
 @pytest.mark.parametrize("name", POINTWISE)
 def test_printed_expressions_equal_the_closures_without_contraction(specs, name):
     """Without fused multiply-adds every printed operation rounds once, in the reference's order, through the same
-    float functions torch's kernels call, so the evaluation kernel's values are the reference's (the closures of the
-    forms today's compiled step computes) bit for bit, the sign of a zero included, and NaN where they are NaN."""
+    float functions torch's kernels call, so the evaluation kernel's values are the reference's (the plain stepping's
+    evaluation of the forms the kernel computes) bit for bit, the sign of a zero included, and NaN where they are
+    NaN."""
     spec = specs[name]
     channels = _channels(spec)
     states, params, drives = _points(spec, 4096, seed=1)
@@ -269,9 +270,9 @@ def test_printed_expressions_match_the_closures_with_contraction(specs, name):
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", POINTWISE)
 def test_the_reference_is_the_compiled_steps_own_arithmetic(specs, name):
-    """The reference the printed text is held to is today's compiled step's arithmetic, not a copy of it: its
-    intermediates, drifts, noise strengths and amplitudes are those of the step's own sources evaluated on the same
-    tensors, bit for bit; an intermediate whose value is a number, which keeps no line of the step's, is the float32 of
+    """The reference the printed text is held to, the plain stepping's evaluation, is today's compiled step's
+    arithmetic: its intermediates, drifts, noise strengths and amplitudes are those of the step's own sources evaluated
+    on the same tensors, bit for bit; an intermediate whose value is a number, which keeps no line of the step's, is the float32 of
     the number the step writes into its readers."""
     spec = specs[name]
     compiled = spec.compiled
@@ -288,11 +289,12 @@ def test_the_reference_is_the_compiled_steps_own_arithmetic(specs, name):
 
 
 @pytest.mark.gpu
-def test_a_number_intermediate_joining_a_run_of_numbers_is_folded_as_the_compiled_step_folds_it(specs):
+def test_a_number_intermediate_joining_a_run_of_numbers_is_folded_as_the_stepping_folds_it(specs):
     """Written into its readers, the synthetic model's z = pi joins the run of numbers beside it, in y's drift and in
-    the channel run, x + z + 1: the compiled step folds 1 + pi in double and rounds it once, 4.1415925 + x, where the
+    the channel run, x + z + 1: the plain stepping folds 1 + pi in double and rounds it once, 4.1415925 + x, where the
     model's own closures, and compile_channel's, read z after the first tensor, (1 + x) + 3.1415927. The printed
-    values are the step's bit for bit, and the closures differ from them there, so a change on either side is seen."""
+    values are the stepping's bit for bit, and the closures differ from them there, so a change on either side is
+    seen."""
     spec = specs["SYNTHETIC"]
     compiled = spec.compiled
     channels = _channels(spec)
@@ -314,10 +316,11 @@ def test_a_number_intermediate_joining_a_run_of_numbers_is_folded_as_the_compile
 
 
 @pytest.mark.gpu
-def test_a_noise_strength_that_is_a_number_is_doubled_in_double_as_the_compiled_step_doubles_it():
-    """Today's compiled step doubles a noise strength that is a number as Python float arithmetic, in double, and
-    rounds the product once where it meets a tensor, under either noise law. At D = 1e-40, below float32's smallest
-    normal number, that gives g = 1.4142147e-20, where twice the strength's float32 would give 1.4142097e-20."""
+def test_a_noise_strength_that_is_a_number_is_doubled_in_double_as_the_stepping_doubles_it():
+    """The plain stepping doubles a noise strength that is a number as Python float arithmetic, in double, and rounds
+    the product once where it meets a tensor, under either noise law, and the printed amplitude is its, bit for bit. At
+    D = 1e-40, below float32's smallest normal number, that gives g = 1.4142147e-20, where twice the strength's float32
+    would give 1.4142097e-20."""
     want = np.sqrt(np.float32(2e-40))
     assert want != np.sqrt(np.float32(2.0) * np.float32(1e-40))
     for variables in ([{"name": "x", "drift": "-x", "D": "1e-40"}],
@@ -326,13 +329,10 @@ def test_a_noise_strength_that_is_a_number_is_doubled_in_double_as_the_compiled_
         assert compiled.state_dep_noise == (len(variables) == 2)
         n, nv = 4, len(variables)
         zeros = torch.zeros((n, nv), device=_CARD)
-        step = user_model.build_compiled_step(compiled)
-        for _ in range(3):                                   # past the profiling runs, onto the graph a run replays
-            stepped = step(zeros, zeros, torch.ones_like(zeros), torch.zeros((n, 1), device=_CARD),
-                           torch.ones((n, 1), device=_CARD))   # x + drift dt + g dW sqrt(dt): g, at x = 0 and dt = 0
+        stepped = stepping.evaluate(compiled, zeros, torch.zeros((n, 0), device=_CARD), zeros).amplitude
         got = _evaluate(compiled, [("trace", "x")], zeros, torch.zeros((n, 0), device=_CARD), zeros, fmad=False)
         _assert_same_bits(got["g"][:, 0], stepped[:, 0], variables)
-        assert got["g"][0, 0].item() == float(want)
+        assert got["g"][0, 0].item() == stepped[0, 0].item() == float(want)
 
 
 _ONE_THREAD = """

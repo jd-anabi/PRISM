@@ -857,8 +857,9 @@ and what it computes against today's simulator in
   clock's fixed count of steps whatever its values, with no test of a value that could stop it or
   touch another recording. Pinned by
   `tests/test_fused_kernel.py::test_a_recording_that_blows_up_spoils_only_itself`, which also checks
-  that the frames that are not finite are those today's compiled step makes not finite on the same
-  normals, and that the rows that stay finite equal, bit for bit, those rows run without the others.
+  that the frames that are not finite are those the plain stepping (`core.Models.stepping`, the
+  kernel's reference) makes not finite on the same normals, and that the rows that stay finite equal,
+  bit for bit, those rows run without the others.
 - **An offset alone drives the model.** A tone of amplitude 0 with an offset, or any component whose
   amplitude is 0, is still a drive: a shortcut that took an amplitude of 0 for no drive would drop
   the offset, and the condition would drive nothing, without a word. Guard:

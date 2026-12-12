@@ -376,12 +376,21 @@ when it holds nothing but a docstring.
   intermediates and parameters and no other name but the functions and `pi` (an entry point, a
   constant, `x_scale` or `t_scale` is refused, field `experiment`), into a function of a whole
   trajectory, `(rows, variables, frames)`, and its rows' parameters, which computes only the
-  intermediates the channel needs and returns `(rows, frames)`.
+  intermediates the channel needs and returns `(rows, frames)`; and `compile_expression`, one
+  expression compiled into the same closures over a list of names.
 - `Models/cuda_model.py`: a model of one's own printed as C in single precision, for the fused
   simulator: its drifts, noise amplitudes, intermediates and recorded channels as two functions
   (`model_source`, through the printer `print_c`), in the arithmetic of the model's compiled step,
   one text that compiles both for the card and for the processor after a prelude of the target's
   own (`CARD_PRELUDE` is the card's).
+- `Models/stepping.py`: the plain stepping of a model of one's own, the fused simulator's reference:
+  its expressions, in the forms the printer prints, compiled as closures and evaluated in eager
+  torch (`evaluate`: the intermediates, drifts, noise strengths and amplitudes at a point), and
+  stepped one fine step at a time on unit normals handed in, in the kernel's order of operations
+  (`step`, and `integrate` for a whole path, `(rows, variables, steps + 1)`), the step one value or
+  one for each row, in the state's dtype. The corrected step asked of a model whose noise names its
+  own variable is a `ValueError`, as the kernel's build refuses it. The kernel's suites hold the
+  kernel to it.
 
 ### `core/artifacts`
 

@@ -1293,22 +1293,31 @@ computes, set against today's:
   model, and of a synthetic model that uses every function and every power of the grammar, is that
   arithmetic to the bit at random points of its box; with the contraction a kernel is compiled
   with, it is within 1e-5 of the value and 1e-6 of its column's largest
-  (`tests/test_kernel_printer.py`, which also holds that arithmetic to the step's own sources, bit
-  for bit).
-- **The step, on shared normals.** Handed the same unit normals and the same drive as today's
-  compiled step, each shipped typed model's kernel steps as that step does, over a settling and then
-  frames, spontaneous and, for the typed 3D model, driven: the plain step to the bit at every frame
-  and in the final state, and the corrected step within 1e-4
-  (`tests/test_fused_kernel.py::test_the_plain_step_is_todays_to_the_bit`,
-  `::test_the_corrected_step_follows_todays`). Measured on 512 rows over 300 fine steps, the
-  corrected step of SHM and SHM2 was bit for bit too, and the typed 3D model's equal to the bit at
-  about 78 % of its frames, the rest within 2.3e-6. A power of exactly 4 is the one known exception
-  to the plain step's equality: torch's fuser computes it as the square of a square, where the
-  printer writes `powf`, as torch's own kernels compute it, and the two round apart in the last
-  place, so for a model with one the kernel differs from today's card path by float32's rounding.
-  Measured on the drift −x + 0.1 x⁴, 99.92 % of the frames were equal to the bit, the largest
-  difference 1.5e-8, while the powers 2, 3, 5, −2, 0.5, −0.5, 2.5 and 2.0000000001 were all equal
-  to the bit. No shipped model has a power of 4.
+  (`tests/test_kernel_printer.py`). The reference it is held to is the plain stepping's evaluation
+  (`core.Models.stepping`: the same forms as closures, in eager torch), which the same suite holds to
+  the step's own sources, bit for bit.
+- **The step, on shared normals.** The kernel's reference is the plain stepping, which steps those
+  forms one fine step at a time in eager torch, in the kernel's order of operations, on unit normals
+  handed in. Handed the same unit normals and the same drive as the stepping, each shipped typed
+  model's kernel steps as it does, over a settling and then frames, spontaneous and, for the typed
+  3D model, driven: compiled without the contraction into fused multiply-adds, on either step, to
+  the bit at every frame and in the final state; compiled with it, as every call's kernel is, within
+  1e-4 (`tests/test_fused_kernel.py::test_the_plain_step_is_the_steppings`,
+  `::test_the_corrected_step_is_the_steppings`). Measured on 512 rows over 300 fine steps with the
+  contraction, the largest difference was 8.4e-6 for the typed 3D model's plain step and 4.6e-6 for
+  its corrected step, and below 1.2e-6 for SHM and SHM2. On the processor, in single precision, the
+  stepping is today's compiled step to the bit, both steps, on the typed 3D model and on the
+  synthetic model (`tests/test_stepping.py`); on the card torch's fuser contracts today's step into
+  fused multiply-adds as well, and the two part by float32's rounding: measured from the same states,
+  by at most 4.2e-7 in one step of the typed 3D model. Set against today's card path directly, before the stepping took its place,
+  the kernel's plain step was today's to the bit, and its corrected step within 1e-4: bit for bit
+  for SHM and SHM2, and for the typed 3D model at about 78 % of its frames, the rest within 2.3e-6.
+  A power of exactly 4 was the one known exception to the plain step's equality there: torch's
+  fuser computes it as the square of a square, where the printer writes `powf`, as torch's own
+  kernels compute it, and the two round apart in the last place. Measured on the drift −x + 0.1 x⁴,
+  99.92 % of the frames were equal to the bit, the largest difference 1.5e-8, while the powers 2, 3,
+  5, −2, 0.5, −0.5, 2.5 and 2.0000000001 were all equal to the bit. No shipped model has a power of
+  4.
 - **The drive's phase, formed exactly.** Today's tone is built in single precision on the clock's
   single-precision times (`drives.carrier`, through `forcing.build_nondim_force_tensor`), and its
   phase drifts as the time grows: over a recording of 60 s at 226 Hz, at a time scale of 3.55 ms

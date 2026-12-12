@@ -1,10 +1,10 @@
 """The simulation kernel on the processor: the card kernel's printed C compiled for the processor by Zig's C compiler,
 loaded with ctypes and run on every core.
 
-THE ARITHMETIC. The printed model compiled for the processor follows the closures of the forms today's compiled step
-computes, on the processor's float32 tensors, within a float32 tolerance, at the points of the printer's check on the
-card, for every shipped typed model and the synthetic model: each operation rounds once, but the maths library is the
-processor's C library, not torch's.
+THE ARITHMETIC. The printed model compiled for the processor follows the plain stepping's evaluation of the forms the
+kernel computes (core/Models/stepping.py), on the processor's float32 tensors, within a float32 tolerance, at the
+points of the printer's check on the card, for every shipped typed model and the synthetic model: each operation
+rounds once, but the maths library is the processor's C library, not torch's.
 
 THE RANDOM NUMBERS. The copy gives Random123's published answers, with no card, and draws the card's Philox words; a
 step's fifth variable and a frame's fifth channel draw from the counter's second block; under one key the measurement
@@ -110,10 +110,10 @@ def _evaluate(compiled, channels, states, params, drives) -> dict:
 def test_printed_expressions_match_the_closures_on_the_processor(specs, name):
     """Compiled for the processor, every intermediate, drift, noise strength, noise amplitude and channel of each
     shipped typed model and of the synthetic model, at the printer's check's points (the first at plus and minus zero
-    and at the smallest numbers either side), follows the reference, the closures of the forms today's compiled step
-    computes on the processor's float32 tensors (its columns contiguous, where torch takes a power as the card does):
-    not a number, and infinite with its sign, where the reference is, and otherwise within 1e-5 of the value and 1e-6
-    of its column's largest. Each operation rounds once, no product fused into a sum, but the maths library is the
+    and at the smallest numbers either side), follows the reference, the plain stepping's evaluation of the forms the
+    kernel computes, on the processor's float32 tensors (its columns contiguous, where torch takes a power as the card
+    does): not a number, and infinite with its sign, where the reference is, and otherwise within 1e-5 of the value and
+    1e-6 of its column's largest. Each operation rounds once, no product fused into a sum, but the maths library is the
     processor's C library, not the one torch's kernels call."""
     spec = specs[name]
     channels = _channels(spec)

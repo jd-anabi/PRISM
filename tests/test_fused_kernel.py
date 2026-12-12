@@ -1,10 +1,10 @@
 """The fused simulation kernel on the card: each recording of a typed model simulated by one thread, the record clock,
 the noise and the drive inside the kernel, and only the frames written.
 
-THE STEP. On unit normals the kernel reads from a buffer, each shipped typed model's kernel steps as today's compiled
-step does when that step is handed the same normals and the same drive: the plain step to the bit, the corrected step
-within a single-precision tolerance, over a settling and then frames, spontaneous and, for a model with an entry point,
-driven.
+THE STEP. On unit normals the kernel reads from a buffer, each shipped typed model's kernel steps as the plain stepping
+(core/Models/stepping.py) does when it is handed the same normals and the same drive, over a settling and then frames,
+spontaneous and, for a model with an entry point, driven: compiled without contraction into fused multiply-adds, on
+either step, to the bit; compiled with the contraction, as every call's kernel is, within a single-precision tolerance.
 
 THE RANDOM NUMBERS. Philox4x32-10 gives Random123's published answers; two calls draw different noise, and so do the
 recordings of one row; a key drawn again after torch's processor generator is restored, or made from a seed, reproduces
@@ -39,10 +39,10 @@ import torch
 from scipy import stats
 
 from core import config, drives
-from core.Models import user_model
+from core.Models import stepping, user_model
 from core.refusals import Refusal
 from core.SBI import clock, memory
-from core.Solvers import fused, nvrtc, sdeint
+from core.Solvers import fused, nvrtc
 from tests._kernels import (_CARD, _KNOWN_ANSWERS, _PHILOX, _TONE, _TYPED, SHIPPED, _assert_same, _check_long_drive,
                             _check_rows_drive, _clock, _conditions, _long_drive, _params, _rows_drive,
                             _shared_normals_case, _starts, shipped_models)
@@ -52,9 +52,9 @@ pytestmark = pytest.mark.gpu
 
 @pytest.fixture(scope="module")
 def specs():
-    """The shipped typed models, registered from their files as the window and the command line register them, which
-    builds today's compiled steps (and the printer's synthetic model with them, which this module does not use). The
-    models this registered are taken out again when the module ends."""
+    """The shipped typed models, registered from their files as the window and the command line register them (and the
+    printer's synthetic model with them, which this module does not use). The models this registered are taken out
+    again when the module ends."""
     with shipped_models() as found:
         yield found
 
@@ -81,7 +81,7 @@ def _simulate(kernel, spec, rows: int, recordings: int, *, key, row0: int = 0, d
 
 
 # The kernel's drive function run alone, at every fine point of a run, for each recording of a packed drive: the device
-# function the simulation kernel calls at each step, so that a check can hand today's compiled step the same drive.
+# function the simulation kernel calls at each step, so that a check can hand the plain stepping the same drive.
 _DRIVE_PROBE = r"""
 extern "C" __global__ void drive_probe(const float* settings, float* out, int count, int entries, int width, int first,
                                        int points) {
@@ -403,47 +403,32 @@ def test_a_mixed_call_refuses_a_recording_past_the_guard(specs, monkeypatch):
     assert read
 
 
-# ── the step, against today's compiled step ───────────────────────────────────────────────────────────────────────────
+# ── the step, against the plain stepping ──────────────────────────────────────────────────────────────────────────────
 _STEPPED = [(_TYPED, False), (_TYPED, True), ("SHM", False), ("SHM2", False)]
 
 
-def _todays_frames(step_fn, corrected: bool, clk, params, starts, normals, force):
-    """Today's compiled step looped over ``clk``'s run on the given normals and drive, ``force`` (rows, drive channels,
-    fine points): the step tensors as today's solver makes them, the step called twice on throwaway inputs first (the
-    executor profiles a scripted function's first runs before it fuses it). Returns the states at the frames, (rows,
-    variables, frames), and the final state."""
-    rows = starts.shape[0]
-    dt_settling = sdeint.step_tensors(clk.transient_step, rows, torch.float32, _CARD)
-    dt_recorded = sdeint.step_tensors(clk.step, rows, torch.float32, _CARD)
-    columns = params.unbind(1)
-    n_steps = clk.n_transient + clk.stride * (clk.n_points - 1)
-
-    def one(x, j):
-        dt, sqrt_dt = dt_settling if j < clk.n_transient else dt_recorded
-        if corrected:
-            return step_fn(x, force[:, :, j], force[:, :, j + 1], normals[j], *columns, dt, sqrt_dt)
-        return step_fn(x, force[:, :, j], normals[j], *columns, dt, sqrt_dt)
-
-    with torch.no_grad():
-        one(starts, 0)
-        one(starts, clk.n_transient)
-        frames, x = [], starts
-        for j in range(n_steps + 1):
-            if j >= clk.n_transient and (j - clk.n_transient) % clk.stride == 0:
-                frames.append(x)
-            if j < n_steps:
-                x = one(x, j)
-    return torch.stack(frames, dim=-1), x
+def _stepped_frames(compiled, corrected: bool, clk, params, starts, normals, force):
+    """The plain stepping over ``clk``'s run on the given normals and drive, ``force`` (rows, drive channels, fine
+    points): the settling at its step, then the recorded part from the settled state at the recorded step (one for each
+    row on a clock of a step for each row). Returns the states at the frames, (rows, variables, frames), and the final
+    state."""
+    n_tr = clk.n_transient
+    settled = stepping.integrate(compiled, starts, params, n_tr, clk.transient_step, normals=normals[:n_tr],
+                                 drive=force[:, :, :n_tr + 1], corrected=corrected)
+    recorded = stepping.integrate(compiled, settled[:, :, -1], params, normals.shape[0] - n_tr, clk.step,
+                                  normals=normals[n_tr:], drive=force[:, :, n_tr:], corrected=corrected)
+    return recorded[:, :, ::clk.stride], recorded[:, :, -1]
 
 
-def _on_shared_normals(spec, driven: bool, corrected: bool):
-    """The kernel, reading the unit normals from a buffer, and today's compiled step, handed the same normals and the
-    kernel's own drive, over the same run: (the kernel's result, today's frames, today's final state)."""
+def _on_shared_normals(spec, driven: bool, corrected: bool, *, fmad: bool):
+    """The kernel, compiled with or without the contraction into fused multiply-adds and reading the unit normals from a
+    buffer, and the plain stepping, handed the same normals and the kernel's own drive, over the same run: (the kernel's
+    result, the stepping's frames, its final state)."""
     compiled = spec.compiled
     clk, params, starts, normals, pack = _shared_normals_case(spec, driven)
     rows, n_steps = starts.shape[0], normals.shape[0]
     channels = [(f"v_{name}", name) for name in compiled.var_names]
-    kernel = fused.build(compiled, channels, corrected=corrected, normals_from_buffer=True)
+    kernel = fused.build(compiled, channels, corrected=corrected, normals_from_buffer=True, fmad=fmad)
     result = fused.simulate(kernel, params=params, inits=starts, clk=clk, recordings_per_row=1, drive=pack,
                             channel_scale=torch.ones((rows, len(channels)), device=_CARD),
                             channel_offset=torch.zeros((rows, len(channels)), device=_CARD),
@@ -451,34 +436,40 @@ def _on_shared_normals(spec, driven: bool, corrected: bool):
                             normals=normals)
     force = (_probe(pack, clk) if pack is not None else
              torch.zeros((rows, compiled.n_drive_channels, n_steps + 1), dtype=torch.float32, device=_CARD))
-    step_fn = compiled.corrected_step_fn if corrected else compiled.compiled_step_fn
-    assert step_fn is not None
-    frames, final = _todays_frames(step_fn, corrected, clk, params, starts, normals, force)
+    frames, final = _stepped_frames(compiled, corrected, clk, params, starts, normals, force)
     return result, frames, final
 
 
-@pytest.mark.parametrize("name, driven", _STEPPED)
-def test_the_plain_step_is_todays_to_the_bit(specs, name, driven):
-    """Compiled with the compiler's default contraction into fused multiply-adds, as today's step is fused, the
-    kernel's plain step equals today's compiled plain step to the bit at every frame and in the final state, on the
-    same normals and the same drive, over the settling and the frames, every state finite and moving."""
-    result, frames, final = _on_shared_normals(specs[name], driven, corrected=False)
+def _held_to_the_stepping(spec, driven: bool, corrected: bool):
+    """The kernel against the plain stepping on the same normals and the same drive, at every frame and in the final
+    state: compiled without the contraction, to the bit; compiled with it, as every call's kernel is, within 1e-4.
+    The stepping's frames are finite, and they move."""
+    result, frames, final = _on_shared_normals(spec, driven, corrected, fmad=False)
     assert torch.isfinite(frames).all() and torch.isfinite(result.channels).all()
     assert (frames[:, :, 1:] != frames[:, :, :1]).any()
     assert torch.equal(result.channels, frames)
     assert torch.equal(result.final, final)
+    contracted, _, _ = _on_shared_normals(spec, driven, corrected, fmad=True)
+    torch.testing.assert_close(contracted.channels, frames, rtol=1e-4, atol=1e-4)
+    torch.testing.assert_close(contracted.final, final, rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("name, driven", _STEPPED)
-def test_the_corrected_step_follows_todays(specs, name, driven):
-    """The kernel's corrected step, wherever the model admits it (each shipped model does), follows today's compiled
-    corrected step on the same normals and the same drive within 1e-4, at every frame and in the final state."""
+def test_the_plain_step_is_the_steppings(specs, name, driven):
+    """The kernel's plain step is the plain stepping's on the same normals and the same drive, over the settling and
+    the frames, every state finite and moving: to the bit compiled without the contraction into fused multiply-adds,
+    within 1e-4 compiled with it."""
+    _held_to_the_stepping(specs[name], driven, corrected=False)
+
+
+@pytest.mark.parametrize("name, driven", _STEPPED)
+def test_the_corrected_step_is_the_steppings(specs, name, driven):
+    """The kernel's corrected step, wherever the model admits it (each shipped model does), is the plain stepping's
+    corrected step on the same normals and the same drive: to the bit compiled without the contraction into fused
+    multiply-adds, within 1e-4 compiled with it."""
     spec = specs[name]
     assert not spec.compiled.self_dependent_noise
-    result, frames, final = _on_shared_normals(spec, driven, corrected=True)
-    assert torch.isfinite(frames).all()
-    torch.testing.assert_close(result.channels, frames, rtol=1e-4, atol=1e-4)
-    torch.testing.assert_close(result.final, final, rtol=1e-4, atol=1e-4)
+    _held_to_the_stepping(spec, driven, corrected=True)
 
 
 # ── the drive ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -570,7 +561,7 @@ def test_a_recording_past_the_guard_is_refused(specs, monkeypatch):
 def test_a_recording_that_blows_up_spoils_only_itself():
     """A model that divides by a variable reaching 0: x falls at a unit rate and y grows as 1/x. From x = 2^-10, about
     1e-3, x reaches exactly 0 a few steps in, and y's frames are finite before that and not finite at every frame from
-    there on, at the frames where today's compiled step makes them not finite on the same normals; x stays finite.
+    there on, at the frames where the plain stepping makes them not finite on the same normals; x stays finite.
     The rows from x = 1 never get there: every frame finite, and equal, bit for bit, to those rows run without the
     others, at their places. Nothing crashes and nothing hangs."""
     compiled = user_model.parse_user_model(variables=[{"name": "x", "drift": "-1", "D": "0"},
@@ -608,10 +599,10 @@ def test_a_recording_that_blows_up_spoils_only_itself():
                           device=_CARD)
     on_buffer = run(fused.build(compiled, channels, corrected=True, normals_from_buffer=True), bad + good, 0, starts,
                     normals)
-    today, _ = _todays_frames(user_model.build_corrected_step(compiled), True, clk, torch.zeros((n, 0), device=_CARD),
-                              starts, normals, torch.zeros((n, 2, clk.n_points), device=_CARD))
+    stepped, _ = _stepped_frames(compiled, True, clk, torch.zeros((n, 0), device=_CARD), starts, normals,
+                                 torch.zeros((n, 2, clk.n_points), device=_CARD))
     assert not torch.isfinite(on_buffer.channels).all()
-    assert torch.equal(torch.isfinite(on_buffer.channels), torch.isfinite(today))
+    assert torch.equal(torch.isfinite(on_buffer.channels), torch.isfinite(stepped))
 
 
 def test_measurement_noise_is_its_own_stream(specs):

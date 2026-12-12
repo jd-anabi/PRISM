@@ -192,6 +192,13 @@ and the session guards).
   temperature boxes, and a short run on the record clock); it writes no file, registers the models
   of your own from their files as the window
   does, and takes out at its end those it registered.
+  `tests/test_stepping.py`: the plain stepping of a typed model (`core.Models.stepping`, the fused
+  simulator's reference), on the processor: in single precision its whole path is today's compiled
+  step's, bit for bit, on both steps, for the typed 3D model and the printer's synthetic model; in
+  double precision a path from each shipped cell of the typed 3D model is finite and moves; and the
+  corrected step asked of a model whose noise names its own variable is refused. It writes no file,
+  and registers the models of your own from their files and takes out at its end those it
+  registered.
   `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
   problem it names by its place, the reader's rules across the file's parts and against its family,
   the writer, which reads its own text back, the default experiment and the five shipped
@@ -243,12 +250,13 @@ and the session guards).
 - **The fused simulator's suites.** `tests/test_kernel_printer.py` (27 tests, 19 of them on the
   card): the C printer's rules node by node, on the processor, and a library the binding cannot
   load raised as the binding's own error, with no card; and on the card the printed text
-  compiled by NVRTC, against the arithmetic of today's compiled step at random points of each
-  shipped typed model's box and of a synthetic model that uses every function and every power of
+  compiled by NVRTC, against the plain stepping's arithmetic (`core.Models.stepping`), itself held
+  to today's compiled step's sources, at random points of each shipped typed model's box and of a synthetic model that uses every function and every power of
   the grammar, the scan of a model's PTX for double precision, a compile error's log, and each kind
   of argument reaching a kernel, from a thread that has run nothing on the card as from any other.
-  `tests/test_fused_kernel.py` (37 tests, all on the card): the kernel's step against today's
-  compiled step on shared normals, its random numbers (Random123's published answers, two calls, a
+  `tests/test_fused_kernel.py` (37 tests, all on the card): the kernel's step against the plain
+  stepping on shared normals, to the bit compiled without the contraction into fused multiply-adds
+  and within 1e-4 with it, its random numbers (Random123's published answers, two calls, a
   restored generator, a seed, a split batch and a row alone at its place), its memory budget, each
   drive kind against its exact form, an offset alone, the drive at the frames, the guard, a
   recording that blows up, the measurement noise's own stream and shape, the double-precision scan
@@ -1127,8 +1135,8 @@ so after touching
 `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py` run
 [the representation's card tests](#the-representations-card-tests) as well.
 
-- `tests/test_kernel_printer.py`, 19: the printed text compiled by NVRTC against the arithmetic of
-  today's compiled step, the scan of the PTX for double precision, the compiler's log, and the
+- `tests/test_kernel_printer.py`, 19: the printed text compiled by NVRTC against the plain
+  stepping's arithmetic, the scan of the PTX for double precision, the compiler's log, and the
   arguments a kernel takes.
 - `tests/test_fused_kernel.py`, all 37: the kernel itself, its PTX scanned as it is built among
   them, the refusal of a PTX that computes in double counting the lines it found, and the mixed-clock
