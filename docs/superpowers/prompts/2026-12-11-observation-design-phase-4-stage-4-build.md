@@ -17,12 +17,12 @@ work" are done (the design and the plan are approved). Two facts are newer than 
 ---
 
 PRISM: phase 4, stage 4, the deletions and the gates. Its design and its plan are approved (11 December), and
-Task 1 of 14 is built and reviewed. Continue the build from Task 2 the leaner way, then run the final review, the
-gates and the records.
+Tasks 1 to 3 of 14 are built and reviewed, and Task 3's comparison passed. Continue the build from Task 4 the leaner
+way, then run the final review, the gates and the records.
 
 ## Where it stands
 
-- Head `e90dbede` on local `main`, nothing pushed past `06b40457`. The tree is clean apart from the gitignored
+- Head `8143c0ba` on local `main` when this prompt was last committed, nothing pushed past `06b40457`. The tree is clean apart from the gitignored
   workspace.
 - The spec is `docs/superpowers/specs/2026-12-11-deletions-design.md` (committed `e191d1ab`). The plan is
   `docs/superpowers/plans/2026-12-11-sets-stage-4.md` (committed `1e32b85a`). The owner approved both on 11 December;
@@ -45,6 +45,21 @@ gates and the records.
   - The controller's checks: the kernel digests SAME; the numbers SAME (50 digests); 4749 tests collected (4737 at
     BASE).
   - Readers: Sonnet approved, with 0 Critical, 0 Important and 9 Minor. Opus approved, with 0 Critical, 0 Important and 7 Minor. The Minors are carried to 7a, 7b and Task 8 (Ruling S4-27 in the ledger, and the amendments' last section).
+- Task 2 (the plain stepping, `core/Models/stepping.py`, the kernel's reference): commits `c49b19cb..d2e57fa7`, complete.
+  - Its one Important finding was fixed in round 1, Ruling S4-29: the model builder's check integrates in float64 and
+    refuses a path that float32 cannot hold.
+  - The production kernel's plain step is now held within 1e-4 of the eager stepping, and bit for bit by the kernel
+    compiled without fused multiply-adds (declared). Its leftovers are carried to Task 8 in the amendments.
+- Task 3 (the prior on the model's own kernel, `core/SBI/set_prior.py`, `build_set_prior`): commits
+  `c67efb00..8143c0ba`, complete (one Important fixed in round 1: the name-order test's copy is turned, not reversed).
+  - The screen is injected into `UserPrior`, so today's prior path still screens with today's simulator until 7a.
+    Ruling S4-17 was corrected to say so.
+  - The kernel-screened prior's mark sits at `body["stability"]["screen"] == "kernel"`. Task 4 must read it there:
+    carry that exact path into its dispatch.
+  - The full-size comparison (`prior-comparison.md`, 3 min 51 s on the card) PASSED: 0 of 102,400 candidates screened
+    differently, and the two priors' 5, 50 and 95 % points agree closely. The Opus reader's caveat goes into the
+    owner's report: the 0.6 % both screens drop may be the plain step's deterministic limit (tau under dt/2),
+    inferred, not measured. If so, the PASS says little about noise-driven escapes.
 - What Task 1 left for later tasks:
   - `core/Simulator/simulator.py` keeps its own `SimulationError` class. Task 8 deletes it with its last test
     importers.
@@ -61,11 +76,12 @@ gates and the records.
 1. Read the usage card, and tell the owner where the weekly bar stands. Check that the tree is clean, that no window
    is open (no `PRISM.lock` in `%APPDATA%\PRISM`), that no Python process runs, and that no store holds a kept
    training (`fits/` of `Artifacts/` and of every scratch store under `.superpowers/sdd/`: all empty on 11 December).
-2. Task 2 was dispatched at 89 % of the bar, right after this prompt was committed (the ledger's last lines say how
-   far it got). If its builder committed but the ledger has no "Task 2: complete" line, its review is owed first:
-   BASE is `e90dbede`, the report is `task-2-report.md`, and the two readers and the checks run as below. If the
-   tree holds uncommitted edits of its builder, read `git status` and `task-2-report.md` before touching anything.
-   Then 3, 4, 5, 6, 7a, 9, 7b, 8, 10, 11, 12, 13 and 14. For each task:
+2. Task 4 was dispatched at 93 % of the bar, right after this prompt was committed (BASE `__T4BASE__`; report
+   `task-4-report.md`). The ledger's last lines say how far it got. If its builder committed but the ledger has no
+   "Task 4: complete" line, its review is owed first: the diff from BASE to its last commit, two readers, the fix loop
+   and the checks, as below. If the tree holds uncommitted edits of its builder, read `git status` and the report
+   before touching anything. Carry to Task 4's readers: the kernel-screened prior's mark is read at
+   `body["stability"]["screen"] == "kernel"`. Then Tasks 5, 6, 7a, 9, 7b, 8, 10, 11, 12, 13 and 14. For each task:
    - The brief. `task-2-brief.md` to `task-6-brief.md` are extracted already: the Global Constraints, the
      controller's checks, the Review Focus, then the task's text. Extract the others the same way (the plan's lines
      32 to 104, then the task's text). For 7a and 7b, use Task 7's text, and point the builder at
@@ -78,8 +94,6 @@ gates and the records.
    - The fix loop on Critical or Important findings.
    - The controller's checks: the kernel digests; the numbers SAME; the count collected; the import graph.
    - The completion line in the ledger.
-   - Task 3's comparison, `prior-comparison.md`, is the controller's, with the card to itself. On a miss, STOP: the
-     owner decides, and nothing of Task 4 starts.
 3. The three-reader final review, its one fix wave and the wave's re-read.
 4. The gates on the final head (the first prompt's "The gates"; Task 13 writes the new card gate). Then the records:
    STATE (correct the "Pushed" line), memory, the owner's report, the `CLAUDE.md` proposals (the owner's yes, each
@@ -92,6 +106,10 @@ gates and the records.
   modules. Builders of the deletion tasks will do the same. Budget one task per 8 to 10 points, and read the card
   before every dispatch.
 - Two readers on a 500 KB diff cost about 1 to 2 points.
+- Tasks 2 and 3 cost about 2 points each with their reviews (89 % to 93 %): builders told to run their touched suites
+  and direct importers, not the whole fast gate, cost far less. Say so in every dispatch.
+- The learned-cap leak bit Task 3's builder: a broad set that put `test_user_sbi.py` before the simulating suites gave
+  48 out-of-memory failures. Run a broad set in the fast gate's name order, or carry the leak's fix forward from 7a.
 - The bar resets on 13 December at 04:00 UTC (12 December, 20:00 here). Extra usage is switched on, so nothing may run
   the bar past 100 %. Stop near 95 % at a clean point: nothing half-built, the ledger written, and a prompt like this
   one committed.
