@@ -1291,9 +1291,8 @@ class ArtifactStore:
         the exact (model, parameter set + ORDER, box) it was built for -- then asserts the payload's
         GMM is the one the manifest fingerprinted."""
         import torch
-        from core import orchestrator as _orch
+        from core.SBI import prior_parts
         from core.SBI.reparam import nd_log_mask
-        from core.SBI.run_guards import _gmm_fingerprint, _log_params_for
         sub, m = self._find("prior", ref)
         if m is None:
             raise StoreError(f"no complete prior named or id'd {ref!r} under {self.kind_dir('prior')}")
@@ -1322,18 +1321,18 @@ class ArtifactStore:
                     for n, lo, hi, wl, wh in zip(keys, got_lo.tolist(), got_hi.tolist(),
                                                  want_lo.tolist(), want_hi.tolist()) if lo != wl or hi != wh]
             _bad("the ND box", "; ".join(diff), "the bounds file in use")
-        want_mask = [bool(v) for v in nd_log_mask(cfg, log_params=_log_params_for(cfg)).tolist()]
+        want_mask = [bool(v) for v in nd_log_mask(cfg, log_params=prior_parts.log_params_for(cfg)).tolist()]
         if [bool(v) for v in gmm["box"]["log_mask"]] != want_mask:
             _bad("the log-box mask (which ND parameters use a geometric box)", gmm["box"]["log_mask"], want_mask)
         nd_prior = file_manager.load_mix_dist(str(sub / "prior.pt"), device=cfg.hw.device)
-        fp = _gmm_fingerprint(nd_prior)
+        fp = prior_parts.gmm_fingerprint(nd_prior)
         if fp != m.fingerprints.get("gmm"):
             raise StoreError(f"prior '{label}': prior.pt holds GMM {fp}, not the one the manifest records "
                              f"({m.fingerprints.get('gmm')}); the artifact is inconsistent")
-        prior = _orch.ProductPrior(distributions=[nd_prior, _orch.build_rescale_prior(cfg)],
-                                   dims=[len(cfg.params_dict), len(cfg.rescale_params)])
+        prior = prior_parts.ProductPrior(distributions=[nd_prior, prior_parts.build_rescale_prior(cfg)],
+                                         dims=[len(cfg.params_dict), len(cfg.rescale_params)])
         return LoadedPrior("prior", m.id, m.name, m, sub, prior=prior,
-                           force_prior=_orch.build_forcing_prior(cfg), nd_prior=nd_prior, fingerprint=fp)
+                           force_prior=prior_parts.build_forcing_prior(cfg), nd_prior=nd_prior, fingerprint=fp)
 
     def load_posterior(self, cfg, ref: str, *, accept: "Accept | None" = None) -> LoadedPosterior:
         """Every check the old width-computing mode guard and build_posterior's load branch made, read

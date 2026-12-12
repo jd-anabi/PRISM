@@ -351,7 +351,7 @@ def test_the_named_training_code_is_as_recorded():
         "core.SBI.train.take_snapshot": "dbb919bbe095bb54",
         "core.SBI.train.train_nn": "2cf84a17feb813e0",
         "core.orchestrator.build_embedding_net": "45bb3140bcebcfc7",
-        "core.orchestrator.expected_forcing_dim": "d27f2a643829e111",
+        "core.orchestrator.expected_forcing_dim": "bbc5981611e9ee56",
     }
 
 
@@ -420,6 +420,10 @@ _CALLED_BUT_NOT_NAMED = {
     "core.SBI.fit_state.FitMismatch": "the error a check raises when the kept training cannot go on",
     "core.SBI.fit_state.indices_digest": "it digests the indices of the validation rows a kept training is checked by",
     "core.SBI.fit_state.network_digest": "it digests the shape of the network a kept training is checked by",
+    # the forcing's width
+    "core.SBI.prior_parts.expected_forcing_dim": "it counts the forcing's columns with the chi encoding off, a count "
+                                                 "the network's input width holds: a kept training is checked by its "
+                                                 "network's shape, so a changed count refuses its resume",
     # the rows
     "core.SBI.pipeline.gen_training_data": "it makes the rows or reads them back from the simulation set, which the "
                                            "set's identity holds; a resume compares the count of the rows read back "

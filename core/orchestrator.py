@@ -70,15 +70,9 @@ from .SBI.reparam import (
     rotation_of, rotation_of_prior, transform_device, UnitToBoxTransform,
 )
 
-# Directories have spaces in their names, so use importlib for these imports
-_scaling_mod = importlib.import_module("core.SBI.Priors.Scaling Priors.scaling_prior")
-ScalingPrior = _scaling_mod.ScalingPrior
-
-_forcing_mod = importlib.import_module("core.SBI.Priors.Forcing Priors.forcing_prior")
-ForcingPrior = _forcing_mod.ForcingPrior
-
-_product_mod = importlib.import_module("core.SBI.Priors.Product Prior.product_prior")
-ProductPrior = _product_mod.ProductPrior
+from .SBI import prior_parts
+from .SBI.prior_parts import (ForcingPrior, ProductPrior, ScalingPrior,  # noqa: F401
+                              build_forcing_prior, build_rescale_prior)
 
 # Every in-stage message of this module is a record on this logger, with its level saying what it
 # is: info for banners, timings, tables and progress; warning for what the operator should act
@@ -926,43 +920,6 @@ def _refuse_a_tier1_box_whose_units_name_no_force(cfg: SimConfig) -> None:
                       f"declares the temperature {derived.TEMPERATURE_PARAM} in place of the force scale, which is "
                       f"derived from it with Boltzmann's constant in those units; got '{units}'.",
                       field="units") from None
-
-
-def build_rescale_prior(cfg: SimConfig) -> Distribution:
-    """
-    Construct the rescaling-parameter prior from cell file bounds.
-
-    Scale parameters (names containing 'scale') use log-uniform — they're positive
-    and span orders of magnitude, so uniform would over-weight the high end.
-    Offset parameters use uniform — they can be negative or zero.
-    """
-    bounds = [row[1] for row in cfg.rescale_params.values()]
-    types = tuple(
-        "log-uni" if "scale" in name else "uniform"
-        for name in cfg.rescale_params.keys()
-    )
-    scaling = ScalingPrior(cfg.hw.dtype, cfg.hw.device)
-    return scaling.construct_prior(bounds, types)
-
-
-def build_forcing_prior(cfg: SimConfig) -> Distribution:
-    """
-    Construct the forcing-parameter prior from the bounds file's Forcing section (cfg.force_params_dict).
-
-    'freq' uses log-uniform — hair bundle resonances span decades of Hz, and uniform
-    over-weights the high end. All other forcing params (amp, phase, offset) use
-    uniform — amp bound can include 0 (log-uniform would fail), phase is a bounded
-    angle, offset can be negative.
-    """
-    if not cfg.has_forcing:
-        return None                                   # no drive -> no forcing prior (spontaneous model)
-    bounds = [row[1] for row in cfg.force_params_dict.values()]
-    types = tuple(
-        "log-uni" if name == "freq" else "uniform"
-        for name in cfg.force_params_dict.keys()
-    )
-    forcing = ForcingPrior(cfg.hw.dtype, cfg.hw.device)
-    return forcing.construct_prior(bounds, types)
 
 
 # ── a kept training resumed with a setting that differs ──────────────────────────────────────────────
@@ -2109,7 +2066,7 @@ def expected_forcing_dim(cfg: SimConfig) -> int:
     K-agnosticism. A posterior trained with K drawn over 2..K_PAD loads against a config declaring any
     other probe count with NO width guard loosened anywhere.
     """
-    return chi.n_chi_features(cfg.chi_k_pad) if cfg.chi_mode else len(cfg.force_params_dict)
+    return chi.n_chi_features(cfg.chi_k_pad) if cfg.chi_mode else prior_parts.expected_forcing_dim(cfg)
 
 
 def build_embedding_net(cfg: SimConfig, input_dim: int = None, forcing_dim: int = None):

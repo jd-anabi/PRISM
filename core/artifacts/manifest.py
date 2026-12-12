@@ -110,7 +110,7 @@ def json_to_tensor(x, dtype=None, device=None):
 
 def tensor_digest(t) -> str | None:
     """16-hex sha256 over a tensor's float64 bytes, or None. THE one hashing rule -- it is what
-    run_guards._gmm_fingerprint, orchestrator.observation_digest and truncate.rotation_digest all
+    prior_parts.gmm_fingerprint, orchestrator.observation_digest and truncate.rotation_digest all
     spelled out separately."""
     if t is None:
         return None
@@ -239,7 +239,7 @@ def config_from_cfg(cfg) -> dict:
     """
     from core.SBI import derived
     from core.SBI.reparam import resolved_log_params
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for
     block = {
         "model": cfg.model,
         "mode": cfg.observation_mode,
@@ -248,7 +248,7 @@ def config_from_cfg(cfg) -> dict:
         "nd_highs": [float(b[1]) for _, b in cfg.params_dict.values()],
         "rescale_lows": [float(b[0]) for _, b in cfg.rescale_params.values()],
         "rescale_highs": [float(b[1]) for _, b in cfg.rescale_params.values()],
-        "log_params": list(resolved_log_params(cfg, log_params=_log_params_for(cfg))),
+        "log_params": list(resolved_log_params(cfg, log_params=log_params_for(cfg))),
         "reparam_rotate": bool(cfg.reparam_rotate),
         "state_dep_drift": bool(cfg.state_dep_drift),
         "steady_idx": int(cfg.steady_idx), "dt_nd_min": float(cfg.dt_nd_min),

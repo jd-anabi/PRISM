@@ -110,8 +110,12 @@ when it holds nothing but a docstring.
 
 ### `core/SBI`
 
-- `pipeline.py`: the façade: memory planning, the out-of-memory ladders, `gen_obs`,
-  `gen_training_data` and the per-batch probe tally.
+- `pipeline.py`: the façade: today's simulator's batch split, the out-of-memory ladders, `gen_obs`,
+  `gen_training_data` and the per-batch probe tally; it re-imports the memory planner's names.
+- `memory.py`: the memory planner: the budget a simulation plans against, the cap it learns from
+  out-of-memory errors, the memory limit, the peak's arithmetic, and the helpers a simulation call
+  recovers with ([Memory planning and out-of-memory recovery](#memory-planning-and-out-of-memory-recovery));
+  it imports nothing of today's training.
 - `clock.py`: the record clock, how a simulated cell is put on a recording's frames: `FrameClock`
   (the stride, the recorded step, the transient, the segments, the frames and the drive's times),
   its constructors `frame_clock` and `rows_clock`, the schedule's filter arithmetic
@@ -144,8 +148,12 @@ when it holds nothing but a docstring.
   identity names a design, a set training's, which `set_fit_state.py` lists. Its session
   (`FitSession`) is the one a trainer of another design keeps its fits through, with that design's
   identity and its own lines of a resume and of a stop before the first pass.
-- `run_guards.py`: the checks that stop an expensive run before the spend, and the prior's
-  fingerprint.
+- `run_guards.py`: the checks that stop an expensive run before the spend; it re-imports the prior's
+  fingerprint from `prior_parts.py`.
+- `prior_parts.py`: what the store puts a saved prior back together from (the rescale block's prior,
+  the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
+  box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports
+  nothing of today's training, so loading a prior loads none of it.
 - `prior_screen.py`: `gen_prior`, the entry to the stability screen.
 - `observations.py`: conditioning observations built from bench recordings, and `RecordingSet`.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's

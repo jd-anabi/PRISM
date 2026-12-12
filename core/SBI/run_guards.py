@@ -9,56 +9,15 @@ store.load_prior and store.delete's dependents check are their successors. The t
 read a posterior's '.rot.pt' companion file for its truncation region and its amortization flag
 were retired the same way: store.load_posterior's Accept gate is their successor.
 """
-import hashlib
-
 import torch
 
 from core import config, registry
 from core.config import SimConfig
 from core.refusals import Refusal
-
-
-def _find_nd_gmm(obj, _depth: int = 0):
-    """The latent ND MixtureSameFamily inside any of the prior wrappers, or None.
-
-    The same GMM is reachable by several paths depending on how it was built -- ProductPrior ->
-    TransformedDistribution -> base_dist (the PHYSICAL prior), SBIPriorWrapper -> ProductPrior
-    (the posterior's stored TRAINING prior), and RotatedLatentPrior around either -- so walk the
-    known containers rather than hard-coding one route that silently returns None for the others.
-    """
-    if isinstance(obj, torch.distributions.MixtureSameFamily):
-        return obj
-    if obj is None or _depth > 5:
-        return None
-    for attr in ("gen_dist", "base_dist", "base"):
-        found = _find_nd_gmm(getattr(obj, attr, None), _depth + 1)
-        if found is not None:
-            return found
-    for seq in ("distributions", "transforms"):
-        for item in (getattr(obj, seq, None) or []):
-            found = _find_nd_gmm(item, _depth + 1)
-            if found is not None:
-                return found
-    return None
-
-
-def _gmm_fingerprint(obj) -> str | None:
-    """Stable digest of an ND prior's GMM (component means + weights), or None if not found.
-
-    Identifies WHICH prior an artifact was built from. Component count alone is not enough -- two
-    runs over the same box produce different fits -- and the means are latent, so they cannot be
-    eyeballed. The digest is over float64 bytes, so it is exact rather than tolerance-based: this
-    answers "is this the same prior object", not "are these priors similar".
-    """
-    gmm = _find_nd_gmm(obj)
-    if gmm is None:
-        return None
-    means = gmm.component_distribution.loc.detach().cpu().to(torch.float64).contiguous()
-    weights = gmm.mixture_distribution.probs.detach().cpu().to(torch.float64).contiguous()
-    h = hashlib.sha256()
-    h.update(means.numpy().tobytes())
-    h.update(weights.numpy().tobytes())
-    return h.hexdigest()[:16]
+# The prior's identity and its model's log box are the prior's own parts, re-imported under the names this module's
+# callers read them by.
+from core.SBI.prior_parts import (find_nd_gmm as _find_nd_gmm, gmm_fingerprint as _gmm_fingerprint,  # noqa: F401
+                                  log_params_for as _log_params_for)
 
 
 def assert_prior_used_matches_posterior(posterior, inferred_prior, what: str) -> None:
@@ -178,7 +137,7 @@ def _assert_user_model_in_sync(cfg: SimConfig) -> None:
     :raises Refusal: (field None) naming both orders. The fix is a re-save in the model builder, which
         no inference control or flag names.
     """
-    from core import registry                       # lazy, as in _log_params_for
+    from core import registry                       # lazy, as in prior_parts.log_params_for
     if not registry.is_user_model(cfg.model):
         return
     expected = list(registry.get(cfg.model).compiled.param_names)
@@ -187,27 +146,3 @@ def _assert_user_model_in_sync(cfg: SimConfig) -> None:
         raise Refusal(
             f"Model '{cfg.model}' is out of sync with its bounds file: definition uses {expected}, "
             f"bounds file lists {actual}. Re-save the model from the Settings model builder.")
-
-
-def _log_params_for(cfg: SimConfig):
-    """Which ND parameter names go in a LOG box, for this config's model.
-
-    A user model carries its own choice per parameter (model_store's ``"box"`` field, surfaced as
-    ``registry.ModelSpec.log_params``); a built-in has no per-model source and follows the global
-    ``config.REPARAM_LOG_PARAMS``. Returning None for the built-in case is deliberate -- it is the
-    "no override" sentinel every reparam entry point already understands (``_resolve_log_params``),
-    so the built-in path is byte-identical to what it did before user models could express this.
-
-    ONE resolver, called at every site that decides a box coordinate: build_prior's gen_prior mask,
-    build_posterior's loaded-prior mask GUARD, the training bijection, and the log params the
-    simulation identity and the posterior's manifest record. If two of those disagreed, the mismatch
-    would surface as build_posterior's "REBUILD the ND prior" error against a prior that is in fact
-    correct -- or, worse, not surface at all and train the flow in a different coordinate than the
-    GMM was fitted in.
-    """
-    from core import registry                       # lazy: registry imports config, config imports us
-    spec = registry.get(cfg.model)
-    if spec is None or not spec.is_user_model:
-        return None                                 # built-in -> config.REPARAM_LOG_PARAMS
-    return list(spec.log_params)
-

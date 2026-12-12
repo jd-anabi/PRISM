@@ -776,8 +776,8 @@ python -m core identifiability jacobian --chi --chi-k 6 --bounds Resources/Model
 ## The prior
 
 The inferred prior is the product of two independent blocks, the non-dimensional parameters and the
-rescale parameters (`core.orchestrator.ProductPrior`). A forced-mode drive has a third, separate
-prior that training draws from and never infers (`core.orchestrator.build_forcing_prior`).
+rescale parameters (`core.SBI.prior_parts.ProductPrior`). A forced-mode drive has a third, separate
+prior that training draws from and never infers (`core.SBI.prior_parts.build_forcing_prior`).
 
 **The non-dimensional block is screened for stability** (`core.orchestrator.build_prior`, through
 `core.SBI.Priors.prior.Prior.construct_prior`), in three stages:
@@ -832,7 +832,7 @@ What the screen does, read from the code:
 The walk's step is an open question ([Open questions](#open-questions)).
 
 **The rescale block is log-uniform for every name containing "scale"**
-(`core.orchestrator.build_rescale_prior`). x_scale, t_scale and, on the master box, f_scale are
+(`core.SBI.prior_parts.build_rescale_prior`). x_scale, t_scale and, on the master box, f_scale are
 positive and span one to three decades, and a uniform prior would over-weight the high end.
 Temperature, T, on the tier-1 box, is uniform.
 

@@ -304,7 +304,7 @@ def _prior_artifact(store, cfg, *, name="p", lows=None, highs=None, keys=None, m
     """
     from core.Helpers import file_manager
     from core.SBI.reparam import nd_log_mask
-    from core.SBI.run_guards import _gmm_fingerprint, _log_params_for
+    from core.SBI.prior_parts import gmm_fingerprint as _gmm_fingerprint, log_params_for as _log_params_for
     keys = keys or list(cfg.params_dict)
     lows = lows or [b[0] for _, b in cfg.params_dict.values()]
     highs = highs or [b[1] for _, b in cfg.params_dict.values()]

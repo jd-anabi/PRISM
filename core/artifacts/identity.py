@@ -92,11 +92,11 @@ class SimulationIdentity:
         from core import config as _config
         from core.SBI.clock import RECORD_CLOCK
         from core.SBI.reparam import resolved_log_params
-        from core.SBI.run_guards import _gmm_fingerprint, _log_params_for
+        from core.SBI.prior_parts import gmm_fingerprint, log_params_for
         from core.SBI.statistics import FEATURE_SET_VERSION, VALID_FLAG_LABELS
         fp = getattr(prior, "fingerprint", None)
         if fp is None:
-            fp = _gmm_fingerprint(prior)
+            fp = gmm_fingerprint(prior)
         chi = bool(cfg.chi_mode)
         vals = {
             "format": FORMAT,
@@ -108,7 +108,7 @@ class SimulationIdentity:
             "nd_highs": [b[1] for _, b in cfg.params_dict.values()],
             "rescale_lows": [b[0] for _, b in cfg.rescale_params.values()],
             "rescale_highs": [b[1] for _, b in cfg.rescale_params.values()],
-            "log_params": resolved_log_params(cfg, log_params=_log_params_for(cfg)),
+            "log_params": resolved_log_params(cfg, log_params=log_params_for(cfg)),
             "reparam_rotate": bool(cfg.reparam_rotate),
             "run_size": int(run_size),
             "n_runs": int(n_runs),

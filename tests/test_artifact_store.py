@@ -1363,6 +1363,53 @@ def test_a_complete_simulation_set_reused_keeps_the_time_its_generation_took(tin
     assert [row.id for row in s.list("simulation")] == [made.id]
 
 
+def test_loading_a_prior_imports_no_module_of_todays_design(store):
+    """The store puts a saved prior back together from the prior's own parts (core/SBI/prior_parts.py): a process of
+    its own that loads the prior a set training draws from, one made for the typed model's twin, holds none of today's
+    training, its pipeline, its trainer or its orchestrator."""
+    import subprocess
+    import sys
+    made = _prior_artifact(store, _nad_cfg(), name="twin")
+    code = ("import sys\n"
+            "import core.artifacts.store as st\n"
+            "from core import cli, config, registry\n"
+            "labels = config.VALID_LABELS[config.VALID_MODELS.index('NADROWSKI')]\n"
+            "cfg = cli.make_sim_config('NADROWSKI', labels, registry.state_dep_drift('NADROWSKI'),\n"
+            "                          str(config.bounds_folder('NADROWSKI') / 'master.txt'))\n"
+            "cfg.hw = config.cpu_device()\n"
+            f"loaded = st.ArtifactStore(sys.argv[1]).load_prior(cfg, {made.id!r})\n"
+            "assert loaded.force_prior is not None and loaded.prior.distributions[0] is loaded.nd_prior\n"
+            "print(sorted({'core.SBI.pipeline', 'core.SBI.train', 'core.orchestrator'} & set(sys.modules)))\n")
+    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1", "KMP_DUPLICATE_LIB_OK": "TRUE",
+                   "PRISM_ARTIFACTS": str(store.root)}
+    child = subprocess.run([sys.executable, "-c", code, str(store.root)], cwd=Path(__file__).resolve().parents[1],
+                           env=environment, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert child.returncode == 0, child.stderr[-2000:]
+    assert child.stdout.splitlines()[-1] == "[]", child.stdout[-2000:]
+
+
+def test_the_prior_parts_forcing_width_is_todays_with_chi_off():
+    """The prior's parts give the width of the drive's block of a row of conditioning as today's training gives it
+    with chi off: one place for each of the drive's parameters, driven and spontaneous."""
+    from core import orchestrator
+    from core.SBI import prior_parts
+    for bounds in ("master.txt", "master_spont.txt"):
+        cfg = _nad_cfg() if bounds == "master.txt" else _nad_cfg_from(bounds)
+        assert not cfg.chi_mode
+        assert prior_parts.expected_forcing_dim(cfg) == orchestrator.expected_forcing_dim(cfg) == len(
+            cfg.force_params_dict), bounds
+
+
+def _nad_cfg_from(bounds: str):
+    """A NADROWSKI SimConfig off one of its shipped bounds files, on the processor."""
+    from core import cli, registry
+    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
+    cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
+                              str(config.bounds_folder("NADROWSKI") / bounds))
+    cfg.hw = config.cpu_device()
+    return cfg
+
+
 def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(store):
     cfg = _nad_cfg()
     ok = _prior_artifact(store, cfg, name="ok")
@@ -1372,7 +1419,7 @@ def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(stor
     keys = list(cfg.params_dict)
     hi = [b[1] for _, b in cfg.params_dict.values()]
     from core.SBI.reparam import nd_log_mask
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     # The log mask says WHICH coordinate the GMM was fit in, so a prior built when
     # REPARAM_LOG_PARAMS said something else is a distribution over different numbers entirely --
     # and unlike the box, nothing downstream would ever notice.
@@ -1393,7 +1440,7 @@ def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(stor
 def test_build_prior_auto_persists_and_loads_back(store, monkeypatch):
     from core import orchestrator
     from core.SBI.reparam import nd_log_mask
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     cfg = _nad_cfg()
 
     def stub_gen_prior(model, t, global_batch_size, local_batch_size, segs, prior_bounds, **kw):
@@ -1478,7 +1525,8 @@ def test_load_mix_dist_is_the_exact_inverse_of_save_mix_dist(tmp_path):
     refused as 'inconsistent' by its own store the moment build_prior read it back."""
     from core.Helpers import file_manager
     from core.SBI.reparam import nd_log_mask
-    from core.SBI.run_guards import _find_nd_gmm, _gmm_fingerprint, _log_params_for
+    from core.SBI.prior_parts import find_nd_gmm as _find_nd_gmm, gmm_fingerprint as _gmm_fingerprint
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     cfg = _nad_cfg()
     lows = [float(b[0]) for _, b in cfg.params_dict.values()]
     highs = [float(b[1]) for _, b in cfg.params_dict.values()]
@@ -2404,7 +2452,7 @@ def test_a_narrowing_round_records_the_acceptance_its_parent_was_loaded_under(st
     from types import SimpleNamespace
     from core import orchestrator
     from core.SBI import reparam, truncate, training_checkpoint as tc
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     from tests._fixtures import stubbed_training
     h = stubbed_training(store, monkeypatch)
     T = reparam.build_inferred_bijection(h.cfg, log_params=_log_params_for(h.cfg))
@@ -5506,7 +5554,7 @@ def test_fisher_settings_are_recorded_only_when_the_rotation_ran(store, monkeypa
     from core.artifacts.identity import SimulationIdentity
     from core.SBI import reparam, truncate
     from core.SBI import training_checkpoint as tc
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     cfg = _nad_cfg()
     cfg.hw.batch_size = 4
     lp = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
@@ -5607,7 +5655,7 @@ def test_a_fresh_rotated_run_hands_its_eigenvalues_to_the_cache_and_a_narrowing_
     from types import SimpleNamespace
     from core import orchestrator
     from core.SBI import reparam, truncate, training_checkpoint as tc
-    from core.SBI.run_guards import _log_params_for
+    from core.SBI.prior_parts import log_params_for as _log_params_for
     from tests._fixtures import stubbed_training
     h = stubbed_training(store, monkeypatch, rotate=True)
     Q, _ = torch.linalg.qr(torch.randn(h.P, h.P))
