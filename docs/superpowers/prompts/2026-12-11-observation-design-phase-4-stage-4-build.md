@@ -1,0 +1,104 @@
+# Prompt for a Claude Code session: phase 4, stage 4, the build resumed (Task 2 onward)
+
+A new Claude Code chat opened on the PRISM repository reads this file whole. Everything below the line is that chat's
+brief. It was written on 11 December 2026 by the session that designed and planned stage 4 and built its Task 1. That
+session stopped near 95 % of the weekly bar, at a clean point. Treat every path, line number and count below as a lead
+to re-find, not as a fact.
+
+The owner's words and decisions, the rules that bind, the gates and the end of the stage are those of the stage's
+first prompt, `docs/superpowers/prompts/2026-12-11-observation-design-phase-4-stage-4.md`. Read its sections "Rules
+that bind", "The gates" and "When you stop" whole: they bind this chat word for word. Its sections up to "Before any
+work" are done (the design and the plan are approved). Two facts are newer than that prompt:
+
+- The owner pushed `main` through `06b40457` on 11 December. STATE's head entry still says `main` is pushed only
+  through `a8948588`. Correct that line in the stage's first records commit, not in a commit of its own.
+- The owner's global git email is now the GitHub no-reply address. Do not change git config.
+
+---
+
+PRISM: phase 4, stage 4, the deletions and the gates. Its design and its plan are approved (11 December), and
+Task 1 of 14 is built and reviewed. Continue the build from Task 2 the leaner way, then run the final review, the
+gates and the records.
+
+## Where it stands
+
+- Head `e90dbede` on local `main`, nothing pushed past `06b40457`. The tree is clean apart from the gitignored
+  workspace.
+- The spec is `docs/superpowers/specs/2026-12-11-deletions-design.md` (committed `e191d1ab`). The plan is
+  `docs/superpowers/plans/2026-12-11-sets-stage-4.md` (committed `1e32b85a`). The owner approved both on 11 December;
+  the owner's answers to the two dialogs are in the spec's section 2.
+- The workspace: `.superpowers/sdd/2026-12-11-sets-stage-4/` (gitignored). The ledger is `progress.md`: read it
+  whole first, and trust it and `git log` over anything else.
+  - `plan-amendments.md` holds the rulings S4-1 to S4-26 on the pre-flight scan. They change the plan's text, and
+    they win where the two differ. Above all, the order is now 1-6, **7a, 9, 7b**, 8, 10-14: Task 7 is split around
+    Task 9.
+  - `builder-common.md` is every builder's rules and report contract; `reader-common.md` is every reader's.
+  - `inventory.md` and `leftovers.md` are the builders' leads. `imports.py` is the import-graph helper.
+  - The check scripts: `set_numbers_check.py` with `set-numbers-baseline.json` (the set path's numbers, from Task 1),
+    and `task-5-source-digests.py` with its `.json` (the kernel's sources).
+  - `fit_code_check.py` is moot (`FIT_CODE` changes on the owner's yes and goes in 7a). It now raises a TypeError:
+    do not run it.
+- Task 1 (the new design's own homes): commits `42e138ee..e90dbede`, six commits. The builder reported
+  DONE_WITH_CONCERNS.
+  - The fast gate, run as its broad set: 4732 passed, 14 skipped in 1 h 8 min 43 s.
+  - The set path's card tests: 114 passed. The kernel's card tests: 78 passed.
+  - The controller's checks: the kernel digests SAME; the numbers SAME (50 digests); 4749 tests collected (4737 at
+    BASE).
+  - Readers: Sonnet approved, with 0 Critical, 0 Important and 9 Minor. Opus approved, with 0 Critical, 0 Important and 7 Minor. The Minors are carried to 7a, 7b and Task 8 (Ruling S4-27 in the ledger, and the amendments' last section).
+- What Task 1 left for later tasks:
+  - `core/Simulator/simulator.py` keeps its own `SimulationError` class. Task 8 deletes it with its last test
+    importers.
+  - `test_user_sbi`'s out-of-memory tests leave the memory planner's learned cap set, and so does BASE.
+    `test_set_training` fails if it runs after them in one process. That suite goes with today's training in 7a;
+    check the gate's order until then.
+  - A `CLAUDE.md` line is now false: line 48, `PRISM_MEM_LOG_EVERY` "when `core.SBI.pipeline` is imported". The
+    proposed text is: "`PRISM_MEM_LOG_EVERY` is read ONCE, when `core.SBI.memory` (the memory planner) is imported, so
+    setting it inside a running GUI changes nothing." Collect it, with the others, for the owner's yes at the stage's
+    end.
+
+## What is owed, in order
+
+1. Read the usage card, and tell the owner where the weekly bar stands. Check that the tree is clean, that no window
+   is open (no `PRISM.lock` in `%APPDATA%\PRISM`), that no Python process runs, and that no store holds a kept
+   training (`fits/` of `Artifacts/` and of every scratch store under `.superpowers/sdd/`: all empty on 11 December).
+2. Task 2 was dispatched at 89 % of the bar, right after this prompt was committed (the ledger's last lines say how
+   far it got). If its builder committed but the ledger has no "Task 2: complete" line, its review is owed first:
+   BASE is `e90dbede`, the report is `task-2-report.md`, and the two readers and the checks run as below. If the
+   tree holds uncommitted edits of its builder, read `git status` and `task-2-report.md` before touching anything.
+   Then 3, 4, 5, 6, 7a, 9, 7b, 8, 10, 11, 12, 13 and 14. For each task:
+   - The brief. `task-2-brief.md` to `task-6-brief.md` are extracted already: the Global Constraints, the
+     controller's checks, the Review Focus, then the task's text. Extract the others the same way (the plan's lines
+     32 to 104, then the task's text). For 7a and 7b, use Task 7's text, and point the builder at
+     `plan-amendments.md`'s order section, which splits it.
+   - The builder: one Opus builder, dispatched in the background. It reads `builder-common.md`, its brief, and its
+     section of the amendments.
+   - The review: write `task-N-review.diff` (`git log --oneline`, `--stat`, then `git diff -U10` from the task's BASE
+     to HEAD). Two readers in parallel, Sonnet and Opus, each pointed at `reader-common.md`. Task 14 is text only and
+     gets one Sonnet reader.
+   - The fix loop on Critical or Important findings.
+   - The controller's checks: the kernel digests; the numbers SAME; the count collected; the import graph.
+   - The completion line in the ledger.
+   - Task 3's comparison, `prior-comparison.md`, is the controller's, with the card to itself. On a miss, STOP: the
+     owner decides, and nothing of Task 4 starts.
+3. The three-reader final review, its one fix wave and the wave's re-read.
+4. The gates on the final head (the first prompt's "The gates"; Task 13 writes the new card gate). Then the records:
+   STATE (correct the "Pushed" line), memory, the owner's report, the `CLAUDE.md` proposals (the owner's yes, each
+   change in its own commit), and phase 5's prompt if the owner asks for it.
+
+## What this session learned about cost
+
+- Task 1's builder ran about 4 h 13 min and used about 8 points of the weekly bar (81 % to 89 %). Most of the time
+  went into the whole fast gate, which it ran as its broad set because nearly every suite imports the moved
+  modules. Builders of the deletion tasks will do the same. Budget one task per 8 to 10 points, and read the card
+  before every dispatch.
+- Two readers on a 500 KB diff cost about 1 to 2 points.
+- The bar resets on 13 December at 04:00 UTC (12 December, 20:00 here). Extra usage is switched on, so nothing may run
+  the bar past 100 %. Stop near 95 % at a clean point: nothing half-built, the ledger written, and a prompt like this
+  one committed.
+
+## Skills
+
+Load `superpowers:subagent-driven-development` before the first dispatch, and read its `references/fix-loop.md`
+before every fix round and `references/final-review.md` at the end. Load `superpowers:verification-before-completion`
+before claiming the gates. Name each skill to the owner as it loads. Not used: `using-git-worktrees`,
+`finishing-a-development-branch`, `executing-plans`. No workflow unless the owner asks.
