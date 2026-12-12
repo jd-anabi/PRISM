@@ -126,16 +126,17 @@ and the session guards).
     representation's, the set simulation call's, the set encoder's, the set trainer's, the
     inference's from sets of recordings, the calibration's of a set posterior, its predictive
     check's, its step check's and input use's, its pass rule's, its narrowing round's, the averaged
-    set posterior's, and the card test's of the whole route: 8 in
+    set posterior's, the card test's of the whole route, and the prior's screened on the model's own
+    kernel: 8 in
     `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
     `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 11 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
-    `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`
-    and 1 in `tests/test_set_card.py`
-    ([The representation's card tests](#the-representations-card-tests)); 207 in all, in twenty-three
+    `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
+    1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
+    ([The representation's card tests](#the-representations-card-tests)); 209 in all, in twenty-four
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -665,18 +666,33 @@ and the session guards).
   record a `[prism]` line names held by the store and none other but the prior, no kept training and
   no simulation set, the recordings each inference read giving its observation's digest, and the
   inference from the narrowed posterior recording its consent.
+  `tests/test_set_prior.py` (12 tests, 2 of them on the card): the prior of a model of one's own
+  screened on its own kernel, for the typed 3D model over its own bounds files: the screen's horizon
+  and fine step today's screen's, whatever the number of segments; its spontaneous cell kept and the
+  same cell with the motor's time constant at the box's low end dropped, as their plain stepping in
+  double precision from the same start stays finite and diverges, on the processor and on the card;
+  a fixed set of candidates kept and dropped alike over the master box and over a copy with its
+  non-dimensional lines reversed in a model folder of its own, each candidate in each file's order,
+  and the copy's prior naming its parameters in the copy's order and read back over it; a tiny prior's
+  record read back whole by the set training's loader, its manifest marking the kernel's screen, the
+  simulator, the sets kept and every knob with the seed, its figure written; the configuration handed
+  in left as it was; one seed one prior; a bounds file of the twin's folder refused under the bounds
+  and a built-in model under the model, a screen of no fine step and one past the kernel's fine-step
+  guard under its length, each before anything is screened; and the module of the prior of a model of
+  one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,
   `tests/test_set_calibration.py`, `tests/test_set_predictive.py`, `tests/test_set_checks.py`,
-  `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py` and
-  `tests/test_set_card.py` writes a file: each writes to the suites' temporary store, or
-  `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_average.py` and
-  `tests/test_set_card.py` to stores of their own in temporary folders, and the inference's, the predictive check's, the round's and the average's suites their
+  `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`, `tests/test_set_average.py`,
+  `tests/test_set_card.py` and `tests/test_set_prior.py` writes a file: each writes to the suites'
+  temporary store, or
+  `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_average.py`,
+  `tests/test_set_card.py` and `tests/test_set_prior.py` to stores of their own in temporary folders, and the inference's, the predictive check's, the round's and the average's suites their
   recordings into a folder of the test's own too, the round's suite its kept rounds into a store there,
   and the card test its recordings inside its store;
   `tests/test_training_rows.py`, `tests/test_set_simulation.py`, `tests/test_set_training.py`,
   `tests/test_set_inference.py`, `tests/test_set_calibration.py`, `tests/test_set_predictive.py`,
   `tests/test_set_checks.py`, `tests/test_set_pass_rule.py`, `tests/test_set_rounds.py`,
-  `tests/test_set_average.py` and `tests/test_set_card.py` register the models of your own from their files and take out at their end
+  `tests/test_set_average.py`, `tests/test_set_card.py` and `tests/test_set_prior.py` register the models of your own from their files and take out at their end
   those they registered.
 - **Counting.** `python -m pytest --collect-only -q` counts the tests. Count them; never trust a
   number written down.
@@ -1175,8 +1191,9 @@ inference from sets of recordings, `core/SBI/set_inference.py`, the calibration 
 posterior, `core/SBI/set_calibration.py`, its readable predictive check,
 `core/SBI/set_predictive.py`, its step check and use of each part of the input,
 `core/SBI/set_checks.py`, its pass rule, `core/SBI/set_pass_rule.py`, its narrowing round,
-`core/SBI/set_rounds.py`, and the averaged set posterior, `core/SBI/set_average.py`, are reached, of
-the front ends,
+`core/SBI/set_rounds.py`, the averaged set posterior, `core/SBI/set_average.py`, and the prior of a
+model of one's own screened on its own kernel, `core/SBI/set_prior.py`, which no front end runs yet,
+are reached, of the front ends,
 by the command line's [sets](command-line.md#sets) family and by the window's steps 2 to 6, each
 where its press runs: the Prior step's build and load (`twin_config`, `load_training_prior`), the
 Training step's averaged training and average, the Checks step's pass rule, step check, input use,
@@ -1188,11 +1205,11 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 114 gpu-marked tests of their sixteen suites, the card test's own among them, which run
-inside every fast gate when a card is present. After touching one of the eighteen, or
+tests are the 116 gpu-marked tests of their seventeen suites, the card test's own among them, which run
+inside every fast gate when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_prior.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1367,6 +1384,11 @@ which they run on the card, run them alone, from the repository root:
   stage framed and finished; each `[prism]` line a record the store holds, and no other record but
   the prior; the files each inference read giving its observation's digest; the narrowed posterior's
   inference recording its consent; and the whole under 15 minutes.
+- `tests/test_set_prior.py`, 2: the typed 3D model's spontaneous cell kept and the same cell with
+  the motor's time constant at the box's low end dropped by the fused simulator's screen, as their
+  plain stepping in double precision from the same start stays finite and diverges; and a tiny prior
+  built on the card over the master box, read back by the set training's loader and marked as the
+  kernel's screen.
 
 Run whole on 1 December 2026, each of the three files took under half a minute. Run alone on
 2 December 2026, at commit 84bb1a27, the 34 card tests there were then took 29 s; on 3 December, at

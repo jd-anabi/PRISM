@@ -70,8 +70,10 @@ entry point when it declares entry points, and otherwise one per state variable,
 that variable's drift, the drive chi mode fills on the first variable's channel. A tensor sized from
 the cell's drive is too narrow for Hopf, and one sized by the number of state variables made the
 largest tensor of a training batch three times too big for Nadrowski and five times for BP. The
-prior's stability screen of a user model hands every simulation a zero drive of that width. Pinned
-by `tests/test_user_models.py::test_the_drive_width_follows_the_entry_points`.
+prior stage's stability screen of a user model (`core.SBI.prior_screen.simulator_screen`) hands
+every simulation a zero drive of that width; the screen on a typed model's own kernel
+(`core/SBI/set_prior.py`) hands none, its recordings spontaneous. Pinned by
+`tests/test_user_models.py::test_the_drive_width_follows_the_entry_points`.
 
 **The bounds, cell and units files.** The bounds file declares which parameters are inferred, in
 what order and over what box, and so the observation mode; a cell file holds values and initial

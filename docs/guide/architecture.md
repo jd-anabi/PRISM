@@ -157,7 +157,8 @@ when it holds nothing but a docstring.
   the drive's prior and `ProductPrior`), the prior's fingerprint (`gmm_fingerprint`), a model's log
   box (`log_params_for`) and the drive block's width with chi off (`expected_forcing_dim`); it imports
   nothing of today's training, so loading a prior loads none of it.
-- `prior_screen.py`: `gen_prior`, the entry to the stability screen.
+- `prior_screen.py`: `gen_prior`, the entry to the stability screen, and `simulator_screen`, today's
+  simulator's screen of a model of one's own, which `gen_prior` hands that model's prior.
 - `observations.py`: conditioning observations built from bench recordings, and `RecordingSet`.
 - `recordings.py`: an observation's recordings simulated from an experiment, for a model of one's
   own (`simulate_recordings`, `SimulatedRecording`), on the engine the call names: by default the
@@ -275,6 +276,15 @@ when it holds nothing but a docstring.
   [sets train](command-line.md#sets-train) reach it, and so does the window's Training step, its
   averaged training, **Average these** and its list of averages begun
   ([An averaged set posterior](science.md#an-averaged-set-posterior)).
+- `set_prior.py`: the prior of a model of one's own screened on its own kernel (`build_set_prior`),
+  over the model's own bounds file in the file's order: today's sweep, walk, clusters and mixture,
+  each knob an argument, each candidate simulated by the fused simulator on a card or its processor
+  copy otherwise (`KernelScreen`), on the plain step, with no drive, from the starts the model
+  declares, over today's screen's horizon at its fine step (`horizon`), and kept when its first
+  variable is finite at the horizon's end, which a plain step makes the same as finite at every step;
+  a seed draws the whole build. Its record is a `prior` whose body's `stability` marks the screen
+  (`"screen": "kernel"`) and the simulator, read back by `store.load_prior`. A bounds file of another
+  model's folder, the twin's among them, is refused under the bounds. No front end runs it yet.
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
@@ -306,8 +316,11 @@ when it holds nothing but a docstring.
   step with.
 - `Priors/hopf_prior.py`: the Hopf model's census and walk simulation.
 - `Priors/bp_prior.py`: the BP model's census and walk simulation.
-- `Priors/user_prior.py`: the same screen for a user model, and `drawn_inits`, a user model's starts
-  wherever one is made: each a number, or drawn from its range where and as the built-ins draw theirs.
+- `Priors/user_prior.py`: the same sweep and walk for a model of one's own (`UserPrior`), which
+  simulates nothing itself: each candidate is judged by the screen it is handed (`finite`), its
+  columns put in the model's own order by name when the box lists them in another; and
+  `drawn_inits`, a user model's starts wherever one is made: each a number, or drawn from its range
+  where and as the built-ins draw theirs.
 - `Priors/log_uniform.py`: a log-uniform distribution that sbi's `MultipleIndependent` can move
   between devices.
 - `Priors/sbi_prior_wrapper.py`: gives sbi a mean and a standard deviation for a prior it can only
@@ -1678,7 +1691,8 @@ window's Training step, whose averaged training runs the set trainer, run any of
 simulation call, through the set trainer: everything else a user runs today, the observation, the
 prior's screen, the predictive check, chi, the forced mode and a narrowing round of today's design,
 keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator
-leaves as it was. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
+leaves as it was; the prior of a model of one's own screened on its own kernel
+(`core.SBI.set_prior`) runs the fused simulator, which today's prior stage does not. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
 files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
 the set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
@@ -1686,7 +1700,9 @@ which give a drawn design's components as a drive's and simulate nothing, the se
 `core/SBI/set_training.py`, which runs the set simulation call, its records
 `core/SBI/set_records.py`, which read the simulator's version, the inference from sets of
 recordings `core/SBI/set_inference.py`, which reduces bench recordings as the set call reduces its
-own and simulates nothing, the fused simulator's two modules, and the command line's `sets` family
+own and simulates nothing, the prior of a model of one's own screened on its own kernel
+`core/SBI/set_prior.py`, which runs the fused simulator with no drive and which no front end runs
+yet, the fused simulator's two modules, and the command line's `sets` family
 `core/tool/sets.py`, with, through it, the tool's package `core/tool/__init__.py`, which registers
 the family, and `core/__main__.py`, which takes the tool's entry from the package (a module taken
 from a package names that module alone, so the tool's other modules, which take their siblings from

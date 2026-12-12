@@ -2,6 +2,9 @@
 
 Consumers -- orchestrator.build_prior via ``pipeline.gen_prior`` (which tests monkeypatch on the
 pipeline module), and nothing else -- keep reaching this through the facade's bottom re-import.
+
+A model of one's own is screened here by today's simulator (``simulator_screen``), handed to its prior
+as its screen: the prior itself simulates nothing.
 """
 import torch
 
@@ -11,6 +14,28 @@ from .Priors import bp_prior, hopf_prior, nadrowski_prior
 VALID_PRIORS: dict = {"bp":        bp_prior.BPPrior,
                       "nadrowski": nadrowski_prior.NadrowskiPrior,
                       "hopf":      hopf_prior.HopfPrior}
+
+
+def simulator_screen(spec, state_dep_drift: bool):
+    """The stability screen of the model of one's own ``spec`` on today's simulator
+    (``registry.make_user_simulator``), as ``UserPrior`` takes a screen: called with candidates'
+    parameters in the model's order (rows, parameters), their starts (rows, variables), the grid ``t``
+    and its ``segs``, it simulates them on the parameters' device under a zero drive as wide as the
+    model reads its drive (``CompiledUserModel.n_drive_channels``: one channel per entry point, or one
+    per state variable for a model that declares none), in the starts' dtype, and returns whether each
+    one's first variable stayed finite at every point of the grid."""
+    from core import registry
+
+    def screen(params: torch.Tensor, starts: torch.Tensor, t: torch.Tensor, segs: int) -> torch.Tensor:
+        rows = int(params.shape[0])
+        force = torch.zeros((rows, spec.compiled.n_drive_channels, t.shape[0]), dtype=starts.dtype,
+                            device=params.device)
+        sim = registry.make_user_simulator(spec, params, force, starts, t, segs=segs, batch_size=rows,
+                                           device=params.device)
+        x = sim.simulate(state_dep_drift=state_dep_drift)[0, 0, :, :]   # (rows, len(t))
+        return torch.isfinite(x).all(dim=1)
+
+    return screen
 
 
 def gen_prior(model: str, t: torch.Tensor, global_batch_size: int, local_batch_size: int, segs: int, prior_bounds: list,
@@ -47,7 +72,8 @@ def gen_prior(model: str, t: torch.Tensor, global_batch_size: int, local_batch_s
                 f"'{model}' is a user-defined model inference cannot take (it has forcing or no free "
                 "parameters). Parameter inference supports user models with no forcing and >=1 parameter.")
         from core.SBI.Priors.user_prior import UserPrior
-        prior = UserPrior(registry.get(model), dtype, device)
+        spec = registry.get(model)
+        prior = UserPrior(spec, dtype, device, screen=simulator_screen(spec, state_dep_drift))
     elif VALID_PRIORS.get(model.lower()) is None:
         raise ValueError(f"Invalid simulator: {model}")
     else:

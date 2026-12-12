@@ -2057,9 +2057,11 @@ def test_a_model_with_a_drive_is_still_refused_by_inference(tmp_path, monkeypatc
 def test_the_drive_width_follows_the_entry_points(monkeypatch):
     """A drive is as wide as the model reads it: one channel per variable for a model without entry points, the drive
     chi mode fills, and one per entry point otherwise, so n_force_channels gives 2 and 1 for these two models of two
-    variables. The prior's stability screen, its sweep and its walk, hands every simulation a zero drive that wide and
-    runs; a model with one entry point refuses a drive two channels wide."""
+    variables. Today's stability screen (core.SBI.prior_screen.simulator_screen), run by the prior's sweep and its walk,
+    hands every simulation a zero drive that wide and runs; a model with one entry point refuses a drive two channels
+    wide. The screen on the model's own kernel hands none: its recordings are spontaneous."""
     from core.rng import seeded
+    from core.SBI.prior_screen import simulator_screen
     from core.SBI.Priors.user_prior import UserPrior
     variables = [{"name": "x", "drift": "-k*x + y", "D": "d0", "init": 0.1},
                  {"name": "y", "drift": "x - 2*y", "D": "0", "init": 0.0}]
@@ -2081,7 +2083,7 @@ def test_the_drive_width_follows_the_entry_points(monkeypatch):
                                       variables=copy.deepcopy(declared), compiled=compiled)
             registry.register(spec)
             assert forcing.n_force_channels(name, {}, 2) == width, name
-            prior = UserPrior(spec)
+            prior = UserPrior(spec, screen=simulator_screen(spec, False))
             prior.sweep_device = torch.device("cpu")      # what construct_prior resolves on a computer without a card
             del widths[:]
             with seeded(0, prior.sweep_device):          # seeded and given back, so no later test sees the seed
@@ -2104,11 +2106,13 @@ def test_a_fixed_start_is_unchanged(monkeypatch):
     single and double precision: user_prior.drawn_inits itself; training's starts (pipeline._training_inits); the
     Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits);
     and, for the version-3 model, which has parameters to sweep, the starts the prior's stability sweep and its walk
-    hand the simulator. SHM has no parameter, so no prior is ever built for it."""
+    hand the simulator through today's screen (core.SBI.prior_screen.simulator_screen). SHM has no parameter, so no
+    prior is ever built for it."""
     import json
     from core import cli, orchestrator
     from core.rng import seeded
     from core.SBI import decorrelate
+    from core.SBI.prior_screen import simulator_screen
     from core.SBI.Priors.user_prior import UserPrior, drawn_inits
     cpu, name = torch.device("cpu"), "UMTESTFIXEDSTART"
     before = set(registry.user_model_names())
@@ -2159,7 +2163,7 @@ def test_a_fixed_start_is_unchanged(monkeypatch):
                         assert same(got, declared(spec, rows, dtype)), (model, dtype, where, got)
                     if model == "SHM":
                         continue
-                    prior = UserPrior(spec, dtype)
+                    prior = UserPrior(spec, dtype, screen=simulator_screen(spec, spec.state_dep_drift))
                     prior.sweep_device = cpu                  # construct_prior's choice on a computer without a card
                     bounds = [limits for _value, limits in cfg.params_dict.values()]
                     del handed[:]

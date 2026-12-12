@@ -442,8 +442,10 @@ def _tiny_gen_prior(model, t, global_batch_size, local_batch_size, segs, prior_b
     test_n_max_and_step_are_no_longer_hidden_inside_gen_prior.
     """
     from core import registry
+    from core.SBI.prior_screen import simulator_screen
     from core.SBI.Priors.user_prior import UserPrior
-    p = UserPrior(registry.get(model), dtype, device)
+    spec = registry.get(model)
+    p = UserPrior(spec, dtype, device, screen=simulator_screen(spec, state_dep_drift))
     return p.construct_prior(t, len(prior_bounds), 32, 8, segs, prior_bounds,
                              num_iterations=2, n_max=120, steady=False,
                              state_dep_drift=state_dep_drift, log_mask=log_mask)

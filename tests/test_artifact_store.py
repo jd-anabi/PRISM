@@ -4598,6 +4598,25 @@ def _leg_build_prior(case, monkeypatch, tmp_path):
     return cfg, lambda: orchestrator.build_prior(cfg, "p1", False, fig_sink=_close, store=_EntryStore(case))
 
 
+def _leg_build_set_prior(case, monkeypatch, tmp_path):
+    """The prior of a model of one's own screened on its own kernel. The typed 3D model is registered from its file into
+    copies of the registry's tables, which the test puts back as it ends, and configured over its own master box; the
+    sweep stands in, so "success" runs to the record's write, which _EntryStore ends at its first touch, and to the
+    load. Its refusal is a sweep of no rounds, refused before anything is drawn."""
+    from core import cli, registry
+    from core.SBI import set_prior
+    monkeypatch.setattr(registry, "_SPECS", dict(registry._SPECS))
+    monkeypatch.setattr(config, "VALID_MODELS", list(config.VALID_MODELS))
+    monkeypatch.setattr(config, "VALID_LABELS", list(config.VALID_LABELS))
+    registry.load_user_models()
+    typed = "HAIRBUNDLEGATINGSPRING3D"
+    cfg = cli.make_sim_config(typed, list(registry.get(typed).labels), registry.state_dep_drift(typed),
+                              str(config.bounds_folder(typed) / "master.txt"), hw=config.cpu_device())
+    monkeypatch.setattr(set_prior.UserPrior, "construct_prior", lambda self, *a, **k: None)
+    rounds = 0 if case == "refusal" else 1
+    return cfg, lambda: set_prior.build_set_prior(cfg, num_iterations=rounds, fig_sink=_close, store=_EntryStore(case))
+
+
 def _leg_build_posterior(case, monkeypatch, tmp_path):
     from core import orchestrator
     cfg = _nad_cfg()
@@ -5287,6 +5306,7 @@ _UNTOUCHED_LEGS = {
     "generate_observations": _leg_generate_observations,
     "build_experiment_observation": _leg_build_experiment_observation,
     "build_prior": _leg_build_prior,
+    "build_set_prior": _leg_build_set_prior,
     "build_posterior": _leg_build_posterior,
     "build_truncation_region": _leg_build_truncation_region,
     "validate_calibration": _leg_validate_calibration,
@@ -5327,6 +5347,7 @@ _REFUSAL_FIELDS = {
     "generate_observations": "name",                 # _EntryStore refuses "taken" as the store does
     "build_experiment_observation": "recording_probe",   # a driven chi probe that states no frequency
     "build_prior": "num_iterations",
+    "build_set_prior": "num_iterations",             # a sweep of no rounds, refused before anything is drawn
     "build_posterior": "num_runs",
     "build_truncation_region": "observation",        # an observation that does not hash to its digest
     "validate_calibration": "n_cal",
@@ -5368,8 +5389,9 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
     core/SBI/set_predictive.py, the pass rule of a set posterior, core/SBI/set_pass_rule.py, the step check and
     the use of each part of the input of a set posterior, core/SBI/set_checks.py, the narrowing round of a set
-    posterior, core/SBI/set_rounds.py, and the average of set posteriors and the averaged training,
-    core/SBI/set_average.py. Read off the source
+    posterior, core/SBI/set_rounds.py, the average of set posteriors and the averaged training,
+    core/SBI/set_average.py, and the prior of a model of one's own screened on its own kernel,
+    core/SBI/set_prior.py. Read off the source
     (every `@public_entry` in CODE_ROOTS and CODE_FILES), not off `__wrapped__`, which any
     functools.wraps decorator sets: a public stage added without it hands its body the caller's config,
     and a helper given it (`_write_observation`, `_draw_calibration_set`, `training_identity`, ...)
@@ -5417,6 +5439,8 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     # The average of set posteriors writes several trainings of one design as one posterior drawing from each in turn,
     # and the averaged training trains them in turn, each from its own seed, then writes their average.
     want |= {("core/SBI/set_average.py", n) for n in ("average_sets", "train_averaged_sets")}
+    # The prior of a model of one's own sweeps its own bounds box, each candidate screened on the model's own kernel.
+    want |= {("core/SBI/set_prior.py", "build_set_prior")}
     assert found == want, f"missing {sorted(want - found)}; unexpected {sorted(found - want)}"
     assert set(_UNTOUCHED_LEGS) == {name for _, name in want}, sorted(set(_UNTOUCHED_LEGS) ^ {n for _, n in want})
 

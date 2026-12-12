@@ -237,8 +237,9 @@ def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
     draw leaves where the other's does, and torch's stream untouched. The
     Fisher rotation's and an observation's with no cell (decorrelate._default_inits, orchestrator._observation_inits):
     one row from numpy's own stream seeded at 0, the global stream left where it was. And the prior's stability sweep
-    and its walk: each hands the simulator the starts drawn for its batch, the sweep's rounds sharing the sweep's and
-    the walk's drawn anew, from the global stream, as the built-in's are."""
+    and its walk: each hands its screen the starts drawn for its batch, the sweep's rounds sharing the sweep's and the
+    walk's drawn anew, from the global stream, as the built-in's hand its simulator theirs. The typed model's screen
+    stands in, keeping every candidate: the starts are the prior's, whatever screen judges them."""
     for dtype in (torch.float32, torch.float64):
         made, after = {}, {}
         for model in (_NAME, "NADROWSKI"):
@@ -268,21 +269,20 @@ def test_the_typed_copy_starts_as_the_built_in_does(typed, monkeypatch):
             assert _starts_drawn_alike(mine, 1), (where, mine)
 
     handed = {_NAME: [], "NADROWSKI": []}
-    user_simulator, built_in_simulator = registry.make_user_simulator, nadrowski_simulator.NadrowskiSimulator
+    built_in_simulator = nadrowski_simulator.NadrowskiSimulator
 
-    def typed_spy(spec, params, force, inits, *args, **kwargs):
-        handed[_NAME].append(inits)
-        return user_simulator(spec, params, force, inits, *args, **kwargs)
+    def typed_screen(params, starts, t, segs):
+        handed[_NAME].append(starts)
+        return torch.ones(params.shape[0], dtype=torch.bool, device=params.device)
 
     def built_in_spy(params, force, inits, *args, **kwargs):
         handed["NADROWSKI"].append(inits)
         return built_in_simulator(params, force, inits, *args, **kwargs)
 
-    monkeypatch.setattr(registry, "make_user_simulator", typed_spy)
     monkeypatch.setattr(nadrowski_simulator, "NadrowskiSimulator", built_in_spy)
     batch, t, box = 64, torch.linspace(0.0, 2.0, 41), _box(_BUILT_IN)[0]
     master = file_manager.parse_values_file(str(config.cells_folder(_BUILT_IN) / "master_spont.txt"))[1]
-    for model, prior, order in ((_NAME, UserPrior(typed), typed.compiled.param_names),
+    for model, prior, order in ((_NAME, UserPrior(typed, screen=typed_screen), typed.compiled.param_names),
                                 ("NADROWSKI", NadrowskiPrior(), list(box))):
         prior.sweep_device = _CPU                          # what construct_prior resolves on a computer without a card
         bounds = [box[p] for p in order]

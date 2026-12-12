@@ -59,7 +59,9 @@ class Prior(ABC):
         that pushes the latent GMM forward into the physical box via per-parameter scaled sigmoid.
 
         Both stages integrate the whole of ``t``, so every kept point passed one test: its trajectory
-        stayed finite over the full stability duration.
+        stayed finite over the full stability duration. The counts are kept on the prior for a record to
+        write: ``swept_kept``, the sweep's kept candidates, and ``accepted_sets``, every set the clusters and
+        the mixture are fitted to.
 
         The resulting prior's support is exactly the bounds file's box -- no tails leak into
         nonphysical θ. HDBSCAN sets only the GMM's component count; the GMM is then fitted to every
@@ -77,12 +79,14 @@ class Prior(ABC):
         )
         log.info(f"[prior] stability sweep: kept {len(stable_params)} of {n_sims} candidates "
                  f"over {t.shape[0]} steps")
+        self.swept_kept = len(stable_params)
 
         # Local sweep: the random walk that densifies the stable set, inside the box
         accepted_params = np.array(self._local_map(
             t, stable_params, local_batch_size, n_params, n_max, step, segs,
             steady, state_dep_drift, prior_bounds,
         ))
+        self.accepted_sets = int(accepted_params.shape[0])
 
         # --- Build the ND bijection from the same bounds the sweep used ---
         # log_mask (per-param) places selected dims in geometric/log coords; None => linear box.

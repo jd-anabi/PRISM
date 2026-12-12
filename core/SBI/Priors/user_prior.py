@@ -1,13 +1,20 @@
-"""Stability-screened prior for user-defined models (SBI v2).
+"""Stability-screened prior for models of one's own, and their starts.
 
 The three built-in priors (nadrowski/hopf/bp) are ~95% identical: only the concrete Simulator class,
 the initial-condition shape, and the force-channel count differ. This ONE generic prior parametrizes
-those over a registry.ModelSpec, reusing ``prior.Prior.construct_prior`` (the model-agnostic Sobol
-stability screen -> HDBSCAN cluster -> GMM fit -> box bijection) unchanged.
+the sweep and the walk over a registry.ModelSpec and a SCREEN handed to it, reusing
+``prior.Prior.construct_prior`` (the model-agnostic Sobol stability screen -> HDBSCAN cluster -> GMM
+fit -> box bijection) unchanged.
 
 Differences from the built-ins, by design:
-  * The Simulator comes from ``registry.make_user_simulator`` (a UserSimulator around the compiled
-    torch model), not a hardcoded class.
+  * It simulates nothing itself. Each candidate is judged by the screen it is given
+    (``UserPrior.finite``): a callable taking the candidates' parameters in the model's own order, their
+    starts, the screen's grid and its segment count, and saying for each whether its first variable
+    stayed finite over the whole grid. The prior of a model of one's own built on its own kernel hands
+    it the fused simulator's screen (``core.SBI.set_prior.KernelScreen``); today's prior stage hands it
+    today's simulator's (``core.SBI.prior_screen.simulator_screen``).
+  * Its box may list the parameters in any order (``param_keys``, the bounds file's): each candidate's
+    columns are put in the model's own order, by name, before it is screened.
   * Initial conditions are the model's DECLARED starts, not a fixed ``randint(0, 10)`` -- a
     nondimensional user model can live on a unit scale that random 0..9 inits would blow straight past
     the divergence guard. A start declared as a number is broadcast across the batch; one declared as a
@@ -15,15 +22,11 @@ Differences from the built-ins, by design:
     (``drawn_inits``). A model whose starts are all numbers screens every batch member from the same
     start, so with less diversity of starts; acceptable because stability is a parameter property and
     the transient washes the start out, except where the dynamics are slow enough to keep it.
-  * The drive is a zero ``(batch, channels, T)`` tensor as wide as the model reads its drive
-    (``CompiledUserModel.n_drive_channels``: one channel per entry point, or one per state variable for
-    a model that declares none) -- SBI-eligible user models declare no entry point (spontaneous
-    dynamics; see registry.is_sbi_user_model).
   * The dead ``BoxUniform`` list and the (never-taken) ``steady`` branch from the built-ins are dropped.
 
 ``_local_map`` implements the base's abstract INSTANCE method, reading ``self.spec`` and
 ``self.sweep_device``; ``construct_prior`` calls it as ``self._local_map(...)``. Like the built-ins, it
-hands its simulation to the base's shared walk (``prior.Prior._walk``), which returns the kept points
+hands its screen to the base's shared walk (``prior.Prior._walk``), which returns the kept points
 sorted, so a user model's prior is reproducible from its points as a built-in's is.
 """
 
@@ -31,7 +34,6 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from core import registry
 from core.Helpers.model_store import is_random_start
 from core.SBI.Priors import prior
 
@@ -82,10 +84,49 @@ def drawn_inits(spec, n: int, rng, *, dtype: torch.dtype = torch.float32,
 
 
 class UserPrior(prior.Prior):
+    """The stability-screened prior of a model of one's own (``spec``), each candidate judged by ``screen``.
+
+    ``screen(params, starts, t, segs)`` takes the candidates' parameters in the model's own order, (rows,
+    parameters), their starts, (rows, variables), the grid the screen integrates and its segment count, and returns
+    (rows,) booleans: whether each candidate's first variable stayed finite over the whole grid. ``param_keys`` are
+    the box's parameters in its own order, the bounds file's, which the sweep and the walk draw in: None when it is the
+    model's own. A prior given no screen can be made and its walk wired, but screens nothing: ``finite`` refuses."""
+
     def __init__(self, spec, dtype: torch.dtype = torch.float32,
-                 device: torch.device = torch.device('cpu')):
+                 device: torch.device = torch.device('cpu'), *, screen=None, param_keys=None):
         super().__init__(dtype, device)
         self.spec = spec
+        self.screen = screen
+        self.param_keys = None if param_keys is None else [str(key) for key in param_keys]
+        self._screening = None                      # (starts, grid, segs) of the sweep or the walk in progress
+
+    def columns(self) -> list | None:
+        """For each of the model's parameters, in the model's own order, its column in the box's order; None when the
+        two orders are one. A ValueError when the box does not name the model's parameters."""
+        if self.param_keys is None:
+            return None
+        names = [str(name) for name in self.spec.compiled.param_names]
+        if sorted(names) != sorted(self.param_keys):
+            raise ValueError(f"The box names the parameters {self.param_keys}; the model's are {names}.")
+        return None if names == self.param_keys else [self.param_keys.index(name) for name in names]
+
+    def finite(self, thetas: torch.Tensor, starts: torch.Tensor | None = None, t: torch.Tensor | None = None,
+               segs: int | None = None) -> torch.Tensor:
+        """(rows,) booleans on ``thetas``' device: whether each candidate of ``thetas`` (rows, parameters, the box's
+        order) stays finite over the screen's whole grid, from ``starts`` (rows, variables), over the grid ``t`` cut
+        into ``segs`` segments. Given none of the three, the starts, grid and segments the sweep or the walk in
+        progress drew. Each candidate's columns are handed the screen in the model's own order, by name."""
+        if starts is None:
+            if self._screening is None:
+                raise ValueError("No sweep or walk is in progress: give the starts, the grid and the segments.")
+            starts, t, segs = self._screening
+        elif t is None or segs is None:
+            raise ValueError("Starts are screened over a grid and its segments: give all three.")
+        if self.screen is None:
+            raise ValueError("This prior was given no screen to judge its candidates with.")
+        columns = self.columns()
+        params = thetas if columns is None else thetas[:, columns]
+        return self.screen(params, starts, t, segs).to(device=thetas.device)
 
     def _global_map(self, t: torch.Tensor, n_params: int, prior_bounds: list, segs: int,
                     batch_size: int, num_iterations: int, steady: bool, state_dep_drift: bool) -> list:
@@ -103,27 +144,24 @@ class UserPrior(prior.Prior):
         # Drawn once for the sweep, after the Sobol points, from numpy's global RNG: where and as
         # nadrowski_prior draws its own, so every round of the sweep screens from the same starts.
         inits_tensor = drawn_inits(self.spec, curr_batch_size, np.random, dtype=self.dtype, device=self.device)
-        force = torch.zeros((curr_batch_size, self.spec.compiled.n_drive_channels, t.shape[0]),
-                            dtype=self.dtype, device=self.device)
+        self._screening = (inits_tensor, t, segs)
 
         stable_params, num_added = [], 0
         bar = tqdm(total=num_iterations, leave=False,
                    desc=f"Added {num_added} sets during global sweep")
-        with torch.no_grad():
-            for i in range(num_iterations):
-                curr_thetas = thetas[i * curr_batch_size:(i + 1) * curr_batch_size]
-                sim = registry.make_user_simulator(
-                    self.spec, curr_thetas, force, inits_tensor, t,
-                    segs=segs, batch_size=curr_batch_size, device=self.device)
-                x = sim.simulate(state_dep_drift=state_dep_drift)[0, 0, :, :]   # (curr_batch, len(t))
-                is_valid = torch.isfinite(x).all(dim=1)
-                valid_params = curr_thetas[is_valid]
-                num_added += int(valid_params.shape[0])
-                bar.update()
-                bar.set_description(f"Added {num_added} sets during global sweep")
-                del x
-                stable_params.extend(valid_params.detach().cpu().tolist())
-        bar.close()
+        try:
+            with torch.no_grad():
+                for i in range(num_iterations):
+                    curr_thetas = thetas[i * curr_batch_size:(i + 1) * curr_batch_size]
+                    is_valid = self.finite(curr_thetas)
+                    valid_params = curr_thetas[is_valid]
+                    num_added += int(valid_params.shape[0])
+                    bar.update()
+                    bar.set_description(f"Added {num_added} sets during global sweep")
+                    stable_params.extend(valid_params.detach().cpu().tolist())
+        finally:
+            self._screening = None
+            bar.close()
         return stable_params
 
     def _local_map(self, t: torch.Tensor, stable_params: list, batch_size: int, n_params: int,
@@ -137,15 +175,8 @@ class UserPrior(prior.Prior):
         t = t.to(dtype=dtype, device=device)
 
         # Drawn anew for the walk, once, from numpy's global RNG, as nadrowski_prior draws its own.
-        inits = drawn_inits(self.spec, batch_size, np.random, dtype=dtype, device=device)
-        force = torch.zeros((batch_size, self.spec.compiled.n_drive_channels, t.shape[0]), dtype=dtype,
-                            device=device)
-
-        def finite(thetas: torch.Tensor) -> torch.Tensor:
-            sim = registry.make_user_simulator(
-                self.spec, thetas, force, inits, t,
-                segs=segs, batch_size=batch_size, device=device)
-            x = sim.simulate(state_dep_drift=state_dep_drift)[0, 0, :, :]
-            return torch.isfinite(x).all(dim=1)
-
-        return self._walk(stable_params, prior_bounds, batch_size, n_params, n_max, step, finite)
+        self._screening = (drawn_inits(self.spec, batch_size, np.random, dtype=dtype, device=device), t, segs)
+        try:
+            return self._walk(stable_params, prior_bounds, batch_size, n_params, n_max, step, self.finite)
+        finally:
+            self._screening = None

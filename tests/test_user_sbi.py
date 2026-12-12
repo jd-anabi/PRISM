@@ -2224,9 +2224,11 @@ def test_each_built_in_model_takes_the_step_its_noise_admits_and_the_screen_the_
                segs=2, batch_size=1).simulate(plan=plan)
     assert sorted(set(calls)) == ["euler"], "a model that declares nothing must keep the plain step"
 
-    # Every call of the simulator in the program hands it a plan, but the prior's stability screens, which hand none.
-    # A call of the fused simulator's kernels (fused.simulate, cpu_kernel.simulate) is another simulator's, which counts
-    # its own memory and takes no plan: the scan spares it, and the trainer's simulation call holds one.
+    # Every call of the simulator in the program hands it a plan, but the prior's stability screens, which hand none:
+    # the built-in models' priors' own, and the prior stage's screen of a model of one's own, which the stage hands that
+    # model's prior. A call of the fused simulator's kernels (fused.simulate, cpu_kernel.simulate) is another
+    # simulator's, which counts its own memory and takes no plan: the scan spares it, and the trainer's simulation call
+    # holds one.
     from tests._fixtures import CODE_ROOTS
     repo = Path(__file__).resolve().parents[1]
     planned, screens, spared = [], [], []
@@ -2242,7 +2244,8 @@ def test_each_built_in_model_takes_the_step_its_noise_admits_and_the_screen_the_
                     named = {kw.arg for kw in node.keywords}
                     (planned if "plan" in named or len(node.args) > 1 else screens).append(where)
     assert planned, "no simulator call hands a plan"
-    assert len(screens) >= 6 and all(p.startswith("core/SBI/Priors/") for p, _ in screens), \
+    assert len(screens) >= 6 and all(p.startswith("core/SBI/Priors/") or p == "core/SBI/prior_screen.py"
+                                     for p, _ in screens), \
         f"a simulator call other than a prior's screen hands no plan: {screens}"
     assert "core/SBI/training_rows.py" in {p for p, _ in spared}, f"the scan spared no call of the trainer's: {spared}"
 
