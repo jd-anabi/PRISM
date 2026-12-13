@@ -1,8 +1,9 @@
 """The card test of the sets-of-recordings design end to end (``python -m core sets smoke``, core/tool/sets.py).
 
 WHAT THIS LOCKS DOWN.
-On the card, the typed 3D model over the built-in Nadrowski model's tier-1 box, its twin's tiny prior (a two-component
-mixture laid out as the prior stage lays one out) installed in the test's own store and named by --prior:
+On the card, the typed 3D model over its own tier-1 box, its own tiny prior (a two-component mixture laid out as the
+prior stage lays one out, marked as screened on the model's own kernel) installed in the test's own store and named by
+--prior:
     * every stage the card test frames completes, framed on the console as today's smoke frames its stages: the prior
       loaded, a training of three passes, a calibration at a design, a step check, the use of each part of the input,
       an inference of recordings simulated at a design and written as the files an inference reads, a predictive check
@@ -29,7 +30,7 @@ from core.SBI import set_inference
 from core.tool import main
 from tests._fixtures import _prior_artifact
 
-_TWIN = "NADROWSKI"
+_MODEL = "HAIRBUNDLEGATINGSPRING3D"
 _STAGES = ("prior", "train", "sbc", "step", "input-use", "infer", "ppc", "round", "infer narrowed")
 _REPORTED = re.compile(r"^\[prism\] (\w+) (\S+)  ")
 
@@ -47,22 +48,22 @@ def models():
             registry.unregister(name)
 
 
-def _twins_prior(root: Path) -> str:
-    """The twin's tiny prior over the tier-1 box, written to the store at ``root``; its id."""
-    labels = config.VALID_LABELS[config.VALID_MODELS.index(_TWIN)]
-    twin = cli.make_sim_config(_TWIN, labels, registry.state_dep_drift(_TWIN),
-                               str(config.bounds_folder(_TWIN) / "master_tier1.txt"), hw=config.cpu_device())
-    return _prior_artifact(ArtifactStore(root), twin, name="the_twins_prior").id
+def _own_prior(root: Path) -> str:
+    """The typed model's own tiny prior over its tier-1 box, marked as screened on its kernel, written to the store at
+    ``root``; its id."""
+    own = cli.make_sim_config(_MODEL, list(registry.get(_MODEL).labels), registry.state_dep_drift(_MODEL),
+                              str(config.bounds_folder(_MODEL) / "master_tier1.txt"), hw=config.cpu_device())
+    return _prior_artifact(ArtifactStore(root), own, name="the_models_own_prior").id
 
 
 @pytest.mark.gpu
 def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
-    """``sets smoke`` on the card, the twin's tiny prior named by --prior, in a store of the test's own: every stage
+    """``sets smoke`` on the card, the model's own tiny prior named by --prior, in a store of the test's own: every stage
     framed and finished, the whole route said to have completed; each [prism] line names a record the store holds,
     and the store holds no record no line names but the prior installed; the recordings each inference read lie inside
     that store and give its observation's digest; the narrowed posterior's inference records its consent."""
     root = tmp_path / "store"
-    prior = _twins_prior(root)
+    prior = _own_prior(root)
     capsys.readouterr()
     assert main(["sets", "smoke", "--store-root", str(root), "--prior", prior, "--seed", "3"]) == 0
     out = capsys.readouterr().out

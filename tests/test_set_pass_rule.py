@@ -44,7 +44,6 @@ from core.SBI.set_inference import GivenRecording
 from tests._fixtures import _prior_artifact
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
-_TWIN = "NADROWSKI"
 _CPU = torch.device("cpu")
 _GENERIC = (statistic_sets.choose("generic"),)
 
@@ -65,12 +64,12 @@ def models():
 
 
 def _config(device: str):
-    """The typed 3D model over the built-in Nadrowski model's tier-1 box, the twelve parameters and the temperature T,
+    """The typed 3D model over its own tier-1 box, the twelve parameters and the temperature T,
     on ``device``."""
     labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
     hw = config.DeviceConfig(device=torch.device(device), dtype=torch.float32, batch_size=8)
     return cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME),
-                               str(config.bounds_folder(_TWIN) / "master_tier1.txt"), hw=hw)
+                               str(config.bounds_folder(_NAME) / "master_tier1.txt"), hw=hw)
 
 
 @pytest.fixture(scope="module")

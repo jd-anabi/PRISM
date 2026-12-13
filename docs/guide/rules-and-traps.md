@@ -497,18 +497,18 @@ What the window remembers, and why, is in
   cells or bounds for another parameter set. Guard: `InferPanel.read_disk` repoints the cell picker,
   and `PriorPanel.on_draft_set` the bounds picker. Pinned by
   `tests/test_nav_and_gating.py::test_inference_pickers_repoint_from_draft_and_config`.
-- **A model trained on sets of recordings is configured on its twin's bounds files.** The prior such
-  a training draws from is made for the built-in model it shares its parameters with, today
-  Nadrowski for the typed 3D model, and the built-in's stability screen takes the parameters by their
-  place in its own order. The typed model's own bounds files list the same parameters in another
-  order, and the prior stage, handed the twin over one of them, refuses nothing: it screens every
-  candidate with the parameters in the wrong places. Guard: step 2 lists the twin's files
-  (`prior_tab.bounds_folder_of`), and `ConfigDraft.make_config` refuses any other file under the
-  bounds. Pinned by
-  `tests/test_set_training.py::test_the_twins_screen_takes_the_parameters_by_their_place_in_its_own_order`
-  and `tests/test_applied_and_pending.py::test_the_draft_builds_the_typed_models_configuration`. The
-  command line's `prior` refuses nothing of the kind: given the built-in model over the typed model's
-  own file it screens with the parameters in the wrong places, and a set training takes that prior.
+- **A typed model's prior is screened on its own kernel, each parameter by its name.** Today's prior
+  stage screened a box with today's simulator, which hands its model the box's columns by their
+  place, so a prior it made for the built-in model whose parameters the typed 3D model shares, over
+  the typed model's own bounds files, which list the same parameters in another order, screened every
+  candidate with the parameters in the wrong places, and refused nothing. Guard: the Prior step and
+  the command line's `prior` build a typed model's prior on the model's own kernel
+  (`core.SBI.set_prior.build_set_prior`), which hands each candidate's columns to the kernel by name
+  and refuses a bounds file of another model's folder; a set training takes only a prior whose record
+  marks that screen (`core.SBI.set_records.load_training_prior`), and refuses one an earlier PRISM
+  made as one this PRISM cannot read (`core.artifacts.earlier`). Pinned by
+  `tests/test_set_prior.py::test_the_screen_takes_each_parameter_by_its_name_whatever_the_files_order`
+  and `tests/test_set_training.py::test_a_prior_an_earlier_prism_made_is_refused_as_one_this_prism_cannot_read`.
 - **Hand entry edits numbers, never the schema.** Parameter names and order belong to the model and
   bind by position. Guard: the grids always load from the selected file
   (`core.gui.widgets.param_grid`) and are never persisted.

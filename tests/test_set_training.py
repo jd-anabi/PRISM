@@ -89,7 +89,7 @@ import sys
 import time
 import types
 import weakref
-from collections import Counter, OrderedDict, defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -1443,170 +1443,84 @@ def test_a_format_1_set_posterior_is_refused_by_its_format(cfg, store, monkeypat
         assert ("format 1" if older == 1 else "no format") in said and "format 2" in said, said
 
 
-# ── a prior made for another model ───────────────────────────────────────────────────────────────────────────────────
-def _twin(cfg, *, rescale=None):
-    """The built-in model whose parameters the typed model shares, over the typed model's box, with the dimensional
-    parameters ``rescale`` when given."""
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                               bounds_dicts=(cfg.params_dict, cfg.rescale_params if rescale is None else rescale,
-                                             cfg.force_params_dict), units_override=cfg.units_dict, hw=cfg.hw)
+# ── the prior a set training draws from ──────────────────────────────────────────────────────────────────────────────
+#: What a prior an earlier PRISM made is refused with, by its name.
+_EARLIER = "The prior 't' was made by an earlier PRISM, which this one cannot read."
 
 
-def test_a_set_training_takes_a_prior_made_for_another_model_over_its_own_box(cfg, store):
-    """The prior stage makes no prior for a model with entry points, so a set training takes one it made for another
-    model, the typed model's built-in twin, over the same box; today's loader still refuses that prior, as one of
-    another model; a prior of the configuration's own model is loaded as today's loader loads it; and a reference that
-    names nothing is refused under the prior."""
-    made = _prior_artifact(store, _twin(cfg), name="twin")
-    loaded = set_records.load_training_prior(store, cfg, "twin")
-    assert loaded.id == made.id and loaded.manifest.config["model"] == "NADROWSKI"
-    assert loaded.fingerprint == made.fingerprints["gmm"]
-    with pytest.raises(Refusal) as refused:
-        store.load_prior(cfg, "twin")
-    assert refused.value.field == "prior" and "the model differs" in str(refused.value), str(refused.value)
+def test_a_set_training_takes_the_prior_made_for_its_model_on_its_own_kernel(cfg, store):
+    """A set training takes the prior made for the configuration's own model by this PRISM, its record marked as
+    screened on the model's own kernel, as today's loader loads it; and a reference that names nothing is refused under
+    the prior."""
     own = _prior_artifact(store, cfg, name="own")
-    assert set_records.load_training_prior(store, cfg, "own").id == own.id
+    assert own.body["stability"]["screen"] == "kernel"
+    loaded = set_records.load_training_prior(store, cfg, "own")
+    assert loaded.id == own.id and loaded.fingerprint == own.fingerprints["gmm"]
+    assert loaded.manifest.config["model"] == _NAME
     with pytest.raises(StoreError) as missing:
         set_records.load_training_prior(store, cfg, "nosuch")
     assert missing.value.field == "prior" and "'nosuch'" in str(missing.value)
 
 
+def _built_in(cfg):
+    """The built-in model whose parameters the typed model shares, over the typed model's box."""
+    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
+    return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
+                               bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict),
+                               units_override=cfg.units_dict, hw=cfg.hw)
+
+
+@pytest.mark.parametrize("case", ["the built-in model's over this box", "the model's own, unmarked",
+                                  "another model's, unmarked"])
+def test_a_prior_an_earlier_prism_made_is_refused_as_one_this_prism_cannot_read(cfg, store, case):
+    """A prior whose record lacks the mark of the screen on the model's own kernel was made by an earlier PRISM: the one
+    today's prior stage made for the built-in model whose parameters the typed model shares, over this very box, as a
+    set training of the typed model took one before; one of the model itself made before its kernel screened it; and
+    one of another model. Each is refused under the prior as made by an earlier PRISM, before its model is compared."""
+    if case == "the built-in model's over this box":
+        _prior_artifact(store, _built_in(cfg), name="t")
+    elif case == "the model's own, unmarked":
+        _prior_artifact(store, cfg, name="t", screen=None)
+    else:
+        _prior_artifact(store, cfg, name="t", model="SHM", screen=None)
+    with pytest.raises(Refusal) as refused:
+        set_records.load_training_prior(store, cfg, "t")
+    assert (refused.value.field, str(refused.value)) == ("prior", _EARLIER)
+
+
 @pytest.mark.parametrize("case, said", [
+    ("another model", "the model differs"),
     ("an end", "the ND box differs"),
     ("the order", "the ND parameter set or ORDER differs"),
     ("the log mask", "the log-box mask"),
-    ("a dimensional end", "its dimensional parameters' ends differ"),
-    ("the log box", "its log box differs"),
-    ("no model", "which is not a model PRISM has"),
 ])
-def test_a_prior_made_for_another_model_over_another_box_is_refused_naming_what_differs(cfg, store, monkeypatch, case,
-                                                                                       said):
+def test_a_marked_prior_of_another_model_or_box_is_refused_naming_what_differs(cfg, store, case, said):
+    """A prior this PRISM made on a model's own kernel is taken only for that model over this box: one of another model,
+    or over another box, its parameters in another order or its log mask another, is refused under the prior by
+    today's loader, naming what differs."""
     names = list(cfg.params_dict)
-    if case == "an end":
+    if case == "another model":
+        _prior_artifact(store, cfg, name="t", model="SHM", screen="kernel")
+    elif case == "an end":
         lows = [b[0] for _, b in cfg.params_dict.values()]
         lows[0] *= 2
-        _prior_artifact(store, _twin(cfg), name="t", lows=lows)
+        _prior_artifact(store, cfg, name="t", lows=lows)
     elif case == "the order":
-        _prior_artifact(store, _twin(cfg), name="t", keys=names[::-1])
-    elif case == "the log mask":
-        _prior_artifact(store, _twin(cfg), name="t", mask=[True] + [False] * (len(names) - 1))
-    elif case == "a dimensional end":
-        rescale = OrderedDict(cfg.rescale_params)
-        first, (value, (lo, hi)) = next(iter(rescale.items()))
-        rescale[first] = (value, (lo, hi * 2))
-        _prior_artifact(store, _twin(cfg, rescale=rescale), name="t")
-    elif case == "the log box":
-        # the built-in's log box follows the configuration's default, the typed model's its own file: here they differ
-        monkeypatch.setattr(config, "REPARAM_LOG_PARAMS", [names[0]])
-        _prior_artifact(store, _twin(cfg), name="t")
+        _prior_artifact(store, cfg, name="t", keys=names[::-1])
     else:
-        _prior_artifact(store, _twin(cfg), name="t", model="NO_SUCH_MODEL")
+        _prior_artifact(store, cfg, name="t", mask=[True] + [False] * (len(names) - 1))
     with pytest.raises(Refusal) as refused:
         set_records.load_training_prior(store, cfg, "t")
     assert refused.value.field == "prior" and said in str(refused.value), str(refused.value)
 
 
-# ── the twin's prior, screened by the twin's stability screen ────────────────────────────────────────────────────────
-#: The parameters the twin's model takes, in the order its simulator hands them over, by the names its bounds files
-#: give them.
-_TWINS_ORDER = ("k", "lam", "f_max", "tau", "tau_c", "s", "delta_E", "beta", "n", "temp")
-
-
-def _typed_over(path):
-    """The typed 3D model's configuration over the bounds file at ``path``, on the processor."""
-    labels = config.VALID_LABELS[config.VALID_MODELS.index(_NAME)]
-    return cli.make_sim_config(_NAME, labels, registry.state_dep_drift(_NAME), str(path), hw=config.cpu_device())
-
-
-def _screened(monkeypatch, store, cfg, name: str):
-    """The twin's prior over ``cfg``'s box, built by the prior stage on ``set_records.twin_config(cfg)``, screened by the
-    twin's own stability screen at the shared fixture's small sizes on the processor; and, by the name the twin's bounds
-    files give each parameter it takes, the least and the most it was handed while it screened."""
-    from matplotlib import pyplot as plt
-    from core import orchestrator
-    from core.Models import nadrowski_model
-    from tests._fixtures import _tiny_nadrowski_gen_prior
-    seen = defaultdict(list)
-    kept = nadrowski_model.NadrowskiModel.__init__
-
-    def handed(self, *args, **kwargs):
-        for named, value in zip(_TWINS_ORDER, args):
-            seen[named].append((float(value.min()), float(value.max())))
-        kept(self, *args, **kwargs)
-
-    monkeypatch.setattr(nadrowski_model.NadrowskiModel, "__init__", handed)
-    monkeypatch.setattr(orchestrator.pipeline, "gen_prior", _tiny_nadrowski_gen_prior)
-    made = orchestrator.build_prior(set_records.twin_config(cfg), None, True, name=name, store=store,
-                                    fig_sink=lambda _title, fig: plt.close(fig), num_iterations=1, stability_units=25)
-    assert sorted(seen) == sorted(_TWINS_ORDER), sorted(seen)
-    return made, {named: (min(lo for lo, _ in held), max(hi for _, hi in held)) for named, held in seen.items()}
-
-
-def test_the_twins_configuration_is_the_twin_over_the_configurations_box(models):
-    """The configuration the twin's prior is built on: the twin's model over the box of the configuration handed, its
-    three sections in their order, with the same units, device and files named, so that the prior records the bounds
-    file it was cut from; the configuration handed is left as it was. A model with no twin is refused under the
-    model."""
-    cfg = _typed_over(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
-    before = (cfg.model, list(cfg.params_dict), dict(cfg.sources))
-    twin = set_records.twin_config(cfg)
-    assert twin.model == "NADROWSKI" and twin.labels == config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    assert (list(twin.params_dict.items()), list(twin.rescale_params.items()), list(twin.force_params_dict.items())) == (
-        list(cfg.params_dict.items()), list(cfg.rescale_params.items()), list(cfg.force_params_dict.items()))
-    assert (twin.units_dict, twin.hw, twin.sources) == (cfg.units_dict, cfg.hw, cfg.sources)
-    assert twin.chi_mode is False
-    assert (cfg.model, list(cfg.params_dict), dict(cfg.sources)) == before
-    with pytest.raises(Refusal) as refused:
-        set_records.twin_config(twin)
-    assert refused.value.field == "model" and "NADROWSKI" in str(refused.value), str(refused.value)
-
-
-def test_the_twins_screen_takes_the_parameters_by_their_place_in_its_own_order(models, store, monkeypatch):
-    """Why the typed model is configured over its twin's bounds files: the twin's stability screen hands its model the
-    box's columns by their place, so over a box in the twin's own order each parameter it takes is screened within its
-    own limits, and over the typed model's own file, which lists the same parameters in another order, the screen's
-    ``lam`` is handed the number of channels, far above the limits of ``lam``. The prior stage refuses neither."""
-    over_its_own = _typed_over(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
-    _made, seen = _screened(monkeypatch, store, over_its_own, "twin_in_its_order")
-    for named in _TWINS_ORDER:
-        lo, hi = over_its_own.params_dict[named][1]
-        assert lo - 1e-6 <= seen[named][0] and seen[named][1] <= hi + 1e-6, (named, seen[named], (lo, hi))
-    typed_order = _typed_over(config.bounds_folder(_NAME) / "master_tier1.txt")
-    assert list(typed_order.params_dict) != list(_TWINS_ORDER)
-    assert sorted(typed_order.params_dict) == sorted(_TWINS_ORDER)
-    _made, seen = _screened(monkeypatch, store, typed_order, "twin_in_another_order")
-    assert seen["lam"][1] > typed_order.params_dict["lam"][1][1], seen["lam"]
-
-
-def test_the_twins_prior_over_the_twins_tier_1_box_is_taken_by_the_typed_models_set_training(models, store,
-                                                                                            monkeypatch):
-    """The prior the window builds for a set training of the typed model: the prior stage, run for the twin over the
-    twin's tier-1 file, screens it with the twin's own stability screen, and the set training of the typed model over
-    that file takes it, its parameters in that file's order, its record naming the model it was made for and the file
-    it was cut from."""
-    path = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
-    cfg = _typed_over(path)
-    made, _seen = _screened(monkeypatch, store, cfg, "the_twins_prior")
-    loaded = set_records.load_training_prior(store, cfg, made.id)
-    assert loaded.id == made.id and loaded.manifest.config["model"] == "NADROWSKI"
-    named = [line.split(" in ")[0].strip() for line in path.read_text(encoding="utf-8").splitlines()
-             if " in (" in line and not line.lstrip().startswith("#")]
-    keys = list(cfg.params_dict) + list(cfg.rescale_params)
-    assert loaded.manifest.config["param_keys"] == keys == [name for name in named if name in keys]
-    assert list(cfg.params_dict) == list(_TWINS_ORDER)
-    assert Path(loaded.manifest.inputs["bounds"]["path"]).as_posix().endswith("nadrowski/bounds/master_tier1.txt"), (
-        loaded.manifest.inputs)
-
-
 def test_the_identity_and_the_posteriors_record_name_the_model_the_prior_was_made_for(cfg, store):
     experiment = _experiment()
-    made = _prior_artifact(store, _twin(cfg), name="twin")
-    twin = store.load_prior(_twin(cfg), "twin")
-    assert _identity(cfg, twin, experiment)["prior"]["model"] == "NADROWSKI"
-    assert _identity(cfg, _prior(store, cfg), experiment)["prior"]["model"] == _NAME
-    written = _written_posterior(store, cfg, twin, experiment)
-    assert written.manifest.body["conditioning"]["prior"] == {"id": made.id, "model": "NADROWSKI"}
+    made = _prior_artifact(store, cfg, name="own")
+    own = set_records.load_training_prior(store, cfg, "own")
+    assert _identity(cfg, own, experiment)["prior"]["model"] == _NAME
+    written = _written_posterior(store, cfg, own, experiment)
+    assert written.manifest.body["conditioning"]["prior"] == {"id": made.id, "model": _NAME}
 
 
 @pytest.mark.parametrize("edit, said", [

@@ -241,22 +241,20 @@ when it holds nothing but a docstring.
   `kept_set_fit`).
 - `set_records.py`: a set posterior's record, a `posterior` of the mode `"sets"`
   (`write_set_posterior`), read back with its checks (`load_set_posterior`, `LoadedSetPosterior`);
-  the prior a set training draws from, one made for another model taken over the same box
-  (`load_training_prior`), and that model's configuration over the box (`twin_config`), which the
-  window's Prior step builds such a prior on; the networks built in their recorded shapes (`build_networks`); and the
+  the prior a set training draws from, one made for the configuration's model on its own kernel
+  (`load_training_prior`), one an earlier PRISM made refused as such (`core.artifacts.earlier`); the
+  networks built in their recorded shapes (`build_networks`); and the
   element spread, the
   in-distribution check fitted on each recording's element vector (`element_rows`,
   `fit_element_spread`). A record that averages several trainings it hands to `set_average.py`.
   It takes the models a set training trains from `set_models.py`.
-- `set_models.py`: the models a set training trains (`trainable_models`): each registered model of
-  your own that runs at its entry points, shares its parameters with a built-in model (`twin_of`,
-  `TWINS`: the typed 3D model's with Nadrowski's) and holds an experiment at the top of its folder of
+- `set_models.py`: the typed models (`is_typed`), each registered model of your own that runs at
+  its entry points, whose prior is screened on its own kernel; and the models a set training trains
+  (`trainable_models`), each typed model that holds an experiment at the top of its folder of
   experiments. It reads the registry and the folders' listings only, and its head imports the
   standard library alone (the registry and the configuration, which import torch, are imported as
   it is called), so the window's step 1, its Prior step and its remembered selections list the
-  models without the set trainer, its records or the fused simulator; and the model whose folder of
-  bounds files such a model is configured from (`bounds_model`), its twin's, whose stability screen
-  takes the box's columns by their place in the twin's own order, which the twin's files keep.
+  models without the set trainer, its records or the fused simulator.
 - `set_average.py`: an averaged set posterior (`average_sets`), several set trainings of one design
   written as one `posterior` record of the mode `"sets"` that names them as its parents, `member_1`
   to `member_8`, and holds no file of its own; read back by `set_records.load_set_posterior`
@@ -1713,10 +1711,10 @@ as they do, and the inference, which reads each recording's drive at its own fra
 files that import `core.SBI.recordings`, and the set trainer is the one file that imports the
 trainer's call; so no file under `core/` but these imports the fused simulator. Seven of the
 window's files enter the path of `core.drives`, each where a press runs: the card test of sets of
-recordings through `core/SBI/set_records.py` (the twin's configuration) and `core/tool/sets.py`
-(the command line's own run of it, in a scratch store); the Prior step through
-`core/SBI/set_records.py`, as its build or its load of the prior a set training draws from runs,
-which reads no drive for either; the Inference step through `core/SBI/set_inference.py` (its
+recordings through `core/tool/sets.py` (the command line's own run of it, in a scratch store); the
+Prior step through `core/SBI/set_prior.py`, as its build of a typed model's prior on the model's
+own kernel runs, which drives nothing, and `core/SBI/set_records.py`, as its load of the prior a set
+training draws from runs, which reads no drive; the Inference step through `core/SBI/set_inference.py` (its
 inference on recordings or on a simulated cell) and `core/SBI/set_predictive.py` (the predictive
 check of the observation it made); the Training step through `core/SBI/set_average.py` (its averaged
 training and its average of saved trainings), `core/SBI/set_records.py` (its load of a set
@@ -2443,20 +2441,16 @@ argument, and the store's records are the only files it writes.
   and no learned part, under the learned part. When the frames are measured, before any row is
   drawn to train on, a room the memory limit leaves that cannot hold a training batch of the
   family's longest row is refused under the device.
-- **Its prior** (`set_records.load_training_prior`). The prior stage screens a box with today's
-  simulator, which drives no entry point, so it makes no prior for a model whose drives enter at
-  its entry points; a set training of such a model takes the prior it made for another model over
-  the same box, as the typed 3D model takes the one made for the built-in Nadrowski model, whose
-  parameters it shares ([sets](command-line.md#sets) gives the route). A prior made for the
-  configuration's model is loaded by today's loader. One made for another is loaded by the same
-  loader against a configuration of its own model over this box (`set_records.twin_config`, on which
-  the window's Prior step builds the twin's prior: the twin's stability screen takes the box's columns
-  by their place in its own order, so the box lists the parameters in the twin's order, as the twin's
-  bounds files do, and the window configures the typed 3D model on those files alone), which refuses it when its
-  non-dimensional parameters, their order, their ends or its log mask are not the box's, and then
-  refused unless its record's parameters, in their order, its dimensional parameters' ends and its
-  log box are the configuration's; each refusal is under the prior and names what differs. Today's
-  loader, for every other caller, still refuses a prior of another model. The training's identity
+- **Its prior** (`set_records.load_training_prior`). The prior made for the configuration's model
+  by this PRISM on the model's own kernel, each parameter under its own name
+  (`set_prior.build_set_prior`, which the window's Prior step and the command line's
+  [prior](command-line.md#prior) run), its record's body marking that screen: today's loader loads
+  it, and refuses one made for another model, or one whose non-dimensional parameters, their order,
+  their ends or its log mask are not the box's. A prior without the mark was made by an earlier
+  PRISM, today's prior stage among them, which screened a box with today's simulator and handed its
+  model the box's columns by their place: it is refused under the prior as one this PRISM cannot
+  read (`core.artifacts.earlier`), whatever model it was made for, before anything else is compared.
+  The training's identity
   and the posterior's record (its conditioning's `prior`) name the model the prior was made for.
 - **A row.** Its parameters are drawn from the prior's latent product
   (`latent_prior_and_transform`): the prior's mixture, in the coordinates it was fitted in, for the

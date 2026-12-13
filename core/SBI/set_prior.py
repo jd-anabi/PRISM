@@ -20,9 +20,9 @@ starts, its keys and its walk under it (``rng.seeded``), so that one seed builds
 
 ITS OWN ORDER. The box is the model's own bounds file, in the model's own folder, in whatever order it lists the
 parameters: the prior is built, drawn and recorded in that order, and the screen hands each candidate's columns to the
-kernel in the model's order, by name (``UserPrior.columns``). A bounds file of another model's folder is refused, the
-twin's among them, whose files name the same parameters in the twin's order; so is a box that does not name the
-model's parameters.
+kernel in the model's order, by name (``UserPrior.columns``). A bounds file of another model's folder is refused, that
+of the built-in model whose parameters the typed 3D model shares among them, whose files name the same parameters in
+that model's order; so is a box that does not name the model's parameters.
 
 THE RECORD. A ``prior`` record as today's stage writes one: the mixture (``file_manager.save_mix_dist``), its figure,
 its fingerprint, the box and its log mask, and the knobs, each under the name the front ends give it, the walk's batch

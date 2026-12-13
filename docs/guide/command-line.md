@@ -1492,11 +1492,11 @@ taken name among the diagnostics.
 
 The card test of sets of recordings: the whole route of this family end to end at small sizes on the
 card, as [smoke](#smoke) runs today's stages. Run it after changing code the route reaches. It
-configures the typed 3D model, `HAIRBUNDLEGATINGSPRING3D`, over the built-in Nadrowski model's
-`master_tier1.txt`, and its stages, each a public stage of its own, run in this order:
+configures the typed 3D model, `HAIRBUNDLEGATINGSPRING3D`, over its own `master_tier1.txt`, and its
+stages, each a public stage of its own, run in this order:
 
-1. `prior` — the Nadrowski twin's prior, built by the prior stage over the same file at its own
-   sizes, or the prior `--prior` names, loaded;
+1. `prior` — the model's own prior, built on its kernel over the same file at the build's own sizes,
+   as [prior](#prior) builds one, or the prior `--prior` names, loaded;
 2. `train` — a training of three passes of 256 rows, its validation of 128, on the `development`
    family;
 3. `sbc` — a calibration of 8 observations, 50 draws each, at the `spontaneous-pair` design;
@@ -1514,7 +1514,7 @@ configures the typed 3D model, `HAIRBUNDLEGATINGSPRING3D`, over the built-in Nad
 - `--device auto|cpu|cuda` — `auto` picks the card as [Configuration flags](#configuration-flags) says; the card test runs on the card alone, so any other device is refused (default auto).
 - `--seed N` — the seed of the first stage; each stage after it draws from the next, so that no stage draws what another drew (default 0).
 - `--store-root PATH` — the store the card test writes, the recordings it simulates in a folder of their own inside it (default a fresh temporary directory, left on disk).
-- `--prior REF` — a prior in that store to load instead of building one, by name or id: one made for the twin over the same box, or for the model itself (default the twin's, built over the same box).
+- `--prior REF` — a prior in that store to load instead of building one, by name or id: one made for the model itself on its kernel (default the model's own, built on its kernel over the same box).
 
 It takes no configuration flag but `--device` and no naming flag: its model, its file, its
 experiments and its sizes are its own, and it names nothing it writes.
@@ -1536,8 +1536,8 @@ no check has power: the run shows that the route runs on the card, not that anyt
 **Refuses**, before anything is spent, a device that is not the card, or no card `(--device)`; a
 `--seed` out of range for any stage `(--seed)`; and an experiment it reads that is missing or refused,
 under the flag of the modes that name one, `(--experiment)` or `(--design)`. Then each stage refuses
-as its own mode does, a `--prior` that is not in the store or does not match the box among them
-`(--prior)`. A simulated recording that is not finite, or an observation whose digest is not the
+as its own mode does, a `--prior` that is not in the store, does not match the box or was made by
+an earlier PRISM among them `(--prior)`. A simulated recording that is not finite, or an observation whose digest is not the
 recordings', fails the run.
 
 **Exit codes** as in [Exit codes](#exit-codes).

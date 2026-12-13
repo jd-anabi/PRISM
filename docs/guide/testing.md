@@ -396,10 +396,11 @@ and the session guards).
   own and cut into its batches, the card's cached memory let go before each call with every call
   before it let go; today's lists of kept trainings skipping a set fit, a kept set training's lines
   naming no simulation set, and today's posterior loader refusing a set posterior; the posterior's
-  record holding the family, the sets, the simulator and the clock; a prior made for another model
-  over the same box taken, one over another box refused naming what differs (an end, the order, the
-  log mask, a dimensional end, the log box, or a model PRISM does not have), and the identity and
-  the record naming the model the prior was made for; the set loader refusing another mode, model,
+  record holding the family, the sets, the simulator and the clock; the prior made for the model on
+  its own kernel taken, one an earlier PRISM made refused as such (the built-in model's over the same
+  box, the model's own unmarked, another model's), a marked one of another model or over another box
+  refused naming what differs (the model, an end, the order, the log mask), and the identity and the
+  record naming the model the prior was made for; the set loader refusing another mode, model,
   set or order of inferred parameters, box, simulator, clock or set version, and a record that lacks
   one of its parts, naming it; a choice of sets that cannot be read said in one sentence; the time
   scales drawn again past the guard, rows given their designs drawing none and changing nothing else,
@@ -662,7 +663,7 @@ and the session guards).
   average.
   `tests/test_set_card.py` (1 test, on the card): the card test of the whole route, which the command
   line's [sets smoke](command-line.md#sets-smoke) runs, end to end in a store of the test's own, the
-  twin's tiny prior installed there and named by `--prior`: every stage framed and finished, each
+  model's own tiny prior installed there and named by `--prior`: every stage framed and finished, each
   record a `[prism]` line names held by the store and none other but the prior, no kept training and
   no simulation set, the recordings each inference read giving its observation's digest, and the
   inference from the narrowed posterior recording its consent.
@@ -676,7 +677,8 @@ and the session guards).
   and the copy's prior naming its parameters in the copy's order and read back over it; a tiny prior's
   record read back whole by the set training's loader, its manifest marking the kernel's screen, the
   simulator, the sets kept and every knob with the seed, its figure written; the configuration handed
-  in left as it was; one seed one prior; a bounds file of the twin's folder refused under the bounds
+  in left as it was; one seed one prior; a bounds file of the folder of the built-in model whose
+  parameters the typed model shares refused under the bounds
   and a built-in model under the model, a screen of no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
@@ -1375,9 +1377,8 @@ which they run on the card, run them alone, from the repository root:
   record as the trainer wrote it, with no seed given, the second trained from the seed 12 as `avg_2`
   and the two averaged as `avg`, the members, seeds and names of a run never stopped; the whole under
   30 minutes.
-- `tests/test_set_card.py`, 1: the command line's `sets smoke` for the typed 3D model over the
-  built-in Nadrowski model's tier-1 box, the twin's tiny prior installed in the test's own store and
-  named by `--prior`: a training of three passes of 256 rows on the development family's own lengths
+- `tests/test_set_card.py`, 1: the command line's `sets smoke` for the typed 3D model over its own
+  tier-1 box, its own tiny prior installed in the test's own store and named by `--prior`: a training of three passes of 256 rows on the development family's own lengths
   (1 to 10 s), a calibration at the spontaneous pair, a step check, an input use, an inference of four
   bench recordings of 10 s simulated and written as `.npy` files, a predictive check of its
   observation, a round of two passes around it and an inference from the narrowed posterior, each

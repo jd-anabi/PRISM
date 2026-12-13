@@ -99,8 +99,8 @@ BUILT_IN_TEXT = ("The built-in models, Nadrowski, Hopf and BP, are trained by to
                  "until they are removed.")
 #: Said, and beside the main button (``NO_MODEL_BLOCKS``, which nothing on the page lifts), while the list holds no
 #: model.
-NO_MODEL_TEXT = ("No model can be trained here yet: a model of your own needs a built-in model it shares its "
-                 "parameters with, and an experiment file at the top of its folder of experiments.")
+NO_MODEL_TEXT = ("No model can be trained here yet: a typed model of your own, with a parameter to infer, needs an "
+                 "experiment file at the top of its folder of experiments.")
 #: Said, and beside the main button, while the model shown is none the new design trains.
 TODAYS_TEXT = "{} is trained by today's design, from the command line: choose a model listed for the new design."
 TODAYS_BLOCKS = "this model is trained by today's design"

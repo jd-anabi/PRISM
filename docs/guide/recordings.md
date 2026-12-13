@@ -832,10 +832,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   `nm ms pN kHz`.
   Each bounds and cell file holds the built-in's boxes and values, its non-dimensional section in the
   typed model's parameter order and every other section as the built-in's; the units file is the
-  built-in's. The window's step 2, Prior, lists the built-in's bounds files for it instead, and says
-  why: the prior a training of it draws from is made for the built-in and screened by the built-in's
-  stability screen, which takes the parameters by their place in the built-in's order, which the
-  built-in's files keep and these do not. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
+  built-in's. The window's step 2, Prior, lists these bounds files, and the prior a training of it
+  draws from is screened on the model's own kernel, each parameter under its own name, whatever order
+  the file lists them in. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
   acceptance experiment, the development experiment and three designs of the development family
   ([The shipped experiments](#the-shipped-experiments)).
 - **It computes what the built-in computes.** At points drawn across the master box its drift, its

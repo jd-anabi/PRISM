@@ -11,7 +11,8 @@ fused simulator):
       in that copy's order;
     * a built prior is a prior record that the set training's prior loader reads back whole, its manifest marking the
       kernel's screen, its knobs and its seed recorded;
-    * a bounds file of the twin's folder is refused under the bounds, and a model that is not typed under the model,
+    * a bounds file of the built-in model's folder whose parameters the typed model shares is refused under the
+      bounds, and a model that is not typed under the model,
       each before anything is screened; a horizon the kernel cannot integrate is refused under its length;
     * the stage leaves the configuration it is handed as it was;
     * the prior of a model of one's own holds no simulator of its own: its screen is handed to it.
@@ -223,15 +224,15 @@ def _nothing_screened(monkeypatch):
     monkeypatch.setattr(UserPrior, "construct_prior", screened)
 
 
-def test_the_twins_box_is_refused(models, monkeypatch, tmp_path):
-    """The typed model configured over a bounds file of its twin's folder, which names the same parameters in the
-    twin's order, is refused under the bounds; a built-in model is refused under the model; each before anything is
-    screened, and nothing is written."""
+def test_a_built_in_models_box_is_refused(models, monkeypatch, tmp_path):
+    """The typed model configured over a bounds file of the folder of the built-in model whose parameters it shares,
+    which names the same parameters in that model's order, is refused under the bounds; a built-in model is refused
+    under the model; each before anything is screened, and nothing is written."""
     _nothing_screened(monkeypatch)
     store = ArtifactStore(tmp_path / "store")
-    twin = _config(config.bounds_folder("nadrowski") / "master_tier1.txt")
+    over_its_box = _config(config.bounds_folder("nadrowski") / "master_tier1.txt")
     with pytest.raises(Refusal) as refused:
-        set_prior.build_set_prior(twin, store=store, **_TINY)
+        set_prior.build_set_prior(over_its_box, store=store, **_TINY)
     assert refused.value.field == "bounds" and "nadrowski" in str(refused.value)
     built_in = _config(config.bounds_folder("nadrowski") / "master.txt", model="NADROWSKI")
     with pytest.raises(Refusal) as refused:

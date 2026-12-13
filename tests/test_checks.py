@@ -911,8 +911,8 @@ def test_informing_checks_read_done_or_look_closer_never_passed(tmp_path):
 
 
 def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monkeypatch):
-    """The card test of sets of recordings is the command line's, run on the configuration in use and its twin's, in a
-    scratch store of its own that is gone when the run ends, finished or failed: nothing it writes reaches the store in
+    """The card test of sets of recordings is the command line's, run on the configuration in use, in a scratch store of
+    its own that is gone when the run ends, finished or failed: nothing it writes reaches the store in
     use. Its result is its stages' seconds. The set path is loaded as the run starts, never as the window's module of
     scratch stores is imported."""
     from core.artifacts import default_store
@@ -921,8 +921,8 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
     from tests._fixtures import models_of_your_own, typed_cfg, write_diagnostic
     held = []
 
-    def smoke(cfg, twin, *, seed, device, store, **more):
-        held.append((cfg, twin, seed, device, store.root, more))
+    def smoke(cfg, *, seed, device, store, **more):
+        held.append((cfg, seed, device, store.root, more))
         write_diagnostic(store, None, diagnostic="sets", variant="step", parents={"posterior": _SET_POSTERIOR})
         assert store.list("diagnostic"), "the stand-in wrote nothing"
         if seed == 13:
@@ -936,12 +936,12 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
         done = check_scratch.set_card_check(cfg, seed=7)
         assert done == check_scratch.CardCheck({"seconds": {"prior": 1.5, "train": 2.25},
                                                 "stages_run": ["prior", "train"]})
-        (given, twin, seed, device, root, more), = held
-        assert (given is cfg, twin.model, seed, device, more) == (True, "NADROWSKI", 7, "cpu", {})
+        (given, seed, device, root, more), = held
+        assert (given is cfg, seed, device, more) == (True, 7, "cpu", {})
         assert not Path(root).exists(), root
         with pytest.raises(RuntimeError, match="the card failed"):
             check_scratch.set_card_check(cfg, seed=13)
-        assert not Path(held[-1][4]).exists()
+        assert not Path(held[-1][3]).exists()
     assert list(default_store().list("diagnostic")) == before
     code = ("import sys, core.gui.check_scratch; "
             "print(sorted(name for name in sys.modules if name.startswith(('core.tool', 'core.SBI.set_'))))")
@@ -952,7 +952,7 @@ def test_the_card_test_runs_in_a_scratch_store_and_leaves_nothing(tmp_path, monk
 @contextlib.contextmanager
 def _checks_of_a_set_posterior(tmp_path, monkeypatch, *, narrowed=False, members=()):
     """The Checks step of the inference screen on its own store, the typed model's draft and configuration held, a
-    prior made for its twin and a set posterior trained from it held as a load holds one (narrowed in a round with
+    prior made for it and a set posterior trained from it held as a load holds one (narrowed in a round with
     ``narrowed``; an average of ``members`` when they are named), then read: (screen, page, cfg, prior, posterior)."""
     from core.artifacts import default_store
     from tests._fixtures import averaged_record, set_posterior_record, training_of_the_typed_model

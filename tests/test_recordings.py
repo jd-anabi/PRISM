@@ -1545,8 +1545,8 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
     core/Solvers/fused.py and core/Solvers/cpu_kernel.py, and the command line's family core/tool/sets.py, with, through
     it, the tool's package core/tool/__init__.py, which registers it, and the tool's entry core/__main__.py,
     which takes the tool's entry from the package. Of the window's files, seven enter the drives' path, each where a
-    press runs: the card test of sets of recordings, through core/SBI/set_records.py, whose configuration of the twin
-    it reads, and core/tool/sets.py, the command line's own run of it, which it runs in a scratch store; the Prior step,
+    press runs: the card test of sets of recordings, through core/tool/sets.py, the command line's own run of it, which
+    it runs in a scratch store; the Prior step,
     through core/SBI/set_prior.py, as its build of a typed model's prior on the model's own kernel runs, which drives
     nothing, and core/SBI/set_records.py, as its load of the prior a training on sets of recordings draws from runs,
     which reads no drive; the Inference step, through
@@ -1586,7 +1586,7 @@ def test_only_the_recordings_path_reaches_the_drives_of_an_experiment():
                for name in window}
     entered = {name: modules for name, modules in entered.items() if modules}
     assert entered == {
-        "core/gui/check_scratch.py": ["core.SBI.set_records", "core.tool.sets"],
+        "core/gui/check_scratch.py": ["core.tool.sets"],
         "core/gui/panels/inference/prior_tab.py": ["core.SBI.set_prior", "core.SBI.set_records"],
         "core/gui/panels/inference/infer_tab.py": ["core.SBI.set_inference", "core.SBI.set_predictive"],
         "core/gui/panels/inference/posterior_tab.py": ["core.SBI.set_average", "core.SBI.set_records",

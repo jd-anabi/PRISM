@@ -79,12 +79,12 @@ leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults bu
 The configuration's banner says the kind of observation is sets of recordings.
 
 THE MODEL. A model of one's own whose drives enter at its entry points is the family's own, and the configuration admits
-it (``config_args.make_cfg(..., entry_points=True)``), where every other command refuses it. The prior stage makes no
-prior for such a model, so ``sets train`` takes the prior it made for another model over the same box
-(``set_records.load_training_prior``).
+it (``config_args.make_cfg(..., entry_points=True)``), as ``prior`` does, where every other command refuses it.
+``sets train`` takes the prior ``prior`` builds for that model on its own kernel (``set_records.load_training_prior``),
+and refuses one an earlier PRISM made.
 
-THE CARD TEST (``smoke``, ``smoke_sets``). The typed 3D model over the built-in Nadrowski model's tier-1 box, its twin's
-prior made by today's prior stage over the same box at its own sizes (or the prior ``--prior`` names, loaded), then, in
+THE CARD TEST (``smoke``, ``smoke_sets``). The typed 3D model over its own tier-1 box, its prior built on its own kernel
+over the same box at the build's own sizes (or the prior ``--prior`` names, loaded), then, in
 small sizes on the card, each stage a public stage of its own: a training of three passes on the development family; a
 calibration at the spontaneous pair; a step check at the bench design; the use of each part of the input; recordings
 simulated at the bench design, written as the files ``sets infer`` reads and inferred from as ``sets infer`` infers,
@@ -178,9 +178,8 @@ _TIMING_KNOBS = tuple(knob for knob in _TRAIN_KNOBS if knob not in ("resume_fit"
 _ROUND_KNOBS = ("hpd_level", "n_directions", "pass_rows", "validation_rows", "batch_frames", "max_passes",
                 "resume_fit", "continue_after")
 
-#: The card test's model, the built-in model whose prior it trains on (its twin, the prior stage making none for a model
-#: whose drives enter at its entry points), and the twin's bounds file both are configured over.
-SMOKE_MODEL, SMOKE_TWIN, SMOKE_BOUNDS = "HAIRBUNDLEGATINGSPRING3D", "NADROWSKI", "master_tier1.txt"
+#: The card test's model, and the bounds file of its own folder it is configured over and its prior built over.
+SMOKE_MODEL, SMOKE_BOUNDS = "HAIRBUNDLEGATINGSPRING3D", "master_tier1.txt"
 #: The experiments it reads: the family it trains on, the design it calibrates at, and the bench design its step check,
 #: its inferences, its predictive check and its round are at.
 SMOKE_FAMILY, SMOKE_PAIR, SMOKE_BENCH = "development", "spontaneous-pair", "bench"
@@ -543,12 +542,9 @@ def _round(args, store) -> int:
 # ── the card test ────────────────────────────────────────────────────────────────────────────────────────────────────
 def _smoke(args, store) -> int:
     from core import config
-    box = str(config.bounds_folder(SMOKE_TWIN) / SMOKE_BOUNDS)
+    box = str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS)
     cfg = _config(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device, chi_mode=False, chi_n_freqs=None))
-    # the twin as today's prior stage configures it from the same file
-    twin = config_args.make_cfg(SimpleNamespace(model=SMOKE_TWIN, bounds=box, device=args.device, chi_mode=None,
-                                                chi_n_freqs=None))
-    made = f"(build the {SMOKE_TWIN} twin's)"
+    made = "(build the model's own on its kernel)"
     print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
           flush=True)
     print(f"[smoke] a training of {SMOKE_TRAINING['max_passes']} passes of {SMOKE_TRAINING['pass_rows']} rows on the "
@@ -556,7 +552,7 @@ def _smoke(args, store) -> int:
           f"round of {SMOKE_ROUND['max_passes']} passes at '{SMOKE_BENCH}'.", flush=True)
     began = time.time()
     given = {} if args.prior is None else {"prior": args.prior}
-    done = smoke_sets(cfg, twin, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
+    done = smoke_sets(cfg, seed=args.seed, device=str(cfg.hw.device), store=store, **given)
     print(f"\n[smoke] ALL STAGES COMPLETED in {time.time() - began:.1f}s "
           f"({', '.join(f'{stage} {seconds:.0f}s' for stage, seconds in done.seconds.items())})")
     print("[smoke] This says the route of sets of recordings RUNS on the card. It says nothing about calibration: at "
@@ -569,20 +565,20 @@ def _reported(made):
     return made
 
 
-def smoke_sets(cfg, twin, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
+def smoke_sets(cfg, *, prior: "str | None" = None, seed: int = 0, device: str = "cuda", store):
     """The card test of sets of recordings (the module's account) on ``cfg``, the typed model over its box, writing to
-    ``store``: the prior ``prior`` names loaded, or one built for ``twin``, the built-in model over the same box, at the
+    ``store``: the prior ``prior`` names loaded, or one built for the model on its own kernel over the same box, at the
     seed ``seed``; then each stage on the card ``device`` at ``seed`` and the seeds after it, one a stage, each framed on
     the console. Returns each stage's wall seconds (``seconds``), the records written and the recordings' digest.
 
     Refused before anything is spent: a device that is not a card, or no card, under the device; a seed out of range,
     for any stage, under the seed; and an experiment it reads that is refused, under the experiment or the design."""
     import torch
-    from core import orchestrator, rng
+    from core import rng
     from core.artifacts import Accept
     from core.refusals import Refusal
-    from core.SBI import (set_calibration, set_checks, set_inference, set_predictive, set_records, set_rounds,
-                          set_training)
+    from core.SBI import (set_calibration, set_checks, set_inference, set_predictive, set_prior, set_records,
+                          set_rounds, set_training)
     card = torch.device(device)
     if card.type != "cuda" or not torch.cuda.is_available():
         raise Refusal(f"The card test of sets of recordings runs on the card alone; got the device {device!r}.",
@@ -614,8 +610,8 @@ def smoke_sets(cfg, twin, *, prior: "str | None" = None, seed: int = 0, device: 
     def made_prior():
         if prior is not None:
             return set_records.load_training_prior(store, cfg, prior)
-        with rng.seeded(seed, twin.hw.device):
-            built = kept(orchestrator.build_prior(twin, None, True, fig_sink=config_args.close_sink, store=store))
+        built = kept(set_prior.build_set_prior(cfg, seed=seeds["prior"], fig_sink=config_args.close_sink,
+                                               store=store))
         return set_records.load_training_prior(store, cfg, built.id)
 
     def inferred(posterior, recordings, written, stage):
@@ -775,8 +771,8 @@ def _register_timing(modes) -> None:
 
 
 def _register_smoke(modes) -> None:
-    text = ("run sets of recordings end to end at small sizes on the card: a training on the twin's prior, its checks, "
-            "an inference of recordings written as files, a narrowing round and an inference from it")
+    text = ("run sets of recordings end to end at small sizes on the card: a training on the model's own prior, its "
+            "checks, an inference of recordings written as files, a narrowing round and an inference from it")
     smoke = modes.add_parser("smoke", help=text, description=text, allow_abbrev=False)
     _value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
                 help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "
@@ -788,7 +784,7 @@ def _register_smoke(modes) -> None:
                      "inside it")
     _value_flag(smoke, _SMOKE, "--prior", default=None, metavar="REF",
                 help="a prior in that store to load instead of building one, by its name or its id: one made for the "
-                     "twin over the same box, or for the model itself")
+                     "model itself on its kernel")
     # The one mode of the family with a root of its own, as today's smoke: a fresh temporary store unless one is named
     # (core/tool/__init__.py reads this property).
     smoke.set_defaults(handler=_smoke, temp_store_root=True, interrupt_note=SMOKE_INTERRUPT_NOTE)

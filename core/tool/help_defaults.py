@@ -114,10 +114,10 @@ _PER_LEAF = {
                     "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                     "--batch-frames": (BEHAVIOUR, "measured on the card"),
                     "--call-frames": (BEHAVIOUR, "measured on the card")},
-    # the card test of sets of recordings: its own store, as smoke's, and the twin's prior built unless one is named
+    # the card test of sets of recordings: its own store, as smoke's, and the model's own prior built unless one is named
     "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
-                   "--prior": (BEHAVIOUR, "the twin's, built over the same box")},
+                   "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
     "sbc": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--repeats", "--cal-n-scales"),
             "--n-cal": (VALUE, "2000"), "--posterior-samples": (VALUE, "1000"),
             "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),

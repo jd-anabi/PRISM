@@ -819,7 +819,7 @@ def test_sets_smoke_keeps_its_own_sizes(monkeypatch):
     monkeypatch.setattr(set_training, "train_sets", trained)
     monkeypatch.setattr(set_average, "train_averaged_sets", spent)
     with pytest.raises(_Stopped):
-        tool_sets.smoke_sets(SimpleNamespace(), None, prior="p", device="cuda", store=SimpleNamespace())
+        tool_sets.smoke_sets(SimpleNamespace(), prior="p", device="cuda", store=SimpleNamespace())
     ((kwargs),) = handed
     assert {key: kwargs[key] for key in tool_sets.SMOKE_TRAINING} == tool_sets.SMOKE_TRAINING
     assert "wall_s" not in kwargs and "trainings" not in kwargs
@@ -1184,9 +1184,9 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     chosen from it; the learned part's choice always; a seed drawn and handed on when none is given. It resumes nothing,
     so it takes no --resume-fit. Every flag of ``sets smoke`` reaches the card test as a keyword: --prior the prior's
     reference, handed on only when given; --seed the seed, 0 when not given; --device the device; and --store-root the
-    root of the store it is handed, a fresh temporary one when not given. The card test is of the typed 3D model over the
-    built-in Nadrowski model's tier-1 box, its twin's prior made over the same box; it takes no configuration flag but
-    --device, no name and no note."""
+    root of the store it is handed, a fresh temporary one when not given. The card test is of the typed 3D model over its
+    own tier-1 box, its prior built on its own kernel over the same box; it takes no configuration flag but --device, no
+    name and no note."""
     import shutil
 
     from core import experiments
@@ -1238,18 +1238,17 @@ def test_every_sets_timing_and_smoke_flag_reaches_its_function_as_a_keyword(tool
     assert main(["sets", "smoke", "--store-root", str(given_root), "--prior", "tp", "--seed", "7", "--device",
                  "cpu"]) == 0
     out = capsys.readouterr().out
-    (cfg, twin), kw = smoked.calls[0]
+    (cfg,), kw = smoked.calls[0]
     assert set(kw) == {"prior", "seed", "device", "store"}
     assert (kw["prior"], kw["seed"], kw["device"]) == ("tp", 7, "cpu")
     assert Path(kw["store"].root) == given_root
-    box = config.bounds_folder("NADROWSKI") / "master_tier1.txt"
-    assert (cfg.model, twin.model) == ("HAIRBUNDLEGATINGSPRING3D", "NADROWSKI")
-    assert Path(cfg.sources["bounds"]) == box == Path(twin.sources["bounds"]), (cfg.sources, twin.sources)
-    assert str(cfg.hw.device) == str(twin.hw.device) == "cpu"
+    box = config.bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master_tier1.txt"
+    assert cfg.model == "HAIRBUNDLEGATINGSPRING3D" and Path(cfg.sources["bounds"]) == box, cfg.sources
+    assert str(cfg.hw.device) == "cpu"
     assert "[cfg] model=HAIRBUNDLEGATINGSPRING3D mode=SETS device=cpu" in out and "[smoke]" in out, out
     smoked.calls.clear()
     assert main(["sets", "smoke", "--device", "cpu"]) == 0
-    (cfg, twin), kw = smoked.calls[0]
+    (cfg,), kw = smoked.calls[0]
     made = Path(kw["store"].root)
     try:
         assert set(kw) == {"seed", "device", "store"} and kw["seed"] == 0, kw
@@ -1600,26 +1599,40 @@ def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_po
         assert "with spontaneous dynamics and at least one ND parameter" in refused[0], refused
 
 
-def test_sets_train_takes_the_prior_the_prior_stage_made_for_the_built_in_twin(tool_env, monkeypatch):
-    """The route the guide gives: the prior stage makes the prior for the built-in model whose parameters the typed
-    model shares, over the built-in's bounds file, and ``sets train`` of the typed model over the same file takes it
-    and hands it to the trainer, the prior's record naming the model it was made for."""
+def test_sets_train_refuses_a_prior_an_earlier_prism_made_and_takes_the_models_own(tool_env, monkeypatch, capsys):
+    """The prior today's prior stage made for the built-in model whose parameters the typed model shares, over that
+    model's tier-1 file, as the guide's route made one for a set training before, was made by an earlier PRISM:
+    ``sets train`` of the typed model refuses it under --prior, in one line, and trains nothing. The prior made for the
+    typed model itself on its own kernel, over its own tier-1 file, is taken and handed to the trainer."""
     from core import cli, registry
     from core.artifacts import ArtifactStore
     from core.SBI import set_average
-    from tests._fixtures import _prior_artifact
+    from tests._fixtures import _prior_artifact, models_of_your_own
     bounds, cell, root = tool_env
-    box = str(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
-    twin = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
-                               registry.state_dep_drift("NADROWSKI"), box, hw=config.cpu_device())
-    made = _prior_artifact(ArtifactStore(root), twin, name="the_twins_prior")
+    builtins_box = str(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
+    built_in = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
+                                   registry.state_dep_drift("NADROWSKI"), builtins_box, hw=config.cpu_device())
+    _prior_artifact(ArtifactStore(root), built_in, name="the_built_in_models_prior")
+    own_box = str(config.bounds_folder(_TYPED) / "master_tier1.txt")
+    with models_of_your_own():
+        own = cli.make_sim_config(_TYPED, list(registry.get(_TYPED).labels), registry.state_dep_drift(_TYPED), own_box,
+                                  hw=config.cpu_device())
+    made = _prior_artifact(ArtifactStore(root), own, name="the_models_own_prior")
+    assert made.body["stability"]["screen"] == "kernel"
     trained = _Rec(_art(root, "posterior"))
     monkeypatch.setattr(set_average, "train_averaged_sets", trained)
-    assert main(["sets", "train", "--model", _TYPED, "--bounds", box, "--device", "cpu", "--prior", "the_twins_prior",
-                 "--experiment", "development"]) == 0
+    capsys.readouterr()
+    assert main(["sets", "train", "--model", _TYPED, "--bounds", own_box, "--device", "cpu", "--prior",
+                 "the_built_in_models_prior", "--experiment", "development"]) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert refused == ["prism sets: refused: The prior 'the_built_in_models_prior' was made by an earlier PRISM, "
+                       "which this one cannot read. (--prior)"], refused
+    assert trained.calls == []
+    assert main(["sets", "train", "--model", _TYPED, "--bounds", own_box, "--device", "cpu", "--prior",
+                 "the_models_own_prior", "--experiment", "development"]) == 0
     (cfg, prior, experiment), kw = trained.calls[0]
     assert cfg.model == _TYPED and experiment.model == _TYPED
-    assert prior.id == made.id and prior.manifest.config["model"] == "NADROWSKI"
+    assert prior.id == made.id and prior.manifest.config["model"] == _TYPED
 
 
 def test_usage_errors_exit_2(tool_env, capsys):

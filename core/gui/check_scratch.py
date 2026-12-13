@@ -227,17 +227,17 @@ def card_check(cfg, *, cell: str, t_obs_s: float, seed: int, num_runs: int, run_
 
 
 def set_card_check(cfg, *, seed: int, store_factory=scratch_store) -> CardCheck:
-    """The card test of sets of recordings on ``cfg``, a configuration of a model of one's own over its twin's box, in
-    a scratch store: the command line's run of it, a prior built for the twin, a training, its checks, its inferences
+    """The card test of sets of recordings on ``cfg``, a configuration of a typed model of one's own over its own box,
+    in a scratch store: the command line's run of it, a prior built on the model's own kernel, a training, its checks,
+    its inferences
     and a narrowing round at small sizes, from the seed ``seed`` and the seeds after it, on the configuration's card.
     Nothing it makes outlives the run. Its result: each stage's seconds and the stages that ran. The set path is
     imported here, as the run starts, never as the window opens."""
-    from core.SBI import set_records
     from core.tool.sets import smoke_sets
     hardware = getattr(cfg, "hw", None)
     device = str(getattr(hardware, "device", "cuda"))
     with store_factory() as store:
-        done = smoke_sets(cfg, set_records.twin_config(cfg), seed=seed, device=device, store=store)
+        done = smoke_sets(cfg, seed=seed, device=device, store=store)
         seconds = card_test_seconds(getattr(done, "seconds", None))
         del done                             # its records go with their folder: nothing of them is held on to
     return CardCheck({"seconds": seconds, "stages_run": list(seconds)})

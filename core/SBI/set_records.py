@@ -40,31 +40,26 @@ reading, which reads each of its members by its id through this loader and holds
 average, the trainings of one narrowing round averaged, has its region read and the consent asked first, as a narrowed
 posterior of one training has, and holds them as it holds them.
 
-THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior stage screens a box's parameters with today's
-simulator, which drives no entry point, so it makes no prior for a model whose drives enter at its entry points: a set
-training of such a model takes the prior it made for another model over the same box, as the typed 3D model takes the
-one made for the built-in model whose parameters it shares. That configuration, the other model over this box with its
-units, device and files named, is ``twin_config``'s, which the window's Prior step builds such a prior on; the twin's
-stability screen hands its model the box's columns by their place, so the box is to list the parameters in the twin's
-own order, as the twin's bounds files do. A prior made for the configuration's model is loaded by today's loader. One
-made for another is loaded by the same loader against ``twin_config`` of its own model over this box, which refuses it
-when its non-dimensional parameters, their order, their ends or its log mask are not this box's,
-and is then refused unless its record's parameters, in their order, its dimensional parameters' ends and its log box
-(the parameters placed in a geometric box, by its model's rule) are this configuration's. Every refusal is under the
-prior and names what differs; a reference that names no prior is refused under the prior too. Today's loader, every
-other caller's, still refuses a prior of another model.
+THE PRIOR A SET TRAINING DRAWS FROM (``load_training_prior``). The prior made for the configuration's own model by
+this PRISM, screened on the model's own kernel, each parameter under its own name (core/SBI/set_prior.py), whose
+record's body marks that screen: it is loaded by today's loader, which refuses one made for another model and one whose
+non-dimensional parameters, their order, their ends or its log mask are not this box's. A prior without the mark was
+made by an earlier PRISM, today's prior stage among them, which screened a box with today's simulator, its model handed
+the box's columns by their place; this PRISM cannot read it, and it is refused so (core/artifacts/earlier.py), whatever
+model it was made for, before anything else is compared. Every refusal is under the prior; a reference that names no
+prior is refused under the prior too.
 
 THE ELEMENT SPREAD. The in-distribution check the hybrid representation fits (``hybrid.fit_spread``), on each
 recording's element vector: ``element_rows`` lays a batch's recordings out as rows the check reads, each row's trace its
 element vector and its numbers, offset and log scale those the encoder read (a number its flag marks as unmeasured read
 at the scaling's mean, inside its range), and ``ElementReader`` is the network that reads the element vector back.
 
-THE MODELS A SET TRAINING TRAINS (``trainable_models``, ``twin_of``, ``TWINS``) are core/SBI/set_models.py's, which
-imports no torch, so that the window lists them without this module; they are taken from there, for the set path.
+THE MODELS A SET TRAINING TRAINS (``trainable_models``) are core/SBI/set_models.py's, which imports no torch, so that
+the window lists them without this module; they are taken from there, for the set path.
 
 Nothing here touches the card but what the configuration's device asks for; of the front ends, the command line's
-``sets`` family (core/tool/sets.py) reaches this module, and the window's Prior step, which imports it only as its build
-or its load of the prior a set training draws from runs (``twin_config``, ``load_training_prior``).
+``sets`` family (core/tool/sets.py) reaches this module, and the window's Prior step, which imports it only as its load
+of the prior a set training draws from runs (``load_training_prior``).
 """
 from __future__ import annotations
 
@@ -75,8 +70,8 @@ from dataclasses import dataclass, field, replace
 import torch
 from torch import nn
 
-from core import cli, experiments, registry
-from core.artifacts import Accept, provenance
+from core import experiments, registry
+from core.artifacts import Accept, earlier, provenance
 from core.artifacts.store import Loaded, StoreError
 from core.Helpers import file_manager
 from core.refusals import Refusal
@@ -84,7 +79,7 @@ from core.SBI import clock, hybrid, hybrid_training, reparam, statistic_sets
 from core.SBI.hybrid import Scaling, Spread
 from core.SBI.reduced import Reduced
 from core.SBI.set_encoder import SetEncoder, flags_of
-from core.SBI.set_models import TWINS, trainable_models, twin_of  # noqa: F401 -- the set path's names for them
+from core.SBI.set_models import trainable_models  # noqa: F401 -- the set path's name for it
 from core.Solvers import fused
 
 
@@ -206,7 +201,7 @@ def write_set_posterior(store, cfg, *, prior, experiment, chosen, learned: bool,
         w.body = {
             "mode": "sets",
             "conditioning": {
-                # the model the prior was made for, which may be another over this box (``load_training_prior``)
+                # the model the prior was made for, the configuration's own (``load_training_prior``)
                 "prior": {"id": prior.id, "model": prior.manifest.config.get("model")},
                 "experiment": {"name": experiment.name, "frame_interval": document["frame_interval"],
                                "channels": document["channels"], "family": document["family"]},
@@ -366,66 +361,17 @@ def _read_back(m, sub, cfg, refuse) -> LoadedSetPosterior:
 
 
 # ── the prior a set training draws from ──────────────────────────────────────────────────────────────────────────────
-def twin_config(cfg, model: "str | None" = None):
-    """The configuration of ``model``, by default the twin of ``cfg``'s model (``twin_of``), over ``cfg``'s box: its three
-    sections as they stand, in their order, with ``cfg``'s units, device and files named (the bounds file and the units
-    file), so that a prior the prior stage builds on it is screened by that model's stability screen and records the
-    bounds file it was cut from. ``cfg`` is left as it was. A Refusal under the model when ``cfg``'s model has no twin,
-    and under the prior when ``model`` is not a model PRISM has."""
-    made_for = twin_of(cfg.model) if model is None else model
-    if made_for is None:
-        raise Refusal(f"The model {cfg.model} shares its parameters with no built-in model, so no other model's "
-                      f"prior is made for it.", field="model")
-    spec = registry.get(made_for) if isinstance(made_for, str) else None
-    if spec is None:
-        raise Refusal(f"The model {made_for!r} is not a model PRISM has.", field="prior")
-    own = cli.make_sim_config(made_for, list(spec.labels), spec.state_dep_drift,
-                              bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict),
-                              units_override=tuple(cfg.units_dict), chi_mode=False, hw=cfg.hw)
-    own.sources = {key: value for key, value in (getattr(cfg, "sources", None) or {}).items()
-                   if key in ("bounds", "units")}
-    return own
-
-
 def load_training_prior(store, cfg, ref: str):
     """The prior ``ref`` (a name or an id) of ``store`` that a set training of the configuration ``cfg`` draws from, a
-    ``LoadedPrior`` (the module's account): one made for ``cfg``'s model as today's loader loads it, and one made for
-    another model when it is over this box."""
+    ``LoadedPrior`` (the module's account): one made for ``cfg``'s model by this PRISM, on the model's own kernel, as
+    today's loader loads it. One an earlier PRISM made is refused under the prior, whatever model it was made for."""
     try:
         m = store.get("prior", ref)
     except StoreError as error:
         raise StoreError(str(error), field="prior") from None
-    made_for = m.config.get("model")
-    if made_for == cfg.model:
-        return store.load_prior(cfg, ref)
-    label = m.name or m.id
-    if not isinstance(made_for, str) or registry.get(made_for) is None:
-        raise Refusal(f"Prior '{label}' was made for the model {made_for!r}, which is not a model PRISM has, and this "
-                      f"configuration is of {cfg.model}.", field="prior")
-    # The prior's own model over this box: today's loader then checks the prior against the box as it checks a prior of
-    # the configuration's model, in its own coordinates.
-    prior = store.load_prior(twin_config(cfg, made_for), ref)
-
-    def differs(what: str, got, want):
-        raise Refusal(f"Prior '{label}' was made for the model {made_for}, and a set training of {cfg.model} takes a "
-                      f"prior made for another model over this box alone: {what}.\n  prior:  {got}\n  config: {want}",
-                      field="prior")
-
-    keys = list(cfg.params_dict) + list(cfg.rescale_params)
-    if list(m.config.get("param_keys") or []) != keys:
-        differs("its parameters or their order differ", m.config.get("param_keys"), keys)
-    lows = [float(b[0]) for _, b in cfg.rescale_params.values()]
-    highs = [float(b[1]) for _, b in cfg.rescale_params.values()]
-    got_lows, got_highs = list(m.config.get("rescale_lows") or []), list(m.config.get("rescale_highs") or [])
-    if len(got_lows) != len(lows) or len(got_highs) != len(highs) or not (
-            torch.allclose(torch.tensor(got_lows, dtype=torch.float64), torch.tensor(lows, dtype=torch.float64))
-            and torch.allclose(torch.tensor(got_highs, dtype=torch.float64), torch.tensor(highs, dtype=torch.float64))):
-        differs("its dimensional parameters' ends differ", list(zip(got_lows, got_highs)), list(zip(lows, highs)))
-    held = registry.get(cfg.model)
-    log_params = list(reparam.resolved_log_params(cfg, log_params=list(held.log_params) if held is not None else None))
-    if list(m.config.get("log_params") or []) != log_params:
-        differs("its log box differs (the parameters placed in a geometric box)", m.config.get("log_params"), log_params)
-    return prior
+    if earlier.todays_design(m):
+        raise earlier.refused_as_earlier("prior", m.name or m.id, field="prior")
+    return store.load_prior(cfg, ref)
 
 
 # ── the element spread's reading ─────────────────────────────────────────────────────────────────────────────────────

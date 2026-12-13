@@ -24,8 +24,8 @@ memory limit of 6 GiB, on this computer's card. They are named by their records'
 Each decision, with its reason.
 
 **The typed 3D model, `HAIRBUNDLEGATINGSPRING3D`.** It is the model the window trains on sets of
-recordings: a model of your own that runs at its entry points, shares its parameters with the
-built-in Nadrowski model, and holds an experiment in its folder of experiments
+recordings: a model of your own that runs at its entry points and holds an experiment in its
+folder of experiments
 ([Supported models](window.md#supported-models)). The built-in models are trained by today's design,
 from the command line alone.
 

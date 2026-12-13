@@ -104,15 +104,16 @@ def test_units_are_named_in_the_order_of_the_alphabet():
 # ── the model, the experiment and the statistic sets ──
 def test_the_model_list_holds_the_models_the_new_design_trains_and_says_why():
     """The list holds the models a training on sets of recordings trains: of those that ship, the typed model alone,
-    never a built-in model nor a model of one's own that shares its parameters with none of them (SHM, SHM2). It opens
-    on that model, and the line under it says it is the only one and that the built-in models are trained by today's
+    never a built-in model nor a model of one's own with no experiment file at the top of its folder of experiments
+    (SHM, SHM2). It opens on that model, and the line under it says it is the only one and that the built-in models are trained by today's
     design, from the command line."""
     from core import registry
     from core.SBI import set_models
     assert {"SHM", "SHM2", TYPED_MODEL} <= set(registry.user_model_names())
     assert set_models.trainable_models() == (TYPED_MODEL,)
-    assert (set_models.twin_of(TYPED_MODEL), set_models.twin_of("SHM"), set_models.twin_of(None)) == (
-        "NADROWSKI", None, None)
+    assert (set_models.is_typed(TYPED_MODEL), set_models.is_typed("NADROWSKI"), set_models.is_typed(None)) == (
+        True, False, False)
+    assert not hasattr(set_models, "twin_of") and not hasattr(set_models, "bounds_model")
     _screen, page = _first_step()
     combo = page.model_combo
     assert [combo.itemData(at) for at in range(combo.count())] == [TYPED_MODEL]
@@ -126,14 +127,14 @@ def test_the_models_a_set_training_trains_are_listed_without_the_set_path():
     """The list's module imports no torch, and listing the models loads neither the set trainer, its records nor the
     fused simulator: the window's first step, its Prior step and its remembered selections read it at their opening. A
     fresh interpreter tells the truth, since a pytest process has torch loaded already. The set path takes the same
-    names from it."""
+    name from it."""
     import os
     import subprocess
     import sys
     from pathlib import Path
     from core.SBI import set_models, set_records
-    assert (set_records.trainable_models, set_records.twin_of, set_records.TWINS) == (
-        set_models.trainable_models, set_models.twin_of, set_models.TWINS)
+    assert set_records.trainable_models is set_models.trainable_models
+    assert not hasattr(set_records, "twin_config") and not hasattr(set_records, "TWINS")
     code = ("import sys, core.SBI.set_models as listed; assert 'torch' not in sys.modules, 'the import loaded torch'; "
             "listed.trainable_models(); "
             "loaded = [name for name in ('core.SBI.set_records', 'core.SBI.set_training', 'core.Solvers.fused') "
@@ -171,8 +172,8 @@ def test_a_list_with_no_model_says_why_and_applies_nothing(monkeypatch):
     foot = page.foot
     first = foot.facts.rows()[0]
     assert (first.kind, first.sentence.plain_text()) == (
-        "err", "Error. No model can be trained here yet: a model of your own needs a built-in model it shares its "
-               "parameters with, and an experiment file at the top of its folder of experiments.")
+        "err", "Error. No model can be trained here yet: a typed model of your own, with a parameter to infer, "
+               "needs an experiment file at the top of its folder of experiments.")
     assert not foot.main_button.isEnabled() and foot.reason.text() == "Cannot start: no model can be trained."
     page._build_config()
     assert screen.session.draft is None

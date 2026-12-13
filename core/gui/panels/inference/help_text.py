@@ -6,8 +6,8 @@ listed in Help, through the inference_tabs module path."""
 # Help text shown by the "?" badge next to each option. Drafted from the code/science; user reviews.
 HELP = {
     "model": "Which model to train a posterior for. Listed are the models of your own a training on sets of "
-             "recordings trains: each drives the model at its entry points, shares its parameters with a built-in "
-             "model whose stability screen makes its prior, and has at least one experiment file in its folder. The "
+             "recordings trains: each drives the model at its entry points, has its prior screened on its own simulator, "
+             "and has at least one experiment file in its folder. The "
              "built-in models, Nadrowski, Hopf and BP, are trained by today's design, from the command line.",
     "experiment": "The experiment the posterior is trained for: a file at the top of the model's folder of "
                   "experiments (Resources/Models/<model>/experiments). Its family is the range of designs a "
