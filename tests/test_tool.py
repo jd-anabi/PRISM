@@ -22,6 +22,11 @@ def _cfg(bounds):
     return ["--bounds", bounds, "--device", "cpu"]
 
 
+def _typed_box() -> str:
+    """The typed 3D model's own tier-1 bounds file, which ``prior`` builds its prior over."""
+    return str(config.bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master_tier1.txt")
+
+
 class _Rec:
     """A stand-in that records every call and returns ``result``."""
 
@@ -77,20 +82,26 @@ def tool_env(_session_default_store, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def tool_run(tool_env, _session_default_store):
-    """A real prior (``tp``) and a real posterior (``tpost``) written BY THE TOOL, at tiny size.
-    ``--checkpoint-every 1`` is explicit: the session default is off (tests/conftest.py).
+    """A real prior (``tp``) of today's design, made by today's prior stage on the configuration the tool's flags
+    describe (the tool's ``prior`` builds a typed model's prior on its kernel, which today's training does not take),
+    and a real posterior (``tpost``) written BY THE TOOL, at tiny size. ``--checkpoint-every 1`` is explicit: the
+    session default is off (tests/conftest.py).
 
     These are the only in-process calls to the real stages that happen OUTSIDE a test body (during
     module-fixture setup), so the store-survives check is repeated right here, immediately after them,
     rather than trusting the later function-scoped fixture alone to catch a leak from this setup."""
-    from core.artifacts import default_store
+    from core import orchestrator
+    from core.artifacts import ArtifactStore, default_store
+    from core.tool import config_args
     bounds, cell, root = tool_env
-    assert main(["prior", *_cfg(bounds), "--name", "tp"]) == 0
+    cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=bounds, device="cpu", chi_mode=None,
+                                               chi_n_freqs=None))
+    orchestrator.build_prior(cfg, None, True, name="tp", fig_sink=config_args.close_sink, store=ArtifactStore(root))
     assert main(["train", *_cfg(bounds), "--prior", "tp", "--name", "tpost", "--num-runs", "2",
                  "--run-size", "8", "--hidden-features", "8", "--num-transforms", "1",
                  "--stop-after-epochs", "1", "--checkpoint-every", "1"]) == 0
     assert default_store() is _session_default_store, \
-        "tool_run's own two real `main` calls left the tool's store as the process default"
+        "tool_run's real stage and its real `main` call left the tool's store as the process default"
     return bounds, cell, root
 
 
@@ -438,29 +449,65 @@ def test_the_tool_reads_no_environment_and_writes_no_knob(tmp_path):
         "KMP_DUPLICATE_LIB_OK and the Agg backend must be set BEFORE the first core import"
 
 
-def test_every_prior_flag_reaches_build_prior_as_a_keyword(tool_env, monkeypatch):
-    from core import orchestrator
+def test_every_prior_flag_reaches_the_kernels_build_as_a_keyword(tool_env, monkeypatch):
+    """``prior`` builds a typed model's prior on its own kernel (``set_prior.build_set_prior``) on the configuration its
+    flags describe, the model's over the bounds file given with chi mode off: every setting reaches the build as the
+    keyword the build names it by, the sweep's candidates a round as ``global_batch_size``, the sets that stop the walk
+    as ``n_max`` and the walk's step as ``step``, each only when its flag is given."""
+    from core.SBI import set_prior
     bounds, cell, root = tool_env
     rec = _Rec(_art(root, "prior"))
-    monkeypatch.setattr(orchestrator, "build_prior", rec)
+    monkeypatch.setattr(set_prior, "build_set_prior", rec)
 
-    assert main(["prior", *_cfg(bounds), "--name", "n1", "--note", "hello",
+    assert main(["prior", *_cfg(_typed_box()), "--name", "n1", "--note", "hello",
                  "--num-iterations", "7", "--sweep-batch", "9", "--max-sets", "11",
                  "--walk-step", "0.25", "--stability-units", "3.5",
                  "--min-cluster-size", "4", "--min-samples", "5"]) == 0
-    (cfg, ref, build_new), kw = rec.calls[0]
-    assert ref is None and build_new is True
-    assert cfg.model == "SBITEST" and cfg.T_obs is None, "the builder never sets T_obs"
+    (cfg,), kw = rec.calls[0]
+    assert cfg.model == "HAIRBUNDLEGATINGSPRING3D" and cfg.T_obs is None, "the builder never sets T_obs"
+    assert cfg.chi_mode is False and Path(cfg.sources["bounds"]) == Path(_typed_box()), cfg.sources
     assert cfg.hw.device.type == "cpu"
     assert kw["name"] == "n1" and kw["note"] == "hello" and kw["store"] is not None
-    assert (kw["num_iterations"], kw["sweep_batch"], kw["max_sets"]) == (7, 9, 11)
-    assert (kw["walk_step"], kw["stability_units"]) == (0.25, 3.5)
+    assert (kw["num_iterations"], kw["global_batch_size"], kw["n_max"]) == (7, 9, 11)
+    assert (kw["step"], kw["stability_units"]) == (0.25, 3.5)
     assert (kw["min_cluster_size"], kw["min_samples"]) == (4, 5)
 
     rec.calls.clear()
-    assert main(["prior", *_cfg(bounds)]) == 0
+    assert main(["prior", *_cfg(_typed_box())]) == 0
     assert set(rec.calls[0][1]) == {"name", "note", "fig_sink", "store"}, \
-        "an unset knob must not be forwarded -- the stage's own default is the one default"
+        "an unset knob must not be forwarded -- the build's own default is the one default"
+
+
+def test_prior_writes_a_typed_models_prior_screened_on_its_own_kernel(tool_env, monkeypatch, tmp_path, capsys):
+    """``python -m core prior --model HAIRBUNDLEGATINGSPRING3D --bounds <its own master_tier1.txt>``, at small sizes on
+    the processor, builds the model's prior on its own kernel: one prior record, reported on its line, its body marking
+    the kernel's screen, over the file's parameters in the file's order, which a set training of the model over that
+    file takes. A built-in model is refused under --model, before anything is built."""
+    from core.artifacts import ArtifactStore
+    from core.SBI import set_records
+    from core.tool import config_args
+    root = tmp_path / "Artifacts"
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(root))
+    capsys.readouterr()
+    assert main(["prior", "--model", "HAIRBUNDLEGATINGSPRING3D", "--bounds", _typed_box(), "--device", "cpu",
+                 "--name", "own_kernel", "--num-iterations", "2", "--sweep-batch", "64", "--max-sets", "150",
+                 "--stability-units", "5", "--min-cluster-size", "5", "--min-samples", "2"]) == 0
+    out = capsys.readouterr().out
+    store = ArtifactStore(root)
+    (made,) = store.list("prior")
+    manifest = store.get("prior", made.id)
+    assert manifest.name == "own_kernel" and f"[prism] prior {store.path('prior', made.id).name}  " in out, out
+    assert manifest.body["stability"]["screen"] == "kernel", manifest.body["stability"]
+    assert manifest.config["model"] == "HAIRBUNDLEGATINGSPRING3D"
+    cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=_typed_box(), device="cpu", chi_mode=False,
+                                               chi_n_freqs=None), entry_points=True)
+    assert manifest.config["param_keys"] == list(cfg.params_dict) + list(cfg.rescale_params)
+    assert set_records.load_training_prior(store, cfg, "own_kernel").id == made.id
+    capsys.readouterr()
+    assert main(["prior", "--model", "NADROWSKI", "--bounds", _typed_box(), "--device", "cpu"]) == 1
+    refused = _refused_lines(capsys.readouterr().err)
+    assert len(refused) == 1 and refused[0].endswith(" (--model)"), refused
+    assert [summary.id for summary in store.list("prior")] == [made.id]
 
 
 def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool_env, monkeypatch,
@@ -476,15 +523,15 @@ def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool
     build, not the stage -- has run. The stage is a recorder, so a refused note is asserted by what
     never reached it.
     """
-    from core import orchestrator
     from core.refusals import NOTE_MAX_CHARS
+    from core.SBI import set_prior
     bounds, cell, root = tool_env
     rec = _Rec(_art(root, "prior"))
-    monkeypatch.setattr(orchestrator, "build_prior", rec)
+    monkeypatch.setattr(set_prior, "build_set_prior", rec)
 
     for bad in ("a" * (NOTE_MAX_CHARS + 1), "two\nlines"):
         capsys.readouterr()
-        assert main(["prior", *_cfg(bounds), "--note", bad]) == 1
+        assert main(["prior", *_cfg(_typed_box()), "--note", bad]) == 1
         out, err = capsys.readouterr()
         lines = [ln for ln in err.splitlines() if ln.startswith("prism prior: refused:")]
         assert len(lines) == 1 and lines[0].endswith("(--note)"), err
@@ -492,11 +539,11 @@ def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool
         assert rec.calls == [], "a refused note reached the stage"
         assert "[cfg]" not in out, "the note is judged before the config is even built"
 
-    assert main(["prior", *_cfg(bounds), "--note", "a good note"]) == 0
+    assert main(["prior", *_cfg(_typed_box()), "--note", "a good note"]) == 0
     assert rec.calls[-1][1]["note"] == "a good note", "a good note reaches the stage unchanged"
     # The rule's one transformation is the trim, as `artifacts note` already applies it, so the
     # manifest holds the same text whichever command wrote it.
-    assert main(["prior", *_cfg(bounds), "--note", "  padded  "]) == 0
+    assert main(["prior", *_cfg(_typed_box()), "--note", "  padded  "]) == 0
     assert rec.calls[-1][1]["note"] == "padded"
 
 
@@ -1576,8 +1623,8 @@ def _refused_lines(err: str) -> list:
 def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points(tool_env, capsys):
     """The typed 3D model declares an entry point, as every model whose folder holds experiments does, and the family
     exists for it: ``sets infer`` and ``sets train`` get past the model to the posterior and the prior they are given,
-    here a reference that names nothing in the store, refused under its own flag. Every other command still refuses
-    such a model under the model, in the same words as before."""
+    here a reference that names nothing in the store, refused under its own flag. A command of today's design still
+    refuses such a model under the model, in the same words as before."""
     typed = str(config.bounds_folder(_TYPED) / "master.txt")
     for argv, flag in (
             (["sets", "infer", "--bounds", typed, "--device", "cpu", "--posterior", "nosuch", "--experiment",
@@ -1588,8 +1635,7 @@ def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_po
         assert main(argv) == 1, argv
         refused = _refused_lines(capsys.readouterr().err)
         assert len(refused) == 1 and refused[0].endswith(flag) and "'nosuch'" in refused[0], refused
-    for argv in (["prior", "--bounds", typed, "--device", "cpu"],
-                 ["train", "--bounds", typed, "--device", "cpu", "--prior", "nosuch"]):
+    for argv in (["train", "--bounds", typed, "--device", "cpu", "--prior", "nosuch"],):
         capsys.readouterr()
         assert main(argv) == 1, argv
         refused = _refused_lines(capsys.readouterr().err)
@@ -1671,7 +1717,7 @@ def test_a_taken_name_is_refused_with_exit_1_and_nothing_written(tool_run, capsy
     store = ArtifactStore(root)
     before = [s.id for s in store.list("prior")]
     capsys.readouterr()
-    assert main(["prior", *_cfg(bounds), "--name", "tp"]) == 1
+    assert main(["prior", *_cfg(_typed_box()), "--name", "tp"]) == 1
     err = capsys.readouterr().err
     # A refusal on the tool is ONE line: the message and the flag that answers it. No class name and no
     # [raised at ...] -- those were hedges for a bug disguised as a ValueError, which a dedicated
@@ -2995,12 +3041,12 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
     caught one rung earlier.
 
     The stage is stubbed to raise, so the ladder is exercised on the real path from main through
-    the handler and build_cfg, not on a synthetic try/except."""
-    from core import orchestrator
+    the handler and the configuration's build, not on a synthetic try/except."""
     from core.refusals import Refusal
+    from core.SBI import set_prior
     from core.tool.config_args import UsageError
     bounds, cell, root = tool_env
-    argv = ["prior", *_cfg(bounds)]
+    argv = ["prior", *_cfg(_typed_box())]
 
     def _raising(exc):
         def _stage(*a, **k):
@@ -3012,7 +3058,7 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
         return err, [ln for ln in err.splitlines() if ln.startswith("prism prior: ")]
 
     # (a) a field with a flag: the message, one space, the flag in parentheses, and nothing else
-    monkeypatch.setattr(orchestrator, "build_prior",
+    monkeypatch.setattr(set_prior, "build_set_prior",
                         _raising(Refusal("The observation length, in seconds, is blank.", field="t_obs")))
     capsys.readouterr()
     assert main(argv) == 1
@@ -3021,7 +3067,7 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
     assert "Traceback" not in err and "raised at" not in err and "Refusal" not in err, err
 
     # (b) field=None: the line ends at the message -- no parentheses at all
-    monkeypatch.setattr(orchestrator, "build_prior", _raising(Refusal("Nothing to resume.")))
+    monkeypatch.setattr(set_prior, "build_set_prior", _raising(Refusal("Nothing to resume.")))
     assert main(argv) == 1
     err, lines = _prism_lines()
     assert lines == ["prism prior: refused: Nothing to resume."], err
@@ -3029,7 +3075,7 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
 
     # (c) a registered field with no flag (there is no chi override: the band is config.py's, fixed
     # by measurement): same as (b)
-    monkeypatch.setattr(orchestrator, "build_prior", _raising(Refusal(
+    monkeypatch.setattr(set_prior, "build_set_prior", _raising(Refusal(
         "The chi frequency band (fixed by measurement) is not the one this posterior was trained under.",
         field="chi_freq_bounds")))
     assert main(argv) == 1
@@ -3038,14 +3084,14 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
                      "this posterior was trained under."], err
 
     # (d) an unconverted ValueError keeps today's hedged shape: class name and innermost frame
-    monkeypatch.setattr(orchestrator, "build_prior", _raising(ValueError("old style")))
+    monkeypatch.setattr(set_prior, "build_set_prior", _raising(ValueError("old style")))
     assert main(argv) == 1
     err, lines = _prism_lines()
     assert len(lines) == 1 and lines[0].startswith("prism prior: refused: ValueError: old style [raised at "), err
     assert lines[0].endswith("]") and "test_tool.py:" in lines[0] and "Traceback" not in err, err
 
     # (e) a bug: the traceback, then the FAILED line; never the word "refused"
-    monkeypatch.setattr(orchestrator, "build_prior", _raising(RuntimeError("boom")))
+    monkeypatch.setattr(set_prior, "build_set_prior", _raising(RuntimeError("boom")))
     assert main(argv) == 1
     err, lines = _prism_lines()
     assert lines == ["prism prior: *** FAILED ***"], err
@@ -3053,7 +3099,7 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
     assert "refused" not in err, err
 
     # (f) UsageError is a Refusal and still exits 2 with the usage prefix: caught one rung earlier
-    monkeypatch.setattr(orchestrator, "build_prior", _raising(UsageError("--x needs --y")))
+    monkeypatch.setattr(set_prior, "build_set_prior", _raising(UsageError("--x needs --y")))
     assert main(argv) == 2
     err, lines = _prism_lines()
     assert lines == ["prism prior: usage: --x needs --y"], err
@@ -3078,7 +3124,7 @@ def test_device_cuda_is_refused_when_unavailable(tool_env, monkeypatch, capsys):
     monkeypatch.setattr(config, "detect_device", config.cpu_device)
     manifests_before = sorted(Path(root).rglob("manifest.json"))
     capsys.readouterr()
-    assert main(["prior", "--bounds", bounds, "--device", "cuda"]) == 1
+    assert main(["prior", "--bounds", _typed_box(), "--device", "cuda"]) == 1
     out, err = capsys.readouterr()
     assert "prism prior: refused:" in err and "(--device)" in err, err
     assert "'cuda' is not available" in err and "detected cpu" in err, err
@@ -3118,21 +3164,21 @@ def test_the_tool_routes_info_to_stdout_and_warnings_to_stderr_and_removes_its_h
     holding the stream it was built with would write into a buffer nobody reads."""
     import logging
 
-    from core import orchestrator
+    from core.SBI import set_prior
     bounds, cell, root = tool_env
     log = logging.getLogger("core.orchestrator")
 
-    def _prior(cfg, ref, build_new, **kw):
+    def _prior(cfg, **kw):
         log.info("[budget] 2 batches x 8 rows")
         log.warning("Adaptive batching: capped")
         log.error("[checkpoint] could not save on the way out")
         return _art(root, "prior")
 
-    monkeypatch.setattr(orchestrator, "build_prior", _prior)
+    monkeypatch.setattr(set_prior, "build_set_prior", _prior)
     core_logger = logging.getLogger("core")
     for _ in range(2):
         capsys.readouterr()
-        assert main(["prior", *_cfg(bounds)]) == 0
+        assert main(["prior", *_cfg(_typed_box())]) == 0
         cap = capsys.readouterr()
         assert cap.out.count("[budget] 2 batches x 8 rows\n") == 1, cap.out
         assert "warning: Adaptive batching: capped\n" in cap.err, cap.err
@@ -3146,14 +3192,14 @@ def test_the_tool_routes_info_to_stdout_and_warnings_to_stderr_and_removes_its_h
     # later run's records exactly as a clean one would.
     from core.refusals import Refusal
 
-    def _refused(cfg, ref, build_new, **kw):
+    def _refused(cfg, **kw):
         log.info("[budget] said before the refusal")
         raise Refusal("The artifact name is taken.", field="name")
 
-    monkeypatch.setattr(orchestrator, "build_prior", _refused)
+    monkeypatch.setattr(set_prior, "build_set_prior", _refused)
     for _ in range(2):
         capsys.readouterr()
-        assert main(["prior", *_cfg(bounds)]) == 1
+        assert main(["prior", *_cfg(_typed_box())]) == 1
         cap = capsys.readouterr()
         assert cap.out.count("[budget] said before the refusal\n") == 1, cap.out
         assert "prism prior: refused: The artifact name is taken. (--name)" in cap.err, cap.err
@@ -3169,17 +3215,18 @@ def test_the_core_logger_is_at_info_by_import_and_stays_so_after_main_and_a_redi
     import logging
 
     import core.tool as tool
-    from core import orchestrator, runs
+    from core import runs
     from core.gui import streams
     from core.gui.worker import WorkerSignals
+    from core.SBI import set_prior
     from core.tool import logging_console
     from tests._fixtures import code_only, qt_app
     bounds, cell, root = tool_env
     core_logger = logging.getLogger("core")
     assert runs.LOGGER is core_logger and core_logger.level == logging.INFO
 
-    monkeypatch.setattr(orchestrator, "build_prior", _Rec(_art(root, "prior")))
-    assert main(["prior", *_cfg(bounds)]) == 0
+    monkeypatch.setattr(set_prior, "build_set_prior", _Rec(_art(root, "prior")))
+    assert main(["prior", *_cfg(_typed_box())]) == 0
     assert core_logger.level == logging.INFO
 
     qt_app()
@@ -4274,26 +4321,27 @@ def test_main_installs_the_root_handler_for_the_run_and_leaves_nothing_behind(to
     are pinned in tests/test_refusals.py, with pytest's root handlers taken off."""
     import logging
 
-    from core import logging_root, orchestrator
+    from core import logging_root
+    from core.SBI import set_prior
     bounds, cell, root = tool_env
     lib = logging.getLogger("a_library")
     lib.setLevel(logging.INFO)
     root_logger = logging.getLogger()
     before = root_logger.handlers[:]
 
-    def _prior(cfg, ref, build_new, **kw):
+    def _prior(cfg, **kw):
         assert logging_root.installed() is True, "the handler must exist FOR the handler call"
         logging.warning("Only 0.5% proposal samples are accepted.")
         lib.info("a library information record")
         logging.getLogger("core.orchestrator").info("[budget] 2 batches x 8 rows")
         return _art(root, "prior")
 
-    monkeypatch.setattr(orchestrator, "build_prior", _prior)
+    monkeypatch.setattr(set_prior, "build_set_prior", _prior)
     here = Path(__file__).stem              # record.module: the file that called logging.warning
     try:
         for _ in range(2):
             capsys.readouterr()
-            assert main(["prior", *_cfg(bounds)]) == 0
+            assert main(["prior", *_cfg(_typed_box())]) == 0
             cap = capsys.readouterr()
             assert cap.err.count(
                 f"library: {here}: Only 0.5% proposal samples are accepted.\n") == 1, cap.err

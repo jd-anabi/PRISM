@@ -77,11 +77,11 @@ command that takes them. Each command's section lists them again, briefly, with 
 
 ### Configuration flags
 
-Taken by `prior`, `train`, `validate`, `infer`, `tsnpe`, `sbc`, the three `identifiability` modes,
-`ablation` and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because
-each sets its own observation mode, and so do the `sets` modes, whose recordings are no chi
-observation, all but `sets smoke`, which takes `--device` alone: its model and bounds file are its
-own. `artifacts` takes none of them.
+Taken by `train`, `validate`, `infer`, `tsnpe`, `sbc`, the three `identifiability` modes, `ablation`
+and `smoke`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
+own observation mode, and so do `prior`, whose prior is no observation, and the `sets` modes, whose
+recordings are no chi observation, all but `sets smoke`, which takes `--device` alone: its model and
+bounds file are its own. `artifacts` takes none of them.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
   and over what box, and whether a drive is declared (a Forcing section). With `--no-chi`, a bounds
@@ -94,8 +94,8 @@ own. `artifacts` takes none of them.
   file in `Models/nadrowski/bounds/` gives NADROWSKI, the folder above `bounds/`, and a file in a
   folder of any other name, such as `elsewhere/shm/`, gives that folder's, SHM. A name that is
   neither a built-in model nor a user model eligible for inference is refused
-  (`core.tool.config_args.make_cfg`); the [sets](#sets) family also takes a model of one's own
-  whose drives enter at its entry points, which every other command refuses.
+  (`core.tool.config_args.make_cfg`); [prior](#prior) and the [sets](#sets) family also take a
+  model of one's own whose drives enter at its entry points, which every other command refuses.
 - `--chi` / `--no-chi` — chi mode on or off. The default is `core.config.CHI_MODE`, which is off, so
   every chi command passes `--chi`. A posterior loads only in the mode it was trained in, so keep the
   flag the same along a chain.
@@ -345,15 +345,17 @@ Two more are set rather than read as settings:
 
 ## prior
 
-Builds a stability-screened prior over the bounds file's parameters: a global census of the box, a
-random walk inside the box that densifies the stable set the census found, then a Gaussian mixture
-fitted to the accepted sets, with as many components as HDBSCAN finds clusters among them (one when
-it finds none).
+Builds the stability-screened prior of a typed model of one's own, one whose drives enter at its
+entry points, over a bounds file of its own folder: a global census of the box, a random walk inside
+the box that densifies the stable set the census found, then a Gaussian mixture fitted to the
+accepted sets, with as many components as HDBSCAN finds clusters among them (one when it finds
+none). Each candidate is screened on the model's own kernel, the fused simulator a training on sets
+of recordings simulates with, on the card or its processor copy, each parameter under its own name,
+whatever order the file lists them in. The record marks that screen, and a set training takes a
+prior only with that mark. No built-in model's prior is built here.
 
 - `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
 - `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
 - `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
 - `--name NAME` — see [Naming flags](#naming-flags).
 - `--note TEXT` — see [Naming flags](#naming-flags).
@@ -368,18 +370,21 @@ it finds none).
 Several of these change the prior rather than the time it takes:
 [Settings that are not speed dials](window.md#settings-that-are-not-speed-dials).
 
-**Writes** one prior record and prints `[prism] prior <name>__<id>  <path>`. `train --prior`,
-`smoke --prior` and `probes mask --prior` load it by name or id. On the way it logs the two stages'
-counts, `[prior] stability sweep: kept <n> of <m> candidates over <steps> steps` and
+**Writes** one prior record and prints `[prism] prior <name>__<id>  <path>`. `sets train --prior`,
+`sets timing --prior`, `sets round --prior` and `sets smoke --prior` load it by name or id. On the
+way it logs the two stages' counts, `[prior] stability sweep: kept <n> of <m> candidates over <steps> steps` and
 `[prior] fill: kept <n> new sets from <m> steps (<a> outside the box, <b> unstable); <total> sets in all`,
 both also in the record's `log.txt`
 ([The prior](science.md#the-prior) says what they mean).
 
-**Refuses**, before the sweep starts, a taken name and any setting out of range, naming its flag: a
-count below 1, a `--min-cluster-size` below 2, a negative `--sweep-batch`, a `--walk-step` or
-`--stability-units` that is not positive. On a box that declares the temperature `T` in place of the
-force scale it refuses, there too, units that name no force unit or no length unit, which the force
-scale is derived with; the line ends at the message, as the tool has no units flag.
+**Refuses**, before the sweep starts, a taken name, a model that is not a typed model of one's own
+`(--model)`, a bounds file of another model's folder or one that does not name the model's
+parameters `(--bounds)`, and any setting out of range, naming its flag: a count below 1, a
+`--min-cluster-size` below 2, a negative `--sweep-batch`, a `--walk-step` or `--stability-units`
+that is not positive, and a `--stability-units` that holds no fine step or more fine steps than the
+kernel counts exactly. On a box that declares the temperature `T` in place of the force scale it
+refuses, there too, units that name no force unit or no length unit, which the force scale is
+derived with; the line ends at the message, as the tool has no units flag.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -702,21 +707,17 @@ command line runs `sbc` or `ppc` at a design alone, and `sbc --half-step`.
 
 The family is made for a model of one's own whose drives enter at its entry points, as the typed 3D
 model's do ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)), which every other command
-refuses `(--model)`. The prior stage makes no prior for such a model: its stability screen runs
-today's simulator, which drives no entry point. So `sets train` takes a prior the prior stage made
-for another model over the same bounds file, the typed 3D model's being the one made for the
-built-in Nadrowski model, whose parameters it shares, over Nadrowski's tier-1 box. The prior's
-model is named in the training's kept fit and in the set posterior's record. The route, run from
-the repository root (the first line builds the prior and prints its id; the second takes it by name
-or by that id):
+but [prior](#prior) refuses `(--model)`. Its prior is the one [prior](#prior) builds for the model on
+its own kernel, over a bounds file of its own folder, each parameter under its own name; a prior an
+earlier PRISM made, without the mark of that screen, is refused `(--prior)`. The prior's model is
+named in the training's kept fit and in the set posterior's record. The route, run from the
+repository root (the first line builds the prior and prints its id; the second takes it by name or
+by that id):
 
 ```bash
-python -m core prior --model NADROWSKI --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --name nadrowski_tier1
-python -m core sets train --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/nadrowski/bounds/master_tier1.txt --prior nadrowski_tier1 --experiment development
+python -m core prior --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --name tier1_prior
+python -m core sets train --model HAIRBUNDLEGATINGSPRING3D --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --prior tier1_prior --experiment development
 ```
-
-The typed 3D model's own `master_tier1.txt` lists the same parameters in another order, and a prior
-is taken over its own order alone, so both lines name Nadrowski's file.
 
 ### sets train
 
@@ -2092,22 +2093,21 @@ The two examples write into whatever records root is current when they run, so t
 points `PRISM_ARTIFACTS` at a scratch folder. Run both in that same shell, so it stays set and
 the real store gains nothing.
 
-**A stage chain at small sizes.** The prior builds at its full default size, which takes about
-two minutes on the graphics card and longer on the CPU. Training, calibration and inference
-run at sizes that show the chain working and mean nothing more.
+**A chain of sets of recordings at small sizes.** The prior builds at its full default size, which
+took 78 seconds on an RTX 5070 Ti and takes longer on the CPU. The training, its calibration and the
+inference run at sizes that show the chain working and mean nothing more.
 
 ```bash
 export PRISM_ARTIFACTS="$HOME/prism-scratch"    # PowerShell: $env:PRISM_ARTIFACTS = "$HOME\prism-scratch"
-python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name demo_prior
-python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
-python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --n-cal 100 --seed 7
-python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5 --name demo_inference
+python -m core prior     --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --name demo_prior
+python -m core sets train --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --prior demo_prior --experiment development --pass-rows 256 --validation-rows 128 --max-passes 3 --name demo_posterior
+python -m core sets sbc   --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --design spontaneous-pair --observations 8 --seed 7
+python -m core sets infer --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --cell Resources/Models/hairbundlegatingspring3d/cells/master_spont_tier1.txt --design bench --name demo_inference
 python -m core artifacts summary inference demo_inference
 ```
 
 The last line prints the inference's lineage, back through its observation and its posterior to the
-prior and the simulation cache the posterior was trained from. Running `validate` again with
-`--seed 7` repeats its calibration set on the same device.
+prior. Running `sets sbc` again with `--seed 7` repeats its calibration set on the same device.
 
 **A probe check on one cell.** Before recording from a preparation described by a cell file, ask
 whether the configured chi band and drive hold for it, then how hard it can be driven:

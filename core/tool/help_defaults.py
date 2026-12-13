@@ -57,7 +57,7 @@ _PROBE = {"--m": (VALUE, None), "--m-noise": (VALUE, None), "--rel": (VALUE, Non
           "--min-valid": (VALUE, "0.5"), "--seed": (VALUE, "0")}
 
 _PER_LEAF = {
-    "prior": {**_CONFIG, **_NAMES,
+    "prior": {**_CONFIG_NO_CHI, **_NAMES,
               **_value("--num-iterations", "--sweep-batch", "--max-sets", "--walk-step",
                        "--stability-units", "--min-cluster-size", "--min-samples")},
     "train": {**_CONFIG, **_NAMES, **_none("--prior"), **_TRAINING, **_FISHER, **_RESUME, **_RESUME_FIT},

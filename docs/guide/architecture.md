@@ -442,7 +442,8 @@ when it holds nothing but a docstring.
 
 - `__init__.py`: `build_parser` and `main`: parse, choose the store root, run one handler, turn the
   outcome into an exit code.
-- `stages.py`: `prior`, `train`, `validate`, `infer` and `tsnpe`, one thin handler per stage.
+- `prior.py`: `prior`, a typed model's prior built on its own kernel (`set_prior.build_set_prior`).
+- `stages.py`: `train`, `validate`, `infer` and `tsnpe`, one thin handler per stage.
 - `diagnostics.py`: `sbc`, `identifiability` and `ablation`.
 - `sets.py`: the `sets` family: training and inferring on sets of recordings.
 - `probes.py`: the `probes` family.

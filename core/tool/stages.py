@@ -14,8 +14,6 @@ from .config_args import (UsageError, accept_from, add_accept_flags, add_config_
                           add_resume_flags, add_training_flags, build_cfg, close_sink, knobs,
                           load_posterior_and_prior, recording_set, report)
 
-PRIOR_KNOBS = ("num_iterations", "sweep_batch", "max_sets", "walk_step", "stability_units",
-               "min_cluster_size", "min_samples")
 TRAIN_KNOBS = ("num_runs", "run_size_cap", "hidden_features", "num_transforms", "learning_rate",
                "stop_after_epochs", "max_num_epochs", "fisher_m", "fisher_dz", "fisher_points",
                "checkpoint_every", "resume", "resume_fit")
@@ -30,32 +28,6 @@ TSNPE_KNOBS = ("n_directions", "level", "num_runs", "run_size_cap", "hidden_feat
 def register(subparsers) -> dict:
     """Add this module's subcommands; ``{name: subparser}`` for ``build_parser``."""
     out = {}
-
-    text = "build a stability-screened GMM prior from a bounds file"
-    p = subparsers.add_parser("prior", help=text, description=text)
-    add_config_flags(p)
-    add_name_flags(p)
-    p.add_argument("--num-iterations", type=int, default=None, metavar="N",
-                   help="stability sweep iterations" + default_clause("num_iterations"))
-    p.add_argument("--sweep-batch", type=int, default=None, metavar="N",
-                   help="candidate parameter sets per sweep iteration; 0 = automatic"
-                        + default_clause("sweep_batch"))
-    p.add_argument("--max-sets", type=int, default=None, metavar="N",
-                   help="accepted sets the sweep stops at" + default_clause("max_sets"))
-    p.add_argument("--walk-step", type=float, default=None, metavar="X",
-                   help="flood-fill random-walk step, in physical parameter units: one absolute "
-                        "size for every parameter, not a fraction of its range"
-                        + default_clause("walk_step"))
-    p.add_argument("--stability-units", type=float, default=None, metavar="X",
-                   help="ND time units a candidate must stay bounded for"
-                        + default_clause("stability_units"))
-    p.add_argument("--min-cluster-size", type=int, default=None, metavar="N",
-                   help="HDBSCAN minimum cluster size" + default_clause("min_cluster_size"))
-    p.add_argument("--min-samples", type=int, default=None, metavar="N",
-                   help="HDBSCAN's min_samples: neighbours a point needs to count as a cluster "
-                        "core; larger declares more points noise" + default_clause("min_samples"))
-    p.set_defaults(handler=_prior)
-    out["prior"] = p
 
     text = "train an amortized posterior (NPE) on a prior"
     p = subparsers.add_parser("train", help=text, description=text)
@@ -145,15 +117,6 @@ def register(subparsers) -> dict:
     p.set_defaults(handler=_tsnpe)
     out["tsnpe"] = p
     return out
-
-
-def _prior(args, store) -> int:
-    from core import orchestrator
-    cfg, _ = build_cfg(args)
-    lp = orchestrator.build_prior(cfg, None, True, name=args.name, note=args.note,
-                                  fig_sink=close_sink, store=store, **knobs(args, *PRIOR_KNOBS))
-    report(lp)
-    return 0
 
 
 def _train(args, store) -> int:

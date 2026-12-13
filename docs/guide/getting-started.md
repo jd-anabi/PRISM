@@ -322,15 +322,15 @@ that the chain runs, and that the run says nothing about calibration: at these s
 A real chain runs the stages one by one, each writing a record the next one names:
 
 ```bash
-python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name first_prior
-python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior first_prior --name first_posterior
-python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior first_posterior
-python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior first_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5
+python -m core prior          --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --name first_prior
+python -m core sets train     --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --prior first_prior --experiment development --name first_posterior
+python -m core sets pass-rule --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior first_posterior
+python -m core sets infer     --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior first_posterior --cell Resources/Models/hairbundlegatingspring3d/cells/master_spont_tier1.txt --design bench
 ```
 
-Keep `--chi` and `--bounds` the same along the chain: a posterior loads only under the observation
-mode and the bounds file it was trained with. At its defaults `train` is a full-size training run
-(`--num-runs` 5000 batches); add a small `--num-runs` for a first look.
+Keep `--bounds` the same along the chain: a posterior loads only over the bounds file it was trained
+with. At its defaults `sets train` is a full-size training run (up to six hours,
+`--budget-minutes` 360); add a small `--max-passes` for a first look.
 [Worked examples](command-line.md#worked-examples) has complete chains, and every subcommand's
 `--help` lists its flags.
 

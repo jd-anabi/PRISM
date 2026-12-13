@@ -214,14 +214,14 @@ Exit codes ([details](docs/guide/command-line.md#exit-codes)): `0` success, and 
 
 Three examples, run from the repository root in one shell. The first line points `PRISM_ARTIFACTS` at a scratch folder, so the real `Artifacts/` gains nothing; delete that folder when you are done.
 
-**A stage chain.** The prior builds at its full default size, about two minutes on the card and longer on the CPU; training, calibration and inference run at sizes that show the chain working and mean nothing more. The last line prints the inference's lineage back to the prior.
+**A chain of sets of recordings.** The prior builds at its full default size, about a minute and a half on the card and longer on the CPU; the training, its calibration and the inference run at sizes that show the chain working and mean nothing more. The last line prints the inference's lineage back to the prior.
 
 ```bash
 export PRISM_ARTIFACTS="$HOME/prism-scratch"    # PowerShell: $env:PRISM_ARTIFACTS = "$HOME\prism-scratch"
-python -m core prior    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --name demo_prior
-python -m core train    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --prior demo_prior --num-runs 8 --run-size 32 --max-epochs 5 --name demo_posterior
-python -m core validate --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --n-cal 100 --seed 7
-python -m core infer    --chi --bounds Resources/Models/nadrowski/bounds/master.txt --posterior demo_posterior --cell Resources/Models/nadrowski/cells/master_spont.txt --t-obs 4.5 --name demo_inference
+python -m core prior     --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --name demo_prior
+python -m core sets train --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --prior demo_prior --experiment development --pass-rows 256 --validation-rows 128 --max-passes 3 --name demo_posterior
+python -m core sets sbc   --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --design spontaneous-pair --observations 8 --seed 7
+python -m core sets infer --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --cell Resources/Models/hairbundlegatingspring3d/cells/master_spont_tier1.txt --design bench --name demo_inference
 python -m core artifacts summary inference demo_inference
 ```
 
