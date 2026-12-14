@@ -426,11 +426,8 @@ The design is in [The window](architecture.md#the-window); these are the rules i
   `StreamRouter._key`.
 - **A run is measured by the live row with the largest total above 1.** The outermost bar wraps a
   single step, and the deepest, the segment bar, would sweep the run's count from 0 to 3 every few
-  seconds. When nothing reports a percentage, as during sbi's training, the fit is found through
-  sbi's printed epoch counter; without it the longest phase would say nothing. Guard:
-  `core.gui.run.model.driving_row` and `fit_counter`. Pinned by
-  `tests/test_vt_progress.py::test_the_row_that_drives_is_the_largest_non_degenerate_total` and
-  `tests/test_vt_progress.py::test_the_fit_is_found_through_the_training_librarys_epoch_counter`.
+  seconds. Guard: `core.gui.run.model.driving_row`. Pinned by
+  `tests/test_vt_progress.py::test_the_row_that_drives_is_the_largest_non_degenerate_total`.
 - **The solver's sign of life is the step counter, never the bar's text.** A solver call shorter
   than its bar's refresh interval never paints a rate, which CUDA graphs made the norm. Guard: the
   run's controller hands the run's model `core.progress.SOLVER`'s count on every tick

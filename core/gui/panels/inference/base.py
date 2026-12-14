@@ -17,7 +17,7 @@ def set_training_spec(word: str, place: tuple, name: str, stop_button: str, *, t
     Resume, which trains on in the region its kept round's record holds, and for a round of an average its Continue.
     What its history keeps of what it was started with, and the facts a pace is looked up by."""
     from core.gui.set_readings import STOP_AFTER
-    return RunSpec(word, place, name=name, stop_button=stop_button, kinds=("posterior", "fit"), simulation_set=False,
+    return RunSpec(word, place, name=name, stop_button=stop_button, kinds=("posterior", "fit"),
                    retries=word == "Training", patience=STOP_AFTER, epoch_limit=max_passes, plan=plan,
                    settings=settings,
                    facts={**(facts or {}), "trainings": trainings, "wall_s": wall_s}, members=trainings)

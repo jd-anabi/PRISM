@@ -23,7 +23,7 @@ import pytest
 
 from core.gui import texts
 from core.gui.run import model, readings
-from core.gui.run.model import FIT_ENDED, SIMULATION_ROW, RunModel, RunSpec, Stage
+from core.gui.run.model import RunModel, RunSpec, Stage
 from tests import _runs
 from tests._runs import (at as _at, controller_on as _controller_on, set_spec,
                          stops_off_the_windows_thread)
@@ -40,11 +40,6 @@ def _every_stop_is_asked_on_the_windows_thread(monkeypatch):
     yield
     assert off == [], f"a stop was asked of the run's controller off the window's thread, from {off}"
 
-# a training's stages, as the training's page hands them to its run
-_TRAINING = (Stage("Rotation", ("rotation_begins",)),
-             Stage("Simulation", ("simulation_writing", "simulation_resuming"), SIMULATION_ROW),
-             Stage("Fitting", ("simulation_complete", "patho_total", "chi_total", "chi_none"), "fit_epoch"),
-             Stage("Saving", (FIT_ENDED, "sbi_converged")))
 # The stages of a run of another kind than a training, begun by lines of its own (``_other_rows``)
 _PARTS = (Stage("Checks"), Stage("Part one", ("part_one",)), Stage("Part two", ("part_two",)))
 
@@ -160,7 +155,7 @@ def _feed(run, *texts_, level="info"):
     run.feed([(text, level) for text in texts_])
 
 
-def _frame(done, total=10_000, desc=SIMULATION_ROW, row=0):
+def _frame(done, total=10_000, desc="Sampling the posterior", row=0):
     """A progress row as the window parses a frame of the engine's bar."""
     from core.gui import vt
     pct = int(100 * done / total) if total else 0
@@ -544,8 +539,7 @@ def test_a_silence_under_an_hour_never_reads_sixty_minutes():
 def test_the_progress_panes_three_rules_live_on_as_functions():
     """The three rules of the old progress pane, as functions of rows read by their attributes: the row that drives
     is the one with the largest total among those that can measure, the solver's own left out, a tie going to the
-    deeper row; the fit is found by the training library's counter row; a solver count that moved is a sign of
-    life."""
+    deeper row; a solver count that moved is a sign of life."""
     from core.gui import vt
     outer = vt.parse_bar(("err", 0), 0, "Training neural posterior:   0%|          | 0/1 [00:00<?, ?it/s]")
     rows = (outer, _frame(6_150, row=1), _frame(25_000, 50_000, desc="step (batch=2048)", row=2))
@@ -554,8 +548,6 @@ def test_the_progress_panes_three_rules_live_on_as_functions():
     assert model.driving_row((outer, rows[2])) is None
     tie = (_frame(3, 8, desc="a", row=0), _frame(5, 8, desc="b", row=1))
     assert model.driving_row(tie) is tie[1]
-    counter = vt.parse_bar(("out", 0), 0, " Training neural network. Epochs trained: 62")
-    assert model.fit_counter((outer, counter)) == 62 and model.fit_counter(rows) is None
     assert (model.moved(5, 6), model.moved(6, 6), model.moved(6, 5)) == (True, False, False)
 
 
@@ -887,10 +879,9 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         spec = specs[kind] = panel.run_spec(fn, *args, **kwargs)
         assert (spec.word, spec.place, spec.stop_button, spec.kinds, spec.loads_only, spec.keeps_files, spec.retries,
                 spec.stop_asks) == row, kind
-        assert spec.expected_epochs is None and spec.fn is None, kind
+        assert spec.fn is None, kind
         averaged = kind in ("averaged training", "a round of an average continued", "narrowing round",
                             "narrowing round resumed")
-        assert (spec.simulation_set, spec.stages == _TRAINING) == (False, False), kind
         if kind == "predictive check of an observation":
             assert (spec.stages, spec.facts, spec.check) == ((), {}, None), kind
         elif kind == "inference, on recordings":
@@ -1176,8 +1167,7 @@ def test_a_text_file_that_breaks_at_its_head_is_said_and_the_run_goes_on(tmp_pat
 def test_the_head_says_the_memory_limit_in_force_and_where_it_was_set(tmp_path, monkeypatch):
     """The run's head names the memory limit in force for each batch of simulations, read once at its start, and
     where it was set: by the variable of the environment, which wins, or in Settings, which a variable that is not a
-    number leaves in force; or says that none is set. The limit is the page's fact the health table
-    reads, and where it was set the fact the run's history reads."""
+    number leaves in force; or says that none is set. Where it was set is the fact the run's history reads."""
     from core import config
     from tests._fixtures import build_run_host, qt_app
     from tests._runs import Clock, RunText, StandIn, start_run, turn_until
@@ -1359,8 +1349,7 @@ def test_the_history_names_the_limit_its_source_and_this_computer(tmp_path, monk
     """A run's history names the memory limit in force at its start, where it was set and the computer it ran on: the
     setting alone is "setting"; a number in the variable wins over the setting and is "environment", at 0 too, where
     the planner reads no limit; a variable that is blank or no number leaves the setting in force; with neither there
-    is no limit and no source. The health table's number stays a number, and the source stands beside it. The training
-    its page resumes reads all three again at its own start, and at no write after it. A computer that cannot say its
+    is no limit and no source. The limit stays a number, and the source stands beside it. The training its page resumes reads all three again at its own start, and at no write after it. A computer that cannot say its
     name, or says one that cannot be read, costs the run nothing."""
     import socket
     from core import config
@@ -3357,10 +3346,9 @@ def test_at_a_runs_end_the_keyboard_its_page_held_goes_to_a_named_place(tmp_path
             assert QApplication.focusWidget() is field and focus[given_before:] == [], focus[given_before:]
 
 
-def test_a_run_page_with_no_health_keeps_no_room_for_it(tmp_path):
-    """The health stands on a training's page alone, its head, its table and the look's gaps after each together: on
-    the page of any other run all four are gone, and its messages stand at the top of the page's scrolling column,
-    where a page with no health table would put them."""
+def test_a_run_pages_messages_stand_at_the_top_of_its_scrolling_column(tmp_path):
+    """On the page of a run with no plot and nothing its end has to say, the messages stand at the top of the page's
+    scrolling column: no part above them keeps room it does not show."""
     from PySide6.QtCore import QPoint
     from core.gui import design
     from tests._fixtures import build_run_host, qt_app
@@ -3376,10 +3364,8 @@ def test_a_run_page_with_no_health_keeps_no_room_for_it(tmp_path):
     stand_in.say("the coverage of 12 rows could not be computed", "warning")
     turn_until(app, lambda: "the coverage of 12 rows could not be computed" in text.texts())
     _settle()
-    assert (view.health_head.isVisibleTo(view), view.messages_head.isVisibleTo(view),
-            view.messages_head.mapTo(view.body.widget(), QPoint(0, 0)).y()) == (
-        False, True, design.scaled(design.GAP["status_to_body"])), (
-        "the messages stand under the room of a health table the page does not show")
+    assert (view.messages_head.isVisibleTo(view), view.messages_head.mapTo(view.body.widget(), QPoint(0, 0)).y()) == (
+        True, design.scaled(design.GAP["status_to_body"])), "the messages stand under room the page does not show"
     stand_in.release()
     turn_until(app, lambda: not held.is_live())
 
@@ -3394,15 +3380,10 @@ def _in_its_column(view, column, why, *, whole=True) -> None:
     keeps its words on one line, its name but, is as wide as its words; every button and every field of it in sight is
     at least its own size hint wide; its name is not cut to nothing, is whole when ``whole``, and has the whole name as
     its tooltip while it is cut and none while it is whole; the line under the time axis stands under the axis; the
-    failure's row, and every other label in sight that wraps its words, is as tall as its lines need; the health
-    table's first column holds each word of it whole, a word broken only after a hyphen, and its "Now" column holds as
-    ``_health_holds`` says. What the page let go of when its run began, deleted at the event loop's next turn, is
-    deleted first."""
-    import re
+    failure's row, and every other label in sight that wraps its words, is as tall as its lines need. What the page let
+    go of when its run began, deleted at the event loop's next turn, is deleted first."""
     from PySide6.QtCore import QEvent, QPoint
-    from PySide6.QtGui import QFontMetricsF
     from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QLineEdit, QWidget
-    from core.gui.widgets import rule_table
     from tests._look_helpers import _settle
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     _settle()
@@ -3436,61 +3417,6 @@ def _in_its_column(view, column, why, *, whole=True) -> None:
            for label in view.findChildren(QLabel) if label.isVisibleTo(view) and label.hasHeightForWidth()
            and label.height() < label.heightForWidth(label.width())]
     assert low == [], (why, "labels of the page lower than their lines", low)
-    if view.health.isVisibleTo(view):
-        table = view.health.view.model()
-        metrics, (lead, gap) = QFontMetricsF(rule_table._face("text")), rule_table._pads(0, 3)
-        words = [word for row in range(table.rowCount())
-                 for word in re.split(r"(?<=-)|\s+", table.index(row, 0).data())]
-        needs = max(metrics.horizontalAdvance(word) for word in words if word) + lead + gap
-        assert view.health.view.columnWidth(0) >= needs, (why, "the health's first column is squeezed",
-                                                          view.health.view.columnWidth(0), needs)
-        _health_holds(view, why)
-
-
-def _health_holds(view, why) -> None:
-    """The health table's "Now" column as wide as its widest word, and each row of the table as tall as its "Now"
-    value's lines at that column's width, and the space above and below them: the value laid out here as its cell sets
-    it, its figure semibold and its unit plain after one space, broken between words and inside a word only where the
-    word is wider than the line."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QFontMetricsF, QTextCharFormat, QTextLayout, QTextOption
-    from core.gui import design
-    from core.gui.widgets import rule_table
-    table, rows = view.health.view, view.health.view.model()
-    figure, unit = rule_table._face("figure"), rule_table._face("unit")
-    lead, gap = rule_table._pads(1, 3)
-    room = table.columnWidth(1) - lead - gap
-    line, pad = design.scaled(design.TYPE["body"][1]), design.scaled(design.SIZE["table_pad"])
-    words = []
-    for row in range(rows.rowCount()):
-        cell = rows.index(row, 1).data(Qt.UserRole)
-        laid = QTextLayout(" ".join(part for part in (cell.figure, cell.unit) if part), unit)
-        if cell.figure:
-            bold = QTextLayout.FormatRange()
-            bold.start, bold.length = 0, len(cell.figure)
-            face = QTextCharFormat()
-            face.setFont(figure)
-            bold.format = face
-            laid.setFormats([bold])
-        option = QTextOption(Qt.AlignRight)
-        option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
-        laid.setTextOption(option)
-        laid.beginLayout()
-        count = 0
-        while True:
-            made = laid.createLine()
-            if not made.isValid():
-                break
-            made.setLineWidth(room)
-            count += 1
-        laid.endLayout()
-        needs = count * line + (design.scaled(design.TYPE["small"][1]) if cell.second else 0) + 2 * pad
-        assert table.rowHeight(row) >= needs, (why, "a health row is lower than its value's lines", cell.figure,
-                                               cell.unit, count, table.rowHeight(row), needs)
-        words += [(figure, cell.figure)] + [(unit, word) for word in cell.unit.split()]
-    widest = max(QFontMetricsF(face).horizontalAdvance(word) for face, word in words if word) + lead + gap
-    assert table.columnWidth(1) >= widest, (why, "the health's \"Now\" column is narrower than its widest word",
-                                            table.columnWidth(1), widest)
 
 
 # What this computer's screen offers the window, and what a screen of 1280 x 720 offers it: at one and a half times the
@@ -4432,7 +4358,6 @@ def test_a_pass_line_is_a_pass_never_an_epoch():
     for spec in (_sets(), _training()):
         run = RunModel(spec, clock=_Clock(_at(8, 13, 0)))
         _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
-        assert run.epochs() == (), "a pass was read as an epoch"
     run = RunModel(_sets(), clock=_Clock(_at(8, 13, 0)))
     _feed(run, _runs.set_member(1, 3), *_runs.set_passes(3))
     assert ([record.number for record in run.passes()], run.best_pass(), run.saved_pass()) == ([1, 2, 3], 3, 3)

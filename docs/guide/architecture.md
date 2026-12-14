@@ -548,7 +548,8 @@ when it holds nothing but a docstring.
 - `run/controller.py`: the one run of the process (`controller()`): its start, its worker, the lock on
   every panel, its two files, its stop, its tries and its end.
 - `run/model.py`: a run as the window reads it (`RunModel`): its state, sentence, stage line, time
-  axis, health and messages, read from its lines and progress rows with no window and no thread;
+  axis, an averaged training's strips and passes, and its messages, read from its lines and progress
+  rows with no window and no thread;
   what the page knows of a run (`RunSpec`) and what the shell reads of it (`RunStatus`).
 - `run/readings.py`: the one table of the engine's lines the run's page reads, each matched on its
   whole shape, and the window's own sentence for each warning and error it can say.
@@ -559,7 +560,8 @@ when it holds nothing but a docstring.
   that says what the last run on this computer ran with and whether it ran out of memory.
 - `run/retry.py`: a failure as the run's page says it, and the window's tries after the card ran out
   of memory.
-- `run/loss.py`: the fit's loss by epoch, drawn by the window itself from the epoch records.
+- `run/loss.py`: a training's validation loss by pass, drawn by the window itself from its pass
+  records.
 - `run/history.py`: a run's history file, `<run id>.json` in the folder `runs` beside the settings
   file, written whole, by the window alone, and its readers: the last run on this computer, how long the
   last finished run of a kind took, and every run the offers read.
@@ -1193,7 +1195,7 @@ stage without freezing, shows its output and stops it.
   the run controller, at once on a live run.
 - **The run controller** (`core/gui/run/controller.py`) runs a call on a worker, locks the controls of
   every panel in `RunHost._instances` at the start and frees them at the end, feeds the run's model
-  (`run/model.py`, which reads the run's state, stage, health and messages from its lines and
+  (`run/model.py`, which reads the run's state, stage, passes and messages from its lines and
   progress rows, with no window and no thread) and draws the run's page from it. For every run that
   keeps files it writes two, named by the run's id, in the folder `runs` beside the settings file:
   the dated text file of every line the run writes (`run/textfile.py`) and the history file

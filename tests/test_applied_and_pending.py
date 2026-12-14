@@ -5343,8 +5343,7 @@ def test_start_hands_the_averaged_training_every_setting_as_typed(tmp_path, monk
             "validation_rows": 2048, "max_passes": 500, "device": "cuda", "name": "dev_avg",
             "note": "four short ones", "if_name_taken": "unnamed"}
         spec = kwargs["spec"]
-        assert (spec.word, spec.members, spec.kinds, spec.simulation_set, spec.epoch_limit) == (
-            "Training", 4, ("posterior", "fit"), False, 500)
+        assert (spec.word, spec.members, spec.kinds, spec.epoch_limit) == ("Training", 4, ("posterior", "fit"), 500)
         rows["seed"].widget.setText("12")
         page.read_facts()
         page.main_pressed()

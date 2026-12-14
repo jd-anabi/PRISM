@@ -78,8 +78,8 @@ Only one run can be live in the whole window, because a run's output is captured
 (`core.gui.run.controller`, the one run controller of the process).
 
 - While a run is live, every step's controls are locked, and the run has its own page, which takes
-  the place of its step's results: where it stands, its health, its messages and the figures it
-  made. Its stop button stays live, and you can still move between the window's parts.
+  the place of its step's results: where it stands, its messages and the figures it made. Its stop
+  button stays live, and you can still move between the window's parts.
 - The foot of the rail says what is running; pressing it, or Ctrl+R, goes to the run's page. Once a
   run has ended, its page, the foot and Home say how and when it ended until it is seen.
 - A stop asks first what it keeps, unless it loses nothing: on a training the button reads

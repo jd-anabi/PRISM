@@ -2,8 +2,8 @@
 page's results while it runs and after it has stopped or failed.
 
 The page shows the run's stages with the chain's markers and words, the one sentence that says where the run
-stands, the time axis of the stage running with the line under it and the line that names what follows, the
-training's health, the fit's loss by epoch from its first record on, the messages newest first and, under them,
+stands, the time axis of the stage running with the line under it and the line that names what follows, a
+training's validation loss by pass from its first pass on, the messages newest first and, under them,
 the figures the run made, which the page that started the run holds and lends it while it shows (nothing stands
 there when it made none). "Show the full text" opens every line the run wrote, which the run's controller hands over
 as it says them; "Open the file" and "Open its folder" open the run's text file and the folder of runs, whose path is
@@ -25,7 +25,7 @@ page's height never cuts it short, and is brought into sight when it comes.
 
 It is live while the run is, ended once it has ended, and past when it is drawn from a run's files alone. The page
 lives inside the page that started the run, never in the window's own stack of places. Nothing here draws with the
-figure library: the figures it holds are pictures already, and the loss by epoch is painted by the window itself.
+figure library: the figures it holds are pictures already, and the loss by pass is painted by the window itself.
 """
 import math
 import re
@@ -46,7 +46,6 @@ from ..widgets.marker import Marker, painted_icon
 from ..widgets.member_strips import MemberStrips
 from ..widgets.message_row import MessageRow, opening
 from ..widgets.page import Scroller
-from ..widgets.rule_table import Column, RuleTable, StateCell, TextCell, ValueCell
 from ..widgets.ruled import Ruled, SectionHead
 from ..widgets.time_axis import AxisCaption, TimeAxis
 from . import ends, questions, retry
@@ -65,7 +64,6 @@ HOW_TEXT = "How the run went"
 EARLIER_TEXT = "Earlier lines are in the file."
 #: The past view's sentence for a run whose history file cannot be read, or drawn.
 UNREADABLE_TEXT = "This run's history file cannot be read, so its page cannot be drawn."
-HEALTH_TEXT = "Training health"
 MESSAGES_TEXT = "Messages"
 #: The head of what a stop of an averaged training keeps and loses, while it runs.
 STOP_NOW_TEXT = "If you stop now"
@@ -83,8 +81,6 @@ LEAST_W = 326
 #: The least room the head keeps for the run's name beside its buttons, in pixels at the ordinary text size: a short
 #: name whole. When the name at this room and the buttons do not fit one row, the buttons go to rows of their own.
 NAME_LEAST_W = 160
-#: The marker beside each state word of the health table.
-STATE_MARKERS = {"Fine": "fine", "Look closer": "warn"}
 _STAMP = "%Y-%m-%d %H:%M:%S"
 #: The line of a run's text file that opens each try after the first, its number any.
 _TRY_BEGINS = re.compile(re.escape(SEPARATOR_TEXT).replace(re.escape("{}"), r"\d+"))
@@ -93,22 +89,6 @@ _TRY_BEGINS = re.compile(re.escape(SEPARATOR_TEXT).replace(re.escape("{}"), r"\d
 def _local_now() -> datetime:
     """The computer's clock, as local time with its zone."""
     return datetime.now().astimezone()
-
-
-def _value(now: str) -> ValueCell:
-    """A health figure as its cell draws it: a leading number semibold and what follows it plain, or words
-    alone plain."""
-    number, _space, rest = now.partition(" ")
-    if number and number.replace(",", "").replace(".", "", 1).lstrip("-").isdigit():
-        return ValueCell(number, rest)
-    return ValueCell("", now)
-
-
-def _cells(row) -> list:
-    """One row of the health table: what is measured, its figure now and its state with its marker."""
-    marker = STATE_MARKERS.get(row.state)
-    return [TextCell(row.measure, wrap=True), _value(row.now),
-            StateCell(marker, row.state) if marker else TextCell(row.state)]
 
 
 def _entries(path: Path) -> list:
@@ -619,7 +599,6 @@ class RunView(QWidget):
         self._held: QWidget | None = None
         self._axis_shown = False
         self._text_shown = False
-        self._shown_health = None
         self._fit_shown = False
         self._shown_messages = None
         self._message_rows: list = []
@@ -779,8 +758,7 @@ class RunView(QWidget):
         for part in (self.axis, self.axis_caption, self.follows):
             box.addWidget(part)
 
-        # what scrolls: what the run's end leaves to say, the training's health, the fit's loss by epoch, the messages,
-        # the figures
+        # what scrolls: what the run's end leaves to say, a training's loss by pass, the messages, the figures
         body = QWidget()
         self._column = column = QVBoxLayout(body)
         column.setContentsMargins(0, design.scaled(design.GAP["status_to_body"]), 0, 0)
@@ -797,14 +775,6 @@ class RunView(QWidget):
             stop_now.addWidget(part)
         self._stop_now_gap = QWidget()
         self._stop_now_gap.setFixedHeight(design.scaled(design.GAP["block"]))
-        self.health_head = SectionHead(HEALTH_TEXT)
-        # a figure too long for its column goes on to a second line, and more, never cut
-        self.health = RuleTable([Column("Measure"), Column("Now", "fit", right=True, wrap=True),
-                                 Column("State", "fit")], selectable=False)
-        # the gaps after the health's head and after its table, which come and go with them, as the curve's does
-        self._health_head_gap, self._health_gap = QWidget(), QWidget()
-        self._health_head_gap.setFixedHeight(design.scaled(design.GAP["head_table"]))
-        self._health_gap.setFixedHeight(design.scaled(design.GAP["block"]))
         self.loss = LossCurve()
         self._loss_gap = QWidget()                  # the gap after the curve, which comes and goes with it
         self._loss_gap.setFixedHeight(design.scaled(design.GAP["block"]))
@@ -819,8 +789,8 @@ class RunView(QWidget):
         self._figures = QVBoxLayout(self.figures)
         self._figures.setContentsMargins(0, design.scaled(design.GAP["block"]), 0, 0)
         self.figures.setMinimumHeight(design.scaled(FIGURES_LEAST_H))
-        for part in (self.end, self._end_gap, self.health_head, self._health_head_gap, self.health, self._health_gap, self.loss, self._loss_gap, self.stop_now, self._stop_now_gap, self.messages_head,
-                     self._messages_gap, self.messages, self.figures):
+        for part in (self.end, self._end_gap, self.loss, self._loss_gap, self.stop_now, self._stop_now_gap,
+                     self.messages_head, self._messages_gap, self.messages, self.figures):
             column.addWidget(part)
         self.body = Scroller(body)
 
@@ -904,10 +874,9 @@ class RunView(QWidget):
         self.full_text.clear_lines()
         self.find_field.clear()
         self.find_field.setVisible(False)
-        self._shown_health = self._shown_messages = None
-        self.health.set_rows([])
+        self._shown_messages = None
         self._fit_shown = False
-        self.loss.set_epochs((), patience=spec.patience)
+        self.loss.set_passes(())
         self._set_messages([], self._clock())
         self.stage_line.show_words(())
         self.strips.show_strips((), None)
@@ -1007,8 +976,8 @@ class RunView(QWidget):
         """Draw a run that is over from its two files alone: ``record``, its history, and ``text``, its text
         file (None when there is none). Its model, of the stages its history names, reads the file's lines again,
         each at the moment written, and hears each try after the first begin where the file's line says so, as the live
-        run's model heard it from the run's controller, so that its stage line and its health, the failed simulations
-        counted over every try, are drawn as they stood at its end; its sentence says how and when it ended and what it
+        run's model heard it from the run's controller, so that its stage line is drawn as it stood at its end; its
+        sentence says how and when it ended and what it
         kept, as its history says it, dated against the moment ``clock`` gives (the computer's own clock when none is
         handed)."""
         place = record.get("place")
@@ -1017,11 +986,8 @@ class RunView(QWidget):
             if (isinstance(stage, list) and len(stage) == 3 and isinstance(stage[0], str)
                     and isinstance(stage[1], list) and (stage[2] is None or isinstance(stage[2], str))):
                 stages.append(Stage(stage[0], tuple(str(begins) for begins in stage[1]), stage[2]))
-        kept_set = isinstance(record.get("simulation_set"), dict)
-        facts = {"cadence": 1 if kept_set else 0}
         spec = RunSpec(str(record.get("word") or ""), tuple(place) if isinstance(place, list) and len(place) == 2
-                       else None, name=str(record.get("name") or ""), stages=tuple(stages), simulation_set=kept_set,
-                       facts=facts)
+                       else None, name=str(record.get("name") or ""), stages=tuple(stages))
         entries = [] if text is None else _entries(text)
         written = [entries[0][0] if entries else _local_now()]           # the moment of the line read now
         self.begin(spec, text=text, folder=None if text is None else Path(text).parent, clock=clock)
@@ -1100,10 +1066,6 @@ class RunView(QWidget):
             self.axis_caption.set_times(axis.start, axis.now, axis.end_from, axis.end_by, unknown=axis.unknown)
             self.follows.setText(axis.follows)
         self._axis_shown = axis is not None and not self._sets      # an averaged training's strips have their own
-        health = model.health()
-        if health != self._shown_health:
-            self.health.set_rows([_cells(row) for row in health])
-            self._shown_health = health
         if self._sets:
             count, member, earlier = model.spec.members, model.member(), model.earlier_best()
             passes = model.passes()
@@ -1112,10 +1074,6 @@ class RunView(QWidget):
                                  earlier=None if earlier is None or count < 2 else
                                  (earlier[1], f"training {design.number_text(earlier[0])}"))
             self._fit_shown = bool(passes)
-        else:
-            epochs = model.epochs()
-            self.loss.set_epochs(epochs, best=model.best_epoch(), patience=model.spec.patience)
-            self._fit_shown = bool(epochs)
         self._set_messages(model.messages(), now)
         if model.outcome == "stopped" and model.kept_fit is not None:
             words, beneath = questions.keep_question(model.kept_fit)
@@ -1210,9 +1168,6 @@ class RunView(QWidget):
         self.axis.setVisible(axis)
         self.axis_caption.setVisible(axis)
         self.follows.setVisible(axis and bool(self.follows.text()))
-        health = bool(self._shown_health)
-        for part in (self.health_head, self._health_head_gap, self.health, self._health_gap):
-            part.setVisible(health)
         self.loss.setVisible(self._fit_shown)
         self._loss_gap.setVisible(self._fit_shown)
         messages = bool(self._message_rows)

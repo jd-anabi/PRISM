@@ -1,5 +1,5 @@
-"""A run as the window reads it: its state, its sentence, its stage line, when it should end, its health and its
-messages, all read from the lines and the progress rows the run writes, with no window and no thread.
+"""A run as the window reads it: its state, its sentence, its stage line, when it should end and its messages, all
+read from the lines and the progress rows the run writes, with no window and no thread.
 
 The model is fed what the run's streams carry (``feed`` with its lines, ``rows`` with its progress rows) and the
 solver's step count (``solver``), and is asked to look at the time (``tick``); every moment it holds is read from
@@ -7,44 +7,39 @@ the clock it is handed, which gives local time with its zone, so nothing here wa
 in a moment. It imports neither the toolkit nor the engine nor the engine's settings: a progress row is read by its
 attributes, and the solver's count is handed in.
 
-What the page knows and the run does not (its word and name, its stages, the patience and the epoch limit it was
-started with) is the run's ``RunSpec``; what the shell reads of a run is its ``RunStatus``.
+What the page knows and the run does not (its word and name, its stages, the patience and the most passes it was
+started with) is the run's ``RunSpec``; what the shell reads of a run is its ``RunStatus``. A stage counts itself by
+the progress row its spec names, and a run with no stages by the row that measures it (``driving_row``).
 
 A training on sets of recordings (``RunSpec.members`` above nought) says no stage: it is read by its own lines, each
-training of an average in turn (``members``), each pass of the training in progress (``passes``), never as an epoch,
-and the averaging last (``averaging``).
+training of an average in turn (``members``), each pass of the training in progress (``passes``), and the averaging
+last (``averaging``).
 """
 import math
 import re
-import statistics
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from ..texts import date_text, duration_text, number_text
 from . import readings
-from .questions import TRAINING_WORDS
 
-#: The batches the simulation's pace is measured over, the newest of this try.
+#: The steps a count's pace is measured over, the newest of this try.
 PACE_BATCHES = 200
-#: The batches a simulation times before its own pace is taken over the history's estimate.
+#: The steps a count times before its own pace is taken.
 TIMED_BATCHES = 20
 #: Any other count is timed over its total divided by SHORT_COUNT_PARTS when that is fewer than TIMED_BATCHES, and
 #: over SHORT_COUNT_LEAST steps at the least: a study of eight points gets its end time from its third.
 SHORT_COUNT_PARTS = 4
 SHORT_COUNT_LEAST = 2
-#: The epochs whose median time is the fit's pace.
+#: The passes whose median time is a training's pace.
 FIT_PACE_RECORDS = 10
 #: Seconds with no line and no step of the solver after which the run says so.
 SILENCE_ATTENTION_S = 45.0
-#: Seconds of such a silence, outside the fit, after which the run needs someone.
+#: Seconds of such a silence, outside a training's passes, after which the run needs someone.
 SILENCE_NEEDS_YOU_S = 600.0
 #: The messages the page keeps, the newest.
 MESSAGES_KEPT = 50
-#: The share of failed simulations up to which their count reads "Fine".
-FAILED_FINE = 0.01
-#: Where the fit's expected epochs come from when its page was given the number; filled with the number.
-TYPED_EPOCHS_TEXT = "about {0} epochs: the number given on the Training page"
 #: How long the average of an averaged training takes once its last training is written, as its axis allows for
 #: it: a few minutes; and how its strip says it.
 AVERAGING_S = 300.0
@@ -59,19 +54,12 @@ MEMBER_MARKERS = {"Done": "done", "Now": "now", "To come": "later", "Stopped": "
 
 STATES = ("idle", "starting", "running", "stopping", "retrying", "ended", "not_seen", "acknowledged")
 OUTCOMES = ("finished", "stopped", "failed", "not seen to end")
-#: The progress row that counts a training's simulation.
-SIMULATION_ROW = "Generating training data"
-#: What the model itself says when a record of the fit shows that the fit has ended: its count since the best
-#: has reached the patience, or its epoch is the limit plus one. A stage may begin with it.
-FIT_ENDED = "fit_ended"
 #: The opening word of a message of each kind.
 LEADS = {"warn": "Attention", "err": "Error", "info": "Information"}
 
 _ENDED_WORDS = {"stopped": "Stopped", "failed": "Failed", "not seen to end": "Not seen to end"}
 _ENDED_SENTENCES = {"finished": "{who} finished.", "stopped": "{who} was stopped.", "failed": "{who} failed.",
                     "not seen to end": "{who} was not seen to end."}
-_ROTATION_WORDS = {"reused": "Reused from the saved simulation set", "parent": "The parent posterior's"}
-_COUNTER = re.compile(r"Training neural network\. Epochs trained: (\d+)")
 _SINCE = re.compile(r"(\d+) passes since the best")      # in a resumed training's line, when a loss was finite
 _DONE_OF = re.compile(r"\s*(\d+)/(\d+)")
 _DIGITS = re.compile(r"\d+(?:[.,]\d+)*")
@@ -79,41 +67,25 @@ _OWN = "own"        # the samples of a run counted by its driving row, not by a 
 
 
 @dataclass(frozen=True)
-class Said:
-    """What a stage says in place of its name between two of its run's lines: from each line the reading ``after``
-    reads to the next the reading ``until`` reads, ``words``, with ``{done}`` how many lines ``after`` reads have come
-    so far and ``{of}`` the size its check's run was handed under the name ``of`` (its stage's name is said while that
-    size is no whole number)."""
-    after: str
-    until: str
-    words: str
-    of: str
-
-
-@dataclass(frozen=True)
 class Stage:
-    """One stage of a run: its name ("Simulation"), the readings that begin it (none: it begins with the run), what
-    counts it, a progress row's description or a reading's name ("Generating training data", "fit_epoch"), and what it
-    says in place of its name between two of its run's lines (None for nothing)."""
+    """One stage of a run: its name ("Measuring"), the readings that begin it (none: it begins with the run), and the
+    description of the progress row that counts it (None for none)."""
     name: str
     begins: tuple[str, ...] = ()
     counts: str | None = None
-    said: Said | None = None
 
 
 @dataclass(frozen=True)
 class RunSpec:
     """What a page knows of the run it starts and the run does not say: its word and name, its place, its stages,
-    whether it only loads a record, what it writes, whether it has a simulation set to continue, the patience, the
-    epoch limit and the expected epochs it was started with, how it stops, and the call itself, for a try again.
+    whether it only loads a record, what it writes, the patience and the most passes it was started with, how it
+    stops, and the call itself, for a try again.
     ``plan`` and ``settings`` are what its history keeps of what it was started with, as its page hands them (None
     until a page hands them), made plain at its start; ``check``, for a check's run, which check and at what sizes
     (``{"key", "sizes"}``, names and numbers), which its history keeps with how long it took and each of its stages,
-    made plain at its start too. ``facts`` are what a pace and the expected epochs are looked up
-    by ("model", "observation": the kind of observation, "narrowed", "network": hidden features and transforms), and
-    what is known before the run says it ("rotated": False for a training with no rotation; "memory_limit": the graphics
+    made plain at its start too. ``facts`` are what is known before the run says it ("memory_limit": the graphics
     card's limit in GiB; "memory_source": where that limit was set, as the history keeps it; "computer": this computer's
-    name; "cadence": the batches between two saves of a simulation set the run continues; "stop_keeps" and
+    name; "trainings" and "wall_s": an averaged training's trainings and the time limit of each; "stop_keeps" and
     "stop_answer": what a stop of a check keeps and the words of its stop's other answer, where its page knows them to
     differ from every check's (the pass rule's checks write their records as each finishes). ``members``: the
     trainings an averaged training on sets of recordings trains in turn, 0 for any other run."""
@@ -126,10 +98,8 @@ class RunSpec:
     keeps_files: bool = True
     kinds: tuple[str, ...] = ()
     records: tuple[str, ...] = ()
-    simulation_set: bool = False
     patience: int | None = None
     epoch_limit: int | None = None
-    expected_epochs: int | None = None
     retries: bool = False
     stop_asks: bool = True
     plan: dict | None = None
@@ -217,14 +187,6 @@ class AxisTimes:
 
 
 @dataclass(frozen=True)
-class HealthRow:
-    """One line of the training's health: what is measured, its number now, and its state."""
-    measure: str
-    now: str
-    state: str
-
-
-@dataclass(frozen=True)
 class Message:
     """One message: its kind (a marker: "warn", "err", "info"), its sentence, when it was last said, and how many lines
     it stands for (one for a pass's, whose number says how many passes there were)."""
@@ -289,16 +251,6 @@ def driving_row(rows) -> object | None:
                key=lambda row: (row.total, row.row), default=None)
 
 
-def fit_counter(rows) -> int | None:
-    """The epochs the training library's own counter row says it has trained, or None when no row is that
-    counter. Its counter row is the fit's only sign when the library writes no record per epoch."""
-    for row in rows:
-        found = _COUNTER.fullmatch(row.desc.strip())
-        if found is not None:
-            return int(found.group(1))
-    return None
-
-
 def moved(before: int, after: int) -> bool:
     """Whether the solver's step count moved between two readings: a sign of life, printing or not."""
     return after > before
@@ -307,16 +259,9 @@ def moved(before: int, after: int) -> bool:
 class RunModel:
     """One run, as its lines and rows tell it. Fed on the window's thread; every moment from ``clock``."""
 
-    def __init__(self, spec: RunSpec, *, clock: Callable[[], datetime],
-                 estimate: Callable[[str, dict], tuple[float, str] | None] | None = None,
-                 expected: tuple[int, str] | None = None) -> None:
+    def __init__(self, spec: RunSpec, *, clock: Callable[[], datetime]) -> None:
         self.spec = spec
         self._clock = clock
-        self._estimate = estimate
-        self._estimates: dict = {}
-        if spec.expected_epochs:                    # a number typed on the page wins over the last training's
-            expected = (spec.expected_epochs, TYPED_EPOCHS_TEXT.format(spec.expected_epochs))
-        self._expected = expected
         self.started = clock()
         self.kept_fit = None
         self._state, self._outcome = "starting", None
@@ -329,35 +274,6 @@ class RunModel:
         self._rows: tuple = ()
         self._samples: dict = {}            # a counted stage's index, or _OWN: [(when, done)]
         self._totals: dict = {}             # the same keys: the total counted to
-        self._budget: dict | None = None
-        self._folder: str | None = None
-        self._every: int | None = None
-        self._resumed_at: int | None = None
-        self._rotation: str | None = None
-        self._not_needed = False
-        self._records: dict[int, EpochRecord] = {}
-        self._counter: list[tuple[datetime, int]] = []
-        self._resumed_fit: tuple[int, int | None] | None = None     # the pass resumed after, its count since the best
-        self._fit_ended_after: int | None = None
-        self._fit_ended_by: str | None = None
-        self._failed: tuple[int, int] | None = None
-        # Each try of a run counts its failed simulations from nought, as the engine does in each of its calls: the
-        # counts of the tries before the one in progress, summed; whether a try after the first has begun; and the
-        # batch the run's first try resumed its simulation set at, which the run's count is since.
-        self._tries_failed: tuple[int, int] | None = None
-        self._again = False
-        self._first_resumed_at: int | None = None
-        self._earlier: tuple[tuple[int, int], ...] | None = None
-        self._heard_lines: dict[str, int] = {}   # how many lines each reading has read
-        self._saying = False                 # the stage in progress says its words in place of its name
-        self._peak: float | None = None
-        self._card: float | None = None
-        self._memory_trouble = False
-        self._split: set[int] = set()
-        self._saved: int | None = None
-        self._save_failed = False
-        self._saving_shown = False
-        self._not_saved = False
         self._kept: list[tuple[str, Message]] = []
         self._silence: Message | None = None
         self._silence_needs_you = False
@@ -377,11 +293,6 @@ class RunModel:
         self._averaged = False
 
     # ── feeds ──
-    def set_earlier(self, earlier: tuple[tuple[int, int], ...]) -> None:
-        """The failed and the simulated counts of every earlier run of this run's simulation set, oldest first:
-        the failed simulations are then counted over all of them."""
-        self._earlier = tuple((int(bad), int(rows)) for bad, rows in earlier)
-
     def feed(self, lines: Iterable[tuple[str, str]]) -> None:
         """The run's lines, each ``(text, level)``, as its streams carry them."""
         for text, level in lines:
@@ -402,13 +313,6 @@ class RunModel:
             self._count_row(counted, descs[self._stages[counted].counts])
         elif not self._stages and driving_row(self._rows) is not None:
             self._count_row(_OWN, driving_row(self._rows))
-        epochs = fit_counter(self._rows)
-        if epochs is not None:
-            fit = self._kind_index("fit")
-            if fit is not None:
-                self._begin(fit)
-            if not self._counter or self._counter[-1][1] != epochs:
-                self._counter.append((self._clock(), epochs))
 
     def solver(self, steps: int) -> None:
         """The solver's step count now; a count that moved is a sign of life."""
@@ -435,13 +339,6 @@ class RunModel:
                 self._silence_needs_you = True
             else:
                 kind, sentence = "info", f"No output for {words}. This is normal during a pass."
-        elif self._in_fit():
-            epoch = self._epoch_seconds()
-            if epoch is not None and quiet >= 2 * epoch:
-                kind, sentence = "warn", f"No output for {words}, twice as long as the last epoch took."
-                self._silence_needs_you = True
-            else:
-                kind, sentence = "info", f"No output for {words}. This is normal during an epoch."
         else:
             kind, sentence = "warn", f"No output for {words}."
             self._silence_needs_you = quiet >= SILENCE_NEEDS_YOU_S
@@ -465,19 +362,13 @@ class RunModel:
 
     def trying(self, on: bool) -> None:
         """The run failed and waits to be tried again (True), or its next try has begun (False). While it waits
-        nothing computes, so no silence is said; its next try is heard from the moment it begins, and counts its failed
-        simulations from nought, the run's count kept over every try (``failed``)."""
+        nothing computes, so no silence is said; its next try is heard from the moment it begins."""
         if on and self._state in ("starting", "running", "stopping"):
             self._state = "retrying"
             self._silence, self._silence_needs_you = None, False
         elif not on and self._state == "retrying":
             self._state = "running"
             self._heard = self._clock()
-            if not self._again:
-                self._again, self._first_resumed_at = True, self._resumed_at
-            if self._failed is not None:
-                bad, made = self._tries_failed or (0, 0)
-                self._tries_failed, self._failed = (bad + self._failed[0], made + self._failed[1]), None
 
     def ended(self, outcome: str, *, kept_fit=None) -> None:
         """The run has ended: one of ``OUTCOMES``, with the kept training's note when the run kept one. A finished
@@ -507,37 +398,18 @@ class RunModel:
         """The name of the stage the run is in, or None before its first."""
         return None if self._current is None else self._stages[self._current].name
 
-    def stage_kind(self) -> str | None:
-        """What the stage the run is in is: "rotation", "simulation", "fit" or "saving" (the saving of the
-        posterior), read off what begins and counts it; None before the run's first stage and for a stage of another
-        kind of run."""
-        return self._kind_of(self._current)
-
     def now(self) -> datetime:
         """The moment now, on the run's clock."""
         return self._clock()
 
     def stop_bound(self) -> str | None:
-        """How long a stop asked for during the fit may take to be taken, in words ("63 minutes"): the fit's pace, as
-        the stage line says it; for a training on sets of recordings, the pace of its passes, a stop being taken as
-        the pass in progress ends; None while no pace is known."""
-        if self.spec.members:
-            pace = self._pass_seconds(self._member)
-            return None if pace is None else pass_pace_words(pace)
-        pace = self._epoch_pace()
-        return None if pace is None else _pace_words(pace)
-
-    def last_epoch_ends(self) -> datetime | None:
-        """When the fit ends by itself if validation does not improve, while the epoch in progress may be its last:
-        the newest epoch's count since the best is one short of the patience. None otherwise, and while no pace of
-        the fit is known."""
-        patience = self.spec.patience
-        if not self._in_fit() or not self._records or not patience:
+        """How long a stop asked for may take to be taken, in words ("74 seconds"): for a training on sets of
+        recordings, the pace of its passes, a stop being taken as the pass in progress ends; None while no pace is
+        known, and for any other run."""
+        if not self.spec.members:
             return None
-        newest, pace = self._records[max(self._records)], self._epoch_pace()
-        if newest.since_best != patience - 1 or pace is None:
-            return None
-        return newest.at + timedelta(seconds=pace)
+        pace = self._pass_seconds(self._member)
+        return None if pace is None else pass_pace_words(pace)
 
     def sentence(self) -> str:
         """The one sentence that says where the run stands."""
@@ -546,34 +418,8 @@ class RunModel:
             return _ENDED_SENTENCES[self._outcome].format(who=who)
         if self.spec.members:
             return self._set_sentence(who)
-        kind = self._kind_of(self._current)
         if self._state == "stopping":
-            if kind == "simulation":
-                return "Stopping: the finished batches are being saved."
-            if kind == "fit":
-                bound = self.stop_bound()
-                return "Stopping: takes effect when this epoch ends" + (f", up to about {bound}." if bound else ".")
             return "Stopping: takes effect at the run's next line of output."
-        now = self._clock()
-        if kind == "rotation":
-            if self._rotation == "computing":
-                return "The rotation is being computed before any simulation."
-            return f"{who} is starting."
-        if kind == "simulation":
-            done, total = self._numbers(self._current)
-            pace = self._pace(self._current)
-            if total is None:
-                return f"{who} is starting."
-            if pace is None:
-                return f"Simulating: batch {number_text(done)} of {number_text(total)}."
-            end = now + timedelta(seconds=(total - done) * pace)
-            return (f"Simulating: batch {number_text(done)} of {number_text(total)}, {pace:.1f} s per batch; the "
-                    f"simulations should be done by {date_text(end, now)}.")
-        if kind == "fit":
-            return self._fit_sentence(now)
-        if kind == "saving":
-            return (f"The fit ended after {number_text(self._fit_ended_after or self._last_epoch())} epochs. The "
-                    f"posterior is being saved.")
         if self._current is not None:
             return f"{who} is running: {self._stages[self._current].name}."
         if _OWN in self._samples:
@@ -589,25 +435,21 @@ class RunModel:
         out = []
         latest = max(self._began, default=-1)
         for index, stage in enumerate(self._stages):
-            kind = self._kind_of(index)
-            passed = index not in self._began and latest > index
-            if passed or (kind == "rotation" and self.spec.facts.get("rotated") is False):
+            if index not in self._began and latest > index:
                 out.append(StageWord(stage.name, "none", "Off"))
             elif index not in self._began and index not in self._done:
                 out.append(StageWord(stage.name, "later", "To come"))
             elif index in self._done or index < latest:
-                out.append(StageWord(stage.name, "done", self._done_word(index, kind)))
+                out.append(StageWord(stage.name, "done", "Done"))
             elif self._state == "ended":
                 out.append(StageWord(stage.name, "half", _ENDED_WORDS.get(self._outcome, "Done")))
             else:
-                pace = self._epoch_pace() if kind == "fit" else None
-                out.append(StageWord(stage.name, "now",
-                                     f"Now, about {_pace_words(pace)} per epoch" if pace is not None else "Now"))
+                out.append(StageWord(stage.name, "now", "Now"))
         return tuple(out)
 
     def axis(self) -> AxisTimes | None:
         """The time axis of the stage running, or of the count of a run with no stages, from the run's start; None
-        when there is none (the stage counts nothing and is not the fit, it is done, or the run has ended)."""
+        when there is none (the stage counts nothing, it is done, or the run has ended)."""
         if self._state == "ended":
             return None
         now = self._clock()
@@ -616,32 +458,10 @@ class RunModel:
         if self._current is None:
             if self._stages or _OWN not in self._samples:
                 return None
-            return self._counted_axis(_OWN, self.started, now, "")
-        if self._current in self._done:
+            return self._counted_axis(_OWN, self.started, now)
+        if self._current in self._done or self._stages[self._current].counts is None:
             return None
-        kind = self._kind_of(self._current)
-        if kind == "fit":
-            return self._fit_axis(now)
-        if kind != "simulation" and self._stages[self._current].counts is None:
-            return None
-        return self._counted_axis(self._current, self._began[self._current], now,
-                                  self._follows() if kind == "simulation" else "")
-
-    def health(self) -> tuple[HealthRow, ...]:
-        """The training's health, for a training or a narrowing round, which simulate training rows; nothing for any
-        other run, a check's among them, whatever its lines say."""
-        if self.spec.word not in TRAINING_WORDS or not any(stage.counts == SIMULATION_ROW for stage in self._stages):
-            return ()
-        out = [self._failed_row(), self._memory_row()]
-        if self._saving_shown and not self._not_saved:
-            if not self._save_failed:
-                out.append(HealthRow("Training saved", f"after epoch {number_text(self._saved)}", "Fine"))
-            elif self._saved is not None:
-                out.append(HealthRow("Training saved", f"epoch {number_text(self._saved)}; the last save failed",
-                                     "Look closer"))
-            else:
-                out.append(HealthRow("Training saved", "nothing kept yet; the last save failed", "Look closer"))
-        return tuple(out)
+        return self._counted_axis(self._current, self._began[self._current], now)
 
     def messages(self) -> tuple[Message, ...]:
         """The messages, newest first: a silence while it lasts, then the newest of the rest."""
@@ -653,20 +473,9 @@ class RunModel:
             return self._silence.sentence
         return None
 
-    def epochs(self) -> tuple[EpochRecord, ...]:
-        """The records of the fit's epochs read so far, in order."""
-        return tuple(self._records[epoch] for epoch in sorted(self._records))
-
-    def best_epoch(self) -> int | None:
-        """The fit's best epoch so far, as its newest record counts it (a resumed fit's earlier epochs included)."""
-        if not self._records:
-            return None
-        newest = self._records[max(self._records)]
-        return newest.epoch - newest.since_best
-
     def passes(self) -> tuple[PassRecord, ...]:
         """The passes read so far of the training in progress, of a training on sets of recordings, in order (of the
-        last training once the averaging has begun); none for any other run, whose epochs are ``epochs``."""
+        last training once the averaging has begun); none for any other run."""
         return tuple(self._passes.get(self._member, ()))
 
     def passes_read(self) -> int:
@@ -760,139 +569,36 @@ class RunModel:
         doing = self._set_doing()
         return said if doing == "Running" else f"{said}; {doing[:1].lower()}{doing[1:]}"
 
-    def fit_ended_by(self) -> str | None:
-        """What ended the fit by itself: "patience" when validation had not improved for the patience (or the
-        training library said so), "limit" when its epoch limit was reached first; None while it has not ended by
-        itself."""
-        return self._fit_ended_by
-
-    def expected_epochs(self) -> int | None:
-        """The epochs the fit is expected to run, the estimate its axis is drawn from; None when there is none."""
-        return None if self._expected is None else self._expected[0]
-
     def doing(self) -> str:
-        """The stage the run is in, in a few words, as the foot of the rail says it: "Simulating, batch 6,150 of
-        10,000", "Fitting, epoch 62 of about 130", "Computing the rotation", "Saving the posterior", the name of
-        another run's stage, the count of a run with no stage as its sentence says it ("12 of 25", "1,200 of 4,000
-        samples"), or "Running" while the sentence says no more than that the run is running; a training on sets of
-        recordings by the training in progress and its pass ("Training 2 of 3, pass 41"), or "Averaging the
-        trainings"."""
+        """The stage the run is in, in a few words, as the foot of the rail says it: the name of its stage, the count
+        of a run with no stage as its sentence says it ("12 of 25", "1,200 of 4,000 samples"), or "Running" while the
+        sentence says no more than that the run is running; a training on sets of recordings by the training in
+        progress and its pass ("Training 2 of 3, pass 41"), or "Averaging the trainings"."""
         if self.spec.members:
             return self._set_doing()
-        kind = self._kind_of(self._current)
-        if kind == "rotation":
-            return "Computing the rotation"
-        if kind == "simulation":
-            done, total = self._numbers(self._current)
-            return f"Simulating, batch {number_text(done)} of {number_text(total)}" if total else "Simulating"
-        if kind == "fit":
-            epoch = self._last_epoch()
-            if not epoch:
-                return "Fitting"
-            of = f" of about {number_text(self._expected[0])}" if self._expected is not None else ""
-            return f"Fitting, epoch {number_text(epoch)}{of}"
-        if kind == "saving":
-            return "Saving the posterior"
         if self._current is not None:
-            return self._said_words() or self._stages[self._current].name
+            return self._stages[self._current].name
         if _OWN in self._samples:
             return self._own_count()
         return "Running"
-
-    def _said_words(self) -> str:
-        """The words the stage in progress says in place of its name now, "" for none."""
-        said = self._stages[self._current].said
-        if said is None or not self._saying:
-            return ""
-        sizes = (self.spec.check or {}).get("sizes") if isinstance(self.spec.check, dict) else None
-        of = sizes.get(said.of) if isinstance(sizes, dict) else None
-        if not isinstance(of, int) or isinstance(of, bool):
-            return ""
-        return said.words.format(done=number_text(self._heard_lines.get(said.after, 0)), of=number_text(of))
 
     def stages_begun(self) -> tuple[tuple[str, datetime], ...]:
         """Each stage the run has begun, by its name, with the moment it began, in the order they began."""
         return tuple((self._stages[index].name, moment)
                      for index, moment in sorted(self._began.items(), key=lambda pair: pair[1]))
 
-    def batches_done(self) -> int | None:
-        """The batches of the simulation set done so far, or None before the simulation."""
-        simulation = self._kind_index("simulation")
-        samples = self._samples.get(simulation) if simulation is not None else None
-        return samples[-1][1] if samples else self._resumed_at
-
-    def simulation_folder(self) -> str | None:
-        """The simulation set's folder, as the run names it, or None."""
-        return self._folder
-
     def began_after_first(self) -> bool:
         """Whether a stage after the run's first has begun."""
         return any(index > 0 for index in self._began)
 
-    def fit_not_saved(self) -> bool:
-        """Whether the run said its fit is not saved as it goes."""
-        return self._not_saved
-
-    def saves_passed(self) -> int:
-        """The saves of the simulation set this run has passed: how many multiples of the set's cadence the
-        batches done have reached since the run began. For display only: the engine may put a save off."""
-        every = self._every or self.spec.facts.get("cadence")
-        done = self.batches_done()
-        if not every or done is None:
-            return 0
-        return done // every - (self._resumed_at or 0) // every
-
-    def budget(self) -> dict | None:
-        """The run's budget as its line gave it: ``"batches"``, ``"rows"`` (simulations per batch) and
-        ``"simulations"`` in all; None before the line."""
-        return None if self._budget is None else dict(self._budget)
-
-    def failed(self) -> tuple[int, int] | None:
-        """The failed simulations and the simulations made, as this run has counted them so far over every try it has
-        made, each try's last count added to those of the tries before it; None before its first count. A batch a
-        later try simulates again is counted again, as it was simulated again."""
-        if self._tries_failed is None:
-            return self._failed
-        bad, made = self._failed or (0, 0)
-        return self._tries_failed[0] + bad, self._tries_failed[1] + made
-
-    def memory_peak(self) -> float | None:
-        """The largest memory peak the run's lines have said so far, in GiB; None before the first."""
-        return self._peak
-
-    def batches_split(self) -> int:
-        """The batches the run's lines say were split for lack of memory, each once however often it was halved."""
-        return len(self._split)
-
-    def seconds_per_batch(self) -> float | None:
-        """The simulation's own pace, in seconds per batch, once its first ``TIMED_BATCHES`` are timed; None before,
-        and for a run with no simulation. Never the history's estimate."""
-        simulation = self._kind_index("simulation")
-        samples = self._samples.get(simulation) if simulation is not None else None
-        if not samples or samples[-1][1] - samples[0][1] < self._timed(simulation):
-            return None
-        return self._pace(simulation)
-
     # ── reading a line ──
     def _take(self, reading: readings.Reading) -> None:
         name, values = reading.name, reading.values
-        self._heard_lines[name] = self._heard_lines.get(name, 0) + 1
         for index, stage in enumerate(self._stages):
             if name in stage.begins and index not in self._began and (self._current is None
                                                                        or index > self._current):
                 self._begin(index)
                 break
-        said = self._stages[self._current].said if self._current is not None else None
-        if said is not None and name in (said.after, said.until):
-            self._saying = name == said.after
-        if name == "fit_saved":
-            self._saved, self._save_failed, self._saving_shown = values["passes"], False, True
-        elif name in ("fit_stopped_kept", "fit_stopped_not_saved_here"):
-            self._saved, self._saving_shown = values["passes"], True
-        elif name == "fit_save_failed":
-            self._saved, self._save_failed, self._saving_shown = values["passes"], True, True
-        elif name == "fit_save_failed_nothing_kept":
-            self._save_failed, self._saving_shown = True, True
         if self.spec.members or name.startswith("sets_"):
             self._take_set(name, values)
 
@@ -940,26 +646,6 @@ class RunModel:
             self._averaging = now
         elif name == "sets_average_written":
             self._averaged = True
-
-    def _record(self, values: dict) -> None:
-        record = EpochRecord(values["epoch"], values["training_loss"], values["validation_loss"], values["seconds"],
-                             values["since"], self._clock())
-        self._records[record.epoch] = record
-        fit = self._kind_index("fit")
-        if fit is not None:
-            self._begin(fit)
-        patience, limit = self.spec.patience, self.spec.epoch_limit
-        if ((patience is not None and record.since_best >= patience)
-                or (limit is not None and record.epoch >= limit + 1)):
-            self._fit_ended_after = record.epoch
-            self._fit_ended_by = "patience" if patience is not None and record.since_best >= patience else "limit"
-            self._end_fit()
-
-    def _end_fit(self) -> None:
-        for index, stage in enumerate(self._stages):
-            if (FIT_ENDED in stage.begins or "sbi_converged" in stage.begins) and index not in self._began:
-                self._begin(index)
-                return
 
     def _say(self, text: str, level: str, reading) -> None:
         """A message, when the line is one: a warning or an error, in the window's own words where its row has
@@ -1019,25 +705,6 @@ class RunModel:
                 and not self._stages[0].begins):
             self._begin(0)                  # with the run's first output, a stop already asked for or not
 
-    def _kind_of(self, index) -> str | None:
-        """What a stage is, read off what begins and counts it: the rotation, the simulation, the fit, the saving
-        of the posterior, or None for a stage of another run."""
-        if index is None or index == _OWN:
-            return None
-        stage = self._stages[index]
-        if "rotation_begins" in stage.begins:
-            return "rotation"
-        if stage.counts == SIMULATION_ROW:
-            return "simulation"
-        if stage.counts == "fit_epoch":
-            return "fit"
-        if FIT_ENDED in stage.begins or "sbi_converged" in stage.begins:
-            return "saving"
-        return None
-
-    def _kind_index(self, kind: str) -> int | None:
-        return next((i for i in range(len(self._stages)) if self._kind_of(i) == kind), None)
-
     def _counted_by(self, counts) -> int | None:
         """The stage a count belongs to: the stage running, when it is counted so; else the first stage after it,
         not yet begun, that is. Two stages counted alike are counted in turn."""
@@ -1045,18 +712,6 @@ class RunModel:
             return self._current
         return next((i for i, stage in enumerate(self._stages) if counts(stage) and i not in self._began
                      and (self._current is None or i > self._current)), None)
-
-    def _done_word(self, index: int, kind: str | None) -> str:
-        if kind == "rotation":
-            return _ROTATION_WORDS.get(self._rotation, "Done")
-        if kind == "simulation" and self._not_needed:
-            return "Not needed: the saved simulations are used"
-        if kind == "simulation" and self._budget is not None:
-            return f"Done, {number_text(self._budget['simulations'])} simulations"
-        return "Done"
-
-    def _in_fit(self) -> bool:
-        return self._kind_of(self._current) == "fit" and self._current not in self._done
 
     # ── counts, paces and ends ──
     def _count_row(self, key, row) -> None:
@@ -1079,179 +734,37 @@ class RunModel:
         return f"{number_text(done)} of {number_text(total)}"
 
     def _numbers(self, key) -> tuple[int, int | None]:
-        """``(done, total)`` of a counted stage, or of the run's own count: the simulation's from its row, its
-        resume or its budget before the row's first frame."""
+        """``(done, total)`` of a counted stage, or of the run's own count, from its row."""
         samples = self._samples.get(key) or []
-        total = self._totals.get(key)
-        if self._kind_of(key) == "simulation":
-            total = total or (self._budget or {}).get("batches")
-            return (samples[-1][1] if samples else self._resumed_at or 0), total
-        return (samples[-1][1] if samples else 0), total
+        return (samples[-1][1] if samples else 0), self._totals.get(key)
 
     def _pace(self, key) -> float | None:
-        """Seconds per count over the newest ``PACE_BATCHES`` once enough are timed (``_timed``); before that, for
-        the simulation, the history's estimate."""
+        """Seconds per count over the newest ``PACE_BATCHES`` once enough are timed (``_timed``); None before."""
         samples = self._samples.get(key) or []
         if samples and samples[-1][1] - samples[0][1] >= self._timed(key):
             last_at, last = samples[-1]
             first_at, first = next((at, done) for at, done in samples if done >= last - PACE_BATCHES)
             if last > first:
                 return (last_at - first_at).total_seconds() / (last - first)
-        if self._kind_of(key) == "simulation":
-            estimated = self._estimated("batch")
-            return None if estimated is None else estimated[0]
         return None
 
     def _timed(self, key) -> int:
-        """The steps a count times before its own pace is taken: the simulation's ``TIMED_BATCHES``; any other
-        count's total divided by ``SHORT_COUNT_PARTS`` when that is fewer, ``SHORT_COUNT_LEAST`` at the least."""
+        """The steps a count times before its own pace is taken: ``TIMED_BATCHES``, or the count's total divided by
+        ``SHORT_COUNT_PARTS`` when that is fewer, ``SHORT_COUNT_LEAST`` at the least."""
         total = self._totals.get(key)
-        if self._kind_of(key) == "simulation" or not total:
+        if not total:
             return TIMED_BATCHES
         return min(TIMED_BATCHES, max(SHORT_COUNT_LEAST, total // SHORT_COUNT_PARTS))
 
-    def _counted_axis(self, key, start: datetime, now: datetime, follows: str) -> AxisTimes:
-        """The axis of a count by the simulation's rule: firm, now plus what is left at its own pace, or no end while
-        too few of its steps are timed."""
+    def _counted_axis(self, key, start: datetime, now: datetime) -> AxisTimes:
+        """The axis of a count: firm, now plus what is left at its own pace, or no end while too few of its steps are
+        timed."""
         done, total = self._numbers(key)
         pace = self._pace(key)
         if total is None or pace is None:
-            unknown = ("No end time yet: the first batches are being timed." if self._kind_of(key) == "simulation"
-                       else "No end time yet: the first steps are being timed.")
-            return AxisTimes(start, now, None, None, unknown, follows)
+            return AxisTimes(start, now, None, None, "No end time yet: the first steps are being timed.", "")
         end = now + timedelta(seconds=(total - done) * pace)
-        return AxisTimes(start, now, end, end, "", follows)
-
-    def _size(self) -> dict:
-        budget = self._budget or {}
-        return {"per_batch": budget.get("rows"), "simulations": budget.get("simulations"),
-                "network": self.spec.facts.get("network")}
-
-    def _estimated(self, per: str) -> tuple[float, str] | None:
-        """The history's pace of a batch or an epoch at this run's size, asked once for each size."""
-        size = self._size()
-        known = (size["per_batch"],) if per == "batch" else (size["simulations"], size["network"])
-        if self._estimate is None or any(value is None for value in known):
-            return None
-        key = (per, repr(sorted(size.items())))
-        if key not in self._estimates:
-            self._estimates[key] = self._estimate(per, size)
-        return self._estimates[key]
-
-    def _last_epoch(self) -> int:
-        if self._records:
-            return max(self._records)
-        if self._counter:
-            return self._counter[-1][1]
-        return self._resumed_fit[0] if self._resumed_fit is not None else 0
-
-    def _epoch_seconds(self) -> float | None:
-        """The last epoch's time, or the history's pace before the first."""
-        if self._records:
-            return self._records[max(self._records)].seconds
-        if len(self._counter) >= 2:
-            return (self._counter[-1][0] - self._counter[-2][0]).total_seconds()
-        estimated = self._estimated("epoch")
-        return None if estimated is None else estimated[0]
-
-    def _epoch_pace(self) -> float | None:
-        """The median time of the newest ``FIT_PACE_RECORDS`` epochs, or the history's pace before the first."""
-        if self._records:
-            newest = [self._records[e].seconds for e in sorted(self._records)[-FIT_PACE_RECORDS:]]
-            return float(statistics.median(newest))
-        if len(self._counter) >= 2:
-            gaps = [(b[0] - a[0]).total_seconds() for a, b in zip(self._counter, self._counter[1:])]
-            return float(statistics.median(gaps[-FIT_PACE_RECORDS:]))
-        estimated = self._estimated("epoch")
-        return None if estimated is None else estimated[0]
-
-    def _fit_numbers(self):
-        """``(n, since, newest, start)``: the epochs finished, the epochs since the best (None before the first, or
-        when no loss of a resumed fit was finite), when the newest epoch was read, and when the fit began in this
-        process: the first record's time less its own, else when the stage began. Before its first record here, a
-        resumed fit counts from the pass it resumed after."""
-        began = self._began[self._kind_index("fit")]
-        if self._records:
-            first, newest = self._records[min(self._records)], self._records[max(self._records)]
-            return newest.epoch, newest.since_best, newest.at, first.at - timedelta(seconds=first.seconds)
-        if self._counter:
-            return self._counter[-1][1], 0, self._counter[-1][0], began
-        if self._resumed_fit is not None:
-            return *self._resumed_fit, began, began
-        return 0, None, began, began
-
-    def _fit_ends(self):
-        """``(cannot, earliest, latest)``: when the fit cannot end before, and the earliest and the latest end of the
-        expected range (None without the expected epochs; once the fit has run past the range, both the moment it
-        was due, so that the axis is late). All None when no pace is known."""
-        pace = self._epoch_pace()
-        if pace is None:
-            return None, None, None
-        n, since, newest, start = self._fit_numbers()
-        patience, limit = self.spec.patience or 0, self.spec.epoch_limit
-
-        def at(epochs):
-            return newest + timedelta(seconds=epochs * pace)
-
-        cap = None if limit is None else limit + 1 - n                 # the epochs left before the limit stops it
-        left = patience + 1 if since is None else patience - since    # the first epoch only sets the best
-        if cap is not None:
-            left = min(left, cap)
-        left = max(left, 0)
-        if self._expected is None:
-            return at(left), None, None
-        expected = self._expected[0]
-        if n > expected + patience:                                    # due when the range ran out
-            closed = self._records.get(expected + patience)            # not read here: no earlier than the start
-            due = closed.at if closed is not None else max(at(expected + patience - n), start)
-            return at(left), due, due
-        earliest, latest = max(left, expected - patience - n), expected + patience - n
-        if cap is not None:
-            earliest, latest = min(earliest, cap), min(latest, cap)
-        return at(left), at(earliest), at(max(latest, earliest))
-
-    def _fit_axis(self, now) -> AxisTimes:
-        start = self._fit_numbers()[3]
-        follows = ""
-        if self._expected is not None:
-            words = self._expected[1]
-            follows = words[:1].upper() + words[1:] + "."
-        cannot, earliest, latest = self._fit_ends()
-        if cannot is None:
-            return AxisTimes(start, now, None, None, "No end time yet: the first epoch has not finished.", follows)
-        if latest is None:
-            return AxisTimes(start, now, cannot, None,
-                             f"Cannot end before {date_text(cannot, now)}. No expected number of epochs was given, "
-                             f"and there is no earlier training of this kind.", follows)
-        return AxisTimes(start, now, earliest, latest, "", follows)
-
-    def _fit_sentence(self, now) -> str:
-        n = self._last_epoch()
-        if n == 0:
-            said = "The simulations are done. The fit has started; its first epoch has not finished."
-            estimated = self._estimated("epoch")
-            if estimated is not None:
-                said += f" At this size an epoch last took about {_pace_words(estimated[0])}."
-            return said
-        cannot = self._fit_ends()[0]
-        if self._expected is not None and n > self._expected[0] and cannot is not None:     # past the estimate
-            return (f"Epoch {number_text(n)}. The estimate was about {number_text(self._expected[0])}. The fit ends "
-                    f"by itself {number_text(self.spec.patience or 0)} epochs after its last improvement: not "
-                    f"before {date_text(cannot, now)}.")
-        of = f" of about {number_text(self._expected[0])}" if self._expected is not None else ""
-        return f"Now: {date_text(now, now)}, running {_running_words(now - self.started)}, epoch {number_text(n)}{of}."
-
-    def _follows(self) -> str:
-        """While the simulation runs: how long the fit after it should take, from the history's pace of an epoch
-        and the expected epochs, or nothing."""
-        estimated = self._estimated("epoch")
-        if estimated is None or self._expected is None:
-            return ""
-        expected, patience, limit = self._expected[0], self.spec.patience or 0, self.spec.epoch_limit
-        least, most = max(expected - patience, patience + 1), expected + patience
-        if limit is not None:
-            least, most = min(least, limit + 1), min(most, limit + 1)
-        return f"Then the fit: about {_span_words(least * estimated[0], most * estimated[0])}."
+        return AxisTimes(start, now, end, end, "", "")
 
     # ── a training on sets of recordings ──
     def _pass_seconds(self, member: int) -> float | None:
@@ -1424,35 +937,6 @@ class RunModel:
         unknown = "" if due_by is not None else "No end time yet: no time limit was given."
         return AxisTimes(self.started, now, due_from, due_by, unknown, "")
 
-    # ── health ──
-    def _failed_row(self) -> HealthRow:
-        bad, rows = self.failed() or (0, 0)
-        since = self._first_resumed_at if self._again else self._resumed_at
-        over = ""
-        if self._earlier is not None:
-            bad += sum(b for b, _ in self._earlier)
-            rows += sum(r for _, r in self._earlier)
-            over = f" over {len(self._earlier) + 1} runs"
-        elif since:
-            over = f" since batch {number_text(since)}"
-        if not rows:
-            return HealthRow("Failed simulations", "None so far", "Fine")
-        share = bad / rows
-        return HealthRow("Failed simulations", f"{number_text(round(100.0 * share, 2))} %{over}",
-                         "Fine" if share <= FAILED_FINE else "Look closer")
-
-    def _memory_row(self) -> HealthRow:
-        state = "Look closer" if self._memory_trouble else ""
-        if self._peak is None:
-            return HealthRow("Graphics-card memory", "Not measured yet", state)
-        limit = self.spec.facts.get("memory_limit")
-        said = f"{_gib(self._peak)} of {_gib(self._card)} GiB" + (f", limit {_gib(limit)} GiB" if limit else "")
-        fit = self._kind_index("fit")
-        if fit is not None and fit in self._began:
-            said += ", during simulation"
-        return HealthRow("Graphics-card memory", said, state or "Fine")
-
-
 def pass_pace_words(seconds: float) -> str:
     """A pass's time: whole seconds under ten minutes ("74 seconds"), else as an epoch's is written ("63 minutes")."""
     if seconds < 600:
@@ -1476,12 +960,6 @@ def _due_words(due_from: datetime | None, due_by: datetime | None, now: datetime
     return f"should end between {date_text(due_from, now)} and {date_text(due_by, now)}"
 
 
-def _gib(value: float) -> str:
-    """A size in GiB to one decimal, a whole one written whole: "10.4", "16"."""
-    rounded = round(float(value), 1)
-    return number_text(int(rounded)) if rounded == int(rounded) else number_text(rounded)
-
-
 def _pace_words(seconds: float) -> str:
     """A pace's time: whole seconds under a minute, else whole minutes ("63 minutes")."""
     if seconds < 59.5:
@@ -1491,15 +969,6 @@ def _pace_words(seconds: float) -> str:
     return f"{count} {unit}{'' if count == 1 else 's'}"
 
 
-def _running_words(elapsed: timedelta) -> str:
-    """How long the run has run: whole hours from one hour ("65 hours"), as a shorter length is written below."""
-    seconds = elapsed.total_seconds()
-    if seconds >= 3600:
-        hours = math.floor(seconds / 3600)
-        return f"{hours} hour{'' if hours == 1 else 's'}"
-    return duration_text(seconds)
-
-
 def _quiet_words(seconds: float) -> str:
     """A silence's length: whole minutes under an hour, one at the least and 59 at the most; as a length is written
     above."""
@@ -1507,13 +976,3 @@ def _quiet_words(seconds: float) -> str:
         minutes = min(59, max(1, round(seconds / 60)))
         return f"{minutes} minute{'' if minutes == 1 else 's'}"
     return duration_text(seconds)
-
-
-def _span_words(least: float, most: float) -> str:
-    """A range of lengths in the unit of the shorter: "5 to 7 days", "3 to 4 hours", "40 to 55 minutes"; one number
-    when both come to it."""
-    unit, size = next((unit, size) for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60))
-                      if least >= size or unit == "minute")
-    low, high = max(1, round(least / size)), max(1, round(most / size))
-    plural = "" if high == 1 else "s"
-    return f"{low} {unit}{plural}" if low == high else f"{low} to {high} {unit}{plural}"

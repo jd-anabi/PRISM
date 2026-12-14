@@ -29,7 +29,7 @@ matplotlib.use("Agg")                                            # match the app
 import torch                                                      # noqa: E402
 from tqdm import tqdm                                             # noqa: E402
 
-from core.gui.run.model import RunModel, RunSpec, Stage, driving_row, fit_counter   # noqa: E402
+from core.gui.run.model import RunModel, RunSpec, driving_row   # noqa: E402
 from core.gui.streams import redirect_streams                     # noqa: E402
 from core.gui.vt import StreamRouter, parse_bar                   # noqa: E402
 from core.gui.worker import WorkerSignals                         # noqa: E402
@@ -523,21 +523,6 @@ def test_the_solver_step_iterator_closes_its_bar_when_the_consumer_raises():
 
     assert after == before, \
         f"the solver bar was stranded by the generator wrapper ({before} -> {after} live tqdm instances)"
-
-def test_the_fit_is_found_through_the_training_librarys_epoch_counter():
-    """THE REASON THE OLD CAPTION EXISTED, kept as a rule of the run's model. sbi's neural-network training --
-    hours of a multi-day build -- emits no tqdm bar at all, only a printed epoch counter (an overwrite-mode row,
-    pct and total both None). The only other live row is `Training neural posterior -- 0/1`, which is degenerate
-    and measures nothing. The model finds the fit through the counter: the fit begins, and the sentence counts its
-    epochs, where "no rows, just a bar" would say nothing for that whole phase."""
-    degenerate = parse_bar(("err", 0), 0, "Training neural posterior:   0%|  | 0/1 [00:00<?, ?it/s]")
-    epochs = parse_bar(("out", 0), 0, " Training neural network. Epochs trained: 812")
-    assert driving_row((degenerate, epochs)) is None, "a total=1 bar was allowed to measure the run"
-    assert fit_counter((degenerate, epochs)) == 812 and fit_counter((degenerate,)) is None
-    run, _clock = _model((Stage("Simulation", (), "Generating training data"),
-                          Stage("Fitting", ("simulation_complete",), "fit_epoch")))
-    run.rows((degenerate, epochs))
-    assert run.stage == "Fitting" and "epoch 812" in run.sentence(), (run.stage, run.sentence())
 
 def test_the_row_that_drives_is_the_largest_non_degenerate_total():
     """Largest total, not deepest. The per-time-segment bar wraps segs in {1,2,3}, so it is BOTH
