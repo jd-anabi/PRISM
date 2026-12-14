@@ -1373,43 +1373,68 @@ def test_only_a_press_by_the_keyboard_hands_it_on_to_the_next_step(tmp_path, mon
 
 # ── the second step: a prior comes into use when its run returns ──
 def _held_records():
-    """A configuration, a prior, a posterior and an observation, as stand-ins that say what a page reads of each."""
+    """A configuration of the typed model, a prior, a posterior and an observation, as stand-ins that say what a page
+    reads of each."""
     from core.config import bounds_folder
-    cfg = SimpleNamespace(model="NADROWSKI", sources={"bounds": str(bounds_folder("nadrowski") / "master.txt")},
+    cfg = SimpleNamespace(model=TYPED_MODEL, sources={"bounds": str(bounds_folder(TYPED_MODEL) / "master.txt")},
                           params_dict={},
                           rescale_params={}, force_params_dict={}, observation_mode="spontaneous",
                           check_unit_consistency=lambda: [])
     prior = SimpleNamespace(kind="prior", id="p_old", name="old_prior",
                             manifest=SimpleNamespace(
                                 created="2026-10-01T22:29:00+00:00",
-                                inputs={"bounds": {"path": "Models/nadrowski/bounds/master.txt"}},
+                                inputs={"bounds": {"path": f"Models/{TYPED_MODEL.lower()}/bounds/master.txt"}},
                                 config={"param_keys": ["k", "x_scale"]}))
     posterior = SimpleNamespace(kind="posterior", id="post_old", name="retrain")
     observation = SimpleNamespace(kind="observation", id="obs_old", name="cell_a")
     return cfg, prior, posterior, observation
 
 
-def _hold_listed(monkeypatch, screen, model: str = "NADROWSKI") -> None:
+def _hold_listed(monkeypatch, screen, model: str = TYPED_MODEL) -> None:
     """A draft of ``model`` held, trained for the usual experiment, as a test holds one, with step 1's form showing that
     model: listed for the test beside the typed model and Hopf, reading the typed model's experiments, and chosen, so
     that step 1 reads unchanged against it."""
-    hopf_listed(monkeypatch, *(() if model == "HOPF" else (model,)))
+    hopf_listed(monkeypatch, *(() if model in ("HOPF", TYPED_MODEL) else (model,)))
     first = screen.config_panel
     first.list_models()
     _pick(first.model_combo, model)
     install_draft(screen, sets_draft(model))
 
 
+def _the_kernels_stand_in(monkeypatch, stand_in) -> None:
+    """``stand_in`` as the typed model's prior runs: its build on the model's own kernel (``set_prior.build_set_prior``)
+    and, on the run's own thread, the load of a saved prior as the set training takes it
+    (``set_records.load_training_prior``). On the window's thread that load is the reading back of the prior a build
+    returned, which hands back what the stand-in returned, so that it comes into use as it was handed back."""
+    import threading
+    from core.SBI import set_prior, set_records
+    returned, release = {}, stand_in.release
+
+    def released(result=None):
+        returned[getattr(result, "id", "")] = result
+        release(result)
+
+    def load(store, cfg, ref, **kwargs):
+        if threading.current_thread() is threading.main_thread():
+            return returned.get(ref)
+        return stand_in(store, cfg, ref, **kwargs)
+
+    monkeypatch.setattr(stand_in, "release", released)
+    monkeypatch.setattr(set_prior, "build_set_prior", stand_in)
+    monkeypatch.setattr(set_records, "load_training_prior", load)
+
+
 @contextlib.contextmanager
 def _second_step(tmp_path, monkeypatch, *, held=True):
     """The second step in a whole window in sight, off the screen, on the test's own clock, its store the test's own:
-    a draft of Nadrowski held, trained for the usual experiment, as a test holds one, so that the step builds and
-    loads the prior of a built-in model, by today's prior stage; with ``held``, a configuration, a prior, a posterior and an
-    observation held; the master bounds file selected, the build shown, a name and a note typed, and the stage's build
-    a stand-in run: (window, screen, page, the stand-in run)."""
-    from core import orchestrator
+    a draft of the typed model held, trained for the usual experiment, its configurations made for the processor; with
+    ``held``, a configuration, a prior, a posterior and an observation held; the master bounds file selected, the build
+    shown, a name and a note typed, and the build on the model's own kernel and the load of a saved prior a stand-in run
+    (``_the_kernels_stand_in``): (window, screen, page, the stand-in run)."""
+    from core import cli, config
     from core.artifacts import ArtifactStore, use_store
     from tests._runs import StandIn
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window, screen, first = _shown_first_step(tmp_path)
         _hold_listed(monkeypatch, screen)
@@ -1426,7 +1451,7 @@ def _second_step(tmp_path, monkeypatch, *, held=True):
         page.names.note.setText("a second try")
         page.read_facts()
         stand_in = StandIn(word="Prior build")
-        monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+        _the_kernels_stand_in(monkeypatch, stand_in)
         yield window, screen, page, stand_in
 
 
@@ -1489,7 +1514,7 @@ def test_a_build_that_returns_its_prior_shows_its_own_figures_alone(tmp_path, mo
     has returned its prior: the page then shows the new prior's figures alone."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Build and release the posterior")
@@ -1501,7 +1526,7 @@ def test_a_build_that_returns_its_prior_shows_its_own_figures_alone(tmp_path, mo
         assert stand_in.started.wait(5)
         turn_until(app, lambda: stack.count() == 2)
         during = [stack.tabText(at) for at in range(stack.count())]
-        written = _prior_artifact(default_store(), _nad_cfg(), name="retrain_2").id
+        written = _prior_artifact(default_store(), typed_cfg(), name="retrain_2").id
         stand_in.release(SimpleNamespace(kind="prior", id=written, name="retrain_2",
                                          manifest=default_store().get("prior", written)))
         turn_until(app, lambda: not controller().is_live(), 10.0)
@@ -1518,7 +1543,7 @@ def test_a_prior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypatch)
     import threading
     from core.artifacts import default_store
     from core.gui.run import retry
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from core.gui.run.controller import controller
     from core.gui.run.model import RunSpec
     from tests._runs import turn_until
@@ -1534,17 +1559,17 @@ def test_a_prior_comes_into_use_only_when_its_run_returns(tmp_path, monkeypatch)
         page._main_clicked()
         assert stand_in.started.wait(5)
         args, kwargs = stand_in.calls[-1]
-        assert args[0] is candidate and args[1:] == (None, True)
+        assert args == (candidate,)
         assert session.cfg is old_cfg and session.inf_prior is old_prior
         assert not page.switch_button.isEnabled(), "the way to the other view stood open during the run"
-        written = _prior_artifact(default_store(), _nad_cfg(), name="retrain_2").id     # what the stage writes
+        written = _prior_artifact(default_store(), typed_cfg(), name="retrain_2").id     # what the stage writes
         later = screen.infer_panel
         assert not hasattr(later, "on_config_built"), "step 5 is still handed the configuration"
         later.read_facts()                                    # step 5 read once, before the prior comes back
         made = SimpleNamespace(kind="prior", id=written, name="retrain_2",
                                manifest=SimpleNamespace(
                                    created="2026-10-08T12:04:00+00:00",
-                                   inputs={"bounds": {"path": "Models/nadrowski/bounds/master.txt"}},
+                                   inputs={"bounds": {"path": f"Models/{TYPED_MODEL.lower()}/bounds/master.txt"}},
                                    config={"param_keys": ["k"] * 13}))
         taken = []
 
@@ -1674,6 +1699,45 @@ def test_step_two_offers_the_typed_models_own_bounds_files():
     assert Path(page.bounds_picker.base_path) == config.bounds_folder("HOPF")
 
 
+#: What the Prior and Training steps say first of a draft of a built-in model, as a test holds one.
+TODAYS_SAID = ("lock", "Blocked. Nadrowski is trained by today's design, which PRISM no longer trains: apply a model "
+                       "listed for the new design in step 1, Model and options.")
+
+
+@pytest.mark.parametrize("step", ["prior", "training"])
+def test_a_built_in_model_builds_loads_and_trains_nothing_and_says_so(step, tmp_path, monkeypatch):
+    """A draft of a built-in model, of today's design, which PRISM no longer trains, as a test holds one: the Prior step
+    in either view, and the Training step in either view, say so first, their button greyed with those words, and a
+    press starts nothing: the prior's build on a kernel, the load of a saved prior or posterior and the training are
+    never called, and nothing comes to be held."""
+    from core import cli, config
+    from core.artifacts import ArtifactStore, use_store
+    from core.gui.run.controller import controller
+    from core.SBI import set_average, set_prior, set_records
+    from tests._runs import StandIn
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
+    stand_in = StandIn(word="Any")
+    for module, name in ((set_prior, "build_set_prior"), (set_records, "load_training_prior"),
+                         (set_records, "load_set_posterior"), (set_average, "train_averaged_sets")):
+        monkeypatch.setattr(module, name, stand_in)
+    with use_store(ArtifactStore(tmp_path / "Artifacts")):
+        window, screen, _first = _shown_first_step(tmp_path)
+        install_draft(screen, todays_draft())
+        window.go_to("inference", step)
+        page = screen.prior_panel if step == "prior" else screen.posterior_panel
+        session = screen.session
+        for view in (("build", "saved") if step == "prior" else ("training", "load")):
+            page.show_view(view)
+            page.read_facts()
+            assert _facts(page)[0] == TODAYS_SAID, (view, _facts(page))
+            assert not page.foot.main_button.isEnabled(), view
+            assert page.foot.reason.text().startswith(
+                "Cannot start yet: this model is trained by today's design"), (view, page.foot.reason.text())
+            page.main_pressed()
+            assert not controller().is_live() and stand_in.calls == [], view
+        assert screen.session is session and session.inf_prior is None and session.posterior is None
+
+
 def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into_use(tmp_path, monkeypatch):
     """A build of a draft of the typed model runs the prior's build on the model's own kernel
     (``set_prior.build_set_prior``) on the configuration the press built, over the file selected, its settings under the
@@ -1681,7 +1745,7 @@ def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into
     model's set training takes it, with that configuration; the bounds file and the prior are remembered as the new
     design's; and "Before you start" says the prior is screened by the model's own simulator, before the build and of
     the prior made."""
-    from core import config, orchestrator
+    from core import config
     from core.artifacts import default_store
     from core.gui import remembered, settings
     from core.gui.run.controller import controller
@@ -1695,16 +1759,15 @@ def test_build_runs_the_screen_on_the_models_own_kernel_and_the_prior_comes_into
         assert SCREENED in _facts(page), _facts(page)
         page.names.name.setText("own_prior")
         page.read_facts()
-        stand_in, today = StandIn(word="Prior build"), StandIn(word="Prior build")
+        stand_in = StandIn(word="Prior build")
         monkeypatch.setattr(set_prior, "build_set_prior", stand_in)
-        monkeypatch.setattr(orchestrator, "build_prior", today)
         read, kept = [], set_records.load_training_prior
         monkeypatch.setattr(set_records, "load_training_prior",
                             lambda store, cfg, ref: (read.append((cfg, ref)), kept(store, cfg, ref))[1])
         page._main_clicked()
         assert controller().is_live() and stand_in.started.wait(5), page.foot.reason.text()
         (cfg,), kwargs = stand_in.calls[-1]
-        assert cfg is candidate and today.calls == []
+        assert cfg is candidate
         assert cfg.sources["bounds"] == str(config.bounds_folder(TYPED_MODEL) / "master_tier1.txt")
         assert (kwargs["name"], kwargs["if_name_taken"]) == ("own_prior", "unnamed")
         assert {"num_iterations", "global_batch_size", "n_max", "step", "stability_units", "min_cluster_size",
@@ -1846,15 +1909,16 @@ def test_a_saved_prior_of_the_model_loads_and_one_of_an_earlier_prism_or_another
 @contextlib.contextmanager
 def _second_step_with_the_ring(tmp_path, monkeypatch):
     """The second step in the whole program, whose ring follows the keyboard as it does for a person, in sight off the
-    screen and in front, on the test's own clock and its own store: the first step applied, a configuration, a prior, a
-    posterior and an observation held, the build shown on the master bounds file, a name typed, and the stage's build a
-    stand-in run: (window, screen, page, the stand-in run)."""
-    from core import orchestrator
+    screen and in front, on the test's own clock and its own store: the first step applied with the typed model, a
+    configuration, a prior, a posterior and an observation held, the build shown on the master bounds file, a name
+    typed, and the build on the model's own kernel a stand-in run: (window, screen, page, the stand-in run)."""
+    from core import cli, config
     from tests._fixtures import whole_program
     from tests._look_helpers import _settle
     from tests._runs import Clock, StandIn, at, controller_on
     from tests._window_helpers import in_front, shown_off_screen
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "Artifacts"))
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with whole_program() as (_app, window):
         controller_on(tmp_path, Clock(at(8, 12, 4)))
         shown_off_screen(window, 1300, 820)
@@ -1874,7 +1938,7 @@ def _second_step_with_the_ring(tmp_path, monkeypatch):
         page.names.name.setText("retrain_2")
         page.read_facts()
         stand_in = StandIn(word="Prior build")
-        monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+        _the_kernels_stand_in(monkeypatch, stand_in)
         with in_front(window):
             yield window, screen, page, stand_in
         window.hide()
@@ -2019,7 +2083,7 @@ def test_the_bounds_file_changed_reads_changed_not_applied(tmp_path, monkeypatch
         page.prior_picker.combo.addItem("old_prior", "p_old")
         page.prior_picker.restore_key("p_old")
         from core.config import bounds_folder
-        screen.session.cfg.sources = {"bounds": str(bounds_folder("nadrowski") / "master.txt")}
+        screen.session.cfg.sources = {"bounds": str(bounds_folder(TYPED_MODEL) / "master.txt")}
         page.redraw()
         assert _line(page, "prior") == ("", "") and page.nothing_to_apply() is True
         page.prior_picker.combo.addItem("other_prior", "p_two")
@@ -2034,13 +2098,13 @@ def test_a_load_that_fails_says_so_in_the_shared_question(tmp_path, monkeypatch)
     from core.artifacts import default_store
     from core.gui.run.controller import controller
     from core.refusals import Refusal
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Load and release the posterior")
     with _second_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
         held = screen.session.inf_prior
-        two = _prior_artifact(default_store(), _nad_cfg(), name="other_prior").id
+        two = _prior_artifact(default_store(), typed_cfg(), name="other_prior").id
         page.show_view("saved")
         page.prior_picker.refresh()
         page.prior_picker.restore_key(two)
@@ -2138,21 +2202,23 @@ def test_a_load_by_the_keyboard_hands_it_on_to_training_and_one_by_the_mouse_doe
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
-    from core import orchestrator
+    from core import cli, config
     from core.artifacts import ArtifactStore
     from core.gui import style
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._look_helpers import _arrive, _settle
     from tests._runs import StandIn, turn_until
     stand_in = StandIn(word="Prior load")
-    monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+    monkeypatch.setattr(set_records, "load_training_prior", stand_in)
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
         _hold_listed(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
-        store, cfg = ArtifactStore(tmp_path / "Artifacts"), _nad_cfg()
+        store, cfg = ArtifactStore(tmp_path / "Artifacts"), typed_cfg()
         one, two = (_prior_artifact(store, cfg, name=name).id for name in ("a_prior", "b_prior"))
         page.show_view("saved")
         page.prior_picker.refresh()
@@ -2160,10 +2226,11 @@ def test_a_load_by_the_keyboard_hands_it_on_to_training_and_one_by_the_mouse_doe
         page.prior_picker.restore_key(one)
         page.read_facts()
         said = page.prior_line.plain_text()
-        assert said.startswith("Made ") and said.endswith(", for Nadrowski: 13 parameters, built on master.txt."), said
+        assert said.startswith("Made ") and said.endswith(
+            f", for {chain.model_label(TYPED_MODEL)}: 13 parameters, built on master.txt."), said
         assert [row.sentence.plain_text() for row in page.foot.facts.rows()] == [
-            "Fine. Built on master.txt, the bounds file selected.",
-            "Information. No saved simulation set was made with this prior.", NO_PLAN]
+            "Fine. Built on master.txt, the bounds file selected.", SCREENED[1],
+            NO_PLAN]
         page.bounds_picker.restore_key("master_tier1.txt")
         page.read_facts()
         assert page.foot.facts.rows()[0].sentence.plain_text() == (
@@ -2211,21 +2278,23 @@ def test_a_press_that_starts_nothing_hands_no_keyboard_to_a_later_load(tmp_path,
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
-    from core import orchestrator
+    from core import cli, config
     from core.artifacts import ArtifactStore
     from core.gui import style
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._look_helpers import _arrive, _settle
     from tests._runs import StandIn, turn_until
     stand_in = StandIn(word="Prior load")
-    monkeypatch.setattr(orchestrator, "build_prior", stand_in)
+    monkeypatch.setattr(set_records, "load_training_prior", stand_in)
+    monkeypatch.setattr(cli, "detect_device", config.cpu_device)
     with _first_step_with_the_ring(tmp_path, monkeypatch) as (window, screen, first):
         _hold_listed(monkeypatch, screen)
         window.go_to("inference", "prior")
         _settle()
         page = screen.prior_panel
-        store, cfg = ArtifactStore(tmp_path / "Artifacts"), _nad_cfg()
+        store, cfg = ArtifactStore(tmp_path / "Artifacts"), typed_cfg()
         one, two = (_prior_artifact(store, cfg, name=name).id for name in ("a_prior", "b_prior"))
         held = SimpleNamespace(kind="posterior", id="post_old", name="retrain")
         screen.session.posterior = held
@@ -2256,12 +2325,12 @@ def test_a_press_that_starts_nothing_hands_no_keyboard_to_a_later_load(tmp_path,
 
 @pytest.mark.parametrize("load", ["returns its record", "fails"])
 def test_after_a_load_how_the_run_went_opens_no_run_of_another_record(load, tmp_path, monkeypatch):
-    """A build that finished leaves "How the run went" over its figure. A load of another prior that returns it closes
-    the build's figure and the link with it: the page shows the record loaded alone, and no run's page holds its figure.
-    A load that fails leaves the build's figure, the link, and the build's page holding that figure."""
+    """A build that finished leaves "How the run went" over its figure. A load of another prior, which draws nothing,
+    that returns it closes the build's figure and the link with it: no run's page holds a figure of another record. A
+    load that fails leaves the build's figure, the link, and the build's page holding that figure."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Build and release the posterior")
@@ -2275,7 +2344,7 @@ def test_after_a_load_how_the_run_went_opens_no_run_of_another_record(load, tmp_
         turn_until(app, lambda: not controller().is_live(), 10.0)
         _settle_events()
         assert [stack.tabText(i) for i in range(stack.count())] == ["Prior"] and link.isVisibleTo(page.figures)
-        two = _prior_artifact(default_store(), _nad_cfg(), name="other_prior").id
+        two = _prior_artifact(default_store(), typed_cfg(), name="other_prior").id
         page.show_view("saved")
         page.prior_picker.refresh()
         page.prior_picker.restore_key(two)
@@ -2283,8 +2352,6 @@ def test_after_a_load_how_the_run_went_opens_no_run_of_another_record(load, tmp_
         assert page.foot.main_button.isEnabled(), page.foot.reason.text()
         page.main_pressed()
         assert stand_in.started.wait(5)
-        stand_in.figure("Prior (loaded)")
-        turn_until(app, lambda: stack.count() == 2, 10.0)
         if load == "returns its record":
             stand_in.release(SimpleNamespace(kind="prior", id=two, name="other_prior", manifest=None))
         else:
@@ -2293,7 +2360,7 @@ def test_after_a_load_how_the_run_went_opens_no_run_of_another_record(load, tmp_
         _settle_events()
         shown = [stack.tabText(i) for i in range(stack.count())]
         if load == "returns its record":
-            assert shown == ["Prior (loaded)"] and not link.isVisibleTo(page.figures), shown
+            assert "Prior" not in shown and not link.isVisibleTo(page.figures), shown
             return
         assert shown == ["Prior"] and link.isVisibleTo(page.figures), shown
         link.click()
@@ -2301,23 +2368,17 @@ def test_after_a_load_how_the_run_went_opens_no_run_of_another_record(load, tmp_
         assert [stack.tabText(i) for i in range(stack.count()) if stack.isTabVisible(i)] == ["Prior"]
 
 
-def test_before_you_start_reads_the_history_the_sets_and_the_settings_in_the_build_view(tmp_path, monkeypatch):
-    """"Before you start" as the build view reads it, word for word: what the build costs, from the settings typed and
-    the candidate's step; how long the last build on this computer took, from the run history, said on the button too;
-    and the saved simulation set of the model, which a new prior cannot continue."""
+def test_before_you_start_reads_the_history_and_the_settings_in_the_build_view(tmp_path, monkeypatch):
+    """"Before you start" as the build view reads it, word for word: that the prior is screened by the model's own
+    simulator; what the build costs, from the settings typed and the candidate's step; and how long the last build on
+    this computer took, from the run history, said on the button too."""
     from datetime import datetime, timedelta, timezone
-    from core.artifacts import default_store, write_simulation_manifest
     from core.gui.run.controller import controller
-    from core.SBI.training_checkpoint import identity_digest
     from tests._fixtures import write_history
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         started = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
         write_history(controller().folder(), id="20261008T120000-prior-build", word="Prior build", name="retrain_1",
                       outcome="finished", started=started, ended=started + timedelta(seconds=92))
-        identity = {"format": "training-rows/2", "model": "NADROWSKI", "prior_fingerprint": "f" * 16, "n_runs": 4,
-                    "truncation": None}
-        write_simulation_manifest(default_store().kind_dir("simulation") / identity_digest(identity), identity,
-                                  batches_done=4, complete=True)
         rows = page.form.rows
         rows["num_iterations"].widget.setText("3")
         rows["sweep_batch"].widget.ticked_box.setChecked(False)
@@ -2327,26 +2388,25 @@ def test_before_you_start_reads_the_history_the_sets_and_the_settings_in_the_bui
         page.read_facts()
         said = [row.sentence.plain_text() for row in page.foot.facts.rows()]
         assert said == [
+            SCREENED[1],
             "Information. Tests 192 candidates (3 rounds of 64), each integrated over 80 steps, then walks outward "
             "until 100 stable sets are collected.",
             "Information. About a minute and a half: the last build on this computer took 1 min 32 s.",
-            "Information. A new prior cannot continue a saved simulation set: the saved set for this model was made "
-            "with another prior.",
             "Information. No plan. 4 settings differ from the usual: Sweep rounds 3 (usual 50); Candidates per round "
             "64 (usual automatic); Stable sets to collect 100 (usual 175,000); Stability test length 2 (usual "
             "1000)."], said
         assert page.foot.main_button.text() == "&Build a new prior (about a minute and a half)"
 
 
-def test_before_you_start_reads_the_record_and_its_sets_in_the_saved_view(tmp_path, monkeypatch):
+def test_before_you_start_reads_the_record_in_the_saved_view(tmp_path, monkeypatch):
     """"Before you start" as the saved view reads it, word for word: a saved prior built on the bounds file selected as
-    it was before that file was edited, its box no longer the file's, said as a load PRISM will refuse; and the saved
-    simulation set made with it, found by its fingerprint."""
+    it was before that file was edited, its box no longer the file's, said as a load PRISM will refuse; and that the
+    prior is screened by the model's own simulator."""
     import json
     from core.artifacts import default_store
-    from tests._fixtures import _nad_cfg, _prior_artifact, write_simulation_set
+    from tests._fixtures import _prior_artifact, typed_cfg
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        store, cfg = default_store(), _nad_cfg()
+        store, cfg = default_store(), typed_cfg()
         lows = [bounds[0] for _value, bounds in cfg.params_dict.values()]
         lows[0] = lows[0] * 2
         made = _prior_artifact(store, cfg, name="older_box", lows=lows).id
@@ -2354,9 +2414,6 @@ def test_before_you_start_reads_the_record_and_its_sets_in_the_saved_view(tmp_pa
         written = json.loads(manifest.read_text(encoding="utf-8"))
         written["inputs"]["bounds"]["sha256"] = "0" * 64           # the file it was built on, edited since
         manifest.write_text(json.dumps(written, indent=1), encoding="utf-8")
-        identity = {"format": "training-rows/2", "n_runs": 4, "truncation": None,
-                    "prior_fingerprint": store.get("prior", made).fingerprints["gmm"]}
-        write_simulation_set(store.kind_dir("simulation"), identity, 4, complete=True)
         page.show_view("saved")
         page.read_facts()
         page.prior_picker.restore_key(made)
@@ -2365,18 +2422,18 @@ def test_before_you_start_reads_the_record_and_its_sets_in_the_saved_view(tmp_pa
         assert said == [
             "Attention. Built on master.txt as it was then; the file has been edited since. Its parameters or their "
             "limits have changed with it, so PRISM will refuse the load.",
-            "Information. 1 saved simulation set was made with this prior; it holds 4 batches.", NO_PLAN], said
+            SCREENED[1], NO_PLAN], said
 
 
 @pytest.mark.parametrize("way", ["Back to the form", "the past view's way back"])
 def test_after_a_load_how_the_run_went_stays_away_until_a_build_ends(way, tmp_path, monkeypatch):
     """A load that returns its record withdraws "How the run went" whatever stands in the column as it starts. A load by
     code while the build's page is open leaves that page up, without the build's figure; its way back, "Back to the
-    form" or the past view's, gives the figures again, the loaded record's alone, with no link. The next build that ends
-    brings the link back, and "Back to the form" after it keeps it."""
+    form" or the past view's, gives the figures again, none, for a load draws nothing, and no link. The next build that
+    ends brings the link back, and "Back to the form" after it keeps it."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Build and release the posterior")
@@ -2386,7 +2443,8 @@ def test_after_a_load_how_the_run_went_stays_away_until_a_build_ends(way, tmp_pa
         def ran(figure, made):
             assert stand_in.started.wait(5)
             stand_in.started.clear()
-            stand_in.figure(figure)
+            if figure:
+                stand_in.figure(figure)
             stand_in.release(made)
             turn_until(app, lambda: not controller().is_live(), 10.0)
             _settle_events()
@@ -2396,9 +2454,9 @@ def test_after_a_load_how_the_run_went_stays_away_until_a_build_ends(way, tmp_pa
         assert link.isVisibleTo(page.figures)
         link.click()
         assert page.results.currentWidget() is page.run_view
-        two = _prior_artifact(default_store(), _nad_cfg(), name="other_prior").id
+        two = _prior_artifact(default_store(), typed_cfg(), name="other_prior").id
         assert page.load_record(two) is True
-        ran("Prior (loaded)", SimpleNamespace(kind="prior", id=two, name="other_prior", manifest=None))
+        ran(None, SimpleNamespace(kind="prior", id=two, name="other_prior", manifest=None))
         assert page.results.currentWidget() is page.run_view, "the load took the column"
         if way == "Back to the form":
             page.run_view.back_button.click()
@@ -2407,7 +2465,7 @@ def test_after_a_load_how_the_run_went_stays_away_until_a_build_ends(way, tmp_pa
             page.past_view.back.emit()
         _settle_events()
         assert page.results.currentWidget() is page.figures
-        assert [stack.tabText(i) for i in range(stack.count())] == ["Prior (loaded)"]
+        assert [stack.tabText(i) for i in range(stack.count())] == []
         assert not link.isVisibleTo(page.figures), f"the link came back by {way}"
         page.show_view("build")
         page.names.name.setText("retrain_3")
@@ -2457,13 +2515,13 @@ def test_a_load_by_code_reads_first_and_asks_nothing(tmp_path, monkeypatch):
     from core.artifacts import ArtifactStore, default_store
     from core.artifacts.store import StoreError
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     with _second_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
         store = default_store()
-        other_model = _prior_artifact(store, _nad_cfg(), name="of_hopf", model="HOPF").id
-        unreadable = _prior_artifact(store, _nad_cfg(), name="unreadable").id
+        other_model = _prior_artifact(store, typed_cfg(), name="of_hopf", model="HOPF", screen="kernel").id
+        unreadable = _prior_artifact(store, typed_cfg(), name="unreadable").id
         kept_get = ArtifactStore.get
 
         def get(held, kind, ref, *args, **kwargs):
@@ -2481,10 +2539,10 @@ def test_a_load_by_code_reads_first_and_asks_nothing(tmp_path, monkeypatch):
             assert page.prior_picker.key() == ref, "the load was refused before the facts were read"
             facts = [row.sentence.plain_text() for row in page.foot.facts.rows()]
             assert facts[0] == said and not page.foot.main_button.isEnabled(), facts
-        two = _prior_artifact(store, _nad_cfg(), name="other").id          # saved since the page last read its lists
+        two = _prior_artifact(store, typed_cfg(), name="other").id          # saved since the page last read its lists
         forget_asked()
         assert page.load_record(two) is True and all_asked() == []
-        assert stand_in.started.wait(5) and stand_in.calls[-1][0][1:] == (two, False)
+        assert stand_in.started.wait(5) and stand_in.calls[-1][0][2:] == (two,)
         stand_in.release(SimpleNamespace(kind="prior", id=two, name="other", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert screen.session.inf_prior.id == two and page.view == "saved"
@@ -2498,12 +2556,12 @@ def test_a_load_by_code_while_a_run_is_live_lists_nothing_and_starts_nothing(tmp
     starts nothing; the build goes on as it was."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Build and release the posterior")
     with _second_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        saved = _prior_artifact(default_store(), _nad_cfg(), name="saved_before").id
+        saved = _prior_artifact(default_store(), typed_cfg(), name="saved_before").id
         page.main_pressed()
         assert stand_in.started.wait(5)
         listed = []
@@ -2523,7 +2581,7 @@ def test_the_two_lists_are_read_again_at_check_again_and_at_the_show_and_not_as_
     prior saved ends "No prior is saved yet" as the page is shown again."""
     import shutil
     from core.artifacts import default_store
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._look_helpers import _settle
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         folder = tmp_path / "bounds"
@@ -2543,7 +2601,7 @@ def test_the_two_lists_are_read_again_at_check_again_and_at_the_show_and_not_as_
         none_saved = "Error. No prior is saved yet: build one with 'Build a new prior instead…'."
         assert none_saved in said(), said()
         shutil.copyfile(folder / "master.txt", folder / "added.txt")
-        first = _prior_artifact(default_store(), _nad_cfg(), name="from_the_command_line").id
+        first = _prior_artifact(default_store(), typed_cfg(), name="from_the_command_line").id
         page.read_timer.timeout.emit()                   # the reading after an edit
         assert "added.txt" not in listed(files) and first not in listed(priors), "the edit's reading read a list"
         window.go_to("home")
@@ -2554,7 +2612,7 @@ def test_the_two_lists_are_read_again_at_check_again_and_at_the_show_and_not_as_
         assert none_saved not in said() and "Error. Choose a saved prior." in said(), said()
         assert page.bounds_picker.key() == "master.txt" and page.prior_picker.key() == ""
         shutil.copyfile(folder / "master.txt", folder / "another.txt")
-        later = _prior_artifact(default_store(), _nad_cfg(), name="written_later").id
+        later = _prior_artifact(default_store(), typed_cfg(), name="written_later").id
         page.foot.check_again.click()
         assert "another.txt" in listed(files) and later in listed(priors), (listed(files), listed(priors))
         assert page.bounds_picker.key() == "master.txt" and page.prior_picker.key() == ""
@@ -2586,14 +2644,12 @@ def test_the_page_shown_again_during_a_run_reads_neither_list_until_it_ends(tmp_
         assert {"bounds", "prior"} <= set(listed), listed
 
 
-@pytest.mark.parametrize("then", ["another model applied", "a prior built for it on limits typed by hand"])
-def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_with(then, tmp_path, monkeypatch):
-    """The bounds file a draft of Nadrowski, as a test holds one, came into use on is held in this session with the
-    model it came into use with. Another model applied after it, or a prior built for that model on limits typed by
-    hand, change nothing of it: that model says nothing of the file, and the model the file came into use with gives it
-    back. What is written is the model applied last, the file that came into use and the prior last in use (limits
-    typed by hand are no file), never under the keys an older build's Prior step wrote; so at the next launch the file
-    waits for the model applied last, and the draft of Nadrowski does not have it back."""
+def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_with(tmp_path, monkeypatch):
+    """The bounds file a draft of the typed model came into use on is held in this session with the model it came into
+    use with. Another model applied after it changes nothing of it: that model says nothing of the file, and the model
+    the file came into use with gives it back. What is written is the model applied last, the file that came into use
+    and the prior last in use, never under the keys an older build's Prior step wrote; so at the next launch the file
+    waits for the model applied last, and the draft of the typed model does not have it back."""
     from core.gui import settings as st
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
     from core.gui.run.controller import controller
@@ -2612,27 +2668,13 @@ def test_the_bounds_file_remembered_comes_back_with_the_model_it_came_into_use_w
         _settle()
         assert first.apply_quietly("HOPF", {})
         assert page.bounds_picker.key() == "" and page.gone_line.isHidden()
-        if then == "another model applied":
-            _hold_listed(monkeypatch, screen)
-            assert page.bounds_picker.key() == "master.txt", "the file a build came into use on was not given back"
-            assert first.apply_quietly("HOPF", {})
-        else:
-            window.go_to("inference", "prior")
-            _settle()
-            page.show_view("build")
-            page.bounds_picker.restore_key("cell.txt")
-            page.typed_tick.setChecked(True)
-            page.names.name.setText("hopf_typed")
-            page.read_facts()
-            assert page.foot.main_button.isEnabled(), page.foot.reason.text()
-            page.main_pressed()
-            assert stand_in.started.wait(5)
-            stand_in.release(SimpleNamespace(kind="prior", id="p_hopf", name="hopf_typed", manifest=None))
-            turn_until(app, lambda: not controller().is_live(), 10.0)
+        _hold_listed(monkeypatch, screen)
+        assert page.bounds_picker.key() == "master.txt", "the file a build came into use on was not given back"
+        assert first.apply_quietly("HOPF", {})
         qs = st.settings()
         qs.sync()
         written = [qs.value(key) for key in (SETS_MODEL_KEY, SETS_BOUNDS_KEY, SETS_PRIOR_KEY)]
-        assert written == ["HOPF", "master.txt", "p_new" if then == "another model applied" else "p_hopf"], written
+        assert written == ["HOPF", "master.txt", "p_new"], written
         assert [qs.value(key) for key in ("inference_prior/bounds", "inference_prior/bounds_model",
                                           "inference_prior/prior")] == [None] * 3, "an older build's keys were written"
     again = build_inference()
@@ -2677,13 +2719,13 @@ def test_the_prior_step_says_step_ones_changes_not_applied_and_never_its_own(tmp
     not applied, "Before you start" on Prior says so in both views, with the model the run uses, and blocks nothing; a
     change of Prior's own, which its row and the rail say, is no line of its facts."""
     pending = ("Attention. Step 1, Model and options, has changes that are not applied. This run uses what is in use: "
-               "Nadrowski.")
+               f"{chain.model_label(TYPED_MODEL)}.")
     with _second_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
         def said():
             return [row.sentence.plain_text() for row in page.foot.facts.rows() if row.kind == "warn"]
 
         assert pending not in said() and screen.pending() == frozenset(), said()
-        screen.config_panel.model_combo.setCurrentText(TYPED_MODEL)
+        screen.config_panel.model_combo.setCurrentText("HOPF")
         assert screen.pending() == {"model"}, screen.pending()
         for view in ("build", "saved"):
             page.show_view(view)
@@ -2692,7 +2734,7 @@ def test_the_prior_step_says_step_ones_changes_not_applied_and_never_its_own(tmp
         page.show_view("build")
         page.redraw()
         assert page.foot.main_button.isEnabled(), page.foot.reason.text()
-        screen.config_panel.model_combo.setCurrentText("NADROWSKI")
+        screen.config_panel.model_combo.setCurrentText(TYPED_MODEL)
         page.bounds_picker.restore_key("master_tier1.txt")
         page.redraw()
         assert screen.pending() == {"prior"}, screen.pending()
@@ -2706,7 +2748,7 @@ def test_after_a_load_a_build_that_ends_badly_gives_how_the_run_went_back_at_bac
     "Back to the form", which then shows the link to it."""
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _prior_artifact, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     choose(monkeypatch, words="Build and release the posterior")
@@ -2717,7 +2759,7 @@ def test_after_a_load_a_build_that_ends_badly_gives_how_the_run_went_back_at_bac
         stand_in.started.clear()
         stand_in.release(SimpleNamespace(kind="prior", id="p_new", name="retrain_2", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
-        two = _prior_artifact(default_store(), _nad_cfg(), name="other_prior").id
+        two = _prior_artifact(default_store(), typed_cfg(), name="other_prior").id
         assert page.load_record(two) is True and stand_in.started.wait(5)
         stand_in.started.clear()
         stand_in.release(SimpleNamespace(kind="prior", id=two, name="other_prior", manifest=None))
@@ -2745,13 +2787,13 @@ def test_a_bounds_file_edited_since_it_came_into_use_can_be_applied_again(tmp_pa
     from core import config
     from core.artifacts import default_store
     from core.gui.run.controller import controller
-    from tests._fixtures import _nad_cfg, _prior_artifact, inputs_of_your_own
+    from tests._fixtures import _prior_artifact, inputs_of_your_own, typed_cfg
     from tests._runs import turn_until
     app = qt_app()
     inputs_of_your_own(monkeypatch, tmp_path / "inputs")
-    path = config.bounds_folder("NADROWSKI") / "master.txt"
+    path = config.bounds_folder(TYPED_MODEL) / "master.txt"
     with _second_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        made = _prior_artifact(default_store(), _nad_cfg(), name="on_the_file").id
+        made = _prior_artifact(default_store(), typed_cfg(), name="on_the_file").id
         page.main_pressed()
         assert stand_in.started.wait(5)
         stand_in.started.clear()
@@ -2774,7 +2816,7 @@ def test_a_bounds_file_edited_since_it_came_into_use_can_be_applied_again(tmp_pa
         candidate = page._candidate
         page.main_pressed()
         assert stand_in.started.wait(5)
-        assert stand_in.calls[-1][0][0] is candidate and stand_in.calls[-1][0][1:] == (made, False)
+        assert stand_in.calls[-1][0][1] is candidate and stand_in.calls[-1][0][2:] == (made,)
         stand_in.release(SimpleNamespace(kind="prior", id=made, name="on_the_file", manifest=None))
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert screen.session.cfg is candidate and _line(page, "bounds") == ("", "")
@@ -2801,42 +2843,6 @@ def test_a_bounds_file_edited_since_it_came_into_use_can_be_applied_again(tmp_pa
 def _held_posterior():
     """A posterior held, as a stand-in that says what a page reads of one."""
     return SimpleNamespace(kind="posterior", id="post_old", name="retrain", manifest=None)
-
-
-@contextlib.contextmanager
-def _third_step(tmp_path, monkeypatch, *, held=True, name="retrain_2"):
-    """The third step in a whole window in sight, off the screen, on the test's own clock, its store the test's own: a
-    draft of today's design held, Nadrowski's, as a test holds one (step 1 reads changed against it, for it names no
-    experiment); a real prior of the master bounds file in use, with its configuration, the Prior page showing that
-    file; with ``held``, a posterior and an observation held too; a name and a note typed, the page read, and the
-    stage's training a stand-in run: (window, screen, page, the stand-in run). Its load view loads a posterior of
-    today's design, as the page still loads one for such a draft."""
-    from core import orchestrator
-    from core.artifacts import ArtifactStore, default_store, use_store
-    from tests._fixtures import _nad_cfg, _prior_artifact
-    from tests._runs import StandIn
-    with use_store(ArtifactStore(tmp_path / "Artifacts")):
-        window, screen, first = _shown_first_step(tmp_path)
-        _hold_listed(monkeypatch, screen)
-        install_draft(screen, todays_draft())
-        cfg = _nad_cfg()
-        made = _prior_artifact(default_store(), cfg, name="retrain_prior").id
-        prior = default_store().load_prior(cfg, made)
-        session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
-        if held:
-            _cfg, _prior, _posterior, observation = _held_records()
-            session.posterior, session.observation = _held_posterior(), observation
-        screen.session = session
-        screen.prior_panel.bounds_picker.restore_key("master.txt")
-        screen.refresh_gates()
-        window.go_to("inference", "training")
-        page = screen.posterior_panel
-        page.names.name.setText(name)
-        page.names.note.setText("a second try")
-        page.read_facts()
-        stand_in = StandIn(word="Training")
-        monkeypatch.setattr(orchestrator, "build_posterior", stand_in)
-        yield window, screen, page, stand_in
 
 
 @contextlib.contextmanager
@@ -3254,8 +3260,8 @@ def test_a_load_by_code_while_a_run_is_live_changes_nothing(step, tmp_path, monk
     from core.gui.run.controller import controller
     from tests._runs import running, turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        trained, _narrowed = _saved_posteriors(page)
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
+        trained, _narrowed = _saved_set_posteriors(page)
         if step == "prior":
             page = screen.prior_panel
             picker, ref, view = page.prior_picker, screen.session.inf_prior.id, "build"
@@ -3326,28 +3332,6 @@ def _an_observation(name="cell_a") -> str:
     return w.id
 
 
-def _saved_posteriors(page) -> tuple:
-    """Two posteriors in the store in use, made for the configuration in use and trained with the prior in use: one a
-    training's, "retrain", and one a narrowing round's, "retrain_round1", narrowed around the observation cell_b, which
-    is not the observation the session holds: their ids."""
-    from core.artifacts import default_store
-    from core.SBI import reparam, truncate
-    from core.SBI.training_checkpoint import bijection_probe
-    from tests._fixtures import _posterior_artifact
-    cfg, prior = page.session.cfg, page.session.inf_prior
-    count = len(cfg.params_dict) + len(cfg.rescale_params)
-    probe = bijection_probe(reparam.build_inferred_bijection(cfg, log_params=[]), count)
-    region = truncate.TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=count, V=None, probe=probe,
-                                       x_obs_digest="d" * 16)
-    training = {("training",): {"epochs_trained": 131, "n_runs": 5000, "run_size": 64, "hidden_features": 128,
-                                "num_transforms": 8}}
-    trained = _posterior_artifact(default_store(), cfg, name="retrain", parents={"prior": prior.id}, over=training).id
-    narrowed = _posterior_artifact(default_store(), cfg, name="retrain_round1", amortized=False, region=region,
-                                   parents={"prior": prior.id, "observation": _an_observation("cell_b")},
-                                   over=training).id
-    return trained, narrowed
-
-
 def _saved_set_posteriors(page) -> tuple:
     """Two posteriors trained on sets of recordings in the store in use, for the configuration in use and trained with
     the prior in use, for the usual experiment: one a training's, "retrain", and one a narrowing round's,
@@ -3365,21 +3349,6 @@ def _saved_set_posteriors(page) -> tuple:
 def _to_the_load_view(page) -> None:
     page.show_view("load")
     page.read_facts()
-
-
-def _the_stage_loads(monkeypatch) -> list:
-    """The training stage stood in for by the store's own load of a posterior, with the consent the call hands it: what
-    each call was handed, in a list."""
-    from core import orchestrator
-    from core.artifacts import default_store
-    calls = []
-
-    def stage(cfg, prior, ref, train_new, **kwargs):
-        calls.append(((cfg, prior, ref, train_new), kwargs))
-        return default_store().load_posterior(cfg, ref, accept=kwargs.get("accept"))
-
-    monkeypatch.setattr(orchestrator, "build_posterior", stage)
-    return calls
 
 
 def test_the_saved_posterior_list_says_what_it_holds(tmp_path, monkeypatch):
@@ -3451,9 +3420,9 @@ def test_a_narrowed_posterior_asks_before_it_loads_and_a_consent_is_never_kept(t
     from core.gui.run.controller import controller
     from tests._runs import turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        trained, narrowed = _saved_posteriors(page)
-        calls = _the_stage_loads(monkeypatch)
+    with _set_third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        calls = _the_set_loads(monkeypatch)
         session = screen.session
         held = (session.cfg, session.inf_prior, session.posterior, session.observation)
         _to_the_load_view(page)
@@ -3469,8 +3438,8 @@ def test_a_narrowed_posterior_asks_before_it_loads_and_a_consent_is_never_kept(t
         page._main_clicked()
         turn_until(app, lambda: not controller().is_live() and calls, 10.0)
         (args, kwargs), = calls
-        assert args == (held[0], held[1], narrowed, False) and kwargs["accept"] == Accept(truncated=True)
-        assert session.posterior.id == narrowed and session.posterior.posterior.truncation is not None
+        assert args[1:] == (held[0], narrowed) and kwargs["accept"] == Accept(truncated=True)
+        assert session.posterior.id == narrowed and session.posterior.region is not None
         forget_asked()
         choose(monkeypatch, words="Cancel")
         page.post_picker.restore_key(trained)
@@ -3580,9 +3549,9 @@ def test_a_load_by_code_selects_reads_and_asks_as_the_press_does(tmp_path, monke
     from core.gui.run.controller import controller
     from tests._runs import turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        calls = _the_stage_loads(monkeypatch)
-        trained, narrowed = _saved_posteriors(page)          # saved after the page last read its list
+    with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
+        calls = _the_set_loads(monkeypatch)
+        trained, narrowed = _saved_set_posteriors(page)      # saved after the page last read its list
         assert page.view == "training"
         assert page.load_record(trained) is True
         turn_until(app, lambda: not controller().is_live() and calls, 10.0)
@@ -3605,10 +3574,14 @@ def test_a_load_that_ends_any_way_but_well_leaves_the_posterior_held(end, tmp_pa
     configuration, the prior, the posterior and the observation held are the very objects they were, the rail, Home
     and "In use" say what they said, and the posterior last in use is still the one remembered."""
     from core.gui import settings as st
-    from core.gui.remembered import POSTERIOR_KEY, put
-    with _third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        put(POSTERIOR_KEY, "post_old")
-        trained, _narrowed = _saved_posteriors(page)
+    from core.gui.remembered import SETS_POSTERIOR_KEY, put
+    from core.SBI import set_records
+    from tests._runs import StandIn
+    with _set_third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
+        put(SETS_POSTERIOR_KEY, "post_old")
+        trained, _narrowed = _saved_set_posteriors(page)
+        loads = StandIn(word="Posterior load")
+        monkeypatch.setattr(set_records, "load_set_posterior", loads)
         screen.refresh_gates()                           # the observation the records were written beside is listed
         _to_the_load_view(page)
         page.post_picker.restore_key(trained)
@@ -3618,8 +3591,7 @@ def test_a_load_that_ends_any_way_but_well_leaves_the_posterior_held(end, tmp_pa
         home = window.part("home")
         said = (screen.step_states(), page.in_use.line_text(), page.in_use.sentence.plain_text(),
                 window.shell.rail.row("training").accessibleName())
-        stand_in.word = "Posterior load"
-        _press_the_load_and_end(page, stand_in, end, monkeypatch)
+        _press_the_load_and_end(page, loads, end, monkeypatch)
         assert screen.session is session
         assert all(now is then for now, then in zip((session.cfg, session.inf_prior, session.posterior,
                                                      session.observation), held)), end
@@ -3628,7 +3600,7 @@ def test_a_load_that_ends_any_way_but_well_leaves_the_posterior_held(end, tmp_pa
         assert home is window.part("home") and page.results.currentWidget() is page.figures, end
         qs = st.settings()
         qs.sync()
-        assert qs.value(POSTERIOR_KEY) == "post_old", end
+        assert qs.value(SETS_POSTERIOR_KEY) == "post_old", end
         assert page.post_picker.key() == trained, end
 
 
@@ -3637,12 +3609,16 @@ def test_loading_a_posterior_while_one_is_held_asks_nothing(tmp_path, monkeypatc
     the load, the loaded one comes into use only as its run returns it, is remembered, and the list is moved to it at
     the run's end; "In use" names it from its record, and the way to Checks stands. The observation held stays."""
     from core.gui import settings as st
-    from core.gui.remembered import POSTERIOR_KEY
+    from core.gui.remembered import SETS_POSTERIOR_KEY
     from core.gui.run.controller import controller
-    from tests._runs import turn_until
+    from core.gui.step_facts import SET_IN_USE_TEXT
+    from core.SBI import set_records
+    from tests._runs import StandIn, turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        trained, narrowed = _saved_posteriors(page)
+    with _set_third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        loads = StandIn(word="Posterior load")
+        monkeypatch.setattr(set_records, "load_set_posterior", loads)
         session = screen.session
         old, observation = session.posterior, session.observation
         _to_the_load_view(page)
@@ -3651,23 +3627,22 @@ def test_loading_a_posterior_while_one_is_held_asks_nothing(tmp_path, monkeypatc
         listed, refresh = [], page.post_picker.refresh
         monkeypatch.setattr(page.post_picker, "refresh", lambda: (listed.append(controller().is_live()), refresh())[1])
         page._main_clicked()
-        assert all_asked() == [] and stand_in.started.wait(5)
+        assert all_asked() == [] and loads.started.wait(5)
         assert session.posterior is old and page.results.currentWidget() is page.figures
         assert not page.switch_button.isEnabled(), "the way to the other view stood open during the load"
         page.post_picker.restore_key(narrowed)            # a choice moved during the load is not what it loaded
-        from core.artifacts import default_store
-        loaded = default_store().load_posterior(session.cfg, trained)
-        stand_in.release(loaded)
+        loaded = _set_loaded(trained)
+        loads.release(loaded)
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert session.posterior is loaded and session.observation is observation
         assert page.post_picker.key() == trained, "the list was not moved to the posterior loaded"
         assert listed and not any(listed), ("the list was read while the load was live", listed)
         qs = st.settings()
         qs.sync()
-        assert qs.value(POSTERIOR_KEY) == trained
+        assert qs.value(SETS_POSTERIOR_KEY) == trained
         assert page.in_use.line_text() == "In use: retrain"
-        assert page.in_use.sentence.plain_text() == (
-            "131 epochs, network 128 by 8, on 320,000 simulations, prior retrain_prior. Saved as a record.")
+        assert page.in_use.sentence.plain_text() == SET_IN_USE_TEXT.format("One training", "development",
+                                                                          "retrain_prior")
         assert not page.next_button.isHidden() and page.next_button.text() == "Go to Checks"
         assert page.foot.reason.text() == "Nothing to apply: these choices are in use."
         page.post_picker.restore_key(narrowed)
@@ -3680,34 +3655,35 @@ def test_the_stop_and_end_of_a_posterior_load_say_what_is_true_of_the_page(tmp_p
     posterior held stays in use; a load finished shows the record loaded, "How the run went" away, and says it in "In
     use", a narrowing round's said to be one."""
     from core.gui.run.controller import controller
-    from tests._runs import turn_until
+    from core.gui.step_facts import SET_IN_USE_TEXT
+    from core.SBI import set_records
+    from tests._runs import StandIn, turn_until
     app = qt_app()
-    with _third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
-        trained, narrowed = _saved_posteriors(page)
+    with _set_third_step(tmp_path, monkeypatch) as (window, screen, page, stand_in):
+        trained, narrowed = _saved_set_posteriors(page)
+        loads = StandIn(word="Posterior load")
+        monkeypatch.setattr(set_records, "load_set_posterior", loads)
         held = screen.session.posterior
         _to_the_load_view(page)
         page.post_picker.restore_key(narrowed)
         page.read_facts()
         choose(monkeypatch, words="Load this posterior")
-        stand_in.word = "Posterior load"
         page._main_clicked()
-        assert stand_in.started.wait(5) and page.results.currentWidget() is page.figures
+        assert loads.started.wait(5) and page.results.currentWidget() is page.figures
         forget_asked()
         controller().request_stop()
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert all_asked() == [] and screen.session.posterior is held
         assert page.results.currentWidget() is page.figures
         page._main_clicked()
-        from core.artifacts import Accept, default_store
-        loaded = default_store().load_posterior(screen.session.cfg, narrowed, accept=Accept(truncated=True))
-        turn_until(app, lambda: controller().is_live() and len(stand_in.calls) == 2, 10.0)
-        stand_in.release(loaded)
+        loaded = _set_loaded(narrowed)
+        turn_until(app, lambda: controller().is_live() and len(loads.calls) == 2, 10.0)
+        loads.release(loaded)
         turn_until(app, lambda: not controller().is_live(), 10.0)
         assert page.results.currentWidget() is page.figures and not page.run_view.how_link.isVisibleTo(page.figures)
         assert page.in_use.line_text() == "In use: retrain_round1"
-        assert page.in_use.sentence.plain_text() == (
-            "131 epochs, network 128 by 8, on 320,000 simulations, prior retrain_prior. From a narrowing round. Saved "
-            "as a record.")
+        assert page.in_use.sentence.plain_text() == SET_IN_USE_TEXT.format("Narrowed", "development",
+                                                                          "retrain_prior")
 
 
 def _set_loaded(ident: str):
@@ -3722,14 +3698,18 @@ def _set_loaded(ident: str):
 
 
 def _the_set_loads(monkeypatch) -> list:
-    """The load of a set posterior stood in for by a reading of its record (``_set_loaded``): what each call was
-    handed, in a list."""
+    """The load of a set posterior stood in for by a reading of its record (``_set_loaded``), refusing a narrowed one
+    without the consent to read it as the loader does: what each call was handed, in a list."""
+    from core.refusals import Refusal
     from core.SBI import set_records
     calls = []
 
     def load(store, cfg, ref, **kwargs):
         calls.append(((store, cfg, ref), kwargs))
-        return _set_loaded(ref)
+        loaded, accept = _set_loaded(ref), kwargs.get("accept")
+        if loaded.region is not None and not getattr(accept, "truncated", False):
+            raise Refusal(f"Posterior '{loaded.name}' is narrowed.", field="accept_truncated")
+        return loaded
 
     monkeypatch.setattr(set_records, "load_set_posterior", load)
     return calls
@@ -3838,24 +3818,6 @@ def test_a_posterior_a_narrowing_round_brings_moves_the_list_and_leaves_nothing_
         with running(window.panel(InferPanel)):
             pass
         assert page.post_picker.key() == trained and screen.pending() == {"training"}, "the end of a run undid a choice"
-
-
-def test_a_posterior_saved_while_the_page_is_hidden_is_listed_when_it_is_shown(tmp_path, monkeypatch):
-    """The load view shown again with nothing owed lists the saved posteriors again, so that one saved meanwhile by
-    another program, of which the window heard nothing, is offered."""
-    from tests._fixtures import _posterior_artifact
-    from tests._look_helpers import _settle
-    with _third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        trained, _narrowed = _saved_posteriors(page)
-        _to_the_load_view(page)
-        window.go_to("inference", "prior")
-        _settle()
-        from core.artifacts import default_store
-        later = _posterior_artifact(default_store(), page.session.cfg, name="saved_meanwhile").id
-        assert not page.stale and page.post_picker.combo.findData(later) < 0
-        window.go_to("inference", "training")
-        _settle()
-        assert page.post_picker.combo.findData(later) >= 0, "a posterior saved meanwhile was not listed"
 
 
 @pytest.mark.parametrize("gone", [False, True], ids=["still listed", "no longer listed"])

@@ -24,9 +24,8 @@ name whatever the file's order: a build runs ``core.SBI.set_prior.build_set_prio
 and the prior it makes, like a saved one, comes into use read as the model's set training takes it
 (``set_records.load_training_prior``), which refuses a prior made by an earlier PRISM; a saved prior of the model that
 an earlier PRISM made is said to be one, and not loaded. The set path is imported only as such a build or load runs.
-A built-in model's prior, which only a test's draft asks for now, is built and loaded by today's prior stage. The
-bounds file and the prior that came into use are remembered for the new design, a draft that trains for an experiment;
-a draft of today's design, which no press of the window applies any more and only a test holds, remembers neither.
+A built-in model, which only a test's draft holds now, is of today's design, which PRISM no longer trains: the step
+says so, and builds and loads nothing for it. The bounds file and the prior that came into use are remembered.
 """
 import math
 import sys
@@ -36,15 +35,16 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
 
-from core import config, orchestrator
+from core import config
 from core.artifacts import default_store
 from core.artifacts.earlier import refused_as_earlier, todays_design
 from core.artifacts.provenance import file_ref
 from core.Helpers import file_manager
 from core.refusals import Refusal, default_clause, require_at_least, require_positive
-from core.SBI import set_models, training_checkpoint
+from core.SBI import set_models
 
 from ... import plans, record_words, settings, style, texts
+from ...chain import model_label
 from ...reported import reported
 from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
@@ -104,9 +104,10 @@ BUILD_TITLE, BUILD_RELEASE = "Build a new prior?", "Build and release the poster
 RELEASE_TEXT = ("This session holds {}. {} to the prior in use, so another prior releases {} once it {}. {} in Records "
                 "and can be loaded again.")
 
-# THE SEVEN SETTINGS OF A BUILD, in the order the stage checks them: the field key, which is also build_prior's
-# keyword, and the rule's floor, an int for require_at_least, None for require_positive. ONE table, read by the line
-# under each field as it is typed and at the press, so the two can never name different limits.
+# THE SEVEN SETTINGS OF A BUILD, in the order the build checks them: the field key, which is also the build's keyword
+# but for the three ``_KERNEL_KEYWORDS`` names, and the rule's floor, an int for require_at_least, None for
+# require_positive. ONE table, read by the line under each field as it is typed and at the press, so the two can never
+# name different limits.
 _KNOB_RULES = (
     ("num_iterations", 1),
     ("sweep_batch", 0),                      # a TYPED 0 = follow the hardware batch, as "Automatic" does
@@ -358,6 +359,13 @@ class PriorPanel(StepPage):
         as its set training takes it. False for a built-in model, and with nothing applied."""
         return set_models.is_typed(getattr(self._draft(), "model", None))
 
+    def _todays_model(self) -> str:
+        """The model applied, as a sentence names it, when it is a built-in model, of today's design, which PRISM no
+        longer trains, so that the step builds and loads nothing for it; "" for a typed model and with nothing
+        applied."""
+        draft = self._draft()
+        return "" if draft is None or self._on_its_kernel() else model_label(getattr(draft, "model", ""))
+
     def _held(self) -> tuple:
         """The configuration and the prior the step holds, or ``(None, None)``: the one is held only with the other."""
         session = getattr(self._screen, "session", None)
@@ -568,14 +576,13 @@ class PriorPanel(StepPage):
         return prior_facts(
             view=self.view, needs=self._draft() is None, bounds_error=bounds_error, bounds_blocks=bounds_blocks,
             prior_error=prior_error, prior_blocks=prior_blocks, record_model=read.get("record_model"),
-            model=getattr(self._draft(), "model", None), own_screen=self._on_its_kernel(),
+            model=getattr(self._draft(), "model", None), own_screen=self._on_its_kernel(), todays=self._todays_model(),
             built_on=read.get("built_on"),
             selected=_named(self.bounds_picker.key()),
             edited=read.get("edited", False),
-            same_box=read.get("same_box", True), sets_of_prior=read.get("sets_of_prior"),
+            same_box=read.get("same_box", True),
             rounds=values["num_iterations"] if cost_ok else None, batch=batch if cost_ok else None,
-            stable=values["max_sets"] if cost_ok else None, steps=steps, took=self._took,
-            sets_for_model=read.get("sets_for_model", 0), attention=self._attention(),
+            stable=values["max_sets"] if cost_ok else None, steps=steps, took=self._took, attention=self._attention(),
             others_pending=self._others_pending(), name_facts=names, field_facts=field_facts,
             plan_lines=self.plan_lines())
 
@@ -621,8 +628,7 @@ class PriorPanel(StepPage):
     def read_disk(self) -> None:
         """The two lists read again, but at the reading after the typing stops; the candidate the press would hand the
         run, built once for each bounds file as it stands and each draft; what it is; and, for the view shown, the saved
-        prior's record and the simulation sets made with it, or how long the last build took and the sets of the
-        model."""
+        prior's record, or how long the last build took."""
         self._read = {}
         if not self._lists_wait:
             self._read_the_lists()
@@ -632,7 +638,6 @@ class PriorPanel(StepPage):
             self._read_the_record()
         else:
             self._took = history.duration(controller().folder(), "Prior build")
-            self._read["sets_for_model"] = self._sets_of_model()
 
     def _read_the_lists(self) -> None:
         """The bounds files of the model's folder and the saved priors, listed again: a file or a record written by
@@ -735,8 +740,8 @@ class PriorPanel(StepPage):
         self.file_line.setVisible(bool(words))
 
     def _read_the_record(self) -> None:
-        """The saved prior selected, as its record says it: its model, the bounds file it was built on against the one
-        selected, and the simulation sets made with it."""
+        """The saved prior selected, as its record says it: its model, and the bounds file it was built on against the
+        one selected."""
         key = self.prior_picker.key()
         self.prior_line.set_text("")
         self.prior_line.setVisible(False)
@@ -767,35 +772,10 @@ class PriorPanel(StepPage):
                 self._read["edited"] = False
         against = self._candidate if self._standing is None else self._standing
         self._read["same_box"] = against is not None and _same_box(gmm, against)
-        try:
-            self._read["sets_of_prior"] = [batches for _name, batches in training_checkpoint.checkpoints_using_prior(
-                manifest.fingerprints.get("gmm"))]
-        except Exception:                    # noqa: BLE001 -- sets that cannot be read say nothing of the prior
-            self._read["sets_of_prior"] = None
         keys = (manifest.config or {}).get("param_keys") or []
         self.prior_line.set_text(saved_prior_words(_made(manifest.created), self._read["record_model"] or "", len(keys),
                                                    self._read["built_on"]))
         self.prior_line.setVisible(True)
-
-    def _sets_of_model(self) -> int:
-        """How many saved simulation sets hold batches for the model applied: a new prior continues none of them."""
-        model = getattr(self._draft(), "model", None)
-        if model is None:
-            return 0
-        store, count = default_store(), 0
-        try:
-            rows = store.list("simulation")
-        except Exception:                    # noqa: BLE001 -- a store that cannot be read holds no set to speak of
-            return 0
-        for row in rows:
-            if not row.complete or not row.batches_done:
-                continue
-            try:
-                identity = store.get("simulation", row.id).body.get("identity") or {}
-            except Exception:                # noqa: BLE001
-                continue
-            count += identity.get("model") == model
-        return count
 
     # ── the views ──
     def show_view(self, view: str) -> None:
@@ -1001,7 +981,7 @@ class PriorPanel(StepPage):
         """Load the saved prior selected, or build a new one, on the candidate the press's reading holds: asked first
         when a posterior is held. Nothing is held until the run returns its prior."""
         candidate = self._candidate
-        if candidate is None or self._draft() is None:
+        if candidate is None or self._draft() is None or not self._on_its_kernel():
             return                               # the facts say why, and the button is greyed with them
         build = self.view == "build"
         if build:
@@ -1024,26 +1004,19 @@ class PriorPanel(StepPage):
             self._dispatch_load(candidate, key)
 
     def _dispatch_build(self, cfg, kwargs: dict) -> bool:
-        """The build on ``cfg``: for a typed model, on its own kernel (``set_prior.build_set_prior``), its prior read
-        back as the model's set training takes it when it returns; else by today's prior stage. True when its run was
-        started."""
-        self._for_a_set_training = self._on_its_kernel()
-        if self._for_a_set_training:
-            from core.SBI import set_prior
-            kwargs = {_KERNEL_KEYWORDS.get(key, key): value for key, value in kwargs.items()}
-            return self.dispatch(set_prior.build_set_prior, cfg, provide_fig_sink=True, on_result=self._on_prior,
-                                 **kwargs)
-        return self.dispatch(orchestrator.build_prior, cfg, None, True, provide_fig_sink=True, on_result=self._on_prior,
-                             **kwargs)
+        """The build on ``cfg``, on the typed model's own kernel (``set_prior.build_set_prior``), its prior read back as
+        the model's set training takes it when it returns. True when its run was started."""
+        from core.SBI import set_prior
+        self._for_a_set_training = True
+        kwargs = {_KERNEL_KEYWORDS.get(key, key): value for key, value in kwargs.items()}
+        return self.dispatch(set_prior.build_set_prior, cfg, provide_fig_sink=True, on_result=self._on_prior, **kwargs)
 
     def _dispatch_load(self, cfg, ref: str) -> bool:
-        """The load of the saved prior ``ref`` with ``cfg``: for a typed model, as the model's set training takes it;
-        else as today's prior stage loads it. True when its run was started."""
+        """The load of the saved prior ``ref`` with ``cfg``, as the typed model's set training takes it. True when its
+        run was started."""
+        from core.SBI import set_records
         self._for_a_set_training = False
-        if self._on_its_kernel():
-            from core.SBI import set_records
-            return self.dispatch(set_records.load_training_prior, default_store(), cfg, ref, on_result=self._on_prior)
-        return self.dispatch(orchestrator.build_prior, cfg, ref, False, provide_fig_sink=True, on_result=self._on_prior)
+        return self.dispatch(set_records.load_training_prior, default_store(), cfg, ref, on_result=self._on_prior)
 
     def load_record(self, ref: str, candidate=None) -> bool:
         """Load the saved prior ``ref`` as "Load this prior" does, with the bounds file selected, for a caller that
@@ -1071,9 +1044,8 @@ class PriorPanel(StepPage):
             self._standing = None
 
     def run_spec(self, fn, *args, **kwargs) -> RunSpec:
-        """The prior's build, which writes a prior; or its load, which writes nothing, keeps no file and stops
-        without a question: the build on a typed model's own kernel is a build; the load a set training's prior is read
-        by is a load; and today's prior stage's third argument says which, as the stage reads it."""
+        """The prior's build on a typed model's own kernel, which writes a prior; or the load a set training's prior is
+        read by, which writes nothing, keeps no file and stops without a question."""
         held = sys.modules.get("core.SBI.set_records")
         if held is not None and fn is getattr(held, "load_training_prior", None):
             return RunSpec("Prior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
@@ -1082,13 +1054,7 @@ class PriorPanel(StepPage):
         if kernel is not None and fn is getattr(kernel, "build_set_prior", None):
             return RunSpec("Prior build", _PLACE, name=kwargs.get("name", ""), stop_button="Stop the prior build…",
                            kinds=("prior",))
-        if fn is not orchestrator.build_prior:
-            return super().run_spec(fn, *args, **kwargs)
-        if args[2]:
-            return RunSpec("Prior build", _PLACE, name=kwargs.get("name", ""), stop_button="Stop the prior build…",
-                           kinds=("prior",))
-        return RunSpec("Prior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
-                       stop_asks=False)
+        return super().run_spec(fn, *args, **kwargs)
 
     def _on_prior(self, payload) -> None:
         """The run returned its prior, while it is still live: the prior and the candidate it was made on come into

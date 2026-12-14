@@ -297,6 +297,11 @@ BUILD_WORDS = "Build a new prior"
 LOAD_WORDS = "Load this prior"
 NEEDS_A_MODEL = "Needs a model: apply one in step 1, Model and options."
 NEEDS_A_MODEL_BLOCKS = "needs a model"
+#: Said by the Prior and Training steps, and beside their main buttons, while step 1 holds a built-in model: of today's
+#: design, which PRISM no longer trains, so that neither step builds, trains or loads anything for it.
+TODAYS_MODEL_TEXT = ("{} is trained by today's design, which PRISM no longer trains: apply a model listed for the new "
+                     "design in step 1, Model and options.")
+TODAYS_MODEL_BLOCKS = "this model is trained by today's design"
 NO_BOUNDS_TEXT = "Choose a bounds file."
 NO_BOUNDS_BLOCKS = "no bounds file is chosen"
 BOUNDS_BLOCKS = "the bounds file cannot be read"
@@ -321,18 +326,11 @@ EDITED_REFUSES_TEXT = "Its parameters or their limits have changed with it, so P
 TYPED_TEXT = "Built on limits typed by hand."
 TYPED_REFUSES_TEXT = ("The bounds file selected differs from them in the model's parameters or their limits, so PRISM "
                       "will refuse the load.")
-NO_SETS_TEXT = "No saved simulation set was made with this prior."
-ONE_SET_TEXT = "1 saved simulation set was made with this prior; it holds {:,} batches."
-SETS_TEXT = "{} saved simulation sets were made with this prior; the largest holds {:,} batches."
 COST_TEXT = "Tests {:,} candidates ({:,} rounds of {:,}){}, then walks outward until {:,} stable sets are collected."
 STEPS_TEXT = ", each integrated over {:,} steps"
 NEVER_BUILT_TEXT = "No prior has been built on this computer yet, so the time is not known."
 NO_LENGTH_TEXT = "The last build on this computer has no length that can be read, so the time is not known."
 TOOK_TEXT = "{}: the last build on this computer took {}."
-ONE_OTHER_TEXT = ("A new prior cannot continue a saved simulation set: the saved set for this model was made with "
-                  "another prior.")
-OTHERS_TEXT = ("A new prior cannot continue a saved simulation set: the {} saved sets for this model were made with "
-               "other priors.")
 #: How a posterior trained on a bounds file reads, by the kind of observation a configuration made from it has.
 READS = {"chi": "a frequency response", "forced": "a spontaneous recording and one driven recording",
          "spontaneous": "a spontaneous recording only"}
@@ -419,15 +417,6 @@ def _bounds_fact(built_on: "str | None", selected: str, edited: bool, same_box: 
     return Fact("fine", SAME_FILE_TEXT.format(built_on))
 
 
-def _sets_fact(batches: Sequence[int]) -> Fact:
-    """The simulation sets made with a saved prior, by the batches each holds."""
-    if not batches:
-        return Fact("info", NO_SETS_TEXT)
-    if len(batches) == 1:
-        return Fact("info", ONE_SET_TEXT.format(batches[0]))
-    return Fact("info", SETS_TEXT.format(len(batches), max(batches)))
-
-
 def _length_fact(took) -> Fact:
     """How long a build takes: what the last build on this computer took."""
     if took is None:
@@ -441,15 +430,16 @@ def _length_fact(took) -> Fact:
 
 def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bounds_blocks: str = BOUNDS_BLOCKS,
                 prior_error: str = "", prior_blocks: str = PRIOR_BLOCKS, record_model: "str | None" = None,
-                model: "str | None" = None, own_screen: bool = False, built_on: "str | None" = None,
-                selected: str = "", edited: bool = False,
-                same_box: bool = True, sets_of_prior: "Sequence[int] | None" = None, rounds: "int | None" = None,
-                batch: "int | None" = None, stable: "int | None" = None, steps: "int | None" = None, took=None,
-                sets_for_model: int = 0, attention: Sequence[str] = (), others_pending: Sequence[str] = (),
-                name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
+                model: "str | None" = None, own_screen: bool = False, todays: str = "",
+                built_on: "str | None" = None, selected: str = "", edited: bool = False, same_box: bool = True,
+                rounds: "int | None" = None, batch: "int | None" = None, stable: "int | None" = None,
+                steps: "int | None" = None, took=None, attention: Sequence[str] = (),
+                others_pending: Sequence[str] = (), name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                 plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
     """The facts of the second step, in the order of its table, those that block first. ``view`` is "saved" or
-    "build". ``needs``: no model is applied, so nothing can be made. ``bounds_error`` and ``prior_error`` say why the
+    "build". ``needs``: no model is applied, so nothing can be made. ``todays``: the model applied, as a sentence names
+    it, when it is a built-in model, of today's design, which PRISM no longer trains, so that nothing is built or loaded
+    for it; "" for none. ``bounds_error`` and ``prior_error`` say why the
     bounds file or the saved prior chosen cannot be used, each with the words beside the button. ``own_screen``: the
     prior of ``model``, a typed model, is screened on its own simulation kernel, said in a build and of a saved prior
     made for it. A saved prior:
@@ -457,14 +447,14 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
     file it was built on (None for limits typed by hand), against ``selected``, the file the list selects, "" for none,
     with ``edited`` (the same file, edited since) and ``same_box`` (its parameters and their limits are the selected
     file's); with no file selected the record is compared with none, and what it was built on is said only in "In use"
-    and under the list of saved priors; ``sets_of_prior``, the batches of
-    each saved simulation set made with it, None for not read. A build: ``rounds``, ``batch`` and ``stable`` give what
+    and under the list of saved priors. A build: ``rounds``, ``batch`` and ``stable`` give what
     it costs, ``steps`` the steps each candidate is integrated over when they are known, any of the three None leaves
-    the cost out; ``took``, the run history's last build, how long it takes; ``sets_for_model``, the saved simulation
-    sets of the model, which a new prior cannot continue. Then ``attention``, what the configuration in use asks a
-    person to know; ``others_pending``, the sentences of the steps before it whose changes are not applied, which do not
+    the cost out; ``took``, the run history's last build, how long it takes. Then ``attention``, what the configuration
+    in use asks a person to know; ``others_pending``, the sentences of the steps before it whose changes are not applied, which do not
     block; the name's and the fields' facts; and what the plan in use says."""
     facts = [Fact("lock", NEEDS_A_MODEL, NEEDS_A_MODEL_BLOCKS)] if needs else []
+    if todays:
+        facts.append(Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS))
     if bounds_error:
         facts.append(Fact("err", bounds_error, bounds_blocks))
     screened = Fact("info", OWN_SCREEN_TEXT) if own_screen else None
@@ -478,8 +468,6 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
                 facts.append(_bounds_fact(built_on, selected, edited, same_box))
             if screened is not None and record_model == model:
                 facts.append(screened)
-            if sets_of_prior is not None:
-                facts.append(_sets_fact(sets_of_prior))
     else:
         if screened is not None:
             facts.append(screened)
@@ -487,10 +475,6 @@ def prior_facts(*, view: str, needs: bool = False, bounds_error: str = "", bound
             facts.append(Fact("info", COST_TEXT.format(rounds * batch, rounds, batch,
                                                        STEPS_TEXT.format(steps) if steps else "", stable)))
         facts.append(_length_fact(took))
-        if sets_for_model == 1:
-            facts.append(Fact("info", ONE_OTHER_TEXT))
-        elif sets_for_model > 1:
-            facts.append(Fact("info", OTHERS_TEXT.format(sets_for_model)))
     facts += [Fact("warn", sentence) for sentence in attention]
     facts += [Fact("warn", said) for said in others_pending if said]
     return ordered((*facts, *name_facts, *field_facts, *plan_lines))
@@ -541,11 +525,6 @@ NO_ESTIMATE_TEXT = ("No time estimate: no training of this size has run on this 
 PENDING_TEXT = "Step {}, {}, has changes that are not applied. This run uses what is in use: {}."
 #: The same, for a step that holds nothing: there is nothing in use to name.
 PENDING_NOTHING_TEXT = "Step {}, {}, has changes that are not applied."
-POSTERIOR_IN_USE_TEXT = "{:,} epochs, network {} by {}, on {:,} simulations, prior {}. Saved as a record."
-POSTERIOR_SAVED_TEXT = "Saved as a record."
-FROM_ROUND_TEXT = "From a narrowing round."
-LIMIT_REACHED_TEXT = "The fit reached the epoch limit; the network kept is its last epoch's."
-NO_POSTERIOR_TEXT = "Start a training to make a posterior."
 #: The states of the saved simulation sets in which a training continues the set of its own settings.
 CONTINUING = ("resume_partial", "resume_complete")
 
@@ -735,29 +714,6 @@ def parameter_units(rescale_kinds, units, assumed=()) -> dict:
     return said
 
 
-def posterior_in_use(label: str, training, config, prior: str, narrowed: bool = False) -> tuple[str, str]:
-    """What the third step holds, as "In use" says it: the posterior's label, and from its record how many epochs it
-    was fitted for, its network, the simulations it was trained on and its prior, that it came from a narrowing round
-    when ``narrowed``, and that a fit that ran past its limit, which a fit reaches only by running one epoch more, kept
-    its last epoch's network; ``("", "")`` while it holds none. What its record does not hold is left out."""
-    if not label:
-        return "", ""
-    training = training if isinstance(training, dict) else {}
-    config = config if isinstance(config, dict) else {}
-    epochs, runs, size = (_whole(training.get(key)) for key in ("epochs_trained", "n_runs", "run_size"))
-    width, depth = (_whole(training.get(key)) for key in ("hidden_features", "num_transforms"))
-    if None in (epochs, runs, size, width, depth) or not prior:
-        said = POSTERIOR_SAVED_TEXT
-    else:
-        said = POSTERIOR_IN_USE_TEXT.format(epochs, width, depth, runs * size, prior)
-    if narrowed:
-        said = f"{said[:-len(POSTERIOR_SAVED_TEXT)]}{FROM_ROUND_TEXT} {POSTERIOR_SAVED_TEXT}"
-    limit = _whole(config.get("max_num_epochs"))
-    if epochs is not None and limit is not None and epochs > limit:
-        said = f"{said} {LIMIT_REACHED_TEXT}"
-    return label, said
-
-
 # ── the third step on sets of recordings: an averaged training ──
 #: The rules of the settings an averaged training reads, by field key: the least and the most for the count of
 #: trainings, the least for each size. ONE table, read by the line under each field as it is typed and at the press.
@@ -834,19 +790,23 @@ def set_posterior_in_use(label: str, kind: str, experiment: str, prior: str) -> 
     return label, SET_IN_USE_BARE_TEXT.format(kind)
 
 
-def set_training_facts(*, needs_prior: bool = False, needs_experiment: bool = False, experiment_error: str = "",
-                       prior: str = "", experiment: str = "", total: str = "", memory: str = "",
+def set_training_facts(*, todays: str = "", needs_prior: bool = False, needs_experiment: bool = False,
+                       experiment_error: str = "", prior: str = "", experiment: str = "", total: str = "", memory: str = "",
                        uncommitted: Sequence[str] = (), others_pending: Sequence[str] = (),
                        name_facts: Sequence[Fact] = (), field_facts: Sequence[Fact] = (),
                        plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the third step's averaged training, those that block first. ``needs_prior``: no prior is in use;
+    """The facts of the third step's averaged training, those that block first. ``todays``: the model step 1 holds, as
+    a sentence names it, when it is a built-in model, of today's design, which PRISM no longer trains, so that nothing
+    is trained for it; "" for none. ``needs_prior``: no prior is in use;
     ``needs_experiment``: step 1 holds no experiment to train for, or ``experiment_error`` says why it cannot be read.
     Then the prior in use and the experiment with its family, each one sentence; how long the trainings may take,
     ``total``; the memory limit; each file under the model's folder git does not hold as committed (``uncommitted``), a
     warning that never blocks; the other steps' changes not applied; the name's and the fields' facts; and what the plan
     in use says. The two checks made before today's training, which need the frequency response, are not said: no
     training on sets of recordings reads it. Reads nothing."""
-    facts = [Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS)] if needs_prior else []
+    facts = [Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS)] if todays else []
+    if needs_prior:
+        facts.append(Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS))
     if needs_experiment:
         facts.append(Fact("lock", NEEDS_AN_EXPERIMENT, NEEDS_AN_EXPERIMENT_BLOCKS))
     elif experiment_error:
@@ -872,52 +832,28 @@ TRAINED_OTHER_TEXT = ("Trained with {}; the prior in use is {}. Calibration and 
                       "Load {} in step 2 first.")
 TRAINED_GONE_TEXT = ("Trained with a prior no longer in Records; the prior in use is {}. Calibration and a narrowing "
                      "round will refuse this pair.")
-MADE_FOR_WORDS = "Made {}, for {}"
-FOR_WORDS = "For {}"
-NETWORK_WORDS = "network {} by {}"
-SIMULATIONS_WORDS = "{:,} simulations"
-TRAINED_ON_WORDS = "trained with {}, on {}"
-ROUND_AROUND_TEXT = "From a narrowing round around {}."
 OBSERVATION_WORDS = "the observation {}"
 NO_OBSERVATION_WORDS = "an observation no longer in Records"
-NO_PRIOR_WORDS = "a prior no longer in Records"
 
 
-def saved_posterior_words(*, made: str, model, kind, network=None, simulations=None, prior: str = "",
-                          bounds: "str | None" = None, narrowed: bool = False, observation: str = "") -> str:
-    """A saved posterior, under its list, from its record: when it was made and for which model; the kind of
-    observation it reads, its network's width by depth, the simulations it was trained on, the prior it was trained
-    with and the bounds file it was built on (None for limits typed by hand); and, from a narrowing round, the
-    observation it was narrowed around by its label ("" when its record is no longer in Records). What its record does
-    not hold is left out, when it was made too (``made`` "")."""
-    parts = [READS.get(kind, str(kind))] if kind else []
-    held = [_whole(one) for one in (network or (None, None))]
-    if None not in held:
-        parts.append(NETWORK_WORDS.format(*held))
-    if _whole(simulations) is not None:
-        parts.append(SIMULATIONS_WORDS.format(simulations))
-    if prior:
-        parts.append(TRAINED_ON_WORDS.format(prior, TYPED_BY_HAND if bounds is None else bounds))
-    head = MADE_FOR_WORDS.format(made, model_label(model)) if made else FOR_WORDS.format(model_label(model))
-    said = f"{head}: {'; '.join(parts)}." if parts else f"{head}."
-    if narrowed:
-        around = OBSERVATION_WORDS.format(observation) if observation else NO_OBSERVATION_WORDS
-        said = f"{said} {ROUND_AROUND_TEXT.format(around)}"
-    return said
-
-
-def load_facts(*, needs_prior: bool = False, chosen: bool = True, saved: bool = True, error: str = "",
-               record_model=None, model=None, trained_with=None, trained_with_label: str = "", in_use=None,
-               in_use_label: str = "", others_pending: Sequence[str] = (),
+def load_facts(*, todays: str = "", needs_prior: bool = False, chosen: bool = True, saved: bool = True,
+               error: str = "", record_model=None, model=None, trained_with=None, trained_with_label: str = "",
+               in_use=None, in_use_label: str = "", others_pending: Sequence[str] = (),
                plan_lines: Sequence[Fact] = ()) -> tuple[Fact, ...]:
-    """The facts of the third step's load view, those that block first. ``needs_prior``: no prior is in use, and a
+    """The facts of the third step's load view, those that block first. ``todays``: the model step 1 holds, as a
+    sentence names it, when it is a built-in model, of today's design, which PRISM no longer trains, nor loads a
+    posterior of: said first, and then no saved posterior is spoken of. ``needs_prior``: no prior is in use, and a
     load reads the prior first. ``chosen``: a saved posterior is selected, and ``saved``: one is saved at all.
     ``error``: why the record selected cannot be read. ``record_model``, the model its record was made for, against
     ``model``, the one in use. Then the prior it was trained with, ``trained_with`` by its id and its label (empty when
     it is no longer in Records), against the prior in use, ``in_use`` by its id and its label: never blocking, for the
     load goes through and what refuses the pair is a later step. Then the other steps' changes not applied, and what
     the plan in use says. Reads nothing, and raises on nothing a record holds."""
-    facts = [Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS)] if needs_prior else []
+    facts = [Fact("lock", TODAYS_MODEL_TEXT.format(todays), TODAYS_MODEL_BLOCKS)] if todays else []
+    if needs_prior:
+        facts.append(Fact("lock", NEEDS_A_PRIOR, NEEDS_A_PRIOR_BLOCKS))
+    if todays:                       # nothing is listed for a built-in model: no record is spoken of
+        chosen, error, record_model, trained_with = True, "", None, None
     if not chosen:
         facts.append(Fact("err", NO_POSTERIOR_CHOSEN_TEXT, NO_POSTERIOR_CHOSEN_BLOCKS) if saved
                      else Fact("err", NO_POSTERIOR_SAVED_TEXT, NO_POSTERIOR_SAVED_BLOCKS))

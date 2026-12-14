@@ -1012,10 +1012,9 @@ def test_the_config_tab_science_knobs_open_at_config_and_are_not_written(typed_l
 def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypatch, typed_listed):
     """The bounds file and the prior of a draft of the new design are remembered as they come into use, when a run
     returns its prior, and at no other moment: not as they are chosen, not as a run starts, not at closing. Limits typed
-    by hand leave the bounds file remembered as it was. A draft of today's design, which a chain of loads applies,
-    remembers neither, and nothing writes the keys an older build's Prior step wrote."""
+    by hand leave the bounds file remembered as it was. A draft of today's design builds nothing, so remembers
+    neither, and nothing writes the keys an older build's Prior step wrote."""
     from types import SimpleNamespace
-    from core import orchestrator
     from core.config import bounds_folder
     from core.gui import settings as st
     from core.gui.remembered import SETS_BOUNDS_KEY, SETS_PRIOR_KEY
@@ -1030,7 +1029,6 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     page = screen.prior_panel
     stand_in = StandIn(word="Prior build")
     monkeypatch.setattr(set_prior, "build_set_prior", stand_in)          # the typed model's, on its own kernel
-    monkeypatch.setattr(orchestrator, "build_prior", stand_in)           # a built-in model's, by today's stage
     monkeypatch.setattr(set_records, "load_training_prior", lambda _store, _cfg, ref: SimpleNamespace(
         kind="prior", id=ref, name="", manifest=None))
     older = ("inference_prior/bounds", "inference_prior/bounds_model", "inference_prior/prior")
@@ -1071,10 +1069,7 @@ def test_the_prior_picks_are_written_when_they_come_into_use(tmp_path, monkeypat
     page.names.name.setText("retrain_prior_3")
     page.read_facts()
     page.main_pressed()
-    assert stand_in.started.wait(5)
-    stand_in.release(SimpleNamespace(kind="prior", id="20261008T140000", name="retrain_prior_3", manifest=None))
-    turn_until(app, lambda: not controller().is_live(), 10.0)
-    assert screen.session.inf_prior.id == "20261008T140000"
+    assert not controller().is_live() and len(stand_in.calls) == 2, "a draft of today's design built a prior"
     assert remembered() == ("master_tier1.txt", "20261008T130000"), "a draft of today's design remembered its picks"
 
 

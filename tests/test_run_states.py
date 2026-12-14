@@ -720,15 +720,12 @@ _FLAG_NAMES = ("_running", "_set_busy", "_active_cancel", "request_cancel_all", 
 _DISPATCHES = {("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inference.infer_sets"),
                ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_inference.infer_cell_sets"),
                ("core/gui/panels/inference/infer_tab.py", "InferPanel", "set_predictive.predictive_check_sets"),
-               # the load of a saved posterior of today's design, which a chain of loads of today's design reads
-               ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "orchestrator.build_posterior"),
                # an averaged training on sets of recordings, started, resumed or continued; the average of saved
                # trainings; the load of a saved set posterior; and a narrowing round of an average continued
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.train_averaged_sets"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_average.average_sets"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_records.load_set_posterior"),
                ("core/gui/panels/inference/posterior_tab.py", "PosteriorPanel", "set_rounds.round_sets"),
-               ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "orchestrator.build_prior"),
                # the build of a typed model's prior on its own kernel, and the load of the prior a training on sets of
                # recordings draws from
                ("core/gui/panels/inference/prior_tab.py", "PriorPanel", "set_prior.build_set_prior"),
@@ -873,8 +870,8 @@ def test_a_load_and_a_run_that_keeps_no_file_leave_no_file(tmp_path):
     """A prior's and a posterior's load, each with its own page's spec, and a run that keeps no file and does more
     than load (no page of the window starts one now; the spec is the test's own): after each, the folder of runs
     holds no history file and no text file, and the controller is idle with nothing to acknowledge."""
-    from core import orchestrator
     from core.gui.run.model import IDLE
+    from core.SBI import set_records
     from tests._fixtures import build_inference, qt_app
     from tests._runs import Clock, StandIn, start_run, turn_until
     app = qt_app()
@@ -882,8 +879,8 @@ def test_a_load_and_a_run_that_keeps_no_file_leave_no_file(tmp_path):
     folder, inference = tmp_path / "runs", build_inference()
     cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
     export = RunSpec("Export", ("inference", "infer"), stop_button="Stop the export…", keeps_files=False)
-    for host, fn, args in ((inference.prior_panel, orchestrator.build_prior, (cfg, "p1", False)),
-                           (inference.posterior_panel, orchestrator.build_posterior, (cfg, None, "q1", False)),
+    for host, fn, args in ((inference.prior_panel, set_records.load_training_prior, (None, cfg, "p1")),
+                           (inference.posterior_panel, set_records.load_set_posterior, (None, cfg, "q1")),
                            (inference.infer_panel, None, ())):
         spec = export if fn is None else host.run_spec(fn, *args)
         stand_in = StandIn(word=spec.word)
@@ -953,11 +950,6 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
     cfg = SimpleNamespace(model="NADROWSKI", observation_mode="chi", reparam_rotate=True)
     yes, no = True, False
     kinds_of = {
-        "prior built": (inference.prior_panel, orchestrator.build_prior, (cfg, None, True), {},
-                        ("Prior build", ("inference", "prior"), "Stop the prior build…", ("prior",), no, yes, no,
-                         yes)),
-        "prior loaded": (inference.prior_panel, orchestrator.build_prior, (cfg, "p1", False), {},
-                         ("Prior load", ("inference", "prior"), "Stop loading", (), yes, no, no, no)),
         "prior built on the model's own kernel": (inference.prior_panel, set_prior.build_set_prior, (cfg,),
                                                   {"name": "own_prior"},
                                                   ("Prior build", ("inference", "prior"), "Stop the prior build…",
@@ -978,8 +970,6 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
                                        {"name": "tier1_avg"},
                                        ("Average", ("inference", "training"), "Stop averaging", ("posterior",), no,
                                         yes, no, yes)),
-        "posterior loaded": (inference.posterior_panel, orchestrator.build_posterior, (cfg, None, "q1", False), {},
-                             ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
         "set posterior loaded": (inference.posterior_panel, set_records.load_set_posterior, (None, cfg, "q1"), {},
                                  ("Posterior load", ("inference", "training"), "Stop loading", (), yes, no, no, no)),
         "pass rule at a design": (inference.validate_panel, set_pass_rule.pass_rule_sets, (cfg, amortized),
@@ -1085,6 +1075,8 @@ def test_every_place_that_starts_a_run_hands_the_controller_a_spec():
         inference.tsnpe_panel.run_spec(orchestrator.tsnpe_round, cfg)
     with pytest.raises(NotImplementedError, match="has no run spec for"):
         inference.posterior_panel.run_spec(orchestrator.build_posterior, cfg, None, None, True)
+    with pytest.raises(NotImplementedError, match="has no run spec for"):
+        inference.prior_panel.run_spec(orchestrator.build_prior, cfg, None, True)
     held = {type(panel).__name__: window._places[panel] for panel in window._places}
     assert held == _runs.PLACES, (held, _runs.PLACES)
 
@@ -3950,7 +3942,8 @@ def test_nothing_of_the_run_page_is_cut_on_a_step_page_at_any_width(factor, room
 
 @pytest.mark.parametrize("factor, room", [(1.0, _LARGE_SCREEN), (1.5, _LARGE_SCREEN), (1.5, _SMALL_SCREEN)],
                          ids=["text 1.0", "text 1.5", "text 1.5 on a small screen"])
-def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_width(factor, room, tmp_path, monkeypatch):
+def test_nothing_of_the_training_page_is_cut_while_a_posterior_loads_at_any_width(factor, room, tmp_path, monkeypatch,
+                                                                                     typed_listed):
     """A load takes no run's page: while a posterior loads, the Training page's load view stands in its column whole,
     its form greyed and its foot saying a run is live, inside the window with nothing over it, at every width a window
     of the text size at hand can have, made as narrow as it can be and as wide as the screen, then narrow again."""

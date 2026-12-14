@@ -5,8 +5,8 @@ import math
 import pytest
 
 from core.gui.step_facts import (LONGEST_BUILD_S, Fact, bounds_words, budget_words, build_length, build_words,
-                                 how_long_words, length_words, pending_words, posterior_in_use, prior_facts,
-                                 prior_in_use, reason_beside, saved_prior_words, training_facts, uses_words)
+                                 how_long_words, length_words, pending_words, prior_facts, prior_in_use,
+                                 reason_beside, saved_prior_words, set_training_facts, training_facts, uses_words)
 
 #: What every saved view's facts are read with but the row a test looks at: a saved prior of the model applied, built
 #: on the file selected as it is now.
@@ -57,38 +57,20 @@ def test_a_saved_priors_bounds_file_against_the_one_selected(built_on, selected,
                          ids=["a file of the folder", "limits typed by hand", "a file of another folder"])
 def test_a_saved_prior_is_compared_with_no_bounds_file_while_none_is_selected(built_on, same_box, edited):
     """While the list of bounds files selects none, a saved prior is compared with no file, whatever it was built on and
-    whatever its box or an edit since says: its facts are the sets made with it alone, and with no model applied the
-    lock before them. What it was built on is then said in "In use" and under the list of saved priors, not here, so
-    nothing blocks but the lock."""
-    sets = ("info", "1 saved simulation set was made with this prior; it holds 3 batches.")
-    got = prior_facts(**{**SAVED, "built_on": built_on, "selected": "", "edited": edited, "same_box": same_box},
-                      sets_of_prior=[3])
-    assert _said(got) == [sets] and not any(fact.blocks for fact in got)
+    whatever its box or an edit since says: it has no fact of its own, and with no model applied the lock alone. What
+    it was built on is then said in "In use" and under the list of saved priors, not here, so nothing blocks but the
+    lock."""
+    got = prior_facts(**{**SAVED, "built_on": built_on, "selected": "", "edited": edited, "same_box": same_box})
+    assert _said(got) == [] and not any(fact.blocks for fact in got)
     locked = prior_facts(**{**SAVED, "built_on": built_on, "selected": "", "edited": edited, "same_box": same_box},
-                         needs=True, sets_of_prior=[3])
-    assert [(fact.kind, fact.blocks != "") for fact in locked] == [("lock", True), ("info", False)]
-    assert _said(locked)[1:] == [sets]
-
-
-@pytest.mark.parametrize("batches, sentence", [
-    ([], "No saved simulation set was made with this prior."),
-    ([3989], "1 saved simulation set was made with this prior; it holds 3,989 batches."),
-    ([4, 10000], "2 saved simulation sets were made with this prior; the largest holds 10,000 batches."),
-])
-def test_the_sets_made_with_a_saved_prior(batches, sentence):
-    """How many saved simulation sets were made with the prior selected, and the largest's batches; nothing at all when
-    they were not read."""
-    assert _said(prior_facts(**SAVED, sets_of_prior=batches))[1:] == [("info", sentence)]
-    assert len(prior_facts(**SAVED, sets_of_prior=None)) == 1
-    unread = prior_facts(**SAVED, bounds_error="Choose a bounds file.", bounds_blocks="no bounds file is chosen",
-                         sets_of_prior=batches)
-    assert [fact.kind for fact in unread] == ["err", "info"], "a file not chosen was compared with the record"
+                         needs=True)
+    assert [(fact.kind, fact.blocks != "") for fact in locked] == [("lock", True)]
 
 
 def test_a_prior_of_another_model_blocks_and_says_which():
     """A prior made for another model greys the load with that reason, its model by its name; what it was built on is
     then no matter."""
-    facts = prior_facts(**{**SAVED, "record_model": "BP"}, sets_of_prior=[5])
+    facts = prior_facts(**{**SAVED, "record_model": "BP"})
     assert _said(facts) == [("err", "This prior was made for the model BP.")]
     assert reason_beside(facts, live=False, nothing_to_apply=False) == "Cannot start: this prior is for another model."
 
@@ -99,21 +81,46 @@ SCREENED = ("info", "The prior is screened by the model's own simulator, each pa
 
 def test_before_you_start_says_the_prior_is_screened_by_the_models_own_simulator():
     """For a typed model, whose prior is screened on its own simulation kernel, a build says so; so does a saved prior
-    made for the model itself, beside what its file and its sets say; one made for any other model, the built-in model
+    made for the model itself, beside what its file says; one made for any other model, the built-in model
     whose parameters it shares among them, blocks, saying which, and says nothing of the screen. A built-in model's
     prior says nothing of it."""
     typed = dict(model="HAIRBUNDLEGATINGSPRING3D", own_screen=True)
     built = prior_facts(**BUILD, **typed)
     assert SCREENED in _said(built) and not any(fact.blocks for fact in built)
-    own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"}, sets_of_prior=[])
-    assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED,
-                          ("info", "No saved simulation set was made with this prior.")]
+    own = prior_facts(**{**SAVED, **typed, "record_model": "HAIRBUNDLEGATINGSPRING3D"})
+    assert _said(own) == [("fine", "Built on master_tier1.txt, the bounds file selected."), SCREENED]
     assert not any(fact.blocks for fact in own)
     for other, words in (("NADROWSKI", "Nadrowski"), ("BP", "BP")):
         said = _said(prior_facts(**{**SAVED, **typed, "record_model": other}))
         assert said == [("err", f"This prior was made for the model {words}.")], said
     assert SCREENED not in _said(prior_facts(**BUILD, model="NADROWSKI"))
     assert SCREENED not in _said(prior_facts(**SAVED))
+
+
+#: What the Prior and Training steps say of a built-in model, beside a greyed button.
+TODAYS = ("lock", "Nadrowski is trained by today's design, which PRISM no longer trains: apply a model listed for the "
+                  "new design in step 1, Model and options.")
+
+
+@pytest.mark.parametrize("view", ["build", "saved"])
+def test_a_built_in_model_builds_and_loads_no_prior_and_trains_nothing(view):
+    """With a built-in model applied, of today's design, which PRISM no longer trains, the Prior step says so first in
+    either view and its button is greyed with the words of the model step; the Training step says the same, first,
+    before the prior it needs, in either view, and no other lock of its own: its load view speaks of no saved
+    posterior."""
+    facts = prior_facts(**(BUILD if view == "build" else SAVED), todays="Nadrowski")
+    assert _said(facts)[0] == TODAYS, _said(facts)
+    assert reason_beside(facts, live=False, nothing_to_apply=False).startswith(
+        "Cannot start yet: this model is trained by today's design"), reason_beside(facts, live=False,
+                                                                                     nothing_to_apply=False)
+    training = set_training_facts(todays="Nadrowski", needs_prior=True)
+    assert _said(training) == [TODAYS, ("lock", "Needs a prior: build or load one in step 2, Prior.")], _said(training)
+    from core.gui.step_facts import load_facts
+    loads = load_facts(todays="Nadrowski", needs_prior=True, chosen=False, saved=False, error="unread",
+                       record_model="HOPF", model="NADROWSKI", trained_with="p1", in_use="p2")
+    assert _said(loads) == _said(training), "the load view speaks of a saved posterior none is listed for"
+    assert TODAYS not in (_said(prior_facts(**BUILD)) + _said(set_training_facts(needs_prior=True))
+                          + _said(load_facts(needs_prior=True)))
 
 
 # ── the build view ──
@@ -162,17 +169,6 @@ def test_a_length_is_said_to_the_second():
         None, None, None, 5.0, None, None]
 
 
-@pytest.mark.parametrize("sets, sentence", [
-    (0, None),
-    (1, "A new prior cannot continue a saved simulation set: the saved set for this model was made with another prior."),
-    (2, "A new prior cannot continue a saved simulation set: the 2 saved sets for this model were made with other "
-        "priors."),
-])
-def test_a_new_prior_cannot_continue_a_saved_set(sets, sentence):
-    said = [fact.sentence for fact in prior_facts(**BUILD, sets_for_model=sets) if "cannot continue" in fact.sentence]
-    assert said == ([] if sentence is None else [sentence])
-
-
 # ── what blocks ──
 def test_what_stops_a_load_or_a_build_comes_first_with_its_words():
     """No model applied blocks, as the step's need, with its own words; no bounds file chosen, a file that cannot be
@@ -180,7 +176,7 @@ def test_what_stops_a_load_or_a_build_comes_first_with_its_words():
     button."""
     facts = prior_facts(view="saved", needs=True, bounds_error="Choose a bounds file.",
                         bounds_blocks="no bounds file is chosen", prior_error="Choose a saved prior.",
-                        prior_blocks="no saved prior is chosen", sets_of_prior=[2])
+                        prior_blocks="no saved prior is chosen")
     assert _said(facts)[:3] == [("lock", "Needs a model: apply one in step 1, Model and options."),
                                 ("err", "Choose a bounds file."), ("err", "Choose a saved prior.")]
     assert reason_beside(facts, live=False, nothing_to_apply=False) == "Cannot start yet: needs a model, and 2 more above."
@@ -425,49 +421,6 @@ def test_the_load_view_compares_the_prior(changed, said):
         assert held == ([blocks[named]] if named else []), held
 
 
-@pytest.mark.parametrize("given, said", [
-    (dict(made="3 Oct 2026, 03:12", model="NADROWSKI", kind="chi", network=(256, 10), simulations=20480000,
-          prior="retrain_prior", bounds="master.txt"),
-     "Made 3 Oct 2026, 03:12, for Nadrowski: a frequency response; network 256 by 10; 20,480,000 simulations; trained "
-     "with retrain_prior, on master.txt."),
-    (dict(made="3 Oct 2026, 03:12", model="NADROWSKI", kind="forced", network=(128, 8), simulations=320000,
-          prior="a prior no longer in Records", bounds=None, narrowed=True, observation="cell_a"),
-     "Made 3 Oct 2026, 03:12, for Nadrowski: a spontaneous recording and one driven recording; network 128 by 8; "
-     "320,000 simulations; trained with a prior no longer in Records, on limits typed by hand. From a narrowing round "
-     "around the observation cell_a."),
-    (dict(made="3 Oct 2026, 03:12", model="NADROWSKI", kind="spontaneous", narrowed=True),
-     "Made 3 Oct 2026, 03:12, for Nadrowski: a spontaneous recording only. From a narrowing round around an "
-     "observation "
-     "no longer in Records."),
-    (dict(made="3 Oct 2026, 03:12", model="NADROWSKI", kind=None, network=(None, 8), simulations=True),
-     "Made 3 Oct 2026, 03:12, for Nadrowski."),
-    (dict(made="", model="NADROWSKI", kind="spontaneous", network=(128, 8)),
-     "For Nadrowski: a spontaneous recording only; network 128 by 8."),
-    (dict(made="", model="NADROWSKI", kind=None), "For Nadrowski."),
-], ids=["a training's", "a narrowing round's, on limits typed by hand", "a narrowing round's that says little",
-        "a record that says nothing more", "a record whose moment cannot be read",
-        "a record that says only its model"])
-def test_a_saved_posteriors_record_is_said_under_its_list(given, said):
-    """Under the list of saved posteriors, from the record selected: when it was made and for which model, the kind of
-    observation it reads, its network, its simulations, the prior it was trained with and the bounds file it was built
-    on, and, from a narrowing round, the observation it was narrowed around; what its record does not say is left
-    out."""
-    from core.gui.step_facts import saved_posterior_words
-    assert saved_posterior_words(**given) == said
-
-
-def test_a_narrowed_posterior_in_use_says_it_came_from_a_narrowing_round():
-    """A posterior from a narrowing round says so in "In use", whatever else its record says."""
-    training = {"epochs_trained": 131, "n_runs": 10000, "run_size": 2048, "hidden_features": 256, "num_transforms": 10}
-    assert posterior_in_use("retrain_round1", training, {}, "retrain_prior", narrowed=True) == (
-        "retrain_round1", "131 epochs, network 256 by 10, on 20,480,000 simulations, prior retrain_prior. From a "
-                          "narrowing round. Saved as a record.")
-    assert posterior_in_use("retrain_round1", {}, {}, "", narrowed=True) == (
-        "retrain_round1", "From a narrowing round. Saved as a record.")
-    assert posterior_in_use("retrain", training, {}, "retrain_prior")[1].endswith(
-        "prior retrain_prior. Saved as a record.")
-
-
 def test_the_narrowed_question_says_what_loading_it_means():
     """Before a posterior from a narrowing round is loaded, its question says around which observation it was narrowed,
     what it is valid for and what loading it means, in its own words; the answer that loads it is the page's button."""
@@ -668,30 +621,6 @@ def test_the_facts_function_never_raises_on_what_it_cannot_read():
     assert how_long_words(per_batch=("fast", "words"), per_epoch=object(), batches="all", epochs=object())
     assert budget_words("many", object(), None, "twelve") == ""
     assert uses_words(model=object(), bounds=None, prior="", kind=None, slots=object(), rotate="yes")
-    assert posterior_in_use("retrain", "not a dict", None, "") == ("retrain", "Saved as a record.")
-
-
-@pytest.mark.parametrize("training, config, said", [
-    ({"epochs_trained": 131, "n_runs": 10000, "run_size": 2048, "hidden_features": 256, "num_transforms": 10},
-     {"max_num_epochs": 2147483647},
-     "131 epochs, network 256 by 10, on 20,480,000 simulations, prior retrain_prior. Saved as a record."),
-    ({"epochs_trained": 201, "n_runs": 4, "run_size": 64, "hidden_features": 128, "num_transforms": 8},
-     {"max_num_epochs": 200},
-     "201 epochs, network 128 by 8, on 256 simulations, prior retrain_prior. Saved as a record. The fit reached the "
-     "epoch limit; the network kept is its last epoch's."),
-    ({"epochs_trained": 150, "n_runs": 4, "run_size": 64, "hidden_features": 128, "num_transforms": 8},
-     {"max_num_epochs": 200}, "150 epochs, network 128 by 8, on 256 simulations, prior retrain_prior. Saved as a record."),
-    ({"epochs_trained": 200, "n_runs": 4, "run_size": 64, "hidden_features": 128, "num_transforms": 8},
-     {"max_num_epochs": 200}, "200 epochs, network 128 by 8, on 256 simulations, prior retrain_prior. Saved as a record."),
-    ({"epochs_trained": None}, {}, "Saved as a record."),
-], ids=["no limit", "the limit reached", "a limit not reached", "as many epochs as the limit", "a record that says too "
-                                                                                            "little"])
-def test_what_the_step_holds_says_its_training(training, config, said):
-    """"In use" after a training: its epochs, its network, the simulations it was trained on and its prior, from its
-    record; a fit that ran past a limit set, which it does only by running one epoch more, says it kept its last epoch's
-    network, and one that ran as many epochs as the limit ended by itself; what the record does not hold is left out."""
-    assert posterior_in_use("retrain_posterior", training, config, "retrain_prior") == ("retrain_posterior", said)
-    assert posterior_in_use("", training, config, "retrain_prior") == ("", "")
 
 
 # ── the plan in use ──

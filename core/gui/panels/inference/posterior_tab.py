@@ -11,9 +11,8 @@ and compares the prior it was trained with to the prior in use, and loads it; a 
 first, "Cancel" preselected, and the consent holds for that load alone. Under the list, "Average saved trainings" offers
 the finished single trainings of the experiment step 1 holds, two to eight of which ticked are averaged into a posterior
 of their own. A record the view cannot read, a saved posterior's or a check's, is said in "Before you start" by its
-folder, and every record that can be read stays listed. A draft of today's design, which only a chain of today's
-narrowing round applies, lists today's posteriors there and loads them as today's stage does; its training view says
-that it needs an experiment.
+folder, and every record that can be read stays listed. A built-in model, which only a test's draft holds now, is of
+today's design, which PRISM no longer trains: the step says so, and trains and loads nothing for it.
 
 The form holds what the averaged training reads, each as an argument of its call: the trainings averaged and the time
 for each, and, folded, the rows of a pass and of the validation, the most passes and the seed (blank: drawn and
@@ -24,8 +23,8 @@ prior is asked about before a start: the two checks made before today's training
 training on sets of recordings reads.
 
 The kept trainings are listed under what the step holds: each kept training on sets of recordings, with which training
-of how many of its average it is, with Resume and Delete; each average begun and not finished whose next training is not
-kept, with Continue; and each kept training of today's design, which the window no longer trains, with Delete alone.
+of how many of its average it is, with Resume and Delete; and each average begun and not finished whose next training is
+not kept, with Continue.
 
 Nothing is read while a run is live: the kept trainings, the saved posteriors' records, the pass rule's records and the
 experiment are read by the page's reading alone, and the list of saved posteriors is read again and moved to a posterior
@@ -40,7 +39,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core import config, orchestrator, rng
+from core import config, rng
 from core.artifacts import Accept, ManifestError, default_store
 from core.artifacts.manifest import from_json_text
 from core.artifacts.provenance import uncommitted_under
@@ -48,6 +47,7 @@ from core.artifacts.store import MANIFEST, NO_MANIFEST_REASON
 from core.refusals import Refusal
 
 from ... import continuing, design, fonts, plans, record_words, set_readings, settings, style, texts
+from ...chain import model_label
 from ...memory_limit import limit_words, memory_limit_in_force
 from ...remembered import SETS_POSTERIOR_KEY, TRAININGS_KEY, WALL_S_KEY, put_many
 from ...reported import reported
@@ -56,17 +56,15 @@ from ...run.controller import controller
 from ...run.model import RunSpec
 from ...run.view import WrappedWords
 from ...step_facts import (CANCEL, EXPERIMENT_UNREAD_TEXT, LOAD_POSTERIOR_WORDS, NO_POSTERIOR_SETS_TEXT,
-                           NO_POSTERIOR_TEXT, NO_PRIOR_WORDS, SET_EXPERIMENT_TEXT, SET_PRIOR_TEXT, START_WORDS, Fact,
-                           SelectionRow, family_words, held_value, load_facts, narrowed_question, posterior_in_use,
-                           saved_posterior_words, set_posterior_in_use, set_row_problem, set_total_words,
-                           set_training_facts)
+                           SET_EXPERIMENT_TEXT, SET_PRIOR_TEXT, START_WORDS, Fact, SelectionRow, family_words,
+                           held_value, load_facts, narrowed_question, set_posterior_in_use, set_row_problem,
+                           set_total_words, set_training_facts)
 from ...widgets.artifact_picker import StorePicker
 from ...widgets.ask import ask
 from ...widgets.form import HoursAndMinutes, NameAndNote
 from ...widgets.labeled_inputs import IntField
 from ...widgets.rule_table import Column, RuleTable, TextCell
 from .base import set_training_spec
-from .prior_tab import recorded_file
 from .resume import continue_an_average, set_continue_call, set_resume_call
 from .step_page import StepPage
 
@@ -87,8 +85,6 @@ KEPT = "kept from last time"
 SAVED_WITHOUT_NAME = "It was saved without its name: '{}' was taken while the run was going."
 #: The words beside the main button while a field breaks a rule of the page.
 SETTING_BLOCKS = "a setting cannot be used"
-#: The hint under "Name" after a narrowing round of today's design filled the forms.
-EARLIER_NAME_TEXT = "The earlier run was named {}."
 #: The name a kept training with none is asked for at Resume, and one whose name another posterior has taken since.
 NAME_TITLE = "Name this training"
 NAME_TEXT = "This kept training has no name yet. A posterior needs one."
@@ -336,18 +332,27 @@ class PosteriorPanel(StepPage):
     def _draft(self):
         return getattr(getattr(self._screen, "session", None), "draft", None)
 
-    def _new_design(self) -> bool:
-        """Whether step 1 holds a draft that trains for an experiment: a draft of today's design, which only a chain of
-        today's narrowing round applies, does not."""
+    def _typed(self) -> bool:
+        """Whether step 1 holds a typed model (``set_models.is_typed``), which a training on sets of recordings trains;
+        False for a built-in model, and with nothing held."""
+        from core.SBI import set_models
+        return set_models.is_typed(getattr(self._draft(), "model", None))
+
+    def _trains(self) -> bool:
+        """Whether step 1 holds a draft the step trains: a typed model, for an experiment."""
         experiment = getattr(self._draft(), "experiment", "")
-        return isinstance(experiment, str) and bool(experiment)
+        return self._typed() and isinstance(experiment, str) and bool(experiment)
+
+    def _todays_model(self) -> str:
+        """The model step 1 holds, as a sentence names it, when it is a built-in model, of today's design, which PRISM
+        no longer trains, so that the step trains and loads nothing for it; "" for a typed model and with nothing
+        held."""
+        draft = self._draft()
+        return "" if draft is None or self._typed() else model_label(getattr(draft, "model", ""))
 
     def _listed(self, summary) -> bool:
-        """Whether the list of saved posteriors offers ``summary``: of the new design, a set posterior of the model in
-        use (every set posterior before the first reading, so that the one remembered is put back); of today's
-        design, one of today's."""
-        if not self._new_design() and self._draft() is not None:
-            return summary.mode != "sets"
+        """Whether the list of saved posteriors offers ``summary``: a set posterior of the model in use (every set
+        posterior before the first reading, so that the one remembered is put back)."""
         return summary.mode == "sets" and (self._saved_ids is None or summary.id in self._saved_ids)
 
     # ── what a page answers ──
@@ -385,21 +390,16 @@ class PosteriorPanel(StepPage):
     def in_use_words(self) -> tuple:
         posterior = getattr(self.session, "posterior", None)
         if posterior is None:
-            return "", NO_POSTERIOR_SETS_TEXT if self._new_design() or self._draft() is None else NO_POSTERIOR_TEXT
+            return "", NO_POSTERIOR_SETS_TEXT
         manifest = getattr(posterior, "manifest", None)
-        body, made_for = getattr(manifest, "body", None), getattr(manifest, "config", None)
         parents = getattr(manifest, "parents", None)
         prior = self._held()[1]
         trained_with = parents.get("prior") if isinstance(parents, dict) else None
         named = ""
         if prior is not None and trained_with is not None and trained_with == getattr(prior, "id", None):
             named = getattr(prior, "name", None) or record_words.label_of(prior)
-        label = record_words.label_of(posterior)
-        if set_readings.is_sets(manifest):
-            return set_posterior_in_use(label, set_readings.posterior_kind(manifest),
-                                        set_readings.experiment_of(manifest), named)
-        body = body if isinstance(body, dict) else {}
-        return posterior_in_use(label, body.get("training"), made_for, named, narrowed=body.get("amortized") is False)
+        return set_posterior_in_use(record_words.label_of(posterior), set_readings.posterior_kind(manifest),
+                                    set_readings.experiment_of(manifest), named)
 
     def problems(self) -> dict:
         """Every rule the form breaks now, by field key in the order a press reads them: the line under the field, built
@@ -463,7 +463,9 @@ class PosteriorPanel(StepPage):
                                                                                   rows["wall_s"].value())
         field_facts = [Fact("err", line, SETTING_BLOCKS) for line, _said in found.values()]
         names = [fact for fact in (self._names.name_fact(), self._names.note_fact()) if fact]
-        return set_training_facts(needs_prior=prior is None, needs_experiment=not self._new_design(),
+        todays = self._todays_model()
+        return set_training_facts(needs_prior=prior is None, todays=todays,
+                                  needs_experiment=not todays and not self._trains(),
                                   experiment_error=self._experiment_error, prior=prior_words,
                                   experiment=experiment_words, total=total,
                                   memory=limit_words(memory_limit_in_force()), uncommitted=self._uncommitted,
@@ -479,7 +481,8 @@ class PosteriorPanel(StepPage):
                 row.set_origin(KEPT if row.kept else "")
         prior = self._held()[1]
         record = self._record if self._record.get("key") == self.post_picker.key() else {}
-        facts = load_facts(needs_prior=prior is None, chosen=bool(self.post_picker.key()),
+        facts = load_facts(todays=self._todays_model(), needs_prior=prior is None,
+                           chosen=bool(self.post_picker.key()),
                            saved=self.post_picker.has_entries(), error=record.get("error", ""),
                            record_model=record.get("model"), model=getattr(self._held()[0], "model", None),
                            trained_with=record.get("trained_with"), trained_with_label=record.get("prior_label", ""),
@@ -529,13 +532,13 @@ class PosteriorPanel(StepPage):
         self._read_the_experiment()
         if not self._lists_wait:
             draft = self._draft()
-            found = uncommitted_under(config.model_folder(draft.model)) if self._new_design() else None
+            found = uncommitted_under(config.model_folder(draft.model)) if self._trains() else None
             self._uncommitted = tuple(found or ())
 
     def _read_the_experiment(self) -> None:
         """The experiment step 1 holds, read from its file, or why it cannot be read."""
         self._experiment, self._experiment_error = None, ""
-        if not self._new_design():
+        if not self._trains():
             return
         draft = self._draft()
         try:
@@ -563,7 +566,7 @@ class PosteriorPanel(StepPage):
         store = default_store()
         draft = self._draft()
         self._saved, self._rules, self._unread = [], [], []
-        if self._new_design():
+        if self._trains():
             model = str(getattr(draft, "model", "")).upper()
             listed = self._listing(store, "posterior", POSTERIORS_UNLISTED_TEXT, POSTERIOR_UNREAD_TEXT)
             own = [row for row in listed
@@ -693,8 +696,7 @@ class PosteriorPanel(StepPage):
         """The record of the saved posterior selected, as the line under the list says it and the load's facts read it:
         when it was made and for which model, its kind and the experiment it was trained for, the prior it was trained
         with by its label, from a narrowing round the observation it was narrowed around, and what the pass rule said
-        of it; one of today's design, which a chain of today's design lists, as today's line says it: what it reads,
-        its network, its simulations and the bounds file. What cannot be read is said, never raised."""
+        of it. What cannot be read is said, never raised."""
         key = self.post_picker.key()
         self._record = {"key": key}
         self.posterior_line.set_text("")
@@ -704,16 +706,15 @@ class PosteriorPanel(StepPage):
         store = default_store()
         try:
             manifest = store.get("posterior", key)
-            body = dict(manifest.body)
+            dict(manifest.body)                  # a record whose body is no mapping cannot be read
         except Exception as error:           # noqa: BLE001 -- a record that cannot be read is said, not raised
             self._record["error"] = f"The posterior cannot be read: {type(error).__name__}: {error}"
             return
         parents, made_for = dict(manifest.parents or {}), dict(manifest.config or {})
         record = self._record
-        sets = set_readings.is_sets(manifest)
         record.update(model=made_for.get("model"), trained_with=parents.get("prior"),
-                      label=_label_of("posterior", manifest), prior_label="", observation="", sets=sets,
-                      narrowed=set_readings.is_narrowed(manifest) if sets else body.get("amortized") is False)
+                      label=_label_of("posterior", manifest), prior_label="", observation="",
+                      sets=set_readings.is_sets(manifest), narrowed=set_readings.is_narrowed(manifest))
         for kind, ref, slot in (("prior", parents.get("prior"), "prior_label"),
                                 ("observation", parents.get("observation") if record["narrowed"] else None,
                                  "observation")):
@@ -722,24 +723,12 @@ class PosteriorPanel(StepPage):
                     record[slot] = _label_of(kind, store.get(kind, ref))
                 except Exception:            # noqa: BLE001 -- a record no longer in Records is said so
                     pass
-        if record["sets"]:
-            record["experiment"] = set_readings.experiment_of(manifest)
-            record["rule"] = set_readings.pass_rule_of(self._rules, key, narrowed=record["narrowed"])
-            made, kind = _made(manifest.created), set_readings.posterior_kind(manifest)
-            trained_for = record["experiment"] or "unknown"
-            self.posterior_line.set_text(SAVED_LINE.format(made, kind, trained_for) if made
-                                         else SAVED_LINE_UNDATED.format(kind, trained_for))
-            self.posterior_line.setVisible(True)
-            return
-        training = body.get("training") if isinstance(body.get("training"), dict) else {}
-        runs, size = training.get("n_runs"), training.get("run_size")
-        simulations = runs * size if isinstance(runs, int) and isinstance(size, int) else None
-        inputs = manifest.inputs if isinstance(manifest.inputs, dict) else {}
-        self.posterior_line.set_text(saved_posterior_words(
-            made=_made(manifest.created), model=made_for.get("model"), kind=body.get("mode"),
-            network=(training.get("hidden_features"), training.get("num_transforms")), simulations=simulations,
-            prior=record["prior_label"] or (NO_PRIOR_WORDS if parents.get("prior") else ""),
-            bounds=recorded_file(inputs.get("bounds")), narrowed=record["narrowed"], observation=record["observation"]))
+        record["experiment"] = set_readings.experiment_of(manifest)
+        record["rule"] = set_readings.pass_rule_of(self._rules, key, narrowed=record["narrowed"])
+        made, kind = _made(manifest.created), set_readings.posterior_kind(manifest)
+        trained_for = record["experiment"] or "unknown"
+        self.posterior_line.set_text(SAVED_LINE.format(made, kind, trained_for) if made
+                                     else SAVED_LINE_UNDATED.format(kind, trained_for))
         self.posterior_line.setVisible(True)
 
     def kept_offers(self) -> tuple:
@@ -871,7 +860,7 @@ class PosteriorPanel(StepPage):
         """The experiment step 1 holds, read from its file now, for a run's call: a refusal under the experiment when
         step 1 holds none or it cannot be read."""
         draft = self._draft()
-        if not self._new_design():
+        if not self._trains():
             raise Refusal("Apply a model and an experiment for training in step 1 first.", field="experiment")
         return draft.read_experiment()
 
@@ -948,7 +937,7 @@ class PosteriorPanel(StepPage):
             row.set_shown(not load)
         self.form.side.setVisible(not load)
         self.names = None if load else self._names
-        sets = self._new_design() or self._draft() is None
+        sets = self._trains() or self._draft() is None
         self.saved_block.setVisible(load and sets)
         self.average_block.setVisible(load and sets)
         # The kept trainings under what the step holds while a training is set up, beside the choice to start one; in
@@ -992,7 +981,7 @@ class PosteriorPanel(StepPage):
             self._load()
             return
         cfg, prior = self._held()
-        if prior is None or not self._new_design():
+        if prior is None or not self._trains():
             return                               # the facts say why, and the button is greyed with them
         try:
             knobs = self._read_knobs()
@@ -1020,12 +1009,11 @@ class PosteriorPanel(StepPage):
         return started
 
     def _load(self) -> bool:
-        """Load the saved posterior selected with the configuration held, asked first when it comes from a narrowing
-        round, the consent then handed for this load alone: a set posterior as the set path reads it, one of today's
-        with the prior held, as today's stage does. True when its run was started."""
+        """Load the saved posterior selected with the configuration held, as the set path reads it, asked first when it
+        comes from a narrowing round, the consent then handed for this load alone. True when its run was started."""
         cfg, prior = self._held()
         key = self.post_picker.key()
-        if prior is None or not key:
+        if prior is None or not key or not self._typed():
             return False
         accept = Accept()
         record = self._record if self._record.get("key") == key else {}
@@ -1034,11 +1022,8 @@ class PosteriorPanel(StepPage):
             if not ask(self, title, sentence, CANCEL, other, beneath=beneath):
                 return False
             accept = Accept(truncated=True)
-        if record.get("sets") or (self._new_design() and not record):
-            from core.SBI import set_records
-            return self.dispatch(set_records.load_set_posterior, default_store(), cfg, key, accept=accept,
-                                 on_result=self._on_posterior)
-        return self.dispatch(orchestrator.build_posterior, cfg, prior, key, False, accept=accept,
+        from core.SBI import set_records
+        return self.dispatch(set_records.load_set_posterior, default_store(), cfg, key, accept=accept,
                              on_result=self._on_posterior)
 
     def load_record(self, ref: str) -> bool:
@@ -1122,8 +1107,7 @@ class PosteriorPanel(StepPage):
         if averaging is not None and fn is getattr(averaging, "average_sets", None):
             return RunSpec("Average", _PLACE, name=kwargs.get("name", ""), stop_button=STOP_AVERAGING,
                            kinds=("posterior",))
-        if (records is not None and fn is getattr(records, "load_set_posterior", None)) or (
-                fn is orchestrator.build_posterior and not args[3]):
+        if records is not None and fn is getattr(records, "load_set_posterior", None):
             return RunSpec("Posterior load", _PLACE, stop_button="Stop loading", loads_only=True, keeps_files=False,
                            stop_asks=False)
         return super().run_spec(fn, *args, **kwargs)

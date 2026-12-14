@@ -273,13 +273,15 @@ def test_a_tsnpe_posterior_cannot_be_saved_as_amortized(store):
     assert inf.session.posterior.manifest.body["amortized"] is True
 
 
-def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
-    """Prior gained fields. Each must reach its orchestrator function as an ARGUMENT -- orchestrator snapshots those
-    constants at import, so writing them would be a silent no-op and the run would use the defaults with nothing to
-    say so. The Training page's call and the Checks step's are each held whole by their own tests, every argument from
-    their forms."""
+def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config(typed_listed):
+    """Prior gained fields. Each must reach the build on the typed model's own kernel as an ARGUMENT, under the build's
+    own keyword -- the stages bind those constants at import, so writing them would be a silent no-op and the run would
+    use the defaults with nothing to say so. The Training page's call and the Checks step's are each held whole by
+    their own tests, every argument from their forms."""
     from core.gui.session import SbiSession
     from core import config as _cfg
+    from core.gui.panels.inference.prior_tab import _KERNEL_KEYWORDS
+    from tests._fixtures import TYPED_MODEL
 
     qt_app()
     inf = build_inference(session=SbiSession(draft=object(), cfg=object(), inf_prior=_prior_stub(),
@@ -295,9 +297,9 @@ def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
     inf.session.posterior = None                 # what another prior asks before it lets a posterior go is held apart
     inf.session.cfg = _spont_cfg()
     type(inf.session.cfg).params_dict = {"k": (None, (0.01, 5.0))}      # a parameter, with its limits
-    inf.session.draft = type("D", (), {"make_config": lambda self, **kw: inf.session.cfg, "model": "NADROWSKI"})()
+    inf.session.draft = type("D", (), {"make_config": lambda self, **kw: inf.session.cfg, "model": TYPED_MODEL})()
     pp.show_view("build")
-    pp.bounds_picker.repoint(_cfg.bounds_folder("NADROWSKI"), "master.txt")    # the draft's model's folder
+    pp.bounds_picker.repoint(_cfg.bounds_folder(TYPED_MODEL), "master.txt")    # the draft's model's folder
     pp.names.name.setText("forwarded_knobs_prior")
     pp.names.note.setText("from the master file")
     rows = pp.form.rows
@@ -316,14 +318,15 @@ def test_the_new_tab_knobs_are_forwarded_and_not_written_to_config():
         pp._main_clicked()
         assert pp.foot.main_button.isEnabled(), pp.foot.reason.text()
         k = cap["kwargs"]
-        assert {key: k[key] for key in (*typed, "sweep_batch")} == {**typed, "sweep_batch": batch}, k
+        assert {key: k[_KERNEL_KEYWORDS.get(key, key)] for key in (*typed, "sweep_batch")} == {
+            **typed, "sweep_batch": batch}, k
     assert (k["name"], k["note"]) == ("forwarded_knobs_prior", "from the master file"), k
     # a name another prior takes during the sweep is dropped, not refused: the window asks the stage so
     assert k["if_name_taken"] == "unnamed", k
     assert _cfg.PRIOR_CLUSTER_MIN_SIZE != typed["min_cluster_size"], "the panel wrote PRIOR_CLUSTER_MIN_SIZE"
 
 
-def test_posterior_from_scratch_is_gated_on_a_prior():
+def test_posterior_from_scratch_is_gated_on_a_prior(typed_listed):
     """With no prior in use "Start training" is greyed, with its reason beside it, and the block for the run names no
     prior; a prior in use, with its configuration, lets it be pressed once a name is typed, and the block for the run
     names it, as text no one can edit. Step 1 holds the typed model, trained for the usual experiment."""
@@ -1021,8 +1024,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.fix_sentence("recording", here="infer") == "Set it in 'Recordings, grouped by drive' on this page."
 
 
-def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_config_error(monkeypatch,
-                                                                                            tmp_path):
+def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_config_error(monkeypatch, tmp_path,
+                                                                                            typed_listed):
     """The Prior page builds the configuration a press would hand the run as it reads its facts. A Refusal from that
     builder (a bounds file the parser will not take, a units declaration that does not parse) says its own sentence
     under "Bounds file" and as an "Error." that greys the main button; a bug in the builder says its kind and its words
@@ -1038,14 +1041,14 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
     from core import config
     from core.gui.session import SbiSession
     from core.refusals import Refusal
-    from tests._fixtures import all_asked, forget_asked, qt_app
+    from tests._fixtures import TYPED_MODEL, all_asked, forget_asked, qt_app
 
     qt_app()
     inf = build_inference()
     pp = inf.prior_panel
     reached = []
     pp.dispatch = lambda fn, *a, **k: reached.append(("dispatched", fn))
-    pp.bounds_picker.repoint(config.bounds_folder("NADROWSKI"), "master.txt")   # the drafts' model's folder
+    pp.bounds_picker.repoint(config.bounds_folder(TYPED_MODEL), "master.txt")   # the drafts' model's folder
     pp.names.name.setText("retrain_prior")
 
     def _refusing(bounds_path=None, *, bounds_dicts=None):
@@ -1060,7 +1063,7 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
 
     for builder, sentence in ((_refusing, "The units are not parseable: 'furlong' is not a length unit."),
                               (_buggy, "The bounds file cannot be read: ZeroDivisionError: division by zero")):
-        inf.session = SbiSession(draft=types.SimpleNamespace(make_config=builder, model="NADROWSKI"))
+        inf.session = SbiSession(draft=types.SimpleNamespace(make_config=builder, model=TYPED_MODEL))
         forget_asked()
         pp.read_facts()
         assert said() == (("err", sentence), False, "Cannot start: the bounds file cannot be read."), said()
@@ -1079,7 +1082,7 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
                                    registry.state_dep_drift("NADROWSKI"), bounds_path,
                                    bounds_dicts=bounds_dicts)
 
-    inf.session = SbiSession(draft=types.SimpleNamespace(make_config=_real, model="NADROWSKI"))
+    inf.session = SbiSession(draft=types.SimpleNamespace(make_config=_real, model=TYPED_MODEL))
     pp.read_facts()
     assert said()[0] == ("err", f"The bounds file was not found: {gone!r}."), said()
     assert reached == [] and all_asked() == []
@@ -1355,8 +1358,8 @@ def test_with_no_model_applied_the_prior_page_is_blocked_first(store):
 
 def test_with_no_model_applied_a_saved_prior_is_compared_with_no_bounds_file(store):
     """With no model applied the bounds list selects no file, so a saved prior chosen is compared with none: the facts
-    are the need for a model first and the simulation sets made with the prior, and none says what it was built on or
-    names a bounds file selected. What it was built on stands under the list of saved priors."""
+    are the need for a model and the plan's line, and none says what it was built on or names a bounds file selected.
+    What it was built on stands under the list of saved priors."""
     from tests._fixtures import _nad_cfg, _prior_artifact, qt_app
     qt_app()
     saved = _prior_artifact(store, _nad_cfg(), name="saved_one").id
@@ -1367,7 +1370,7 @@ def test_with_no_model_applied_a_saved_prior_is_compared_with_no_bounds_file(sto
     page.read_facts()
     facts = [(row.kind, row.sentence.plain_text()) for row in page.foot.facts.rows()]
     assert facts[0] == ("lock", "Blocked. Needs a model: apply one in step 1, Model and options."), facts
-    assert facts[1] == ("info", "Information. No saved simulation set was made with this prior."), facts
+    assert facts[1:] == [("info", "Information. No plan. Every setting is at its usual value.")], facts
     assert not [said for _kind, said in facts if "Built on" in said or "bounds file selected" in said], facts
     assert page.prior_line.plain_text().endswith("built on master.txt."), page.prior_line.plain_text()
 
@@ -1841,7 +1844,7 @@ def _on_screen(page) -> list:
     return [words for words in said if words]
 
 
-def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
+def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch, typed_listed):
     """STANDING. No string the four rebuilt pages show names a place of the old pages, a tab by its old name or the
     word "tab": every widget's words and tips in each view, with records held and saved, a posterior from a narrowing
     round listed and selected, and the Checks page; every question and refusal the
@@ -1850,30 +1853,25 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
     whether or not a state here shows it. The scan is held to finding the old words where they are planted, so that a
     walk that reads nothing fails here too."""
     import re as _re
-    from core import orchestrator
     from core.artifacts import ArtifactStore, default_store, use_store
     from core.gui import fields as gui_fields
     from core.gui.session import SbiSession
     from core.refusals import FIELDS, Refusal
-    from tests._fixtures import _nad_cfg, _posterior_artifact, _prior_artifact, build_window, qt_app, todays_draft
+    from tests._fixtures import _prior_artifact, build_window, qt_app, set_posterior_record
     from tests._runs import StandIn, turn_until
     from tests._dialogs import all_asked, choose
     from core.gui.run.controller import controller
-    from core.SBI import reparam, set_average, set_records, truncate
-    from core.SBI.training_checkpoint import bijection_probe
+    from core.SBI import set_average, set_records
     from tests._fixtures import install_draft, sets_draft, typed_cfg
     app = qt_app()
     with use_store(ArtifactStore(tmp_path / "Artifacts")):
         window = build_window()
         screen = window.part("inference")
         window.go_to("inference", "model")
-        screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
-        cfg = _nad_cfg()
-        prior = default_store().load_prior(cfg, _prior_artifact(default_store(), cfg, name="retrain_prior").id)
-        count = len(cfg.params_dict) + len(cfg.rescale_params)
-        probe = bijection_probe(reparam.build_inferred_bijection(cfg, log_params=[]), count)
-        region = truncate.TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], n_latent=count, V=None, probe=probe,
-                                           x_obs_digest="d" * 16)
+        install_draft(screen, sets_draft())               # step 1 applied on the new design
+        cfg = typed_cfg()
+        prior = set_records.load_training_prior(default_store(), cfg, _prior_artifact(default_store(), cfg,
+                                                                                      name="retrain_prior").id)
         screen.session = SbiSession(draft=screen.session.draft, cfg=cfg, inf_prior=prior)
         screen.refresh_gates()
         pages = (screen.config_panel, screen.prior_panel, screen.posterior_panel, screen.validate_panel,
@@ -1883,8 +1881,8 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
         screen.posterior_panel.read_facts()             # no posterior saved yet: what the load view says then
         seen = _on_screen(screen.posterior_panel)
         assert "Error. No posterior is saved yet: start a training with 'Set up a training instead…'." in seen
-        narrowed = _posterior_artifact(default_store(), cfg, name="round1", amortized=False, region=region,
-                                       parents={"prior": prior.id}).id
+        narrowed = set_posterior_record(default_store(), cfg, prior=prior.id, name="round1",
+                                        over={("amortized",): False, ("truncation",): {"kind": "sets"}}).id
         for view in ("saved", "build"):
             window.go_to("inference", "prior")
             screen.prior_panel.show_view(view)
@@ -1960,7 +1958,7 @@ def test_no_string_of_a_rebuilt_page_names_an_old_tab(tmp_path, monkeypatch):
 
 
 #: A sentence the walk must find, or it read nothing of the load view: its record's line.
-NARROWED_HELD = "From a narrowing round around an observation no longer in Records."
+NARROWED_HELD = ": Narrowed, for the experiment development."
 
 
 def _refusal_keys(*names) -> set:
@@ -1973,9 +1971,9 @@ def _refusal_keys(*names) -> set:
     from core import experiments, orchestrator
     from core.artifacts import store as store_module
     from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_inference, set_pass_rule,
-                          set_predictive, set_records, set_rounds, set_training)
+                          set_predictive, set_prior, set_records, set_rounds, set_training)
     trees = {}
-    for module in (orchestrator, store_module, set_average, set_training,
+    for module in (orchestrator, store_module, set_prior, set_average, set_training,
                    set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive,
                    set_inference, experiments):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
@@ -2008,15 +2006,15 @@ def test_a_rebuilt_page_names_every_refusal_key_it_can_receive():
     design a check is read at and the pass rule's sizes, which the Checks page hands its stage itself (a design of the
     model's own folder of experiments, the rule's sizes its full ones), never typed; and the narrowing round's rotation
     settings no form offers, which the round hands its stage at the stage's own usual value, never refused. The
-    Training page starts the averaged training, the average of saved trainings, the load of a posterior on sets of
-    recordings and the continuing of a narrowing round's average; a posterior of today's design it only loads, which
-    refuses only the posterior, its consent and its prior. The Inference page writes its table's bench experiment and
+    Prior page builds a typed model's prior on the model's own kernel. The Training page starts the averaged training,
+    the average of saved trainings, the load of a posterior on sets of recordings and the continuing of a narrowing
+    round's average. The Inference page writes its table's bench experiment and
     starts the inference on sets of recordings, of recordings or of a simulated cell at a design, and the predictive
     check of an observation, whose sizes it hands at the stage's own. The key set read is held to the keys each stage is
     known to give, so that a walk that reads too little fails here too."""
     from core.gui import fields as gui_fields
     from core.refusals import FIELDS
-    built = _refusal_keys("build_prior")
+    built = _refusal_keys("build_set_prior")
     trained = _refusal_keys("train_averaged_sets", "average_sets", "load_set_posterior", "round_sets")
     checked = _refusal_keys("pass_rule_sets", "step_check_sets", "input_use_sets", "time_sets")
     assert {"design", "observations", "draws", "predictive_observations", "posterior", "prior", "experiment", "name",
