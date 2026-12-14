@@ -345,7 +345,7 @@ blank, and every other setting opens at its default on every launch. The reasons
 
 No model is built in. Every model of your own that loads is added to `core.config.VALID_MODELS`
 (`core.registry.load_user_models`): one saved in the model builder, one whose model file was written
-by hand, and the three that ship with PRISM, SHM, SHM2 and the typed 3D hair-bundle model,
+by hand, and the one that ships with PRISM, the typed 3D hair-bundle model,
 HAIRBUNDLEGATINGSPRING3D ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)).
 Not every part accepts every model.
 

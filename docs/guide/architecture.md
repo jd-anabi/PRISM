@@ -2321,8 +2321,8 @@ the learned budget's back-off and recovery, `MEM_LOG_EVERY`) are module constant
     the recorded part is cut into segments of at most `CHUNK_LEN` steps, but the settling is one
     segment of `steady_idx + 1` time points however long it is, so the larger of the two, neither
     more than the run's fine points. Counted as `CHUNK_LEN` alone, a settling longer than it (200,000
-    steps on a box whose time scales are in seconds, as the boxes of the shipped models SHM and SHM2
-    are) would be planned as a smaller buffer than it is. Every place that counts the buffer calls it:
+    steps on a box whose time scales are in seconds) would be planned as a smaller buffer than it
+    is. Every place that counts the buffer calls it:
     `peak_sim_elements`, the charge an out-of-memory error teaches the learned cap
     (`_gen_obs_retry`) and a training batch's cost per parameter row (`_per_row`, in
     `gen_training_data`) (`tests/test_memory_planner.py::test_the_settling_counts_as_one_segment`,

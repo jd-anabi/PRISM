@@ -1517,9 +1517,8 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   `finally`, and the folder with them, `sbitest_installed` takes them out however its block ends, and
   an install that fails partway takes out what it wrote. An install registers every model
   file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
-  so the shipped models of your own, SHM, SHM2 and the typed 3D hair-bundle model, stay registered
-  for the rest of the process, and every model list a later test builds lists them, the typed model's
-  name of 24 characters among them. Other suites write throwaway models
+  so the shipped model of one's own, the typed 3D hair-bundle model, stays registered for the rest
+  of the process, and every model list a later test builds lists it, its name of 24 characters. Other suites write throwaway models
   there the same way: `tests/test_user_models.py`'s UMTEST models, and `tests/test_user_sbi.py`'s full
   user-model pipeline. The session guard `_no_inputs_written` fails a run that ends with any of them
   left. A killed run never reaches the `finally` and leaves them behind: delete whatever `git status`

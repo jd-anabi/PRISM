@@ -197,7 +197,7 @@ Two more are set rather than read as settings:
   the file's folder: the one above `bounds/` for a file in a model's `Models/<model>/bounds/`, else
   its parent. So a `--bounds` that is blank or outside a folder named for a model is refused first
   as an unsupported model, ending `(--model)`; one in a folder named for a model, such as
-  `elsewhere/shm/`, is read as that model's, as `--model` says above. A refusal that carries no
+  `elsewhere/duffing/`, is read as that model's, as `--model` says above. A refusal that carries no
   flag ends at the message: a record
   reference that resolves to nothing (`--prior`, `--posterior`, `--observation`, or an `artifacts`
   mode's `<ref>`), a missing units file (the tool has no
