@@ -186,48 +186,8 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("init", "the initial condition", None),
     Field("x_scale", "the length scale, in nm per non-dimensional unit", None),
     Field("t_scale", "the time scale, in seconds per non-dimensional time unit", None),
-    # the diagnostics' knobs, each answered by a flag of its subcommand (core/tool/fields.py); the window's table
-    # (core/gui/fields.py) says which of them a control of the window answers
-    Field("repeats", "the number of SBC repeats", "10"),                               # sbc_repeats
-    Field("n_points", "the number of operating points", "6"),                          # identifiability_laplace
-    Field("n_worst", "the number of worst directions to report", "3"),                 # identifiability_rotation
-    Field("top_n", "the number of top features per parameter", "4"),                   # identifiability_rotation
-    Field("m", "the ensemble size", "32"),                                             # identifiability_laplace
-    Field("m_noise", "the noise-floor ensemble size", "128"),                          # identifiability_laplace
-    Field("rel", "the relative perturbation", "0.02"),                                 # identifiability_laplace
-    Field("min_valid", "the minimum valid fraction", "0.5"),                           # identifiability_laplace
-    Field("rows", "the number of rows", "200000"),                                     # channel_ablation
-    Field("n_sweep", "the number of sweep points", "33"),                              # channel_ablation
-    Field("chi_k_fixed", "the fixed chi probe count", None),
-    # the probe checks' knobs, each answered by a flag of the probes subcommand, as the diagnostics' are. The four
-    # grids and the phase threshold have no default value: without them the check follows a rule (the configured
-    # band and drive, this cell's lengths, the configured cycle ceiling; the phase not judged), which the help
-    # states in words.
-    Field("probe_seed", "the probe check's random seed", "0"),                         # probe_band, probe_mask, probe_drive
-    Field("probe_lengths", "the recording lengths, in seconds", None),
-    Field("probe_multipliers", "the probe frequencies, as multiples of the peak frequency", None),
-    Field("probe_drives", "the non-dimensional drive amplitudes", None),
-    Field("band_repeats", "the number of noise repeats per point", "24"),              # probe_band
-    Field("probe_cycle_caps", "the lock-in ceilings, in drive cycles", None),
-    Field("cv_max", "the largest amplitude spread that passes", "0.2"),                # probe_band
-    Field("phase_max", "the largest phase spread that passes, in radians", None),
-    Field("snr_min", "the smallest signal over the lock-in floor that passes", "3.0"), # probe_band
-    Field("sup_min", "the smallest own-peak power fraction that passes", "0.5"),      # probe_band
-    Field("band_peak_window", "the own-peak window, as a fraction of the peak frequency", "0.1"),  # probe_band
-    # the mask audit's own sizes: training's batch count and rows per batch keys state training's
-    # defaults, which are not the audit's
-    Field("mask_num_runs", "the number of training batches to audit", "12"),         # probe_mask
-    Field("mask_run_size", "the rows per audited batch", "32"),                       # probe_mask
-    # the drive check's own knobs: its recording length and repeat count are not training's or the
-    # band check's, and without strengths it follows a rule (a fixed sixteen plus the configured chi drive)
-    Field("drive_t_obs", "the driven recording length, in seconds", "5.0"),           # probe_drive
-    Field("drive_repeats", "the number of noise repeats per drive strength", "16"),   # probe_drive
-    Field("drive_detune", "the drive frequency, as a multiple of the peak frequency", "1.4"),  # probe_drive
-    Field("drive_strengths", "the non-dimensional drive strengths", None),
-    Field("free_min", "the own-peak power fraction that counts as free-running", "0.7"),       # probe_drive
-    Field("captured_max", "the own-peak power fraction that counts as captured", "0.1"),       # probe_drive
-    Field("drive_peak_window", "the own-peak window, as a fraction of the peak frequency", "0.02"),  # probe_drive
-    Field("clarity_min", "the smallest peak clarity that counts as an oscillation", "3.0"),    # probe_drive
+    # the use of each part of a set posterior's input: the held-out rows it reads
+    Field("rows", "the number of rows", "8192"),                                       # input_use_sets
 )}
 
 

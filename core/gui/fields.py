@@ -163,15 +163,6 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     # the use of each part of the input reads
     "observations": ("checks", "Observations at each step"),
     "rows": ("checks", "Held-out rows"),
-    # today's checks' settings, which the Checks step no longer runs
-    "n_sweep": None, "n_worst": None, "top_n": None, "probe_seed": None, "probe_lengths": None, "band_repeats": None,
-    "mask_num_runs": None, "mask_run_size": None, "m": None, "m_noise": None, "rel": None, "repeats": None,
-    "chi_k_fixed": None, "n_points": None, "drive_t_obs": None, "drive_repeats": None, "drive_detune": None,
-    "drive_strengths": None,
-    # the checks' settings no form offers: what decides a check's verdict
-    "min_valid": None, "probe_multipliers": None, "probe_drives": None, "probe_cycle_caps": None, "cv_max": None,
-    "phase_max": None, "snr_min": None, "sup_min": None, "band_peak_window": None, "free_min": None,
-    "captured_max": None, "drive_peak_window": None, "clarity_min": None,
     # the frames of a training on sets of recordings, measured on the card; and the predictive check's sizes, which only
     # the command line sets
     "batch_frames": None, "call_frames": None, "draws": None, "predictive_observations": None,

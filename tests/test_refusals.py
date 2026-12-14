@@ -49,28 +49,16 @@ BASE_KEYS = (
     # an experiment file: the file to correct
     "experiment",
 )
-# The keys the diagnostics refuse their own settings under, which the registry gained after its initial set: each
-# is named by a flag of the command line's diagnostics, and the window names those it offers on a check's form.
-TOOL_ONLY_KEYS = ("repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "rel", "min_valid", "rows",
-                  "n_sweep", "chi_k_fixed",
-                  # the probe checks: the seed, the band check's four grids, its repeat count and its
-                  # five pass thresholds, the mask audit's batch count and batch size, and the drive
-                  # check's recording length, repeat count, detune, strengths, two verdict thresholds,
-                  # own-peak window and clarity threshold
-                  "probe_seed", "probe_lengths", "probe_multipliers", "probe_drives", "band_repeats",
-                  "probe_cycle_caps", "cv_max", "phase_max", "snr_min", "sup_min", "band_peak_window",
-                  "mask_num_runs", "mask_run_size",
-                  "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths", "free_min",
-                  "captured_max", "drive_peak_window", "clarity_min")
 # The keys of training, inferring on and checking sets of recordings, each named by a flag of the command line's sets
 # family: the set trainer's knobs, the count of trainings an average is trained from and the finished training of one
 # an averaged training continues after, the checks of the recordings an inference is given, the frame interval given
 # for those that give none of their own, a calibration's design and its number of simulated observations, the
-# posterior draws a predictive check takes for each observation, and the observations the pass rule's predictive checks
-# simulate.
+# posterior draws a predictive check takes for each observation, the observations the pass rule's predictive checks
+# simulate, and the held-out rows the use of each part of the input reads.
 SETS_KEYS = ("pass_rows", "validation_rows", "batch_frames", "call_frames", "max_passes", "wall_s", "sets", "learned",
              "trainings", "continue_after", "recording", "recording_condition", "recordings", "recording_length",
-             "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations")
+             "recording_interval", "frame_interval", "design", "observations", "draws", "predictive_observations",
+             "rows")
 
 
 def _shape(exc, key):
@@ -120,8 +108,8 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     number, so a message shows the default as the operator would type it. ``describe`` is the public
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
-    assert set(FIELDS) == set(BASE_KEYS) | set(TOOL_ONLY_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(TOOL_ONLY_KEYS) + len(SETS_KEYS) == 118, "a key is listed twice above"
+    assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 87, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -290,8 +278,8 @@ def test_require_at_least_refuses_below_the_minimum_and_returns_an_int():
     assert _shape(e.value, "run_size_cap") == (
         "The rows-per-batch cap (0 = automatic) must be at least 0; got -5 (default 0).")
     with pytest.raises(Refusal) as e:
-        require_at_least("repeats", 0, 1)
-    assert _shape(e.value, "repeats") == "The number of SBC repeats must be at least 1; got 0 (default 10)."
+        require_at_least("trainings", 0, 1)
+    assert _shape(e.value, "trainings") == "The count of trainings must be at least 1; got 0 (default 1)."
 
 
 def test_require_at_least_refuses_a_fractional_part_and_takes_every_whole_value_as_before():
@@ -462,24 +450,24 @@ def test_refuse_appends_the_default_clause_to_the_callers_sentence_and_binds_the
     from core.refusals import default_clause, default_text
     assert default_clause("num_runs") == default_text("5000") == " (default 5000)"
     assert default_clause("max_num_epochs") == " (default no ceiling)"
-    assert default_clause("min_valid") == " (default 0.5)"
+    assert default_clause("walk_step") == " (default 0.01)"
     assert default_clause("new_run") == ""
 
 
 def test_the_seed_rule_carries_the_field_key_it_is_given():
-    """One seed rule for every seeded run, keyed on the field the caller names: the probe checks'
-    seed has its own key, whose default is 0, while every other caller keeps ``seed``. Both ends of the
-    range refuse under the key given, with that key's default in the sentence."""
+    """One seed rule for every seeded run, keyed on the field the caller names: every caller keeps
+    ``seed``, and a key given is the field the refusal names. Both ends of the range refuse under the key
+    given, with that key's default in the sentence."""
     from core.rng import SEED_MAX, require_seed
     for bad in (-1, SEED_MAX + 1):
         with pytest.raises(Refusal) as e:
-            require_seed(bad, key="probe_seed")
-        assert e.value.field == "probe_seed", (bad, e.value.field)
-        assert str(e.value).rstrip(".").endswith("(default 0)"), str(e.value)
+            require_seed(bad, key="trainings")
+        assert e.value.field == "trainings", (bad, e.value.field)
+        assert str(e.value).rstrip(".").endswith("(default 1)"), str(e.value)
     with pytest.raises(Refusal) as e:
         require_seed(-1)
     assert e.value.field == "seed"
-    assert require_seed(7, key="probe_seed") == 7
+    assert require_seed(7, key="trainings") == 7
 
 
 def test_the_module_is_torch_free_and_imports_only_the_standard_library():
@@ -510,16 +498,15 @@ def test_every_registry_default_is_the_trees_own_default():
     config.py without pulling torch into the click path, so its defaults are literal strings; this is
     what keeps them honest. Every default that config.py owns is pinned as ``str(constant)`` -- the
     same spelling the message shows -- and every other default against the object whose signature
-    owns it: the truncation defaults, the stages' keyword defaults, the diagnostics' signatures and the
-    tool's ``--device`` default. A constant retuned in config.py
+    owns it: the truncation defaults, the stages' keyword defaults, the set path's signatures and
+    constants and the tool's ``--device`` default. A constant retuned in config.py
     without this registry following it fails here, not in a message that names a default nobody set.
     The last assertion closes the set: no default exists that this test did not look at."""
     import argparse
     import inspect
 
     from core import config, orchestrator
-    from core.diagnostics import ablation, identifiability, probes, sbc
-    from core.SBI import truncate
+    from core.SBI import set_checks, truncate
     from core.tool import config_args
 
     owned_by_config = {
@@ -551,39 +538,10 @@ def test_every_registry_default_is_the_trees_own_default():
         "resume": str(_default(orchestrator.build_posterior, "resume")),
         "num_posterior_samples": str(_default(orchestrator.validate_calibration, "num_posterior_samples")),
         "n_samples": str(_default(orchestrator.infer_and_visualize, "n_samples")),
-        "repeats": str(_default(sbc.sbc_repeats, "repeats")),
-        "n_worst": str(_default(identifiability.identifiability_rotation, "n_worst")),
-        "top_n": str(_default(identifiability.identifiability_rotation, "top_n")),
-        "n_points": str(_default(identifiability.identifiability_laplace, "n_points")),
-        "m": str(_default(identifiability.identifiability_laplace, "m")),
-        "m_noise": str(_default(identifiability.identifiability_laplace, "m_noise")),
-        "rel": str(_default(identifiability.identifiability_laplace, "rel")),
-        "min_valid": str(_default(identifiability.identifiability_laplace, "min_valid")),
-        "rows":str(_default(ablation.channel_ablation, "rows")),
-        "n_sweep": str(_default(ablation.channel_ablation, "n_sweep")),
-        "probe_seed": str(_default(probes.probe_band, "seed")),
-        "band_repeats": str(_default(probes.probe_band, "repeats")),
-        "cv_max": str(_default(probes.probe_band, "cv_max")),
-        "snr_min": str(_default(probes.probe_band, "snr_min")),
-        "sup_min": str(_default(probes.probe_band, "sup_min")),
-        "band_peak_window": str(_default(probes.probe_band, "peak_window")),
-        "mask_num_runs": str(_default(probes.probe_mask, "num_runs")),
-        "mask_run_size": str(_default(probes.probe_mask, "run_size")),
-        "drive_t_obs": str(_default(probes.probe_drive, "t_obs_s")),
-        "drive_repeats": str(_default(probes.probe_drive, "repeats")),
-        "drive_detune": str(_default(probes.probe_drive, "detune")),
-        "free_min": str(_default(probes.probe_drive, "free_min")),
-        "captured_max": str(_default(probes.probe_drive, "captured_max")),
-        "drive_peak_window": str(_default(probes.probe_drive, "peak_window")),
-        "clarity_min": str(_default(probes.probe_drive, "clarity_min")),
+        "rows": str(set_checks.ROWS),
     }
     for key, expected in owned_by_a_signature.items():
         assert FIELDS[key].default == expected, (key, expected, FIELDS[key].default)
-    # the probe checks share one seed key, so its default must be every mode's
-    assert (_default(probes.probe_mask, "seed") == _default(probes.probe_band, "seed")
-            == _default(probes.probe_drive, "seed"))
-    # the drive strengths have no default value: without them the check follows a rule
-    assert _default(probes.probe_drive, "strengths") is None and FIELDS["drive_strengths"].default is None
     p = argparse.ArgumentParser()
     config_args.add_config_flags(p)
     assert FIELDS["device"].default == p.get_default("device") == "auto"
@@ -902,14 +860,14 @@ _RULE_CALLS = ("describe", "refuse", "require_given", "require_finite", "require
                # require_note("note", ...) has call sites in both measurement panels and the tool,
                # which the scan once missed
                "require_note",
-               # the probe checks' own routes to a key: the list rule and the sentence opener of
-               # core/diagnostics/probes.py, each taking the key first
+               # two more routes to a key, each taking the key first: a rule over a list of values, and
+               # the registry's own sentence opener
                "_positive_list", "_what")
 
 
 def _field_key_literals(tree) -> list:
     """Every string literal used as a refusal field key in a parsed module: the ``field="…"`` keyword
-    of ANY call, the ``key="…"`` keyword a keyed rule takes (``require_seed(seed, key="probe_seed")``),
+    of ANY call, the ``key="…"`` keyword a keyed rule takes (``require_seed(seed, key="seed")``),
     and the first positional argument of a call to one of ``_RULE_CALLS`` (by the callee's bare name,
     whether ``require_file(...)`` or ``refusals.require_file(...)``). ``(lineno, key)`` pairs. A
     ``field=None`` or a key passed as a variable is not a literal and is not returned."""
@@ -1244,11 +1202,10 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # the flow's settings and the training cache's resume policy were today's training's: no command takes them
     assert {tool_fields.FLAG[key] for key in ("hidden_features", "num_transforms", "max_num_epochs", "resume",
                                                "new_run")} == {None}
-    # today's recording length, batches, calibration sizes, probe count and kind of observation, and the knobs of the
-    # diagnostics and the probe checks: their commands are gone
+    # today's recording length, batches, calibration sizes, probe count and kind of observation: their commands are
+    # gone
     assert {tool_fields.FLAG[key] for key in ("t_obs", "num_runs", "run_size_cap", "n_cal", "cal_n_scales",
-                                               "num_posterior_samples", "chi_n_freqs", "chi_mode", "repeats",
-                                               "band_repeats", "clarity_min")} == {None}
+                                               "num_posterior_samples", "chi_n_freqs", "chi_mode")} == {None}
     assert tool_fields.FLAG["rows"] == "--rows"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
@@ -1282,16 +1239,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": None,
         "recording_forced": None, "recording_probe": None, "drive_amplitude": None,
         "drive_frequency": None, "drive_phase": None, "chi_f0_si": None, "chi_n_freqs": None,
-        "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "repeats": None,
-        "n_points": None, "n_worst": None, "top_n": None, "m": None, "m_noise": None,
-        "rel": None, "min_valid": None, "rows": "--rows", "n_sweep": None,
-        "chi_k_fixed": None, "probe_seed": None, "probe_lengths": None,
-        "probe_multipliers": None, "probe_drives": None, "band_repeats": None,
-        "probe_cycle_caps": None, "cv_max": None, "phase_max": None, "snr_min": None,
-        "sup_min": None, "band_peak_window": None, "mask_num_runs": None,
-        "mask_run_size": None, "drive_t_obs": None, "drive_repeats": None,
-        "drive_detune": None, "drive_strengths": None, "free_min": None,
-        "captured_max": None, "drive_peak_window": None, "clarity_min": None,
+        "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "rows": "--rows",
         "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
         "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",

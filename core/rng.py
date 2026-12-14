@@ -1,13 +1,12 @@
 """The one seeding context ``smoke``, every diagnostic and a seeded calibration run inside.
 
-Here, at the top of ``core``, and not in ``core/diagnostics`` where it started: importing ANY
-submodule of a package runs the package's ``__init__``, and ``core/diagnostics/__init__.py`` imports
-the five diagnostics and through them ``core.orchestrator`` and sbi's inference modules, which a
-caller that only seeds a run needs none of: under sbi 0.25, which also loaded ``pytensor``, that cost
-about two seconds and two false pytensor "g++" lines on stderr. This module imports only
-``contextlib`` and the stdlib-only ``core.refusals``; torch and numpy are imported when the context
-is entered, and numpy when ``calibration_seed`` is called. ``core.diagnostics.rng`` re-exports the
-same object, so every diagnostics import keeps working.
+Here, at the top of ``core``, and not in the package of diagnostics where it started: importing ANY
+submodule of a package runs the package's ``__init__``, and that package's imported the diagnostics
+and through them ``core.orchestrator`` and sbi's inference modules, which a caller that only seeds a
+run needs none of: under sbi 0.25, which also loaded ``pytensor``, that cost about two seconds and two
+false pytensor "g++" lines on stderr. This module imports only ``contextlib`` and the stdlib-only
+``core.refusals``; torch and numpy are imported when the context is entered, and numpy when
+``calibration_seed`` is called.
 
 Seed ONCE and let the streams run on, exactly as ``smoke`` does. Training and calibration both draw
 their initial conditions from numpy's global RNG and their Sobol (t_scale, T) scramble from torch's,

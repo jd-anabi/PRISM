@@ -122,13 +122,7 @@ _REASONS: dict[str, tuple[str, ...]] = {
     "it is not a setting of the inference steps": (
         "plan", "artifact",
         # the model builder
-        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
-        # the diagnostics and the probe checks; the drive check's own knobs are not a recording's drive
-        "repeats", "n_points", "n_worst", "top_n", "m", "m_noise", "rel", "min_valid", "n_sweep",
-        "chi_k_fixed", "probe_seed", "probe_lengths", "probe_multipliers", "probe_drives", "band_repeats",
-        "probe_cycle_caps", "cv_max", "phase_max", "snr_min", "sup_min", "band_peak_window", "mask_num_runs",
-        "mask_run_size", "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths", "free_min",
-        "captured_max", "drive_peak_window", "clarity_min"),
+        "param_value", "param_min", "param_max", "init", "x_scale", "t_scale"),
 }
 CLASSES: dict[str, str] = {key: reason for reason, keys in _REASONS.items() for key in keys}
 

@@ -136,7 +136,6 @@ _LINES = {
                         "full text is still on the page.",
     "sbc_uniformity": "SBC uniformity checks:",
     "tarp_atc": "TARP: ATC=0.0123  KS p=0.512",
-    "sbc_repeat": "[sbc] repeat 3/10: n_valid=1995  worst KS p=0.0123",
     "sets_training": "[sets] training a posterior of HAIRBUNDLEGATINGSPRING3D on sets of recordings drawn from the "
                      "family of the experiment 'development': 32,768 rows a pass, 4,096 validation rows, at most 1,000 "
                      "passes, seed 1.",
@@ -1169,8 +1168,11 @@ def test_the_stand_ins_queued_stages_come_in_their_turn_among_its_lines(tmp_path
     item is queued."""
     import logging
     import threading
-    from core.diagnostics import card
+    from types import SimpleNamespace
+
+    from core.gui.check_readings import CARD_STAGE_WORDS
     from tests._fixtures import build_run_host, qt_app
+    card = SimpleNamespace(STAGES=tuple(CARD_STAGE_WORDS))          # the card test's stages, as the window reads them
     from tests._runs import Clock, RunText, StandIn, say, start_run, turn_until
     app = qt_app()
     held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))

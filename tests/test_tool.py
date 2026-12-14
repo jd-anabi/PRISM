@@ -2013,9 +2013,8 @@ def test_the_gate_lines_keep_their_text_and_stream(capsys):
 
 # Every module whose in-stage prints were converted to logging records: file_manager.list_dir, the
 # orchestrator, core/SBI, the solvers (today's and the fused simulator's, its binding to the card's compiler
-# and its copy for the processor), the fused simulator's printer of a model, the diagnostics and the plot
-# helpers.
-_CONVERTED = ("core/orchestrator.py", "core/SBI", "core/Solvers", "core/Models/cuda_model.py", "core/diagnostics",
+# and its copy for the processor), the fused simulator's printer of a model and the plot helpers.
+_CONVERTED = ("core/orchestrator.py", "core/SBI", "core/Solvers", "core/Models/cuda_model.py",
               "core/Helpers/visualizers.py", "core/Helpers/file_manager.py")
 
 
@@ -3086,52 +3085,3 @@ def test_the_tools_root_sink_routes_a_core_record_as_the_console_handlers_would(
                               "library: a_library: it failed\nTraceback (most recent call last):\n"), \
         cap.err
     assert cap.err.endswith("ValueError: the library's own failure\n"), cap.err
-
-
-def _grid_leaks(tree) -> list:
-    """``[(lineno, what)]`` for every way a probe grid could reach training in a parsed module: a
-    ``replace``/``dataclasses.replace`` or ``make_sim_config`` call, a ``chi_f0``/``chi_freq_bounds``
-    keyword anywhere but ``gen_training_data`` with config's own value, and an assignment to a
-    ``chi_``/``CHI_`` attribute."""
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            fn = ast.unparse(node.func)
-            if fn in ("replace", "dataclasses.replace") or fn.endswith("make_sim_config"):
-                found.append((node.lineno, f"calls {fn}"))
-            for kw in node.keywords:
-                if kw.arg in ("chi_f0", "chi_freq_bounds") and not (
-                        fn.endswith("gen_training_data") and ast.unparse(kw.value) == f"cfg.{kw.arg}"):
-                    found.append((node.lineno, f"passes {kw.arg}={ast.unparse(kw.value)} to {fn}"))
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
-            targets = [node.target]
-        else:
-            targets = []
-        for target in targets:
-            for sub in ast.walk(target):
-                if isinstance(sub, ast.Attribute) and sub.attr.lower().startswith("chi_"):
-                    found.append((node.lineno, f"assigns {sub.attr}"))
-    return found
-
-
-def test_the_probe_modules_write_no_setting_and_hand_no_grid_to_training():
-    """The probe checks measure with their own grids, and those grids reach the simulator only as a
-    drive's frequency and amplitude. So the family's modules read no environment, assign no setting,
-    build no configuration of their own, and hand the training generator nothing but the config's own
-    band and drive."""
-    root = Path(__file__).resolve().parents[1]
-    for rel in ("core/diagnostics/probes.py", "core/diagnostics/probe_math.py"):
-        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
-        assert _env_reads_and_knob_writes(tree) == [], rel
-        assert _grid_leaks(tree) == [], rel
-
-    # the checker's teeth: each form it claims to catch, and the one call it allows
-    teeth = ast.parse("cfg2 = dataclasses.replace(cfg, chi_f0=0.3)\n"
-                      "cli.make_sim_config('NADROWSKI', labels, drift, bounds)\n"
-                      "pipeline.gen_training_data(chi_f0=0.3, chi_freq_bounds=cfg.chi_freq_bounds)\n"
-                      "cfg.chi_freq_bounds = (0.1, 0.5)\n"
-                      "config.CHI_F0 += 1\n"
-                      "pipeline.gen_training_data(chi_f0=cfg.chi_f0, chi_freq_bounds=cfg.chi_freq_bounds)\n")
-    assert sorted({ln for ln, _ in _grid_leaks(teeth)}) == [1, 2, 3, 4, 5], _grid_leaks(teeth)

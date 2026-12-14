@@ -34,6 +34,7 @@ simulation set's state carries (``write_simulation_set``).
 import ast
 import importlib
 import inspect
+import math
 import os
 import textwrap
 import time
@@ -1180,8 +1181,51 @@ def _band_point(length, multiplier, drive, *, noisy=False, captured=False):
                       "verdict": "noisy" if noisy else "pass"}]}
 
 
+# What the probe checks wrote into their records, as those records hold it: the checks are gone, and the window still
+# reads such a record an earlier PRISM made. The drive's phase, pi/2, which turned the sine builder's drive into a
+# cosine, training's convention; the band check's two caveats; the mask audit's word on its seed; the drive study's note
+# on the configured chi drive's own row; and the drive study's reading of a strength's own-peak ratio and its two picks.
+DRIVE_PHASE = math.pi / 2.0
+CAVEATS = (
+    "The amplitude-spread, signal-over-floor and phase thresholds are conventions; only capture -- the "
+    "drive taking over the cell's own oscillation -- is physical evidence against a probe.",
+    "A probe whose low harmonic (up to the fifth) lands within a bin of the own-peak window as measured "
+    "at that length is marked harmonic: harmonic power there inflates the not-captured measure and can "
+    "hide capture.",
+)
+PROBE_LAYOUT = ("the probe count, the drawn multipliers and the duration draw come from training's own fixed "
+                "probe-generator seed, so they do not change with the seed; the placement each row's own "
+                "peak and recording length give them does")
+CHI_F0_NOTE = ("its verdict depends on the detune, so this check cannot certify the configured chi drive; "
+               "probes band judges that")
+
+
+def drive_verdict(ratio, free_min: float, captured_max: float):
+    """"free-running" at an own-peak ratio of ``free_min`` or more, "captured" at ``captured_max`` or less, "in
+    between" otherwise, and None when the ratio was not measured."""
+    if ratio is None:
+        return None
+    if ratio >= free_min:
+        return "free-running"
+    if ratio <= captured_max:
+        return "captured"
+    return "in between"
+
+
+def drive_picks(rows: list) -> tuple:
+    """The strongest free-running row and the weakest captured one, each None when there is none: the strongest
+    free-running strength is the last of the unbroken run of free-running strengths from the weakest up, and the
+    weakest captured strength is the first captured one."""
+    strongest = None
+    for row in rows:
+        if row["verdict"] != "free-running":
+            break
+        strongest = row
+    weakest = next((row for row in rows if row["verdict"] == "captured"), None)
+    return strongest, weakest
+
+
 def _band(band_holds=True, drive_holds=True, repeats=24):
-    from core.diagnostics.probes import CAVEATS, DRIVE_PHASE
     settings = {"lengths": [3.1, 6.2], "multipliers": [0.03, 0.1, 0.3], "drives": [0.15], "repeats": repeats,
                 "cycle_caps": [20.0], "cv_max": 0.2, "phase_max": None, "snr_min": 3.0, "sup_min": 0.5,
                 "peak_window": 0.1, "seed": 0, "drive_phase": DRIVE_PHASE, "configured": dict(_CONFIGURED)}
@@ -1213,7 +1257,6 @@ def _band(band_holds=True, drive_holds=True, repeats=24):
 
 def _audit(masked_fraction=0.379, num_runs=100, invariants_hold=True, attribution_holds=True, cross_check_holds=True,
            nonfinite=0, run_size=32):
-    from core.diagnostics.probes import PROBE_LAYOUT
     probes = num_runs * run_size * 7
     masked = round(masked_fraction * probes)
     if not 0 <= nonfinite <= masked:
@@ -1361,7 +1404,6 @@ def _sbc(fraction_passed=1.0, repeats=10, n_cal=2000, samples=1000, chi_k_fixed=
 
 
 def _drive(oscillating=True, strongest_free_running=0.15, weakest_captured=0.8):
-    from core.diagnostics.probes import CHI_F0_NOTE, DRIVE_PHASE, _drive_picks, _drive_verdict
     force_scale, omega0, f_drive = 2.0, 0.01, 0.014
     settings = {"t_obs_s": 5.0, "repeats": 16, "detune": 1.4, "strengths": [0.05, 0.15, 0.4, 0.8], "free_min": 0.7,
                 "captured_max": 0.1, "peak_window": 0.02, "clarity_min": 3.0, "seed": 0, "drive_phase": DRIVE_PHASE,
@@ -1379,9 +1421,9 @@ def _drive(oscillating=True, strongest_free_running=0.15, weakest_captured=0.8):
 
     rows = [{"strength": s, "cell_force": s * force_scale, "chi_median": 0.5 if oscillating else None,
              "plv_median": 0.5 if oscillating else None, "own_peak_ratio": ratio(s),
-             "verdict": _drive_verdict(ratio(s), settings["free_min"], settings["captured_max"])}
+             "verdict": drive_verdict(ratio(s), settings["free_min"], settings["captured_max"])}
             for s in settings["strengths"]]
-    strongest, weakest = _drive_picks(rows)                    # the engine's own choice from the verdicts
+    strongest, weakest = drive_picks(rows)                     # the drive study's own choice from the verdicts
     if oscillating and ((strongest or {}).get("strength"), (weakest or {}).get("strength")) != (
             strongest_free_running, weakest_captured):
         raise ValueError(f"no verdicts the engine reads pick {strongest_free_running} and {weakest_captured}")

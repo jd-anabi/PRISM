@@ -354,7 +354,7 @@ def test_every_sinusoidal_drive_in_core_is_built_on_its_clocks_times():
     start its clock at the settling's start and carry 2 pi f t_scale times the settling's length into every phase:
     a plausible-looking trace, wrong in the one channel a lock-in reads. No call is excepted."""
     calls = _calls_in_core("build_nondim_sin_force_tensor")
-    assert len(calls) >= 9, calls
+    assert len(calls) >= 6, calls
     bare = [(p, n) for p, n, named in calls if "t_dim" not in named]
     assert not bare, f"a sinusoidal drive built without its clock's times: {bare}"
 
@@ -416,47 +416,6 @@ def test_a_fisher_points_arms_share_their_stride(monkeypatch):
     steps = {round(float(c.step), 12) for c in rec.clocks}
     assert len(rec.clocks) > 4 and strides == {12}, strides
     assert len(steps) > 2, steps
-
-
-def test_an_identifiability_points_arms_share_their_stride(monkeypatch):
-    """The identifiability diagnostics' central differences share one stride at a point in the same way: from the
-    t_scale arm's smallest time scale."""
-    from core.diagnostics import identifiability
-    from core.SBI import pipeline
-    cfg = _master_cfg()
-    res = torch.tensor([v for v, _ in cfg.rescale_params.values()])
-    s = identifiability._point_stride(cfg, res, 0.01, 200)
-    lo, hi = cfg.rescale_params["t_scale"][1]
-    ts = float(res[cfg.rescale_idx["t_scale"]])
-    assert s == clock.frame_clock(cfg.dt_exp, ts - 0.01 * (hi - lo), 200, cfg.dt_nd_min, cfg.steady_idx,
-                                  config.CHUNK_LEN).stride
-    rec = _Recorder()
-    monkeypatch.setattr(pipeline, "gen_obs", rec)
-    force = torch.tensor([v for v, _ in cfg.force_params_dict.values()])
-    identifiability._laplace_raw(cfg, cfg.params_tensor[0], res, force, 2, True, 200, s)
-    assert rec.clocks and all(c.stride == s for c in rec.clocks)
-
-
-def test_an_identifiability_points_stride_leaves_out_an_arm_at_or_below_zero():
-    """A t_scale arm at or below zero is no time scale: the shared stride comes from the point and its plus arm, so
-    that arm alone goes non-finite and falls back to one side, as it would on its own, and the point is not asked
-    for tens of millions of fine steps per frame."""
-    from core.diagnostics import identifiability
-    cfg = _master_cfg()
-    res = torch.tensor([v for v, _ in cfg.rescale_params.values()])
-    ts = float(res[cfg.rescale_idx["t_scale"]])
-    lo, hi = cfg.rescale_params["t_scale"][1]
-    rel = 0.1
-    assert ts - rel * (hi - lo) < 0 < ts
-    point = clock.frame_clock(cfg.dt_exp, ts, 200, cfg.dt_nd_min, cfg.steady_idx, config.CHUNK_LEN).stride
-    s = identifiability._point_stride(cfg, res, rel, 200)
-    assert s == point == 11
-    minus = res.clone()
-    minus[cfg.rescale_idx["t_scale"]] = ts - rel * (hi - lo)
-    force = torch.tensor([v for v, _ in cfg.force_params_dict.values()])
-    with np.errstate(all="ignore"):
-        _feats, xf, xs = identifiability._laplace_raw(cfg, cfg.params_tensor[0], minus, force, 2, True, 20, s)
-    assert not bool(torch.isfinite(xf).all()) and not bool(torch.isfinite(xs).all())
 
 
 def test_a_predictive_check_runs_each_draw_at_its_own_time_scale_on_the_frames(monkeypatch):

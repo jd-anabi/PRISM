@@ -73,7 +73,8 @@ def _stage_item(stage, event, seconds=None, raises=None) -> tuple:
     for one the engine never tells: a stage the card test does not have, an event that is none of ``STAGE_EVENTS``,
     seconds for a stage skipped or begun (the engine tells those with none), or an error to raise at an event other
     than "failed"."""
-    from core.diagnostics.card import STAGES
+    from core.gui.check_readings import CARD_STAGE_WORDS
+    STAGES = tuple(CARD_STAGE_WORDS)
     if stage not in STAGES:
         raise ValueError(f"a stage is one of the card test's {STAGES}, not {stage!r}")
     if event not in STAGE_EVENTS:
@@ -175,7 +176,7 @@ class StandIn:
     def stage(self, stage: str, event: str, seconds: "float | None" = None,
               raises: "BaseException | None" = None) -> None:
         """Queue one event of a staged call, told in its turn among the lines: ``stage`` one of the card test's stages
-        (``core.diagnostics.card.STAGES``), ``event`` one of ``STAGE_EVENTS``. "skipped" and "started" carry no
+        (``core.gui.check_readings.CARD_STAGE_WORDS``), ``event`` one of ``STAGE_EVENTS``. "skipped" and "started" carry no
         seconds; "finished" and "failed" carry ``seconds``, or, when it is None, the seconds since the stage was told
         "started" in this call. At "failed" the call then raises ``raises``, the stage's own error (a refusal, a lack
         of the card's memory), or ``RuntimeError(STAGE_FAILED_TEXT)`` when none is handed. ValueError, as it is

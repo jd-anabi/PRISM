@@ -924,9 +924,10 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
     of its settings and its results, at every depth, is one the engine module that writes the record writes, found in
     that module's source in quotes, and each deciding check's default is a record that passes, read by the field it is
     judged on. Nothing is written beside the manifest and the pictures: no payload, no log. A parent that is no
-    record's id is refused, since the engine names its parents by id."""
+    record's id is refused, since the engine names its parents by id. The engine that wrote a diagnostic is gone, and
+    the window still reads a diagnostic an earlier PRISM wrote, so its keys are held to the engine's source only for the
+    calibration, whose engine remains."""
     from core import orchestrator
-    from core.diagnostics import ablation, identifiability, probes, sbc
     from tests._fixtures import check_results, write_calibration, write_diagnostic
     made = datetime(2026, 10, 3, 9, 30, 15, tzinfo=timezone(timedelta(hours=-7)))
     cell = config.cells_folder("nadrowski") / "master_spont.txt"
@@ -934,9 +935,7 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
     given = check_results(check)
     with pytest.raises(TypeError):
         check_results(check, no_such_setting=1)
-    engine = {"probes": probes, "ablation": ablation, "identifiability": identifiability, "sbc": sbc}.get(
-        diagnostic, orchestrator)
-    source = Path(engine.__file__).read_text(encoding="utf-8")
+    source = Path(orchestrator.__file__).read_text(encoding="utf-8")
 
     def keys(value):
         if isinstance(value, dict):
@@ -947,8 +946,8 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
             for inner in value:
                 yield from keys(inner)
 
-    unknown = sorted({key for key in keys(given) if f'"{key}"' not in source})
-    assert unknown == [], f"keys {engine.__name__} never writes: {unknown}"
+    unknown = sorted({key for key in keys(given) if f'"{key}"' not in source}) if diagnostic is None else []
+    assert unknown == [], f"keys the orchestrator never writes: {unknown}"
     results = given["results"]
     verdicts = {row["label"]: row["verdict"] for row in results.get("channels", ())}
     passes = {"band": lambda: (results["band_holds"], results["drive_holds"]) == (True, True),
@@ -1082,8 +1081,7 @@ def test_a_check_results_keyword_moves_what_the_engine_moves_with_it():
     a reading or a verdict and nothing is picked or suggested, whatever picks are handed. A calibration of a fixed
     number of driven recordings holds that number in its settings and in its stratum together, a number from one to
     the probe slots."""
-    from core.diagnostics import probes
-    from tests._fixtures import check_results
+    from tests._fixtures import check_results, drive_picks, drive_verdict
     plain = check_results("audit")["results"]
     for keyword, record, holds in (("invariants_hold", "invariants", "hold"),
                                    ("attribution_holds", "attribution", "holds"),
@@ -1108,8 +1106,8 @@ def test_a_check_results_keyword_moves_what_the_engine_moves_with_it():
     rows, settings = drive["results"]["strengths"], drive["settings"]
     assert [row["strength"] for row in rows] == settings["strengths"]
     assert [row["verdict"] for row in rows] == [
-        probes._drive_verdict(row["own_peak_ratio"], settings["free_min"], settings["captured_max"]) for row in rows]
-    strongest, weakest = probes._drive_picks(rows)
+        drive_verdict(row["own_peak_ratio"], settings["free_min"], settings["captured_max"]) for row in rows]
+    strongest, weakest = drive_picks(rows)
     assert drive["results"]["strongest_free_running"] == {"strength": 0.15, "cell_force": strongest["cell_force"]}
     assert drive["results"]["weakest_captured"] == {"strength": 0.8, "cell_force": weakest["cell_force"]}
     flat = check_results("drive_study", oscillating=False)["results"]
@@ -1143,14 +1141,9 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
     invisible or non-finite make that many rows of that verdict besides the two named channels, and a verdict handed for
     one of the two is that channel's alone."""
     import collections
-    from core.diagnostics import ablation
     from core.SBI.statistics import FEATURE_LABELS, VALID_FLAG_LABELS
     from tests._fixtures import ABLATION_DEAD, ABLATION_INVISIBLE, ABLATION_NONFINITE, check_results
-    source = Path(ablation.__file__).read_text(encoding="utf-8")
-    for rule in ("for d, lab, lo, hi, tag in sorted(swept):", "elif d < FLOAT32_EPS or (med and d < med * 1e-4):",
-                 "elif med and d < med / 100:", "elif med and d < med / 10:",
-                 "med = float(torch.tensor(live).median()) if live else 0.0"):
-        assert rule in source, rule
+    float32_eps = float(torch.finfo(torch.float32).eps)
     labels = list(FEATURE_LABELS) + list(VALID_FLAG_LABELS) + ["logT"]
 
     def read(results):
@@ -1168,7 +1161,7 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
             elif row["verdict"] == ABLATION_NONFINITE:
                 assert (d, row["rel_median"]) == (None, None), row
             else:
-                judged = (ABLATION_INVISIBLE if d < ablation.FLOAT32_EPS or d < med * 1e-4 else "severely compressed"
+                judged = (ABLATION_INVISIBLE if d < float32_eps or d < med * 1e-4 else "severely compressed"
                           if d < med / 100 else "compressed" if d < med / 10 else "healthy")
                 assert (row["verdict"], row["rel_median"]) == (judged, d / med), row
         verdicts = collections.Counter(row["verdict"] for row in rows)
@@ -2328,20 +2321,6 @@ def test_inference_records_ppc_summary_and_ground_truth(tiny_run):
     assert set(m.payloads) == {"samples.pt", "results.json"}
     assert tuple(torch.load(inf.samples_path, weights_only=False).shape) == (50, len(keys))
     assert r.store.load_inference(inf.id).results == res and m.fingerprints["x_obs"] == obs.digest
-
-
-def test_a_posterior_read_back_from_disk_keeps_a_training_prior_that_can_be_drawn_from(tiny_run):
-    """A posterior is pickled whole, its training prior inside it, and the Laplace diagnostic draws its
-    points off the ground truth from that prior. torch drops the transform an inverse transform holds
-    when it is pickled, so a prior built on ``t.inv`` came back unable to draw a single point: the
-    diagnostic failed inside torch with an AssertionError on every stored posterior."""
-    from core.diagnostics.identifiability import _training_latent_prior
-    r = tiny_run
-    loaded = r.store.load_posterior(r.cfg, r.posterior.id)
-    prior = _training_latent_prior(loaded.latent)
-    z = prior.sample((3,))
-    assert tuple(z.shape) == (3, len(r.cfg.params_dict) + len(r.cfg.rescale_params))
-    assert torch.isfinite(z).all() and torch.isfinite(prior.log_prob(z)).all()
 
 
 def test_the_kept_inverse_draws_and_scores_as_torchs_own_and_survives_a_save():
@@ -3711,9 +3690,6 @@ def test_a_judgement_points_at_the_caller_not_at_the_run_boundary(store, monkeyp
     import ast
     import inspect
     from core import orchestrator, runs
-    import core.diagnostics.ablation as ablation
-    import core.diagnostics.identifiability as identifiability
-    import core.diagnostics.sbc as sbc
     from core.config import cells_folder
     cfg = _spont_cfg()
     cell = str(cells_folder("nadrowski") / "master_weak.txt")
@@ -3742,7 +3718,7 @@ def test_a_judgement_points_at_the_caller_not_at_the_run_boundary(store, monkeyp
         return out
 
     checked = 0
-    for mod in (orchestrator, sbc, identifiability, ablation):
+    for mod in (orchestrator,):
         tree = ast.parse(inspect.getsource(mod))
         for fn in ast.walk(tree):
             if not isinstance(fn, ast.FunctionDef):
@@ -4728,119 +4704,6 @@ def _leg_tsnpe_round(case, monkeypatch, tmp_path):
                                                  store=_EntryStore(case), **kw)
 
 
-def _leg_sbc_repeats(case, monkeypatch, tmp_path):
-    from core import orchestrator
-    from core.diagnostics import sbc
-    cfg = _nad_cfg()
-    monkeypatch.setattr(orchestrator, "_calibration_prior", lambda *a, **k: (None, None, None))
-    monkeypatch.setattr(orchestrator, "_draw_calibration_set", _body_done)
-    kw = {"repeats": 0} if case == "refusal" else {}
-    return cfg, lambda: sbc.sbc_repeats(cfg, _sim_post(), _prior_stub(), fig_sink=_close,
-                                        store=_EntryStore(case), **kw)
-
-
-def _leg_identifiability_rotation(case, monkeypatch, tmp_path):
-    from core.diagnostics import identifiability
-    cfg = _nad_cfg()
-    names = list(cfg.params_dict) + list(cfg.rescale_params)
-    V = None if case == "refusal" else torch.eye(len(names), dtype=torch.float64).tolist()
-    body = {"mode": cfg.observation_mode, "conditioning": {},
-            "transform": {"V": V, "param_keys": names, "fisher_eigenvalues": None}}
-    post = SimpleNamespace(manifest=SimpleNamespace(body=body, config={"model": cfg.model}),
-                           id="post", name="")
-    return cfg, lambda: identifiability.identifiability_rotation(cfg, post, n_worst=1, top_n=2,
-                                                                 store=_EntryStore(case))
-
-
-def _leg_identifiability_laplace(case, monkeypatch, tmp_path):
-    from core.diagnostics import identifiability
-    cfg = _forced_cfg()                     # the ground truth is point 1
-    monkeypatch.setattr(identifiability, "_analyze_point", _body_done)
-    post = SimpleNamespace(posterior=SimpleNamespace(T=None), latent=None, id="post", name="")
-    n_points = 0 if case == "refusal" else 1
-    return cfg, lambda: identifiability.identifiability_laplace(cfg, post, n_points=n_points, m=4,
-                                                                m_noise=16, t_obs_s=2.0,
-                                                                store=_EntryStore(case))
-
-
-def _leg_identifiability_jacobian(case, monkeypatch, tmp_path):
-    from core.diagnostics import identifiability
-    cfg = _forced_cfg()
-    monkeypatch.setattr(identifiability, "_jacobian_features", _body_done)
-    m_noise = 0 if case == "refusal" else 16
-    return cfg, lambda: identifiability.identifiability_jacobian(cfg, m=4, m_noise=m_noise, t_obs_s=2.0,
-                                                                 store=_EntryStore(case))
-
-
-def _leg_channel_ablation(case, monkeypatch, tmp_path):
-    from core.diagnostics import ablation
-    from core.SBI import training_checkpoint
-    from core.SBI.statistics import SUMMARY_WIDTH
-    cfg = _nad_cfg()
-    net = SimpleNamespace(input_dim=SUMMARY_WIDTH + 1, forcing_dim=0, _buffers={})
-    monkeypatch.setattr(ablation, "_find_net", lambda est: net)
-    monkeypatch.setattr(training_checkpoint, "load_rows", lambda *a, **k: (torch.zeros(4, 7), None))
-    monkeypatch.setattr(ablation, "_sweep_channels", _body_done)
-    est = SimpleNamespace(embedding_net=SimpleNamespace(eval=lambda: None))
-    post = SimpleNamespace(manifest=SimpleNamespace(parents={"simulation": "d" * 16},
-                                                    body={"mode": cfg.observation_mode,
-                                                          "conditioning": {"width": 7}}),
-                           latent=SimpleNamespace(posterior_estimator=est), id="post", name="")
-    rows = 0 if case == "refusal" else 4
-    return cfg, lambda: ablation.channel_ablation(cfg, post, rows=rows, n_sweep=3, store=_EntryStore(case))
-
-
-def _leg_probe_band(case, monkeypatch, tmp_path):
-    from core import cli
-    from core.diagnostics import probes
-    cfg = _nad_cfg(chi_mode=True)
-    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_spont.txt"))
-    monkeypatch.setattr(probes, "_simulate", _body_done)
-    repeats = 1 if case == "refusal" else 2
-    return cfg, lambda: probes.probe_band(cfg, lengths=[1.0], multipliers=[0.1], repeats=repeats,
-                                          store=_EntryStore(case))
-
-
-def _leg_probe_mask(case, monkeypatch, tmp_path):
-    from core.diagnostics import probes
-    from core.SBI import pipeline
-    cfg = _nad_cfg(chi_mode=True)
-    monkeypatch.setattr(pipeline, "gen_training_data", _body_done)
-    return cfg, lambda: probes.probe_mask(cfg, _prior_stub(), num_runs=0 if case == "refusal" else 1,
-                                          run_size=1, store=_EntryStore(case))
-
-
-def _leg_probe_drive(case, monkeypatch, tmp_path):
-    from core import cli
-    from core.diagnostics import probes
-    cfg = _nad_cfg()
-    cli.load_and_validate_gt(cfg, str(config.cells_folder("nadrowski") / "master_spont.txt"))
-    monkeypatch.setattr(probes, "_simulate", _body_done)
-    return cfg, lambda: probes.probe_drive(cfg, repeats=1 if case == "refusal" else 2, strengths=[0.1],
-                                           store=_EntryStore(case))
-
-
-def _leg_card_test(case, monkeypatch, tmp_path):
-    """The card test's leg. It hands its stages its working config, so the seam is its first stage: the
-    prior, standing in, writes on the config it is handed and, for "boom", raises after that write. Its
-    own pre-spend refusal is a cell that names no file, checked before the prior when the inference is
-    among the stages; the other two cases ask for the prior alone, so no cell is read."""
-    from core import orchestrator
-    from core.diagnostics import card
-    cfg = _nad_cfg()
-
-    def _prior(c, *a, **k):
-        _leak(c)
-        if case == "boom":
-            _raise_injected()
-        return "PRIOR"
-
-    monkeypatch.setattr(orchestrator, "build_prior", _prior)
-    if case == "refusal":
-        return cfg, lambda: card.card_test(cfg, cell=str(tmp_path / "no_such_cell.txt"), store=_EntryStore(case))
-    return cfg, lambda: card.card_test(cfg, cell="", stages=("prior",), store=_EntryStore(case))
-
-
 def _leg_train_sets(case, monkeypatch, tmp_path):
     """The set trainer's leg. It hands its working config to its checks before anything else, so the seam is
     there: the checks, standing in, write on the config they are handed and, for "boom", raise after that write;
@@ -5314,15 +5177,6 @@ _UNTOUCHED_LEGS = {
     "simulated_inference": _leg_simulated_inference,
     "experimental_inference": _leg_experimental_inference,
     "tsnpe_round": _leg_tsnpe_round,
-    "sbc_repeats": _leg_sbc_repeats,
-    "identifiability_rotation": _leg_identifiability_rotation,
-    "identifiability_laplace": _leg_identifiability_laplace,
-    "identifiability_jacobian": _leg_identifiability_jacobian,
-    "channel_ablation": _leg_channel_ablation,
-    "probe_band": _leg_probe_band,
-    "probe_mask": _leg_probe_mask,
-    "probe_drive": _leg_probe_drive,
-    "card_test": _leg_card_test,
     "train_sets": _leg_train_sets,
     "time_sets": _leg_time_sets,
     "infer_sets": _leg_infer_sets,
@@ -5355,15 +5209,6 @@ _REFUSAL_FIELDS = {
     "simulated_inference": "n_samples",
     "experimental_inference": "n_samples",
     "tsnpe_round": "n_directions",
-    "sbc_repeats": "repeats",
-    "identifiability_rotation": "posterior",         # a posterior with no Fisher rotation
-    "identifiability_laplace": "n_points",
-    "identifiability_jacobian": "m_noise",
-    "channel_ablation": "rows",
-    "probe_band": "band_repeats",
-    "probe_mask": "mask_num_runs",
-    "probe_drive": "drive_repeats",
-    "card_test": "cell",                             # a cell that names no file, checked before the prior
     "train_sets": "device",                          # a device that is not a card, refused before anything
     "time_sets": "device",                           # as the trainer's
     "infer_sets": "n_samples",
@@ -5382,8 +5227,7 @@ _REFUSAL_FIELDS = {
 def test_the_public_entries_carry_public_entry_and_nothing_else_does():
     """Every public stage works on a private copy of its config, and that copy is kept by ONE
     decorator on exactly the functions named below: the ten stages and compositions of
-    core/orchestrator.py, the five diagnostics and the probe checks' band, mask and drive modes, the
-    card test, core/diagnostics/card.py, the set trainer and the timing of a short set training,
+    core/orchestrator.py, the set trainer and the timing of a short set training,
     core/SBI/set_training.py, the inference from sets of recordings and from a cell simulated at a design,
     core/SBI/set_inference.py, the calibration of a set posterior at a design,
     core/SBI/set_calibration.py, the readable predictive check of a set posterior,
@@ -5411,13 +5255,6 @@ def test_the_public_entries_carry_public_entry_and_nothing_else_does():
         "generate_observations", "build_experiment_observation", "build_prior", "build_posterior",
         "build_truncation_region", "validate_calibration", "infer_and_visualize",
         "simulated_inference", "experimental_inference", "tsnpe_round")}
-    want |= {("core/diagnostics/sbc.py", "sbc_repeats"), ("core/diagnostics/ablation.py", "channel_ablation")}
-    want |= {("core/diagnostics/identifiability.py", n) for n in (
-        "identifiability_rotation", "identifiability_laplace", "identifiability_jacobian")}
-    want |= {("core/diagnostics/probes.py", n) for n in ("probe_band", "probe_mask", "probe_drive")}
-    # The card test runs four of the stages above as one step: as an entry of its own it shares one run
-    # log with them, so each record it writes carries the lines since the card test began.
-    want |= {("core/diagnostics/card.py", "card_test")}
     # The set trainer trains a posterior from sets of recordings drawn from an experiment's family, and the timing of a
     # short set training times its preparation, one pass and its validation, and estimates the training's length.
     want |= {("core/SBI/set_training.py", n) for n in ("train_sets", "time_sets")}
@@ -5835,8 +5672,8 @@ def test_cal_n_scales_and_the_fisher_knobs_are_refused_not_clamped(store, monkey
         assert f"must be at least 1; got {bad} (default {config.CAL_N_SCALES})" in str(e.value), str(e.value)
     assert store.list("calibration") == []
 
-    # ... and gen_cal_data itself, for the callers that do not go through validate_calibration
-    # (core.diagnostics.sbc_repeats): refused before the first calibration batch is simulated
+    # ... and gen_cal_data itself, for a caller that does not go through validate_calibration: refused
+    # before the first calibration batch is simulated
     monkeypatch.setattr(analysis.pipeline, "gen_training_data", reached("the calibration simulation"))
     with pytest.raises(Refusal) as e:
         analysis.gen_cal_data(model="NADROWSKI", prior=None, forcing_prior=None, t=torch.zeros(4),
@@ -7733,3 +7570,40 @@ def test_a_loss_figure_that_fails_while_it_is_drawn_is_closed(store, monkeypatch
         assert m.figures == [] and "loss.npz" in m.payloads, (m.figures, m.payloads)
     finally:
         plt.close(held)
+
+
+def test_a_diagnostic_loads_without_a_config_and_blocks_deleting_what_it_names(store):
+    """The whole contract of the diagnostic kind, which the window still reads as an earlier PRISM wrote it: its own
+    directory and manifest body; a loader that takes a ref and NOTHING else, because there is no config to verify a
+    measurement against and nothing is ever trained from one; and, because ``dependents`` walks every kind, the
+    artifacts it names cannot be deleted out from under it without ``force``."""
+    import inspect
+
+    from core.artifacts import LoadedDiagnostic
+    from core.artifacts.store import StoreError
+    cfg = _nad_cfg()
+    post = _posterior_artifact(store, cfg, name="p")
+    with store.create("diagnostic", cfg, name="sbc_rep") as w:   # as the repeated calibration wrote one
+        w.parents = {"posterior": post.id}
+        w.config.update({"repeats": 2})
+        w.body = {"diagnostic": "sbc", "variant": "k4", "settings": {"repeats": 2},
+                  "results": {"n_valid": 8, "accepted": []}}
+
+    assert store.kind_dir("diagnostic") == store.root / "diagnostics"
+    assert w.dir.parent.name == "diagnostics" and w.dir.name == f"sbc_rep__{w.id}"
+
+    assert list(inspect.signature(store.load_diagnostic).parameters) == ["ref"], \
+        "load_diagnostic takes a ref only: no cfg to check against, no Accept to pass"
+    d = store.load_diagnostic("sbc_rep")
+    assert isinstance(d, LoadedDiagnostic) and d.kind == "diagnostic" and d.id == w.id
+    assert (d.diagnostic, d.variant) == ("sbc", "k4")
+    assert d.settings == {"repeats": 2} and d.results == {"n_valid": 8, "accepted": []}
+    assert store.load_diagnostic(w.id).id == w.id                 # by id as well as by name
+    with pytest.raises(StoreError, match="no complete diagnostic"):
+        store.load_diagnostic("nope")
+
+    assert store.dependents("posterior", post.id) == [("diagnostic", w.id, "sbc_rep")]
+    with pytest.raises(StoreError, match="diagnostic sbc_rep"):
+        store.delete("posterior", post.id)
+    store.delete("posterior", post.id, force=True)
+    assert store.load_diagnostic("sbc_rep").id == w.id            # the measurement itself survives

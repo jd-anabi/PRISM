@@ -986,9 +986,6 @@ _DRAWN_FIGURES: dict = {
     "plot_psd_overlay, nothing finite": "0f3259c78c4187f6",
     "plot_cycle_average": "c549495d1076b0e3",
     "plot_training_loss": "2695bad252b76e82",
-    "Jacobian cosine matrix": "a556abf4f111a624",
-    "Jacobian singular spectrum": "4eb4bc606a9a42d3",
-    "Probe drive own-peak ratio": "97633d5b965d5090"
 }
 
 # Words each figure shows only when the call behind them ran: the proof that the inputs below open
@@ -999,7 +996,6 @@ _MUST_SHOW = {
     "plot_posterior_vs_truth": ("Posterior 95% band", "Posterior samples", "Posterior median", "Posterior mean"),
     "plot_psd_overlay, nothing finite": ("no finite posterior-predictive PSD",),
     "plot_training_loss": ("training loss", "early-stop window"),
-    "Probe drive own-peak ratio": ("free-running at or above", "captured at or below"),
 }
 
 def test_what_each_plotting_function_draws_is_unchanged(tmp_path, monkeypatch):
@@ -1015,7 +1011,6 @@ def test_what_each_plotting_function_draws_is_unchanged(tmp_path, monkeypatch):
     import numpy as np
     from matplotlib import pyplot as plt
 
-    from core.diagnostics import identifiability, probes
     from core.Helpers import visualizers
 
     drawn = {}
@@ -1052,14 +1047,7 @@ def test_what_each_plotting_function_draws_is_unchanged(tmp_path, monkeypatch):
             {"training_loss": [1.0, 0.7, 0.5, 0.45, 0.44], "validation_loss": [1.1, 0.8, 0.6, 0.62, 0.63],
              "stop_after_epochs": 2, "epochs_trained": 5, "best_validation_loss": 0.6}))
 
-        # core/diagnostics: the two figure builders, called as their diagnostics call them
-        J = np.array([[1.0, 0.2, 0.0], [0.5, 1.0, 0.1], [0.1, 0.3, 1.0], [0.9, 0.1, 0.4], [0.2, 0.8, 0.6], [0.3, 0.5, 0.7]])
-        identifiability._summaries(SimpleNamespace(feat_labels=[f"feature {i}" for i in range(6)]), J, np.ones(6),
-                                   np.zeros(6, dtype=bool), ["alpha", "beta", "gamma"], ["central"] * 3,
-                                   [1.0] * 3, 0.05, keep)
-        probes._drive_figure(keep, [0.01, 0.1, 1.0], [0.9, None, 0.05], 0.70, 0.10)
-
-    assert len(drawn) == 12, sorted(drawn)
+    assert len(drawn) == 9, sorted(drawn)
     for name, words in _MUST_SHOW.items():
         shown = json.dumps(drawn[name])
         for word in words:

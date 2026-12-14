@@ -315,9 +315,6 @@ def _bytes(folder, data) -> Path:
     ("recording_probe", "it is a pick, not a setting"), ("drive_amplitude", "it is a pick, not a setting"),
     ("model", "it is the folder the plan stands in"),
     ("artifact", "it is not a setting of the inference steps"), ("plan", "it is not a setting of the inference steps"),
-    # named like a recording's drive, but the drive check's own knob
-    ("drive_t_obs", "it is not a setting of the inference steps"),
-    ("drive_repeats", "it is not a setting of the inference steps"),
     # what a training on sets of recordings measures on the card, never a setting
     ("batch_frames", "it is measured on the card for each training on sets of recordings"),
     ("call_frames", "it is measured on the card for each training on sets of recordings"),
@@ -389,7 +386,7 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
         "it is a setting of today's design, which the window no longer trains": 20,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
-        "it is not a setting of the inference steps": 39}
+        "it is not a setting of the inference steps": 8}
     assert reasons["it is a setting of today's design, which the window no longer trains"] == {
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "fisher_m", "fisher_dz",
         "fisher_points", "expected_epochs", "n_cal", "cal_n_scales", "num_posterior_samples",

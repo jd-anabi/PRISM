@@ -1980,8 +1980,7 @@ def test_under_the_figure_settings_a_character_the_lettering_lacks_is_drawn_with
 
 
 # ── the plotting code's line colours ────────────────────────────────────────────────────────────
-_PLOTTING_FILES = ("core/Helpers/visualizers.py", "core/diagnostics/identifiability.py",
-                   "core/diagnostics/probes.py")
+_PLOTTING_FILES = ("core/Helpers/visualizers.py",)
 # the names those files once wrote out themselves: each is refused now, as every other string is
 _OLD_LINE_COLOURS = frozenset({"steelblue", "tab:blue", "red", "r", "crimson", "tab:red", "green",
                                "tab:green", "darkorange", "orange", "tab:orange", "gray"})
@@ -1991,8 +1990,6 @@ _COLOUR_KEYWORDS = frozenset({"color", "c", "colors", "edgecolor", "edgecolors",
 # The only colours a plotting file may write out itself, each because one of them does today, and why
 # it may stay. A string that is not a key here is refused wherever a call can take a colour.
 _COLOURS_THAT_STAY = {
-    "white": "a line or lettering laid over a colour map: its ground is the map, not the page",
-    "black": "lettering over the light cells of a colour map",
     "none": "no edge round a marker, and no mesh lines on a surface",
 }
 _LINE_CALLS = frozenset({"plot", "semilogx", "semilogy", "loglog", "errorbar", "step", "stem"})
@@ -2036,7 +2033,7 @@ def _bound_values(tree) -> dict:
 
 def _written_out(value, bound, followed=()) -> list:
     """``(line, text)`` for each colour written out in an expression that a call hands to a colour
-    keyword or a colour setter. Written out: a string other than the three of ``_COLOURS_THAT_STAY``;
+    keyword or a colour setter. Written out: a string that is not a key of ``_COLOURS_THAT_STAY``;
     a string put together on the spot (an f-string, a concatenation or a ``%`` with a string in it,
     a method called on a string); a tuple or list of numbers alone. A name is followed to every value
     the file binds it to, a conditional to both of its arms, an ``or`` to each side, a subscript to
@@ -2131,7 +2128,8 @@ def test_the_plotting_colour_scan_catches_each_form_and_spares_what_stays():
             ("ax.axvline(1.0, color='#{}'.format(code))", [(1, "'#{}'.format(code)")]),
             ("ax.lines[0].set_color('teal')", [(1, "teal")]),
             ("ax.text(0, 0, 'n', bbox={'facecolor': 'yellow'})", [(1, "yellow")]),
-            ("ax.text(0, 0, 'n', color='white' if dark else 'navy')", [(1, "navy")]),
+            ("ax.text(0, 0, 'n', color='white' if dark else 'navy')", [(1, "navy"), (1, "white")]),
+            ("ax.text(0, 0, 'n', color=ink if dark else 'black')", [(1, "black")]),
             ("shade = 'teal'\nax.axhline(0.0, color=shade)", [(1, "teal")]),
             ("def draw(ax, shade='teal'):\n    ax.axhline(0.0, color=shade)", [(1, "teal")]),
             ("for ax, shade in ((a, 'teal'), (b, 'navy')):\n    ax.axhline(0.0, color=shade)",
@@ -2145,7 +2143,7 @@ def test_the_plotting_colour_scan_catches_each_form_and_spares_what_stays():
             ("ax.errorbar(x, y, fmt='go')", [(1, "go")])):
         assert found(source) == reported, source
     spared = ("ax.plot(x, y, 'o-', color=plot_colours.BLUE)\n"
-              "ax.text(0, 0, 'r', color='white' if dark else 'black')\n"
+              "ax.scatter(x, y, edgecolors='none' if dark else plot_colours.BLUE)\n"
               "ax.axhline(0, color=plt.rcParams['axes.edgecolor'])\n"
               "ax.axvline(0, color=matplotlib.rcParams['text.color'])\n"
               "ax.scatter(x, y, c=plot_colours.ORANGE, edgecolors='none')\n"
@@ -2163,10 +2161,10 @@ def test_the_plotting_colour_scan_catches_each_form_and_spares_what_stays():
 
 
 def test_no_plotting_file_names_a_line_colour_of_its_own():
-    """The scan reads the three files of ``_PLOTTING_FILES`` and no other. In them, wherever a call
-    can take a colour (a colour keyword, a colour setter, a line call's short format), nothing is
-    written out but the exceptions the tree uses today, each named with its reason: the three
-    strings of ``_COLOURS_THAT_STAY``. Every other colour is
+    """The scan reads the file of ``_PLOTTING_FILES`` and no other. In it, wherever a call can take a
+    colour (a colour keyword, a colour setter, a line call's short format), nothing is written out
+    but the exceptions the tree uses today, each named with its reason: the strings of
+    ``_COLOURS_THAT_STAY``. Every other colour is
     a name of core/Helpers/plot_colours.py or a read of matplotlib's settings, so a figure saved
     from the command line and one saved from the window carry the same named ones; a line that
     names no colour takes matplotlib's cycle, and a colour map is named as before. Refused: any

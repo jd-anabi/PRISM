@@ -11,8 +11,7 @@ pN*nm/K). The inferred index names ``T`` and no ``f_scale``, and a drive builder
 to ``x_scale / t_scale`` -- 16.66 at the same cell -- so a drive recorded without a declared force scale
 means a caller handed a builder neither name. The retrain trains on this box, so every place a
 simulation is set up from a draw is pinned here: the training rows, the calibration set, the Fisher
-operating points, a simulated observation and its predictive checks, the two simulating
-identifiability diagnostics, a narrowing round, and loading a prior
+operating points, a simulated observation and its predictive checks, a narrowing round, and loading a prior
 built on the master box. So is what the records say about it: the relation and the assumed parameters
 in every record's config, and the force scale a simulated observation ran at.
 
@@ -85,21 +84,6 @@ def twin_cfg(cfg):
 def _res(c):
     """``c``'s truth rescale block, (n_rescale,), in the box's own order."""
     return torch.tensor([v for v, _ in c.rescale_params.values()], dtype=c.hw.dtype)
-
-
-def _jac_ctx(cfg, n_obs):
-    """The identifiability jacobian's context for ``cfg``, built as ``identifiability_jacobian``
-    builds it: the probe multipliers in chi mode, the cell's own drive otherwise."""
-    from core import forcing
-    from core.diagnostics import feature_sets, identifiability
-    from core.SBI import chi
-    return identifiability._JacCtx(
-        cfg=cfg, n_obs=n_obs,
-        mults=chi.chi_multipliers_for(cfg) if cfg.chi_mode else None,
-        forcing_gt=(None if cfg.chi_mode else torch.tensor(
-            [[v for v, _ in cfg.force_params_dict.values()]], dtype=cfg.hw.dtype)),
-        keep_idx=feature_sets.summary_keep_idx(), feat_labels=feature_sets.feature_labels(cfg),
-        n_force_ch=forcing.n_force_channels(cfg.model, cfg.forcing_idx, cfg.inits_tensor.shape[-1]))
 
 
 def _narrow_prior(cfg, rel: float = 1e-4):
@@ -366,43 +350,6 @@ def test_a_force_builder_handed_a_temperature_index_raises_before_anything_is_si
     assert tuple(hopf.shape) == (1, 1, 16)                  # a Hopf-style index keeps its fallback
 
 
-def test_laplace_simulates_a_tier1_box_at_its_derived_force_scale(monkeypatch):
-    """The Laplace diagnostic's features at a tier-1 point equal those of the master-box twin that
-    declares the derived force scale, and every drive of the tier-1 call is built at that scale."""
-    import numpy as np
-    from core.diagnostics import identifiability
-    cfg = with_truth(tier1_cfg(chi=False))
-    twin = twin_cfg(cfg)
-    monkeypatch.setattr(pipeline, "gen_obs", stand_in_gen_obs)
-    spy = force_scale_spy(monkeypatch)
-    force = torch.tensor([v for v, _ in cfg.force_params_dict.values()], dtype=cfg.hw.dtype)
-    got, _, _ = identifiability._laplace_raw(cfg, cfg.params_tensor[0], _res(cfg), force, 4, True, 1000)
-    n_tier1 = len(spy)
-    want, _, _ = identifiability._laplace_raw(twin, twin.params_tensor[0], _res(twin), force, 4, True, 1000)
-    assert np.allclose(got, want, rtol=1e-4, atol=1e-8, equal_nan=True)
-    _assert_every_drive_used_the_derived_scale(spy[:n_tier1], derived_force_scale(cfg), rtol=1e-5)
-
-
-@pytest.mark.parametrize("chi", [True, False])
-def test_jacobian_simulates_a_tier1_box_at_its_derived_force_scale(monkeypatch, chi):
-    """The jacobian diagnostic's features at the tier-1 truth equal those of the master-box twin that
-    declares the derived force scale -- every probe in chi mode, the cell's drive in forced mode -- and
-    every drive of the tier-1 call is built at that scale."""
-    import numpy as np
-    from core.diagnostics import identifiability
-    cfg = with_truth(tier1_cfg(chi=chi))
-    twin = twin_cfg(cfg)
-    monkeypatch.setattr(pipeline, "gen_obs", stand_in_gen_obs)
-    spy = force_scale_spy(monkeypatch)
-    got, _, _ = identifiability._jacobian_features(_jac_ctx(cfg, 1000), cfg.params_tensor[0], _res(cfg),
-                                                   4, True)
-    n_tier1 = len(spy)
-    want, _, _ = identifiability._jacobian_features(_jac_ctx(twin, 1000), twin.params_tensor[0], _res(twin),
-                                                    4, True)
-    assert np.allclose(got, want, rtol=1e-4, atol=1e-8, equal_nan=True)
-    _assert_every_drive_used_the_derived_scale(spy[:n_tier1], derived_force_scale(cfg), rtol=1e-5)
-
-
 def test_temperature_is_the_one_assumed_parameter_and_reports_carry_its_unit_and_mark():
     """On the tier-1 box temperature is the one assumed input, named by its key, and the labels the
     reports print carry its unit and the mark; every other label is the plotting label unchanged. The
@@ -531,20 +478,6 @@ def test_the_calibration_verdict_judges_temperature_and_marks_it_assumed(store, 
     assert len(verdict) == 1, said
     rows = [line for line in verdict[0].splitlines() if line.strip().startswith("T (assumed input)")]
     assert len(rows) == 1 and rows[0].rstrip().endswith("FAIL"), verdict[0]
-
-
-def test_sbc_marks_the_assumed_parameter_in_its_table_and_its_records(store, monkeypatch, caplog):
-    """The repeated SBC marks temperature in its KS table, in its pooled figure and in each
-    per-parameter record, and keeps it in all three."""
-    from core.diagnostics import sbc_repeats
-    seen = stub_calibration_battery(monkeypatch, ks_pvals=[0.5] * 13)
-    caplog.set_level("INFO", logger="core")
-    d = sbc_repeats(tier1_cfg(), seen["posterior"], seen["prior"], repeats=2, n_cal=8, num_posterior_samples=10,
-                    fig_sink=_close, store=store)
-    assert [p["assumed"] for p in d.results["per_param"]] == [False] * 12 + [True]
-    rows = [r.getMessage() for r in caplog.records if r.name == "core.diagnostics.sbc"]
-    assert sum(m.startswith("T (assumed input)") for m in rows) == 1, rows
-    assert seen["rank_plot_labels"][-1][-1] == "T (assumed input)"
 
 
 def test_a_tier1_record_carries_the_constraint_and_the_assumed_parameters(store):

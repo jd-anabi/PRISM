@@ -293,10 +293,9 @@ def test_the_least_sizes_are_the_engines_usual_sizes():
     """Each least size and threshold a record is judged by is the engine's own usual value: the calibration's datasets
     and operating points, which the stage takes from the settings when its argument is left at None, and its samples,
     the frequency band's simulations per point and thresholds, the audit's simulations in each batch, and the
-    input-use check's simulations and points, each the default of its stage's argument."""
+    input-use check's simulations and points, each the default its stage's argument had when the stage last wrote
+    such a record (the stages are gone, and the window still reads a record an earlier PRISM made)."""
     from core import config, orchestrator
-    from core.diagnostics.ablation import channel_ablation
-    from core.diagnostics.probes import probe_band, probe_mask
     from tests._fixtures import code_only
     calibration = inspect.signature(orchestrator.validate_calibration.__wrapped__
                                     if hasattr(orchestrator.validate_calibration, "__wrapped__")
@@ -307,16 +306,10 @@ def test_the_least_sizes_are_the_engines_usual_sizes():
     assert (check_readings.CALIBRATION_LEAST_DATASETS, check_readings.CALIBRATION_LEAST_POINTS) == (
         config.SBC_N_CAL, config.CAL_N_SCALES) == (2000, 200)
     assert check_readings.CALIBRATION_LEAST_SAMPLES == calibration["num_posterior_samples"].default == 1000
-    band = inspect.signature(probe_band).parameters
     assert (check_readings.BAND_LEAST_REPEATS, check_readings.BAND_CV_MAX, check_readings.BAND_SNR_MIN,
-            check_readings.BAND_SUP_MIN, check_readings.BAND_PEAK_WINDOW) == tuple(
-        band[name].default for name in ("repeats", "cv_max", "snr_min", "sup_min", "peak_window")) == (
-        24, 0.2, 3.0, 0.5, 0.1)
-    assert band["phase_max"].default is None
-    assert check_readings.AUDIT_LEAST_PER_BATCH == inspect.signature(probe_mask).parameters["run_size"].default == 32
-    ablation = inspect.signature(channel_ablation).parameters
-    assert (check_readings.INPUT_USE_LEAST_ROWS, check_readings.INPUT_USE_LEAST_SWEEP) == (
-        ablation["rows"].default, ablation["n_sweep"].default) == (200_000, 33)
+            check_readings.BAND_SUP_MIN, check_readings.BAND_PEAK_WINDOW) == (24, 0.2, 3.0, 0.5, 0.1)
+    assert check_readings.AUDIT_LEAST_PER_BATCH == 32
+    assert (check_readings.INPUT_USE_LEAST_ROWS, check_readings.INPUT_USE_LEAST_SWEEP) == (200_000, 33)
 
 
 _FRESH = """

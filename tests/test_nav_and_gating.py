@@ -993,13 +993,8 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         # the kind of observation, its driven recordings and the rotation: settings of today's design, which the
         # window no longer trains
         "chi_mode", "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-        # the checks' settings no form offers: what decides a check's verdict
-        "min_valid", "probe_multipliers", "probe_drives", "probe_cycle_caps", "cv_max", "phase_max", "snr_min",
-        "sup_min", "band_peak_window", "free_min", "captured_max", "drive_peak_window", "clarity_min",
-        # today's calibration and today's other checks, which the Checks step no longer runs
-        "n_cal", "cal_n_scales", "num_posterior_samples", "n_sweep", "n_worst", "top_n", "probe_seed", "probe_lengths",
-        "band_repeats", "mask_num_runs", "mask_run_size", "m", "m_noise", "rel", "repeats", "chi_k_fixed",
-        "n_points", "drive_t_obs", "drive_repeats", "drive_detune", "drive_strengths",
+        # today's calibration, which the Checks step no longer runs
+        "n_cal", "cal_n_scales", "num_posterior_samples",
         # the choice of continuing a saved simulation set and the consent to start one beside it, the expected epochs,
         # the rotation's settings, the batches, the network and the fit: of today's training and its narrowing round,
         # which the window no longer starts
@@ -1969,19 +1964,18 @@ NARROWED_HELD = "From a narrowing round around an observation no longer in Recor
 
 
 def _refusal_keys(*names) -> set:
-    """Every refusal key the stage functions ``names`` of the orchestrator, of the diagnostics or of the sets of
-    recordings can give before they spend, read off the engine's own text: a key handed as ``field=`` to anything (a
+    """Every refusal key the stage functions ``names`` of the orchestrator or of the sets of recordings can give
+    before they spend, read off the engine's own text: a key handed as ``field=`` to anything (a
     field of None is no key), or as the first argument of a ``require_`` rule, in each function and in every function of
     those modules or method of the store it calls, and in theirs, as far as the calls go."""
     import ast
     import inspect
     from core import experiments, orchestrator
     from core.artifacts import store as store_module
-    from core.diagnostics import ablation, identifiability, probes, sbc
     from core.SBI import (set_average, set_calibration, set_checks, set_fit_state, set_inference, set_pass_rule,
                           set_predictive, set_records, set_rounds, set_training)
     trees = {}
-    for module in (orchestrator, store_module, ablation, identifiability, probes, sbc, set_average, set_training,
+    for module in (orchestrator, store_module, set_average, set_training,
                    set_fit_state, set_records, set_rounds, set_pass_rule, set_checks, set_calibration, set_predictive,
                    set_inference, experiments):
         for node in ast.walk(ast.parse(inspect.getsource(module))):

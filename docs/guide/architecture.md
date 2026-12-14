@@ -425,26 +425,6 @@ when it holds nothing but a docstring.
 - `report.py`: the two text renderers, a record's manifest (`render_manifest`) and its lineage
   (`render_lineage`).
 
-### `core/diagnostics`
-
-- `__init__.py`: re-exports the five diagnostics, the three probe checks and the card test.
-- `sbc.py`: SBC repeated on one posterior: the spread of each parameter's KS p-value, optionally one
-  probe count at a time (`sbc_repeats`).
-- `identifiability.py`: what a posterior kept (`identifiability_rotation`) and whether the data
-  carry the information at all (`identifiability_laplace`, `identifiability_jacobian`).
-- `ablation.py`: which conditioning channels the flow can see (`channel_ablation`).
-- `feature_sets.py`: the features a configuration's diagnostics are built over, and the guards that
-  refuse a configuration they do not cover.
-- `probes.py`: the probe checks (`probe_band`, `probe_mask`, `probe_drive`): they measure the chi
-  probe settings on a lab's cell and change none of them.
-- `probe_math.py`: the pure helpers the probe checks share: recording geometry, default grids and
-  spectrum measures.
-- `card.py`: the card test (`card_test`): the `smoke` command's four stages, the prior, the training,
-  the calibration and a simulated inference, run end to end at tiny sizes as one step, which
-  `smoke` calls; it prints nothing of its own and tells its caller each stage's start and end.
-- `rng.py`: the old address of `core.rng.seeded`, kept as a re-export of the same object, which the
-  card test reads each time it runs.
-
 ### `core/tool`
 
 - `__init__.py`: `build_parser` and `main`: parse, choose the store root, run one handler, turn the
@@ -759,8 +739,8 @@ when it holds nothing but a docstring.
 
   Two re-imports, `VALID_PRIORS` and `_ZSCORE_CHECK_MAX_ROWS`, are read by nothing through the
   façade. The same re-export pattern holds in `core/config.py` (its re-export of `SimConfig`), in
-  `inference_tabs.py`, at the end of `core/orchestrator.py` (the bench-recording builders, which the
-  suites patch there) and in `core/diagnostics/rng.py`. Deleting one of those fails loudly too, with
+  `inference_tabs.py` and at the end of `core/orchestrator.py` (the bench-recording builders, which the
+  suites patch there). Deleting one of those fails loudly too, with
   one exception: Help reads `core/gui/panels/inference_tabs.py`'s `HELP` by string path and skips
   it when it is absent.
 
@@ -872,8 +852,8 @@ scale puts T in the force scale's column, and the force scale is derived from it
 Everything that simulates must hand the simulator the derived block and the simulator's index, which
 names that column `f_scale`.
 
-- `derived.for_simulation(cfg, params_nd, rescale)` is the one call that the simulating
-  diagnostics (`identifiability`) and the probe checks use.
+- `derived.for_simulation(cfg, params_nd, rescale)` makes the substitution in one call; nothing calls
+  it today.
 - Training, the observation builder, the posterior predictive check and the Fisher rotation make the
   same substitution inline, with `derived.to_sim_rescale` and the simulator's index,
   `cfg.sim_rescale_idx`. `gen_training_data`, which is handed index dictionaries rather than a
@@ -889,7 +869,7 @@ names that column `f_scale`.
   `chi_probes.ProbeRecord` per committed chi row range, in batch order: the rows' own peak
   frequencies, each probe's log frequency over that peak (`u`), the log of the cycles it was locked
   in over (`logcyc`), each probe's verdict and the packer's mask, all detached copies on the CPU.
-  The probe checks' `mask` mode is its user. Attached, it adds one peak estimate per range on the
+  Nothing attaches one today. Attached, it adds one peak estimate per range on the
   device, so on a card short of memory the rows match an unobserved run bit for bit only when no
   halving happens.
 - The tally is `pipeline._BatchProbeLedger`, installed as `pipeline._ACTIVE_LEDGER` for the life of
@@ -1452,8 +1432,7 @@ stage without freezing, shows its output and stops it.
 what the recorded step costs in accuracy, is in
 [Nondimensionalisation](science.md#nondimensionalisation). Every simulation that makes a recording
 runs on one: training's rows, a simulated observation and its central trajectories, the posterior
-predictive check's bins, the Fisher rotation, the identifiability checks, the probe checks and an
-experiment's recordings ([An experiment's recordings](#an-experiments-recordings)).
+predictive check's bins, the Fisher rotation and an experiment's recordings ([An experiment's recordings](#an-experiments-recordings)).
 
 - **A `FrameClock`** holds the stride s, the recorded step h (one value, or one per row), the
   transient (`steady_idx` steps of `dt_nd_min`), the frame count, the frame interval and the longest
@@ -1466,7 +1445,7 @@ experiment's recordings ([An experiment's recordings](#an-experiments-recordings
   stride=None)` builds one batch's clock, at a given stride when asked. `rows_clock(dt_exp, t_scales,
   n_points, dt_nd_min, steady_idx, chunk_len)` gives several rows one stride, from the smallest of
   their time scales, and each row its own step. A predictive-check bin runs its draws on one. The
-  Fisher rotation's and the identifiability checks' central differences take its stride for a point
+  Fisher rotation's central differences take its stride for a point
   and all its arms, each arm then on `frame_clock(..., stride=)`, so every arm takes the same number
   of steps and its seed gives it the same draws. A per-row step travels with its rows through
   `gen_obs`' split and its out-of-memory halving.
@@ -1486,8 +1465,7 @@ experiment's recordings ([An experiment's recordings](#an-experiments-recordings
   every call under `core/`.
 - **One arithmetic for the filter and the loop.** The schedule's filter computes every candidate's
   `n_fine` with `training_n_fine`, in float64 from the schedule's float32 values, exactly as the batch
-  loop's `frame_clock` does; the probe checks' geometry (`core.diagnostics.probe_math`) reads the same
-  clock; and the bench's out-of-distribution warning names the shortest time scale the filter admits
+  loop's `frame_clock` does; and the bench's out-of-distribution warning names the shortest time scale the filter admits
   for a recording's length (`shortest_trained_t_scale`).
 - **`RECORD_CLOCK`** (`"frame-exact/2"`) names this clock and the step that integrates it, and is
   recorded in the simulation set's identity and in a posterior's and an observation's conditioning

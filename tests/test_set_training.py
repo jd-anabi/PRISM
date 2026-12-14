@@ -1999,3 +1999,47 @@ def test_a_kept_training_records_its_place_in_an_average(cfg, store, monkeypatch
         with pytest.raises(Refusal) as refused:
             train(other, resume_fit=kept.id)
         assert refused.value.field == "resume_fit" and "average" in str(refused.value), str(refused.value)
+
+
+def test_seeded_restores_the_callers_rng():
+    """Seed ONCE, let the stream run on inside the block, and hand the caller's RNG back on the way out. The tool's
+    own tests call main(argv) in-process, so a leaked seed would make one test's numbers depend on which tests ran
+    before it; and a set training's call draws its parameters inside such a block, so the caller's own streams must
+    come back as they went in."""
+    dev = config.cpu_device().device
+    torch.manual_seed(1234)
+    np.random.seed(1234)
+    before_t, before_n = torch.randn(3), np.random.rand(3)
+
+    torch.manual_seed(1234)
+    np.random.seed(1234)
+    with rng.seeded(7, dev):
+        a_t, a_n = torch.randn(3), np.random.rand(3)
+        onward_t = torch.randn(3)                     # the stream RUNS ON inside the block
+    after_t, after_n = torch.randn(3), np.random.rand(3)
+    assert torch.equal(after_t, before_t) and np.array_equal(after_n, before_n), \
+        "seeded() did not hand the caller's RNG back"
+
+    with rng.seeded(7, dev):
+        b_t, b_n = torch.randn(3), np.random.rand(3)
+        assert torch.equal(torch.randn(3), onward_t), "the same seed must replay the same stream"
+    assert torch.equal(a_t, b_t) and np.array_equal(a_n, b_n)
+    assert not torch.equal(a_t, before_t), "the seed inside the block must actually take effect"
+
+
+@pytest.mark.gpu
+def test_a_cpu_seeded_block_leaves_every_cuda_generator_alone():
+    """``torch.manual_seed`` reseeds EVERY CUDA device as well as the CPU, and a CPU block forks no CUDA generator --
+    ``fork_rng(devices=[cpu])`` raises -- so a ``seeded(seed, cpu)`` that called it would leave each card's generator
+    pinned at the block's seed: two CPU blocks at seed 5, each followed by a CUDA draw, would draw identical CUDA
+    numbers, through the context whose whole job is to hand the caller's streams back. A CPU block seeds the CPU
+    generator and numpy only."""
+    cpu = config.cpu_device().device
+    before = [torch.cuda.get_rng_state(i) for i in range(torch.cuda.device_count())]
+    with rng.seeded(5, cpu):
+        first = torch.randn(3)
+    with rng.seeded(5, cpu):
+        assert torch.equal(torch.randn(3), first), "the CPU seed must still take effect"
+    after = [torch.cuda.get_rng_state(i) for i in range(torch.cuda.device_count())]
+    assert all(torch.equal(a, b) for a, b in zip(before, after)), \
+        "a CPU seeded() block reseeded a CUDA generator and did not restore it"
