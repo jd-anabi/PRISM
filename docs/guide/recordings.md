@@ -836,19 +836,16 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   the file lists them in. Its folder holds five inputs more, of its own, its experiments in `experiments/`: the
   acceptance experiment, the development experiment and three designs of the development family
   ([The shipped experiments](#the-shipped-experiments)).
-- **It computes what the built-in computes.** At points drawn across the master box its drift, its
-  noise and its two generated steps equal the built-in's to rounding, and it takes the corrected
-  step. Its drive at `F` is the built-in's forced drive bit for bit on the master box, which declares
-  `f_scale`, and equal to rounding on the tier-1 box, where both derive the force scale from the
-  temperature. A short run on the record clock, from the same initial conditions, traces what the
-  built-in traces, undriven and driven (`tests/test_typed_hair_bundle.py`).
-- **It starts as the built-in does.** Its file draws the start of `x` and of `xa` at random, each a
-  whole number from 0 to 9, and starts `c` at 0, the built-in's rule. So in
-  training, the prior's stability screen, the Fisher rotation and an observation with no cell its
-  starts are, under one seed, the built-in's, bit for bit (`tests/test_typed_hair_bundle.py`). It
-  matters: where the bundle sits still and adapts slowly, the start still shows after the settling
-  PRISM discards, and there a model started elsewhere gives other training recordings than the
-  built-in's; started alike, the two agree. A simulated observation starts either model from its
+- **It computes what the built-in Nadrowski model computed.** Until that model was deleted, a suite
+  compared the two by name at points drawn across the master box: the drift, the noise, the
+  generated steps, the drive at `F` and a short run on the record clock agreed to rounding. Its
+  arithmetic is now checked against the plain stepping (`core/Models/stepping.py`) by the simulation
+  kernel's suites, and `tests/test_typed_hair_bundle.py` checks that its file loads with every part
+  it declares, its parameters named as its master box names them.
+- **It starts as the built-in did.** Its file draws the start of `x` and of `xa` at random, each a
+  whole number from 0 to 9, and starts `c` at 0. It matters: where the bundle sits still and adapts
+  slowly, the start still shows after the settling PRISM discards, and there a model started
+  elsewhere gives other training recordings. A simulated observation starts the model from its
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Today's parameter inference refuses it**, because it declares an entry point; the command
   line's [sets](command-line.md#sets) family and the window's parameter inference train and infer

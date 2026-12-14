@@ -763,11 +763,11 @@ The rules themselves are in
   before intermediates and entry points existed, so a torch upgrade that prints it otherwise fails it
   with no change of arithmetic, and by
   `::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`.
-- **The typed 3D hair-bundle model is the built-in Nadrowski model, by name.** Its file and its
-  input files are written by hand, its parameters in another order than the built-in's, so a slip
-  would bind a value to the wrong name with no error. No guard in the code:
-  `tests/test_typed_hair_bundle.py` compares its files with the built-in's, and its starts, drift,
-  noise, generated steps, drive and a short run with the built-in's, by name.
+- **The typed 3D hair-bundle model's files are written by hand.** Its parameters stand in another
+  order than the built-in Nadrowski model's, which it replaced, so a slip would bind a value to the
+  wrong name with no error. No guard in the code: `tests/test_typed_hair_bundle.py` checks its
+  parameters' names against its master box, and the simulation kernel's suites check its arithmetic
+  against the plain stepping.
 
 ### Experiments and their recordings
 
@@ -1246,11 +1246,6 @@ The planner, the ladders and the recovery order are in
 What a seed buys, and on which devices, is in
 [The solver, CUDA graphs and reproducibility](architecture.md#the-solver-cuda-graphs-and-reproducibility).
 
-- **Resolve the solver at call time.** A module-level instance would be built at import, and a test
-  that patches the class would silently stop applying. Guard: `Simulator.__sols` builds
-  `sdeint.Solver()` on every call. Pinned by
-  `tests/test_typed_hair_bundle.py::test_it_takes_the_corrected_step`, which patches the class and
-  sees its corrected step called.
 - **`SimConfig.chi_mode` is a plain `False`.** The other chi fields read `core/config.py` when a
   configuration is built; `chi_mode` does not, so a `SimConfig` built by hand is never in chi mode.
   No guard: build configurations through `core.cli.make_sim_config`, the one bridge from
