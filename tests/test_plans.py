@@ -2160,13 +2160,13 @@ def test_a_later_steps_run_keeps_the_plan_in_use(tmp_path, monkeypatch, store):
     value came from and the plan's value where the plan holds it. Read off each page's spec as its press would make
     it."""
     from core.SBI import set_checks, set_inference, set_predictive, set_rounds
-    from tests._fixtures import _nad_cfg
+    from tests._fixtures import _master_cfg
     window, screen, page, _folder, _clock = _the_window(tmp_path, monkeypatch, {"retrain": RETRAIN})
     _press_fill(page, monkeypatch, answer="Fill the forms")
     screen.tsnpe_panel.form.rows["pass_rows"].set_value(4096)
     entry = screen.plan_entry()
     assert entry["kind"] == "plan" and entry["name"] == "retrain"
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     checks = screen.validate_panel
     assert checks.run_spec(set_checks.step_check_sets, cfg, None, None, observations=2000).plan == entry
     for stage in (set_inference.infer_sets, set_inference.infer_cell_sets, set_predictive.predictive_check_sets):

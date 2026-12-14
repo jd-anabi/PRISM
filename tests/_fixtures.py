@@ -212,14 +212,15 @@ def page_lines(panel):
     return PaneCapture(panel) if hasattr(panel, "log_pane") else _OwnLines(panel)
 
 
-def _nad_cfg(**over):
-    """A real NADROWSKI SimConfig off the master bounds file, CPU device."""
-    from core import cli, registry
-    from core.config import VALID_LABELS, VALID_MODELS
-    from core import config
-    labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(config.bounds_folder("NADROWSKI") / "master.txt"), **over)
+def _master_cfg(bounds: str = "master.txt", **over):
+    """A real SimConfig of the typed model off its master bounds file (or the bounds file ``bounds`` of its own folder),
+    CPU device, as ``cli.make_sim_config`` builds one with ``over``: made while the typed model is registered, as the
+    window registers it as it starts, with its labels; the registration is taken out again after."""
+    from core import cli, config, registry
+    with models_of_your_own():
+        cfg = cli.make_sim_config(TYPED_MODEL, list(registry.get(TYPED_MODEL).labels),
+                                  registry.state_dep_drift(TYPED_MODEL),
+                                  str(config.bounds_folder(TYPED_MODEL) / bounds), **over)
     cfg.hw = config.cpu_device()
     return cfg
 
@@ -838,7 +839,7 @@ def write_earlier_records(store, cfg) -> dict:
     of frequency response), with a payload no reader can unpickle; ``observation``, an observation of that design
     (the same mode), with such a payload too; and ``set_posterior``, a posterior on sets of recordings of ``cfg``'s
     model trained from that prior, as the development store's are. Returns their ids by those keys."""
-    prior = _prior_artifact(store, _nad_cfg(), name="twins_prior").id
+    prior = _prior_artifact(store, _master_cfg(), name="twins_prior", model="NADROWSKI").id
     keys = list(cfg.params_dict) + list(cfg.rescale_params)
     with store.create("posterior", cfg, name="todays_post") as w:
         w.payload("posterior.pt").write_bytes(UNREADABLE_PAYLOAD)

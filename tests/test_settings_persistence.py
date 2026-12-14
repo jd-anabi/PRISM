@@ -40,8 +40,8 @@ def test_missing_picker_key_restores_to_default_not_blank():
     from core.gui.widgets.artifact_picker import ArtifactPicker
 
     qt_app()
-    picker = ArtifactPicker(cells_folder("nadrowski"))
-    picker.restore_key("nadrowski/does_not_exist.txt")
+    picker = ArtifactPicker(cells_folder("HAIRBUNDLEGATINGSPRING3D"))
+    picker.restore_key("hairbundlegatingspring3d/does_not_exist.txt")
     assert picker.combo.currentIndex() >= 0, "a stale key blanked the combo"
     picker.deleteLater()
 
@@ -1147,10 +1147,11 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
     as the folder lists it, and has no problem. Each is
     read from the model's own places: its folder of experiments, its folder of bounds files, its records and its folder
     of plans."""
+    from dataclasses import replace
     from core import config
     from core.gui import remembered
-    from tests._fixtures import (TYPED_MODEL, _nad_cfg, _posterior_artifact, _prior_artifact, set_posterior_record,
-                                 typed_cfg, write_observation)
+    from tests._fixtures import (TYPED_MODEL, _posterior_artifact, _prior_artifact, set_posterior_record, typed_cfg,
+                                 write_observation)
     changed = {}
     if case == "a model of your own whose file was deleted":
         changed[remembered.SETS_MODEL_KEY] = "OWN_GONE"
@@ -1196,13 +1197,14 @@ def test_the_picks_leave_out_what_can_no_longer_be_found(case, store, tmp_path, 
         other = set_posterior_record(store, cfg, prior=held["prior"], experiment="largest", name="zz_largest").id
         remembered.put(remembered.SETS_POSTERIOR_KEY, other)
     elif case == "a posterior of another model":
-        other = set_posterior_record(store, _nad_cfg(), prior=held["prior"], name="zz_nadrowski").id
+        other = set_posterior_record(store, replace(cfg, model="NADROWSKI"), prior=held["prior"],
+                                     name="zz_nadrowski").id
         remembered.put(remembered.SETS_POSTERIOR_KEY, other)
     elif case == "an observation of today's design":
         other = write_observation(store, cfg, name="zz_today")
         remembered.put(remembered.SETS_OBSERVATION_KEY, other)
     elif case == "an observation of another model":
-        other = write_observation(store, _nad_cfg(), name="zz_nadrowski", mode="sets")
+        other = write_observation(store, replace(cfg, model="NADROWSKI"), name="zz_nadrowski", mode="sets")
         remembered.put(remembered.SETS_OBSERVATION_KEY, other)
     elif case == "an observation over the parameters in another order":
         _rewrite_manifest(store, "observation", held["observation"],

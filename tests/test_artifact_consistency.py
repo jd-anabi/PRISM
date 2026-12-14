@@ -16,9 +16,10 @@ WHAT THESE LOCK DOWN
     through the wrong box edges, and the only way to establish what had actually happened was to
     compare GMM component counts against the prior files on disk after the fact.
 
-    Also pinned here: the master bounds/cells triple that replaced the five per-cell boxes. Its whole
-    point is that ONE box serves every cell, so "the two bounds files agree" and "every cell sits
-    strictly inside" are invariants, not incidental facts.
+    Also pinned here: the typed model's master bounds/cells triple, which replaced the five per-cell boxes.
+    Its whole point is that ONE box serves every cell, so "the two bounds files agree" and "every cell sits
+    strictly inside" are invariants, not incidental facts. The typed model is registered from its file for
+    each test, as the window registers it as it starts, and taken out again after.
 
 Run:  pytest tests/test_artifact_consistency.py
 """
@@ -35,20 +36,30 @@ import torch
 import pytest
 
 from core import cli, config, registry
-from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
+from core.config import bounds_folder, cells_folder
 from core.Helpers import file_manager
 from core.SBI import reparam
 from core.refusals import Refusal
 
-from tests._fixtures import _WriteFailed, _failing
+from tests._fixtures import TYPED_MODEL, _WriteFailed, _failing, models_of_your_own
 
-_NAD = "nadrowski"
-_LABELS = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
+_NAD = TYPED_MODEL.lower()
 _MASTER_CELLS = ("master_spont", "master_weak", "master_entrained")
 
 
+@pytest.fixture(autouse=True)
+def _typed_registered():
+    """The typed model registered from its file for the test, its labels read from it."""
+    with models_of_your_own():
+        yield
+
+
+def _labels(model=TYPED_MODEL) -> list:
+    return list(registry.get(model).labels)
+
+
 def _cfg(bounds="master.txt", **kw):
-    cfg = cli.make_sim_config("NADROWSKI", _LABELS, registry.state_dep_drift("NADROWSKI"),
+    cfg = cli.make_sim_config(TYPED_MODEL, _labels(), registry.state_dep_drift(TYPED_MODEL),
                               str(bounds_folder(_NAD) / bounds), **kw)
     cfg.hw = config.cpu_device()
     return cfg
@@ -92,33 +103,28 @@ def test_every_master_cell_injects_under_every_mode():
     assert seen == {"spontaneous", "forced"}, seen
 
 
-# Every cell file shipped for the models PRISM ships, with the bounds file it is meant for: (model, cell, bounds), the
-# cell in the model's folder of cells and the bounds file in its folder of bounds files. A model's cell with a bounds
-# file of its own name goes with it; the Nadrowski cells of one box go with the folder's master box, the spontaneous
-# one with its own, and the tier-1 cell with the tier-1 box.
+# Every cell file shipped for the model PRISM ships, with the bounds file it is meant for: (model, cell, bounds), the
+# cell in the model's folder of cells and the bounds file in its folder of bounds files. The typed model's cells of one
+# box go with the folder's master box, the spontaneous one with its own, and the tier-1 cell with the tier-1 box.
 _SHIPPED_CELLS = (
-    ("BP", "cell_1.txt", "cell_1.txt"),
-    ("BP", "cell_2.txt", "cell_2.txt"),
-    ("BP", "cell_3.txt", "cell_3.txt"),
-    ("HOPF", "cell.txt", "cell.txt"),
-    ("NADROWSKI", "master_entrained.txt", "master.txt"),
-    ("NADROWSKI", "master_spont.txt", "master_spont.txt"),
-    ("NADROWSKI", "master_spont_tier1.txt", "master_tier1.txt"),
-    ("NADROWSKI", "master_weak.txt", "master.txt"),
+    (TYPED_MODEL, "master_entrained.txt", "master.txt"),
+    (TYPED_MODEL, "master_spont.txt", "master_spont.txt"),
+    (TYPED_MODEL, "master_spont_tier1.txt", "master_tier1.txt"),
+    (TYPED_MODEL, "master_weak.txt", "master.txt"),
 )
 
 
 def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
-    """Every cell file of the models PRISM ships is read against the bounds file it is meant for, as the Inference
+    """Every cell file of the model PRISM ships is read against the bounds file it is meant for, as the Inference
     step reads a cell it is handed (``cli.validate_gt_file``), with no complaint; the table holds every such file, so
-    a cell added to one of those folders fails here until it is paired. The tier-1 cell handed the forced master box
+    a cell added to its folder fails here until it is paired. The tier-1 cell handed the forced master box
     is refused under ``cell``: that box infers f_scale, which a tier-1 cell does not carry."""
-    shipped = sorted((model, path.relative_to(cells_folder(model)).as_posix()) for model in VALID_MODELS[:3]
+    shipped = sorted((model, path.relative_to(cells_folder(model)).as_posix()) for model in (TYPED_MODEL,)
                      for path in cells_folder(model).glob("*.txt"))
     assert shipped == [(model, cell) for model, cell, _bounds in _SHIPPED_CELLS], shipped
 
     def configuration(model, bounds):
-        cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)], registry.state_dep_drift(model),
+        cfg = cli.make_sim_config(model, _labels(model), registry.state_dep_drift(model),
                                   str(bounds_folder(model) / bounds))
         cfg.hw = config.cpu_device()
         return cfg
@@ -126,8 +132,8 @@ def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
     for model, cell, bounds in _SHIPPED_CELLS:
         assert cli.validate_gt_file(configuration(model, bounds), str(cells_folder(model) / cell)) == [], (cell, bounds)
     with pytest.raises(Refusal) as refused:
-        cli.load_and_validate_gt(configuration("NADROWSKI", "master.txt"),
-                                 str(cells_folder("nadrowski") / "master_spont_tier1.txt"))
+        cli.load_and_validate_gt(configuration(TYPED_MODEL, "master.txt"),
+                                 str(cells_folder(_NAD) / "master_spont_tier1.txt"))
     assert refused.value.field == "cell" and "f_scale" in str(refused.value), (refused.value.field, refused.value)
 
 
@@ -145,7 +151,7 @@ def test_the_units_files_reader_keeps_the_files_order_and_each_unit_once(tmp_pat
 
 
 # ── prior identity ────────────────────────────────────────────────────────────────────────────────
-def _write_prior(path, lows, highs, keys, model="NADROWSKI"):
+def _write_prior(path, lows, highs, keys, model=TYPED_MODEL):
     """A minimal on-disk prior file, still used by the atomic-write test below (build_prior's load
     path validation moved to store.load_prior; this helper is just a convenient writer)."""
     d = len(lows)
@@ -167,16 +173,16 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
     mended) the file reads as before. Headers, blank lines, square brackets, a unit after a name, spaces, CRLF and
     lines under a header that names no section are read as before, strictly too."""
     from core.refusals import Refusal
-    master = (bounds_folder("nadrowski") / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
-    labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    shipped = file_manager.parse_bounds_file(str(bounds_folder("nadrowski") / "master.txt"))
+    master = (bounds_folder(_NAD) / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    labels = _labels()
+    shipped = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master.txt"))
     for line, lenient_k in (("k in (a, b)", (None, ())), ("k in (0.01, )", (None, (0.01,))),
                             ("k in (1, 2, 3)", (None, (1.0, 2.0, 3.0))), ("k 0.01 5", None), ("k = 0.5", None),
                             ("k in (0.01, 5) # a remark", None), ("k: (0.01, 5)", None)):
         path = tmp_path / "broken.txt"
         path.write_bytes(("\n\n" + master.replace("k in (0.01, 5)", line)).encode("utf-8"))
         for read in (lambda: file_manager.parse_bounds_file(str(path)),
-                     lambda: cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
+                     lambda: cli.make_sim_config(TYPED_MODEL, labels, registry.state_dep_drift(TYPED_MODEL),
                                                  str(path))):
             with pytest.raises(Refusal) as e:
                 read()
@@ -328,7 +334,7 @@ def test_config_build_refusals_name_their_field():
         _cfg().inject_ground_truth({}, {}, {}, {})
     assert e.value.field == "cell"
     with pytest.raises(Refusal, match="exactly one of") as e:
-        cli.make_sim_config("NADROWSKI", _LABELS, registry.state_dep_drift("NADROWSKI"))
+        cli.make_sim_config(TYPED_MODEL, _labels(), registry.state_dep_drift(TYPED_MODEL))
     assert e.value.field is None
     # the bounds FILE itself: a path that names no file is refused by the input kind at the
     # build, never the parser's bare "File not found" from inside file_manager

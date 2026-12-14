@@ -19,18 +19,20 @@ import torch
 
 from core import cli, config, registry
 from core.sim_config import SimConfig
-from tests._fixtures import _nad_cfg, _prior_artifact
+from tests._fixtures import TYPED_MODEL, _master_cfg, _prior_artifact, models_of_your_own
 
-TIER1_BOX = config.bounds_folder("nadrowski") / "master_tier1.txt"
-TIER1_CELL = config.cells_folder("nadrowski") / "master_spont_tier1.txt"
+TIER1_BOX = config.bounds_folder(TYPED_MODEL) / "master_tier1.txt"
+TIER1_CELL = config.cells_folder(TYPED_MODEL) / "master_spont_tier1.txt"
 
 
 def tier1_cfg(*, hw=None) -> SimConfig:
-    """A real NADROWSKI SimConfig off the tier-1 box, bounds only (no cell), on the CPU unless ``hw``
-    names another device. Forced mode: the box has a Forcing section."""
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), str(TIER1_BOX),
-                               hw=hw or config.cpu_device())
+    """A real SimConfig of the typed model off its tier-1 box, bounds only (no cell), on the CPU unless ``hw``
+    names another device, made while the typed model is registered, with its labels. Forced mode: the box has a
+    Forcing section."""
+    with models_of_your_own():
+        labels = list(registry.get(TYPED_MODEL).labels)
+        return cli.make_sim_config(TYPED_MODEL, labels, registry.state_dep_drift(TYPED_MODEL), str(TIER1_BOX),
+                                   hw=hw or config.cpu_device())
 
 
 def with_truth(cfg, *, amp: float = 3.0, freq: float = 0.05) -> SimConfig:
@@ -69,7 +71,7 @@ def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
     assert k_b == pytest.approx(1.380649e-2, rel=1e-9)
     assert cfg.observation_mode == "forced"
     assert derived_force_scale(with_truth(tier1_cfg())) == pytest.approx(46.99, abs=0.01)
-    master = _nad_cfg()
+    master = _master_cfg()
     assert master.tier1_args == (None, None) and master.sim_rescale_idx == master.rescale_idx
 
 
@@ -78,7 +80,7 @@ def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
     box by design, and its rescale draws then follow the tier-1 box: temperature inside (280, 310). The prior is
     marked as screened on its model's kernel, as this PRISM writes one: one without the mark is refused first."""
     cfg = tier1_cfg()
-    lp = store.load_prior(cfg, _prior_artifact(store, _nad_cfg(), name="master_prior", screen="kernel").id)
+    lp = store.load_prior(cfg, _prior_artifact(store, _master_cfg(), name="master_prior", screen="kernel").id)
     draws = lp.prior.sample((64,))
     t_col = draws[:, len(cfg.params_dict) + cfg.rescale_idx["T"]]
     assert tuple(draws.shape) == (64, 13) and bool(((t_col >= 280.0) & (t_col <= 310.0)).all())
@@ -95,8 +97,8 @@ def test_the_simulators_block_derives_the_force_scale_on_a_tier1_box_and_passes_
     assert idx == {"x_scale": 0, "t_scale": 1, "f_scale": 2}
     assert float(sim[0, 2]) == pytest.approx(derived_force_scale(cfg), rel=1e-5)
     assert torch.equal(sim[:, :2], res[:, :2]) and float(res[0, 2]) == 300.0   # the input is not written
-    master = _nad_cfg()
-    cli.load_and_validate_gt(master, str(config.cells_folder("nadrowski") / "master_weak.txt"))
+    master = _master_cfg()
+    cli.load_and_validate_gt(master, str(config.cells_folder(TYPED_MODEL) / "master_weak.txt"))
     res_m = _res(master).unsqueeze(0)
     sim_m, idx_m = (derived.to_sim_rescale(master.params_tensor, res_m, master.rescale_idx, *master.tier1_args),
                     master.sim_rescale_idx)
@@ -114,7 +116,7 @@ def test_temperature_is_the_one_assumed_parameter_and_reports_carry_its_unit_and
     assert cfg.report_labels[i_T] == cfg.inferred_labels[i_T] + " (assumed input, K)" == "$T$ (assumed input, K)"
     assert [lab for i, lab in enumerate(cfg.report_labels) if i != i_T] == \
            [lab for i, lab in enumerate(cfg.inferred_labels) if i != i_T]
-    master = _nad_cfg()
+    master = _master_cfg()
     assert master.assumed_params == () and master.report_labels == master.inferred_labels
 
 
@@ -129,6 +131,6 @@ def test_a_tier1_record_carries_the_constraint_and_the_assumed_parameters(store)
     assert block["assumed_params"] == ["T"]
     m = store.get("prior", _prior_artifact(store, cfg, name="t1").id)
     assert m.config["tier1"] == block["tier1"] and m.config["assumed_params"] == ["T"]
-    plain = mf.config_from_cfg(_nad_cfg())
+    plain = mf.config_from_cfg(_master_cfg())
     assert "tier1" not in plain and "assumed_params" not in plain
 

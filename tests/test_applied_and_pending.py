@@ -1874,14 +1874,14 @@ def test_a_saved_prior_of_the_model_loads_and_one_of_an_earlier_prism_or_another
     from core.artifacts import default_store
     from core.gui.run.controller import controller
     from core.SBI import set_records
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _master_cfg, _prior_artifact
     from tests._runs import turn_until
     app = qt_app()
     with _second_step_of_the_typed_model(tmp_path, monkeypatch, view="saved") as (window, screen, page):
         candidate, store = page._candidate, default_store()
         own = _prior_artifact(store, candidate, name="own").id
         earlier = _prior_artifact(store, candidate, name="earlier", screen=None).id
-        nadrowskis = _prior_artifact(store, _nad_cfg(), name="nadrowskis").id
+        nadrowskis = _prior_artifact(store, _master_cfg(), name="nadrowskis", model="NADROWSKI").id
         shms = _prior_artifact(store, candidate, name="shms", model="SHM").id
         spec = page.run_spec(set_records.load_training_prior, store, candidate, own)
         assert (spec.word, spec.loads_only, spec.keeps_files) == ("Prior load", True, False)
@@ -3334,8 +3334,8 @@ def _an_observation(name="cell_a") -> str:
     from core.artifacts import default_store
     from core.artifacts import manifest as mf
     from core.Helpers import file_manager
-    from tests._fixtures import TODAYS_CONDITIONING, _nad_cfg
-    cfg = _nad_cfg()
+    from tests._fixtures import TODAYS_CONDITIONING, _master_cfg
+    cfg = _master_cfg()
     x_obs = torch.zeros(1, 4, dtype=torch.float64)
     with default_store().create("observation", cfg, name=name) as w:
         file_manager.atomic_torch_save({"x_obs": x_obs, "obs_data": x_obs, "t_dim": x_obs}, w.payload("observation.pt"))
@@ -3483,10 +3483,10 @@ def test_the_load_views_facts_read_the_record_selected(tmp_path, monkeypatch):
     experiment it was trained for and what the pass rule said of it, and still loads. (One made for another model is not
     listed: the list holds the model in use's alone.)"""
     from core.artifacts import default_store
-    from tests._fixtures import _nad_cfg, _prior_artifact, set_posterior_record
+    from tests._fixtures import _master_cfg, _prior_artifact, set_posterior_record
     with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
         store = default_store()
-        other = _prior_artifact(store, _nad_cfg(), name="other_prior", seed=1).id
+        other = _prior_artifact(store, _master_cfg(), name="other_prior", seed=1).id
         with_other = set_posterior_record(store, page.session.cfg, prior=other, name="with_other").id
         _to_the_load_view(page)
         page.post_picker.restore_key(with_other)
@@ -3944,9 +3944,9 @@ def test_a_taken_name_greys_the_start_as_it_is_typed(tmp_path, monkeypatch):
     """A name another posterior holds is said under "Name" once the typing stops, in the store's own words, and greys
     "Start training" with its words beside it; a free name says so and the button comes back."""
     from core.artifacts import default_store
-    from tests._fixtures import _nad_cfg, _posterior_artifact
+    from tests._fixtures import _master_cfg, _posterior_artifact
     with _set_third_step(tmp_path, monkeypatch, held=False) as (window, screen, page, stand_in):
-        _posterior_artifact(default_store(), _nad_cfg(), name="taken")
+        _posterior_artifact(default_store(), _master_cfg(), name="taken")
         page.names.name.setText("taken")
         page.names.check_now()
         row = page.form.rows["name"]
@@ -4576,7 +4576,7 @@ def test_an_inference_name_taken_meanwhile_empties_the_observations_name_and_say
     from core.artifacts import default_store
     from core.gui.run.controller import controller
     from core.refusals import Refusal
-    from tests._fixtures import _nad_cfg
+    from tests._fixtures import _master_cfg
     from tests._runs import turn_until
     with _fifth_step(tmp_path, monkeypatch) as (_window, _screen, page, runs):
         _ready(page, tmp_path, mode="cell")
@@ -4585,7 +4585,7 @@ def test_an_inference_name_taken_meanwhile_empties_the_observations_name_and_say
         page._main_clicked()
         assert runs["cell"].started.wait(5), page.foot.reason.text()
         _an_observation("cell_b")                                   # the observation the stage saved
-        with default_store().create("inference", _nad_cfg(), name="retrain_inf") as writer:
+        with default_store().create("inference", _master_cfg(), name="retrain_inf") as writer:
             writer.body = {"results": {}}                           # the inference another program saved meanwhile
         runs["cell"].fail(Refusal("an inference named 'retrain_inf' already exists; rename or delete it first",
                                   field="name"))
@@ -4694,9 +4694,9 @@ def test_the_round_asks_for_the_posteriors_own_prior_only_while_it_can_be_loaded
     Records, the round names it and asks for it to be loaded in step 2; once it is no longer there, a sentence of its
     own says so and asks for nothing that cannot be loaded."""
     from core.artifacts import default_store
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _master_cfg, _prior_artifact
     with _sixth_step(tmp_path, monkeypatch) as (_window, screen, page, _run, _made):
-        older = _prior_artifact(default_store(), _nad_cfg(), name="older_prior", seed=5).id
+        older = _prior_artifact(default_store(), _master_cfg(), name="older_prior", seed=5).id
         screen.session.posterior.manifest.parents["prior"] = older
         if prior == "no longer in Records":
             default_store().delete("prior", older, force=True)

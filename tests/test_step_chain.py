@@ -869,8 +869,8 @@ def test_a_resumable_kept_set_training_makes_step_three_unfinished_after_its_pas
     posterior says that first."""
     from core.gui import continuing
     from core.gui.panels.inference import resume
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_fit_record, build_set_fit_record
-    prior = _prior_artifact(store, _nad_cfg(), name="tier1_prior").id
+    from tests._fixtures import _master_cfg, _prior_artifact, build_fit_record, build_set_fit_record
+    prior = _prior_artifact(store, _master_cfg(), name="tier1_prior").id
     kept = build_set_fit_record(store, prior=prior, passes=41, saved_at="2026-12-01T10:00:00+00:00")
     build_set_fit_record(store, prior=prior, passes=60, unresumable="its fit was saved in another format",
                          saved_at="2026-12-02T10:00:00+00:00")
@@ -1230,7 +1230,7 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, 
     from core.gui import reported
     from core.gui.run.controller import RunController
     from core.gui.session import SbiSession
-    from tests._fixtures import (_nad_cfg, _posterior_artifact, _prior_artifact, all_asked, answer_chooser,
+    from tests._fixtures import (_master_cfg, _posterior_artifact, _prior_artifact, all_asked, answer_chooser,
                                  build_window, forget_asked, install_config, qt_app, todays_draft)
     qt_app()
     started, raised = [], []
@@ -1243,7 +1243,7 @@ def test_every_step_opens_on_any_session_and_no_press_on_it_starts_a_run(store, 
     inference = window.part("inference")
     window.go_to("inference", "model")
     draft = todays_draft()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     cfg.clear_ground_truth()
     # a prior marked as this PRISM's (one without the mark is refused), and a posterior's record read back as the set
     # path's reading holds one, with nothing loaded: the steps read the record, never a network

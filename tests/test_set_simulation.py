@@ -907,10 +907,11 @@ def test_a_batch_whose_results_do_not_fit_raises_before_anything_is_drawn(cfg, s
     assert launches == [] and _held(generator, held)
 
 
-def test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused(typed, cfg, monkeypatch):
+def test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused(typed, cfg, monkeypatch, tmp_path):
     """Each of the family's entry points is a track of every recording's drive returned, so one the model does not
     declare is refused under the experiment, naming it and the model's own, whether or not the family draws a
-    condition; and one named for a model that declares none (SHM) is refused saying so. Before the card is touched."""
+    condition; and one named for a model that declares none (the small test model SPRINGTEST) is refused saying so.
+    Before the card is touched."""
     monkeypatch.setattr(recordings, "card_kernel", _never)
     monkeypatch.setattr(fused, "build", _never)
     development = _development()
@@ -920,9 +921,10 @@ def test_an_entry_point_of_the_family_the_model_does_not_declare_is_refused(type
         said = f"'G', which the model '{_NAME}' does not declare: its entry points are 'F'."
         assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
     alone = replace(development, conditions=(), recordings=(Recording(None, 10.0),))
-    with pytest.raises(Refusal) as refused:
-        _simulator(registry.get("SHM"), cfg, alone)
-    said = "names the entry point 'F', but the model 'SHM' declares no entry point"
+    from tests._fixtures import small_models_registered
+    with small_models_registered(tmp_path, ("SPRINGTEST",)), pytest.raises(Refusal) as refused:
+        _simulator(registry.get("SPRINGTEST"), cfg, alone)
+    said = "names the entry point 'F', but the model 'SPRINGTEST' declares no entry point"
     assert refused.value.field == "experiment" and said in refused.value.message, refused.value.message
 
 

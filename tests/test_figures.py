@@ -655,27 +655,24 @@ def test_labels_pretty_gui(monkeypatch):
 def test_simconfig_units_and_inferred_labels_are_latex():
     from pathlib import Path
     from core import cli
-    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
+    from core.config import bounds_folder, cells_folder
+    from core.Helpers import file_manager
 
-    cell = cells_folder("nadrowski") / "master_weak.txt"
-    bounds = bounds_folder("nadrowski") / "master.txt"
-    if not (cell.exists() and bounds.exists()):
-        return                                                             # environment without Resources: skip
-    cfg = cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")], True, str(bounds))
+    cell = cells_folder("HAIRBUNDLEGATINGSPRING3D") / "master_weak.txt"
+    bounds = bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master.txt"
+    labels = list(file_manager.parse_bounds_file(str(bounds))[0])
+    cfg = cli.make_sim_config("HAIRBUNDLEGATINGSPRING3D", labels, True, str(bounds))
     cli.load_and_validate_gt(cfg, str(cell))
     # freq is declared kHz, NOT Hz: drive frequency is consumed as INVERSE CELL TIME (1/ms = kHz), so a
     # declared "Hz" against an `ms` cell is a 1000x lie. See SimConfig.freq_si_to_cell.
     assert (cfg.length_unit, cfg.time_unit, cfg.force_unit, cfg.freq_unit) == ("nm", "ms", "pN", "kHz")
-    assert cfg.check_unit_consistency() == [], "nadrowski units must be self-consistent"
+    assert cfg.check_unit_consistency() == [], "the typed model's units must be self-consistent"
     assert abs(30.0 * cfg.freq_si_to_cell - 0.03) < 1e-12, "30 Hz must be 0.03 cycles/ms in an ms cell"
     labels = cfg.inferred_labels
-    assert all(l.startswith("$") for l in labels), labels
-    assert any("nm/ND" in l for l in labels), "x_scale should carry nm/ND"
-
-    bp_bounds = bounds_folder("bp") / "cell_1.txt"
-    if bp_bounds.exists():                                                 # BP declares no force/freq unit
-        bp = cli.make_sim_config("BP", VALID_LABELS[VALID_MODELS.index("BP")], False, str(bp_bounds))
-        assert bp.force_unit is None and bp.length_unit == "nm"
+    model, scales = labels[:len(cfg.params_dict)], labels[len(cfg.params_dict):]
+    assert model == list(cfg.params_dict), "a model of one's own's labels are its parameters' names"
+    assert scales and all(l.startswith("$") for l in scales), scales
+    assert any("nm/ND" in l for l in scales), "x_scale should carry nm/ND"
 
 def test_gui_form_labels_are_prettified(monkeypatch):
     from PySide6.QtWidgets import QLabel

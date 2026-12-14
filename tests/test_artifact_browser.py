@@ -11,7 +11,7 @@ import pytest                                                          # noqa: E
 
 from core.artifacts import ArtifactStore                               # noqa: E402
 from core.artifacts.store import KIND_DIRS                             # noqa: E402
-from tests._fixtures import (_nad_cfg, _prior_artifact, artifact_screen,  # noqa: E402
+from tests._fixtures import (_master_cfg, _prior_artifact, artifact_screen,  # noqa: E402
                              backdate_tree, build_browse_store, build_window, choose, qt_app)
 
 KINDS = list(KIND_DIRS)
@@ -407,7 +407,7 @@ def test_setting_a_note_trims_it_and_asks_nothing(store):
     from PySide6.QtWidgets import QLabel
     from tests._fixtures import all_asked, artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="annotated")
     scr = artifact_screen(store)
     _show_kind(scr, "prior")
@@ -435,7 +435,7 @@ def test_an_over_long_note_is_refused_with_its_fix_sentence(store):
     end's own "where to fix it" from core/gui/fields.py, and the manifest is untouched."""
     from tests._fixtures import artifact_screen, asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="annotated")
     scr = artifact_screen(store)
     _show_kind(scr, "prior")
@@ -458,7 +458,7 @@ def test_delete_refuses_an_artifact_with_dependents_and_offers_no_yes(store):
     FIRST, and the yellow box names every dependent, each with why."""
     from tests._fixtures import artifact_screen, asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
     with store.create("inference", cfg, name="child") as w:        # names the prior as its parent
         w.parents = {"prior": p.id}
@@ -526,7 +526,7 @@ def test_the_stores_own_refusal_is_the_last_word_on_a_delete(store, monkeypatch)
     of what it says. The proxy lies to the screen only."""
     from tests._fixtures import artifact_screen, asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
     with store.create("inference", cfg, name="child") as w:
         w.parents = {"prior": p.id}
@@ -576,7 +576,7 @@ def test_sweep_removes_only_the_leftovers_and_reports_what_it_could_not(store, m
     is reported and the rest still go, and nothing to do says so without asking."""
     from tests._fixtures import all_asked, artifact_screen, asked, forget_asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="keeper")
     leftover = store.kind_dir("prior") / "_unnamed__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -622,7 +622,7 @@ def test_the_screens_sweep_offers_a_loose_file_and_never_a_records_payload(store
     """
     from tests._fixtures import artifact_screen, asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="keeper")
     payload = store.path("prior", p.id) / "prior.pt"
     payload.write_bytes(b"a real artifact's payload")
@@ -876,7 +876,7 @@ def test_note_delete_and_sweep_are_refused_while_a_run_is_live_and_reading_is_no
     from tests._fixtures import all_asked, artifact_screen, qt_app
     from tests._runs import running
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="busy")
     leftover = store.kind_dir("prior") / "_unnamed__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -916,7 +916,7 @@ def test_a_delete_in_the_browser_reaches_the_three_store_pickers(store, monkeypa
     from tests._fixtures import qt_app
     qt_app()
     monkeypatch.setattr(StorePicker, "_resolved_store", lambda self: store)
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     keep = _prior_artifact(store, cfg, name="keep")
     doomed = _prior_artifact(store, cfg, name="doomed", seed=3)
     w = build_window()
@@ -1005,7 +1005,7 @@ def test_a_leftover_row_is_nothing_to_act_on_and_no_row_at_all_is_a_refusal(stor
     """
     from tests._fixtures import all_asked, artifact_screen, asked, forget_asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     _prior_artifact(store, cfg, name="real")
     leftover = store.kind_dir("prior") / "half_a_run__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -1063,7 +1063,7 @@ def test_a_read_failure_after_a_change_beats_the_actions_own_sentence(store, mon
     """
     from tests._fixtures import artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="lonely")
     scr = artifact_screen(store)
     _show_kind(scr, "prior")
@@ -1118,7 +1118,7 @@ def test_an_unreadable_root_reports_on_the_status_line_instead_of_crashing_a_cli
     """
     from tests._fixtures import all_asked, artifact_screen, forget_asked, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
     with store.create("inference", cfg, name="child") as w:
         w.parents = {"prior": p.id}
@@ -1194,7 +1194,7 @@ def test_a_typed_note_survives_a_re_list_that_lands_on_the_same_artifact(store):
     """
     from tests._fixtures import artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     a = _prior_artifact(store, cfg, name="alpha")
     leftover = store.kind_dir("prior") / "junk__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -1238,7 +1238,7 @@ def test_the_lineage_report_writes_exactly_what_render_lineage_returns(store, mo
     from core.artifacts import render_lineage
     from tests._fixtures import CHOOSER_CALLS, all_asked, answer_chooser, artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     ancestor = _prior_artifact(store, cfg, name="ancestor")
     with store.create("inference", cfg, name="descendant") as w:
         w.parents = {"prior": ancestor.id}
@@ -1269,7 +1269,7 @@ def test_the_lineage_report_is_a_read_and_needs_a_complete_row(store, monkeypatc
     from tests._fixtures import CHOOSER_CALLS, answer_chooser, artifact_screen, asked, qt_app
     from tests._runs import running
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
     leftover = store.kind_dir("prior") / "_unnamed__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -1313,7 +1313,7 @@ def test_the_two_save_buttons_ask_with_their_own_title_suggested_name_and_filter
     from PySide6.QtWidgets import QFileDialog
     from tests._fixtures import artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     named = _prior_artifact(store, cfg, name="ancestor")
     bare = _prior_artifact(store, cfg, name="", seed=3)
     scr = artifact_screen(store)
@@ -1343,7 +1343,7 @@ def test_the_lineage_button_is_disabled_without_a_complete_row(store):
     with nothing selected, disabled on a leftover, enabled on a complete row."""
     from tests._fixtures import artifact_screen, qt_app
     qt_app()
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
     leftover = store.kind_dir("prior") / "_unnamed__20260917T090000"
     leftover.mkdir(parents=True, exist_ok=True)
@@ -1390,7 +1390,7 @@ def _set_records(store):
                                  build_set_calibration_record, build_set_predictive_record, build_step_record,
                                  build_timing_record, set_posterior_record, write_calibration, write_diagnostic,
                                  set_region_dict, write_observation, write_set_observation)
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     prior = _prior_artifact(store, cfg, name="tier1_prior").id
     ids = {"prior": prior, "one": set_posterior_record(store, cfg, prior=prior, name="dev_long").id}
     members = [set_posterior_record(store, cfg, prior=prior, name=f"tier1_avg_{at}").id for at in (1, 2, 3)]
@@ -1447,7 +1447,7 @@ def test_records_design_reads_a_posteriors_experiment_and_an_observations_record
     (narrowed,) = [row for row in store.list("posterior") if row.id == ids["narrowed"]]
     assert browse._design(narrowed) == "development, cell_b"
     gone = set_posterior_record(
-        store, _nad_cfg(), prior=ids["prior"], name="dev_round_gone", amortized=False,
+        store, _master_cfg(), prior=ids["prior"], name="dev_round_gone", amortized=False,
         parents={"parent_posterior": ids["one"], "observation": "20260101T000000"},
         region=set_region_dict()).id
     (row,) = [row for row in store.list("posterior") if row.id == gone]

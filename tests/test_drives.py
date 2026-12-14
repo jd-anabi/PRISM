@@ -440,9 +440,10 @@ def test_physical_units_convert_into_the_cells_by_dimension():
         assert units.to_cell(1.0, "Hz", tokens) == pytest.approx(1e-3, rel=1e-12), tokens
 
     compiled = _model()
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    cfg = cli.make_sim_config("NADROWSKI", labels, True, str(config.bounds_folder("nadrowski") / "master_tier1.txt"),
-                              units_override=_CELL, hw=config.cpu_device())
+    box = str(config.bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master_tier1.txt")
+    labels = list(file_manager.parse_bounds_file(box)[0])
+    cfg = cli.make_sim_config("HAIRBUNDLEGATINGSPRING3D", labels, True, box, units_override=_CELL,
+                              hw=config.cpu_device())
     assert drives.constants_in_cell_units(compiled, _CELL) == pytest.approx({"k_B": cfg.k_b_cell}, rel=1e-12)
 
     force, default = compiled.entry_points
@@ -474,19 +475,22 @@ def test_physical_units_convert_into_the_cells_by_dimension():
         assert refused.value.field == "units"
 
 
-def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does():
-    """A frequency in hertz converts into the cell's exactly as SimConfig.freq_si_to_cell converts one today, bit for
-    bit, for the units file of every model shipped (nm ms pN kHz, nm ms, nm s): per cell time, from the time token,
-    whatever frequency token the file declares. So a drive built from a converted frequency has the phase forced mode
-    gives it at the same frequency. The files are only read."""
-    files = sorted(config.MODELS_PATH.glob("*/units.txt"))
-    assert len(files) >= 3, files
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    box = str(config.bounds_folder("nadrowski") / "master.txt")
+def test_a_frequency_converts_bit_for_bit_as_the_cells_frequency_factor_does(tmp_path):
+    """A frequency in hertz converts into the cell's exactly as SimConfig.freq_si_to_cell converts one, bit for bit,
+    for the typed model's units file (nm ms pN kHz) and for units files of the test's own of the other shapes a model's
+    folder has held (nm ms, nm s): per cell time, from the time token, whatever frequency token the file declares. So
+    a drive built from a converted frequency has the phase forced mode gives it at the same frequency."""
+    files = [config.units_file("HAIRBUNDLEGATINGSPRING3D")]
+    for name, line in (("ms", "nm ms"), ("s", "nm s")):
+        files.append(tmp_path / f"{name}.txt")
+        files[-1].write_text(f"# Units\n{line}\n", encoding="utf-8")
+    box = str(config.bounds_folder("HAIRBUNDLEGATINGSPRING3D") / "master.txt")
+    labels = list(file_manager.parse_bounds_file(box)[0])
     seen = set()
     for path in files:
         tokens = file_manager.parse_units_file(str(path))
-        cfg = cli.make_sim_config("NADROWSKI", labels, True, box, units_override=str(path), hw=config.cpu_device())
+        cfg = cli.make_sim_config("HAIRBUNDLEGATINGSPRING3D", labels, True, box, units_override=str(path),
+                                  hw=config.cpu_device())
         assert cfg.units_dict == tokens, path
         seen.add(tokens)
         for hz in (0.5, 3.0, 30.0, 31.64, 450.0, 0.1, 1.0, 7.3, 123.456, 1000.0 / 3.0, 2.2e-3, 1.7e4):

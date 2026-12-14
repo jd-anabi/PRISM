@@ -7667,13 +7667,13 @@ def _a_launch_before(store, tmp_path, monkeypatch, *, plan=None, narrowed=False,
     (``nadrowski_folder``), and the test's own folder of plans they stand in."""
     from core.gui import plans as window_plans
     from core.gui import remembered
-    from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _nad_cfg, _posterior_artifact, _prior_artifact,
+    from tests._fixtures import (TYPED_MODEL, USUAL_EXPERIMENT, _master_cfg, _posterior_artifact, _prior_artifact,
                                  region_dict, set_posterior_record, set_region_dict, typed_cfg)
 
     def narrowing(region: dict) -> dict:
         return {"amortized": False, "region": region} if narrowed else {}
 
-    cfg, typed = _nad_cfg(), typed_cfg()
+    cfg, typed = _master_cfg(), typed_cfg()
     prior = _prior_artifact(store, cfg, name="retrain_prior").id
     posterior = _posterior_artifact(store, cfg, name="zz_trained", parents={"prior": prior},
                                     **narrowing(region_dict(x_obs_digest="d" * 16))).id
@@ -8270,9 +8270,9 @@ def test_one_press_with_another_model_last_time_fills_its_own_plan(store, tmp_pa
     Hopf."""
     from core.gui import plans as window_plans
     from core.gui import remembered
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _master_cfg, _prior_artifact
     hopf_listed(monkeypatch)
-    _prior_artifact(store, _nad_cfg(), name="zz_made")
+    _prior_artifact(store, _master_cfg(), name="zz_made")
     root = tmp_path / "plans"
     monkeypatch.setattr(window_plans, "PLAN_FOLDER", root)
     folder = window_plans.model_folder(root, "HOPF")
@@ -8584,11 +8584,11 @@ def test_the_first_time_page_stands_before_what_was_in_use_last_time(store, tmp_
     """A model applied last time and nothing made since, no record and no run: Home opens on its first-time page, its four
     choices, and offers no "Continue with these"; with one record made, it offers it."""
     from core.gui import remembered
-    from tests._fixtures import TYPED_MODEL, _nad_cfg, _prior_artifact
+    from tests._fixtures import TYPED_MODEL, _master_cfg, _prior_artifact
     remembered.put_many([(remembered.SETS_MODEL_KEY, TYPED_MODEL), (remembered.EXPERIMENT_KEY, "largest")])
     window, home = _home_of_last_time(tmp_path)
     assert home.is_first_time() and not home._next_block.isVisibleTo(home)
-    _prior_artifact(store, _nad_cfg(), name="zz_made")
+    _prior_artifact(store, _master_cfg(), name="zz_made")
     window.go_to("inference", "infer")
     window.go_to("home")
     assert not home.is_first_time() and home.next_button.text() == "&Continue with these"
@@ -9423,7 +9423,7 @@ def test_a_long_named_units_file_keeps_step_one_within_its_view_at_the_least_siz
         else:
             units = tmp_path / LONG_UNITS_NAMES[shape]
             units.write_bytes(b"# Parameters\nk_gs = 1.0 in (0.5, 2.0)\n" if way == "refused" else
-                              open(cli.resolve_units_file("NADROWSKI"), "rb").read())
+                              open(cli.resolve_units_file(TYPED_MODEL), "rb").read())
         inference = window.part("inference")
         step_one = inference.config_panel
         if way == "applied":

@@ -1469,9 +1469,9 @@ def test_a_set_training_takes_the_prior_made_for_its_model_on_its_own_kernel(cfg
 
 
 def _built_in(cfg):
-    """The built-in model whose parameters the typed model shares, over the typed model's box."""
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
+    """A configuration named for the built-in model whose parameters the typed model shares, as an earlier PRISM made
+    one, over the typed model's box: the model is no longer registered, so its labels are the box's names."""
+    return cli.make_sim_config("NADROWSKI", list(cfg.params_dict), True,
                                bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict),
                                units_override=cfg.units_dict, hw=cfg.hw)
 

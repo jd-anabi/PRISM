@@ -768,10 +768,10 @@ def test_a_real_store_says_why_a_name_cannot_be_used(tmp_path):
     another kind holds, and one shaped like the digest an earlier PRISM named its training cache by, are free."""
     from core.artifacts import ArtifactStore
     from core.gui.widgets.form import NAME_ID_TEXT, NAME_SHAPE_TEXT
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _master_cfg, _prior_artifact
     qt_app()
     store = ArtifactStore(tmp_path)
-    _prior_artifact(store, _nad_cfg(), name="retrain_prior")
+    _prior_artifact(store, _master_cfg(), name="retrain_prior")
     for kind in ("prior", "posterior"):
         names = build_part(NameAndNote, kind=kind, required=True, store=store)
         for typed, sentence in (("a b", NAME_SHAPE_TEXT), ("-a", NAME_SHAPE_TEXT), ("a" * 65, NAME_SHAPE_TEXT),
@@ -1181,14 +1181,14 @@ def _the_round_in_use(page, *, parent: str = "p1", members: int = 3, digest=None
     ``digest`` when one is handed; read."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, prior_stub
+    from tests._fixtures import _master_cfg, prior_stub
     screen = page.window().part("inference")
     body = {"mode": "sets", "experiment": "development", **({"amortized": False} if digest else {})}
     posterior = SimpleNamespace(kind="posterior", id="q1", name="retrain_posterior", manifest=SimpleNamespace(
         parents={"prior": parent}, body=body, config={}, created="2026-10-03T03:12:00+00:00"),
         members=tuple(SimpleNamespace(id=f"m{at}") for at in range(members)),
         region=SimpleNamespace(observation_digest=digest) if digest else None)
-    screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub(), posterior=posterior)
+    screen.session = SbiSession(draft=screen.session.draft, cfg=_master_cfg(), inf_prior=prior_stub(), posterior=posterior)
     screen.refresh_gates()
     page.read_facts()
 
@@ -2692,15 +2692,12 @@ def test_a_parameters_unit_is_its_kinds_in_the_configuration():
     """A dimensional parameter's unit is the configuration's unit of its kind, an assumed one, the temperature, is in
     kelvin, and a parameter of the model has none: read off the master box and its tier-1 twin as built, nanometres,
     milliseconds and piconewtons; the model's own temperature ratio has no unit."""
-    from core import cli, registry
-    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
     from core.gui.step_facts import parameter_units
     from core.Helpers import labels
-    model_labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
+    from tests._fixtures import _master_cfg
     said = {}
     for box in ("master.txt", "master_tier1.txt"):
-        cfg = cli.make_sim_config("NADROWSKI", model_labels, registry.state_dep_drift("NADROWSKI"),
-                                  str(bounds_folder("nadrowski") / box))
+        cfg = _master_cfg(box)
         kinds = {name: labels.RESCALE_KIND.get(name) for name in cfg.rescale_idx}
         units = {"length": cfg.length_unit, "time": cfg.time_unit, "force": cfg.force_unit}
         said[box] = parameter_units(kinds, units, cfg.assumed_params)
@@ -2805,11 +2802,11 @@ def _the_rounds_blocks(tmp_path) -> None:
     cannot use, and no observation listed: each lifted by a load, a choice or an edit on a page. The observations are
     of the model of the configuration in use, the only ones the round lists."""
     from core.artifacts import ArtifactStore, use_store
-    from tests._fixtures import _nad_cfg, write_set_observation
+    from tests._fixtures import _master_cfg, write_set_observation
     tmp_path.mkdir(parents=True, exist_ok=True)
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
         window, page = _a_stand_in(tmp_path, TSNPEPanel, "narrowing")
-        made = {name: write_set_observation(store, _nad_cfg(), name=name, digest=mark * 16)
+        made = {name: write_set_observation(store, _master_cfg(), name=name, digest=mark * 16)
                 for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
         screen = page._screen
         page.names.name.setText("retrain_round1")
@@ -3163,10 +3160,10 @@ def _to_train(page, *, posterior: bool = False) -> None:
     of the master bounds file and a prior in use, a name typed; with ``posterior``, a posterior held too."""
     from types import SimpleNamespace
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, prior_stub
+    from tests._fixtures import _master_cfg, prior_stub
     _applied(page)
     screen = page.window().part("inference")
-    screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub(),
+    screen.session = SbiSession(draft=screen.session.draft, cfg=_master_cfg(), inf_prior=prior_stub(),
                                 posterior=SimpleNamespace(kind="posterior", id="q1", name="retrain") if posterior
                                 else None)
     screen.refresh_gates()
@@ -3335,11 +3332,11 @@ def _a_round_to_start(page, *, narrowed: bool = False) -> None:
     import tempfile
     from pathlib import Path
     from core.artifacts import ArtifactStore, use_store
-    from tests._fixtures import _nad_cfg, write_set_observation
+    from tests._fixtures import _master_cfg, write_set_observation
     with tempfile.TemporaryDirectory() as folder:
         store = ArtifactStore(Path(folder) / "Artifacts")
         with use_store(store):
-            made = {name: write_set_observation(store, _nad_cfg(), name=name, digest=mark * 16)
+            made = {name: write_set_observation(store, _master_cfg(), name=name, digest=mark * 16)
                     for name, mark in (("cell_a", "a"), ("cell_b", "b"))}
             _the_round_in_use(page, digest="a" * 16 if narrowed else None)
             page.obs_picker.restore_key(made["cell_a"])
@@ -4464,7 +4461,7 @@ def test_the_training_buttons_stand_inside_the_smallest_window_with_real_metrics
     from PySide6.QtGui import QGuiApplication
     from core.gui import fonts
     from core.gui.session import SbiSession
-    from tests._fixtures import _nad_cfg, prior_stub
+    from tests._fixtures import _master_cfg, prior_stub
     app = QApplication.instance() or QApplication([])
     if QGuiApplication.platformName() != "windows":
         pytest.skip(f"needs the windows platform, got {QGuiApplication.platformName()!r}")
@@ -4485,7 +4482,7 @@ def test_the_training_buttons_stand_inside_the_smallest_window_with_real_metrics
             window.go_to("inference", "model")
             screen = window.part("inference")
             screen.new_draft(todays_draft())  # step 1 applied as a chain of today's design applies it
-            screen.session = SbiSession(draft=screen.session.draft, cfg=_nad_cfg(), inf_prior=prior_stub())
+            screen.session = SbiSession(draft=screen.session.draft, cfg=_master_cfg(), inf_prior=prior_stub())
             screen.refresh_gates()
             window.go_to("inference", "training")
             page = screen.posterior_panel

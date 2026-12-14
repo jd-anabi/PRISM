@@ -402,9 +402,7 @@ def test_the_direct_entry_grid_round_trips_its_bounds_file():
     from core.gui.widgets.param_grid import BoundsGrid
 
     qt_app()
-    bounds = bounds_folder("nadrowski") / "master.txt"
-    if not bounds.exists():
-        return                                                   # environment without Resources: skip
+    bounds = bounds_folder(TYPED_MODEL) / "master.txt"
 
     p, r, f, _ = file_manager.parse_bounds_file(str(bounds))
     grid = BoundsGrid()
@@ -758,15 +756,12 @@ def test_the_inference_tabs_route_builder_failures_by_kind_and_no_longer_call_co
 
     # A bounds file that vanished between the list's reading and the press, through the REAL builder:
     # cli.make_sim_config refuses it by the input kind, and the page says so under the list.
-    from core import cli, registry
-    from core.config import VALID_LABELS, VALID_MODELS
+    from core import cli
     gone = str(tmp_path / "gone.txt")
     pp.bounds_picker.selected_path = lambda: gone
 
     def _real(bounds_path=None, *, bounds_dicts=None):
-        return cli.make_sim_config("NADROWSKI", VALID_LABELS[VALID_MODELS.index("NADROWSKI")],
-                                   registry.state_dep_drift("NADROWSKI"), bounds_path,
-                                   bounds_dicts=bounds_dicts)
+        return cli.make_sim_config(TYPED_MODEL, ["k"], True, bounds_path, bounds_dicts=bounds_dicts)
 
     inf.session = SbiSession(draft=types.SimpleNamespace(make_config=_real, model=TYPED_MODEL))
     pp.read_facts()
@@ -934,7 +929,7 @@ def test_the_prior_page_opens_on_the_saved_view_when_a_prior_exists(store, tmp_p
     new one to build; the choice waits for that moment, so a page built before a prior is saved opens on the saved
     view. After that it stays where it stood: a prior saved later, or the view a person chose, is not undone by a
     later show."""
-    from tests._fixtures import _nad_cfg, _prior_artifact, build_window, qt_app
+    from tests._fixtures import _master_cfg, _prior_artifact, build_window, qt_app
     from tests._look_helpers import _settle
     from tests._runs import Clock, at, controller_on
     from tests._window_helpers import shown_off_screen
@@ -953,7 +948,7 @@ def test_the_prior_page_opens_on_the_saved_view_when_a_prior_exists(store, tmp_p
     assert page.view == "build" and shown(page, first) == "build"
     assert page.foot.main_button.text() == "&Build a new prior"
     assert page.switch_button.text() == "&Use a saved prior instead…"
-    _prior_artifact(store, _nad_cfg(), name="saved_one")
+    _prior_artifact(store, _master_cfg(), name="saved_one")
     assert shown(page, first) == "build", "a later show chose the view again"
     second = build_window()
     shown_off_screen(second, 1300, 820)
@@ -1002,13 +997,13 @@ def test_a_remembered_file_gone_shows_no_selection_and_says_so(store, typed_list
 def test_a_saved_view_says_whether_no_prior_is_saved_or_none_is_chosen(store, typed_listed):
     """The saved view with no prior saved says so and how to make one; with priors saved and none chosen it asks for
     one; either greys the load with its own words."""
-    from tests._fixtures import _nad_cfg, _prior_artifact
+    from tests._fixtures import _master_cfg, _prior_artifact
     screen, page = _prior_step()
     page.show_view("saved")
     assert page.foot.reason.text() == "Cannot start yet: no prior is saved yet."
     assert any(row.sentence.plain_text() == "Error. No prior is saved yet: build one with 'Build a new prior "
                "instead…'." for row in page.foot.facts.rows())
-    _prior_artifact(store, _nad_cfg(), name="saved_one")
+    _prior_artifact(store, _master_cfg(), name="saved_one")
     page.prior_picker.refresh()
     page.redraw()
     assert page.prior_picker.key() == "" and page.foot.reason.text() == "Cannot start yet: no saved prior is chosen."
@@ -1031,9 +1026,9 @@ def test_with_no_model_applied_a_saved_prior_is_compared_with_no_bounds_file(sto
     """With no model applied the bounds list selects no file, so a saved prior chosen is compared with none: the facts
     are the need for a model and the plan's line, and none says what it was built on or names a bounds file selected.
     What it was built on stands under the list of saved priors."""
-    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app
+    from tests._fixtures import _master_cfg, _prior_artifact, qt_app
     qt_app()
-    saved = _prior_artifact(store, _nad_cfg(), name="saved_one").id
+    saved = _prior_artifact(store, _master_cfg(), name="saved_one").id
     page = build_inference().prior_panel
     page.show_view("saved")
     page.prior_picker.refresh()
@@ -1052,7 +1047,7 @@ def test_a_bounds_file_waiting_is_no_file_selected_for_a_saved_prior(store):
     it was remembered from last time with the prior. Neither says what the prior was built on or names a bounds file
     selected."""
     from core.gui import remembered
-    from tests._fixtures import _nad_cfg, _prior_artifact, qt_app
+    from tests._fixtures import _master_cfg, _prior_artifact, qt_app
 
     def said(page):
         page.read_facts()
@@ -1061,7 +1056,7 @@ def test_a_bounds_file_waiting_is_no_file_selected_for_a_saved_prior(store):
     def compares(facts):
         return [line for _kind, line in facts if "Built on" in line or "bounds file selected" in line]
     qt_app()
-    saved = _prior_artifact(store, _nad_cfg(), name="saved_one").id
+    saved = _prior_artifact(store, _master_cfg(), name="saved_one").id
     page = build_inference().prior_panel
     page.show_view("saved")
     page.prior_picker.refresh()

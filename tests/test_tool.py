@@ -1559,20 +1559,21 @@ def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_po
 
 
 def test_sets_train_refuses_a_prior_an_earlier_prism_made_and_takes_the_models_own(tool_env, monkeypatch, capsys):
-    """The prior today's prior stage made for the built-in model whose parameters the typed model shares, over that
-    model's tier-1 file, as the guide's route made one for a set training before, was made by an earlier PRISM:
+    """The prior an earlier prior stage made for the built-in model whose parameters the typed model shares, over the
+    tier-1 file both models shared, as the guide's route made one for a set training before, was made by an earlier
+    PRISM:
     ``sets train`` of the typed model refuses it under --prior, in one line, and trains nothing. The prior made for the
     typed model itself on its own kernel, over its own tier-1 file, is taken and handed to the trainer."""
     from core import cli, registry
     from core.artifacts import ArtifactStore
+    from core.Helpers import file_manager
     from core.SBI import set_average
     from tests._fixtures import _prior_artifact, models_of_your_own
     bounds, cell, root = tool_env
-    builtins_box = str(config.bounds_folder("NADROWSKI") / "master_tier1.txt")
-    built_in = cli.make_sim_config("NADROWSKI", config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")],
-                                   registry.state_dep_drift("NADROWSKI"), builtins_box, hw=config.cpu_device())
-    _prior_artifact(ArtifactStore(root), built_in, name="the_built_in_models_prior")
     own_box = str(config.bounds_folder(_TYPED) / "master_tier1.txt")
+    built_in = cli.make_sim_config("NADROWSKI", list(file_manager.parse_bounds_file(own_box)[0]), True, own_box,
+                                   units_override=str(config.units_file(_TYPED)), hw=config.cpu_device())
+    _prior_artifact(ArtifactStore(root), built_in, name="the_built_in_models_prior")
     with models_of_your_own():
         own = cli.make_sim_config(_TYPED, list(registry.get(_TYPED).labels), registry.state_dep_drift(_TYPED), own_box,
                                   hw=config.cpu_device())

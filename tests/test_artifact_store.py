@@ -15,7 +15,7 @@ from core.artifacts import manifest as mf
 from core.artifacts import provenance as prov
 from core.refusals import Refusal
 
-from tests._fixtures import (CODE_FILES, CODE_ROOTS, _FakeDP, _gmm_in_box, _nad_cfg,
+from tests._fixtures import (CODE_FILES, CODE_ROOTS, _FakeDP, _gmm_in_box, _master_cfg,
                              _posterior_artifact, _prior_artifact, _set_path, assert_cfg_unchanged,
                              backdate_tree, build_fit_record, snapshot_cfg)
 
@@ -145,7 +145,7 @@ def test_env_records_versions_and_device():
 
 def test_config_root_does_not_depend_on_the_working_directory(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    assert config.RESOURCES_ROOT.name == "Resources" and config.bounds_folder("NADROWSKI").is_dir()
+    assert config.RESOURCES_ROOT.name == "Resources" and config.bounds_folder("HAIRBUNDLEGATINGSPRING3D").is_dir()
     monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
     assert config.artifacts_root() == tmp_path / "A"
     monkeypatch.delenv("PRISM_ARTIFACTS")
@@ -182,9 +182,9 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
     moved into the model's own folder names its files where they stood then, and each such path is read as the file's
     place now: a bounds file, a cell, a units file and a plan from the folder of its kind to the model's own folder of
     them, a model's file from the folder of every model's into its own; a path of the layout of now, and any other, is
-    joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. The paths the
-    suites' records named so are files of the tree now; and the window's reader of the bounds file a prior was built
-    on reads such a path at the file's place now."""
+    joined onto the inputs' folder as a record's paths always were, an absolute one staying itself. Such paths of the
+    typed model's files are files of the tree now; and the window's reader of the bounds file a prior was built on
+    reads such a path at the file's place now."""
     from core.gui.panels.inference import prior_tab
     root = config.RESOURCES_ROOT
     for recorded, now in (("Bounds/nadrowski/master.txt", config.bounds_folder("NADROWSKI") / "master.txt"),
@@ -200,7 +200,8 @@ def test_a_path_recorded_before_the_move_resolves(tmp_path):
                           ("Elsewhere/x.txt", root / "Elsewhere" / "x.txt"),
                           (str(tmp_path / "x.txt"), tmp_path / "x.txt")):
         assert config.resolve_recorded(recorded) == now, recorded
-    for recorded in ("Bounds/nadrowski/master.txt", "Cells/nadrowski/master_weak.txt", "Units/nadrowski/units.txt"):
+    for recorded in ("Bounds/hairbundlegatingspring3d/master.txt", "Cells/hairbundlegatingspring3d/master_weak.txt",
+                     "Units/hairbundlegatingspring3d/units.txt"):
         assert config.resolve_recorded(recorded).is_file(), recorded
     for recorded in ("Bounds/nadrowski/master.txt", "Models/nadrowski/bounds/master.txt"):
         assert prior_tab.recorded_file({"path": recorded}) == "master.txt", recorded
@@ -237,21 +238,20 @@ def test_the_shipped_inputs_moved_unchanged():
 
 
 def test_sim_config_records_its_sources_and_the_feature_set_is_versioned():
-    from core import cli, registry
-    from core.config import bounds_folder, cells_folder, VALID_LABELS, VALID_MODELS
+    from core import cli
+    from core.config import cells_folder
     from core.SBI.statistics import FEATURE_SET_VERSION
-    labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(bounds_folder("nadrowski") / "master.txt"))
+    from tests._fixtures import TYPED_MODEL
+    cfg = _master_cfg()
     assert cfg.sources["bounds"].endswith("master.txt") and cfg.sources["units"].endswith("units.txt")
-    cli.load_and_validate_gt(cfg, str(cells_folder("nadrowski") / "master_spont.txt"))
+    cli.load_and_validate_gt(cfg, str(cells_folder(TYPED_MODEL) / "master_spont.txt"))
     assert cfg.sources["cell"].endswith("master_spont.txt")
     inputs = prov.inputs_from_cfg(cfg)
-    assert inputs["model"] == "NADROWSKI" and len(inputs["bounds"]["sha256"]) == 64
-    assert inputs["bounds"]["path"] == "Models/nadrowski/bounds/master.txt"       # relative to Resources/
+    assert inputs["model"] == TYPED_MODEL and len(inputs["bounds"]["sha256"]) == 64
+    assert inputs["bounds"]["path"] == "Models/hairbundlegatingspring3d/bounds/master.txt"   # relative to Resources/
     assert isinstance(FEATURE_SET_VERSION, int) and FEATURE_SET_VERSION >= 1
     c = mf.config_from_cfg(cfg)
-    assert c["model"] == "NADROWSKI" and c["param_keys"][0] == list(cfg.params_dict)[0]
+    assert c["model"] == TYPED_MODEL and c["param_keys"][0] == list(cfg.params_dict)[0]
     assert math.isfinite(c["dt_exp"])
 
 
@@ -605,7 +605,7 @@ def test_an_input_file_that_vanished_during_the_run_is_recorded_unhashed_not_los
     """The commit runs at the END of a run that may have taken days. An input file moved or edited
     meanwhile must be recorded as unhashed (and warned about), never raise out of the writer -- losing
     a finished run to a renamed cell file would be the worst possible failure mode of provenance."""
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     gone = tmp_path / "vanished_cell.txt"
     gone.write_text("not a real cell", encoding="utf-8")
     cfg.sources["cell"] = str(gone)
@@ -638,7 +638,7 @@ def test_an_input_file_that_vanished_during_the_run_is_recorded_unhashed_not_los
 def test_a_name_shaped_like_an_id_is_refused(store):
     """get()/path() resolve a ref as an id OR a name, so a name shaped like an id would shadow the
     artifact whose id it is -- which could then never be addressed at all."""
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     assert not mf.ID_RE.match("abcdef012345"), "the training cache's digest is no record's id now"
     for bad in ("20260910T120000", "20260910T120000-2"):
         assert mf.ID_RE.match(bad)
@@ -803,7 +803,7 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
     earlier PRISM wrote."""
     from tests._fixtures import check_results, write_calibration, write_diagnostic
     made = datetime(2026, 10, 3, 9, 30, 15, tzinfo=timezone(timedelta(hours=-7)))
-    cell = config.cells_folder("nadrowski") / "master_spont.txt"
+    cell = config.cells_folder("HAIRBUNDLEGATINGSPRING3D") / "master_spont.txt"
     named = {key: _CHECK_PARENTS[key] for key in parents}
     given = check_results(check)
     with pytest.raises(TypeError):
@@ -849,7 +849,7 @@ def test_the_check_record_writers_write_what_the_engine_writes(store, check, dia
         assert (loaded.diagnostic, loaded.variant) == (diagnostic, variant)
         assert loaded.settings == given["settings"] and loaded.results == given["results"]
         assert manifest.config == given["settings"]
-        assert manifest.inputs["cell"] == {"path": "Models/nadrowski/cells/master_spont.txt",
+        assert manifest.inputs["cell"] == {"path": "Models/hairbundlegatingspring3d/cells/master_spont.txt",
                                            "sha256": prov.sha256_file(cell)}
     if check == "band":
         assert check_results("band", band_holds=False)["results"]["band_holds"] is False
@@ -1035,25 +1035,15 @@ def test_the_prior_parts_forcing_width_is_todays_with_chi_off():
     driven and spontaneous."""
     from core.SBI import prior_parts
     for bounds in ("master.txt", "master_spont.txt"):
-        cfg = _nad_cfg() if bounds == "master.txt" else _nad_cfg_from(bounds)
+        cfg = _master_cfg(bounds)
         assert prior_parts.expected_forcing_dim(cfg) == len(cfg.force_params_dict), bounds
-
-
-def _nad_cfg_from(bounds: str):
-    """A NADROWSKI SimConfig off one of its shipped bounds files, on the processor."""
-    from core import cli, registry
-    labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
-    cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"),
-                              str(config.bounds_folder("NADROWSKI") / bounds))
-    cfg.hw = config.cpu_device()
-    return cfg
 
 
 def test_load_prior_refuses_model_param_order_and_box_and_returns_a_wrapper(store):
     """Priors this PRISM made, marked by their kernel screen (one without the mark is refused before anything is
     compared: test_a_record_of_todays_design_is_refused_with_one_sentence), on a box of the twin's bounds file, a
     model named like it among them: the marks decide, never the name."""
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     ok = _prior_artifact(store, cfg, name="ok", screen="kernel")
     lp = store.load_prior(cfg, "ok")
     assert lp.id == ok.id and lp.name == "ok" and lp.fingerprint == store.get("prior", ok.id).fingerprints["gmm"]
@@ -1108,7 +1098,7 @@ def test_a_record_of_todays_design_is_refused_with_one_sentence(store):
         assert (str(refused.value), refused.value.field) == (said, kind), key
         assert store.made_earlier(store.get(kind, ids[key])), key
     own = _prior_artifact(store, cfg, name="own_prior").id
-    named_like_the_twin = _prior_artifact(store, _nad_cfg(), name="named_like_the_twin", screen="kernel").id
+    named_like_the_twin = _prior_artifact(store, _master_cfg(), name="named_like_the_twin", screen="kernel").id
     trained = set_posterior_record(store, cfg, prior=own, name="trained").id
     with store.create("inference", cfg, name="drawn") as w:
         w.parents = {"posterior": trained}
@@ -1122,7 +1112,7 @@ def test_a_record_of_todays_design_is_refused_with_one_sentence(store):
     for kind, ref in (("prior", own), ("prior", named_like_the_twin), ("posterior", trained), ("inference", "drawn"),
                       ("calibration", "checked"), ("diagnostic", "timed")):
         assert not store.made_earlier(store.get(kind, ref)), (kind, ref)
-    assert store.load_prior(_nad_cfg(), named_like_the_twin).id == named_like_the_twin
+    assert store.load_prior(_master_cfg(), named_like_the_twin).id == named_like_the_twin
     with store.create("inference", cfg, name="drawn_earlier") as w:
         w.parents = {"posterior": ids["set_posterior"]}
         w.body = {"results": {"n_samples": 4}}
@@ -1209,7 +1199,7 @@ def test_load_mix_dist_is_the_exact_inverse_of_save_mix_dist(tmp_path):
     from core.SBI.reparam import nd_log_mask
     from core.SBI.prior_parts import find_nd_gmm as _find_nd_gmm, gmm_fingerprint as _gmm_fingerprint
     from core.SBI.prior_parts import log_params_for as _log_params_for
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     lows = [float(b[0]) for _, b in cfg.params_dict.values()]
     highs = [float(b[1]) for _, b in cfg.params_dict.values()]
     dist = _gmm_in_box(lows, highs, nd_log_mask(cfg, log_params=_log_params_for(cfg)),
@@ -1244,7 +1234,7 @@ def test_a_torn_posterior_write_leaves_no_half_artifact(store):
     artifact directory and must not disturb an already-complete sibling."""
     from core.Helpers import file_manager
     from tests._fixtures import _WriteFailed, _failing
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     first = _posterior_artifact(store, cfg, name="first")
     real_save = torch.save
     torch.save = _failing(real_save)
@@ -1267,7 +1257,7 @@ def test_the_kept_inverse_draws_and_scores_as_torchs_own_and_survives_a_save():
     training would draw other rows than before; and loaded back, it must still do so."""
     import io
     from core.SBI.reparam import build_rescale_bijection, kept_inverse
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     T = build_rescale_bijection(cfg)
     lows = torch.tensor([b[0] for _, b in cfg.rescale_params.values()], dtype=cfg.hw.dtype)
     highs = torch.tensor([b[1] for _, b in cfg.rescale_params.values()], dtype=cfg.hw.dtype)
@@ -1379,14 +1369,16 @@ def test_make_sim_config_takes_the_device_as_an_argument():
     """The command-line tool builds `hw` from --device; the GUI passes nothing and keeps
     detect_device(). A hard-coded detect_device() inside the builder made the CPU unreachable without
     mutating the config afterwards, and the device is part of the simulation identity."""
-    from core import cli, registry
-    from core.config import bounds_folder, VALID_LABELS, VALID_MODELS
-    labels = VALID_LABELS[VALID_MODELS.index("NADROWSKI")]
-    bounds = str(bounds_folder("nadrowski") / "master.txt")
+    from core import cli
+    from core.config import bounds_folder
+    from core.Helpers import file_manager
+    from tests._fixtures import TYPED_MODEL
+    bounds = str(bounds_folder(TYPED_MODEL) / "master.txt")
+    labels = list(file_manager.parse_bounds_file(bounds)[0])
     hw = config.cpu_device()
-    cfg = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), bounds, hw=hw)
+    cfg = cli.make_sim_config(TYPED_MODEL, labels, True, bounds, hw=hw)
     assert cfg.hw is hw and cfg.hw.device.type == "cpu"
-    default = cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), bounds)
+    default = cli.make_sim_config(TYPED_MODEL, labels, True, bounds)
     assert default.hw.device.type == config.detect_device().device.type
 
 
@@ -1433,7 +1425,7 @@ def test_copy_for_run_drops_the_caches_first_and_keeps_chi_obs_freqs():
     cached = {n for n, v in vars(SimConfig).items() if isinstance(v, cached_property)}
     assert set(sim_config._CACHED) == cached, f"_CACHED {sim_config._CACHED} vs the class's {cached}"
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     cfg.T_obs = 1.0
     _ = cfg.t, cfg.length_unit, cfg.time_unit               # materialise the grid and the registry
     cfg.chi_obs_freqs = torch.tensor([1.0, 2.0, 3.0])
@@ -1599,7 +1591,7 @@ def _leg_train_sets(case, monkeypatch, tmp_path):
     import contextlib
     from core.SBI import set_training
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _checks(c, *a, **k):
         _leak(c)
@@ -1673,7 +1665,7 @@ def _leg_time_sets(case, monkeypatch, tmp_path):
     from core import experiments
     from core.SBI import set_training
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _checks(c, *a, **k):
         _leak(c)
@@ -1713,7 +1705,7 @@ def _leg_infer_sets(case, monkeypatch, tmp_path):
     records are written to the store's stand-in. Its own pre-spend refusal is a number of samples below 1."""
     from core.SBI import set_inference
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _checks(c, *a, **k):
         _leak(c)
@@ -1743,7 +1735,7 @@ def _leg_infer_cell_sets(case, monkeypatch, tmp_path):
     from core import cli, experiments
     from core.SBI import set_calibration, set_inference
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     n = len(cfg.params_dict) + len(cfg.rescale_params)
     cell = tmp_path / "cell.txt"
     cell.write_bytes(b"a cell's file, read by the stand-in alone")
@@ -1783,7 +1775,7 @@ def _leg_calibrate_sets(case, monkeypatch, tmp_path):
     from core import experiments
     from core.SBI import set_calibration
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     n = len(cfg.params_dict) + len(cfg.rescale_params)
 
     def _design(c, *a, **k):
@@ -1820,7 +1812,7 @@ def _leg_predictive_check_sets(case, monkeypatch, tmp_path):
     from core import experiments
     from core.SBI import set_calibration, set_predictive
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _design(c, *a, **k):
         _leak(c)
@@ -1868,7 +1860,7 @@ def _leg_pass_rule_sets(case, monkeypatch, tmp_path):
     from core import experiments
     from core.SBI import set_calibration, set_pass_rule, set_predictive
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _design(c, *a, **k):
         _leak(c)
@@ -1904,7 +1896,7 @@ def _leg_step_check_sets(case, monkeypatch, tmp_path):
     from core import experiments
     from core.SBI import set_calibration, set_checks
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     n = len(cfg.params_dict) + len(cfg.rescale_params)
 
     def _design(c, *a, **k):
@@ -1942,7 +1934,7 @@ def _leg_input_use_sets(case, monkeypatch, tmp_path):
     import contextlib
     from core.SBI import set_calibration, set_checks, set_training
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _prior(store, c, ref):
         _leak(c)
@@ -1979,7 +1971,7 @@ def _leg_round_sets(case, monkeypatch, tmp_path):
     the stage returns the record. Its own pre-spend refusal is a level that is not between 0 and 1."""
     from core.SBI import set_rounds, set_training
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _region(c, *a, **k):
         _leak(c)
@@ -2008,7 +2000,7 @@ def _leg_average_sets(case, monkeypatch, tmp_path):
     the record is written to the store's stand-in. Its own pre-spend refusal is one member, under the posterior."""
     from core.SBI import set_average, set_records
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     n = len(cfg.params_dict) + len(cfg.rescale_params)
 
     def _loaded(store, c, ref, **_kwargs):
@@ -2040,7 +2032,7 @@ def _leg_train_averaged_sets(case, monkeypatch, tmp_path):
     trainings of none, under the count, before anything is read."""
     from core.SBI import set_average, set_training
 
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
 
     def _trained(c, *a, **k):
         _leak(c)
@@ -2180,7 +2172,7 @@ def test_a_bad_or_taken_name_is_refused_with_the_name_field(store):
     """
     from core.artifacts import store as st
     from core.refusals import Refusal
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     _prior_artifact(store, cfg, name="taken")
     for bad, why in (("taken", "already exists"), ("no spaces", "bad artifact name"),
                      ("20260910T120000", "shaped like an artifact id")):
@@ -2207,7 +2199,7 @@ def test_the_loaders_mismatch_refusals_name_their_artifact_field(store):
     a posterior and an observation pin their own (tests/test_set_training.py, tests/test_set_inference.py).
     """
     from core.refusals import Refusal
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     _prior_artifact(store, cfg, name="hopf_prior", model="HOPF", screen="kernel")
     with pytest.raises(Refusal, match="the model") as e:
         store.load_prior(cfg, "hopf_prior")
@@ -2322,7 +2314,7 @@ def test_what_a_kept_fit_trains_on_is_refused_deletion(store):
     and parent posterior -- as its parents, so none of them can be deleted under it, each refusal naming
     it; nothing names a kept training, and once it is deleted each of the three deletes."""
     from tests._fixtures import build_fit_record
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     prior = _prior_artifact(store, cfg, name="p")
     post = _posterior_artifact(store, cfg, name="parent")
     obs = _obs_artifact(store, cfg, name="seen", x_obs=torch.zeros(1, 4, dtype=torch.float64))
@@ -3153,7 +3145,7 @@ def test_render_manifest_names_every_fact_the_manifest_holds(store):
     built in memory print identically to the same manifest read back.
     """
     from core.artifacts import render_manifest
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     p = _prior_artifact(store, cfg, name="rep_prior")
     m = store.get("prior", p.id)
     text = render_manifest(m)
@@ -3162,7 +3154,8 @@ def test_render_manifest_names_every_fact_the_manifest_holds(store):
     for line in (f"id:      {p.id}", "name:    rep_prior", f"created: {m.created}", "note:    (none)"):
         assert f"\n{line}\n" in text, line
     # the input files WITH their hashes, relative to Resources/ exactly as file_ref records them
-    assert f"\n  bounds: Models/nadrowski/bounds/master.txt  sha256 {m.inputs['bounds']['sha256']}\n" in text
+    assert f"\n  bounds: Models/hairbundlegatingspring3d/bounds/master.txt  sha256 {m.inputs['bounds']['sha256']}\n" in (
+        text)
     assert "\n  cell: (none)\n" in text, "a bounds-built config has no cell, and the report says so"
     # the payload with its digest, and the GMM fingerprint
     assert f"\n  prior.pt  sha256 {m.payloads['prior.pt']}\n" in text
@@ -3170,7 +3163,7 @@ def test_render_manifest_names_every_fact_the_manifest_holds(store):
     assert "\nFigures\n  (none)\n" in text, "a prior written without a figure sink has none"
     assert "\nParents\n  (none)\n" in text
     # the knobs, and the body rendered as a sorted tree
-    assert text.count("model: NADROWSKI") == 2, "once under Inputs, once under Knobs"
+    assert text.count("model: HAIRBUNDLEGATINGSPRING3D") == 2, "once under Inputs, once under Knobs"
     assert "\n  gmm:\n    box:\n      log_mask: [" in text, text
     assert "\n    n_components: 2\n" in text and "\n  sweep: {}\n" in text
     # a long sequence is summarised, never inlined: a 13x13 rotation would bury every knob, and its
@@ -3194,7 +3187,7 @@ def test_render_lineage_walks_the_chain_and_prints_a_missing_parent(store):
     provenance report must never do.
     """
     from core.artifacts import render_lineage
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     ids = _chain(store, cfg)
     text = render_lineage(store, "inference", ids["inference"])
     assert text.startswith(f"Lineage of inference chain_inf [{ids['inference']}]\n")
@@ -3205,8 +3198,8 @@ def test_render_lineage_walks_the_chain_and_prints_a_missing_parent(store):
     assert text.count(f"[{ids['prior']}]  created ") == 1
     assert text.count(f"parents: prior={ids['prior']}\n") == 2
     # the step's own facts: its inputs with their hashes, its knobs, its Accept
-    assert "    bounds: Models/nadrowski/bounds/master.txt  sha256 " in text
-    assert "model=NADROWSKI" in text, "the knobs the prior ran under"
+    assert "    bounds: Models/hairbundlegatingspring3d/bounds/master.txt  sha256 " in text
+    assert "model=HAIRBUNDLEGATINGSPRING3D" in text, "the knobs the prior ran under"
     assert "\n  accepted: other_observation\n" in text, "the escape hatch the inference recorded"
     assert "\n  knobs:\n    (none)\n" in text, "a manifest written with no config says so"
     assert text.endswith("\n") and render_lineage(store, "inference", ids["inference"]) == text
@@ -3312,7 +3305,7 @@ def test_a_diagnostic_loads_without_a_config_and_blocks_deleting_what_it_names(s
 
     from core.artifacts import LoadedDiagnostic
     from core.artifacts.store import StoreError
-    cfg = _nad_cfg()
+    cfg = _master_cfg()
     post = _posterior_artifact(store, cfg, name="p")
     with store.create("diagnostic", cfg, name="sbc_rep") as w:   # as the repeated calibration wrote one
         w.parents = {"posterior": post.id}
