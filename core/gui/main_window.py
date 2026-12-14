@@ -1023,7 +1023,7 @@ class MainWindow(QMainWindow):
         """Windows' answer, inside its end message. "Cancel" (``will_end`` False): the window's close asks its questions
         again, which the window's log says. "Shut down anyway": a chain of loads starts no more of them, as when the
         window closes; the live run is asked to stop, as a stop asked by the person, its history saying that Windows
-        shut down (a training saving its posterior is not stopped: the save goes on); then the window's thread waits for
+        shut down; then the window's thread waits for
         the run's end, the event loop turning, with no limit of its own: Windows decides how long it lets PRISM live.
         Heard again, during the wait or after it, it stops nothing more: a stop asked again of a stopping run asks
         nothing."""
@@ -1079,9 +1079,7 @@ class MainWindow(QMainWindow):
         is refused, then asked about. "Stop the run and close" asks the run to stop, and "Close when it has stopped",
         for a run already stopping, keeps the window waiting too: the window goes to the run's page, which says that
         PRISM closes when the run has stopped and offers to withdraw the stop and the close, and the run's end
-        closes it. A training saving its posterior is not stopped: "Close when it is saved" asks no stop, and the window
-        goes to the run's page and waits for the save, the page offering to keep PRISM open. "Stop the run and close"
-        while the run waits to be tried again ends its tries, and the window closes at the failed end they leave. An
+        closes it. "Stop the run and close" while the run waits to be tried again ends its tries, and the window closes at the failed end they leave. An
         answer given after the run ended is too late: nothing is stopped, and the window stays. A close while a close
         already waits asks nothing again: the window goes to the run's page, where the close can be withdrawn.
 

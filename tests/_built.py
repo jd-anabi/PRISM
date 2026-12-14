@@ -107,8 +107,8 @@ def end_of_test(at_start: tuple, within: float = STOPS_WITHIN) -> None:
     controller back as the next test must find it (``put_back_the_run``), and fail the test, by raising, when it
     left a run live.
 
-    Such a run is asked to stop first, ``ENDING`` set, through the controller (a training saving its posterior, which
-    takes no stop asked so, through its own token), and the event loop is turned until its end has been handled,
+    Such a run is asked to stop first, ``ENDING`` set, through the controller (a run whose token the controller did
+    not set, through its own token), and the event loop is turned until its end has been handled,
     ``within`` seconds at most: a run whose end came after its panel was deleted would end without the page it was
     started from. If it has not stopped by then, what the test made is taken out of the record and kept alive, not
     deleted, so that the run's end still finds its panel, and every later run is refused until it stops.
@@ -123,7 +123,7 @@ def end_of_test(at_start: tuple, within: float = STOPS_WITHIN) -> None:
         held.request_stop()
         token = getattr(getattr(held, "_run", None), "token", None)
         if token is not None and not token.requested.is_set():
-            token.requested.set()                # a training saving its posterior: no stop the controller is asked for
+            token.requested.set()                # a stop the controller did not hand its token
         began = time.monotonic()
         while a_run_is_live() and time.monotonic() - began < within:
             QCoreApplication.processEvents()

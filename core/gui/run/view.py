@@ -9,11 +9,10 @@ there when it made none). "Show the full text" opens every line the run wrote, w
 as it says them; "Open the file" and "Open its folder" open the run's text file and the folder of runs, whose path is
 never written on the page.
 
-The stop button asks what the run's stage keeps before it stops the run (a run whose stop loses nothing is stopped
+The stop button asks what the run's stop keeps before it stops the run (a run whose stop loses nothing is stopped
 with no question); while the stop is pending, "Don't stop after all" withdraws it, and, when the window waits for
-the run before it closes, the page says so. A training saving its posterior is not stopped, and the window's close
-waits for the save with no stop: "Keep PRISM open" withdraws that close. Once a stop of a training has landed, the
-page asks whether to keep the training it kept, never in a box of its own. A run that failed says so on its page,
+the run before it closes, the page says so. Once a stop of a training has landed, the page asks whether to keep the
+training it kept, never in a box of its own. A run that failed says so on its page,
 never in a box: when and where it failed, what was saved and what was lost, the error's message where it adds to that,
 and its kind and traceback when asked for. While the window waits to
 try a run again, the page says when, and "Stop trying" stands in the stop button's place. The page of a training that
@@ -602,7 +601,6 @@ class RunView(QWidget):
         self._model: RunModel | None = None
         self._stopping = False
         self._closing = False
-        self._close_saves = False                # the close that waits began with no stop asked: it waits for a save
         self._run: str | None = None             # the run's id, as its status names it
         self._past_offer = None                  # on the past view, what a reopened window offers for its run
         self._answered = False                   # whether Keep or Discard was answered for the training it kept
@@ -643,13 +641,11 @@ class RunView(QWidget):
         self.stop_button.clicked.connect(self._stop)
         self.withdraw_button = QPushButton(questions.WITHDRAW_TEXT)
         self.withdraw_button.clicked.connect(self._withdraw)
-        self.keep_open_button = QPushButton(questions.KEEP_OPEN_TEXT)
-        self.keep_open_button.clicked.connect(self._keep_open)
         self.stop_trying_button = QPushButton(retry.STOP_TRYING_TEXT)
         self.stop_trying_button.clicked.connect(self._stop_trying)
         self.back_button = QPushButton(BACK_TEXT)
         self.back_button.clicked.connect(self.back.emit)
-        self.head = _Head(self.title, (self.text_button, self.stop_button, self.withdraw_button, self.keep_open_button,
+        self.head = _Head(self.title, (self.text_button, self.stop_button, self.withdraw_button,
                                        self.stop_trying_button, self.back_button))
 
         # where the run stands: its stages, its sentence, the time axis with its line, and what follows
@@ -888,7 +884,7 @@ class RunView(QWidget):
         page is live."""
         self._mode, self._model, self._stopping = "live", None, False
         self._closing, self._run, self._answered, self._past_offer = False, None, False, None
-        self._failed = self._noted = self._error_shown = self._resumable = self._close_saves = self._quoted = False
+        self._failed = self._noted = self._error_shown = self._resumable = self._quoted = False
         self._retrying = self._refused = self._ended_words = ""
         self._continue_average, self._sets = False, bool(spec.members)
         self.failure_row.sentence.set_text("")
@@ -927,13 +923,10 @@ class RunView(QWidget):
         """Draw the run as ``model`` reads it now, live or ended as ``status`` says. Once it has ended, its sentence
         is how and when it ended and what it kept (``status.sentence``), but for a failure, whose sentence stands
         beside its error in the failure's block. What the page said of an earlier stop goes when a stop is asked for;
-        at a stopped end of a training that kept nothing, the page says so; at an end that the close which waited for
-        it is not carried out at (a failure), the page says PRISM stayed open: but for the end of the tries the close
-        itself ended, at which it is carried out. A close that waited for the posterior's save (one that began with no
-        stop asked) did not end the tries that followed, whoever ended them: at the failed end they leave, the page
-        says PRISM stayed open."""
+        at an end that the close which waited for it is not carried out at (a failure), the page says PRISM stayed
+        open: but for the end of the tries the close itself ended, at which it is carried out."""
         ending = self._mode == "live" and not status.live
-        closed = ending and self._closing and (not self._retrying or self._close_saves)
+        closed = ending and self._closing and not self._retrying
         if (status.stop_requested and not self._stopping) or ending:
             self.notice.setText("")
         self._model = model
@@ -941,21 +934,17 @@ class RunView(QWidget):
         self._mode = "live" if status.live else "ended"
         self._stopping = status.stop_requested
         self._closing = status.closing and status.live
-        self._close_saves = self._closing and (self._close_saves or not status.stop_requested)
         self._run = status.run
         if status.state != "retrying":
             self._retrying = ""
-        if ending and model is not None and self._kept_nothing(model):
-            self.notice.setText(questions.NOT_KEPT_TEXT)
-        elif closed and model is not None and model.outcome not in questions.CLOSES_AT:
+        if closed and model is not None and model.outcome not in questions.CLOSES_AT:
             self.notice.setText(questions.STAYED_OPEN_TEXT)
         self._draw()
 
     def stops(self) -> list:
         """What the Tab key stops at on this page before its figures, as it is read: the buttons at its head, what its
         end offers, and what scrolls."""
-        return [self.text_button, self.stop_button, self.withdraw_button, self.keep_open_button,
-                self.stop_trying_button, self.back_button, self.keep_button, self.discard_button, self.failure_message,
+        return [self.text_button, self.stop_button, self.withdraw_button, self.stop_trying_button, self.back_button, self.keep_button, self.discard_button, self.failure_message,
                 self.full_error_button, self.full_error, self.continue_button, self.resume_button,
                 self.discard_kept_button, self.body]
 
@@ -1160,9 +1149,8 @@ class RunView(QWidget):
     def _arrange(self) -> None:
         """What is in sight in the page's mode. A control of the page that holds the keyboard and goes, or
         is greyed, first hands it on, for no key of its own (its ring shows while the keyboard has the turn): the
-        stop button to "Don't stop after all" while a stop can be withdrawn, and back; "Keep PRISM open", once it has
-        withdrawn its close, to the sentence, the stop button being greyed while the posterior is saved; the stop
-        button to "Stop trying" while the run waits to be tried again, and back; an offer pressed to the stop button of
+        stop button to "Don't stop after all" while a stop can be withdrawn, and back; the stop button to "Stop
+        trying" while the run waits to be tried again, and back; an offer pressed to the stop button of
         the run it starts; at a stopped end to "Keep" while the training the stop kept is asked about, else to the
         sentence; at any other end to "Back to the form". A keyboard on a control that stays (the full text's, "Show
         the full text") stays where it is. When what a run's end leaves to say comes into sight, at the head of what
@@ -1170,13 +1158,11 @@ class RunView(QWidget):
         live = self._mode == "live"
         retrying = live and bool(self._retrying)
         axis = self._axis_shown and live and not retrying
-        stops = live and not retrying and not self._stopping and not self._saving()
+        stops = live and not retrying and not self._stopping
         withdraws = (live and not retrying and self._stopping and self._model is not None
                      and self._model.spec.stop_asks)
         keeps = self._keeps()
         closing, notice = self._closing and live, bool(self.notice.text())
-        keeps_open = closing and not self._stopping          # a close that waits for a save, no stop asked
-        self.closing_line.setText(questions.CLOSING_SAVED_TEXT if keeps_open else questions.CLOSING_TEXT)
         failed = self._failed and self._mode == "ended"
         past = getattr(self._past_offer, "kind", None) if self._mode == "past" else None
         continues = self._mode == "ended" and self._continue_average
@@ -1195,8 +1181,8 @@ class RunView(QWidget):
                  (self.offers, continues or resumes), (self.continue_button, continues),
                  (self.resume_button, resumes), (self.discard_kept_button, past == "resume"),
                  (self.stop_button, live and not retrying),
-                 (self.withdraw_button, withdraws), (self.keep_open_button, keeps_open),
-                 (self.stop_trying_button, retrying), (self.back_button, not live))
+                 (self.withdraw_button, withdraws), (self.stop_trying_button, retrying),
+                 (self.back_button, not live))
         comes = ended and self.end.isHidden()       # what the run's end leaves to say comes into sight
         for widget, on in shown:                 # what takes the keyboard is in sight before what holds it goes
             if on:
@@ -1206,8 +1192,7 @@ class RunView(QWidget):
         if stops:
             self.stop_button.setEnabled(True)
         focus = QApplication.focusWidget()
-        going = ((self.stop_button, stops), (self.withdraw_button, withdraws), (self.keep_open_button, keeps_open),
-                 (self.keep_button, keeps), (self.discard_button, keeps), (self.stop_trying_button, retrying),
+        going = ((self.stop_button, stops), (self.withdraw_button, withdraws), (self.keep_button, keeps), (self.discard_button, keeps), (self.stop_trying_button, retrying),
                  (self.continue_button, continues), (self.resume_button, resumes),
                  (self.discard_kept_button, past == "resume"))
         if any(focus is widget and not stays for widget, stays in going):
@@ -1220,7 +1205,7 @@ class RunView(QWidget):
         self.text_button.setVisible(True)
         self.stage_line.setVisible(bool(self.stage_line.words()))
         self.strips.setVisible(self._sets and self._mode != "past")
-        stop_now = self._sets and stops and not keeps_open
+        stop_now = self._sets and stops
         self.stop_now.setVisible(stop_now)
         self._stop_now_gap.setVisible(stop_now)
         self.axis.setVisible(axis)
@@ -1281,24 +1266,12 @@ class RunView(QWidget):
         if target.isVisibleTo(self) and self.body.isVisibleTo(self):
             self.body.ensureWidgetVisible(target)
 
-    def _saving(self) -> bool:
-        """Whether the run is saving its posterior, its fit ended: the stop button is greyed then."""
-        return self._model is not None and self._model.stage_kind() == "saving"
-
     def _keeps(self) -> bool:
         """Whether the page asks to keep the training its run's stop kept: once the stop has landed with a note of
         one, until it is answered."""
         model = self._model
         return (self._mode == "ended" and not self._answered and model is not None
                 and model.outcome == "stopped" and model.kept_fit is not None)
-
-    @staticmethod
-    def _kept_nothing(model: RunModel) -> bool:
-        """Whether a training stopped before its fit began, so that its stop kept no training. An averaged training's
-        end says what it kept in its own sentence."""
-        return (model.outcome == "stopped" and model.kept_fit is None and model.spec.word in questions.TRAINING_WORDS
-                and not model.spec.members
-                and not model.epochs() and model.stage_kind() not in ("fit", "saving"))
 
     # ── the page's own actions ──
     def _stop(self) -> None:
@@ -1320,12 +1293,6 @@ class RunView(QWidget):
         """"Don't stop after all": the stop asked for is withdrawn, and the close that waits for it."""
         from .controller import controller
         controller().withdraw_stop()
-
-    def _keep_open(self) -> None:
-        """"Keep PRISM open": the close that waits for the posterior to be saved is withdrawn; the run goes on as it
-        would have."""
-        from .controller import controller
-        controller().withdraw_close()
 
     def _stop_trying(self) -> None:
         """"Stop trying": the run that waits to be tried again ends failed; nothing is lost by it, so it asks

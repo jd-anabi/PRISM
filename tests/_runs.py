@@ -80,7 +80,7 @@ class StandIn:
     says no line of its own when a stop is asked for: the stop is taken at the next line its test has it say, or,
     once the end of the test has asked and none is said within ``HELD_STOP_S``, at its own line. A stop is asked for
     when the controller's status says so, and also when the run's own token is set with none asked through the
-    controller, as the end of a test sets it for a training saving its posterior. It may be called again, as a try of
+    controller, as the end of a test may set it. It may be called again, as a try of
     a run or the repeat of its call is: ``calls`` holds the arguments of each call, in order, and each call ends at
     the end its test gives it after the call began."""
 

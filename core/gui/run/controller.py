@@ -36,12 +36,9 @@ keeps no file and does more than load (no page of the window starts one now) end
 
 A stop asked for (``request_stop``) is taken at the run's next point where a stop is taken and can be withdrawn
 until then (``withdraw_stop``); asked by the window's close, it carries the close, and the window closes once the
-run has ended. A training saving its posterior is not stopped, the save being a thing no stop interrupts: the
-window's close then waits for the save with no stop, and can be withdrawn until the run ends (``withdraw_close``). A
-stop asked with a reason of its own, Windows ending the session, is said in the run's text and its history from the
-moment it is asked, the history saying the run was stopped and why; a training saving its posterior is not stopped by
-it either, and its history says so only should it not finish. A
-training a stop kept stays kept until its page's Discard deletes it (``discard``), once the run has ended.
+run has ended. A stop asked with a reason of its own, Windows ending the session, is said in the run's text and its
+history from the moment it is asked, the history saying the run was stopped and why. A training a stop kept stays kept
+until its page's Discard deletes it (``discard``), once the run has ended.
 
 While a run is live the computer is kept awake, from its start to its end, unless the switch in Settings says not
 (``set_keep_awake``, which acts at once on a live run), and Windows is given the reason it should not end the session,
@@ -251,17 +248,14 @@ class RunController(QObject):
     # deleted by "Discard", for what reads the kept trainings to read them again.
     offer_pressed = Signal(object)
     kept_changed = Signal()
-    # A stop asked for; one asked for too late; and one asked of a training saving its posterior: each heard on the
-    # window's thread, where every stop is asked.
+    # A stop asked for, and one asked for too late: each heard on the window's thread, where every stop is asked.
     _stopping = Signal()
     _late = Signal()
-    _unstoppable = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._stopping.connect(self._stop_heard)
         self._late.connect(self._too_late)
-        self._unstoppable.connect(self._cannot_stop)
         self.lines.connect(self._to_page)
         self._status: RunStatus = IDLE
         self._model: RunModel | None = None
@@ -495,11 +489,8 @@ class RunController(QObject):
         history says so. With ``closing`` the window closes once the run has ended; a stop asked for already gains
         that. With ``reason`` (Windows ending the session, for one) the stop is the same, and from now on the run's
         text says why it was asked and its history says the run was stopped and why: should the process be ended
-        before the run is, both say so. A training saving its posterior is not stopped: with ``closing`` the window
-        closes once the posterior is saved and the run has ended; with ``reason`` its text says the save goes on, and
-        its history keeps the reason only should the run not finish; a stop asked for with neither comes too late and
-        says so on the run's page. A stop asked of a run that has ended does nothing and says so on its page; nothing
-        at all before the process's first run. Asked on the window's thread alone, as every control of the window asks
+        before the run is, both say so. A stop asked of a run that has ended does nothing and says so on its page;
+        nothing at all before the process's first run. Asked on the window's thread alone, as every control of the window asks
         it: the run's flags are written here with no lock. The run's token is set at once, and the run's state, its
         history and its page follow at once. Asked while the run waits to be tried again, it ends the tries, as "Stop
         trying" does."""
@@ -516,16 +507,9 @@ class RunController(QObject):
             if run is not None and run.ended is not None:
                 self._late.emit()
             return
-        saving = self._model is not None and self._model.stage_kind() == "saving"
         if closing:
             run.closing = True
-        elif saving and not run.stop_requested:
-            if reason:
-                self._stopping.emit()            # the save goes on: the reason is said and written all the same
-            else:
-                self._unstoppable.emit()
-            return
-        if not run.stop_requested and not saving:
+        if not run.stop_requested:
             run.stop_requested = True
             token.requested.set()
         self._stopping.emit()
@@ -541,8 +525,7 @@ class RunController(QObject):
             return
         if run.stop_reason and run.reason_at is None:
             run.reason_at = (self._clock or _local_now)()
-            said = (questions.STOP_REASON_TEXT if run.stop_requested
-                    else questions.SAVE_GOES_ON_TEXT).format(run.stop_reason)
+            said = questions.STOP_REASON_TEXT.format(run.stop_reason)
             if run.text is not None:
                 run.text.line(said, "window")
             self.lines.emit([(said, "window")])
@@ -578,12 +561,6 @@ class RunController(QObject):
         if _alive(view):
             view.say(questions.ALREADY_FINISHED_TEXT)
 
-    def _cannot_stop(self) -> None:
-        """A stop asked of a training saving its posterior, on the window's thread: its page says it came too late."""
-        view = None if self._run is None else self._run.view
-        if _alive(view):
-            view.say(questions.SAVING_TEXT)
-
     def withdraw_stop(self) -> bool:
         """Withdraw the stop asked of the live run, and the close that waits for it, on the window's thread: True
         when the stop had not been taken, and the run goes on; False when the run had already begun to stop, and for
@@ -602,20 +579,6 @@ class RunController(QObject):
             run.view.say(questions.WITHDRAWN_TEXT.format(run.spec.word.lower()) if withdrawn
                          else questions.BEGUN_TO_STOP_TEXT)
         return withdrawn
-
-    def withdraw_close(self) -> bool:
-        """Withdraw the close that waits for the live run with no stop asked of it (a training saving its posterior),
-        on the window's thread: True when there was one, and the window then stays open at the run's end, which the
-        run's page says; False when there was none."""
-        run = self._run
-        if run is None or not self.is_live() or not run.closing or run.stop_requested:
-            return False
-        run.closing = False
-        self._refresh()
-        self._draw()
-        if _alive(run.view):
-            run.view.say(questions.KEPT_OPEN_TEXT)
-        return True
 
     def discard(self, run: str | None) -> tuple[bool, str, str] | None:
         """Delete the training the stop of the run ``run`` kept, once that run has ended (the training's lock is let

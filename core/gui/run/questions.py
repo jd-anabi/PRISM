@@ -20,21 +20,12 @@ CLOSING_TEXT = "PRISM closes when the run has stopped."
 #: refusal made before anything was spent) the window stays open, and the run's page says so.
 CLOSES_AT = ("stopped", "finished")
 STAYED_OPEN_TEXT = "PRISM stayed open: the run failed."
-#: The page's line while the window waits for a training to save its posterior, which no stop interrupts, before
-#: it closes; the page's button that withdraws that close, no stop having been asked; and what it leaves said.
-CLOSING_SAVED_TEXT = "PRISM closes when the posterior is saved."
-KEEP_OPEN_TEXT = "Keep PRISM open"
-KEPT_OPEN_TEXT = "PRISM stays open."
 #: Said on the page when a stop is withdrawn in time, filled with the run's word.
 WITHDRAWN_TEXT = "The stop was withdrawn. The {} goes on."
 #: Said on the page when a stop is withdrawn too late, the run having begun to stop.
 BEGUN_TO_STOP_TEXT = "Too late: the run had already begun to stop."
 #: Said on the page when a stop is asked for after the run has ended.
 ALREADY_FINISHED_TEXT = "Too late: the run had already finished."
-#: Said on the page when a stop is asked for once the training has begun to save its posterior.
-SAVING_TEXT = "Too late: the posterior was already being saved, which cannot be stopped."
-#: Said under the ended sentence of a training stopped before its fit kept anything.
-NOT_KEPT_TEXT = "No training was kept: the fit had not begun."
 #: The leads of what a stop of a training on sets of recordings keeps and what it loses, as its question and the
 #: page's "If you stop now" say them.
 KEPT_LEAD = "Kept."
@@ -67,10 +58,9 @@ CLOSE_WHEN_STOPPED = "Close when it has stopped"
 #: A training and a narrowing round, which simulate and fit: their stop keeps what each stage leaves.
 TRAINING_WORDS = ("Training", "Narrowing round")
 #: Why a run is stopped when Windows ends the session ("shut down anyway"), as its history keeps it; and what its text
-#: says then, filled with that reason: a stop asked for, or, for a training saving its posterior, the save going on.
+#: says then, filled with that reason.
 SHUT_DOWN_REASON = "Windows shut down"
 STOP_REASON_TEXT = "A stop was asked for: {}."
-SAVE_GOES_ON_TEXT = "{}: the posterior is still being saved, which no stop interrupts."
 
 # The question of each other kind of run, by its word: title, what its stop keeps, the safe answer, the other.
 _OTHERS = {
