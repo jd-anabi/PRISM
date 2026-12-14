@@ -1,15 +1,13 @@
 """The plain stepping of a typed model (core/Models/stepping.py): the model's drifts and noise amplitudes stepped one fine
 step at a time in eager torch, on unit normals handed in, the fused simulator's reference.
 
-TODAY'S STEP. On the processor, in single precision, on the same unit normals and the same drive, the stepping's whole
-path is today's solver's, bit for bit (its compiled plain step and its compiled corrected step, looped as today's solver
-loops them, the step and its root made as it makes them): for the typed 3D model, at a step for each row, and for the
-printer's synthetic model, which uses every function and every power of the grammar, in a region where its every
-expression has a value. One step is the path's first step. Neither today's simulator nor the kernel takes the corrected
-step on the synthetic model, whose noise names its own variable; the check takes it on a copy marked otherwise, so that
-the corrected step's arithmetic is held over the whole grammar too. (On the card, torch's fuser contracts today's step
-into fused multiply-adds, and the two part in the last bits; the kernel's suites hold the kernel to the stepping there.)
-This is the last check against today's step, and it goes when today's simulator goes.
+ONE STEP. On the processor, in single precision, on unit normals and a drive, the stepping's whole path, the starts
+included, is finite and moves every variable, and one step from the starts is the path's first step, bit for bit: for
+the typed 3D model, at a step for each row, and for the printer's synthetic model, which uses every function and every
+power of the grammar, in a region where its every expression has a value. The kernel does not take the corrected step
+on the synthetic model, whose noise names its own variable; the check takes it on a copy marked otherwise, so that the
+corrected step's arithmetic is held over the whole grammar too. The kernel's suites hold the kernel to the stepping, on
+the card and on the processor.
 
 DOUBLE PRECISION. From each shipped cell of the typed 3D model, at its parameters and its starts, over a settling and
 then frames on the record clock at the cell's time scale, driven by the cell's tone where it has one, in double
@@ -17,8 +15,7 @@ precision, every fine point is finite and every variable moves.
 
 AND: the corrected step on a model whose noise names its own variable is a ValueError, as the kernel's build refuses it.
 
-Nothing here writes a file or needs a card. The shipped typed models are registered from their files and taken out
-again.
+Nothing here writes a file or needs a card. The shipped typed model is registered from its file and taken out again.
 """
 import dataclasses
 import math
@@ -28,11 +25,9 @@ import torch
 
 from core import config
 from core.Helpers import file_manager
-from core.Models import stepping, user_model
-from core.Models.user_model import UserModel
+from core.Models import stepping
 from core.rng import seeded
 from core.SBI import clock
-from core.Solvers import sdeint
 from tests._kernels import _TYPED, _params, shipped_models
 
 _CPU = torch.device("cpu")
@@ -40,36 +35,10 @@ _CPU = torch.device("cpu")
 
 @pytest.fixture(scope="module")
 def specs():
-    """The shipped typed models, registered from their files as the window and the command line register them (which
-    builds today's compiled steps), and the printer's synthetic model. The models this registered are taken out again
-    when the module ends."""
+    """The shipped typed model, registered from its file as the window and the command line register it, and the
+    printer's synthetic model. The models this registered are taken out again when the module ends."""
     with shipped_models() as found:
         yield found
-
-
-def _todays_path(compiled, inits, params, n_steps: int, dt, drive, *, corrected: bool, seed: int):
-    """Today's solver's path of ``compiled`` on the processor (its compiled corrected step or its compiled plain step,
-    each looped as today's solver loops it, its normals drawn from torch's generator under ``seed``), and those normals:
-    ((rows, variables, n_steps + 1), (n_steps, rows, variables))."""
-    rows, n_vars = inits.shape
-    model = UserModel(compiled, params.unbind(1), drive, batch_size=rows)
-    solver = sdeint.Solver()
-    run = solver.heun_compiled if corrected else solver.euler_compiled
-    with seeded(seed, _CPU):
-        path = run(model, inits, dt, n_steps + 1)
-    with seeded(seed, _CPU):
-        draw = torch.empty((rows, n_vars))
-        normals = torch.stack([draw.normal_().clone() for _ in range(n_steps)])
-    return path.permute(1, 2, 0), normals
-
-
-def _with_todays_steps(compiled, *, corrected: bool):
-    """``compiled`` with today's compiled steps built; for the corrected step, a copy marked as a model whose noise
-    names no variable of its own, so that today's builder writes its corrected step and the stepping takes it."""
-    if corrected:
-        compiled = dataclasses.replace(compiled, self_dependent_noise=False)
-    return dataclasses.replace(compiled, compiled_step_fn=user_model.build_compiled_step(compiled),
-                               corrected_step_fn=user_model.build_corrected_step(compiled))
 
 
 def _case(spec, name: str):
@@ -100,18 +69,21 @@ def _case(spec, name: str):
 
 @pytest.mark.parametrize("corrected", [False, True])
 @pytest.mark.parametrize("name", [_TYPED, "SYNTHETIC"])
-def test_the_stepping_equals_todays_compiled_step_bit_for_bit(specs, name, corrected):
-    """On the processor, in single precision, on today's normals and the same drive, the stepping's whole path, the
-    starts included, is today's solver's bit for bit, every point finite and every variable moving; and one step from
-    the starts is the path's first step."""
+def test_one_step_is_the_paths_first_and_the_path_moves(specs, name, corrected):
+    """On the processor, in single precision, on unit normals drawn under one seed and the same drive, the stepping's
+    whole path, the starts included, is finite at every point and moves every variable, and one step from the starts
+    is the path's first step, bit for bit. The synthetic model's noise names its own variable; its corrected step is
+    taken on a copy marked otherwise, so that the corrected step's arithmetic is held over the whole grammar too."""
     spec = specs[name]
-    compiled = _with_todays_steps(spec.compiled, corrected=corrected)
+    compiled = dataclasses.replace(spec.compiled, self_dependent_noise=False) if corrected else spec.compiled
     params, starts, n_steps, dt, drive = _case(spec, name)
-    today, normals = _todays_path(compiled, starts, params, n_steps, dt, drive, corrected=corrected, seed=5)
+    with seeded(5, _CPU):
+        draw = torch.empty(tuple(starts.shape))
+        normals = torch.stack([draw.normal_().clone() for _ in range(n_steps)])
     path = stepping.integrate(compiled, starts, params, n_steps, dt, normals=normals, drive=drive, corrected=corrected)
     assert path.shape == (starts.shape[0], len(compiled.var_names), n_steps + 1) and path.dtype == torch.float32
-    assert torch.isfinite(today).all() and (today[:, :, -1] != today[:, :, 0]).all()
-    assert torch.equal(path, today)
+    assert torch.equal(path[:, :, 0], starts)
+    assert torch.isfinite(path).all() and (path[:, :, -1] != path[:, :, 0]).all()
     one = stepping.step(compiled, starts, params, normals[0], dt, drive[:, :, :2], corrected=corrected)
     assert torch.equal(one, path[:, :, 1])
 

@@ -1312,8 +1312,9 @@ computes, set against today's:
   `::test_the_corrected_step_is_the_steppings`). Measured on 512 rows over 300 fine steps with the
   contraction, the largest difference was 8.4e-6 for the typed 3D model's plain step and 4.6e-6 for
   its corrected step, and below 1.2e-6 for SHM and SHM2. On the processor, in single precision, the
-  stepping is today's compiled step to the bit, both steps, on the typed 3D model and on the
-  synthetic model (`tests/test_stepping.py`); on the card torch's fuser contracts today's step into
+  stepping was today's compiled step to the bit, both steps, on the typed 3D model and on the
+  synthetic model, as `tests/test_stepping.py` held it until today's step was deleted; on the card
+  torch's fuser contracted today's step into
   fused multiply-adds as well, and the two part by float32's rounding: measured from the same states,
   by at most 4.2e-7 in one step of the typed 3D model. Set against today's card path directly,
   before the stepping took its place, the kernel's plain step was today's to the bit, and its

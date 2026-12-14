@@ -187,12 +187,12 @@ and the session guards).
   of your own from their files as the window
   does, and takes out at its end those it registered.
   `tests/test_stepping.py`: the plain stepping of a typed model (`core.Models.stepping`, the fused
-  simulator's reference), on the processor: in single precision its whole path is today's compiled
-  step's, bit for bit, on both steps, for the typed 3D model and the printer's synthetic model; in
-  double precision a path from each shipped cell of the typed 3D model is finite and moves; and the
-  corrected step asked of a model whose noise names its own variable is refused. It writes no file,
-  and registers the models of your own from their files and takes out at its end those it
-  registered.
+  simulator's reference), on the processor: in single precision its whole path is finite and moves,
+  and one step is the path's first, bit for bit, on both steps, for the typed 3D model and the
+  printer's synthetic model; in double precision a path from each shipped cell of the typed 3D model
+  is finite and moves; and the corrected step asked of a model whose noise names its own variable is
+  refused. It writes no file, and registers the models of your own from their files and takes out at
+  its end those it registered.
   `tests/test_experiments.py`: the experiment file (`core.experiments`): the strict reader and every
   problem it names by its place, the reader's rules across the file's parts and against its family,
   the writer, which reads its own text back, the default experiment and the five shipped
@@ -664,7 +664,8 @@ and the session guards).
   inference from the narrowed posterior recording its consent.
   `tests/test_set_prior.py` (12 tests, 2 of them on the card): the prior of a model of one's own
   screened on its own kernel, for the typed 3D model over its own bounds files: the screen's horizon
-  and fine step today's screen's, whatever the number of segments; its spontaneous cell kept and the
+  every interval of its grid, at the first segment's single-precision step, whatever the number of
+  segments; its spontaneous cell kept and the
   same cell with the motor's time constant at the box's low end dropped, as their plain stepping in
   double precision from the same start stays finite and diverges, on the processor and on the card;
   a fixed set of candidates kept and dropped alike over the master box and over a copy with its
@@ -672,9 +673,9 @@ and the session guards).
   and the copy's prior naming its parameters in the copy's order and read back over it; a tiny prior's
   record read back whole by the set training's loader, its manifest marking the kernel's screen, the
   simulator, the sets kept and every knob with the seed, its figure written; the configuration handed
-  in left as it was; one seed one prior; a bounds file of the folder of the built-in model whose
-  parameters the typed model shares refused under the bounds
-  and a built-in model under the model, a screen of no fine step and one past the kernel's fine-step
+  in left as it was; one seed one prior; a bounds file of another model's folder refused under the
+  bounds and a model with no parameter to infer, the small test model, under the model, a screen of
+  no fine step and one past the kernel's fine-step
   guard under its length, each before anything is screened; and the module of the prior of a model of
   one's own naming no simulator. On the card, a tiny prior built there read back by the loader.
   None but `tests/test_set_training.py`, `tests/test_set_inference.py`,

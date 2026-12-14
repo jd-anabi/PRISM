@@ -4,15 +4,16 @@ WHAT THESE LOCK DOWN.
 For the typed 3D model over its own bounds files, on the processor (the kernel's processor copy) and on the card (the
 fused simulator):
     * the screen keeps a cell whose plain stepping in double precision stays finite and drops one whose stepping
-      diverges, each from the same start, over today's screen's horizon at today's screen's fine step;
+      diverges, each from the same start, over the screen's horizon at its fine step, the first segment's
+      single-precision step, which the screen of the design before the kernel took too;
     * the screen takes each parameter by its name, whatever the bounds file's order: the model's master box and a copy
       of it with its non-dimensional lines reordered, in a model folder of its own, give the same verdict on each of a
       fixed set of candidates, put in each file's order; and a prior built on the reordered copy names its parameters
       in that copy's order;
     * a built prior is a prior record that the set training's prior loader reads back whole, its manifest marking the
       kernel's screen, its knobs and its seed recorded;
-    * a bounds file of the built-in model's folder whose parameters the typed model shares is refused under the
-      bounds, and a model that is not typed under the model,
+    * a bounds file of another model's folder is refused under the bounds, and a model with no parameter to infer
+      under the model,
       each before anything is screened; a horizon the kernel cannot integrate is refused under its length; a box that
       declares the temperature in place of the force scale is refused under the units when they name no force unit or
       no length unit, before anything is screened;
@@ -40,7 +41,6 @@ from core.rng import seeded
 from core.SBI import set_prior, set_records
 from core.SBI.Priors import user_prior
 from core.SBI.Priors.user_prior import UserPrior, drawn_inits
-from core.Simulator.simulator import Simulator
 from tests._fixtures import assert_cfg_unchanged, snapshot_cfg
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
@@ -100,15 +100,14 @@ def _cells(spec, keys: list) -> torch.Tensor:
 
 
 # ── the screen ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_screen_integrates_todays_horizon_at_todays_step():
-    """The kernel's screen takes every interval of the grid as a fine step, each the step today's screen takes: the
-    first segment's single-precision linspace over its end points, whatever the number of segments."""
+def test_the_screen_integrates_every_interval_of_its_grid_at_the_first_segments_step():
+    """The kernel's screen takes every interval of the grid as a fine step, each the first segment's step: the
+    single-precision linspace over that segment's end points, whatever the number of segments. On a grid of 40,000
+    points over 1,000 units of model time, cut short or not, that step is 0.025000624358654022, the float32 the
+    linspace rounds 1,000/39,999 to, as the screen of the design before the kernel took it."""
     t = torch.linspace(0.0, 1000.0, 40_000)
     for n, segs in ((40_000, 1), (2_001, 1), (40_000, 2), (40_000, 3)):
-        grid = t[:n]
-        plan = Simulator.legacy_plan(type("Held", (), {"t": grid, "segs": segs, "_device": grid.device})())
-        assert set_prior.horizon(grid, segs) == (n - 1, plan[0][2]), (n, segs)
-        assert {dt for _a, _b, dt in plan} == {plan[0][2]} and plan[-1][1] == n - 1
+        assert set_prior.horizon(t[:n], segs) == (n - 1, 0.025000624358654022), (n, segs)
 
 
 @pytest.mark.parametrize("device", _DEVICES)
@@ -230,19 +229,25 @@ def _nothing_screened(monkeypatch):
     monkeypatch.setattr(UserPrior, "construct_prior", screened)
 
 
-def test_a_built_in_models_box_is_refused(models, monkeypatch, tmp_path):
-    """The typed model configured over a bounds file of the folder of the built-in model whose parameters it shares,
-    which names the same parameters in that model's order, is refused under the bounds; a built-in model is refused
-    under the model; each before anything is screened, and nothing is written."""
+def test_a_box_of_another_models_folder_and_a_model_with_nothing_to_infer_are_refused(models, monkeypatch, tmp_path):
+    """The typed model configured over a bounds file of another model's folder, the typed model's own tier-1 box copied
+    there, is refused under the bounds, the sentence naming that folder's model; a model with no parameter to infer, the
+    small test model, is refused under the model; each before anything is screened, and nothing is written."""
+    from tests._fixtures import small_models_registered
     _nothing_screened(monkeypatch)
     store = ArtifactStore(tmp_path / "store")
-    over_its_box = _config(config.bounds_folder("nadrowski") / "master_tier1.txt")
+    other = tmp_path / "othermodel" / "bounds"
+    other.mkdir(parents=True)
+    (other / "master_tier1.txt").write_bytes((config.bounds_folder(_NAME) / "master_tier1.txt").read_bytes())
+    over_its_box = _config(other / "master_tier1.txt")
     with pytest.raises(Refusal) as refused:
         set_prior.build_set_prior(over_its_box, store=store, **_TINY)
-    assert refused.value.field == "bounds" and "nadrowski" in str(refused.value)
-    built_in = _config(config.bounds_folder("nadrowski") / "master.txt", model="NADROWSKI")
-    with pytest.raises(Refusal) as refused:
-        set_prior.build_set_prior(built_in, store=store, **_TINY)
+    assert refused.value.field == "bounds" and "othermodel" in str(refused.value)
+    with small_models_registered(tmp_path / "small", ("SPRINGTEST",)) as (small,):
+        monkeypatch.setattr(config, "MODELS_PATH", tmp_path / "small")
+        nothing_to_infer = _config(config.bounds_folder(small) / "default.txt", model=small)
+        with pytest.raises(Refusal) as refused:
+            set_prior.build_set_prior(nothing_to_infer, store=store, **_TINY)
     assert refused.value.field == "model"
     assert not (tmp_path / "store").exists() or not any((tmp_path / "store").rglob("manifest.json"))
 
@@ -355,7 +360,7 @@ def test_a_prior_built_on_the_card_is_read_back_as_the_processors_is(models, tmp
 
 def test_the_prior_of_a_model_of_ones_own_holds_no_simulator():
     """The sweep and the walk of a model of one's own hand each candidate to the screen they are given; the module
-    builds no simulator: it names neither today's simulator nor the kernel."""
+    builds no simulator: it names none, the kernel included."""
     tree = ast.parse(inspect.getsource(user_prior))
     named = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     named |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
