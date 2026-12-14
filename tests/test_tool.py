@@ -196,7 +196,7 @@ def _default_problems(parser) -> list:
     from core.tool import fields as tool_fields
     from core.tool.help_defaults import DEFAULT_CLASS, default_for
 
-    owned, chi_word = _owned_defaults(), ("--chi" if config.CHI_MODE else "--no-chi")
+    owned = _owned_defaults()
     problems = []
     for path, leaf in _leaves(parser):
         for a in _value_actions(leaf):
@@ -220,8 +220,6 @@ def _default_problems(parser) -> list:
             elif cls == "value":
                 if a.default not in (None, ""):
                     source, pinned = str(a.default), None
-                elif opt == "--chi":
-                    source = pinned = chi_word
                 elif (path, opt) in owned:
                     source = pinned = owned[(path, opt)]
                 else:
@@ -396,7 +394,7 @@ def test_every_prior_flag_reaches_the_kernels_build_as_a_keyword(tool_env, monke
                  "--min-cluster-size", "4", "--min-samples", "5"]) == 0
     (cfg,), kw = rec.calls[0]
     assert cfg.model == "HAIRBUNDLEGATINGSPRING3D" and cfg.T_obs is None, "the builder never sets T_obs"
-    assert cfg.chi_mode is False and Path(cfg.sources["bounds"]) == Path(_typed_box()), cfg.sources
+    assert Path(cfg.sources["bounds"]) == Path(_typed_box()), cfg.sources
     assert cfg.hw.device.type == "cpu"
     assert kw["name"] == "n1" and kw["note"] == "hello" and kw["store"] is not None
     assert (kw["num_iterations"], kw["global_batch_size"], kw["n_max"]) == (7, 9, 11)
@@ -430,8 +428,7 @@ def test_prior_writes_a_typed_models_prior_screened_on_its_own_kernel(tool_env, 
     assert manifest.name == "own_kernel" and f"[prism] prior {store.path('prior', made.id).name}  " in out, out
     assert manifest.body["stability"]["screen"] == "kernel", manifest.body["stability"]
     assert manifest.config["model"] == "HAIRBUNDLEGATINGSPRING3D"
-    cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=_typed_box(), device="cpu", chi_mode=False,
-                                               chi_n_freqs=None))
+    cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=_typed_box(), device="cpu"))
     assert manifest.config["param_keys"] == list(cfg.params_dict) + list(cfg.rescale_params)
     assert set_records.load_training_prior(store, cfg, "own_kernel").id == made.id
     capsys.readouterr()
@@ -1379,7 +1376,7 @@ def test_the_sets_family_help_costs_no_torch(tool_env, monkeypatch, capsys, tmp_
             assert flag not in mode._option_string_actions, flag
     assert [name for name, mode in modes.items() if "--cell" in mode._option_string_actions] == ["infer"]
     for mode in (train, average, infer, sbc, ppc, pass_rule, step, input_use, rounds, timing):
-        assert mode.get_default("chi_mode") is False and mode.get_default("chi_n_freqs") is None
+        assert mode.get_default("chi_mode") is None and mode.get_default("chi_n_freqs") is None
         assert mode.get_default("temp_store_root") is None
     assert set(average._option_string_actions) == {"-h", "--help", "--bounds", "--model", "--device", "--name",
                                                    "--note", "--posterior", "--accept-truncated"}
@@ -1768,15 +1765,12 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
     assert lines == ["prism prior: refused: Nothing to resume."], err
     assert "(" not in lines[0] and ")" not in lines[0]
 
-    # (c) a registered field with no flag (there is no chi override: the band is config.py's, fixed
-    # by measurement): same as (b)
+    # (c) a registered field with no flag (the units: the tool declares none): same as (b)
     monkeypatch.setattr(set_prior, "build_set_prior", _raising(Refusal(
-        "The chi frequency band (fixed by measurement) is not the one this posterior was trained under.",
-        field="chi_freq_bounds")))
+        "The units are not the ones this posterior was trained under.", field="units")))
     assert main(argv) == 1
     err, lines = _prism_lines()
-    assert lines == ["prism prior: refused: The chi frequency band (fixed by measurement) is not the one "
-                     "this posterior was trained under."], err
+    assert lines == ["prism prior: refused: The units are not the ones this posterior was trained under."], err
 
     # (d) an unconverted ValueError keeps today's hedged shape: class name and innermost frame
     monkeypatch.setattr(set_prior, "build_set_prior", _raising(ValueError("old style")))

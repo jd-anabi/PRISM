@@ -21,9 +21,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   ([Run plans](recordings.md#run-plans)); the tool reads none, and takes the same settings as flags of
   `prior` and the `sets` modes, all but typed units, which have none (the tool reads the model's units
   file).
-  The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
-  `expected_epochs`) map to no flag in the tool's table, so a refusal that names one is the window's
-  and never the tool's.
+  The key a plan adds to the refusal registry, `plan`, maps to no flag in the tool's table, so a
+  refusal that names it is the window's and never the tool's.
 - **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
   or with `--design` for the design `sets sbc` calibrates at and `sets ppc` and `sets step` check at: the file of that name, with `.json`, in
   the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So

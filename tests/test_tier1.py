@@ -25,12 +25,12 @@ TIER1_BOX = config.bounds_folder("nadrowski") / "master_tier1.txt"
 TIER1_CELL = config.cells_folder("nadrowski") / "master_spont_tier1.txt"
 
 
-def tier1_cfg(*, chi: bool = True, hw=None) -> SimConfig:
+def tier1_cfg(*, hw=None) -> SimConfig:
     """A real NADROWSKI SimConfig off the tier-1 box, bounds only (no cell), on the CPU unless ``hw``
-    names another device. ``chi`` picks chi mode or, off, forced mode (the box has a Forcing section)."""
+    names another device. Forced mode: the box has a Forcing section."""
     labels = config.VALID_LABELS[config.VALID_MODELS.index("NADROWSKI")]
     return cli.make_sim_config("NADROWSKI", labels, registry.state_dep_drift("NADROWSKI"), str(TIER1_BOX),
-                               chi_mode=chi, hw=hw or config.cpu_device())
+                               hw=hw or config.cpu_device())
 
 
 def with_truth(cfg, *, amp: float = 3.0, freq: float = 0.05) -> SimConfig:
@@ -67,7 +67,7 @@ def test_the_tier1_box_parses_to_temperature_in_place_of_the_force_scale():
     nd_idx, k_b = cfg.tier1_args
     assert nd_idx == cfg.nd_idx and {"n", "beta"} <= set(nd_idx)
     assert k_b == pytest.approx(1.380649e-2, rel=1e-9)
-    assert cfg.observation_mode == "chi" and tier1_cfg(chi=False).observation_mode == "forced"
+    assert cfg.observation_mode == "forced"
     assert derived_force_scale(with_truth(tier1_cfg())) == pytest.approx(46.99, abs=0.01)
     master = _nad_cfg()
     assert master.tier1_args == (None, None) and master.sim_rescale_idx == master.rescale_idx
@@ -77,7 +77,7 @@ def test_a_prior_built_on_the_master_box_loads_under_the_tier1_box(store):
     """The two boxes share their ND block, so a prior fitted on the master box loads under the tier-1
     box by design, and its rescale draws then follow the tier-1 box: temperature inside (280, 310). The prior is
     marked as screened on its model's kernel, as this PRISM writes one: one without the mark is refused first."""
-    cfg = tier1_cfg(chi=False)
+    cfg = tier1_cfg()
     lp = store.load_prior(cfg, _prior_artifact(store, _nad_cfg(), name="master_prior", screen="kernel").id)
     draws = lp.prior.sample((64,))
     t_col = draws[:, len(cfg.params_dict) + cfg.rescale_idx["T"]]
@@ -89,7 +89,7 @@ def test_for_simulation_derives_the_force_scale_on_a_tier1_box_and_passes_every_
     index that names it f_scale, and the inferred block it came from is left as it was. On the master
     box both come back as they went in."""
     from core.SBI import derived
-    cfg = with_truth(tier1_cfg(chi=False))
+    cfg = with_truth(tier1_cfg())
     res = _res(cfg).unsqueeze(0)
     sim, idx = derived.for_simulation(cfg, cfg.params_tensor, res)
     assert idx == {"x_scale": 0, "t_scale": 1, "f_scale": 2}

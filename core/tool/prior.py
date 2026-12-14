@@ -7,7 +7,7 @@ this prior; the build itself refuses a model that is not typed, and a bounds fil
 another model's folder, each naming its flag. The prior it writes is marked as screened on the model's own kernel,
 which is the mark a training on sets of recordings takes a prior by.
 
-THE FLAGS. ``--bounds``, ``--model`` and ``--device``, with no chi flag, since the prior is no observation; ``--name``
+THE FLAGS. ``--bounds``, ``--model`` and ``--device``; ``--name``
 and ``--note``; and the build's seven settings, each handed on only when given, so that each default stays with the
 build, which reads it from config.py. Three go by another keyword in the build: ``--sweep-batch`` is the sweep's
 candidates a round (``global_batch_size``), ``--max-sets`` the sets that stop the walk (``n_max``) and ``--walk-step``
@@ -57,8 +57,7 @@ def register(subparsers) -> dict:
     p.add_argument("--min-samples", type=int, default=None, metavar="N",
                    help="HDBSCAN's min_samples: neighbours a point needs to count as a cluster "
                         "core; larger declares more points noise" + default_clause("min_samples"))
-    # No chi flag: the configuration is built with chi mode off.
-    p.set_defaults(handler=_prior, chi_mode=False, chi_n_freqs=None, interrupt_note=INTERRUPT_NOTE)
+    p.set_defaults(handler=_prior, interrupt_note=INTERRUPT_NOTE)
     return {"prior": p}
 
 

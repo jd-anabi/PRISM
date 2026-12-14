@@ -161,9 +161,8 @@ exception, never a refusal. Known gaps, which are not the rule, include:
   `load_diagnostic`) and in `get`, `path` and `rename`;
   `set_note`, `delete` and `read_log` name the field `artifact`;
 - a units-file refusal carries the field `units`, which no flag answers;
-- the four keys of a run plan (`plan`, `chi_mode`, `reparam_rotate`, `expected_epochs`) map to no flag
-  in the tool's table (`--chi` sets chi mode, but no refusal of the tool's carries the key): the tool
-  reads no plan, so none of them is ever a refusal of the tool's. A rebuilt step names the row for
+- the key of a run plan, `plan`, maps to no flag in the tool's table: the tool reads no plan, so it
+  is never a refusal of the tool's. A rebuilt step names the row for
   every key it can receive, and a plan's own problems are told in the reader's sentences with their
   line (`core.plans.PlanRefusal`);
 - `experiment`, the key of an experiment file's refusals and of what a model cannot take of one when

@@ -543,7 +543,7 @@ def _round(args, store) -> int:
 def _smoke(args, store) -> int:
     from core import config
     box = str(config.bounds_folder(SMOKE_MODEL) / SMOKE_BOUNDS)
-    cfg = _config(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device, chi_mode=False, chi_n_freqs=None))
+    cfg = _config(SimpleNamespace(model=SMOKE_MODEL, bounds=box, device=args.device))
     made = "(build the model's own on its kernel)"
     print(f"[smoke] stages={','.join(SMOKE_STAGES)} seed={args.seed} prior={args.prior or made} store={store.root}",
           flush=True)
@@ -746,7 +746,7 @@ def _register_train(modes) -> None:
                 help="continue an average stopped between two of its trainings after the last finished, by its name "
                      "or its id, given the settings it was trained with: the rest are trained from the average's "
                      "seeds and under its names, then averaged")
-    train.set_defaults(handler=_train, chi_mode=False, chi_n_freqs=None, interrupt_note=TRAIN_INTERRUPT_NOTE)
+    train.set_defaults(handler=_train, interrupt_note=TRAIN_INTERRUPT_NOTE)
 
 
 def _register_average(modes) -> None:
@@ -759,7 +759,7 @@ def _register_average(modes) -> None:
                          help="a set posterior to average, by its name or its id; give it once a member, two to eight "
                               "of them, the first's coordinates the average's")
     _accept_flags(average, other_observation=False)
-    average.set_defaults(handler=_average, chi_mode=False, chi_n_freqs=None, interrupt_note=AVERAGE_INTERRUPT_NOTE)
+    average.set_defaults(handler=_average, interrupt_note=AVERAGE_INTERRUPT_NOTE)
 
 
 def _register_timing(modes) -> None:
@@ -767,7 +767,7 @@ def _register_timing(modes) -> None:
             "length up to its cap, keeping no training and no posterior")
     timing = modes.add_parser("timing", help=text, description=text, allow_abbrev=False)
     _fit_flags(timing, _TIMING, "the training timed")
-    timing.set_defaults(handler=_timing, chi_mode=False, chi_n_freqs=None, interrupt_note=TIMING_INTERRUPT_NOTE)
+    timing.set_defaults(handler=_timing, interrupt_note=TIMING_INTERRUPT_NOTE)
 
 
 def _register_smoke(modes) -> None:
@@ -820,7 +820,7 @@ def _register_infer(modes) -> None:
     _value_flag(infer, _INFER, "--observation-name", default=None, metavar="TEXT",
                 help="the name the observation of the recordings is written under; without it, it is unnamed")
     _accept_flags(infer, other_observation=True)
-    infer.set_defaults(handler=_infer, chi_mode=False, chi_n_freqs=None, interrupt_note=INFER_INTERRUPT_NOTE)
+    infer.set_defaults(handler=_infer, interrupt_note=INFER_INTERRUPT_NOTE)
 
 
 def _register_sbc(modes) -> None:
@@ -843,7 +843,7 @@ def _register_sbc(modes) -> None:
                           "step, simulated at half the step and then at the step, the control, both read into the one "
                           "record, whose verdict is the reading at half the step's")
     _accept_flags(sbc, other_observation=False)
-    sbc.set_defaults(handler=_sbc, chi_mode=False, chi_n_freqs=None, interrupt_note=SBC_INTERRUPT_NOTE)
+    sbc.set_defaults(handler=_sbc, interrupt_note=SBC_INTERRUPT_NOTE)
 
 
 def _register_ppc(modes) -> None:
@@ -870,7 +870,7 @@ def _register_ppc(modes) -> None:
     _value_flag(ppc, _PPC, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations, their draws and the references are drawn from")
     _accept_flags(ppc, other_observation=True)
-    ppc.set_defaults(handler=_ppc, chi_mode=False, chi_n_freqs=None, interrupt_note=PPC_INTERRUPT_NOTE)
+    ppc.set_defaults(handler=_ppc, interrupt_note=PPC_INTERRUPT_NOTE)
 
 
 def _register_pass_rule(modes) -> None:
@@ -893,7 +893,7 @@ def _register_pass_rule(modes) -> None:
     _value_flag(rule, _PASS_RULE, "--seed", type=int, default=None, metavar="N",
                 help="the seed every check draws from")
     _accept_flags(rule, other_observation=False)
-    rule.set_defaults(handler=_pass_rule, chi_mode=False, chi_n_freqs=None, interrupt_note=PASS_RULE_INTERRUPT_NOTE)
+    rule.set_defaults(handler=_pass_rule, interrupt_note=PASS_RULE_INTERRUPT_NOTE)
 
 
 def _register_step(modes) -> None:
@@ -912,7 +912,7 @@ def _register_step(modes) -> None:
     _value_flag(step, _STEP, "--seed", type=int, default=None, metavar="N",
                 help="the seed the observations, their simulation and the classifier are drawn from")
     _accept_flags(step, other_observation=False)
-    step.set_defaults(handler=_step, chi_mode=False, chi_n_freqs=None, interrupt_note=STEP_INTERRUPT_NOTE)
+    step.set_defaults(handler=_step, interrupt_note=STEP_INTERRUPT_NOTE)
 
 
 def _register_input_use(modes) -> None:
@@ -929,7 +929,7 @@ def _register_input_use(modes) -> None:
     _value_flag(input_use, _INPUT_USE, "--seed", type=int, default=None, metavar="N",
                 help="the seed the rows and their simulation are drawn from")
     _accept_flags(input_use, other_observation=False)
-    input_use.set_defaults(handler=_input_use, chi_mode=False, chi_n_freqs=None,
+    input_use.set_defaults(handler=_input_use,
                            interrupt_note=INPUT_USE_INTERRUPT_NOTE)
 
 
@@ -972,7 +972,7 @@ def _register_round(modes) -> None:
                      "region the finished ones were drawn in, from the round's seeds and under its names, then "
                      "averaged")
     _accept_flags(rounds, other_observation=False)
-    rounds.set_defaults(handler=_round, chi_mode=False, chi_n_freqs=None, interrupt_note=ROUND_INTERRUPT_NOTE)
+    rounds.set_defaults(handler=_round, interrupt_note=ROUND_INTERRUPT_NOTE)
 
 
 def register(sub) -> dict:

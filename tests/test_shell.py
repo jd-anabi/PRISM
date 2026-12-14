@@ -1187,8 +1187,8 @@ def test_the_chain_follows_the_session_and_the_run(tmp_path, typed_listed):
         assert inference.config_panel.model_combo.currentText() == TYPED_MODEL
         inference.session = SbiSession(draft=SimpleNamespace(model=TYPED_MODEL))
         install_config(inference, SimpleNamespace(model=TYPED_MODEL, params_dict={}, rescale_params={},
-                                                  force_params_dict={}, has_forcing=False, chi_mode=False,
-                                                  chi_k_pad=config.CHI_K_PAD, observation_mode="spontaneous"))
+                                                  force_params_dict={}, has_forcing=False,
+                                                  observation_mode="spontaneous"))
         assert inference.step_states() == rules() and spoken() == [state.spoken for state in rules()]
         assert rules()[0].rail_words == "Done: Hair bundle, gating spring, 3D (typed)", rules()[0]
         prior = SimpleNamespace(kind="prior", id="p1", name="",

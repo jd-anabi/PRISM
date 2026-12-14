@@ -79,18 +79,17 @@ def test_every_master_cell_is_strictly_interior_to_the_master_box():
 
 
 def test_every_master_cell_injects_under_every_mode():
-    """One cell set, three observation modes. The spontaneous cell deliberately keeps f_scale and a
-    zeroed Forcing section so chi mode -- which needs f_scale inferred -- can use it too; extras are
-    ignored, never fatal."""
+    """One cell set, two observation modes. The spontaneous cell deliberately keeps f_scale and a
+    zeroed Forcing section; extras are ignored, never fatal."""
     seen = set()
-    for bounds, chi in (("master.txt", False), ("master.txt", True), ("master_spont.txt", False)):
+    for bounds in ("master.txt", "master_spont.txt"):
         for cell in _MASTER_CELLS:
-            cfg = _cfg(bounds, chi_mode=chi, chi_n_freqs=4)
+            cfg = _cfg(bounds)
             problems = cli.validate_gt_file(cfg, str(cells_folder(_NAD) / f"{cell}.txt"))
             assert not problems, f"{bounds} + {cell}: {problems}"
             cli.load_and_validate_gt(cfg, str(cells_folder(_NAD) / f"{cell}.txt"))
             seen.add(cfg.observation_mode)
-    assert seen == {"spontaneous", "forced", "chi"}, seen
+    assert seen == {"spontaneous", "forced"}, seen
 
 
 # Every cell file shipped for the models PRISM ships, with the bounds file it is meant for: (model, cell, bounds), the
@@ -130,19 +129,6 @@ def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
         cli.load_and_validate_gt(configuration("NADROWSKI", "master.txt"),
                                  str(cells_folder("nadrowski") / "master_spont_tier1.txt"))
     assert refused.value.field == "cell" and "f_scale" in str(refused.value), (refused.value.field, refused.value)
-
-
-def test_chi_probe_band_is_sub_resonance():
-    """CHI_FREQ_BOUNDS was retargeted to the band where |chi| is actually reproducible: measured on
-    the master cell, everything above ~0.25x Omega_0 has CV 0.2-0.7 at EVERY drive amplitude, and
-    does not improve from T_obs 5 s to 25 s (so it is systematic, not statistical). The old
-    (0.1, 10.0) put 8 of 10 probes at K=10 in that regime. This pins the band against a well-meaning
-    revert to 'cover more frequency'."""
-    lo, hi = config.CHI_FREQ_BOUNDS
-    assert 0 < lo < hi <= 0.3, f"chi probes must stay sub-resonance, got {config.CHI_FREQ_BOUNDS}"
-    assert 0 < config.CHI_F0 < 0.2, (
-        f"CHI_F0={config.CHI_F0}: 0.2 is the measured entrainment onset -- at or above it the drive "
-        f"captures the bundle and chi reports the drive back to itself")
 
 
 def test_the_units_files_reader_keeps_the_files_order_and_each_unit_once(tmp_path):
@@ -332,19 +318,11 @@ def test_the_atomic_writer_refuses_fewer_than_one_try_before_it_touches_a_file(t
 def test_config_build_refusals_name_their_field():
     """The field keys at the config build, the first thing every subcommand and the Prior step do.
     Each refusal a bad input can provoke there is a Refusal carrying the key of the ONE control that
-    answers it -- the chi knob, the cell, the units -- or None for the exactly-one-of check, which is
+    answers it -- the cell, the units -- or None for the exactly-one-of check, which is
     a caller's mistake with no control behind it. The texts are unchanged (the pins on them
     elsewhere hold); what changes is the class and the key, so the window's worker can route each to
     the yellow box and the tool can append the flag from its own table instead of the message naming
     one."""
-    import dataclasses
-    cfg = _cfg(chi_mode=True, chi_n_freqs=4)
-    for kw, key in ((dict(chi_k_pad=1), "chi_k_pad"),
-                    (dict(chi_n_freqs=cfg.chi_k_pad + 1), "chi_n_freqs"),
-                    (dict(chi_max_cycles=config.CHI_MIN_CYCLES), "chi_max_cycles")):
-        with pytest.raises(Refusal) as e:
-            dataclasses.replace(cfg, **kw)                       # re-runs __post_init__
-        assert e.value.field == key, (kw, str(e.value))
     # the cell's CONTENT: a bounds-built config handed a cell with nothing in it
     with pytest.raises(Refusal, match="missing") as e:
         _cfg().inject_ground_truth({}, {}, {}, {})

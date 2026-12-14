@@ -38,9 +38,6 @@ def add_config_flags(p) -> None:
     ``--bounds`` is required on all of them, and it is one rule rather than a default: the bounds file
     declares WHICH parameters are inferred and in what order, so an unset one used to resolve another box
     behind the operator's back.
-
-    No chi flag: no command's observation is a chi observation (the prior is none, and recordings of an
-    experiment are none), so each parser's own defaults build the configuration with chi mode off.
     """
     p.add_argument("--bounds", required=True, metavar="PATH", help=BOUNDS_HELP)
     p.add_argument("--model", default=None, metavar="NAME",
@@ -111,8 +108,7 @@ def make_cfg(args):
                              f"(detected {hw.device.type}).")
     else:
         hw = config.cpu_device() if args.device == "cpu" else None
-    return cli.make_sim_config(model, labels, registry.state_dep_drift(model), args.bounds,
-                               chi_mode=args.chi_mode, chi_n_freqs=args.chi_n_freqs, hw=hw)
+    return cli.make_sim_config(model, labels, registry.state_dep_drift(model), args.bounds, hw=hw)
 
 
 def close_sink(title, fig) -> None:

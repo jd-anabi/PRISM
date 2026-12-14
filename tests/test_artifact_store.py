@@ -1037,7 +1037,6 @@ def test_the_prior_parts_forcing_width_is_todays_with_chi_off():
     from core.SBI import prior_parts
     for bounds in ("master.txt", "master_spont.txt"):
         cfg = _nad_cfg() if bounds == "master.txt" else _nad_cfg_from(bounds)
-        assert not cfg.chi_mode
         assert prior_parts.expected_forcing_dim(cfg) == len(cfg.force_params_dict), bounds
 
 
@@ -1246,7 +1245,7 @@ def test_a_torn_posterior_write_leaves_no_half_artifact(store):
     artifact directory and must not disturb an already-complete sibling."""
     from core.Helpers import file_manager
     from tests._fixtures import _WriteFailed, _failing
-    cfg = _nad_cfg(chi_mode=True)
+    cfg = _nad_cfg()
     first = _posterior_artifact(store, cfg, name="first")
     real_save = torch.save
     torch.save = _failing(real_save)
@@ -1459,7 +1458,7 @@ def test_copy_for_run_drops_the_caches_first_and_keeps_chi_obs_freqs():
     assert c.sources == cfg.sources and c.sources is not cfg.sources
     assert c.labels == cfg.labels and c.labels is not cfg.labels
     assert torch.equal(c.chi_obs_freqs, cfg.chi_obs_freqs) and c.chi_obs_freqs is not cfg.chi_obs_freqs
-    assert c.T_obs == 1.0 and c.units_dict == cfg.units_dict and c.chi_mode == cfg.chi_mode
+    assert c.T_obs == 1.0 and c.units_dict == cfg.units_dict
     assert torch.equal(c.t, cfg.t), "the grid recomputes equal on the copy"
     assert c._ureg is cfg._ureg, "the registry recomputes to the process-wide instance"
     assert c.length_unit == cfg.length_unit == "nm"
@@ -2213,7 +2212,7 @@ def test_the_loaders_mismatch_refusals_name_their_artifact_field(store):
     a posterior and an observation pin their own (tests/test_set_training.py, tests/test_set_inference.py).
     """
     from core.refusals import Refusal
-    cfg = _nad_cfg(chi_mode=True)
+    cfg = _nad_cfg()
     _prior_artifact(store, cfg, name="hopf_prior", model="HOPF", screen="kernel")
     with pytest.raises(Refusal, match="the model") as e:
         store.load_prior(cfg, "hopf_prior")

@@ -394,8 +394,6 @@ REMOVED_NAMES_KEPT = {
     # the configuration's comments stay byte for byte, as every setting of the configuration does
     ("core/config.py", "    Originally FDT-only (" "core/" "FDT/campaigns.py); lifted here because the SBI path "
                        "needs the same"): "a comment of core/config.py, every line of which is kept as it was",
-    ("core/config.py", "# data-driven grid; see " "core/" "FDT/spectral.gen_freqs_log / find_spectral_peak). Each "
-                       "chi(omega_k)"): "a comment of core/config.py, every line of which is kept as it was",
 }
 
 

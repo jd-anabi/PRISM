@@ -941,10 +941,8 @@ def test_the_config_tab_science_knobs_open_at_config_and_are_not_written(typed_l
     assert (fresh.model_combo.currentText(), fresh.experiment_choice.currentData()) == (TYPED_MODEL, "development")
 
     # (b) a file holding every old key, each one step from the default, beside the two selections
-    stale = {"chi_k": str(config.CHI_N_FREQS + 1), "chi_k_pad": str(config.CHI_K_PAD - 1),
-             "chi_f0": str(config.CHI_F0 / 2), "chi_lo": str(config.CHI_FREQ_BOUNDS[0] / 3),
-             "chi_hi": str(config.CHI_FREQ_BOUNDS[1] * 3), "chi_max_cycles": str(config.CHI_MAX_CYCLES + 5),
-             "units_mode": "direct", "units_text": "nm s pN Hz", "reparam_rotate": str(not config.REPARAM_ROTATE),
+    stale = {"chi_k": "7", "chi_k_pad": "11", "chi_f0": "0.075", "chi_lo": "0.01", "chi_hi": "0.9",
+             "chi_max_cycles": "69.0", "units_mode": "direct", "units_text": "nm s pN Hz", "reparam_rotate": "False",
              "chi_mode": "1", "model": "HOPF"}
     qs = st.settings()
     qs.beginGroup("inference_config")
@@ -1544,8 +1542,8 @@ def test_consents_are_never_persisted(tmp_path):
 def test_get_bool_falls_back_on_an_unparseable_value():
     """settings.get_bool read "1"/"true"/"True" as True and EVERYTHING else as False, so a blank or
     hand-edited value ("maybe", "2") restored as False whatever the caller's default said. For the
-    remembered boolean with a True default that is the Fisher rotation silently OFF (the old Config tab's
-    reparam_rotate, config.REPARAM_ROTATE). get_int already fell back to its default on text it
+    remembered boolean with a True default that was the Fisher rotation silently OFF (the old Config tab's
+    rotation, on by default). get_int already fell back to its default on text it
     cannot parse; get_bool now does the same."""
     from core.gui import settings as st
     from tests._fixtures import qt_app

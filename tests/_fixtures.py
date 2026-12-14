@@ -237,38 +237,27 @@ def forced_cfg(names=("amp", "freq", "phase", "offset")):
     nadrowski master bounds declare, by default (mirrors the SimConfig fields the page reads; ``force_params_dict``
     values are ``(value, (lo, hi))`` as on a SimConfig). ``names=()`` is the PASSIVE page: no drive rows and no forced
     recording. A stub, not a real build: the engine suites build real configurations of their own."""
-    from core import config
-
     class Cfg:
         model = "NADROWSKI"
         params_dict = {}
         rescale_params = {}
         force_params_dict = {n: (0.0, (0.0, 1.0)) for n in names}
         has_forcing = bool(names)
-        chi_mode = False
-        chi_n_freqs = config.CHI_N_FREQS
-        chi_k_pad = config.CHI_K_PAD
-        chi_freq_bounds = config.CHI_FREQ_BOUNDS
-        chi_max_cycles = config.CHI_MAX_CYCLES
         observation_mode = "forced" if names else "spontaneous"
     return Cfg()
 
 
 def spont_cfg():
     """A stub config that survives the Prior page's post-build path and ``install_config``: the SimConfig fields the
-    "Config built" line, check_unit_consistency and the Infer page's on_config_built read, with chi OFF. A bare
+    "Config built" line, check_unit_consistency and the Infer page's on_config_built read. A bare
     object() stops at cfg.check_unit_consistency(), so a test that wants the Prior click to REACH its dispatch needs
     this much. A stub, not a real build: the engine suites build real configurations of their own."""
-    from core import config
-
     class Cfg:
         model = "NADROWSKI"
         params_dict = {}
         rescale_params = {}
         force_params_dict = {}
         has_forcing = False
-        chi_mode = False
-        chi_k_pad = config.CHI_K_PAD
         observation_mode = "spontaneous"
 
         def check_unit_consistency(self):

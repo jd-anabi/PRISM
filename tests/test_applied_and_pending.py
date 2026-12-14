@@ -351,9 +351,9 @@ def test_a_stale_key_of_an_older_build_restores_nothing():
 
 def test_the_draft_builds_the_typed_models_configuration():
     """A draft of the typed model builds its configuration on a bounds file of the model's own folder, each of its
-    three, the parameters inferred in that file's order, with today's kind of observation and rotation off; and reads
-    its experiment from the top of the model's folder of experiments. Limits typed by hand are the draft's to build on
-    too."""
+    three, the parameters inferred in that file's order, with no kind of observation or rotation of the design before;
+    and reads its experiment from the top of the model's folder of experiments. Limits typed by hand are the draft's to
+    build on too."""
     from core import config
     from core.gui.session import HYBRID
     from tests._fixtures import sets_draft
@@ -369,7 +369,7 @@ def test_the_draft_builds_the_typed_models_configuration():
         assert list(cfg.params_dict) == [name for name in named if name in cfg.params_dict]
         assert list(cfg.params_dict) == ["k", "n", "beta", "f_max", "s", "lam", "temp", "tau", "tau_c", "delta_E"]
         assert cfg.sources["bounds"] == str(path)
-        assert cfg.chi_mode is False and cfg.reparam_rotate is False
+        assert not {"chi_mode", "reparam_rotate"} & set(vars(cfg)), sorted(vars(cfg))
     read = draft.read_experiment()
     assert (read.name, read.model) == ("development", TYPED_MODEL)
     typed = draft.make_config(bounds_dicts=(cfg.params_dict, cfg.rescale_params, cfg.force_params_dict))

@@ -45,7 +45,7 @@ class ConfigDraft:
             raise Refusal(UNKNOWN_MODEL_TEXT.format(self.model), field="model")
         return cli.make_sim_config(
             self.model, list(spec.labels), registry.state_dep_drift(self.model), bounds_path, bounds_dicts=bounds_dicts,
-            units_override=self.units_override, chi_mode=False, reparam_rotate=False, hw=hw)
+            units_override=self.units_override, hw=hw)
 
     def read_experiment(self):
         """The experiment the draft trains for, read from its file at the top of the model's folder of experiments: an

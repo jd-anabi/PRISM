@@ -23,33 +23,6 @@ from core.config import VALID_MODELS, VALID_LABELS               # noqa: E402
 from tests._fixtures import code_only  # noqa: E402
 
 
-def test_chi_max_cycles_must_clear_the_min_cycles_floor():
-    """The floor MASKS a probe and the ceiling SHORTENS it, so a ceiling at or under the floor
-    truncates every probe to below the floor and masks the entire set.
-
-    The natural failure without this is `build_experiment_obs_chi` refusing with "none of the
-    supplied recordings produced a usable probe" -- true, unhelpful, and pointing at the recordings
-    rather than at the two constants that closed on each other. In training it is worse: nothing
-    refuses, every chi block is all-pad, and the run trains happily on no susceptibility at all.
-    """
-    import dataclasses
-    model = "NADROWSKI"
-    cfg = cli.make_sim_config(model, VALID_LABELS[VALID_MODELS.index(model)],
-                              registry.state_dep_drift(model),
-                              str(config.bounds_folder("nadrowski") / "master.txt"),
-                              chi_mode=True)
-    for bad in (config.CHI_MIN_CYCLES, config.CHI_MIN_CYCLES / 2):
-        try:
-            dataclasses.replace(cfg, chi_max_cycles=bad)
-        except ValueError as e:
-            assert "CHI_MIN_CYCLES" in str(e), f"the message must name both constants, got: {e}"
-        else:
-            raise AssertionError(
-                f"chi_max_cycles={bad} was accepted against CHI_MIN_CYCLES="
-                f"{config.CHI_MIN_CYCLES}: every probe would be masked in every observation.")
-    dataclasses.replace(cfg, chi_max_cycles=config.CHI_MIN_CYCLES * 2)      # must not raise
-
-
 def test_summary_statistics_rejects_a_non_uniform_dt():
     """A per-sample dt must be REFUSED, not silently averaged.
 

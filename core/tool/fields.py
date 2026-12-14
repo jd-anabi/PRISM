@@ -11,20 +11,19 @@ Torch-free and Qt-free on purpose -- it imports nothing from ``core`` -- because
 able to print a refusal whose cause is that torch or the card was not available, and the suite
 imports this module in a fresh interpreter and asserts that torch is absent afterwards.
 
-``None`` marks a key no option string answers: the units (the tool declares none), the four chi
-constants only ``config.py`` sets (``chi_k_pad``, ``chi_max_cycles``, ``chi_f0``,
-``chi_freq_bounds``), ``artifact``, which the ``artifacts`` subcommand names POSITIONALLY
+``None`` marks a key no option string answers: the units (the tool declares none), ``artifact``, which the
+``artifacts`` subcommand names POSITIONALLY
 (``artifacts show <kind> <ref>``) -- there is no flag to print, and the refusal's own sentence already
 quotes the ref -- the model builder's seven numeric fields, which live on a window-only screen, and
-the three keys of a run plan (``plan``, ``reparam_rotate``, ``expected_epochs``): the
-tool reads no plan, so none of them is ever a refusal of the tool's.
+``plan``, a run plan: the tool reads no plan, so it is never a refusal of the tool's.
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
 calibrated or checked at, is ``sets sbc``'s and ``sets ppc``'s ``--design``, which names one too.
 The keys of today's training, calibration and inference that no command takes any more (the
 recording length, the batches, the training cache's cadence, the flow's learning settings, the Fisher
 rotation's, the calibration's sizes, the probe count, and the recordings and the drive an inference of
-today's design reads) are ``None`` too: only the window's steps of today's design raise them. One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
+today's design reads) are ``None`` too: only the window's steps of today's design raise them.
+One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
 check of a recording an inference from sets of recordings is given: its file, its condition, the count
 of recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in
 minutes by ``--budget-minutes``, which its handler hands the stage in seconds.
@@ -72,13 +71,8 @@ FLAG: dict[str, str | None] = {
     # the drive's phase at the first frame of a table of recordings: the window's alone
     "drive_phase": None,
     # chi conditioning: today's probe count, which no command takes; the rest is config.py's
-    "chi_n_freqs": None,
-    "chi_k_pad": None,
-    "chi_max_cycles": None,
-    "chi_f0": None,
-    "chi_freq_bounds": None,
     # a run plan: the tool reads none
-    "plan": None, "reparam_rotate": None, "expected_epochs": None,
+    "plan": None,
     # an experiment, which the sets family names by its name
     "experiment": "--experiment",
     # a training on sets of recordings: the set trainer's knobs, the statistic sets and the learned part

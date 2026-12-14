@@ -88,7 +88,6 @@ ALLOWED: dict[str, tuple[str, ...]] = {
 # to the registry is named here or in ALLOWED in the same commit: no rest is computed, or a new key would be
 # classified by nobody's decision, and tests/test_plans.py closes the two against the registry.
 _REASONS: dict[str, tuple[str, ...]] = {
-    "it is fixed by measurement": ("chi_f0", "chi_freq_bounds"),
     "it belongs to the computer": ("device",),
     "it belongs to one run": ("name", "note", "seed", "observation_name"),
     "it is a consent": ("accept_truncated", "accept_other_observation"),
@@ -103,10 +102,6 @@ _REASONS: dict[str, tuple[str, ...]] = {
                                     # the design a simulated cell is simulated at
                                     "design"),
     "it is the folder the plan stands in": ("model",),
-    "it is a setting of today's design, which the window no longer trains": (
-        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate",
-        # the expected epochs of today's training
-        "expected_epochs"),
     "it is measured on the card for each training on sets of recordings": ("batch_frames", "call_frames"),
     "it is a size of the pass rule's checks, which decide a design only at their full sizes": (
         # the draws a predictive check takes of each observation, and the observations each predictive check of the

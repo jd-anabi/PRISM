@@ -33,15 +33,15 @@ REPO = Path(__file__).resolve().parents[1]
 BASE_KEYS = (
     "n_directions", "hpd_level", "n_samples", "num_iterations", "sweep_batch", "max_sets", "walk_step",
     "stability_units", "min_cluster_size", "min_samples", "resume_fit", "accept_truncated", "accept_other_observation",
-    "name", "observation_name", "bounds", "cell", "units", "drive_phase", "chi_n_freqs", "chi_k_pad",
-    "chi_max_cycles", "chi_f0", "chi_freq_bounds", "device", "model", "observation", "posterior", "prior",
+    "name", "observation_name", "bounds", "cell", "units", "drive_phase", "device", "model", "observation",
+    "posterior", "prior",
     # the random seed of a seeded calibration and of the command line's smoke run
     "seed",
     "artifact", "note",
     # the model builder
     "param_value", "param_min", "param_max", "init", "x_scale", "t_scale",
-    # a run plan: the file to correct, and the two settings a plan holds that no stage's rule names
-    "plan", "reparam_rotate", "expected_epochs",
+    # a run plan: the file to correct
+    "plan",
     # an experiment file: the file to correct
     "experiment",
 )
@@ -105,7 +105,7 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     reader and refuses an unknown key with a KeyError: a message can only be built for a field a
     front end can map."""
     assert set(FIELDS) == set(BASE_KEYS) | set(SETS_KEYS)
-    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 63, "a key is listed twice above"
+    assert len(FIELDS) == len(BASE_KEYS) + len(SETS_KEYS) == 56, "a key is listed twice above"
     control_words = re.compile(r"\b(tab|box|flag|button|click|tick|dialog)\b")
     for key, f in FIELDS.items():
         assert isinstance(f, Field) and f.key == key, key
@@ -125,11 +125,9 @@ def test_the_registry_holds_exactly_the_initial_keys_with_neutral_descriptions()
     # the name of the observation an inference makes, beside the inference's own artifact name: no default, since
     # a name left blank leaves the observation unnamed
     assert FIELDS["observation_name"] == Field("observation_name", "the observation's name", None)
-    # the run plan's three: the words a plan's sentences open with, and no default, since a setting left
-    # out of a plan is said by the plan's own sentences
-    for key, what in (("plan", "the plan"), ("reparam_rotate", "the rotation"),
-                      ("expected_epochs", "the expected number of epochs")):
-        assert FIELDS[key] == Field(key, what, None)
+    # the run plan: the words a plan's sentences open with, and no default, since a setting left out of a plan is
+    # said by the plan's own sentences
+    assert FIELDS["plan"] == Field("plan", "the plan", None)
     # an experiment file's problems, and what the model cannot take of it: the thing to correct is the file
     assert FIELDS["experiment"] == Field("experiment", "the experiment file", None)
     with pytest.raises(KeyError):
@@ -324,9 +322,9 @@ def test_require_between_honours_open_and_closed_ends_and_treats_nan_as_outside(
         require_between("hpd_level", float("nan"), 0.0, 1.0)
     assert _shape(e.value, "hpd_level") == "The HPD level must be between 0 and 1; got nan (default 0.999)."
     with pytest.raises(Refusal) as e:
-        require_between("chi_n_freqs", 25, 2, 24)
-    assert _shape(e.value, "chi_n_freqs") == (
-        "The number of chi probe frequencies must be between 2 and 24; got 25 (default 6).")
+        require_between("n_directions", 25, 1, 24)
+    assert _shape(e.value, "n_directions") == (
+        "The number of directions to truncate must be between 1 and 24; got 25 (default 5).")
 
 
 def test_require_finite_refuses_nan_and_inf_and_returns_a_float():
@@ -497,7 +495,6 @@ def test_every_registry_default_is_the_trees_own_default():
         "num_iterations": "PRIOR_SWEEP_ITERATIONS", "sweep_batch": "PRIOR_SWEEP_BATCH",
         "max_sets": "PRIOR_SWEEP_MAX_SETS", "walk_step": "PRIOR_SWEEP_STEP", "stability_units": "STABILITY_SWEEP_ND_UNITS",
         "min_cluster_size": "PRIOR_CLUSTER_MIN_SIZE", "min_samples": "PRIOR_CLUSTER_MIN_SAMPLES",
-        "chi_n_freqs": "CHI_N_FREQS", "chi_k_pad": "CHI_K_PAD", "chi_max_cycles": "CHI_MAX_CYCLES",
     }
     for key, const in owned_by_config.items():
         assert FIELDS[key].default == str(getattr(config, const)), (key, const, FIELDS[key].default)
@@ -1155,17 +1152,15 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     unreal = {k: f for k, f in tool_fields.FLAG.items() if f is not None and f not in real}
     assert not unreal, f"FLAG names an option no subcommand defines: {unreal}"
     assert all(f is None or f.startswith("--") for f in tool_fields.FLAG.values())
-    # A SUBSET assertion, not an equality: these six answer to no option string today
-    # and must keep doing so -- the units are declared per model, the four chi constants are
-    # config.py's, and the artifact is positional. A later key with no flag is a new fact about that
-    # key, not a regression in these six, and an equality here turns every such addition into a
-    # false red in a file that has nothing to do with it.
-    assert {"units", "chi_k_pad", "chi_max_cycles", "chi_f0", "chi_freq_bounds", "artifact"} <= \
-        {k for k, f in tool_fields.FLAG.items() if f is None}
+    # A SUBSET assertion, not an equality: these two answer to no option string today
+    # and must keep doing so -- the units are declared per model, and the artifact is positional. A later key with no
+    # flag is a new fact about that key, not a regression in these two, and an equality here turns every such addition
+    # into a false red in a file that has nothing to do with it.
+    assert {"units", "artifact"} <= {k for k, f in tool_fields.FLAG.items() if f is None}
     assert tool_fields.FLAG["seed"] == "--seed"
     assert tool_fields.FLAG["hpd_level"] == "--level" and tool_fields.FLAG["n_directions"] == "--directions"
-    # today's drive phase and probe count: their commands are gone
-    assert {tool_fields.FLAG[key] for key in ("drive_phase", "chi_n_freqs")} == {None}
+    # today's drive phase: its commands are gone
+    assert tool_fields.FLAG["drive_phase"] is None
     assert tool_fields.FLAG["rows"] == "--rows"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
@@ -1191,9 +1186,8 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "artifact": None, "note": "--note", "param_value": None,
         "param_min": None, "param_max": None, "init": None, "x_scale": None, "t_scale": None,
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
-        "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "chi_n_freqs": None,
-        "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "rows": "--rows",
-        "plan": None, "reparam_rotate": None, "expected_epochs": None,
+        "device": "--device", "prior": "--prior", "posterior": "--posterior", "drive_phase": None, "rows": "--rows",
+        "plan": None,
         "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
@@ -1212,7 +1206,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.fix_sentence("rows") == "(--rows)"
     assert tool_fields.fix_sentence("units") == ""
     # a key whose command is gone adds nothing
-    assert tool_fields.fix_sentence("drive_phase") == "" and tool_fields.fix_sentence("chi_n_freqs") == ""
+    assert tool_fields.fix_sentence("drive_phase") == ""
     assert tool_fields.fix_sentence(None) == ""
     assert tool_fields.fix_sentence("no_such_key") == ""
 

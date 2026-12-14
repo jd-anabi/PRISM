@@ -156,9 +156,6 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
     pytest.param("# Training\nn_directions = 5\n", 2, "n_directions",
                  f"{_what('n_directions')} belongs under '# Narrowing round', not '# Training'.",
                  id="the round's directions under Training"),
-    pytest.param("# Narrowing round\nchi_k_pad = 1\n", 2, "chi_k_pad",
-                 f"{_what('chi_k_pad')} cannot be set by a plan: it is a setting of today's design, which the window "
-                 "no longer trains.", id="a size of today's design under the round, which no longer holds it"),
     pytest.param("# Narrowing round\ntrainings = 3\n", 2, "trainings",
                  f"{_what('trainings')} belongs under '# Training', not '# Narrowing round'.",
                  id="the count of trainings under the round"),
@@ -180,9 +177,6 @@ def test_a_line_under_a_misspelt_heading_is_still_judged(tmp_path):
                  f"{_what('learned')} must be on or off; got 'yes'.", id="not on or off"),
     pytest.param("# Model and options\nlearned = ON\n", 2, "learned",
                  f"{_what('learned')} must be on or off; got 'ON'.", id="a switch in capitals"),
-    pytest.param("# Model and options\nchi_k_pad = 12\n", 2, "chi_k_pad",
-                 f"{_what('chi_k_pad')} cannot be set by a plan: it is a setting of today's design, which the window no "
-                 "longer trains.", id="a setting of today's design"),
     pytest.param("# Model and options\nexperiment = ../development\n", 2, "experiment",
                  f"{_what('experiment')} must name an experiment file at the top of the model's folder of experiments, "
                  "by its name without .json; got '../development'.", id="an experiment that leaves the folder"),
@@ -304,7 +298,6 @@ def _bytes(folder, data) -> Path:
 
 
 @pytest.mark.parametrize("key, reason", [
-    ("chi_f0", "it is fixed by measurement"), ("chi_freq_bounds", "it is fixed by measurement"),
     ("device", "it belongs to the computer"),
     ("name", "it belongs to one run"), ("note", "it belongs to one run"), ("seed", "it belongs to one run"),
     ("observation_name", "it belongs to one run"),
@@ -316,11 +309,6 @@ def _bytes(folder, data) -> Path:
     # what a training on sets of recordings measures on the card, never a setting
     ("batch_frames", "it is measured on the card for each training on sets of recordings"),
     ("call_frames", "it is measured on the card for each training on sets of recordings"),
-    # the settings of today's design, which step 1 no longer shows
-    ("chi_k_pad", "it is a setting of today's design, which the window no longer trains"),
-    ("reparam_rotate", "it is a setting of today's design, which the window no longer trains"),
-    # the epochs a training of today's design was expected to run, which the Training step no longer shows
-    ("expected_epochs", "it is a setting of today's design, which the window no longer trains"),
     # the finished training of an average an averaged training continues after, a pick
     ("continue_after", "it is a pick, not a setting"),
     ("recording", "it is a pick, not a setting"), ("recording_interval", "it is a pick, not a setting"),
@@ -373,14 +361,11 @@ def test_every_registered_key_is_allowed_or_refused_for_a_stated_reason():
     for key, reason in CLASSES.items():
         reasons.setdefault(reason, set()).add(key)
     assert {reason: len(keys) for reason, keys in reasons.items()} == {
-        "it is fixed by measurement": 2, "it belongs to the computer": 1, "it belongs to one run": 4,
+        "it belongs to the computer": 1, "it belongs to one run": 4,
         "it is a consent": 2, "it is a pick, not a setting": 14, "it is the folder the plan stands in": 1,
-        "it is a setting of today's design, which the window no longer trains": 5,
         "it is measured on the card for each training on sets of recordings": 2,
         "it is a size of the pass rule's checks, which decide a design only at their full sizes": 2,
         "it is not a setting of the inference steps": 8}
-    assert reasons["it is a setting of today's design, which the window no longer trains"] == {
-        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs"}
     assert reasons["it is a size of the pass rule's checks, which decide a design only at their full sizes"] == {
         "draws", "predictive_observations"}
     assert reasons["it is a pick, not a setting"] == {
@@ -486,7 +471,6 @@ def test_plan_text_writes_the_form_a_person_reads():
     pytest.param({("Model and options", "sets"): "none", ("Model and options", "learned"): False}, "", "learned",
                  id="no set and no learned part"),
     pytest.param({("Model and options", "sets"): "generic generic"}, "", "sets", id="a set named twice"),
-    pytest.param({("Model and options", "chi_k_pad"): 12}, "", "chi_k_pad", id="a setting of today's design"),
     pytest.param({("Training", "bounds"): "a.txt"}, "", "bounds", id="a setting under the wrong heading"),
     pytest.param({("Prior", "bounds"): "../a.txt"}, "", "bounds", id="a bounds name that leaves the folder"),
 ])
@@ -1325,8 +1309,7 @@ def test_a_plan_fills_the_checks_sizes_only_on_a_press(tmp_path, monkeypatch, st
         {"observations": 1000}, {"rows": 4096})
     assert seen == [], "a fill started a run"
     for held, reason in (("draws = 50", "it is a size of the pass rule's checks, which decide a design only at their "
-                                        "full sizes"),
-                         ("chi_k_pad = 12", "it is a setting of today's design, which the window no longer trains")):
+                                        "full sizes"),):
         name = held.split(" ")[0]
         _plan(folder, f"# Checks\nobservations = 600\n{held}\n", f"with_{name}")
         _choose(page, f"with_{name}")

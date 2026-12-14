@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pint
 
-from core import config          # live-read config.CHI_MODE / CHI_N_FREQS (avoid import-time snapshot)
+from core import config
 from .config import (
     SimConfig, detect_device,
     DT_EXP_S, T_MIN_EXP_S, T_MAX_EXP_S,
@@ -93,10 +93,6 @@ def load_and_validate_gt(cfg: SimConfig, cell_path: str) -> list:
     return cfg.inject_ground_truth(inits, param_vals, rescale_vals, forcing_vals)
 
 
-# Display-only SI unit hints, indexed by forcing param name (the GUI's drive fields).
-# DERIVED from config.FORCING_SI_UNITS, the authoritative conversion table, so the two cannot drift.
-INFERENCE_PROMPT_UNITS = config.FORCING_DISPLAY_UNITS
-
 # ── Units → conversion factors (standalone helper for the decoupled bounds/units path) ──────
 def units_to_factors(units: tuple) -> tuple[list[float], float]:
     """
@@ -126,20 +122,11 @@ def units_to_factors(units: tuple) -> tuple[list[float], float]:
 # ── Pure config cores (no prompts) — shared by `python -m core` and the GUI ────────────
 def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds_file: str = None, *,
                     bounds_dicts=None, units_override=None,
-                    chi_mode: bool | None = None, chi_n_freqs: int | None = None,
-                    chi_f0: float | None = None, chi_freq_bounds: tuple | None = None,
-                    chi_k_pad: int | None = None, chi_max_cycles: float | None = None,
-                    reparam_rotate: bool | None = None,
                     hw: "DeviceConfig | None" = None) -> SimConfig:
     """
     Build a bounds-only SimConfig (no prompts) from a chosen model + bounds file. Ground-truth values,
     initial conditions, and T_obs are filled later (only for simulated inference). Shared by
     the command-line tool (core/tool) and the GUI's SBI config form.
-
-    The chi(omega) knobs are explicit keyword args so a GUI can set them PER CONFIG; each falls back to
-    the live ``config.CHI_*`` module value when None (the command-line tool passes only chi_mode and
-    chi_n_freqs, and keeps this behaviour for the rest).
-    They are stored ON the config, so a posterior trained from it is self-describing.
 
     ``units_override`` DECLARES what the numbers in the bounds/cell files mean; it never converts them.
     Pass a path to a units file, or an iterable of unit tokens (e.g. ``("nm", "ms", "pN", "kHz")``).
@@ -151,9 +138,7 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
     so it is preserved verbatim.
 
     ``hw`` is the DeviceConfig to run on; None detects one. The GUI passes nothing and keeps
-    detect_device(); the command-line tool builds it from --device. It is not a cosmetic setting --
-    the device and dtype are part of the simulation identity (``SimulationIdentity.from_cfg`` records
-    both).
+    detect_device(); the command-line tool builds it from --device.
     """
     if (bounds_file is None) == (bounds_dicts is None):
         raise Refusal("make_sim_config needs exactly one of bounds_file or bounds_dicts.")
@@ -185,15 +170,6 @@ def make_sim_config(model: str, labels: list[str], state_dep_drift: bool, bounds
         rescale_params=rescale_params,
         force_params_dict=force_params_dict,
         units_dict=units_dict,
-        # multi-frequency chi(omega) conditioning; explicit arg wins, else the live module value
-        chi_mode=config.CHI_MODE if chi_mode is None else bool(chi_mode),
-        chi_n_freqs=config.CHI_N_FREQS if chi_n_freqs is None else int(chi_n_freqs),
-        chi_f0=config.CHI_F0 if chi_f0 is None else float(chi_f0),
-        chi_freq_bounds=(config.CHI_FREQ_BOUNDS if chi_freq_bounds is None
-                         else tuple(chi_freq_bounds)),
-        chi_k_pad=config.CHI_K_PAD if chi_k_pad is None else int(chi_k_pad),
-        chi_max_cycles=(config.CHI_MAX_CYCLES if chi_max_cycles is None else float(chi_max_cycles)),
-        reparam_rotate=(config.REPARAM_ROTATE if reparam_rotate is None else bool(reparam_rotate)),
         dt_exp=DT_EXP_S * s_to_cell,
         t_min_exp=T_MIN_EXP_S * s_to_cell,
         t_max_exp=T_MAX_EXP_S * s_to_cell,

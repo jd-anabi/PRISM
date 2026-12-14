@@ -2,8 +2,7 @@
 the class permanently -- ``from core.config import SimConfig`` keeps working everywhere).
 
 Every module-level constant is read as ``config.NAME`` -- a LIVE read, never a from-import
-snapshot -- so the chi default factories keep their read-at-construction semantics and a per-run
-assignment to ``core.config`` is still honoured here.
+snapshot -- so a per-run assignment to ``core.config`` is still honoured here.
 """
 import copy
 import os
@@ -51,32 +50,6 @@ class SimConfig:
     # which. Unit conversions go through get_unit_conversion_factor / freq_si_to_cell / the *_unit
     # properties, which match by DIMENSION rather than position.
 
-    # Multi-frequency susceptibility mode: replace the single-frequency forced conditioning with a
-    # K-frequency chi(omega) curve (see config.CHI_MODE). Threads like has_forcing; set at build time
-    # from config.CHI_MODE. Default False = the existing single-frequency / spontaneous pipeline.
-    # The three knobs are carried ON THE CONFIG (not read from the module at use time) so a config --
-    # and therefore a posterior trained from it -- is SELF-DESCRIBING: changing the global afterwards
-    # cannot silently reinterpret an existing run. default_factory reads the module value LIVE at
-    # construction, so the CLI still picks up config.CHI_* edits without passing anything.
-    chi_mode: bool = False
-    # chi_n_freqs is now "probes this OBSERVATION supplies" -- it no longer sets any width. chi_k_pad
-    # is the NETWORK's slot capacity and is what every width is derived from, so a posterior trained
-    # with K drawn over 2..12 loads against a config at chi_n_freqs = 4 or 9 with no guard loosened.
-    chi_n_freqs: int = field(default_factory=lambda: config.CHI_N_FREQS)
-    chi_k_pad: int = field(default_factory=lambda: config.CHI_K_PAD)
-    chi_f0: float = field(default_factory=lambda: config.CHI_F0)
-    chi_freq_bounds: tuple = field(default_factory=lambda: config.CHI_FREQ_BOUNDS)
-    # The lock-in duration ceiling, in drive cycles. On the config for the same reason as the band:
-    # it changes the logcyc a given recording reports, so a posterior trained under one ceiling and
-    # evaluated under another is reading a different observable.
-    chi_max_cycles: float = field(default_factory=lambda: config.CHI_MAX_CYCLES)
-
-    # Decorrelating Fisher rotation, carried per-config for the same reason as the chi knobs: consumers
-    # used to `from .config import REPARAM_ROTATE`, which snapshots at import and cannot be toggled at
-    # runtime. Reading it from the config makes a trained posterior self-describing about whether the
-    # rotation was intended (the posterior's manifest records the resulting V).
-    reparam_rotate: bool = field(default_factory=lambda: config.REPARAM_ROTATE)
-
     # Time / segmentation (legacy fallback fields; primary time setup uses dt_exp + T_obs)
     t_max: float = None
     dt: float = None
@@ -103,36 +76,6 @@ class SimConfig:
     # bounds grid leaves "bounds" absent. Read by core.artifacts.provenance.inputs_from_cfg so every
     # manifest names its inputs by path AND content hash.
     sources: dict = field(default_factory=dict)
-
-    def __post_init__(self):
-        """Reject a chi geometry that cannot be represented, AT CONFIG BUILD.
-
-        K > chi_k_pad has no valid packing, and the natural failure without this is a raise from
-        deep inside pack_probe_block on the FIRST batch -- i.e. after the prior has been built and
-        the training loop has started. Both numbers are named so the message says which knob to move.
-        """
-        if not self.chi_mode:
-            return
-        if not (2 <= int(self.chi_k_pad) <= config.CHI_K_MAX):
-            raise Refusal(
-                f"chi_k_pad={self.chi_k_pad} is out of range: it must be at least 2 and at most "
-                f"CHI_K_MAX={config.CHI_K_MAX}. It is the network's probe-slot capacity and is frozen into "
-                f"every posterior trained with it.", field="chi_k_pad")
-        if not (1 <= int(self.chi_n_freqs) <= int(self.chi_k_pad)):
-            raise Refusal(
-                f"chi_n_freqs={self.chi_n_freqs} probes cannot be packed into chi_k_pad="
-                f"{self.chi_k_pad} slots. Lower the probe count, or raise the pad (which invalidates "
-                f"posteriors trained at the current pad).", field="chi_n_freqs")
-        # The floor masks a probe; the ceiling shortens it. If they cross, the ceiling truncates
-        # every probe to under the floor and the packer masks the entire set -- an all-masked
-        # observation, which the experimental path refuses outright. That would surface as "every
-        # probe was masked" with nothing pointing at the two constants that closed on each other.
-        if not (float(self.chi_max_cycles) > config.CHI_MIN_CYCLES):
-            raise Refusal(
-                f"chi_max_cycles={self.chi_max_cycles} does not clear CHI_MIN_CYCLES={config.CHI_MIN_CYCLES}. "
-                f"The ceiling truncates a probe's lock-in and the floor masks it below that many "
-                f"cycles, so a ceiling at or under the floor masks every probe in every observation.",
-                field="chi_max_cycles")
 
     # --- Derived properties ---
     @property
@@ -367,30 +310,16 @@ class SimConfig:
 
     @property
     def observation_mode(self) -> str:
-        """Which of the THREE observation protocols this config describes.
+        """Which of the two observation protocols this config describes.
 
-          "spontaneous"  chi off, no drive     -- ONE passive trace. Groups A-F, Group G zero-padded;
-                                                  conditioning [S(49) | log T], S being the 41
-                                                  features and the 8 valid flags. f_scale is inert here
-                                                  (it only ever divides a force) so it should not be in
-                                                  the inferred set -- give such a cell a bounds file with
-                                                  neither a Forcing section nor f_scale.
-          "forced"       chi off, has_forcing  -- passive + ONE forced trace at the cell's own drive.
-                                                  Conditioning [S(49) | log T | forcing].
-          "chi"          chi on                -- passive + K single-tone forced traces. Conditioning
-                                                  [S(49, G=0) | log T | chi block, 6 channels x
-                                                  chi_k_pad slots]. The cell's own drive is IGNORED
-                                                  (chi probes at mult_k * measured Omega_0), so this
-                                                  is independent of has_forcing.
+          "spontaneous"  no drive    -- ONE passive trace. f_scale is inert here (it only ever divides a
+                                        force) so it should not be in the inferred set -- give such a
+                                        cell a bounds file with neither a Forcing section nor f_scale.
+          "forced"       has_forcing -- the cell's bounds file declares a Forcing section.
 
         The mode is chosen by which BOUNDS file is picked (has_forcing == "it declares a Forcing
-        section") plus the chi toggle. The three widths cannot collide (spontaneous adds no block, a
-        built-in drive declares at most five parameters, and the chi block is 6 x chi_k_pad columns, at
-        least 12, whatever K is), and loading refuses a posterior trained in another mode by the mode
-        its manifest records (``ArtifactStore.load_posterior``), before any shape is read.
+        section").
         """
-        if self.chi_mode:
-            return "chi"
         return "forced" if self.has_forcing else "spontaneous"
 
     @property

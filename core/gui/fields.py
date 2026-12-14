@@ -46,7 +46,6 @@ from core.refusals import FIELDS
 
 from . import keys
 
-_FIXED = "Fixed by measurement: it cannot be changed in the window."
 #: The row of the Inference page's table of recordings, grouped by drive.
 _TABLE = ("infer", "Recordings, grouped by drive")
 
@@ -116,15 +115,8 @@ CONTROL: dict[str, tuple[str | tuple[str, ...], str] | str | None] = {
     "posterior": ("training", "Saved posterior"),
     # the drive's phase at the first frame of a table of recordings
     "drive_phase": ("infer", "Drive phase at the first frame"),
-    # the kind of observation, its driven recordings, and the rotation: settings of today's design, which the window no
-    # longer trains
-    "chi_n_freqs": None, "chi_k_pad": None, "chi_max_cycles": None, "reparam_rotate": None,
-    "chi_f0": _FIXED,
-    "chi_freq_bounds": _FIXED,
     # a run plan: the thing to correct is the file, so the sentence names no box
     "plan": "Correct the file, then choose the plan again.",
-    # the expected epochs of today's training, which the window no longer trains
-    "expected_epochs": None,
     # the experiment a posterior is trained for, and what each recording is read by: the statistic sets and the learned
     # part, chosen in one row
     "experiment": ("model", "Experiment for training"),

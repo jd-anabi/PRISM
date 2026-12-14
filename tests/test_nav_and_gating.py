@@ -56,25 +56,6 @@ def _set_posterior_stub(id_="post1", name="dev_long"):
     from types import SimpleNamespace
     return SimpleNamespace(kind="posterior", id=id_, name=name, members=(), region=None,
                            manifest=SimpleNamespace(body={"mode": "sets"}, parents={}))
-def _chi_cfg(k=3, pad=12):
-    """Stub config that puts the Inference step in chi mode (mirrors the SimConfig fields it reads)."""
-    from core import config
-
-    class Cfg:
-        model = "NADROWSKI"
-        params_dict = {}
-        rescale_params = {}
-        force_params_dict = {}
-        has_forcing = False
-        chi_mode = True
-        chi_n_freqs = k
-        chi_k_pad = pad
-        chi_freq_bounds = config.CHI_FREQ_BOUNDS
-        chi_max_cycles = config.CHI_MAX_CYCLES
-        observation_mode = "chi"
-    return Cfg()
-
-
 def test_no_module_of_the_window_reaches_for_the_old_box_that_named_no_cause():
     """``_config_error`` -- the box that read "The configuration could not be built." over whatever it had caught,
     a blank number and a bug in the parser alike -- is gone from the run host, and no module under core/gui names
@@ -340,8 +321,6 @@ def test_inference_pickers_repoint_from_draft_and_config():
         rescale_params = {}
         force_params_dict = {}
         has_forcing = False   # mirrors SimConfig.has_forcing (empty force_params_dict)
-        chi_mode = False      # mirrors SimConfig.chi_mode
-        chi_k_pad = config.CHI_K_PAD    # mirrors SimConfig.chi_k_pad (probe-slot capacity)
         observation_mode = "spontaneous"
 
     install_config(inf, Cfg())
@@ -742,8 +721,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
         "frame_interval": "Set it in the 'Frame interval of every recording' box in step 5, Inference.",
         "drive_phase": "Set it in the 'Drive phase at the first frame' box in step 5, Inference.",
         "design": "Set it in the 'Design to simulate it at' box in step 5, Inference.",
-        "chi_f0": "Fixed by measurement: it cannot be changed in the window.",
-        "chi_freq_bounds": "Fixed by measurement: it cannot be changed in the window.",
         "experiment": "Set it in the 'Experiment for training' box in step 1, Model and options.",
         "sets": "Set it in the 'Statistic sets' box in step 1, Model and options.",
         "learned": "Set it in the 'Statistic sets' box in step 1, Model and options.",
@@ -772,9 +749,6 @@ def test_every_field_key_has_a_window_control_and_the_fix_sentences_name_it():
     assert gui_fields.ON_TRAINING_ALONE == set()
     assert {k for k, e in gui_fields.CONTROL.items() if e is None} == {
         "device",
-        # the kind of observation's driven recordings, the rotation and the expected epochs: settings of today's
-        # design, which the window no longer trains
-        "chi_n_freqs", "chi_k_pad", "chi_max_cycles", "reparam_rotate", "expected_epochs",
         # the frames of a call and of a batch, measured on the card for each training on sets of recordings
         "batch_frames", "call_frames",
         # the predictive check's sizes, which only the command line sets
@@ -877,15 +851,10 @@ def _settle(app):
         app.processEvents()
 
 
-def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
-    """The χ drive amplitude and band are MEASUREMENTS (config.py's CHI_F0 and CHI_FREQ_BOUNDS), not per-run choices:
-    there is no chi override. Step 1 shows neither, nor the
-    kind of observation, for the design it trains reads no frequency response, and a chain of loads applies no model of
-    today's design; no draft carries either, so make_sim_config takes config.py's values exactly as the command-line
-    tool does. The help names neither, and the config.py comment stops inviting the edit."""
-    from pathlib import Path
-    from core import config
-    from core.config import bounds_folder
+def test_step_one_shows_no_setting_of_todays_frequency_response_and_no_draft_carries_one():
+    """Step 1 shows neither the drive amplitude nor the band of today's frequency response, nor the kind of observation,
+    for the design it trains reads no frequency response, and a chain of loads applies no model of today's design; no
+    draft carries either, and the help names neither."""
     from core.gui.panels.inference.help_text import HELP
     from core.gui.session import ConfigDraft
     from tests._fixtures import qt_app
@@ -900,16 +869,8 @@ def test_the_chi_drive_and_band_stay_fixed_and_no_draft_carries_them():
                                              "longer trains")
     draft = ConfigDraft(model="NADROWSKI", experiment="")
     assert not hasattr(draft, "chi_f0") and not hasattr(draft, "chi_freq_bounds"), draft
-
-    bounds = bounds_folder("nadrowski") / "master.txt"
-    if bounds.exists():
-        cfg = draft.make_config(str(bounds))
-        assert cfg.chi_f0 == config.CHI_F0 and tuple(cfg.chi_freq_bounds) == tuple(config.CHI_FREQ_BOUNDS)
-
     # The help names neither: no form of the window shows them.
     assert not {"chi_f0", "chi_range"} & set(HELP)
-    src = Path(config.__file__).read_text(encoding="utf-8")
-    assert "TUNABLE per config in the Config tab" not in src, "config.py's CHI_F0 comment is stale"
 
 def test_the_config_tab_refuses_bad_units_at_the_click_and_dispatches_nothing(typed_listed):
     """At Apply, a bad box is a Refusal naming its field, told through _refusal (the shared question), and the session
@@ -3196,15 +3157,15 @@ def test_a_plan_fills_the_round_step_only_on_a_press(tmp_path, monkeypatch):
 
 def test_no_draft_field_of_todays_design_is_left():
     """Step 1's draft holds the model, the experiment, the statistic sets, the learned part and the units, and nothing
-    of today's design: no kind of observation, no slots, no lock-in limit and no rotation; the configuration it makes is
-    of the design on sets of recordings, its frequency response and its rotation off."""
+    of today's design: no kind of observation, no slots, no lock-in limit and no rotation; the configuration it makes
+    carries none of them either."""
     import dataclasses
     from core.gui.session import ConfigDraft
     from tests._fixtures import typed_cfg
     assert [field.name for field in dataclasses.fields(ConfigDraft)] == ["model", "experiment", "sets", "learned",
                                                                          "units_override"]
     cfg = typed_cfg()
-    assert (cfg.chi_mode, cfg.reparam_rotate) == (False, False)
+    assert not {"chi_mode", "chi_k_pad", "chi_max_cycles", "reparam_rotate"} & set(vars(cfg)), sorted(vars(cfg))
 
 
 def test_a_draft_names_its_experiment_and_a_model_no_registry_holds_is_refused(monkeypatch):
@@ -3234,9 +3195,7 @@ def test_a_draft_names_its_experiment_and_a_model_no_registry_holds_is_refused(m
 def test_no_page_reads_the_kind_of_observation_or_the_rotation():
     """No module of the window reads the kind of observation, its slots, its lock-in limit or the rotation off step 1's
     draft or its options, nor names the helper that read a rotation of today's design: a page of the window trains only
-    on sets of recordings. The four are named by the window only as the keys of the refusals it cannot answer, as the
-    configuration's builder is handed them off, and as the configuration a check of today's design was made on is
-    read for its record (a configuration's own attribute, never a draft's)."""
+    on sets of recordings."""
     root = Path(__file__).resolve().parents[1] / "core" / "gui"
     names = {"chi_mode", "chi_k_pad", "chi_max_cycles", "reparam_rotate"}
     found = []
@@ -3252,9 +3211,8 @@ def test_no_page_reads_the_kind_of_observation_or_the_rotation():
                 owner = node.value.attr if isinstance(node.value, ast.Attribute) else getattr(node.value, "id", "")
                 if owner != "cfg":
                     found.append(f"{where}:{node.lineno}: {owner}.{node.attr}")
-            elif isinstance(node, ast.Constant) and node.value in names and where != "fields.py":
+            elif isinstance(node, ast.Constant) and node.value in names:
                 found.append(f"{where}:{node.lineno}: {node.value!r}")
-    # the configuration a check of today's design was made on, read for its record by the screen's checks
-    allowed = {"screens/inference_screen.py: 'chi_mode'"}
-    left = [line for line in found if f"{line.split(':')[0]}: {line.split(': ', 1)[1]}" not in allowed]
-    assert left == [], left
+            elif isinstance(node, ast.keyword) and node.arg in names:
+                found.append(f"{where}:{node.lineno}: {node.arg}=")
+    assert found == [], found

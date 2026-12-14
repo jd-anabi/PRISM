@@ -95,11 +95,6 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     Field("cell", "the cell file", None),
     Field("units", "the units", None),
     Field("drive_phase", "the drive phase", None),
-    Field("chi_n_freqs", "the number of chi probe frequencies", "6"),                  # CHI_N_FREQS
-    Field("chi_k_pad", "the number of chi probe slots", "12"),                         # CHI_K_PAD
-    Field("chi_max_cycles", "the chi lock-in ceiling, in cycles", "64.0"),             # CHI_MAX_CYCLES
-    Field("chi_f0", "the chi drive amplitude (fixed by measurement)", None),
-    Field("chi_freq_bounds", "the chi frequency band (fixed by measurement)", None),
     Field("device", "the compute device", "auto"),                                     # --device
     Field("model", "the model", None),
     Field("observation", "the observation", None),
@@ -108,11 +103,9 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # the artifact browser: the artifact a browse action acts on, and its note
     Field("artifact", "the artifact", None),
     Field("note", "the note", None),
-    # a run plan (core/plans.py): the file to correct, and the three settings a plan holds that no stage's
-    # rule names. None has a default: a plan's own sentences say what a setting left out means.
+    # a run plan (core/plans.py): the file to correct. No default: a plan's own sentences say what a setting left
+    # out means.
     Field("plan", "the plan", None),
-    Field("reparam_rotate", "the rotation", None),
-    Field("expected_epochs", "the expected number of epochs", None),
     # an experiment file (core/experiments.py): the thing to correct is the file, for its own problems and for a
     # condition or a channel the model cannot take
     Field("experiment", "the experiment file", None),
