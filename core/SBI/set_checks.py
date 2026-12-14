@@ -19,8 +19,7 @@ follow, over the observations read:
       observation its own truth and time scale (``paired_difference``): the mean of the differences and its standard
       error, and whether the mean lies beyond ``ERRORS`` of them. A difference whose log densities are not both finite
       is left out of it and counted.
-Neither is a verdict of the posterior: the record says what each found. The hybrid representation's step check
-(core/SBI/hybrid_training.py) is its own, and unchanged.
+Neither is a verdict of the posterior: the record says what each found.
 
 THE CLASSIFIER (``told_apart``). The pairs are split in two halves at random; a classifier is trained on each half and
 scored on the other, both ways, so that every pair is scored once and the scored representations are twice the pairs.

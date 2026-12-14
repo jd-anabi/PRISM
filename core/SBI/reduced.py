@@ -1,8 +1,9 @@
-"""What the trainer reads of each recording: a ``Reduced``, a pass's recordings simulated and reduced on the card by the
+"""What the network reads of each recording: a ``Reduced``, a pass's recordings simulated and reduced on the card by the
 trainer's simulation call (core/SBI/training_rows.py), or recordings a caller already held reduced by the same code, and
-read by the network and the trainer (core/SBI/hybrid.py, core/SBI/hybrid_training.py).
+read by the network and its in-distribution check (core/SBI/hybrid.py) and by the set records' element spread
+(core/SBI/set_records.py).
 
-A module of its own, which imports nothing of PRISM, so that the network and the trainer read it without importing the
+A module of its own, which imports nothing of PRISM, so that the network reads it without importing the
 trainer's simulation call, through which the drives of an experiment are reached. Nothing here writes a file; of the
 front ends, only the command line's ``sets`` family (core/tool/sets.py) reaches this module, through the set records,
 and the window does not yet.

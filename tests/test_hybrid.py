@@ -1,9 +1,7 @@
-"""The hybrid representation (core/SBI/hybrid.py) and its trainer (core/SBI/hybrid_training.py): the network that reads
-a recording's standardised trace, its offset and log scale and the chosen statistic sets' numbers; the scaling it holds;
-the trainer and its evaluation; and the two checks.
+"""The hybrid representation (core/SBI/hybrid.py): the network that reads a recording's standardised trace, its offset
+and log scale and the chosen statistic sets' numbers; the scaling it holds; and the in-distribution check.
 
-WHAT THESE LOCK DOWN, on synthetic rows (an AR(1) recording whose coefficient is the parameter, 1,000 frames, a few
-hundred rows), on the processor unless marked:
+WHAT THESE LOCK DOWN, on synthetic rows, on the processor:
     * The flat input holds each row's trace, then its numbers, then its offset and its log scale; the network reads every
       part of it, at 1,000 frames and at 60,000, into a representation 32 wide; without its learned part it reads the
       numbers, the offset and the log scale alone; a choice with nothing to read, and a scaling of another width, are
@@ -11,57 +9,38 @@ hundred rows), on the processor unless marked:
     * The scaling clips each input at its 0.1 and 99.9 percentiles over the finite rows, as numpy computes them, and
       standardises it by the clipped values' mean and standard deviation (one of 0 read as 1); the network holds it in
       buffers alone, which no training step moves and a loaded state replaces; with no finite row it is refused.
-    * A tiny training learns the parameter: the held-out log density stands above the prior's, and the network handed
-      back is the one inside the flow, every weight of it moved. A training repeats itself from its seed, bit for bit on
-      the processor, and leaves the caller's generators as they were.
-    * The recipe: the learning rate halves after its epochs without an improvement, a halving counted once a pass has
-      run at its rate, the training stops on its patience and its best state is restored, the wall-clock cap stops it
-      and says so, counting from the call's start, the making of fresh rows included; fresh rows are asked for once a
-      pass, the last pass's let go first, their rows that are not finite dropped and counted every pass, and a fixed
-      set's counted once.
-    * The evaluation: a row's log density is the flow's, less the z-scoring's log spread; coverage and narrowing as
-      defined, on draws whose coverage is known.
-    * The step check passes at chance and fails on a shift. The in-distribution check: held-out Gaussian
-      representations' squared distances average their width and an outlier is flagged; an input beyond the training
-      range is flagged by its excursion, which the clipping hides from the representation; a number constant over the
-      training rows is measured one unit wide, so a flag's rare value neither lies infinitely far nor blinds the
-      threshold; a threshold that cannot be finite is said in a warning; the spread reads finite rows only; a finite
-      row whose score is not finite lies infinitely far; and a covariance that cannot be inverted is refused.
-    * What the trainer reads of a recording is a module of its own: the network and the trainer import and annotate
-      with it, and neither brings in the row maker.
+    * The in-distribution check: held-out Gaussian representations' squared distances average their width and an
+      outlier is flagged; an input beyond the training range is flagged by its excursion, which the clipping hides from
+      the representation; a number constant over the training rows is measured one unit wide, so a flag's rare value
+      neither lies infinitely far nor blinds the threshold; a threshold that cannot be finite is said in a warning; the
+      spread reads finite rows only; a finite row whose score is not finite lies infinitely far; and a covariance that
+      cannot be inverted is refused.
+    * What the network reads of a recording is a module of its own: the network imports and annotates with it, and
+      neither it nor the flow's builder brings in the row maker.
 
 Nothing here writes a file.
 """
 import dataclasses
-import gc
 import logging
 import math
 import subprocess
 import sys
 import typing
-import weakref
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
 from core import rng
-from core.SBI import hybrid_training
 from core.SBI.hybrid import HybridEmbedding, Scaling, distances, excursions, fit_scaling, fit_spread, pack
-from core.SBI.hybrid_training import FLOW, Recipe, Rows, Trained, evaluate, log_densities, step_check, train
 from core.SBI.reduced import Reduced
 
 _REPO = Path(__file__).resolve().parents[1]
 _CPU = torch.device("cpu")
 _FRAMES = 1_000
-# The coefficient's box: the prior is uniform on it.
+# The coefficients' box.
 _LOW, _HIGH = 0.1, 0.9
-# A small flow for the trainings on the processor: the trainer runs the same code at any size.
-_SMALL_FLOW = dict(model="nsf", hidden_features=32, num_transforms=2, num_bins=8)
-_TINY = Recipe(batch=64, max_epochs=3, wall_s=600.0)
-_INFO = {"epochs", "best_val", "minutes", "stop", "trainable_params", "lr_halvings", "dropped", "passes"}
 
 
 # ── the rows ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -107,35 +86,6 @@ def _rows_of(reduced: Reduced, keep: torch.Tensor) -> Reduced:
     return Reduced(**{field.name: getattr(reduced, field.name)[keep] for field in dataclasses.fields(Reduced)})
 
 
-def _lag_one(recorded: torch.Tensor) -> torch.Tensor:
-    """Each recording's autocorrelation at a lag of one frame, as one number a row: (rows, 1)."""
-    x = recorded.double() - recorded.double().mean(dim=1, keepdim=True)
-    return ((x[:, 1:] * x[:, :-1]).sum(dim=1) / (x * x).sum(dim=1))[:, None]
-
-
-def _coefficients(count: int, seed: int) -> tuple[torch.Tensor, Reduced]:
-    """``count`` coefficients drawn uniformly in the box, and their recordings reduced, each with its autocorrelation at
-    a lag of one frame as its one number."""
-    phi = _LOW + (_HIGH - _LOW) * torch.rand(count, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
-    recorded = _ar1(phi, _FRAMES, seed + 1)
-    return phi, _reduced(recorded, _lag_one(recorded))
-
-
-@pytest.fixture(scope="module")
-def ar1():
-    """Training, validation and held-out rows of the AR(1) model, the coefficient z-scored by the training rows' mean
-    and standard deviation, and that z-scoring's log spread."""
-    (phi, training), (phi_v, validation), (phi_t, test) = (_coefficients(count, seed)
-                                                           for count, seed in ((384, 0), (128, 100), (256, 200)))
-    mean, sd = phi.mean(), phi.std()
-
-    def theta(values):
-        return ((values - mean) / sd).float()[:, None]
-
-    return SimpleNamespace(training=Rows(theta(phi), training), validation=Rows(theta(phi_v), validation),
-                           test=Rows(theta(phi_t), test), log_sd_sum=float(torch.log(sd)))
-
-
 def _embedding(reduced: Reduced, *, learned: bool = True, seed: int = 0) -> HybridEmbedding:
     """A network for ``reduced``'s rows, its scaling fitted on them, its weights drawn from a seed of its own."""
     with rng.seeded(seed, _CPU):
@@ -150,11 +100,6 @@ def _wide(width: int) -> Scaling:
                    std=torch.ones(columns))
 
 
-def _without_minutes(info: dict) -> dict:
-    """How a training went, but for how long it took."""
-    return {key: value for key, value in info.items() if key != "minutes"}
-
-
 class _Leading(torch.nn.Module):
     """A stand-in for a trained network whose representation is its input's first ``width`` columns, a row's trace's
     first frames: Gaussian when the traces are."""
@@ -165,24 +110,6 @@ class _Leading(torch.nn.Module):
 
     def forward(self, x):
         return x[:, :self.width]
-
-
-class _KnownFlow(torch.nn.Module):
-    """A stand-in for a trained estimator whose density and draws are known: the log density of the coordinates given
-    a row is minus half their sum of squares plus the row's log scale (its last input), and each row's draws are
-    ``draws`` (samples, coordinates), the same for every row."""
-
-    def __init__(self, draws: torch.Tensor | None = None):
-        super().__init__()
-        self.draws = draws
-
-    def log_prob(self, input, condition):
-        return -0.5 * (input ** 2).sum(dim=-1) + condition[:, -1]
-
-    def sample(self, sample_shape, condition):
-        (samples,) = sample_shape
-        assert samples == self.draws.shape[0], (samples, self.draws.shape)
-        return self.draws[:, None, :].expand(samples, condition.shape[0], -1).clone()
 
 
 # ── the network ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -353,321 +280,6 @@ def test_the_embedding_reads_its_scaling_from_its_buffers_alone():
     copies = [name for module in network.modules() for name, value in vars(module).items()
               if isinstance(value, Scaling)]
     assert copies == [], copies
-
-
-# ── the trainer ───────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_a_tiny_training_learns_the_parameter(ar1):
-    """A tiny training on a few hundred rows: the held-out log density of the coefficient stands well above the prior's
-    (uniform on its box); the network the training hands back is the one inside its flow, and its every weight moved in
-    training, its scaling the one it was built with (an sbi that copied the network into the flow would leave the one
-    handed back untrained, and the checks that read it, the step check and the spread, reading an untrained network);
-    the training says how it went."""
-    embedding = _embedding(ar1.training.reduced)
-    lo = embedding.lo.clone()
-    first = [p.detach().clone() for p in embedding.parameters()]
-    recipe = Recipe(batch=64, max_epochs=40, halve_after=3, stop_after=6, wall_s=600.0)
-    trained = train(embedding, ar1.training, ar1.validation, recipe=recipe, seed=1, flow=_SMALL_FLOW, device="cpu")
-    density = log_densities(trained, ar1.test, ar1.log_sd_sum)
-    prior = -math.log(_HIGH - _LOW)
-    assert density.shape == (256,) and bool(torch.isfinite(density).all())
-    assert float(density.mean()) > prior + 1.0, (float(density.mean()), prior)
-    assert any(module is trained.embedding for module in trained.estimator.modules())
-    assert all(not torch.equal(p, q) for p, q in zip(trained.embedding.parameters(), first))
-    assert torch.equal(trained.embedding.lo, lo)
-    info = trained.info
-    assert set(info) == _INFO
-    assert info["stop"] in ("patience", "max_epochs") and 1 <= info["epochs"] <= 40
-    assert info["passes"] == 0 and info["dropped"] == 0 and math.isfinite(info["best_val"])
-    assert info["trainable_params"] == sum(p.numel() for p in trained.estimator.parameters() if p.requires_grad)
-    assert info["trainable_params"] > sum(p.numel() for p in embedding.parameters())
-
-
-def test_a_training_repeats_itself_from_its_seed(ar1):
-    """Two trainings from one seed, their networks built alike, end in the same state, bit for bit on the processor,
-    after the same epochs; a training from another seed ends elsewhere; and a training leaves the caller's torch and
-    numpy generators as it found them."""
-    def trained(seed):
-        return train(_embedding(ar1.training.reduced), ar1.training, ar1.validation, recipe=_TINY, seed=seed,
-                     flow=_SMALL_FLOW, device="cpu")
-
-    torch_state, numpy_state = torch.get_rng_state(), np.random.get_state()
-    first, second, other = trained(3), trained(3), trained(4)
-    assert torch.equal(torch.get_rng_state(), torch_state)
-    assert np.array_equal(np.random.get_state()[1], numpy_state[1])
-    a, b, c = (t.estimator.state_dict() for t in (first, second, other))
-    assert a.keys() == b.keys() and all(torch.equal(a[key], b[key]) for key in a)
-    assert not all(torch.equal(a[key], c[key]) for key in a)
-    assert _without_minutes(first.info) == _without_minutes(second.info)
-
-
-def test_the_learning_rate_halves_and_the_training_stops_on_its_patience(ar1, monkeypatch):
-    """A validation loss scripted to improve twice and then never again (the third epoch's gain short of the least
-    improvement): the learning rate halves after each five epochs without an improvement, and the training stops after
-    twenty, its best loss the second epoch's."""
-    scripted = iter([1.0, 0.9, 0.9 - 0.5e-4] + [0.95] * 40)
-    rates = []
-    real = hybrid_training._one_pass
-
-    def recorded(estimator, optimizer, *rest):
-        rates.append(optimizer.param_groups[0]["lr"])
-        return real(estimator, optimizer, *rest)
-
-    monkeypatch.setattr(hybrid_training, "_one_pass", recorded)
-    monkeypatch.setattr(hybrid_training, "_validation_loss", lambda *_args: next(scripted))
-    trained = train(_embedding(ar1.training.reduced, learned=False), ar1.training, ar1.validation,
-                    recipe=Recipe(batch=64, max_epochs=100, wall_s=600.0), seed=2, flow=_SMALL_FLOW, device="cpu")
-    info = trained.info
-    assert (info["stop"], info["epochs"], info["lr_halvings"], info["best_val"]) == ("patience", 22, 3, 0.9)
-    assert rates == [1e-3] * 7 + [5e-4] * 5 + [2.5e-4] * 5 + [1.25e-4] * 5
-
-
-@pytest.mark.parametrize("stopped", ["max_epochs", "wall_clock"])
-def test_lr_halvings_count_only_halvings_a_pass_used(ar1, monkeypatch, stopped):
-    """A halving of the learning rate counts once a pass has run at the rate it set. A validation loss scripted to
-    improve once and never again halves the rate after the sixth pass: a training stopped there, by its count of passes
-    or by its wall-clock cap (a clock that moves a hundred seconds a pass), reports no halving, the halved rate never
-    used; one stopped a pass later, that pass run at the halved rate, reports one."""
-    now, rates = [1000.0], []
-    real = hybrid_training._one_pass
-
-    def recorded(estimator, optimizer, *rest):
-        rates.append(optimizer.param_groups[0]["lr"])
-        now[0] += 100.0
-        return real(estimator, optimizer, *rest)
-
-    monkeypatch.setattr(hybrid_training, "_one_pass", recorded)
-    monkeypatch.setattr(hybrid_training, "time", SimpleNamespace(perf_counter=lambda: now[0]))
-    for passes, halvings in ((6, 0), (7, 1)):
-        rates.clear()
-        scripted = iter([1.0] * passes)
-        monkeypatch.setattr(hybrid_training, "_validation_loss", lambda *_args: next(scripted))
-        cap = (dict(max_epochs=passes, wall_s=1e9) if stopped == "max_epochs"
-               else dict(max_epochs=100, wall_s=100.0 * passes - 50.0))
-        trained = train(_embedding(ar1.training.reduced, learned=False), ar1.training, ar1.validation,
-                        recipe=Recipe(batch=64, halve_after=5, stop_after=100, **cap), seed=2, flow=_SMALL_FLOW,
-                        device="cpu")
-        info = trained.info
-        assert (info["stop"], info["epochs"], info["lr_halvings"]) == (stopped, passes, halvings), info
-        assert rates == [1e-3] * 6 + [5e-4] * (passes - 6), rates
-
-
-def test_the_best_state_is_restored(ar1, monkeypatch):
-    """A validation loss scripted to be best at the second epoch and worse after it: the training stops on its
-    patience, three epochs later, and hands back the state it had after the second epoch, not the last."""
-    scripted = iter([3.0, 1.0, 2.0, 2.0, 2.0])
-    states = []
-
-    def scripted_loss(estimator, *_rest):
-        states.append({key: value.detach().clone() for key, value in estimator.state_dict().items()})
-        return next(scripted)
-
-    monkeypatch.setattr(hybrid_training, "_validation_loss", scripted_loss)
-    trained = train(_embedding(ar1.training.reduced, learned=False), ar1.training, ar1.validation,
-                    recipe=Recipe(batch=64, stop_after=3, halve_after=100, max_epochs=50, wall_s=600.0), seed=2,
-                    flow=_SMALL_FLOW, device="cpu")
-    assert (trained.info["stop"], trained.info["epochs"], trained.info["best_val"]) == ("patience", 5, 1.0)
-    final = trained.estimator.state_dict()
-    assert all(torch.equal(final[key], states[1][key]) for key in final)
-    assert not all(torch.equal(states[4][key], states[1][key]) for key in final)
-
-
-def test_the_wall_clock_cap_stops_and_says_so(ar1, monkeypatch, caplog):
-    """A clock that moves a hundred seconds a pass, and a cap of 250 s: the training stops after its third epoch, says
-    that the cap stopped it in its record and its information, and counts its time from the call's start."""
-    now = [1000.0]
-    real = hybrid_training._one_pass
-
-    def slow(*args):
-        now[0] += 100.0
-        return real(*args)
-
-    monkeypatch.setattr(hybrid_training, "_one_pass", slow)
-    monkeypatch.setattr(hybrid_training, "time", SimpleNamespace(perf_counter=lambda: now[0]))
-    with caplog.at_level(logging.INFO, logger="core.SBI.hybrid_training"):
-        trained = train(_embedding(ar1.training.reduced, learned=False), ar1.training, ar1.validation,
-                        recipe=Recipe(batch=64, halve_after=100, stop_after=100, max_epochs=100, wall_s=250.0),
-                        seed=2, flow=_SMALL_FLOW, device="cpu")
-    assert (trained.info["stop"], trained.info["epochs"], trained.info["minutes"]) == ("wall_clock", 3, 5.0)
-    warned = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
-    assert len(warned) == 1 and "wall-clock cap of 250 s" in warned[0], warned
-
-
-def test_the_wall_clock_cap_counts_the_making_of_fresh_rows(ar1, monkeypatch):
-    """The cap counts from the call's start, the making of fresh rows included: a call for a pass's rows that takes
-    200 s and a pass that takes 100 s, against a cap of 250 s, stop the training after its first epoch, 300 s in. A cap
-    counted from after the first pass's rows were made would stop it after its second epoch, and one blind to the rows'
-    making after its third."""
-    now = [1000.0]
-    real = hybrid_training._one_pass
-
-    def slow(*args):
-        now[0] += 100.0
-        return real(*args)
-
-    def fresh(k):
-        now[0] += 200.0
-        return ar1.training
-
-    monkeypatch.setattr(hybrid_training, "_one_pass", slow)
-    monkeypatch.setattr(hybrid_training, "time", SimpleNamespace(perf_counter=lambda: now[0]))
-    trained = train(_embedding(ar1.training.reduced, learned=False), fresh, ar1.validation,
-                    recipe=Recipe(batch=64, halve_after=100, stop_after=100, max_epochs=100, wall_s=250.0),
-                    seed=2, flow=_SMALL_FLOW, device="cpu")
-    info = trained.info
-    assert (info["stop"], info["epochs"], info["passes"], info["minutes"]) == ("wall_clock", 1, 1, 5.0)
-
-
-def test_fresh_rows_are_asked_for_once_a_pass(ar1, monkeypatch):
-    """A training handed a call for its rows asks it once a pass, with the pass's place from 0, and trains each pass on
-    that pass's rows, read without those that are not finite; it counts the passes made and every row it dropped,
-    the validation's among them."""
-    def spoiled(rows: Rows, count: int) -> Rows:
-        finite = rows.reduced.finite.clone()
-        finite[:count] = False
-        return Rows(rows.theta, dataclasses.replace(rows.reduced, finite=finite))
-
-    passes = [spoiled(ar1.training, k) for k in range(4)]
-    asked, handed = [], []
-
-    def fresh(k):
-        asked.append(k)
-        return passes[k]
-
-    real = hybrid_training._one_pass
-
-    def recorded(estimator, optimizer, rows, read, *rest):
-        handed.append((rows, read.clone()))
-        return real(estimator, optimizer, rows, read, *rest)
-
-    monkeypatch.setattr(hybrid_training, "_one_pass", recorded)
-    trained = train(_embedding(ar1.training.reduced, learned=False), fresh, spoiled(ar1.validation, 2),
-                    recipe=Recipe(batch=64, max_epochs=4, wall_s=600.0), seed=2, flow=_SMALL_FLOW, device="cpu")
-    assert asked == [0, 1, 2, 3]
-    assert [rows for rows, _read in handed] == passes
-    for k, (_rows, read) in enumerate(handed):
-        assert torch.equal(read, torch.arange(k, 384)), k
-    assert (trained.info["passes"], trained.info["epochs"], trained.info["dropped"]) == (4, 4, 0 + 1 + 2 + 3 + 2)
-
-
-def test_fresh_rows_of_the_last_pass_are_let_go_before_the_next_are_made(ar1):
-    """A training on fresh rows holds no pass's rows when it asks for the next pass's: the two would sit in pinned
-    memory together, each in a block torch rounds up to a power of two. Each pass's rows are new here, and gone
-    (collected) when the next pass's are asked for."""
-    made = []
-
-    def fresh(k):
-        if made:
-            gc.collect()
-            assert made[-1]() is None, f"pass {k - 1}'s rows were still held when pass {k}'s were asked for"
-        reduced = ar1.training.reduced
-        rows = Rows(ar1.training.theta.clone(), dataclasses.replace(reduced, traces=reduced.traces.clone()))
-        made.append(weakref.ref(rows))
-        return rows
-
-    train(_embedding(ar1.training.reduced, learned=False), fresh, ar1.validation,
-          recipe=Recipe(batch=64, max_epochs=3, wall_s=600.0), seed=2, flow=_SMALL_FLOW, device="cpu")
-    assert len(made) == 3
-
-
-def test_the_rows_of_a_fixed_set_that_are_not_finite_are_counted_once(ar1):
-    """A fixed set's rows that are not finite are dropped from every pass and counted once, beside the validation's;
-    fresh rows are counted every pass (``test_fresh_rows_are_asked_for_once_a_pass``)."""
-    def spoiled(rows: Rows, count: int) -> Rows:
-        finite = rows.reduced.finite.clone()
-        finite[:count] = False
-        return Rows(rows.theta, dataclasses.replace(rows.reduced, finite=finite))
-
-    trained = train(_embedding(ar1.training.reduced, learned=False), spoiled(ar1.training, 5),
-                    spoiled(ar1.validation, 2), recipe=Recipe(batch=64, max_epochs=3, wall_s=600.0), seed=2,
-                    flow=_SMALL_FLOW, device="cpu")
-    assert (trained.info["epochs"], trained.info["passes"], trained.info["dropped"]) == (3, 0, 5 + 2)
-
-
-# ── the evaluation ────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_log_density_is_shifted_by_the_log_spread():
-    """A row's held-out log density is the flow's log density of its coordinates given its own input, less the
-    z-scoring's log spread, in the rows' order; a row that is not finite is not read, and has none (NaN)."""
-    rows = 6
-    generator = torch.Generator().manual_seed(7)
-    reduced = _reduced(torch.randn((rows, 40), generator=generator, dtype=torch.float64) * torch.arange(1.0, 7.0)[:, None])
-    finite = reduced.finite.clone()
-    finite[2] = False
-    test = Rows(torch.randn((rows, 2), generator=generator), dataclasses.replace(reduced, finite=finite))
-    trained = Trained(estimator=_KnownFlow(), embedding=None, info={})
-    at_zero, shifted = log_densities(trained, test, 0.0), log_densities(trained, test, 1.75)
-    want = -0.5 * (test.theta.double() ** 2).sum(dim=1) + reduced.log_scale.double()
-    assert at_zero.shape == (rows,) and at_zero.dtype == torch.float64
-    assert torch.allclose(at_zero[finite], want[finite], atol=1e-5)
-    assert torch.allclose(at_zero[finite] - shifted[finite], torch.full((rows - 1,), 1.75, dtype=torch.float64))
-    assert bool(torch.isnan(at_zero[~finite]).all()) and bool(torch.isnan(shifted[~finite]).all())
-
-
-def test_coverage_and_narrowing_as_defined():
-    """Draws whose coverage is known, every fifth finite test row calibrated: the first parameter's truths lie at the
-    fractions (k + 0.25) / 100 of its draws, so each central interval covers exactly its level; the second's lie beyond
-    every draw, so none covers it. Each parameter's narrowing is its draws' mean spread; the log density's mean, median
-    and error over the test's batches are the finite rows'."""
-    samples, rows = 400, 500
-    grid = (torch.arange(samples, dtype=torch.float32) + 0.5) / samples
-    draws = torch.stack([grid, 2.0 * grid], dim=1)
-    theta = torch.full((rows, 2), 10.0)                          # rows not calibrated: beyond every draw
-    k = torch.arange(100, dtype=torch.float32)
-    theta[::5, 0] = (4 * k + 1) / samples
-    theta[::5, 1] = 5.0
-    generator = torch.Generator().manual_seed(8)
-    reduced = _reduced(torch.randn((rows, 40), generator=generator, dtype=torch.float64))
-    finite = reduced.finite.clone()
-    finite[rows - 1] = False                                     # the last row: not a calibrated one
-    test = Rows(theta, dataclasses.replace(reduced, finite=finite))
-    batch_ids = torch.arange(rows) // 100
-    trained = Trained(estimator=_KnownFlow(draws), embedding=None, info={})
-    result = evaluate(trained, test, batch_ids=batch_ids, log_sd_sum=0.5, names=["a", "b"], n_samples=samples, seed=0)
-
-    levels = ("0.5", "0.8", "0.9", "0.95")
-    assert {level: result["coverage"][level]["a"] for level in levels} == pytest.approx(
-        {"0.5": 0.5, "0.8": 0.8, "0.9": 0.9, "0.95": 0.95})
-    assert {level: result["coverage"][level]["b"] for level in levels} == {level: 0.0 for level in levels}
-    assert result["coverage_abs_error_mean"] == pytest.approx((0.5 + 0.8 + 0.9 + 0.95) / 8)
-    assert result["coverage90_min"] == 0.0
-    spread = float(grid.std())
-    assert result["narrowing"] == pytest.approx({"a": spread, "b": 2 * spread}, rel=1e-5)
-
-    density = (-0.5 * (theta.double() ** 2).sum(dim=1) + reduced.log_scale.double() - 0.5)[:rows - 1]
-    means = torch.stack([density[batch_ids[:rows - 1] == b].mean() for b in range(5)])
-    assert result["n_test"] == rows - 1
-    assert result["logp_mean"] == pytest.approx(float(density.mean()), rel=1e-6)
-    assert result["logp_median"] == pytest.approx(float(density.median()), rel=1e-6)
-    assert result["logp_se_batches"] == pytest.approx(float(means.std() / math.sqrt(5)), rel=1e-5)
-    assert result["log_densities"].shape == (rows,) and bool(torch.isnan(result["log_densities"][rows - 1]))
-    assert torch.allclose(result["log_densities"][:rows - 1], density, atol=1e-4)
-
-
-# ── the step check ────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_step_check_passes_at_chance_and_fails_on_a_shift():
-    """The same parameter rows' representations at the clock's step and at half of it: two sets drawn alike pass, a
-    classifier telling them apart no better than chance within three binomial errors; the same set twice reads 0.5
-    exactly; a set shifted by one standard deviation fails. Beside it, the mean log density at each step."""
-    rows, frames, width = 400, 16, 8
-    generator = torch.Generator().manual_seed(9)
-    theta = torch.randn((rows, 2), generator=generator)
-
-    def at(seed: int, shift: float, log_scale: float) -> Rows:
-        traces = torch.randn((rows, frames), generator=torch.Generator().manual_seed(seed)) + shift
-        return Rows(theta, _by_hand(traces, torch.zeros(rows), torch.full((rows,), log_scale), torch.empty((rows, 0))))
-
-    trained = Trained(estimator=_KnownFlow(), embedding=_Leading(width), info={})
-    alike = step_check(trained, at(1, 0.0, 0.0), at(2, 0.0, 0.25), seed=0)
-    n = 2 * rows
-    assert (alike["n"], alike["se"]) == (n, math.sqrt(0.25 / n))
-    assert alike["passed"] and abs(alike["accuracy"] - 0.5) <= 3 * alike["se"], alike
-    density = float((-0.5 * (theta.double() ** 2).sum(dim=1)).mean())
-    assert alike["logp_at_step"] == pytest.approx(density, abs=1e-5)
-    assert alike["logp_at_half"] == pytest.approx(density + 0.25, abs=1e-5)
-    same = step_check(trained, at(1, 0.0, 0.0), at(1, 0.0, 0.0), seed=0)
-    assert same["accuracy"] == 0.5 and same["passed"]
-    shifted = step_check(trained, at(1, 0.0, 0.0), at(2, 1.0, 0.0), seed=0)
-    assert not shifted["passed"] and shifted["accuracy"] > 0.5 + 3 * shifted["se"], shifted
-    assert step_check(trained, at(1, 0.0, 0.0), at(2, 1.0, 0.0), seed=0) == shifted
 
 
 # ── the in-distribution check ─────────────────────────────────────────────────────────────────────────────────────────
@@ -859,35 +471,12 @@ def test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left():
         fit_spread(embedding, training, nothing)
 
 
-# ── on the card ───────────────────────────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.gpu
-def test_a_tiny_training_runs_on_the_card(ar1):
-    """A tiny training on the card with the recipe's own flow, its rows in pinned memory as a pass leaves them: it runs,
-    its network and flow on the card, and learns the parameter; its evaluation draws on the card, and its spread is
-    fitted there."""
-    def pinned(rows: Rows) -> Rows:
-        return Rows(rows.theta, dataclasses.replace(rows.reduced, traces=rows.reduced.traces.pin_memory()))
-
-    training, validation, test = pinned(ar1.training), pinned(ar1.validation), pinned(ar1.test)
-    embedding = _embedding(training.reduced)
-    trained = train(embedding, training, validation, recipe=Recipe(batch=64, max_epochs=30, halve_after=3,
-                                                                   stop_after=6, wall_s=300.0),
-                    seed=1, flow=FLOW, device="cuda")
-    assert all(p.is_cuda for p in trained.estimator.parameters()) and embedding.lo.is_cuda
-    result = evaluate(trained, test, batch_ids=torch.arange(256) // 64, log_sd_sum=ar1.log_sd_sum, names=["phi"],
-                      n_samples=100, seed=0)
-    assert result["n_test"] == 256 and result["logp_mean"] > -math.log(_HIGH - _LOW) + 1.0, result
-    assert 0.0 < result["narrowing"]["phi"] < 0.5
-    spread = fit_spread(trained.embedding, training.reduced, validation.reduced)
-    assert bool(torch.isfinite(distances(trained.embedding, test.reduced, spread)).all())
-
-
 # ── what the network reads ────────────────────────────────────────────────────────────────────────────────────────────
 def test_reduced_imports_without_the_row_maker():
-    """What the trainer reads of a recording (``Reduced``) is a module of its own, which the row maker hands back and
-    the network and the trainer import and annotate with: a fresh interpreter that imports it, the network and the
-    trainer holds neither the row maker nor the recordings call, through which the drives of an experiment are reached;
-    and the annotations of the network's and the trainer's readers of a recording name it."""
+    """What the network reads of a recording (``Reduced``) is a module of its own, which the row maker hands back and
+    the network imports and annotates with: a fresh interpreter that imports it, the network and the flow's builder
+    holds neither the row maker nor the recordings call, through which the drives of an experiment are reached; and
+    the annotations of the network's readers of a recording name it."""
     probe = ("import sys\n"
              "import core.SBI.reduced, core.SBI.hybrid, core.SBI.hybrid_training\n"
              "print(sorted(name for name in ('core.SBI.training_rows', 'core.SBI.recordings', 'core.drives')\n"
@@ -899,4 +488,3 @@ def test_reduced_imports_without_the_row_maker():
     assert training_rows.Reduced is reduced.Reduced
     for reader in (hybrid.fit_scaling, hybrid.pack, hybrid.distances, hybrid.excursions):
         assert typing.get_type_hints(reader)["reduced"] is reduced.Reduced, reader.__name__
-    assert typing.get_type_hints(hybrid_training.Rows)["reduced"] is reduced.Reduced

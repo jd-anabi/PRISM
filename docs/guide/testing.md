@@ -125,13 +125,13 @@ and the session guards).
     kernel: 8 in
     `tests/test_statistic_sets.py`, 5 in
     `tests/test_driven_numbers.py`, 10 in `tests/test_statistics_graphs.py`, 29 in
-    `tests/test_training_rows.py`, 1 in `tests/test_hybrid.py`, 23 in `tests/test_set_simulation.py`,
+    `tests/test_training_rows.py`, 23 in `tests/test_set_simulation.py`,
     10 in `tests/test_set_encoder.py`, 12 in `tests/test_set_training.py`, 2 in
     `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`, 1 in
     `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 2 in
     `tests/test_set_pass_rule.py`, 4 in `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`,
     1 in `tests/test_set_card.py` and 2 in `tests/test_set_prior.py`
-    ([The representation's card tests](#the-representations-card-tests)); 191 in all, in twenty-one
+    ([The representation's card tests](#the-representations-card-tests)); 190 in all, in twenty
     suites;
   - `display`: needs a real screen, and is skipped offscreen. In PowerShell,
     `$env:QT_QPA_PLATFORM = "windows"; python -m pytest -m display; Remove-Item Env:QT_QPA_PLATFORM`
@@ -310,10 +310,9 @@ and the session guards).
   the caller's order and the reduction of recordings a caller holds; a pass that reads no set; what
   is not finite; what is refused or raised before anything is spent, a time scale too short for its
   stride among it; and the memory, a pass's one credit inside a training batch among it.
-  `tests/test_hybrid.py` (30 tests, 1 of them on the card): the network, its scaling, the trainer,
-  the evaluation and the two checks, on synthetic rows of an autoregressive recording whose
-  coefficient is the parameter, and what the trainer reads of a recording imported without the
-  trainer's simulation call. `tests/test_set_simulation.py` (29
+  `tests/test_hybrid.py` (15 tests): the network, its scaling and the in-distribution check, on
+  synthetic rows, and what the network reads of a recording imported without the trainer's
+  simulation call; it runs nothing on the card. `tests/test_set_simulation.py` (29
   tests, 23 of them on the card): the set simulation call for the typed 3D model on its master box,
   six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, with measurement noise, reading the generic set and today's features; a part as
@@ -1190,11 +1189,11 @@ round step's round, with each kept training's Resume and each average's Continue
 [The set encoder](science.md#the-set-encoder), [The set trainer](architecture.md#the-set-trainer)),
 and nothing the card smoke gate runs reaches them; the command line's card test of them,
 [sets smoke](command-line.md#sets-smoke) (`core/tool/sets.py`), runs them end to end. Their card
-tests are the 117 gpu-marked tests of their seventeen suites, the card test's own among them, which run
+tests are the 116 gpu-marked tests of their sixteen suites, the card test's own among them, which run
 inside every fast gate when a card is present. After touching one of the nineteen, or
 `core/tool/sets.py`, `core/Solvers/nvrtc.py`, `core/Solvers/fused.py` or `core/SBI/recordings.py`,
 which they run on the card, run them alone, from the repository root:
-`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_hybrid.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_prior.py -q`.
+`python -m pytest -m gpu tests/test_statistic_sets.py tests/test_driven_numbers.py tests/test_statistics_graphs.py tests/test_training_rows.py tests/test_set_simulation.py tests/test_set_encoder.py tests/test_set_training.py tests/test_set_inference.py tests/test_set_calibration.py tests/test_set_predictive.py tests/test_set_checks.py tests/test_set_pass_rule.py tests/test_set_rounds.py tests/test_set_average.py tests/test_set_card.py tests/test_set_prior.py -q`.
 
 - `tests/test_statistic_sets.py`, 8: on the card, the generic set's two kernels compiled and loaded,
   with no warning record (a source that stopped compiling would leave torch's operations computing
@@ -1234,9 +1233,6 @@ which they run on the card, run them alone, from the repository root:
   function, the refusals of a divisor, a time scale and a shape, the guard, a time scale too short for
   its stride refused as the guard refuses, a part's peak within its count, the halving, one credit a
   pass, inside a training batch too, and one row that does not fit.
-- `tests/test_hybrid.py`, 1: a tiny training on the card with the recipe's own flow, its rows in
-  pinned memory as a pass leaves them, its evaluation drawing on the card and its spread fitted
-  there.
 - `tests/test_set_simulation.py`, 23: the set simulation call for the typed 3D model on its master
   box, six rows of the development family's designs at 240 and 480 frames: a batch the same however
   memory cuts it, reading the generic set and today's features (two tests); a part as long as the

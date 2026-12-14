@@ -4,7 +4,7 @@ conditioned on; the scaling the network holds; and the check of whether a record
 trained on.
 
 WHAT IT READS. Recordings reduced as the trainer's simulation call reduces them: a ``Reduced``, which lives in a module
-of its own (core/SBI/reduced.py) so that this module and the trainer read it without importing that call (through it
+of its own (core/SBI/reduced.py) so that this module reads it without importing that call (through it
 the drives of an experiment are reached, and they are reached from the recordings' path alone). Each row holds its
 trace, the recording less its mean over its standard deviation; its offset, the mean; its log scale, the log of the
 deviation; the chosen sets' numbers, in the order chosen; and whether all of these are finite. ``pack`` lays the rows a

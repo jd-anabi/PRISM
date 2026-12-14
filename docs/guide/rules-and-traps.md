@@ -1016,15 +1016,12 @@ the window's Training, Checks, Inference and Narrowing round steps.
   (`generic_set._standardised` zeroes it before the generic set computes anything, and the
   features' function hands today's code zeros in its place and makes its row NaN after); the
   trainer's call marks a row not finite when a frame, its offset, its log scale or a number is not
-  (`reduced.Reduced.finite`); and the scaling, the spread, the trainer and the evaluation read
-  finite rows alone, the trainer counting each row it drops (`Trained.info["dropped"]`), each refusing
+  (`reduced.Reduced.finite`); and the scaling and the spread read finite rows alone, each refusing
   with a `ValueError` a set with none to read. Pinned by
   `tests/test_statistic_sets.py::test_a_non_finite_recording_gives_a_row_of_nan`,
   `tests/test_training_rows.py::test_a_recording_that_blows_up_is_marked_not_finite`,
   `::test_a_constant_recording_is_marked_not_finite`,
-  `tests/test_hybrid.py::test_fresh_rows_are_asked_for_once_a_pass` (each pass's rows that are not
-  finite dropped and counted, the validation's among them),
-  `::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left` and
+  `tests/test_hybrid.py::test_the_scaling_ignores_non_finite_rows_and_refuses_when_none_are_left` and
   `::test_the_spread_reads_finite_rows_only_and_refuses_when_none_are_left`.
 - **The inputs' excursion check stands behind the clipping.** The clipping maps an input beyond the
   training rows' range to the range's edge, so a recording whose amplitude lies outside the box,
@@ -1230,15 +1227,6 @@ What a seed buys, and on which devices, is in
   the rotation in its header; a narrowing round reuses its parent's
   ([Training-cache flags](command-line.md#training-cache-flags)). The card
   drill is in [The card smoke gate](testing.md#the-card-smoke-gate).
-- **A hybrid training repeats itself only when its network was built alike.**
-  `core.SBI.hybrid_training.train` seeds torch's and numpy's generators for the call (the flow's
-  own first weights, whatever a call for fresh rows draws) and puts them back after, and draws each
-  pass's order from a generator of its own, seeded alike; but the hybrid network draws its own
-  first weights when the caller builds it, before the call: built under no seed, two trainings from
-  one seed start apart and end apart, with nothing to say why. No guard in the code: build the
-  network under the seed too (`core.rng.seeded`), as
-  `tests/test_hybrid.py::test_a_training_repeats_itself_from_its_seed` does. On the card a training
-  does not repeat bit for bit even so.
 - **`torch.save` of a view writes the whole storage.** A row slice of a preallocated buffer is
   already contiguous, so `.contiguous()` does not help; without `.clone()` every cache commit would
   write the whole multi-GiB buffer, which shows only as slow checkpointing. Guard:

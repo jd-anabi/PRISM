@@ -271,9 +271,8 @@ when it holds nothing but a docstring.
   joined with the chosen sets' numbers, the offset and the log scale; its frozen scaling (`Scaling`,
   `fit_scaling`), read back from the network's buffers; the flat input it reads (`pack`); and the
   in-distribution check (`Spread`, `fit_spread`, `distances`, `excursions`).
-- `hybrid_training.py`: a posterior trained with the hybrid network as its flow's embedding (`train`,
-  `Recipe`, `Rows`, `Trained`, `FLOW`, the flow built by `build_flow`), its evaluation on held-out
-  rows (`evaluate`, `log_densities`) and the step check (`step_check`).
+- `hybrid_training.py`: the flow a set posterior is trained with (`FLOW`, sbi's neural spline flow)
+  and its building on an embedding handed in (`build_flow`, which `set_records.build_networks` calls).
 - `Priors/prior.py`: `Prior`, the stability-screened prior: a global census of the box, a random
   walk inside the box that densifies it (`_walk`, shared by every model), HDBSCAN, then a Gaussian
   mixture (`construct_prior`).
@@ -1630,7 +1629,7 @@ Six modules build a new way for a posterior to read one spontaneous recording of
 generic set's code in the second), and `core.SBI.statistics_graphs`, the same numbers with the
 generic set's computed on the card by captured graphs; `core.SBI.training_rows`, a
 training's rows simulated and reduced on the card; `core.SBI.hybrid`, the network and its checks;
-and `core.SBI.hybrid_training`, the trainer, its evaluation and the step check. The command line's
+and `core.SBI.hybrid_training`, the flow a posterior is trained with. The command line's
 [sets](command-line.md#sets) family reaches them, through the set modules built on them, and so do
 the window's steps ([The window](#the-window), "The set path"); none writes a file, and the suites run them
 ([The representation's card tests](testing.md#the-representations-card-tests)). What they compute,
@@ -1642,7 +1641,7 @@ The trainer's call reaches the drives
 of an experiment, and the one file under `core/` that imports it is the set trainer, which draws its
 pass keys as the call does ([The fused simulator](#the-fused-simulator) says why that is held), so
 the `Reduced` it returns lives in a module of its own (`core/SBI/reduced.py`, which imports nothing of PRISM), which the
-network and the trainer import and annotate with
+network imports and annotates with
 (`tests/test_hybrid.py::test_reduced_imports_without_the_row_maker`).
 
 - **A statistic set** (`statistic_sets.StatisticSet`) is a name; a version, raised by hand when what
@@ -1915,45 +1914,11 @@ network and the trainer import and annotate with
   training the representations are computed 1,024 rows at a time, the network in evaluation mode for
   them and put back as it was, and the scores in double precision on the processor. Why there are two
   parts is in [The hybrid representation](science.md#the-hybrid-representation).
-- **The trainer** (`hybrid_training.train`) trains sbi's neural spline flow (`FLOW`: 128 hidden
-  features, 8 transforms, 10 bins), built by `posterior_nn` with the network as its embedding and no
-  standardisation of its own (`build_flow`), on the processor from the first 512 finite rows of the
-  first pass, then moved to the device. It trains on the coordinates the caller hands it
-  (`Rows.theta`: the latent box coordinates, z-scored by constants the caller fixes), by its
-  `Recipe`: Adam at 1e-3 over every parameter of the flow and the network; each pass in an order
-  drawn anew from a generator of the training's own, in batches of 2,048 rows, each batch's gradients
-  clipped to a norm of 5; the validation loss after each pass; the learning rate halved after 5
-  passes without an improvement of more than 1e-4 since the last improvement or halving, a halving
-  counted (`Trained.info["lr_halvings"]`) once a pass has run at its rate, one made after the last
-  pass not (`tests/test_hybrid.py::test_lr_halvings_count_only_halvings_a_pass_used`); and a stop
-  after 20 passes without an improvement, after 1,000 passes, or at the wall-clock cap (3,300 s by
-  default), counted from the call's start, fresh
-  rows' making included, and read after each pass, so that a training may run past it by up to a
-  pass, a stop there said in a warning record; at the end the best state is put back. The rows are a
-  fixed set (`Rows`), read each pass in a new order, or a call that makes each pass's rows, called
-  with the pass's place from 0 (fresh rows), the last pass's rows let go before the next pass's are
-  asked for, so that the trainer holds no two passes' rows at once; a caller that hands back the
-  rows it fitted its scaling on, as the first pass's, still holds them while pass 1's are made. A row
-  that is not finite (a frame, its offset, its log scale, a number or a coordinate) is dropped from
-  its pass and from the validation, and counted (`Trained.info["dropped"]`: a fixed set's once,
-  fresh rows' every pass); a pass or a validation with no finite row is a `ValueError`. Torch's
-  and numpy's generators are seeded for the call (`core.rng.seeded`) and put back after it; a training
-  repeats itself, bit for bit on the processor, when its network was built alike, the network's first
-  weights being drawn when the caller builds it; on the card a training does not repeat bit for bit.
-- **The evaluation** (`evaluate`, `log_densities`), on a test's finite rows: each row's held-out log
-  density, less the z-scoring's log spread (the sum of the logs of the standard deviations the
-  coordinates were divided by); their mean, their median, and the mean's standard error over the
-  test's batches, a batch's rows sharing a time scale; and, on every fifth finite row, 500 draws of
-  the posterior by default: each parameter's coverage at 0.5, 0.8, 0.9 and 0.95, the share of rows
-  whose truth lies within the central interval of that mass; the mean of the coverages' distances
-  from their levels; the least coverage at 0.9; and each parameter's narrowing, the draws' standard
-  deviation averaged over the rows.
-- **The step check** (`step_check`) reads the same parameter rows, simulated at the clock's step and
-  at half of it (a `step_divisor` of 2), through the trained network, on the rows finite at both
-  steps, and trains a small classifier (two hidden layers of 64, by Adam for 200 passes) on one half
-  of the rows to tell the two steps apart, scoring it on the other half, both ways, on the processor.
-  It passes when the accuracy is at most 0.5 plus three binomial errors at chance; beside it stands
-  the mean log density of the same rows at each step.
+- **The flow** (`hybrid_training.FLOW`, `build_flow`) is sbi's neural spline flow (128 hidden
+  features, 8 transforms, 10 bins), built by `posterior_nn` with an embedding handed in and no
+  standardisation of its own, on the processor, then moved to the device. A set posterior's flow is
+  built so with no embedding of its own, conditioned on the set encoder's representation
+  (`set_records.build_networks`; [The set trainer](#the-set-trainer)).
 
 ## The set simulation call
 
