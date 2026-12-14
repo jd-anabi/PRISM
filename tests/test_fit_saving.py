@@ -9,6 +9,17 @@ Here: the two generations of the state and what a torn save leaves readable, the
 lock seen from this process and from another, and each digest of the identity with the first difference between two of
 them; the code the trainer on sets of recordings keeps as it finishes loading; a stop before any pass was kept, and the
 kept training's log. The training on sets of recordings saves through these (tests/test_set_training.py).
+
+And the session a training keeps its fit through (``fit_state.FitSession``; the set trainer's is
+``set_fit_state.SetFitSession``), on a set training's session made here and handed each pass as the trainer hands it: a
+save that fails is warned and the training goes on, from the first pass on; a log that cannot be written leaves each
+pass saved and is warned of once; a newest state that cannot be read is set aside and the pass before it resumed; a
+resume is refused while another handle holds the lock, and for a record gone since it was listed; a kept training
+marked as one that cannot be resumed keeps its files and lets its lock go; a posterior that cannot be written leaves the
+finished training kept and unlocked, and one written removes it; a stop is kept with how it stopped, and the listing
+says it; a resumed training clears the stop an earlier process recorded at its first save, and resumes from the last
+good pass after failed saves; the fit's time is read off the monotonic clock; a name given by hand lasts through the
+passes saved after it.
 """
 import ast
 import copy
@@ -24,6 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -31,9 +43,11 @@ import torch
 import sbi
 from core import config, runs
 from core.Helpers import file_manager
+from core.refusals import Refusal
 from core.SBI import fit_state
 from core.SBI.fit_state import (SBI_TRAINER_FILES, STATE, STATE_PREV, Difference, FitLock, code_digests,
                                 first_difference, libraries, load_state, running, save_state, trainer_files_digest)
+from core.SBI.set_fit_state import DESIGN, SetFitSession, kept_set_fits
 from tests._fixtures import calls_that_speak, code_only, run_by
 
 
@@ -470,3 +484,246 @@ def test_every_refusal_of_a_simulation_set_that_no_longer_matches_is_of_the_one_
     assert raised and all(isinstance(n.exc, ast.Call) and ast.unparse(n.exc.func) == "CheckpointMismatch"
                           for n in raised), [ast.unparse(n) for n in raised]
 
+
+# ── a kept training's session: its saves, its failures and its stops ────────────────────────────────────────────
+def _session(store):
+    """A set training's session as the set trainer makes one, before its fit begins: the parts of its identity known
+    then (the settings and the network's shape come with the first pass)."""
+    identity = {"design": DESIGN, "prior": "p", "family": {}, "sets": [], "simulator": "s", "clock": "c", "code": {},
+                "libraries": {}, "kernel": {}}
+    return SetFitSession(store, identity=identity, region=None, posterior_name="post", note="kept", cfg=None,
+                         config={"model": "M"}, parents={}, fingerprints={})
+
+
+def _pass(n: int, *, started: "float | None" = None):
+    """The trainer's hand-over of pass ``n``: the pass's snapshot (its validation losses so far, falling, and a
+    tensor of its own) and the fit's start, stamped ``started`` on the computer's clock (now when None)."""
+    snapshot = {"passes": n, "summary": {"validation_loss": [1.0 / k for k in range(1, n + 1)]},
+                "weights": torch.full((3,), float(n))}
+    start = {"started": time.time() if started is None else started, "settings": {"seed": 1}, "network": "net"}
+    return lambda: (snapshot, start)
+
+
+def _reopen(store, fit_id: str, path: Path) -> SetFitSession:
+    """The kept training ``fit_id`` in ``path`` reopened to be resumed, as the listing hands it to a resume."""
+    return SetFitSession.reopen(store, SimpleNamespace(id=fit_id, path=path), cfg=None)
+
+
+def _warned(caplog) -> list:
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+
+def _body(store, fit_id: str) -> dict:
+    return store.get("fit", fit_id).body
+
+
+_FULL = OSError(28, "No space left on device")
+
+
+def test_a_save_that_fails_is_warned_and_the_training_goes_on(store, monkeypatch, caplog):
+    """A save that fails (a full disk, a file another program holds) is warned and never stops the training: one that
+    fails before any pass is kept keeps nothing, and the next pass saves into the same folder; one that fails later
+    leaves the kept training at its last good pass, says so on its record, and the next save that goes through clears
+    it."""
+    caplog.set_level(logging.INFO, logger="core")
+    session, real, failing = _session(store), fit_state.save_state, set()
+
+    def save(path, state):
+        if state["passes"] in failing:
+            raise _FULL
+        return real(path, state)
+
+    monkeypatch.setattr(fit_state, "save_state", save)
+    failing.add(1)
+    session.save_pass(_pass(1))
+    assert (session.id, session.passes) == (None, 0)
+    session.save_pass(_pass(2))
+    assert session.passes == 2 and len(list(session.path.parent.iterdir())) == 1, "a failed first save left a folder"
+    failing.add(3)
+    session.save_pass(_pass(3))
+    assert session.passes == 2 and _body(store, session.id)["save_error"] == (
+        f"the last save failed (OSError: {_FULL}); the kept training stands at pass 2")
+    session.save_pass(_pass(4))
+    body = _body(store, session.id)
+    assert (body["save_error"], body["progress"]["passes"], load_state(session.path)["passes"]) == (None, 4, 4)
+    assert _warned(caplog) == [f"[fit] the last save failed: OSError: {_FULL}; nothing is kept yet.",
+                               f"[fit] the last save failed: OSError: {_FULL}; the kept training stands at pass 2."]
+    session.stopped(KeyboardInterrupt())
+
+
+def test_a_log_that_cannot_be_written_leaves_each_pass_saved_and_is_warned_once(store, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="core")
+    session = _session(store)
+
+    def unwritable():
+        raise PermissionError(13, "The process cannot access the file", "log.txt")
+
+    monkeypatch.setattr(session, "_write_log", unwritable)
+    for n in (1, 2, 3):
+        session.save_pass(_pass(n))
+    assert session.passes == 3 and _body(store, session.id)["progress"]["passes"] == 3
+    (warned,) = _warned(caplog)
+    assert warned.startswith("[fit] could not write the kept training's log after pass 1 (PermissionError") and \
+        warned.endswith("); the pass is saved, and the next pass tries the log again."), warned
+    session.stopped(KeyboardInterrupt())
+
+
+def test_a_newest_state_that_cannot_be_read_is_set_aside_and_the_pass_before_it_resumed(store, caplog):
+    """The newest state torn by something outside the save (a disk fault, a hand) is read past: the resume starts from
+    the pass before it, and says so. The reopen moves nothing; the first save moves the unreadable file aside, under a
+    name no reader reads, before it saves, so the save's rotation never renames it over the last good pass."""
+    caplog.set_level(logging.INFO, logger="core")
+    session = _session(store)
+    for n in (1, 2):
+        session.save_pass(_pass(n))
+    session.stopped(KeyboardInterrupt())
+    path, fit_id = session.path, session.id
+    (path / STATE).write_bytes(b"torn")
+    resumed = _reopen(store, fit_id, path)
+    assert resumed.passes == 1 and torch.equal(resumed.resume_pair[1]["weights"], torch.full((3,), 1.0))
+    assert _warned(caplog) == [f"[fit] the newest saved pass of the kept training {fit_id} could not be read; it "
+                               f"resumes from the pass before it, pass 1."]
+    assert (path / STATE).read_bytes() == b"torn", "the reopen moved a file"
+    resumed.save_pass(_pass(2))
+    assert (path / "state.unreadable.pt").read_bytes() == b"torn"
+    assert load_state(path)["passes"] == 2 and _body(store, fit_id)["progress"]["processes"] == 2
+    resumed.stopped(KeyboardInterrupt())
+
+
+def test_a_resume_is_refused_while_another_handle_holds_the_lock_and_for_a_record_gone_since(store):
+    session = _session(store)
+    session.save_pass(_pass(1))
+    path, fit_id = session.path, session.id
+    with pytest.raises(Refusal) as refused:
+        _reopen(store, fit_id, path)
+    assert (refused.value.field, str(refused.value)) == (
+        "resume_fit", f"The kept training {fit_id} is being trained by a running process.")
+    assert running(path), "the refused reopen let the training's lock go"
+    session.stopped(KeyboardInterrupt())
+    assert not running(path)
+    store.delete("fit", fit_id)
+    with pytest.raises(Refusal) as refused:
+        _reopen(store, fit_id, path)
+    assert str(refused.value) == f"There is no kept training with the id {fit_id!r} in the store."
+
+
+def test_a_kept_training_marked_as_one_that_cannot_be_resumed_keeps_its_files_and_lets_its_lock_go(store):
+    session = _session(store)
+    for n in (1, 2):
+        session.save_pass(_pass(n))
+    session.stopped(KeyboardInterrupt())
+    path, fit_id = session.path, session.id
+    files = {p.name: p.read_bytes() for p in path.iterdir() if p.name != "manifest.json"}
+    resumed = _reopen(store, fit_id, path)
+    assert running(path)
+    resumed.mark_unresumable("its rows no longer give the kept fit")
+    assert not running(path)
+    body = _body(store, fit_id)
+    assert body["unresumable"] == "its rows no longer give the kept fit"
+    assert fit_state.state_word(path, body) == "cannot be resumed"
+    assert {p.name: p.read_bytes() for p in path.iterdir() if p.name != "manifest.json"} == files
+    with pytest.raises(Refusal) as refused:
+        _reopen(store, fit_id, path)
+    assert str(refused.value) == f"The kept training {fit_id} cannot be resumed: its rows no longer give the kept fit."
+
+
+def test_a_posterior_that_cannot_be_written_leaves_its_finished_training_kept_and_unlocked(store):
+    """The fit ended, and the posterior's write failed: the record is kept as finished, its lock let go, and the note
+    the stage's error carries names it. A posterior written removes the record."""
+    session = _session(store)
+    for n in (1, 2):
+        session.save_pass(_pass(n))
+    session.finished()
+    session.stopped(_FULL)
+    path, fit_id = session.path, session.id
+    body = _body(store, fit_id)
+    assert not running(path) and body["complete"] is True
+    assert (body["stopped"]["on_purpose"], body["stopped"]["reason"]) == (False, f"OSError: {_FULL}")
+    assert fit_state.state_word(path, body) == "finished"
+    note = session.kept_note()
+    assert (note.id, note.passes, note.resumed, note.saved_here, note.processes) == (fit_id, 2, False, True, 1)
+    written = _session(store)
+    written.save_pass(_pass(1))
+    written.finished()
+    written.done("post")
+    assert not written.path.exists() and [row.id for row in store.list("fit")] == [fit_id]
+
+
+@pytest.mark.parametrize("stop, word, reason", [
+    (KeyboardInterrupt(), "kept when stopped", "KeyboardInterrupt"),
+    (RuntimeError("the card\n fell over"), "stopped unexpectedly", "RuntimeError: the card fell over"),
+], ids=["on purpose", "by a failure"])
+def test_a_stop_is_kept_with_how_it_stopped_and_the_listing_says_it(store, stop, word, reason):
+    session = _session(store)
+    session.save_pass(_pass(1))
+    session.stopped(stop)
+    body = _body(store, session.id)
+    assert (body["stopped"]["on_purpose"], body["stopped"]["reason"]) == (word == "kept when stopped", reason)
+    assert fit_state.state_word(session.path, body) == word
+    (listed,) = kept_set_fits(store)
+    assert (listed.id, listed.state, listed.stopped_on_purpose, listed.stop_reason, listed.passes, listed.processes) \
+        == (session.id, word, word == "kept when stopped", reason, 1, 1)
+
+
+def test_a_resumed_training_clears_the_old_stop_at_its_first_save_and_resumes_after_failed_saves(store, monkeypatch):
+    """A resumed training that saves no pass leaves the record as it found it: the earlier stop still describes it. Its
+    first save clears that stop, so a process killed after it reads as stopped unexpectedly. A training whose later
+    saves failed resumes from its last good pass."""
+    session, real = _session(store), fit_state.save_state
+    session.save_pass(_pass(1))
+    with monkeypatch.context() as patch:
+        patch.setattr(fit_state, "save_state", lambda path, state: (_ for _ in ()).throw(_FULL))
+        session.save_pass(_pass(2))
+    session.stopped(RuntimeError("boom"))
+    path, fit_id = session.path, session.id
+    assert _body(store, fit_id)["save_error"] == (
+        f"the last save failed (OSError: {_FULL}); the kept training stands at pass 1")
+    unsaved = _reopen(store, fit_id, path)
+    assert unsaved.passes == 1
+    unsaved.stopped(KeyboardInterrupt())
+    assert _body(store, fit_id)["stopped"]["reason"] == "RuntimeError: boom"
+    resumed = _reopen(store, fit_id, path)
+    assert fit_state.save_state is real
+    resumed.save_pass(_pass(2))
+    body = _body(store, fit_id)
+    assert (body["stopped"], body["save_error"], body["progress"]["passes"], body["progress"]["processes"]) == (
+        None, None, 2, 2)
+    resumed._release()                                   # the process dies without a word
+    assert fit_state.state_word(path, _body(store, fit_id)) == "stopped unexpectedly"
+
+
+def test_the_fits_time_is_read_off_the_monotonic_clock(store, monkeypatch):
+    """The fit's start is stamped on the computer's clock and read onto the monotonic clock once, at the first save;
+    after that a setting of the computer's clock moves nothing. A resumed training counts the earlier processes' time
+    from its record."""
+    real = time.time
+    session = _session(store)
+    session.save_pass(_pass(1, started=real() - 5.0))
+    first = _body(store, session.id)["progress"]["wall_seconds"]
+    assert 5.0 <= first < 6.0, first
+    monkeypatch.setattr(fit_state.time, "time", lambda: real() - 7200.0)   # the clock set back two hours
+    session.save_pass(_pass(2, started=real() - 5.0))
+    second = _body(store, session.id)["progress"]["wall_seconds"]
+    assert first <= second < first + 1.0 and first <= session.wall_seconds() < first + 1.0, (first, second)
+    session.stopped(KeyboardInterrupt())
+    resumed = _reopen(store, session.id, session.path)
+    assert resumed.wall_seconds() == second
+    resumed.stopped(KeyboardInterrupt())
+
+
+def test_a_kept_training_renamed_keeps_its_name_through_the_passes_saved_after(store):
+    """A kept training named through the store (Records, or ``artifacts`` on the command line) keeps that name: every
+    pass a resume saves rewrites the record's body and keeps who began it, its name among them, in the folder the
+    record was moved to under it."""
+    session = _session(store)
+    session.save_pass(_pass(1))
+    session.stopped(KeyboardInterrupt())
+    fit_id = session.id
+    assert store.rename("fit", fit_id, "kept_by_hand").name == "kept_by_hand"
+    folder = store.path("fit", fit_id)
+    resumed = _reopen(store, fit_id, folder)
+    resumed.save_pass(_pass(2))
+    resumed.stopped(KeyboardInterrupt())
+    record = store.get("fit", fit_id)
+    assert (record.name, record.body["progress"]["passes"], record.body["posterior_name"]) == ("kept_by_hand", 2, "post")
+    assert store.path("fit", fit_id) == folder
