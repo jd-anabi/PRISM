@@ -178,7 +178,7 @@ SIM_VRAM_CEILING_GIB = 0.0
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RESOURCES_ROOT = Path(os.environ.get("PRISM_RESOURCES") or (REPO_ROOT / "Resources"))
 # The folder of every model's folder. Each model's inputs are in Resources/Models/<model>/, the folder
-# named for the model in lower case: its model file (a model of one's own; the built-ins have none),
+# named for the model in lower case: its model file,
 # units.txt, and the folders bounds/, cells/, plans/ and experiments/. The functions below name them
 # and read MODELS_PATH when they are called, so a test moves every input by rebinding this one name.
 MODELS_PATH = RESOURCES_ROOT / "Models"
@@ -258,17 +258,11 @@ def artifacts_root() -> Path:
     return Path(os.environ.get("PRISM_ARTIFACTS") or (REPO_ROOT / "Artifacts"))
 
 
-# === PARAMETER LABELS (for plotting) ===
-HOPF_LABELS = [r"$\mu$", r"$\beta$", r"$\sigma_x$", r"$\sigma_y$"]
-BP_LABELS = [r"$\tau_{hb}$", r"$\tau_m$", r"$\tau_{gs}$", r"$\tau_t$",
-             r"$C_{min}$", r"$S_{min}$", r"$S_{max}$", r"$Ca^2_m$", r"$Ca^2_{gs}$",
-             r"$U_{gs,\ max}$", r"$\Delta G$", r"$k_{gs, \text{ ratio}}$",
-             r"$\chi_{hb}$", r"$\chi_a$", r"$x_c$", r"$\eta_{hb}$", r"$\eta_{a}$"]
-NADROWSKI_LABELS = [r"$\kappa$", r"$\tilde{\lambda}$", r"$\varphi$", r"$\tilde{\tau}$", r"$\tilde{\tau}_c$",
-                    r"$S$", r"$\Delta \tilde{G}$", r"$\beta$", r"$N$", r"$\tilde{T}$"]
-
-VALID_MODELS = ["BP", "NADROWSKI", "HOPF"]
-VALID_LABELS = [BP_LABELS, NADROWSKI_LABELS, HOPF_LABELS]
+# === THE REGISTERED MODELS ===
+# The names of the models of one's own the registry holds, and each one's labels, in two parallel lists its
+# readers index together: core.registry appends a model to both as it registers it and takes it out of both.
+VALID_MODELS = []
+VALID_LABELS = []
 
 # === FORCING PARAMETER UNITS (single source of truth) ===
 # SI unit per forcing-parameter name, used to convert an experimenter's values into cell-file units.
@@ -354,7 +348,7 @@ REPARAM_LOG_PARAMS = []   # ALL-LINEAR box. Log-scaling
 
 # === TRANSIENT (Case A: clip initial conditions settling) ===
 TRANSIENT_ND_UNITS = 100  # ND time units of transient to discard; ~20 e-folds of the slowest
-                          # bounded mode (tau_c up to ~5.0) in ND Nadrowski cell files.
+                          # bounded mode (tau_c up to ~5.0) in the typed 3D model's ND cell files.
 
 # === PRIOR STABILITY SCREENING ===
 STABILITY_SWEEP_ND_UNITS = 1000  # ND time units used to screen parameter stability during

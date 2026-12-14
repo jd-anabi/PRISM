@@ -177,6 +177,9 @@ and the session guards).
   and the migration of versions 1 to 3, the save, which writes version 4) and the model builder, its
   read-only opening among them; it also holds tests of the program's look, its icons, its start and
   the requests a run makes of Windows, its seven display-marked tests among them.
+  `tests/test_registry.py`: the registry holds the models of your own alone, none until they are
+  loaded from their files. `tests/test_model_store.py`: the names a model may be saved under, a name
+  of a model an earlier PRISM shipped among them.
   `tests/test_drives.py`: a drive at an entry point (`core.drives`) and the conversion of physical
   units into a cell's (`core.Helpers.units`); it writes no file, and registers the two models it
   simulates in memory and takes them out again.

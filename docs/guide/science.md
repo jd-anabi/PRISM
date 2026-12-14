@@ -17,8 +17,8 @@ They are inferred with the other parameters, not derived from them, with two exc
 
 - on the tier-1 box `f_scale` is derived from the temperature
   ([The tier-1 constraint and temperature](#the-tier-1-constraint-and-temperature));
-- a bounds file that declares a drive but neither `f_scale` nor the temperature, as the Hopf
-  model's does, gets `f_scale` = `x_scale` / `t_scale` (`core.forcing.build_nondim_force_tensor`),
+- a bounds file that declares a drive but neither `f_scale` nor the temperature gets
+  `f_scale` = `x_scale` / `t_scale` (`core.forcing.build_nondim_force_tensor`),
   so its force unit is in effect a length over a time.
 
 **Nothing nondimensionalises automatically.** A value in a bounds or cell file is used as written:
@@ -936,7 +936,8 @@ simulations were driven at without its bounds file.
 f_scale (`core.SBI.derived.uses_derived_f_scale`); `master.txt`, the default master box, declares
 f_scale.
 
-- The tier-1 box has its own files, `Resources/Models/nadrowski/bounds/master_tier1.txt` and the cell
+- The tier-1 box has its own files, `Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt` and
+  the cell
   `master_spont_tier1.txt` (T = 300), instead of an edited `master.txt`, so both boxes stay runnable
   side by side ([Input files](recordings.md#input-files)).
 - A prior built on `master.txt` loads under `master_tier1.txt`. A prior is checked against the

@@ -58,7 +58,8 @@ PRISM's dependencies installed.
   launchers set it too. Neither front end needs anything set around it.
 - **The working directory does not matter** to PRISM's own folders: `core.config` finds them from its
   own location in the repository. It does matter to a path you type. A flag such as
-  `--bounds Resources/Models/nadrowski/bounds/master.txt` is read relative to where you are, so the
+  `--bounds Resources/Models/hairbundlegatingspring3d/bounds/master.txt` is read relative to where you
+  are, so the
   examples in this guide are run from the repository root.
 - **Zig's C compiler comes with the environment.** The fused simulator, on which an experiment's
   recordings are simulated, compiles its kernel for the processor with Zig's C compiler, which the

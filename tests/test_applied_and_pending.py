@@ -3989,10 +3989,9 @@ def test_a_bounds_file_in_a_subfolder_of_its_models_folder_is_selected_by_a_chai
     from core.gui import remembered
     from tests._fixtures import inputs_of_your_own
     inputs_of_your_own(monkeypatch, tmp_path / "inputs")
-    for model in ("NADROWSKI", TYPED_MODEL):
-        folder = config.bounds_folder(model)
-        (folder / "sub").mkdir()
-        shutil.copyfile(folder / "master.txt", folder / "sub" / "x.txt")
+    folder = config.bounds_folder(TYPED_MODEL)
+    (folder / "sub").mkdir()
+    shutil.copyfile(folder / "master.txt", folder / "sub" / "x.txt")
     screen = build_inference()
     beneath, selected = os.path.join("sub", "x.txt"), []
     for named in ("master.txt", "sub/x.txt", "master.txt", beneath, "master.txt"):

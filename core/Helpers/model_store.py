@@ -2,8 +2,8 @@
 
 The source of truth is the model file ``Resources/Models/<name_lower>/<NAME>.json`` (schema below), in the model's own
 folder. Saving ALSO emits the decoupled ``bounds/default.txt`` + ``cells/default.txt`` + ``units.txt`` triple into that
-folder, so the config path (``cli.make_sim_config``) consumes a user model exactly like a built-in: its units file is
-found by the folder's name.
+folder, so the config path (``cli.make_sim_config``) reads a model's bounds and cells from its folder: its units file
+is found by the folder's name.
 
 JSON schema (schema_version 4):
     {
@@ -61,7 +61,7 @@ inference, for it declares an entry point.
 
 **What ``"box"`` does, and the thing it deliberately does NOT do.** ``"log"`` places that parameter's
 box bijection in log space -- it is the per-model source for ``reparam.nd_log_mask``'s ``log_params``,
-the same switch ``config.REPARAM_LOG_PARAMS`` provides globally for the built-ins, and it is recorded
+the per-model counterpart of the global ``config.REPARAM_LOG_PARAMS``, and it is recorded
 in the posterior manifest's transform block so evaluation reconstructs the exact training box. It changes
 the COORDINATE the latent GMM is fitted in (and therefore the coordinate the flow trains in), which is
 what linearizes a multiplicative degeneracy before rotating.
@@ -70,8 +70,7 @@ It does **not** change where prior mass sits: ``UserPrior._global_map``'s stabil
 uniformly in the LINEAR box regardless (``SBI/Priors/user_prior.py``). So ``"log"`` is not the same
 thing as the rescale/forcing blocks' ``"log-uni"`` marginal (``SBI/Priors/*_prior.py``), which really
 does sample log-uniformly -- and the field is named ``box`` rather than ``prior`` precisely so the two
-cannot be read as the same knob. Making the sweep geometric is a separate science decision that would
-have to move the built-ins too.
+cannot be read as the same knob. Making the sweep geometric is a separate science decision.
 
 The x_scale/t_scale bounds stay the auto multiplicative range and must be strictly positive --
 ``SimConfig.t_nd_max`` divides by the t_scale LOWER bound.
@@ -96,8 +95,8 @@ _VERSION_4_KEYS = ("schema_version", "name", "variables", "params", "rescale")
 _VERSION_4_PARTS = ("intermediates", "entry_points", "constants")
 _VARIABLE_KEYS = ("name", "drift", "D", "init")
 # A version-4 variable's start drawn at random from a range: "whole", a whole number from lo to hi inclusive -- the
-# built-in hair-bundle model's rule for its positions -- or "uniform", a number between them, for a model on a
-# continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it, where and as the built-ins draw theirs.
+# typed hair-bundle model's rule for its positions -- or "uniform", a number between them, for a model on a
+# continuous scale. core.SBI.Priors.user_prior.drawn_inits draws it.
 _START_KEYS = ("draw", "lo", "hi")
 _START_DRAWS = ("whole", "uniform")
 # The whole numbers a whole start may be drawn from, on every computer alike: numpy's randint draws a C long, which is
@@ -113,7 +112,6 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # mean -- in particular it is NOT the rescale/forcing blocks' "log-uni" marginal.
 BOX_KINDS = ("linear", "log")
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,23}$")
-_BUILTIN_NAMES = frozenset({"BP", "NADROWSKI", "HOPF"})
 # Windows reserved device names: creating Models/<name>/... would half-fail (mkdir 'nul' silently
 # does nothing on Windows), leaving a registered-but-broken model.
 _WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL"}
@@ -137,12 +135,8 @@ def validate_name(name: str) -> str:
         raise ValueError(
             "Model name must start with a letter and use only letters/digits/_ (max 24 chars).")
     canonical = name.upper()
-    if canonical in _BUILTIN_NAMES:
-        raise ValueError(f"'{canonical}' is a built-in model name.")
     if canonical in _WINDOWS_RESERVED:
         raise ValueError(f"'{canonical}' is a reserved Windows device name.")
-    if "nadrowski" in canonical.lower():
-        raise ValueError("Model names containing 'nadrowski' are reserved.")
     return canonical
 
 
@@ -657,9 +651,9 @@ def save_user_model(doc: dict) -> Path:
     first, so the file written is always version 4. The bounds and cell files declare no drive parameter: their
     Forcing section's heading stays, empty, as a model without a drive has always had it.
 
-    The parameter ORDER in the Bounds ND section is ``parse_user_model``'s discovery order -- the same
-    order ``UserModel`` consumes constructor columns in (the load-bearing invariant). Every discovered
-    parameter must have a value in ``doc['params']``.
+    The parameter ORDER in the Bounds ND section is ``parse_user_model``'s discovery order -- the model's own
+    order, its parameters' column order in every simulation. Every discovered parameter must have a value in
+    ``doc['params']``.
     """
     doc = _version_4_form(doc)
     name = validate_name(doc["name"])
@@ -719,7 +713,7 @@ def save_user_model(doc: dict) -> Path:
 
 def delete_user_model(name: str) -> None:
     """Remove a user model's emitted bounds and cells folders and its units file, then its JSON, then its folder when
-    nothing else is in it. Built-ins are refused.
+    nothing else is in it.
 
     The JSON goes LAST of the model's own files (mirror of save_user_model's commit order): if a folder rmtree fails
     (e.g. a file held open on Windows), the JSON survives, the model stays registered, and a retry converges --
@@ -727,7 +721,7 @@ def delete_user_model(name: str) -> None:
     model's folder stays, the folder with it: its plans and its experiments, and any other file. With no file left in
     it, the folder goes too, its empty folders with it, so that a later save of the same name finds no folder of an
     earlier model in its way."""
-    name = validate_name(name)                                  # also blocks the built-in names/folders
+    name = validate_name(name)
     for folder in (config.bounds_folder(name), config.cells_folder(name)):
         if folder.is_dir():
             shutil.rmtree(folder)

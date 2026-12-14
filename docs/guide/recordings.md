@@ -167,7 +167,8 @@ from step 5's table of recordings, stands in the folder `experiments/bench/` ins
 ([The bench experiment](#the-bench-experiment)).
 
 **A file's model is its folder.** A cell or bounds file belongs to the model whose folder holds its
-`cells/` or `bounds/`: `Models/nadrowski/cells/` holds Nadrowski cells, and an experiment that
+`cells/` or `bounds/`: `Models/hairbundlegatingspring3d/cells/` holds the typed 3D model's cells, and an
+experiment that
 stands in a model's `experiments/` must name that model. The inference chain takes the
 model from the folder above the bounds file's `bounds/`, and `--model` overrides it
 ([Configuration flags](command-line.md#configuration-flags)). A record names each input by its path
@@ -545,7 +546,8 @@ list at each launch and, within a launch, on the page you left it on, so if you 
 open, Ctrl+4 brings the builder back.
 
 1. Give the model a name (a letter first, then letters, digits and `_`, at most 24 characters; it is
-   stored in capitals and may not be a built-in name) and its state variables, comma-separated, then
+   stored in capitals and may not be a name Windows keeps for a device, such as NUL) and its state
+   variables, comma-separated, then
    press **Set variables**. The first variable is the observable: the quantity a recording measures.
 2. For each variable, type the right-hand side of its equation dx/dt; its noise strength D, whose
    noise amplitude is √(2D), where numbers and parameters give additive noise and a state variable

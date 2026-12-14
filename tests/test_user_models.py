@@ -809,21 +809,20 @@ def test_forcing_new_kinds_shapes_and_values():
 
 
 # ── registry ─────────────────────────────────────────────────────────────────────────────────────
-def test_registry_appends_and_unregisters_without_moving_builtins():
+def test_registry_appends_and_unregisters_a_model_with_its_labels():
+    """A model registered is appended to the names and the labels together, each at the same place, and taken out of
+    both; a name the registry does not hold has no drift that reads the state."""
     n0 = len(config.VALID_MODELS)
     registry.register(registry.ModelSpec("UMTESTREG", ["a"], is_user_model=True, n_vars=1))
     try:
-        assert config.VALID_MODELS[:3] == ["BP", "NADROWSKI", "HOPF"]     # positional consumers
         assert config.VALID_LABELS[config.VALID_MODELS.index("UMTESTREG")] == ["a"]
+        assert len(config.VALID_LABELS) == len(config.VALID_MODELS) == n0 + 1
         assert registry.is_user_model("UMTESTREG")
         assert not registry.state_dep_drift("UMTESTREG")
-        assert registry.state_dep_drift("NADROWSKI")
-        assert registry.state_dep_drift("unknown-nadrowski-ish")          # legacy fallback
+        assert not registry.state_dep_drift("unknown-model")
     finally:
         registry.unregister("UMTESTREG")
-    assert len(config.VALID_MODELS) == n0 and "UMTESTREG" not in config.VALID_MODELS
-    registry.unregister("NADROWSKI")                                       # built-ins are irremovable
-    assert "NADROWSKI" in config.VALID_MODELS
+    assert len(config.VALID_MODELS) == len(config.VALID_LABELS) == n0 and "UMTESTREG" not in config.VALID_MODELS
 
 
 def _doc(name="UMTEST", forcing_entry=None):
@@ -1575,7 +1574,7 @@ def test_a_version_4_file_is_checked_strictly(tmp_path):
 
 def test_a_variable_may_start_at_random_from_a_range(tmp_path):
     """A version-4 variable's start, its init, is a finite number, or a range it is drawn from at random:
-    {"draw": "whole", "lo": a, "hi": b}, a whole number from a to b inclusive, the built-in hair-bundle model's rule for
+    {"draw": "whole", "lo": a, "hi": b}, a whole number from a to b inclusive, the typed hair-bundle model's rule for
     its positions, or {"draw": "uniform", "lo": a, "hi": b}, a number between a and b, for a model on a continuous
     scale. A model with all three forms loads and compiles, each start as written, and so does a whole range that
     holds one number. Saved, its model file keeps each range, and its first cell file, a template of one preparation,

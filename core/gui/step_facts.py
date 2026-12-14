@@ -172,7 +172,7 @@ class SelectionRow:
             return False
 
     def line(self) -> str:
-        """What the line under the row says while it reads changed: "Changed, not applied. In use: Nadrowski."."""
+        """What the line under the row says while it reads changed, as "Changed, not applied. In use: MYMODEL."."""
         return CHANGED_TEXT.format(self.words(self.in_use()))
 
 

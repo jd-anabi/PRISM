@@ -343,18 +343,17 @@ blank, and every other setting opens at its default on every launch. The reasons
 
 ## Supported models
 
-The three built-in models, BP, NADROWSKI and HOPF, are the first entries of
-`core.config.VALID_MODELS`. Every model of your own that loads is added to that list
+No model is built in. Every model of your own that loads is added to `core.config.VALID_MODELS`
 (`core.registry.load_user_models`): one saved in the model builder, one whose model file was written
 by hand, and the three that ship with PRISM, SHM, SHM2 and the typed 3D hair-bundle model,
 HAIRBUNDLEGATINGSPRING3D ([The typed 3D hair-bundle model](recordings.md#the-typed-3d-hair-bundle-model)).
 Not every part accepts every model.
 
-| part | built-in models | models of your own | on the command line |
-|---|---|---|---|
-| Parameter inference | none on step 1's list | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
-| Records | all | all | `artifacts` |
-| Your own models | none | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
+| part | models of your own | on the command line |
+|---|---|---|
+| Parameter inference | only one a training on sets of recordings trains (`core.SBI.set_models.trainable_models`): one that runs at its entry points (today the typed 3D model) and has an experiment file at the top of its folder of experiments; a model no registry holds is refused. With none, step 1 says so | `prior` and the `sets` family take a model of your own whose drives enter at its entry points ([prior](command-line.md#prior), [sets](command-line.md#sets)); the commands of today's design, which took the built-in models, are gone ([Commands that are gone](command-line.md#commands-that-are-gone)) |
+| Records | all | `artifacts` |
+| Your own models | all, each with **Edit** and **Delete**; **Edit** opens a model that uses random starts, named intermediates, entry points or constants read-only | none |
 
 The model builder makes no model with a drive: it has no drive boxes, and a model it saves declares
 no entry point ([Defining a model of your own](recordings.md#defining-a-model-of-your-own)).

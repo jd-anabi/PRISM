@@ -81,23 +81,19 @@ def make_cfg(args):
     """The SimConfig the shared flags describe, and nothing else: no truth loaded, nothing printed.
 
     A model of one's own whose drives enter at its entry points is admitted, since every command's stages drive a
-    model there; a name that is no built-in model and no registered model of one's own with at least one ND
-    parameter is refused, answered by ``--model``: the ladder then names the flag, as it does for every refusal."""
+    model there; a name that is no registered model of one's own with at least one ND parameter is refused, answered
+    by ``--model``: the ladder then names the flag, as it does for every refusal."""
     from core import cli, config, registry
-    from core.config import VALID_LABELS, VALID_MODELS
     from core.refusals import refuse
     model = model_for(args)
     spec = registry.get(model)
-    runnable = spec is not None and (not spec.is_user_model or (
-        spec.compiled is not None and len(spec.compiled.param_names) >= 1))
+    runnable = spec is not None and spec.compiled is not None and len(spec.compiled.param_names) >= 1
     if not runnable:
         raise Refusal(
-            f"'{model}' is not a model this command can run: it is neither a built-in "
-            f"{list(VALID_MODELS)[:3]} nor a registered model of one's own with at least one ND parameter "
-            f"(one saved in its folder under Resources/Models/). "
+            f"'{model}' is not a model this command can run: it is no registered model of one's own with at least "
+            f"one ND parameter (one saved in its folder under Resources/Models/). "
             f"Pass --model, or point --bounds at a file in Models/<model>/bounds/.", field="model")
-    labels = (VALID_LABELS[VALID_MODELS.index(model)] if model in VALID_MODELS
-              else registry.get(model).labels)
+    labels = spec.labels
     if args.device == "cuda":
         # detect_device()'s OWN DeviceConfig, never a hand-built one: its batch size and dtype enter
         # the simulation identity, so `cuda` and `auto` on a qualifying card share one cache.

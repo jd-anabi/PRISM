@@ -73,9 +73,9 @@ when it holds nothing but a docstring.
 - `rng.py`: the one seeding context (`seeded`) and the seed rule (`require_seed`).
 - `logging_root.py`: the one root-logger handler both front ends install, so a library's record is
   shown once and a `core` record is never shown twice.
-- `registry.py`: the model registry: the three built-in models, the user models loaded from the
-  inputs root (each model file read in the version-4 form and compiled), and whether the inference
-  chain accepts a user model (`is_sbi_user_model`: no entry point, and at least one parameter).
+- `registry.py`: the model registry: the models of your own loaded from the inputs root (each model
+  file read in the version-4 form and compiled), and nothing else; `config.VALID_MODELS` and
+  `config.VALID_LABELS` list the models it holds and their labels, empty until it loads them.
 - `forcing.py`: the drive builder (`build_nondim_force_tensor`), the zero drive and the check that raises
   `RuntimeError` on an inferred rescale index (`require_simulator_index`).
 - `drives.py`: a typed model's drive, the drive at each entry point of a user model

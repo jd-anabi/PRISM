@@ -63,12 +63,9 @@ silently.
   and the CPU suites, which run the plain loop, never see it.
 
 **The force-channel rule.** How wide a drive tensor must be is a property of the model's drift, not
-of the drive a cell declares: one channel for Nadrowski and BP; two for Hopf, whose drift reads
-channel 1 whether or not the cell declares a second amplitude; for a user model, its compiled
-definition's `n_drive_channels`, one per entry point when it declares entry points, and otherwise
-one per state variable, each added after that variable's drift. A tensor sized from
-the cell's drive is too narrow for Hopf, and one sized by the number of state variables made the
-largest tensor of a training batch three times too big for Nadrowski and five times for BP. The
+of the drive a cell declares: a model's compiled definition's `n_drive_channels`, one per entry
+point when it declares entry points, and otherwise one per state variable, each added after that
+variable's drift. The
 prior's stability screen on a typed model's own kernel (`core/SBI/set_prior.py`) hands no drive,
 its recordings spontaneous; a driven recording's drive is built that wide (`core.drives`). Pinned by
 `tests/test_user_models.py::test_a_model_without_entry_points_keeps_one_drive_channel_per_variable`,

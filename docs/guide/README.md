@@ -18,7 +18,8 @@ to a small drive depart from the equilibrium fluctuation-dissipation relation), 
 model to a Hopf normal form, and showed a live simulation. Those three were taken out on 12 November
 2026, so that PRISM does parameter inference and nothing else; git history keeps them.
 
-Three models are built in (Nadrowski, Hopf and BP), and a user can define more.
+No model is built in: every model is a model of your own, defined in its model file, the typed 3D
+hair-bundle model that ships with PRISM among them, and a user can define more.
 
 ## Two front ends
 

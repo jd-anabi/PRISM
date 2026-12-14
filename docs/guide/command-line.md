@@ -82,9 +82,9 @@ experiment are no chi observation.
   ([The artifact store](architecture.md#the-artifact-store) lists every check each loader makes). A
   prior's mode is not checked, so one prior serves every mode over the same box.
 - `--model NAME` — the model. Without it, the model folder the bounds file is in, upper-cased: a
-  file in `Models/nadrowski/bounds/` gives NADROWSKI, the folder above `bounds/`, and a file in a
-  folder of any other name, such as `elsewhere/shm/`, gives that folder's, SHM. A name that is
-  neither a built-in model nor a registered model of one's own with at least one ND parameter is
+  file in `Models/hairbundlegatingspring3d/bounds/` gives HAIRBUNDLEGATINGSPRING3D, the folder above
+  `bounds/`, and a file in a folder of any other name, such as `elsewhere/duffing/`, gives that
+  folder's, DUFFING. A name that is no registered model of one's own with at least one ND parameter is
   refused (`core.tool.config_args.make_cfg`); a model of one's own whose drives enter at its entry
   points is taken.
 - `--device auto|cpu|cuda` — where the run computes. `auto`, the default, takes a CUDA card of

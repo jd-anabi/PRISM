@@ -471,9 +471,10 @@ def install_sbitest():
 
 def inputs_of_your_own(monkeypatch, root) -> Path:
     """The program's inputs copied into ``root``, a folder of the test's own, every model's folder whole, Hopf's
-    beside them (``write_hopf_folder``), and the configuration's two roots, the inputs' and the models', bound there with ``monkeypatch``: the window and the stages
-    list, read, record and name the copies as they would the real files, so that a test can remove a file, add one or
-    give two models a file of one name with no real file changed. The folder of every model's copy, under ``root``."""
+    beside them (``write_hopf_folder``), and the configuration's two roots, the inputs' and the models', bound there
+    with ``monkeypatch``: the window and the stages list, read, record and name the copies as they would the real files,
+    so that a test can remove a file, add one or give two models a file of one name with no real file changed. The
+    folder of every model's copy, under ``root``."""
     import shutil
     from core import config
     models = Path(root) / config.MODELS_PATH.relative_to(config.RESOURCES_ROOT)
@@ -1477,7 +1478,7 @@ _HOPF_FILES = {
                        "t_scale = 3.73\n\n# Forcing Parameters\namp = 0\namp_y = 0\nfreq = 0\nphase = 0\n"
                        "offset = 0\n"),
 }
-_HOPF_FOLDER: "list[Path]" = []
+_INPUTS_ROOT: "list[Path]" = []
 
 
 def write_hopf_folder(models) -> Path:
@@ -1490,40 +1491,39 @@ def write_hopf_folder(models) -> Path:
     return folder
 
 
-def hopf_folder() -> Path:
-    """Hopf's folder, for a test whose folder of every model's is the real one, which holds none: written once a process
-    under a temporary folder of its own (``write_hopf_folder``), removed as the process ends, and only read."""
-    if not _HOPF_FOLDER:
-        import atexit
-        import shutil
-        import tempfile
-        root = Path(tempfile.mkdtemp(prefix="prism-hopf-"))
-        atexit.register(shutil.rmtree, root, ignore_errors=True)
-        _HOPF_FOLDER.append(write_hopf_folder(root))
-    return _HOPF_FOLDER[0]
+def _inputs_folder() -> Path:
+    """A new empty folder for a test's own copy of the inputs, under one temporary folder a process, removed as the
+    process ends."""
+    import atexit
+    import shutil
+    import tempfile
+    if not _INPUTS_ROOT:
+        _INPUTS_ROOT.append(Path(tempfile.mkdtemp(prefix="prism-inputs-")))
+        atexit.register(shutil.rmtree, _INPUTS_ROOT[0], ignore_errors=True)
+    return Path(tempfile.mkdtemp(dir=_INPUTS_ROOT[0])) / "inputs"
 
 
 def hopf_listed(monkeypatch, *more, units: bool = False) -> None:
     """Hopf listed on step 1 after the typed model, and ``more`` after it, as further models a training on sets of
     recordings trains, each reading the typed model's experiments: so that a test can choose another model on the form.
-    Hopf's inputs are read from its folder under the folder of every model's when there is one, as a test's own copy of
-    the inputs holds it (``inputs_of_your_own``), and from ``hopf_folder`` when there is none, PRISM shipping none. With
-    ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the
-    window is built, on the list the window reads (``core.SBI.set_models.trainable_models``)."""
-    from core import config
+    Hopf's inputs are read from its folder under the folder of every model's, which a test's own copy of the inputs holds
+    (``inputs_of_your_own``): the inputs are copied for the test, under a temporary folder, when the folder of every
+    model's holds no Hopf, as PRISM's own holds none. With ``units``, Hopf's units file is read as "ms nm", so that its units differ from the typed model's. Bound before the
+    window is built, on the list the window reads (``core.SBI.set_models.trainable_models``). Hopf stands in the
+    registry, with its four parameters' names, as a model no file declares, so that a configuration can be made of it;
+    the registry holds no such model once the test ends."""
+    from core import config, registry
     from core.Helpers import file_manager
     from core.SBI import set_models
+    if not (config.MODELS_PATH / "hopf").is_dir():
+        inputs_of_your_own(monkeypatch, _inputs_folder())
+    if registry.get("HOPF") is None:
+        monkeypatch.setitem(registry._SPECS, "HOPF",
+                            registry.ModelSpec("HOPF", ["mu", "beta", "sigma_x", "sigma_y"], n_vars=2))
     monkeypatch.setattr(set_models, "trainable_models", lambda: (TYPED_MODEL, "HOPF", *more))
     own = config.experiments_folder
     monkeypatch.setattr(config, "experiments_folder",
                         lambda model: own(TYPED_MODEL if str(model).upper() in ("HOPF", *more) else model))
-    its_own = config.model_folder
-
-    def folder_of(model):
-        folder = its_own(model)
-        return hopf_folder() if str(model).upper() == "HOPF" and not folder.is_dir() else folder
-
-    monkeypatch.setattr(config, "model_folder", folder_of)
     if units:
         kept = file_manager.parse_units_file
         monkeypatch.setattr(file_manager, "parse_units_file",
