@@ -283,7 +283,8 @@ when it holds nothing but a docstring.
   a seed draws the whole build. Its record is a `prior` whose body's `stability` marks the screen
   (`"screen": "kernel"`) and the simulator, read back by `store.load_prior`. A bounds file of another
   model's folder, that of the built-in model whose parameters the typed 3D model shares among them, is
-  refused under the bounds. The window's Prior step runs it for a typed model.
+  refused under the bounds. The window's Prior step runs it for a typed model, and so does the
+  command line's [prior](command-line.md#prior).
 - `set_inference.py`: the inference from sets of recordings (`infer_sets`): bench recordings, each
   made under one of an experiment's conditions or under none (`GivenRecording`), checked before
   anything is reduced (`checked`), reduced together as one row's set, a group of each length
@@ -415,6 +416,12 @@ when it holds nothing but a docstring.
 - `identity.py`: `SimulationIdentity`, the simulation cache's identity, and its `FORMAT`.
 - `provenance.py`: who made a record and from what: git, package versions, input files and their
   hashes.
+- `earlier.py`: records made by an earlier PRISM: the one sentence every refusal of one ends in
+  (`EARLIER_PRISM`, given by `refused_as_earlier` under the field that names the record), and the
+  test that tells one by its marks (`todays_design`: a prior whose body's `stability` does not mark
+  its model's own kernel's screen, `"screen": "kernel"`, or a record one of whose parents is of an
+  earlier PRISM). It imports nothing but the refusal, so that any front end and any stage may ask
+  it; `set_records.load_training_prior`, the Prior step and the window's remembered prior ask it.
 - `report.py`: the two text renderers, a record's manifest (`render_manifest`) and its lineage
   (`render_lineage`).
 
@@ -842,8 +849,9 @@ decorator, and nothing else does
 its defaults by name (`from .config import TRAINING_NUM_RUNS, ...`), which binds each one in its
 own namespace when the module is first imported. Assigning `core.config.TRAINING_NUM_RUNS` later
 changes nothing the stage reads, and the run uses the default without a word. So the front ends pass
-every setting to the stage, some by keyword and some by position (the tool's `prior` handler calls
-`orchestrator.build_prior(cfg, None, True, ...)`). The window assigns two module constants, and both
+every setting to the stage, some by keyword and some by position (the tool's `train` handler loads
+its prior by `orchestrator.build_prior(cfg, args.prior, False, ...)`). The window assigns two module
+constants, and both
 are read through the module at the moment of use: `config.QUIET_SEGMENT_BAR`, which silences the
 per-segment progress bar, and `config.SIM_VRAM_CEILING_GIB`, the memory ceiling of
 [Memory planning](#memory-planning-and-out-of-memory-recovery). Neither is a science setting.
@@ -1110,7 +1118,7 @@ is how the store is built, in `core/artifacts/`.
 This section is how `core/tool/` is put together.
 
 - **One module per family**, each with a `register` function that `core.tool.build_parser` calls:
-  `stages`, `sets`, `diagnostics`, `probes`, `smoke` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
+  `prior`, `stages`, `sets`, `diagnostics`, `probes`, `smoke` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
   shared.
 - **Parsers are built torch-free.** Each handler imports its heavy modules inside its own body;
   `fields` imports nothing, and `help_defaults` only `core.refusals` and `fields`; `main` loads the
@@ -1690,10 +1698,11 @@ simulation call (`core.SBI.set_simulation`, [The set simulation call](#the-set-s
 them, and of the front ends the command line's [sets train](command-line.md#sets-train) and the
 window's Training step, whose averaged training runs the set trainer, run any of the three, the set
 simulation call, through the set trainer: everything else a user runs today, the observation, the
-prior's screen, the predictive check, chi, the forced mode and a narrowing round of today's design,
-keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused simulator
-leaves as it was; the prior of a model of one's own screened on its own kernel
-(`core.SBI.set_prior`) runs the fused simulator, which today's prior stage does not. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
+built-in models' prior screens, the predictive check, chi, the forced mode and a narrowing round of
+today's design, keeps today's simulator (`core.Simulator`, `core.Solvers.sdeint`), which the fused
+simulator leaves as it was; the prior of a typed model, screened on its own kernel
+(`core.SBI.set_prior`), which the window's Prior step and the command line's
+[prior](command-line.md#prior) build, runs the fused simulator, which today's prior stage does not. `tests/test_recordings.py::test_only_the_recordings_path_reaches_the_drives_of_an_experiment`
 holds that line: under `core/`, the files that import `core.drives`, directly or through other
 files that do, are exactly `core/SBI/recordings.py`, the trainer's call `core/SBI/training_rows.py`,
 the set simulation call `core/SBI/set_simulation.py`, the design draws `core/SBI/design_draws.py`,
@@ -1702,10 +1711,11 @@ which give a drawn design's components as a drive's and simulate nothing, the se
 `core/SBI/set_records.py`, which read the simulator's version, the inference from sets of
 recordings `core/SBI/set_inference.py`, which reduces bench recordings as the set call reduces its
 own and simulates nothing, the prior of a model of one's own screened on its own kernel
-`core/SBI/set_prior.py`, which runs the fused simulator with no drive and which no front end runs
-yet, the fused simulator's two modules, and the command line's `sets` family
-`core/tool/sets.py`, with, through it, the tool's package `core/tool/__init__.py`, which registers
-the family, and `core/__main__.py`, which takes the tool's entry from the package (a module taken
+`core/SBI/set_prior.py`, which runs the fused simulator with no drive, the fused simulator's two
+modules, and the command line's `sets` family `core/tool/sets.py` and its `prior`
+`core/tool/prior.py`, which builds the prior on the model's own kernel, with, through them, the
+tool's package `core/tool/__init__.py`, which registers them, and `core/__main__.py`, which takes
+the tool's entry from the package (a module taken
 from a package names that module alone, so the tool's other modules, which take their siblings from
 the package, are not counted through it); the two calls, the set trainer, which reads a family's settling
 as they do, and the inference, which reads each recording's drive at its own frame times, are the

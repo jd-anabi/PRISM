@@ -772,8 +772,9 @@ PRISM ([below](#the-typed-3d-hair-bundle-model)),
   drive infinite, undefined or turned the other way, so it is refused (field `bounds`) before the
   drive is built, the sentence naming the entry point, the scale and the first row at fault.
   The command line's [sets](command-line.md#sets) family drives a model through its entry points,
-  and so does the window's parameter inference, which trains on sets of recordings; today's
-  parameter inference, the command line's `prior` to `tsnpe`, refuses a model with an entry point
+  and so does the window's parameter inference, which trains on sets of recordings, and the command
+  line's [prior](command-line.md#prior) builds such a model's prior on its own kernel; today's
+  parameter inference, the command line's `train` to `tsnpe`, refuses a model with an entry point
   ([Supported models](window.md#supported-models)).
 - **A drive's units.** A component's settings are given in physical units: the amplitude and any
   offset in the entry point's unit (a length per time on the default scale), the frequency in hertz,
@@ -853,7 +854,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   cell file's initial conditions, the master cell's (`x` −0.11, `xa` −1.32, `c` 0.5).
 - **Today's parameter inference refuses it**, because it declares an entry point; the command
   line's [sets](command-line.md#sets) family and the window's parameter inference train and infer
-  on it, from the prior the prior stage makes for the built-in model over the same box. It is in every model list,
+  on it, from its own prior, screened on its own kernel over a bounds file of its own folder
+  (`core.SBI.set_prior.build_set_prior`, which the window's Prior step and the command line's
+  [prior](command-line.md#prior) run). It is in every model list,
   and Your own models lists it, its **Edit** opening it read-only. Its **Delete** there removes its
   model file, its bounds and cell files and its units file, as for any model of your own, and leaves
   its experiments in its folder; all of them are tracked in git, which can bring them back.

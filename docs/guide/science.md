@@ -779,8 +779,11 @@ The inferred prior is the product of two independent blocks, the non-dimensional
 rescale parameters (`core.SBI.prior_parts.ProductPrior`). A forced-mode drive has a third, separate
 prior that training draws from and never infers (`core.SBI.prior_parts.build_forcing_prior`).
 
-**The non-dimensional block is screened for stability** (`core.orchestrator.build_prior`, through
-`core.SBI.Priors.prior.Prior.construct_prior`), in three stages:
+**The non-dimensional block is screened for stability**, in three stages, through
+`core.SBI.Priors.prior.Prior.construct_prior`: a typed model's, the prior the window's Prior step and
+the command line's `prior` build, on the model's own kernel, each parameter under its own name
+(`core.SBI.set_prior.build_set_prior`), and a built-in model's on today's simulator
+(`core.orchestrator.build_prior`):
 
 1. **A census of the box.** Each round draws candidates from a scrambled Sobol sequence, uniformly
    over the linear box, and simulates them; a candidate is accepted when its trajectory stays
@@ -1272,10 +1275,13 @@ not: its time grows with the rows. The two budget numbers are therefore not inte
 An experiment's recordings are simulated, by default, on the fused simulator: every recording by one
 thread of one kernel, generated from a model of one's own and compiled at run time, on the card or,
 as a copy of the same text, on the processor
-([The fused simulator](architecture.md#the-fused-simulator)). Of what a user runs, only the command
-line's [sets train](command-line.md#sets-train) simulates on it, through the set simulation call:
-training, the observation, the prior's screen, the predictive check, chi and the forced mode keep
-today's simulator. The trainer's simulation call of the hybrid representation, which no front end
+([The fused simulator](architecture.md#the-fused-simulator)). Of what a user runs, the command line's
+[sets train](command-line.md#sets-train) simulates on it, through the set simulation call, and a
+typed model's prior is screened on it, with no drive (`core.SBI.set_prior.build_set_prior`, sharing
+`core.SBI.Priors.prior.Prior.construct_prior`), as the window's Prior step and the command line's
+[prior](command-line.md#prior) build it; today's training, the observation, the built-in models'
+prior screens, the predictive check, chi and the forced mode keep today's simulator. The trainer's
+simulation call of the hybrid representation, which no front end
 runs yet, runs it too ([The hybrid representation](#the-hybrid-representation)). What it
 computes, set against today's:
 

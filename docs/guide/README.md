@@ -34,12 +34,13 @@ PRISM has two front ends over one core.
 
 The window's six Parameter inference steps run the design of sets of recordings, a posterior
 trained for a model of your own on sets of recordings drawn from an experiment, through the same
-stages as the tool's `sets` family: the Prior step builds or loads the prior, the Training step
+stages as the tool's `sets` family: the Prior step builds the prior as `prior` does, on the model's
+own kernel, or loads one, the Training step
 trains and averages as `sets train` and `sets average` do, the Checks step runs the pass rule at each
 of its designs, the step check, the use of each part of the input, the timing of a short fit and the
 card test, as `sets pass-rule`, `sets step`, `sets input-use`, `sets timing` and `sets smoke` do, the
 Inference step infers as `sets infer` does, and the Narrowing round step narrows as `sets round`
-does. Today's design (`prior`, `train`, `validate`, `infer`, `tsnpe`, the built-in models) and
+does. Today's design (`train`, `validate`, `infer`, `tsnpe`, the built-in models) and
 today's checks (`validate`, `sbc`, `identifiability`, `ablation`, `probes` and `smoke`) the tool
 alone reaches. Every setting either front end offers reaches its stage
 as an argument, never as an edit to
