@@ -2070,24 +2070,19 @@ def test_the_artifacts_listing_shows_the_browsers_own_columns():
     agree by eye. THIS TEST imports both front ends; the tool imports neither. A column added to the
     table without one added to the tool fails right here.
 
-    The eight kinds are restated in the tool as a literal for the same reason (reading KIND_DIRS at
+    The seven kinds are restated in the tool as a literal for the same reason (reading KIND_DIRS at
     parser-build time would import torch), so their order is pinned too."""
     from core.artifacts.store import KIND_DIRS
     from core.gui.screens import artifact_screen as ascreen
     from core.gui.widgets.artifact_table import columns_for
     from core.tool import browse
 
-    assert browse.KINDS == tuple(KIND_DIRS), "the eight kinds, in KIND_DIRS order"
+    assert browse.KINDS == tuple(KIND_DIRS), "the seven kinds, in KIND_DIRS order"
     assert set(browse.COLUMNS) == set(browse.KINDS), "every kind has a column set, and no other"
     for kind in browse.KINDS:
         # The tool's literal is the GUI's own spelling, lower-cased: one canonical column list,
         # Title-case in the window and lower-case in a terminal where the output may be piped.
         assert browse.COLUMNS[kind] == tuple(c.lower() for c in columns_for(kind)), kind
-    # The THIRD deliberate duplication, and the only one that had no pin: the
-    # sentence that tells an operator a training cache blocks a prior's delete because it was
-    # GENERATED against it, rather than because it named it. Its own comment cites COLUMNS above as
-    # the precedent for restating it -- so it is pinned the same way.
-    assert browse._FINGERPRINT_DEPENDENT == ascreen._FINGERPRINT_DEPENDENT
 
 
 def test_the_rendered_help_counts_the_kinds_correctly():
@@ -2128,11 +2123,9 @@ def test_the_rendered_help_counts_the_kinds_correctly():
 
 
 def test_artifacts_list_prints_one_line_per_artifact_with_its_kinds_facts(browse_store, capsys):
-    """The listing's table, per kind: a posterior's mode, width and amortization; a cache's progress
-    as a FRACTION (``batches_done``/``batches_planned``) and -- separately -- whether it FINISHED
-    (``complete`` means "has a valid manifest", which is true of a cache from its first batch on). Read
-    off the store's own rows rather than off literal names, so the assertions hold whatever
-    build_browse_store names its artifacts."""
+    """The listing's table: a posterior's mode, width and amortization. Read off the store's own rows
+    rather than off literal names, so the assertions hold whatever build_browse_store names its
+    artifacts."""
     from core.artifacts import ArtifactStore
     root, ids = browse_store
     s = ArtifactStore(root)
@@ -2146,37 +2139,6 @@ def test_artifacts_list_prints_one_line_per_artifact_with_its_kinds_facts(browse
     assert post.created in line, line
     assert str(post.width) in line and (post.mode or "") in line, line
     assert ("amortized" if post.amortized else "narrowed (TSNPE)") in line, line
-
-    capsys.readouterr()
-    assert main(["artifacts", "list", "simulation"]) == 0
-    out = capsys.readouterr().out
-    sim = next(r for r in s.list("simulation") if r.complete)
-    line = next(ln for ln in out.splitlines() if sim.label in ln)
-    assert f"{sim.batches_done}/{sim.batches_planned} batches" in line, line
-    if sim.finished:
-        assert f", {sum(sim.rows)} rows" in line, line
-    else:
-        assert "rows" not in line, "``save`` passes no rows, so a cache mid-run has none to show"
-    assert ("yes" if sim.finished else "no") in line, line
-
-
-def test_the_artifacts_listing_progress_cell_is_a_fraction_and_shows_rows_only_once_finished():
-    """Both halves of the progress cell, on stand-in summaries: ``build_browse_store``'s cache is an
-    unfinished one, so the FINISHED half has no fixture to come from: ``batches_planned`` (the body's
-    ``identity["n_runs"]``) makes the cell a FRACTION, and ``rows`` is written only by
-    ``mark_complete`` -- ``save`` passes none -- so a cache mid-run shows its batches and no row
-    count. A comma and plain ASCII, never the browser's middle dot: this is text a script may read."""
-    from core.artifacts.store import Summary
-    from core.tool import browse
-
-    def summary(**kw):
-        return Summary(kind="simulation", id="s", name="", created="2026-01-01 00:00:00", note="",
-                       path=Path("."), complete=True, reason=None, **kw)
-
-    assert browse._progress(summary(batches_done=3, batches_planned=4, rows=None)) == "3/4 batches"
-    assert browse._progress(summary(batches_done=4, batches_planned=4, finished=True,
-                                    rows=(48, 48))) == "4/4 batches, 96 rows"
-    assert browse._progress(summary()) == "?/? batches", "a body with neither count still renders"
 
 
 def test_artifacts_list_with_no_kind_covers_every_kind_under_a_heading(browse_store, capsys):
@@ -2334,20 +2296,13 @@ def test_artifacts_show_prints_the_manifest_then_the_runs_records(browse_store, 
     assert "the log is longer" in out and "10:00:01 info the last line" in out, out
 
 
-def test_artifacts_show_states_the_two_honest_gaps(browse_store, capsys):
-    """The two honest-gap sentences, WORD FOR WORD the browser's, because one operator reads both. A
-    cache has no log by design (it is written batch by batch across resumes and shared by every
-    posterior that names it), and an artifact written with no run active has none either -- and
-    ``read_log`` answers ``(None, False)`` for both, so the KIND is what tells them apart."""
+def test_artifacts_show_states_the_honest_gap(browse_store, capsys):
+    """The honest-gap sentence, WORD FOR WORD the browser's, because one operator reads both: an
+    artifact written with no run active has no log, and ``read_log`` answers ``(None, False)``."""
     from core.artifacts import ArtifactStore
     from core.artifacts.store import LOG_FILE
     root, ids = browse_store
     s = ArtifactStore(root)
-
-    capsys.readouterr()
-    assert main(["artifacts", "show", "simulation", ids["simulation"]]) == 0
-    out = capsys.readouterr().out
-    assert "a training cache keeps no log" in out and "across resumes" in out, out
 
     (s.path("observation", ids["observation"]) / LOG_FILE).unlink(missing_ok=True)
     capsys.readouterr()
@@ -2358,11 +2313,7 @@ def test_artifacts_show_states_the_two_honest_gaps(browse_store, capsys):
 def test_artifacts_show_names_a_directory_the_manifest_disagrees_with(browse_store, capsys):
     """``rename`` writes the manifest first and tolerates a refused directory move (the manifest is
     what resolves an artifact), which leaves a folder whose name disagrees with ``Manifest.dir_name``.
-    ``show`` is the first place that is visible.
-
-    A simulation cache's folder is its digest whatever its name -- a rename writes its manifest and never
-    moves its folder -- so a cache folder placed or renamed by hand is legitimate and gets no such note;
-    the browser's detail pane leaves it out for the same reason."""
+    ``show`` is the first place that is visible."""
     from core.artifacts import ArtifactStore
     root, ids = browse_store
     sub = ArtifactStore(root).path("calibration", ids["calibration"])
@@ -2373,12 +2324,6 @@ def test_artifacts_show_names_a_directory_the_manifest_disagrees_with(browse_sto
     out = capsys.readouterr().out
     assert "stale__" in out and "while its manifest says" in out, out
 
-    cache = ArtifactStore(root).path("simulation", ids["simulation"])
-    cache.rename(cache.with_name("placed_by_hand"))
-    assert ArtifactStore(root).path("simulation", ids["simulation"]).name == "placed_by_hand"
-    assert main(["artifacts", "show", "simulation", ids["simulation"]]) == 0
-    out = capsys.readouterr().out
-    assert "while its manifest says" not in out, out
 
 
 def test_artifacts_show_on_a_missing_ref_exits_1_through_the_refused_rung(browse_store, capsys):
@@ -2514,18 +2459,15 @@ def test_artifacts_rm_refuses_an_artifact_something_depends_on(tmp_path, monkeyp
     the store's raw sentence, which ends "pass force=True to orphan them": a step
     nothing in either front end offers, so it must never reach an operator.
 
-    The prior ``tp`` has two dependents, one of each kind the store finds: a posterior that names it as
-    its parent, and a simulation set generated against its mixture that names no parent at all. The count
-    and the ids are read off ``s.dependents`` itself, the one ground truth of what depends on it.
+    The prior ``tp`` has two dependents, a posterior and a diagnostic that each name it as their
+    parent. The count and the ids are read off ``s.dependents`` itself, the one ground truth of what
+    depends on it.
 
     Reading the count and the ids off ``s.dependents`` must not drop the assertion on the REASON
     clause: with only the ids checked, deleting ``-- {why}`` from the f-string would leave the suite
-    green and the operator without the one sentence that says WHY a training cache blocks a prior's
-    delete. So it is pinned here order-independently: every dependent's id is followed by
-    a reason clause, and each of the two reasons the front ends agree on is given once."""
-    from core.artifacts import ArtifactStore, write_simulation_manifest
-    from core.SBI.training_checkpoint import identity_digest
-    from core.tool import browse
+    green and the operator without the sentence that says WHY each blocks the delete. So it is pinned
+    here order-independently: every dependent's id is followed by its reason clause."""
+    from core.artifacts import ArtifactStore
     root = tmp_path / "A"
     monkeypatch.setenv("PRISM_ARTIFACTS", str(root))
     s = ArtifactStore(root)
@@ -2534,11 +2476,11 @@ def test_artifacts_rm_refuses_an_artifact_something_depends_on(tmp_path, monkeyp
         w.body = {"mode": "chi", "conditioning": {"width": 61, "forcing_dim": 12}, "transform": {},
                   "amortized": True, "truncation": None, "training": {}}
         w.parents["prior"] = before
-    identity = {"format": "training-rows/2", "prior_fingerprint": "e" * 16, "n_runs": 4, "truncation": None}
-    write_simulation_manifest(s.kind_dir("simulation") / identity_digest(identity), identity, batches_done=1,
-                              complete=False)
+    with s.create("diagnostic", None, name="tdiag") as d:
+        d.body = {"diagnostic": "sets", "variant": "timing", "settings": {}, "results": {"mode": "sets"}}
+        d.parents["prior"] = before
     deps = s.dependents("prior", before)
-    assert sorted(kind for kind, _id, _name in deps) == ["posterior", "simulation"], deps
+    assert sorted(kind for kind, _id, _name in deps) == ["diagnostic", "posterior"], deps
 
     capsys.readouterr()
     assert main(["artifacts", "rm", "prior", "tp"]) == 1
@@ -2553,8 +2495,7 @@ def test_artifacts_rm_refuses_an_artifact_something_depends_on(tmp_path, monkeyp
         assert f"[{dep_id}]" in listed, (dep_kind, dep_id, line)
         after = listed.split(f"{dep_kind} ", 1)[1].split(f"[{dep_id}]", 1)[1].lstrip()
         assert after.startswith("-- "), (dep_id, after[:120])
-    reasons = (browse._FINGERPRINT_DEPENDENT, "it names this prior as a parent")
-    assert [line.count(r) for r in reasons] == [1, 1], (reasons, line)
+    assert line.count("it names this prior as a parent") == 2, line
     assert line.count(" -- ") == len(deps), line
     assert "Delete those first." in line, line
     assert "force" not in line.lower(), line
@@ -2985,9 +2926,9 @@ def test_an_artifacts_command_interrupted_prints_its_own_note_and_no_resume_advi
         assert mode.get_default("interrupt_note") == browse.ARTIFACTS_INTERRUPT_NOTE
 
 
-def test_the_shows_two_honest_gaps_are_word_for_word_the_browsers_own_constants(browse_store, capsys):
-    """The comment above ``_show``'s ``print`` claims its two "no log" sentences are the browser's
-    OWN CONSTANTS, word for word -- and that claim drifted once already (a stale copy was fixed
+def test_the_shows_honest_gap_is_word_for_word_the_browsers_own_constant(browse_store, capsys):
+    """The comment above ``_show``'s ``print`` claims its "no log" sentence is the browser's
+    OWN CONSTANT, word for word -- and that claim drifted once already (a stale copy was fixed
     silently, with no test to catch it). Pinned the way the column table already is
     (``test_the_artifacts_listing_shows_the_browsers_own_columns``): import both front ends and
     compare the actual strings, not eyeball the source a third time."""
@@ -2996,10 +2937,6 @@ def test_the_shows_two_honest_gaps_are_word_for_word_the_browsers_own_constants(
     from core.gui.screens import artifact_screen as ascreen
     root, ids = browse_store
     s = ArtifactStore(root)
-
-    capsys.readouterr()
-    assert main(["artifacts", "show", "simulation", ids["simulation"]]) == 0
-    assert ascreen._CACHE_NO_LOG in capsys.readouterr().out
 
     (s.path("observation", ids["observation"]) / LOG_FILE).unlink(missing_ok=True)
     capsys.readouterr()

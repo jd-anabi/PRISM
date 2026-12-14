@@ -164,27 +164,19 @@ def _local(created):
 
 
 def _home_records(store) -> tuple:
-    """Every record of ``store`` that has a manifest, of every kind, as Home lists it. A simulation set is called
-    by the prior it was simulated for, found among the priors by its id. A kind whose folder cannot be read is
-    left out: Home lists what it can read."""
+    """Every record of ``store`` that has a manifest, of every kind, as Home lists it. A kind whose folder cannot be
+    read is left out: Home lists what it can read."""
     listed = {}
     for kind in KIND_DIRS:
         try:
             listed[kind] = [summary for summary in store.list(kind) if summary.reason is None]
         except (OSError, StoreError):
             listed[kind] = []
-    priors = {summary.id: summary for summary in listed["prior"]}
     rows = []
     for kind, summaries in listed.items():
         for summary in summaries:
-            prior = priors.get(summary.parents.get("prior")) if kind == "simulation" else None
-            prior_label = (None if prior is None else
-                           record_words.record_label("prior", prior.name, _local(prior.created)))
-            if prior is not None and not prior.name:        # words inside another record's label: a small letter
-                prior_label = prior_label[:1].lower() + prior_label[1:]
             made = _local(summary.created)
-            rows.append(RecordRow(kind, summary.id,
-                                  record_words.record_label(kind, summary.name, made, prior_label=prior_label),
+            rows.append(RecordRow(kind, summary.id, record_words.record_label(kind, summary.name, made),
                                   record_words.kind_word(kind), made))
     return tuple(rows)
 

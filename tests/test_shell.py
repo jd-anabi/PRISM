@@ -472,20 +472,16 @@ def test_the_window_reads_for_home_its_session_its_run_and_every_record_of_the_s
     """What the window hands Home: the inference screen's session and its six steps, once the screen is built, the
     run's status, live with its place while a run is live (the step whose run it is then reads "Now"), and every
     record of the store in use that has a manifest, of every kind, each with its label, the word for its kind and
-    the moment it was made, in local time. A simulation set is called by the prior it was simulated for, or said to
-    have lost it. A folder with no manifest is no record. A store with no record and nothing chosen opens Home on
-    its first opening."""
-    from core.artifacts import KIND_DIRS, ArtifactStore, use_store, write_simulation_manifest
-    from core.SBI.training_checkpoint import identity_digest
+    the moment it was made, in local time. A folder with no manifest is no record, and a ``simulations`` folder an
+    earlier PRISM left holds none. A store with no record and nothing chosen opens Home on its first opening."""
+    from core.artifacts import KIND_DIRS, ArtifactStore, use_store
     from tests._fixtures import build_browse_store
     qt_app()
     with use_store(ArtifactStore(tmp_path / "empty")):
         assert build_window().part("home").is_first_time()
     ids = build_browse_store(tmp_path / "Artifacts")
     store = ArtifactStore(tmp_path / "Artifacts")
-    identity = {"format": "training-rows/2", "prior_fingerprint": "e" * 16, "n_runs": 2, "truncation": None}
-    held = write_simulation_manifest(store.kind_dir("simulation") / identity_digest(identity), identity,
-                                     parents={"prior": ids["prior"]}, batches_done=1)
+    (store.root / "simulations" / "0123456789ab").mkdir(parents=True)
     with use_store(store):
         window = build_window()
         inference = window.part("inference")
@@ -493,39 +489,21 @@ def test_the_window_reads_for_home_its_session_its_run_and_every_record_of_the_s
         assert facts.session is inference.session and facts.run == controller().status and not facts.run.live
         assert facts.states == chain.step_states(inference.session) and not facts.has_runs
         rows = {(row.kind, row.id): row for row in facts.records}
-        wanted = {(kind, ids[kind]) for kind in KIND_DIRS} | {("simulation", held.id)}
+        wanted = {(kind, ids[kind]) for kind in KIND_DIRS}
         assert set(rows) == wanted and len(facts.records) == len(wanted)
         for kind in KIND_DIRS:
             summary, = [one for one in store.list(kind) if one.id == ids[kind]]
             made = datetime.fromisoformat(summary.created).astimezone()
             row = rows[(kind, ids[kind])]
-            label = ("Simulation set for a prior that is no longer here" if kind == "simulation" else
-                     record_words.record_label("fit", "", made) if kind == "fit" else f"browse_{kind}")
+            label = record_words.record_label("fit", "", made) if kind == "fit" else f"browse_{kind}"
             assert (row.label, row.kind_word, row.made, row.made.utcoffset()) == (
                 label, record_words.kind_word(kind), made, made.utcoffset())
-        assert rows[("simulation", held.id)].label == "Simulation set for browse_prior"
         assert not window.part("home").is_first_time()
         with running(window.part("inference").posterior_panel):
             live = window._home_facts()
             assert (live.run.place, live.run.live) == (("inference", "training"), True)
             assert (live.states[2].marker, live.states[2].word, live.states[2].detail) == ("now", "Now", "Running")
         assert not window._home_facts().run.live
-
-
-def test_a_simulation_set_for_an_unnamed_prior_names_it_in_small_letters():
-    """A simulation set is called by the prior it was simulated for. A prior with no name is called by its kind and
-    the moment it was made, and inside the set's label those words begin with a small letter; a prior's name is
-    kept as it was written."""
-    from core.gui import main_window
-    priors = [_summary("prior", "p1", "", "2026-10-03T14:02:00+05:45"),
-              _summary("prior", "p2", "Retrain_prior", "2026-10-03T14:02:00+05:45")]
-    made = datetime.fromisoformat(priors[0].created).astimezone()
-    rows = main_window._home_records(_stand_in_store({"prior": priors, "simulation": [
-        _summary("simulation", "s1", "", "2026-10-03T15:00:00+05:45", {"prior": "p1"}),
-        _summary("simulation", "s2", "", "2026-10-03T15:00:00+05:45", {"prior": "p2"})]}))
-    labels = {row.id: row.label for row in rows}
-    assert (labels["s1"], labels["s2"]) == (f"Simulation set for unnamed prior, {design.date_text(made)}",
-                                            "Simulation set for Retrain_prior")
 
 
 def test_homes_records_name_an_unnamed_record_in_local_time_and_leave_out_what_cannot_be_read():
@@ -7523,7 +7501,7 @@ def _a_store_that_holds_a_set(tmp_path, monkeypatch) -> None:
     from tests._fixtures import write_simulation_set
     store = ArtifactStore(tmp_path / "Artifacts")
     monkeypatch.setattr(stores, "_DEFAULT", store)
-    write_simulation_set(store.kind_dir("simulation"), {"a": 1}, 4)
+    write_simulation_set(store.root / "simulations", {"a": 1}, 4)
 
 
 def test_a_first_opening_during_a_run_reads_nothing_and_reads_at_its_end(tmp_path, monkeypatch):
@@ -8646,7 +8624,7 @@ def _a_failed_training(store, tmp_path, held, *, batches=236, outcome="failed", 
     handed."""
     from tests._fixtures import write_history, write_simulation_set
     if folder is None:
-        folder = write_simulation_set(store.kind_dir("simulation"), {"reopened": "continue"}, batches,
+        folder = write_simulation_set(store.root / "simulations", {"reopened": "continue"}, batches,
                                       complete=batches >= 10_000)
     given = {"model": "NADROWSKI", "chi_mode": False,
              "options": {"chi_mode": False, "reparam_rotate": False, "units_override": None},

@@ -522,7 +522,7 @@ def the_most_rows_in_error(page, *, fold_open: bool = False) -> None:
 
 
 def build_browse_store(root):
-    """One artifact of each of the EIGHT kinds plus the three bad-directory shapes, in a store at
+    """One artifact of each of the SEVEN kinds plus the three bad-directory shapes, in a store at
     ``root``. Returns ``{kind: id, ..., "bad": (dir_name, dir_name, dir_name)}``.
 
     SECONDS, not minutes. Every writer is handed ``cfg=None`` and every body is the
@@ -532,18 +532,8 @@ def build_browse_store(root):
     ``git`` subprocesses per artifact.
 
     Each artifact is named ``browse_<kind>`` and carries a note, so the name and note columns have
-    content. The simulation cache is the exception: it is left unnamed, as every set is made
-    (``write_simulation_manifest`` writes ``name=""`` for a new set), so its row also covers ``Summary.label``'s
-    ``(unnamed <id>)`` form. It is written at 3 of 4 batches and NOT complete, so its row carries real
-    progress and ``finished`` is False while ``complete`` is True -- a valid manifest that is not a
-    finished run, on disk. The 4 is the identity's ``n_runs``, which is where
-    ``Summary.batches_planned`` comes from, so "3/4" on the row is read off the manifest and not
-    assembled by the table. It is written with NO ``rows``, because that is the only state the real
-    writer can be in mid-run: ``training_checkpoint.save`` passes none and only ``mark_complete``
-    records them. A fixture that handed rows to an unfinished cache would be a shape no run
-    produces, and would hide every "rows only once it finished" branch in both front ends.
-
-    The kept training (``fit``) is unnamed too, as the training stage writes every one: its posterior's
+    content. The kept training (``fit``) is the exception: it is unnamed, as the training stage writes
+    every one, so its row also covers ``Summary.label``'s ``(unnamed <id>)`` form: its posterior's
     name-to-be is in its body, never its own name. It is written by ``build_fit_record`` at 3 passes,
     stopped on purpose, with the note "the fit row", so it has a manifest and no header or state, and
     its ``finished`` is False while ``complete`` is True.
@@ -556,9 +546,8 @@ def build_browse_store(root):
     classifies: no manifest at all, a manifest that will not parse, and a valid manifest of another
     kind (the calibration's own bytes, so the shape is real rather than hand-rolled).
     """
-    from core.artifacts import ArtifactStore, write_simulation_manifest
+    from core.artifacts import ArtifactStore
     from core.artifacts.store import MANIFEST
-    from core.SBI.training_checkpoint import identity_digest
 
     store = ArtifactStore(root)
     bodies = {
@@ -581,11 +570,6 @@ def build_browse_store(root):
             w.body = dict(body)
         ids[kind] = w.id
 
-    identity = {"format": "training-rows/2", "prior_fingerprint": "f" * 16, "n_runs": 4,
-                "truncation": None}
-    m = write_simulation_manifest(store.kind_dir("simulation") / identity_digest(identity), identity,
-                                  batches_done=3, complete=False)
-    ids["simulation"] = m.id
     ids["fit"] = build_fit_record(store, note="the fit row", stopped="on_purpose", passes=3)
 
     priors = store.kind_dir("prior")
@@ -1417,13 +1401,12 @@ def readings_of_a_run(monkeypatch) -> list:
     counted(torch, "load", "a simulation set's file")
     counted(ArtifactStore, "assert_name_free", "assert_name_free")
     counted(ArtifactStore, "list", "a list of what a run writes",
-            lambda _store, kind: kind in ("fit", "simulation", "diagnostic", "calibration"))
+            lambda _store, kind: kind in ("fit", "diagnostic", "calibration"))
     counted(ArtifactStore, "read_log", "a record's text")
     counted(ArtifactStore, "get", "a record's manifest",
-            lambda _store, kind, *_args, **_kwargs: kind in ("posterior", "prior", "observation", "simulation"))
+            lambda _store, kind, *_args, **_kwargs: kind in ("posterior", "prior", "observation"))
     counted(posterior_tab, "saved_manifest", "a record's manifest", lambda row: row.kind == "posterior")
     counted(posterior_tab, "saved_manifest", "a pass rule's record", lambda row: row.kind != "posterior")
-    counted(ArtifactStore, "find_prior_by_fingerprint", "find_prior_by_fingerprint")
     counted(ResultRegion, "set_pictures", "a record's figures", lambda _region, pictures: bool(pictures))
     counted(ConfigDraft, "read_experiment", "an experiment's file")
     return calls

@@ -16,17 +16,16 @@ from dataclasses import asdict, dataclass
 from core.refusals import Refusal
 
 SCHEMA = 1
-KINDS = ("prior", "simulation", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")
+KINDS = ("prior", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-# A UTC second, with -2/-3 on a same-second collision; or the simulation kind's 12-hex identity digest.
-ID_RE = re.compile(r"^(\d{8}T\d{6}(-\d+)?|[0-9a-f]{12})$")
+# A UTC second, with -2/-3 on a same-second collision.
+ID_RE = re.compile(r"^\d{8}T\d{6}(-\d+)?$")
 UNNAMED_DIR = "_unnamed"
 
 HEADER_KEYS = ("schema", "kind", "id", "name", "created", "note", "prism", "env", "inputs", "config",
                "parents", "fingerprints", "payloads", "figures", "body")
 BODY_KEYS = {
     "prior": ("gmm", "sweep", "stability"),
-    "simulation": ("identity", "digest", "batches_done", "complete", "rows", "V_digest", "wall_seconds"),
     "posterior": ("mode", "conditioning", "transform", "amortized", "truncation", "training"),
     "observation": ("mode", "conditioning", "x_obs_digest", "T_obs_cell", "n_obs", "forcing_vals",
                     "chi_obs_freqs", "source"),
@@ -43,8 +42,8 @@ BODY_KEYS = {
     # body.get("mode"), where ``mode`` means the OBSERVATION mode -- a listing that showed "laplace"
     # in that column would be reporting a conditioning geometry that does not exist.
     "diagnostic": ("diagnostic", "variant", "settings", "results"),
-    # A training kept partway (its files are ``core.SBI.fit_state``'s), written like the simulation
-    # cache, with no writer (``store.write_fit_manifest``), and refreshed at every saved pass.
+    # A training kept partway (its files are ``core.SBI.fit_state``'s), written with no writer
+    # (``store.write_fit_manifest``), and refreshed at every saved pass.
     # ``posterior_name`` is the name the posterior is to take (a kept training is itself unnamed);
     # ``identity`` holds every part of ``fit_state.IDENTITY_PARTS``, or, for a set training's kept fit
     # (``core.SBI.set_fit_state``), every part of ``set_fit_state.IDENTITY_PARTS``, its ``design``
@@ -86,9 +85,7 @@ class Manifest:
 
     @property
     def dir_name(self) -> str:
-        """``<name>__<id>`` (``_unnamed__<id>`` when unnamed); the simulation kind is just its digest."""
-        if self.kind == "simulation":
-            return self.id
+        """``<name>__<id>`` (``_unnamed__<id>`` when unnamed)."""
         return f"{self.name or UNNAMED_DIR}__{self.id}"
 
 

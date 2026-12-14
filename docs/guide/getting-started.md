@@ -334,13 +334,12 @@ with. At its defaults `sets train` is a full-size training run (up to six hours,
 
 ## The artifact store
 
-Every record belongs to one of eight kinds, the keys of `core.artifacts.store.KIND_DIRS`. A kind is
+Every record belongs to one of seven kinds, the keys of `core.artifacts.store.KIND_DIRS`. A kind is
 named in the singular, and its directory in the plural.
 
 | kind | directory under the root | written by the tool | written by the window |
 |---|---|---|---|
 | `prior` | `priors/` | `prior` | step 2, Prior |
-| `simulation` | `simulations/` | `train`, `tsnpe` | none: a training on sets of recordings keeps no simulation set |
 | `posterior` | `posteriors/` | `train`, `tsnpe`, `sets train`, `sets average`, `sets round` | steps 3 and 6, Training and Narrowing round |
 | `observation` | `observations/` | `infer`, `sets infer` | step 5, Inference |
 | `calibration` | `calibrations/` | `validate`, `sets sbc`, `sets ppc`, `sets pass-rule` | steps 4 and 5, Checks and Inference (the predictive check of an observation) |
@@ -367,26 +366,26 @@ named in the singular, and its directory in the plural.
   `figures/` folder of its figures.
 
 A record is written when its run completes. A run that fails or is stopped leaves no record, with
-two exceptions:
-
-- **The simulation cache** holds a training run's simulated rows. Its directory is named by a
-  12-character digest of the run's identity, it is committed batch by batch, and a training run with
-  the same identity resumes from it. It has no `log.txt`: it has no writer of its own.
-- **A kept training** (`fit`) is a training saved after every pass: a training on sets of
-  recordings always, today's training while its rows are in a kept simulation set; one that stops or
-  fails partway stays kept at its last saved pass, to be resumed, and it is removed once its
-  posterior is written.
+one exception: **a kept training** (`fit`) is a training on sets of recordings saved after every pass;
+one that stops or fails partway stays kept at its last saved pass, to be resumed, and it is removed
+once its posterior is written.
 
 A folder `fdt/` beside the kind directories is where an older PRISM kept its effective-temperature
-records. PRISM no longer measures the effective temperature, and the folder is no kind: nothing lists,
-reads or removes it, and what it holds stays as it is until you move or delete it yourself.
+records, and a folder `simulations/` its training cache. Neither is a kind: nothing lists, reads or
+removes them, and what they hold stays as it is until you move or delete it yourself.
+
+**Records of an earlier PRISM.** A record of the design before sets of recordings (a prior not
+screened on its model's own kernel, a posterior or an observation of another mode, a check whose
+results are of another mode, or a record one of whose parents is of an earlier PRISM) is listed and
+deleted as any record is, and refused by every step and command that would read it, in one sentence:
+"The posterior 'p' was made by an earlier PRISM, which this one cannot read." Records and `artifacts
+show` say that sentence above its manifest.
 
 **Names and ids.**
 
 - A record's id is the UTC time it was created, `YYYYMMDDTHHMMSS`, with `-2`, `-3` and so on added when
-  two land in the same second. A simulation cache's id is its digest.
-- A record directory is `<name>__<id>`, or `_unnamed__<id>` until it is named; a simulation cache's
-  directory is its digest alone.
+  two land in the same second.
+- A record directory is `<name>__<id>`, or `_unnamed__<id>` until it is named.
 - A name starts with a letter or a digit, holds letters, digits, `_`, `.` and `-`, runs to at most 64
   characters, and may not be shaped like an id. Names are unique within a kind.
 - A reference to a record, wherever a flag asks for one (`--prior`, `--posterior`, `--observation`,
@@ -420,8 +419,8 @@ was loaded under.
 
 **In the window**, the part Records (Ctrl+3), whose page is headed Artifacts, reads the store:
 
-- choose a kind, and a table lists its records: name and created for every kind, then progress
-  and finished for a simulation cache; Mode, Design and Amortized for a posterior; Mode and Design
+- choose a kind, and a table lists its records: name and created for every kind, then Mode, Design
+  and Amortized for a posterior; Mode and Design
   for an observation; Check, Design and Result for a calibration and a diagnostic; For, Passes and
   State for an unfinished training; then the note. A record on sets of recordings says its Mode as
   "sets", "sets, average of 3" or "sets, narrowed", and its Design as the experiment it was made for;

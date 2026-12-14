@@ -646,7 +646,7 @@ def test_a_refusal_before_anything_is_spent_is_no_run(tmp_path):
     text, stand_in = RunText(held), StandIn()
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
         write_observation(store, None)                   # made before the run starts: nothing of the run's
-        start_run(build_run_host(), stand_in, spec=_training(kinds=("posterior", "simulation", "fit", "observation")))
+        start_run(build_run_host(), stand_in, spec=_training(kinds=("posterior", "fit", "observation")))
         assert sorted(path.name for path in (tmp_path / "runs").iterdir()) == [
             "20261008T190211-training.json", "20261008T190211-training.txt"]
         stand_in.say(_runs.SETS_START)
@@ -676,7 +676,7 @@ def test_a_refusal_after_something_was_spent_ends_the_run_as_failed(spent, tmp_p
     held = _controller_on(tmp_path, Clock(_at(8, 19, 2, 11)))
     stand_in, run, host = StandIn(), "20261008T190211-training", build_run_host()
     with use_store(ArtifactStore(tmp_path / "Artifacts")) as store:
-        start_run(host, stand_in, spec=_training(kinds=("posterior", "simulation", "fit", "observation")))
+        start_run(host, stand_in, spec=_training(kinds=("posterior", "fit", "observation")))
         if spent == "the solver stepped":
             stand_in.solver(5)
         else:

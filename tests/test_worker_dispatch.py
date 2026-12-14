@@ -1510,10 +1510,9 @@ def test_the_panel_and_a_plain_widget_show_one_shared_refusal_box(monkeypatch):
 
 def _row(kind, **over):
     """A COMPLETE ``Summary`` of ``kind``, with every field every kind shows set to a recognisable
-    value. The cache-only ones (``batches_done``, ``batches_planned``, ``rows``) and the per-kind ones
-    (``mode``, ``width``, ``amortized``, ``variant``) keep their dataclass defaults, so a leg that
-    wants them passes them: ``over`` replaces any field, and that is how the awkward shapes -- a cache
-    mid-run, a posterior with no recorded amortization -- are reached."""
+    value. The per-kind ones (``mode``, ``width``, ``amortized``, ``variant``) keep their dataclass
+    defaults, so a leg that wants them passes them: ``over`` replaces any field, and that is how the
+    awkward shapes -- a posterior with no recorded amortization -- are reached."""
     base = dict(kind=kind, id="20260914T102231", name="run-a", created="2026-09-14T10:22:31",
                 note="a note", path=Path("nowhere"), complete=True, reason=None,
                 dir_name="run-a__20260914T102231", finished=True)
@@ -1541,7 +1540,6 @@ def test_columns_for_names_all_seven_kinds_after_name_and_created():
 
     assert set(at._EXTRA_COLUMNS) == set(KIND_DIRS), "a kind has no column list (or has a stale one)"
     assert columns_for("prior") == ("Name", "Created", "Note")
-    assert columns_for("simulation") == ("Name", "Created", "Progress", "Finished", "Note")
     assert columns_for("posterior") == ("Name", "Created", "Mode", "Design", "Amortized", "Note")
     assert columns_for("observation") == ("Name", "Created", "Mode", "Design", "Note")
     assert columns_for("calibration") == ("Name", "Created", "Check", "Design", "Result", "Note")
@@ -1624,38 +1622,6 @@ def test_a_numeric_column_sorts_by_its_number_and_not_as_text():
     assert got == ["10", "9", "2"], got
 
 
-def test_a_caches_progress_and_whether_it_finished_come_apart():
-    """``complete`` means "has a valid manifest" and a cache is manifested from its first batch on,
-    so a row must say BOTH: the progress, and whether the run finished. Both halves of the fraction
-    are on the Summary -- ``batches_done`` and ``batches_planned``, the latter lifted from
-    ``body["identity"]["n_runs"]`` by the store -- so the cell reads "3/4 batches" and an operator can
-    see how far a running cache has to go. The rows-per-batch list is different: it is written only
-    by ``mark_complete`` (core/SBI/training_checkpoint.py), so a running cache has no row count and
-    the cell adds one only once it exists."""
-    running = _row("simulation", name="", batches_done=3, batches_planned=4, rows=None, finished=False)
-    done = _row("simulation", name="", batches_done=4, batches_planned=4, rows=(24, 24, 24, 24),
-                finished=True)
-    assert cells_for("simulation", running)[2:4] == ("3/4 batches", "no")
-    assert cells_for("simulation", done)[2:4] == ("4/4 batches · 96 rows", "yes")
-    assert cells_for("simulation", _row("simulation", batches_done=1, batches_planned=4))[2] == \
-        "1/4 batches"
-    # a manifest that records no planned count (nothing writes one today, but a hand-edited or an
-    # older manifest can) drops to the count alone rather than showing "1/None"
-    assert cells_for("simulation", _row("simulation", batches_done=1, batches_planned=None))[2] == \
-        "1 batch"
-    assert cells_for("simulation", _row("simulation", batches_done=3, batches_planned=None))[2] == \
-        "3 batches"
-    # nothing to say at all: no batch count, so no cell -- not "0 batches", which would claim a fact
-    assert cells_for("simulation", _row("simulation", batches_done=None))[2] == ""
-    # both are complete-with-a-manifest, so `complete` cannot be what the cell is wired to: flip
-    # ONLY `finished` and the answer flips with it
-    assert columns_for("simulation")[3] == "Finished"
-    assert cells_for("simulation", _row("simulation", finished=False))[3] == "no"
-    assert cells_for("simulation", _row("simulation", finished=True))[3] == "yes"
-    # a kind with no progress to report leaves the cell out entirely
-    assert "Progress" not in columns_for("prior")
-
-
 def test_a_posteriors_amortization_is_spelled_out_and_the_norm_is_named_too():
     """The column, unlike the picker's item text (which suffixes the exception only), names both
     states: a table column that is blank for the common case reads as missing data."""
@@ -1668,8 +1634,8 @@ def test_a_posteriors_amortization_is_spelled_out_and_the_norm_is_named_too():
 
 def test_an_unnamed_artifact_shows_its_label():
     """``Summary.label`` is ``(unnamed <id>)``, which is what the pickers show, so the table and the
-    dropdowns name the same artifact the same way. A simulation cache is made unnamed
-    (``write_simulation_manifest`` writes ``name=""`` for a new set) and reads so until it is named."""
+    dropdowns name the same artifact the same way. A kept training is made unnamed
+    (``write_fit_manifest`` writes ``name=""``) and reads so until it is named."""
     s = _row("prior", name="")
     assert s.label == "(unnamed 20260914T102231)"
     assert cells_for("prior", s)[0] == "(unnamed 20260914T102231)"
@@ -1687,7 +1653,7 @@ def test_an_incomplete_row_shows_its_directory_name_and_its_reason():
         assert cells[1] == "", kind
         assert cells[2] == "no manifest.json (incomplete or interrupted)", kind
         assert all(c == "" for c in cells[3:]), (kind, cells)
-    assert cells_for("simulation", _bad_row("simulation", reason=None))[2] == ""
+    assert cells_for("fit", _bad_row("fit", reason=None))[2] == ""
 
 
 def test_the_table_is_flat_read_only_and_selects_whole_rows():
@@ -2118,162 +2084,6 @@ def test_the_checkpoint_commit_runs_inside_the_deferred_cancel_section(tmp_path,
         assert all(entry == before and deferred for _, entry, deferred in steps), \
             f"save {from_batch}: every step must run inside that one section: {steps}"
         assert runs.cancel_is_deferred() is False, "the section leaked past the commit"
-
-
-def test_a_cancel_raised_by_anything_the_manifest_refresh_reaches_is_carried_through_the_save(
-        tmp_path, monkeypatch):
-    """The manifest refresh is inside the section although it is not the commit point, because a
-    cancel raised there is NOT harmless. WorkerCancelled is a BaseException, so the refresh's
-    ``except Exception`` does not catch it: it escapes save() AFTER state.pt says batches_done = k but
-    BEFORE the pipeline advances its own counter, so the rescue save on the way out commits again from
-    the same start and ends a batch short, stranding the shard already on disk past the commit: the
-    next run has to set it aside and simulate that batch again.
-
-    Nothing the refresh reaches logs or prints today, and the source-reading silence test only reads
-    ``_refresh_manifest``'s OWN body, so this pins it the way the fault would arrive: the store's
-    manifest writer, which the refresh calls, learns to log. A stop is asked for before the second
-    save; both saves must complete, batches_done must advance, the cache must still load -- and the
-    cancel must still be taken at the first record OUTSIDE the section."""
-    import logging
-
-    import pytest
-
-    from core.artifacts import store
-    from core.gui.streams import CancelToken, WorkerCancelled, _PumpLogHandler
-    from core.SBI import training_checkpoint as tc
-
-    class _FakePump:
-        def __init__(self):
-            self.logs = []
-
-        def sink(self, kind, payload):
-            self.logs.append((kind, payload))
-
-    real_writer = store.write_simulation_manifest
-
-    def a_writer_that_speaks(path, identity, **kwargs):
-        logging.getLogger("core.artifacts.store").info("refreshing the simulation manifest")
-        return real_writer(path, identity, **kwargs)
-
-    monkeypatch.setattr(store, "write_simulation_manifest", a_writer_that_speaks)
-
-    run_size, n_runs = 2, 4
-    d = tmp_path / "ck"
-    x = torch.arange(float(n_runs * run_size * 3)).reshape(n_runs * run_size, 3)
-    th = torch.arange(float(n_runs * run_size * 2)).reshape(n_runs * run_size, 2)
-    token = CancelToken()
-    token.arm()                                # this thread plays the worker
-    fake = _FakePump()
-    handler = _PumpLogHandler(fake, token)
-    core_logger = logging.getLogger("core")
-    core_logger.addHandler(handler)
-    try:
-        tc.create(d, {"model": "task21-probe", "run_size": run_size, "n_runs": n_runs},
-                  schedule_t_scales=torch.ones(n_runs), schedule_Ts=torch.ones(n_runs),
-                  inits=torch.zeros(run_size, 3), V=None, probe=torch.zeros(0, dtype=torch.float64),
-                  run_size=run_size, n_runs=n_runs)
-        tc.save(d, from_batch=0, batch_k=1, rng={}, x_buf=x, th_buf=th, run_size=run_size)
-
-        token.requested.set()                  # a stop asked for, latch not yet fired
-        try:
-            tc.save(d, from_batch=1, batch_k=2, rng={}, x_buf=x, th_buf=th, run_size=run_size)
-        except WorkerCancelled:
-            pytest.fail("a record from inside the manifest refresh raised the cancel out of save(): "
-                        "the refresh is outside the deferred-cancel section")
-        assert token.fired is False and token.requested.is_set(), "the cancel was taken mid-save"
-        assert tc.peek(d)["batches_done"] == 2, tc.peek(d)
-        xr, thr = tc.load_rows(d, tc.peek(d)["batches_done"], run_size)
-        assert torch.equal(xr, x[:4]) and torch.equal(thr, th[:4]), "the cache no longer reads back"
-        assert sum(p == ("refreshing the simulation manifest", "info")
-                   for k, p in fake.logs if k == "log") == 3, fake.logs   # create + both saves
-
-        with pytest.raises(WorkerCancelled):   # deferred, never discarded
-            logging.getLogger("core.probe").info("the first record after the save")
-        assert token.fired is True
-    finally:
-        core_logger.removeHandler(handler)
-
-
-def test_the_completion_write_runs_inside_the_deferred_cancel_section(tmp_path, monkeypatch):
-    """``mark_complete`` is two writes that must both happen: state.pt flips to ``complete`` and the
-    manifest follows it. A cancel between them -- or out of anything the manifest refresh reaches,
-    whose ``except Exception`` cannot stop a BaseException -- leaves every row committed and the
-    manifest still saying the cache is unfinished, so Records labels a finished
-    multi-day cache "unfinished" until the next resume happens to rewrite it. So both writes sit in
-    one ``runs.cancel_deferred()`` section, as ``save``'s commit does.
-
-    Pinned the way the fault would arrive, as the test above pins ``save``: BOTH writes learn to
-    speak -- the state write through ``atomic_torch_save`` and the store's manifest writer -- and a
-    stop is asked for before the call. Move either write back out of the section and its own record
-    raises the cancel before that write happens: state.pt or the manifest is left unfinished and this
-    fails by name. The cancel must still be taken at the first record OUTSIDE the section."""
-    import logging
-
-    import pytest
-
-    from core.artifacts import manifest as mf
-    from core.artifacts import store
-    from core.gui.streams import CancelToken, WorkerCancelled, _PumpLogHandler
-    from core.SBI import training_checkpoint as tc
-
-    class _FakePump:
-        def __init__(self):
-            self.logs = []
-
-        def sink(self, kind, payload):
-            self.logs.append((kind, payload))
-
-    run_size, n_runs = 2, 2
-    d = tmp_path / "ck"
-    x = torch.arange(float(n_runs * run_size * 3)).reshape(n_runs * run_size, 3)
-    th = torch.arange(float(n_runs * run_size * 2)).reshape(n_runs * run_size, 2)
-    tc.create(d, {"model": "task22-probe", "run_size": run_size, "n_runs": n_runs},
-              schedule_t_scales=torch.ones(n_runs), schedule_Ts=torch.ones(n_runs),
-              inits=torch.zeros(run_size, 3), V=None, probe=torch.zeros(0, dtype=torch.float64),
-              run_size=run_size, n_runs=n_runs)
-    tc.save(d, from_batch=0, batch_k=n_runs, rng={}, x_buf=x, th_buf=th, run_size=run_size)
-
-    real_state_write, real_writer = tc.atomic_torch_save, store.write_simulation_manifest
-
-    def a_state_write_that_speaks(obj, dest):
-        logging.getLogger("core.Helpers.file_manager").info(f"writing {Path(dest).name}")
-        return real_state_write(obj, dest)
-
-    def a_writer_that_speaks(path, identity, **kwargs):
-        logging.getLogger("core.artifacts.store").info("refreshing the simulation manifest")
-        return real_writer(path, identity, **kwargs)
-
-    monkeypatch.setattr(tc, "atomic_torch_save", a_state_write_that_speaks)
-    monkeypatch.setattr(store, "write_simulation_manifest", a_writer_that_speaks)
-
-    token = CancelToken()
-    token.arm()                                # this thread plays the worker
-    fake = _FakePump()
-    handler = _PumpLogHandler(fake, token)
-    core_logger = logging.getLogger("core")
-    core_logger.addHandler(handler)
-    try:
-        token.requested.set()                  # a stop asked for, latch not yet fired
-        try:
-            tc.mark_complete(d, n_runs, rows=(n_runs * run_size, 3))
-        except WorkerCancelled:
-            pytest.fail("a record from inside the completion write raised the cancel out of "
-                        "mark_complete(): a write is outside the deferred-cancel section")
-        assert token.fired is False and token.requested.is_set(), "the cancel was taken mid-write"
-        said = [p for k, p in fake.logs if k == "log"]
-        assert said == [("writing state.pt", "info"), ("refreshing the simulation manifest", "info")], \
-            ("both writes must have spoken, or this test measures nothing", fake.logs)
-        st = tc.peek(d)
-        assert st["complete"] is True and st["batches_done"] == n_runs, st
-        m = mf.from_json_text((d / store.MANIFEST).read_text(encoding="utf-8"))
-        assert m.body["complete"] is True and m.body["batches_done"] == n_runs, m.body
-        assert m.body["rows"] == [n_runs * run_size, 3], m.body
-
-        with pytest.raises(WorkerCancelled):   # deferred, never discarded
-            logging.getLogger("core.probe").info("the first record after the completion write")
-        assert token.fired is True
-    finally:
-        core_logger.removeHandler(handler)
 
 
 def test_cancel_deferred_applies_only_to_the_thread_that_entered_it():

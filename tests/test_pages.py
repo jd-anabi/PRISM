@@ -764,8 +764,8 @@ def test_a_taken_name_outlines_the_field_and_blocks_with_the_windows_sentence():
 def test_a_real_store_says_why_a_name_cannot_be_used(tmp_path):
     """Through the real call, each name the store refuses in the window's own sentence, judged as the store judges it:
     no legal name (a space, a first sign that is no letter or digit, past 64 characters), a name shaped like a record's
-    id (a date and a time, twelve of the digits and the letters a to f), and a name another record of the kind holds;
-    a name of 64 characters, and one a record of another kind holds, are free."""
+    id (a date and a time), and a name another record of the kind holds; a name of 64 characters, one a record of
+    another kind holds, and one shaped like the digest an earlier PRISM named its training cache by, are free."""
     from core.artifacts import ArtifactStore
     from core.gui.widgets.form import NAME_ID_TEXT, NAME_SHAPE_TEXT
     from tests._fixtures import _nad_cfg, _prior_artifact
@@ -776,7 +776,7 @@ def test_a_real_store_says_why_a_name_cannot_be_used(tmp_path):
         names = build_part(NameAndNote, kind=kind, required=True, store=store)
         for typed, sentence in (("a b", NAME_SHAPE_TEXT), ("-a", NAME_SHAPE_TEXT), ("a" * 65, NAME_SHAPE_TEXT),
                                 ("Müller_1", NAME_SHAPE_TEXT), ("café", NAME_SHAPE_TEXT),
-                                ("20261001T222935", NAME_ID_TEXT), ("deadbeef0123", NAME_ID_TEXT),
+                                ("20261001T222935", NAME_ID_TEXT), ("deadbeef0123", None),
                                 ("retrain_prior", "The name 'retrain_prior' is taken by another prior. Choose another "
                                                   "name." if kind == "prior" else None), ("a" * 64, None)):
             names.name.setText(typed)
@@ -786,8 +786,7 @@ def test_a_real_store_says_why_a_name_cannot_be_used(tmp_path):
             assert said == (None if sentence is None else (sentence, BLOCKS)), (kind, typed, said)
     assert NAME_SHAPE_TEXT == ("A name is the letters a to z in either case, digits, _ . and -, starts with a letter "
                                "or a digit, and is at most 64 characters.")
-    assert NAME_ID_TEXT == ("A name cannot be shaped like a record's id: a date and a time, as 20261108T081500, or "
-                            "twelve of the digits and the letters a to f.")
+    assert NAME_ID_TEXT == "A name cannot be shaped like a record's id: a date and a time, as 20261108T081500."
 
 
 def test_a_store_that_cannot_be_read_says_nothing_of_the_name():

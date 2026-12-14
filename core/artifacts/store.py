@@ -4,11 +4,11 @@ mismatch before anything is spent.
 Every generated artifact is ``<root>/<kind dir>/<name>__<id>/`` -- ``_unnamed__<id>`` until it is
 named -- with ``manifest.json`` written LAST, atomically, by ``ArtifactWriter``. The store indexes by
 READING manifests, so a hand-renamed folder still resolves and parent references (by id) survive.
-The simulation cache is the exception: its directory is the identity digest and its manifest is
-written by ``training_checkpoint`` (``write_simulation_manifest``), because a resumable cache must
-survive an interrupted run, which a writer's remove-on-exception would delete. A kept training
-(``fit``) has no writer either, for the same reason and one more: a later process reopens it, so its
-manifest is written by the training stage (``write_fit_manifest``), which keeps who began it.
+A kept training (``fit``) is the exception: it has no writer, because it must survive an interrupted
+run, which a writer's remove-on-exception would delete, and a later process reopens it, so its
+manifest is written by the training stage (``write_fit_manifest``), which keeps who began it. A
+``simulations/`` folder an earlier PRISM left (its training cache) is no kind: the store never lists,
+reads or touches it.
 """
 from __future__ import annotations
 
@@ -31,14 +31,14 @@ from . import earlier
 from . import manifest as mf
 from . import provenance as prov
 
-KIND_DIRS = {"prior": "priors", "simulation": "simulations", "posterior": "posteriors",
+KIND_DIRS = {"prior": "priors", "posterior": "posteriors",
              "observation": "observations", "calibration": "calibrations", "inference": "inferences",
              "diagnostic": "diagnostics",
              # a training kept partway, until its posterior is written (core/SBI/fit_state.py)
              "fit": "fits"}
 MANIFEST = "manifest.json"
 # The run's records, written beside the manifest by ArtifactWriter. NOT a payload: not hashed, not in
-# ``payloads``, never read by a loader. The simulation cache never gets one: it has no writer.
+# ``payloads``, never read by a loader. A kept training never gets one: it has no writer.
 LOG_FILE = "log.txt"
 # The ONE reason ``_entries`` gives a directory that carries no manifest.json AT ALL, and therefore
 # the only state a sweep may remove. A directory whose manifest
@@ -61,7 +61,7 @@ RECENT_WRITE_SECONDS = 300.0
 # nothing is removed on the owner's behalf. A name here may never also be a KIND_DIRS value.
 LEGACY_DIRS: tuple = ("crossval",)
 # Which ``parents`` keys can name an artifact of a given kind.
-_PARENT_KEYS = {"prior": ("prior",), "simulation": ("simulation",),
+_PARENT_KEYS = {"prior": ("prior",),
                 # An averaged set posterior names each of its members, in their order, member_1 to member_8, so that
                 # none of them can be deleted under it.
                 "posterior": ("posterior", "parent_posterior", *(f"member_{k}" for k in range(1, 9))),
@@ -73,9 +73,9 @@ _PARENT_KEYS = {"prior": ("prior",), "simulation": ("simulation",),
                 "calibration": tuple(f"{check}_{design}" for design in ("spontaneous-pair", "bench", "largest", "round")
                                      for check in ("calibration", "predictive")),
                 "inference": (), "diagnostic": (),
-                # Nothing names a kept training. It names what it trains on and from -- its prior,
-                # its simulation cache, and for a narrowing round its observation and parent
-                # posterior -- through the keys above, so none of them can be deleted under it.
+                # Nothing names a kept training. It names what it trains from -- its prior, and for a
+                # narrowing round its observation and parent posterior -- through the keys above, so
+                # none of them can be deleted under it.
                 "fit": ()}
 # The kind each ``parents`` key names, for the walk that tells a record of an earlier PRISM by its parents.
 _KIND_OF_PARENT_KEY = {key: kind for kind, keys in _PARENT_KEYS.items() for key in keys}
@@ -138,9 +138,8 @@ class Summary:
     note: str
     path: Path
     # "has a valid manifest", i.e. the directory describes a real artifact -- NOT "the run finished".
-    # For the kinds whose body carries ``complete`` those differ: a cache is manifested from its first
-    # batch on, a kept training from its first saved pass, and
-    # ``body["complete"]`` is the
+    # For the kind whose body carries ``complete`` those differ: a kept training is manifested from
+    # its first saved pass, and ``body["complete"]`` is the
     # field that says whether the run got to the end. ``finished`` below is that honest question,
     # asked the same way for every kind -- ask it, not this one, when what you mean is "did the run
     # get to the end".
@@ -153,10 +152,7 @@ class Summary:
     # Everything else a browser row shows, off the ONE manifest read ``list`` already
     # did. Keyword with defaults, so no positional construction anywhere breaks.
     dir_name: str = ""                      # the directory's own name, ALWAYS; remove_incomplete's handle
-    finished: bool = False                  # did the RUN finish; not ``complete`` for a cache
-    batches_done: "int | None" = None       # simulation only
-    batches_planned: "int | None" = None    # simulation only: body["identity"]["n_runs"], the PLANNED total
-    rows: "tuple[int, ...] | None" = None   # simulation only: rows per batch, written at completion ONLY
+    finished: bool = False                  # did the RUN finish; not ``complete`` for a kept training
     variant: "str | None" = None            # diagnostic only: body["variant"]
     # fit only: the name the posterior is to take (body["posterior_name"]), the passes the kept
     # training holds (body["progress"]["passes"]) and its state's word (``fit_state.state_word``).
@@ -560,24 +556,10 @@ class ArtifactStore:
                 continue
             body = m.body
             # Derived from the SCHEMA, not from a hand-written kind name: a kind whose body carries
-            # a ``complete`` flag is one whose manifest exists before the run has finished (the
-            # cache, because it is resumable), and for every other kind a manifest IS the finish --
+            # a ``complete`` flag is one whose manifest exists before the run has finished (a kept
+            # training, because it is resumable), and for every other kind a manifest IS the finish --
             # ``_commit`` writes it last.
             finished = (bool(body.get("complete")) if "complete" in mf.BODY_KEYS[kind] else True)
-            # A manifest body is not type-validated below its key set (manifest.validate checks
-            # key-sets and top-level types only), so a hand-edited or partially-written body can hold
-            # a non-numeric count here. Coerce leniently -- a malformed FIELD degrades to None, never
-            # a raise that would take the whole listing down with it.
-            per_batch = body.get("rows")
-            try:
-                row_ints = None if per_batch is None else [_as_int(r) for r in per_batch]
-            except TypeError:
-                row_ints = None
-            coerced_rows = None if row_ints is None or any(r is None for r in row_ints) else tuple(row_ints)
-            # The PLANNED batch count lives only in the cache's identity -- the dict the naming digest
-            # is taken over -- and a row that did not carry it could not render "3/4 batches" without
-            # reading this manifest again.
-            ident = (body.get("identity") or {}) if kind == "simulation" else {}
             # A kept training's posterior-to-be, its passes and its state's word, off the same read.
             # The word also asks the record's lock whether a process holds it now, which costs one
             # open of a small file per kept training and never raises.
@@ -603,9 +585,6 @@ class ArtifactStore:
                                mode=body.get("mode"), width=(body.get("conditioning") or {}).get("width"),
                                amortized=body.get("amortized"), parents=dict(m.parents),
                                dir_name=sub.name, finished=finished,
-                               batches_done=_as_int(body.get("batches_done")),
-                               batches_planned=_as_int(ident.get("n_runs")),
-                               rows=coerced_rows,
                                variant=body.get("variant"),
                                fit_for=fit_for, fit_passes=fit_passes, fit_state=fit_word,
                                members=members, design=design, check=check, result=result,
@@ -780,8 +759,6 @@ class ArtifactStore:
         refused either way, as is a choice that is neither.
         """
         check_if_name_taken(if_name_taken)
-        if kind == "simulation":
-            raise StoreError("simulation manifests are written by training_checkpoint (write_simulation_manifest)")
         if kind == "fit":
             raise StoreError("fit records are written by the training stage (write_fit_manifest), not through a writer")
         holder = self._find(kind, name)[1] if if_name_taken == "unnamed" and name else None
@@ -841,30 +818,12 @@ class ArtifactStore:
         return m
 
     def dependents(self, kind: str, id_: str) -> list:
-        """``[(kind, id, name)]`` of every artifact whose parents name this one.
-
-        For a PRIOR, also every simulation cache GENERATED AGAINST it -- its identity's
-        ``prior_fingerprint`` is this prior's GMM -- whether or not it names the prior as a parent
-        (a cache created before the parent was recorded, or by a script that passed a stand-in). The
-        cache directory is keyed on that fingerprint and its rows are meaningless without the prior
-        they were drawn from, so deleting the prior would orphan days of simulation. Either side
-        being None (a pre-fingerprint manifest, a stand-in prior) is not a match: unverifiable is
-        not the same as equal.
-        """
-        out, seen = [], set()
+        """``[(kind, id, name)]`` of every artifact whose parents name this one."""
+        out = []
         for k in KIND_DIRS:
             for _, m, _ in self._entries(k):
                 if m is not None and any(m.parents.get(pk) == id_ for pk in _PARENT_KEYS.get(kind, ())):
                     out.append((k, m.id, m.name))
-                    seen.add((k, m.id))
-        if kind == "prior":
-            owner = self._find("prior", id_)[1]
-            want = owner.fingerprints.get("gmm") if owner is not None else None
-            if want is not None:
-                for _, m, _ in self._entries("simulation"):
-                    if m is not None and ("simulation", m.id) not in seen \
-                            and m.fingerprints.get("gmm") == want:
-                        out.append(("simulation", m.id, m.name))
         return out
 
     def delete(self, kind: str, ref: str, *, force: bool = False) -> None:
@@ -1217,19 +1176,6 @@ class ArtifactStore:
             out.append(s)
         return out
 
-    def find_prior_by_fingerprint(self, fingerprint: "str | None"):
-        if not fingerprint:
-            return None
-        for s in self.list("prior"):
-            if s.complete and self.get("prior", s.id).fingerprints.get("gmm") == fingerprint:
-                return s
-        return None
-
-    def simulation_for(self, identity: dict):
-        from core.SBI.training_checkpoint import identity_digest, peek
-        d = self.kind_dir("simulation") / identity_digest(identity)
-        return d if peek(d) else None
-
     def made_earlier(self, m: mf.Manifest) -> bool:
         """Whether the record ``m``, a manifest of this store, was made by an earlier PRISM: told by its own marks and
         by every parent's, and theirs in turn (core/artifacts/earlier.py), each parent read from this store by the key
@@ -1345,50 +1291,6 @@ class ArtifactStore:
         return LoadedDiagnostic("diagnostic", m.id, m.name, m, sub, diagnostic=body["diagnostic"],
                                 variant=body["variant"], settings=dict(body["settings"]),
                                 results=dict(body["results"]))
-
-
-def write_simulation_manifest(path, identity: dict, *, parents=None, inputs=None, hw=None,
-                              batches_done: int = 0, complete: bool = False, rows=None, V=None) -> mf.Manifest:
-    """The simulation cache's manifest, written by training_checkpoint at create and refreshed on every
-    save and at completion. Keeps id, name, created, note, prism, env, inputs and parents from an
-    existing manifest (a resume must not rewrite who started the run, nor drop the name the set was
-    given through the store's rename); ``wall_seconds`` is the span from ``created`` to completion,
-    across resumes, recorded once: a training that reuses a complete set completes it again, and keeps
-    the time its manifest records, however long after the set was made it comes. The name is in neither
-    the identity nor its digest, so keeping it moves nothing."""
-    from core.SBI.training_checkpoint import identity_digest
-    path = Path(path)
-    digest = identity_digest(identity)
-    old = None
-    mpath = path / MANIFEST
-    if mpath.exists():
-        with contextlib.suppress(mf.ManifestError, OSError):
-            old = mf.from_json_text(mpath.read_text(encoding="utf-8"))
-    created = old.created if old else _utc_now().isoformat()
-    recorded = old.body.get("wall_seconds") if old else None
-    if complete and not (old and old.body.get("complete") and recorded is not None):
-        wall = (_utc_now() - datetime.fromisoformat(created)).total_seconds()
-    else:
-        wall = recorded
-    v_digest = mf.tensor_digest(V) if V is not None else (old.fingerprints.get("V") if old else None)
-    d = dict(
-        schema=mf.SCHEMA, kind="simulation", id=digest, name=old.name if old else "", created=created,
-        note=old.note if old else "",
-        prism=old.prism if old else prov.git_info(config.REPO_ROOT),
-        env=old.env if old else prov.env_info(hw if hw is not None else config.cpu_device()),
-        inputs=old.inputs if old else (inputs or {"bounds": None, "cell": None, "units": None,
-                                                    "model": identity.get("model")}),
-        config=dict(identity), parents=old.parents if old else dict(parents or {}),
-        fingerprints={"gmm": identity.get("prior_fingerprint"), "V": v_digest},
-        payloads={}, figures=[],
-        body={"identity": dict(identity), "digest": digest, "batches_done": int(batches_done),
-              "complete": bool(complete), "rows": None if rows is None else [int(r) for r in rows],
-              "V_digest": v_digest, "wall_seconds": wall},
-    )
-    m = mf.validate(d)
-    path.mkdir(parents=True, exist_ok=True)
-    _write_manifest(path, m)
-    return m
 
 
 def write_fit_manifest(path, *, body: dict, cfg=None, note: str = "", config: "dict | None" = None,

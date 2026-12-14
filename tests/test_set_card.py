@@ -82,9 +82,9 @@ def test_the_new_designs_card_test_runs_end_to_end(models, tmp_path, capsys):
         posterior=2, calibration=2, diagnostic=2, observation=2, inference=2), named
     store = ArtifactStore(root)
     held = {kind: sorted(summary.id for summary in store.list(kind)) for kind in
-            ("prior", "simulation", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")}
+            ("prior", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")}
     assert held["prior"] == [prior], held
-    assert held["simulation"] == [] and held["fit"] == [], held
+    assert held["fit"] == [] and not (root / "simulations").exists(), held
     for kind, ids in named.items():
         assert held[kind] == sorted(ids), (kind, held[kind], ids)
     assert all(summary.finished for kind in held for summary in store.list(kind)), held

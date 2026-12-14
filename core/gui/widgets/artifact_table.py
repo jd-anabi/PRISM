@@ -25,7 +25,6 @@ _LEADING = ("Name", "Created")
 # conditioning geometry, so a mode column could only ever be blank for it.
 _EXTRA_COLUMNS: dict[str, tuple[str, ...]] = {
     "prior": (),
-    "simulation": ("Progress", "Finished"),
     # A posterior's and an observation's design: the experiment it was made for (a narrowed posterior's with the
     # observation it was narrowed around, an observation's with its recordings' count); today's records their width.
     "posterior": ("Mode", "Design", "Amortized"),
@@ -95,31 +94,6 @@ def columns_for(kind: str) -> tuple[str, ...]:
     return _LEADING + _EXTRA_COLUMNS[kind] + ("Note",)
 
 
-def _progress(s) -> str:
-    """A cache's progress: ``"3/4 batches"`` while it runs, ``"4/4 batches · 96 rows"`` when done.
-
-    The fraction, and it still costs no second read: BOTH halves are on the Summary, because the
-    store carries the planned total across as ``batches_planned`` (from
-    ``body["identity"]["n_runs"]``, ``SimulationIdentity.from_cfg``) beside ``batches_done``. A
-    manifest that records no planned count -- nothing writes one without it today, but a hand-edited
-    or an older manifest can -- falls back to the count alone rather than printing "3/None".
-
-    The ROW count is a separate matter: ``rows`` is written only by ``mark_complete``
-    (``core/SBI/training_checkpoint.py``), so a running cache does not know how many rows it has
-    and the cell adds them only once they exist. The cell says what it knows and no more.
-    """
-    if s.batches_done is None:
-        return ""
-    n = int(s.batches_done)
-    if s.batches_planned is None:
-        head = f"{n} {'batch' if n == 1 else 'batches'}"
-    else:
-        head = f"{n}/{int(s.batches_planned)} batches"
-    if not s.rows:
-        return head
-    return f"{head} · {sum(int(r) for r in s.rows)} rows"
-
-
 def _amortization(s) -> str:
     """``amortized`` or ``narrowed (TSNPE)``; blank when the manifest records neither.
 
@@ -179,9 +153,7 @@ def cells_for(kind: str, s) -> tuple[str, ...]:
         head = (s.dir_name, "", s.reason or "")
         return head + ("",) * (len(columns) - len(head))
     middle: tuple[str, ...] = ()
-    if kind == "simulation":
-        middle = (_progress(s), "yes" if s.finished else "no")
-    elif kind == "posterior":
+    if kind == "posterior":
         middle = (_mode(s), _design(s), _amortization(s))
     elif kind == "observation":
         middle = (_mode(s), _design(s))

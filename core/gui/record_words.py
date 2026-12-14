@@ -2,9 +2,8 @@
 same in every list, table and sentence that names it.
 
 A named record is called by its name. An unnamed one is called by its kind and the moment it was made, in local
-time, as the window writes a date ("Unnamed calibration, 3 Oct 2026, 14:02"); a simulation set, which has no
-name until it is renamed, by the prior it was simulated for. Imports no torch and nothing of the engine: the
-date's words are the look's.
+time, as the window writes a date ("Unnamed calibration, 3 Oct 2026, 14:02"). Imports no torch and nothing of
+the engine: the date's words are the look's.
 """
 from datetime import datetime
 
@@ -13,7 +12,6 @@ from .design import date_text
 # one word for one record of each kind the store keeps
 KIND_WORDS: dict[str, str] = {
     "prior": "prior",
-    "simulation": "simulation set",
     "posterior": "posterior",
     "observation": "observation",
     "calibration": "calibration",
@@ -28,15 +26,11 @@ def kind_word(kind: str) -> str:
     return KIND_WORDS.get(kind, "record") if isinstance(kind, str) else "record"
 
 
-def record_label(kind: str, name: str, created: datetime | None, *, prior_label: str | None = None) -> str:
-    """A record's label: its name when it has one; a simulation set with none is "Simulation set for
-    <prior_label>", or "Simulation set for a prior that is no longer here" when its prior is not found; any
-    other record with none is "Unnamed <kind word>" and the moment it was made, written as handed in (a moment
-    of None leaves the date out)."""
+def record_label(kind: str, name: str, created: datetime | None) -> str:
+    """A record's label: its name when it has one; a record with none is "Unnamed <kind word>" and the moment it
+    was made, written as handed in (a moment of None leaves the date out)."""
     if name:
         return name
-    if kind == "simulation":
-        return f"Simulation set for {prior_label or 'a prior that is no longer here'}"
     words = f"Unnamed {kind_word(kind)}"
     return f"{words}, {date_text(created)}" if created is not None else words
 

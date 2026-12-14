@@ -51,10 +51,10 @@ from pathlib import Path
 
 from core.refusals import NOTE_MAX_CHARS, Refusal
 
-# The eight kinds in KIND_DIRS order, restated as a literal: reading core.artifacts.store.KIND_DIRS
+# The seven kinds in KIND_DIRS order, restated as a literal: reading core.artifacts.store.KIND_DIRS
 # at parser-build time would import torch (core/artifacts/__init__.py imports .store, which imports
 # core.config). tests/test_tool.py pins the two in sync, both order and membership.
-KINDS = ("prior", "simulation", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")
+KINDS = ("prior", "posterior", "observation", "calibration", "inference", "diagnostic", "fit")
 
 # The columns each kind shows: the browser's own tuples (core/gui/widgets/artifact_table.columns_for),
 # LOWER-CASED. A SECOND literal on purpose -- that module is a Qt module, and importing it here
@@ -63,7 +63,6 @@ KINDS = ("prior", "simulation", "posterior", "observation", "calibration", "infe
 # that imports both and lower-cases the GUI's (tests/test_tool.py).
 COLUMNS = {
     "prior": ("name", "created", "note"),
-    "simulation": ("name", "created", "progress", "finished", "note"),
     "posterior": ("name", "created", "mode", "design", "amortized", "note"),
     "observation": ("name", "created", "mode", "design", "note"),
     "calibration": ("name", "created", "check", "design", "result", "note"),
@@ -78,16 +77,8 @@ COLUMNS = {
 # end bounds its own surface -- a terminal and a text box are not the same screenful.
 LOG_TAIL_BYTES = 1 << 20
 
-# The one dependent that names nothing. A SECOND literal on purpose, the same shape as COLUMNS
-# above: core/gui/screens/artifact_screen.py's own _FINGERPRINT_DEPENDENT, restated here because this
-# module imports NOTHING from core/gui. A cache's directory is keyed on the prior's GMM, so
-# ArtifactStore.dependents reports it whether or not the manifest records the parent link, and a
-# bare id gives an operator no way to tell that one from a child that named it.
-_FINGERPRINT_DEPENDENT = ("a training cache was generated against this prior and its rows are "
-                          "meaningless without it")
-
-# What a Ctrl-C in any mode of this family prints after "interrupted: ", in place of the training cache's
-# advice ``main`` gives a subcommand that sets none: a mode keeps no batches, so nothing resumes it, and a
+# What a Ctrl-C in any mode of this family prints after "interrupted: ", in place of the advice ``main``
+# gives a subcommand that sets none: a mode keeps no batches, so nothing resumes it, and a
 # listing shows what an interrupted ``rm``, ``note`` or ``sweep`` had done by then.
 ARTIFACTS_INTERRUPT_NOTE = ("an artifacts command keeps no batches and nothing resumes it; "
                             "`python -m core artifacts list` shows the store as the command left it.")
@@ -102,7 +93,7 @@ family cannot tell you whether a posterior matches your bounds file; loading
 it does (python -m core sets infer --posterior ...).
 
 """ + textwrap.fill("<kind> is one of " + ", ".join(KINDS) + "; list and sweep with no kind cover "
-                    "all eight.", 79) + """
+                    "all seven.", 79) + """
 <ref> is an artifact's name or its id. An empty listing exits 0: a script must
 be able to tell "nothing on disk" from "you asked for something wrong".
 """
@@ -132,30 +123,11 @@ def _mode(s) -> str:
     return f"sets, average of {s.members}" if isinstance(s.members, int) and s.members > 1 else "sets"
 
 
-def _progress(s) -> str:
-    """"3/4 batches" while a cache runs, "4/4 batches, 96 rows" once it has finished -- from
-    ``Summary`` ALONE: a row needs no second manifest read. The total is ``batches_planned``, off the
-    body's ``identity["n_runs"]``, so the cell is a FRACTION. The row count is written only by
-    ``mark_complete`` -- ``save`` passes none -- so a cache mid-run has no rows-so-far to show and the
-    cell stops at the batches. The separate ``finished`` column still answers whether the batches are
-    all there: a manifest marked complete is what makes 4/4 mean finished.
-    A comma and plain ASCII, not the browser's middle dot: a script may read this line."""
-    done = "?" if s.batches_done is None else str(s.batches_done)
-    planned = "?" if s.batches_planned is None else str(s.batches_planned)
-    text = f"{done}/{planned} batches"
-    if s.rows:
-        text += f", {sum(int(r) for r in s.rows)} rows"
-    return text
-
-
 def _cells(kind: str, s) -> tuple:
     """One complete row's cells, in ``COLUMNS[kind]`` order. ``label`` is the name, or
-    ``(unnamed <id>)`` -- as the pickers show it. A simulation cache and a kept training are written
-    unnamed and read so until they are given a name through the store's rename, which
-    write_simulation_manifest and write_fit_manifest then keep."""
+    ``(unnamed <id>)`` -- as the pickers show it. A kept training is written unnamed and read so until
+    it is given a name through the store's rename, which write_fit_manifest then keeps."""
     head = (_flat(s.label), _flat(s.created))
-    if kind == "simulation":
-        return head + (_progress(s), "yes" if s.finished else "no", _flat(s.note))
     if kind == "posterior":
         # The pickers' words for the same fact, "amortized" or "narrowed (TSNPE)" ("narrowed" for one
         # on sets of recordings), so the tool and the window never word amortization two ways; "?"
@@ -201,7 +173,7 @@ def _print_kind(kind: str, rows) -> None:
 
 def _list(args, store) -> int:
     """``list [<kind>]``. An empty listing is EXIT 0 with a line saying so; an unknown kind is
-    the store's own refusal, through the ladder's ``refused:`` rung at exit 1. With no kind, all eight
+    the store's own refusal, through the ladder's ``refused:`` rung at exit 1. With no kind, all seven
     are walked and a kind with nothing in it is NAMED in a trailing line rather than silently
     skipped, so "I did not look" and "there is nothing" stay distinguishable."""
     kinds = [args.kind] if args.kind else list(KINDS)
@@ -233,26 +205,18 @@ def _show(args, store) -> int:
         print(f"{refused_as_earlier(args.kind, m.name or m.id)}\n")
     print(render_manifest(m))
     sub = store.path(args.kind, args.ref)
-    if args.kind != "simulation" and sub.name != m.dir_name:
+    if sub.name != m.dir_name:
         # A rename whose directory move was refused leaves exactly this, and the browser's detail
-        # pane says so too. The manifest is what resolves an artifact, so nothing is broken. Never
-        # for a simulation cache: its folder is its digest whatever its name, so a rename never moves
-        # it, and a cache folder placed or renamed by hand is legitimate, so the note would report a
-        # half-failed rename that never happened.
+        # pane says so too. The manifest is what resolves an artifact, so nothing is broken.
         print(f"\nthe directory is named {sub.name!r} while its manifest says {m.dir_name!r}: a "
               f"rename whose directory move was refused leaves that. The manifest is what resolves "
               f"the artifact, so nothing here is broken.")
     print("\n== records ==")
     text, truncated = store.read_log(args.kind, args.ref, max_bytes=LOG_TAIL_BYTES)
     if text is None:
-        # TWO honest gaps behind one answer: read_log says (None, False) for both, so the KIND is
-        # what tells them apart. Both sentences are the browser's OWN CONSTANTS, word for word
-        # (core/gui/screens/artifact_screen.py's _CACHE_NO_LOG and _NO_RUN_LOG) -- one operator
-        # reads both front ends.
-        print("  a training cache keeps no log: it is written batch by batch across resumes and "
-              "shared by every posterior that names it"
-              if args.kind == "simulation" else
-              "  written outside a run")
+        # The browser's OWN CONSTANT, word for word (core/gui/screens/artifact_screen.py's
+        # _NO_RUN_LOG) -- one operator reads both front ends.
+        print("  written outside a run")
         return 0
     if truncated:
         print(f"  (only the last {LOG_TAIL_BYTES} bytes are shown; the log is longer)")
@@ -299,19 +263,8 @@ def _rm_refusal(store, kind: str, m, deps) -> "Refusal":
     what to do -- flattened to this tool's one-line convention rather than the window's multi-line
     box."""
     from core.refusals import Refusal
-    parents = {}
-    for k in sorted({k for k, _, _ in deps}):
-        for row in store.list(k):
-            parents[(k, row.id)] = row.parents
-    clauses = []
-    for dep_kind, dep_id, dep_name in deps:
-        held = parents.get((dep_kind, dep_id)) or {}
-        # dependents()'s first pass matches parents[<kind key>] == id; its second adds simulation
-        # caches by fingerprint alone -- the same distinction the window's reword draws.
-        fingerprint_only = (kind == "prior" and dep_kind == "simulation"
-                            and held.get("prior") != m.id)
-        why = _FINGERPRINT_DEPENDENT if fingerprint_only else f"it names this {kind} as a parent"
-        clauses.append(f"{dep_kind} {dep_name or '(unnamed)'} [{dep_id}] -- {why}")
+    clauses = [f"{dep_kind} {dep_name or '(unnamed)'} [{dep_id}] -- it names this {kind} as a parent"
+               for dep_kind, dep_id, dep_name in deps]
     return Refusal(
         f"refusing to delete {kind} {m.name or m.id} [{m.id}]: {len(deps)} artifact(s) depend on "
         f"it: " + "; ".join(clauses) + ". Delete those first.", field="artifact")
@@ -377,7 +330,7 @@ def _joined(clauses: list) -> str:
 
 
 def _sweep(args, store) -> int:
-    """``sweep [<kind>] [--yes]``: remove every directory of a kind (or of all eight) that has NO
+    """``sweep [<kind>] [--yes]``: remove every directory of a kind (or of all seven) that has NO
     manifest at all, and the two categories below. Nothing to remove is exit 0; anything that would
     not delete is 1, naming each. A failure never stops the sweep -- ``sweep_incomplete`` finishes
     the rest and reports it, and the two loops below follow the same rule.
@@ -568,7 +521,7 @@ def register(subparsers) -> dict:
     modes = p.add_subparsers(dest="mode", required=True,
                              metavar="{list,show,note,rm,sweep,summary}")
 
-    text = "one line per artifact of a kind, or, with no kind, of all eight under headings"
+    text = "one line per artifact of a kind, or, with no kind, of all seven under headings"
     ls = modes.add_parser("list", help=text, description=text)
     ls.add_argument("kind", nargs="?", default=None, metavar="<kind>", help=_KIND)
     ls.set_defaults(handler=_list, interrupt_note=ARTIFACTS_INTERRUPT_NOTE)
@@ -600,7 +553,7 @@ def register(subparsers) -> dict:
             "directories (a dry run until --yes)")
     sweep = modes.add_parser("sweep", help=text, description=text)
     sweep.add_argument("kind", nargs="?", default=None, metavar="<kind>",
-                       help=f"{_KIND}; with no kind, all eight, and the legacy directory beside them")
+                       help=f"{_KIND}; with no kind, all seven, and the legacy directory beside them")
     sweep.add_argument("--yes", action="store_true",
                        help="actually remove them. Without it this is a DRY RUN: it prints exactly "
                             "what it would remove and removes nothing, which is the confirmation "

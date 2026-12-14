@@ -41,7 +41,6 @@ from ..widgets.refusal_box import show_refusal
 # which is what the store, the settings key and the table all speak.
 KIND_LABELS = {
     "prior": "Priors",
-    "simulation": "Simulation caches (training rows)",
     "posterior": "Posteriors",
     "observation": "Observations",
     "calibration": "Calibrations",
@@ -56,20 +55,10 @@ LOG_MAX_BYTES = 1 << 20
 
 # read_log answers None (no file at all) and "" (a run that said nothing) differently, deliberately,
 # and the pane states BOTH: silence is a record too -- a run that said nothing still writes an empty
-# log.txt -- and a blank pane under a Records heading reads as a bug rather than as an answer. None
-# has two causes, and the cache's is its own -- it has no writer, so no log.txt is ever written
-# beside it.
-_CACHE_NO_LOG = ("a training cache keeps no log: it is written batch by batch across resumes and "
-                 "shared by every posterior that names it")
+# log.txt -- and a blank pane under a Records heading reads as a bug rather than as an answer.
 _NO_RUN_LOG = "written outside a run"
 _EMPTY_LOG = "the run recorded nothing"
 _RECORDS_HEADER = "── the run's records (log.txt) ──"
-
-# The one dependent that names nothing. A cache's directory is keyed on the prior's GMM, so
-# ArtifactStore.dependents reports it whether or not the manifest records the parent link -- and a
-# bare list of ids gives an operator no way to tell that one from a child that named it.
-_FINGERPRINT_DEPENDENT = ("a training cache was generated against this prior and its rows are "
-                          "meaningless without it")
 
 
 def _stale_folder_note(actual: str, expected: str) -> str:
@@ -78,8 +67,6 @@ def _stale_folder_note(actual: str, expected: str) -> str:
     ArtifactStore.rename writes the manifest FIRST and moves the directory SECOND, and tolerates a
     PermissionError on the move because the manifest is what resolves an artifact. Nothing is lost
     when that happens and nothing has ever said it happened.
-
-    Never said for the simulation kind -- ``_detail_text`` guards the call, and the reason is there.
     """
     return (f"This artifact's folder is called {actual!r}, but its own manifest says {expected!r}. A "
             f"rename writes the manifest first and moves the directory second, and the move can be "
@@ -90,30 +77,20 @@ def _stale_folder_note(actual: str, expected: str) -> str:
 def _unfinished_note(s) -> str:
     """The one sentence that says what deleting an UNFINISHED record of this kind destroys.
 
-    TWO kinds can be unfinished: a training cache, whose manifest exists from its first batch because it
-    is resumable, and a kept training, which holds the passes a fit has made.
+    One kind can be unfinished: a kept training, which holds the passes a fit has made.
 
     A kept training names the pass it is kept after: deleting it loses those passes, and a new
-    training starts from its first pass, while the simulation cache it trained on stays. One a
-    process is training now also says to stop it first; the store refuses that delete anyway. It is
-    said for every kept training, including one whose fit ended but whose posterior was not written:
-    deleting that one loses every pass just the same (``_delete_prompt``).
-
-    The cache names its committed BATCHES and not its rows, deliberately: ``rows`` is written by
-    ``mark_complete`` alone -- ``training_checkpoint.save`` passes none -- so every real mid-run
-    cache has ``rows is None``, and a ``sum(())`` here would print a confident, false "0 rows".
+    training starts from its first pass. One a process is training now also says to stop it first;
+    the store refuses that delete anyway. It is said for every kept training, including one whose fit
+    ended but whose posterior was not written: deleting that one loses every pass just the same
+    (``_delete_prompt``).
     """
-    if s.kind == "simulation":
-        return (f"This training cache is UNFINISHED: {s.batches_done} committed batch(es). "
-                "Deleting it throws those batches away and a later run starts from zero. "
-                "(Only the batch count is known while a cache is running: the rows are "
-                "recorded when the cache finishes.)")
     if s.kind == "fit":
         kept = ("This unfinished training is kept partway: deleting it loses the passes it holds"
                 if s.fit_passes is None else
                 f"This unfinished training is kept after pass {s.fit_passes}: deleting it loses those "
                 "passes")
-        text = f"{kept}, and a new training starts from its first pass. Its simulation set is kept."
+        text = f"{kept}, and a new training starts from its first pass."
         if s.fit_state == "running":
             text += " If it is still running, stop it first."
         return text
@@ -360,16 +337,12 @@ class ArtifactScreen(QWidget):
         if store.made_earlier(m):
             parts += [str(refused_as_earlier(s.kind, m.name or m.id)), ""]
         parts.append(render_manifest(m))
-        # NOT for the simulation kind: Manifest.dir_name is the bare digest for a cache and
-        # write_simulation_manifest writes into whatever directory it is handed, so a cache folder
-        # named anything else is legitimate -- the note would fire on every hand-placed cache and
-        # report a half-failed rename that never happened.
-        if s.kind != "simulation" and s.dir_name != m.dir_name:
+        if s.dir_name != m.dir_name:
             parts += ["", _stale_folder_note(s.dir_name, m.dir_name)]
         text, truncated = store.read_log(s.kind, s.id, max_bytes=LOG_MAX_BYTES)
         parts += ["", _RECORDS_HEADER]
         if text is None:
-            parts.append(_CACHE_NO_LOG if s.kind == "simulation" else _NO_RUN_LOG)
+            parts.append(_NO_RUN_LOG)
         elif truncated:
             parts.append(f"(only the last {LOG_MAX_BYTES} bytes are shown; the file is longer)")
             parts.append(text)
@@ -625,24 +598,10 @@ class ArtifactScreen(QWidget):
 
         ``field="artifact"`` sends the operator to the list to delete the children first -- the same
         key the store's own dependents refusal carries. This one exists for the WORDING alone: the
-        store's message ends "pass force=True to orphan them", which no front end offers, and a bare
-        list of ids cannot say which dependent named this artifact and which the store found by
-        fingerprint.
+        store's message ends "pass force=True to orphan them", which no front end offers.
         """
-        parents = {}
-        for kind in sorted({k for k, _, _ in deps}):
-            for row in store.list(kind):
-                parents[(kind, row.id)] = row.parents
-        lines = []
-        for kind, id_, name in deps:
-            held = parents.get((kind, id_)) or {}
-            # dependents()'s first pass matches parents[<kind key>] == id; its second adds simulation
-            # caches by fingerprint alone. "prior" is the only parent key a prior can occupy, so a
-            # cache that does not hold it there came from that second pass.
-            fingerprint_only = (s.kind == "prior" and kind == "simulation"
-                                and held.get("prior") != s.id)
-            why = _FINGERPRINT_DEPENDENT if fingerprint_only else f"it names this {s.kind} as a parent"
-            lines.append(f"  {kind} {name or '(unnamed)'} [{id_}]: {why}.")
+        lines = [f"  {kind} {name or '(unnamed)'} [{id_}]: it names this {s.kind} as a parent."
+                 for kind, id_, name in deps]
         return Refusal(
             f"Refusing to delete {s.kind} {s.label} [{s.id}]: {len(deps)} artifact(s) depend on it.\n"
             + "\n".join(lines)

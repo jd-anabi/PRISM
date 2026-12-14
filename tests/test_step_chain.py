@@ -93,7 +93,6 @@ for name in sys.argv[2].split(","):
     except ImportError:
         pass
 from core.gui import record_words
-record_words.record_label("simulation", "", None, prior_label="p")
 record_words.record_label("calibration", "", datetime(2026, 10, 3, 14, 2))
 record_words.record_label("prior", "p", None)
 made = held(created="2026-10-03T21:02:11+00:00")
@@ -1144,8 +1143,7 @@ def test_the_sentence_names_what_the_press_applies_and_leaves_out_what_is_gone(p
 
 # what a record is called
 def test_a_record_is_called_by_its_name_or_by_its_kind_and_date(tmp_path):
-    """A name when it has one; with none, its kind and when it was made, or for a simulation set the prior it
-    was simulated for. A record the session holds is labelled from its manifest, its moment turned from the
+    """A name when it has one; with none, its kind and when it was made. A record the session holds is labelled from its manifest, its moment turned from the
     store's time into local time, and the chain names it so. A record made today still carries its year."""
     from core.artifacts import ArtifactStore
     at = datetime(2026, 10, 3, 14, 2, 11)
@@ -1153,10 +1151,6 @@ def test_a_record_is_called_by_its_name_or_by_its_kind_and_date(tmp_path):
     assert record_words.record_label("calibration", "cal_7", at) == "cal_7"
     assert record_words.record_label("inference", "", None) == "Unnamed inference result"
     assert record_words.record_label("diagnostic", "", at) == "Unnamed check, 3 Oct 2026, 14:02"
-    assert record_words.record_label("simulation", "", at, prior_label="retrain_prior") == (
-        "Simulation set for retrain_prior")
-    assert record_words.record_label("simulation", "", at) == "Simulation set for a prior that is no longer here"
-    assert record_words.record_label("simulation", "set_a", at, prior_label="retrain_prior") == "set_a"
     local = at.astimezone()                                      # 14:02 here, whatever the zone of this computer
     store = ArtifactStore(tmp_path, clock=lambda: local.astimezone(timezone.utc))
     with store.create("calibration", None, name="") as w:
@@ -1192,10 +1186,11 @@ def test_each_store_kind_has_one_word():
     assert set(record_words.KIND_WORDS) == set(KIND_DIRS)
     assert len(set(record_words.KIND_WORDS.values())) == len(record_words.KIND_WORDS)
     assert record_words.KIND_WORDS == {
-        "prior": "prior", "simulation": "simulation set", "posterior": "posterior", "observation": "observation",
+        "prior": "prior", "posterior": "posterior", "observation": "observation",
         "calibration": "calibration", "inference": "inference result", "diagnostic": "check",
         "fit": "unfinished training"}
     assert record_words.kind_word("fdt") == record_words.kind_word("crossval") == "record"
+    assert record_words.kind_word("simulation") == "record", "the training cache an earlier PRISM kept is no kind"
 
 
 # the main button of each step's page, by the step: its foot's

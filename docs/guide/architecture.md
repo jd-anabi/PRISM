@@ -387,7 +387,6 @@ when it holds nothing but a docstring.
   store (`default_store`, `use_store`, `resolve_store`).
 - `manifest.py`: the manifest's schema: the header keys, each kind's body keys, `validate`, and the
   config and conditioning blocks.
-- `identity.py`: `SimulationIdentity`, the simulation cache's identity, and its `FORMAT`.
 - `provenance.py`: who made a record and from what: git, package versions, input files and their
   hashes.
 - `earlier.py`: records made by an earlier PRISM: the one sentence every refusal of one ends in
@@ -891,61 +890,11 @@ is how the store is built, in `core/artifacts/`.
   read it.
 - **A folder an older build left is no kind.** A folder `fdt/` beside the kind directories, where an
   older PRISM kept its effective-temperature records, is neither a kind nor a legacy directory: no
-  listing, load or sweep reads, names or removes it.
-- **The simulation cache** has no writer. `gen_training_data` commits it through
-  `training_checkpoint.save` at its cadence (every 50 batches by default), at the end of generation,
-  and on the way out of a cancel or a crash, and `store.write_simulation_manifest` keeps its
-  manifest. `header.pt` is written once: the identity,
-  the (t_scale, T_obs) schedule, the initial conditions, the rotation and its eigenvalues, and a probe
-  of the bijection. `state.pt` holds `batches_done` (the commit point), `complete`, the restore point
-  and, when the tally covered every batch, `"chi_masked"`. The shards are written once. A commit
-  writes and flushes the shards, copies `state.pt` to `state.prev.pt`, then replaces `state.pt`, all
-  inside `runs.cancel_deferred()`, so a cancel cannot land between the shards and the state that
-  points at them. A complete cache is kept: it lets the flow be retrained without simulating again.
-  A shard that ends past `batches_done` was written by a save that stopped before its commit. Every
-  load skips it (`training_checkpoint.load_rows`). Before its first commit, a training run moves
-  every such shard, `x_` and `th_` alike, into a new numbered folder `uncommitted/<n>/` beside
-  `shards/` (`training_checkpoint.set_aside_uncommitted`), which no load reads; nothing is deleted.
-  The exception is a resume that read its count from `state.prev.pt` (`training_checkpoint.peek`
-  reports which file it read): `state.pt` may commit those shards, so the run moves nothing and
-  warns, if any lie past the count. `load_rows` refuses two shards whose ranges overlap, naming both
-  and the folder to move the stray one into.
-- **The cache's identity** (`core.artifacts.identity.SimulationIdentity`, `FORMAT` =
-  `"training-rows/5"`) names its directory by a 12-character digest of these fields: the format; the
-  model; the prior's fingerprint; the observation mode; the parameter keys and both boxes; the log-box
-  parameters; the rotation switch; the rows per batch and the batch count; the time grid's settings;
-  whether the box declares a drive; the summary flags and `feature_set_version`; in chi mode the
-  layout, slots, channel width, drive, band and lock-in ceiling; the device type and number type; the
-  truncation region, None when the run is amortized; `units_sha256`, the units declaration's
-  fingerprint; and `record_clock`, the clock its rows are simulated on and the step that integrates it
-  (`core.SBI.clock.RECORD_CLOCK`, `"frame-exact/2"`).
-  - Bumping `statistics.FEATURE_SET_VERSION` re-keys every cache: a changed feature definition behind
-    an unchanged label would otherwise resume onto rows that meant something else.
-  - The record clock moved the format from `"training-rows/3"` to `"training-rows/4"`. Rows made on
-    the older clock held each cell at a time scale near its own, with its drive's clock started before
-    the first frame ([The record clock](#the-record-clock)), so the same settings now simulate other
-    rows. The format and the clock move together, so a set made before differs in two fields: it is
-    never one setting away, never resumed, and the window's list of saved sets says it was "Made by
-    another version of PRISM" (`core.gui.fields.IDENTITY_ROWS`). It is kept as it is.
-  - The corrected step moved the format from `"training-rows/4"` to `"training-rows/5"`, and the
-    record clock's name from `"frame-exact/1"` to `"frame-exact/2"`: rows made before took the plain
-    step at every step, where a row now takes the corrected step wherever its model admits it
-    ([The solver, CUDA graphs and reproducibility](#the-solver-cuda-graphs-and-reproducibility)), so
-    the same settings simulate other rows. The two move together, for the reason above, and a
-    posterior trained on rows of `"frame-exact/1"` is refused at load, as one of any other clock is.
-  - The prior's fit (`prior_fingerprint`) is part of the identity because a resume under another
-    prior would splice rows drawn from two priors into one training set, silently changing the
-    proposal the flow trains against.
-  - Everything in it is known before the Fisher runs, because the digest names the directory the
-    rotation is stored in.
-  - The flow's network settings are not in it, nor the Fisher settings, the checkpoint cadence or the
-    memory ceiling, so a complete cache can be refit at another capacity, and a resumed run reuses the
-    stored rotation.
-  - On a resume, `training_checkpoint.verify` re-checks the header field by field and names the field
-    that differs, and the bijection probe catches a changed box.
-- **A kept training** (`fit`) is a training saved partway; it has no writer, like the simulation set,
-  and names its prior and simulation set (and, for a narrowing round, its observation and parent
-  posterior) as parents, so none of them can be deleted under it; a running one cannot be deleted. Its
+  listing, load or sweep reads, names or removes it; nor is a folder `simulations/`, where an earlier
+  PRISM kept the training cache of its design (each set in a folder named by its identity's digest,
+  with a manifest of the kind `simulation`, which this one does not know).
+- **A kept training** (`fit`) is a training saved partway; it has no writer, and names its prior
+  (and, for a narrowing round, its observation and parent posterior) as parents, so none of them can be deleted under it; a running one cannot be deleted. Its
   removal (`ArtifactStore.delete`) takes its lock and holds it while the record goes, so that no
   resume can begin on it meanwhile.
   - A kept training of today's design was saved after every pass while its rows were in a kept
@@ -999,15 +948,14 @@ is how the store is built, in `core/artifacts/`.
       narrowing round can be drawn around an observation made at another drive;
     - an observation's record clock (a posterior's is compared, an observation's is not);
     - a posterior's and an observation's time grid (the configuration block) and units file hash
-      (`inputs`); only the simulation cache's identity carries them.
+      (`inputs`).
   - Recorded in no record a load compares (no record PRISM writes now carries them; a `probes`
     diagnostic record an earlier PRISM wrote does):
     - the cycle floor below which a probe is masked (`CHI_MIN_CYCLES`, read by
       `chi_probes.gen_chi_raw` when it runs);
     - the smallest probe count training draws (`CHI_K_MIN_TRAIN`, read by `gen_training_data`).
 
-    Neither is part of `SimulationIdentity` or recorded in a posterior's manifest, so a change to
-    either is not caught at load, and a retrain could reuse a cache simulated under the old value.
+    Neither is recorded in a posterior's manifest, so a change to either is not caught at load.
 - **The two acceptances.** `Accept(truncated, other_observation)` holds the only escape hatches on
   the load path, and a loaded posterior carries the ones it was loaded under (`accepted`). Each use is
   recorded where the number it produced lives: an inference's `results.accepted` (with its own

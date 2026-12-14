@@ -1190,10 +1190,10 @@ screen. [Browsing the store](getting-started.md#browsing-the-store) sets the two
 ### artifacts list
 
 `python -m core artifacts list [<kind>]`: one line per record of a kind, or, with no kind, of all
-eight under `== <kind> ==` headings. The mode takes no flags.
+seven under `== <kind> ==` headings. The mode takes no flags.
 
-The columns are the window's, lower-cased: name and created for every kind; then progress and
-finished for a simulation cache, mode, design and amortized for a posterior, mode and design for an
+The columns are the window's, lower-cased: name and created for every kind; then mode, design and
+amortized for a posterior, mode and design for an
 observation, check, design and result for a calibration and a diagnostic, and, for a kept training
 (`fit`), "for", passes and state; then the note. A record on sets of recordings says its mode as
 "sets", "sets, average of 3" or "sets, narrowed" and its design as the experiment it was made for (a
@@ -1212,9 +1212,10 @@ named on a trailing `nothing in:` line.
 
 `python -m core artifacts show <kind> <ref>`: one record's manifest, rendered as the window's detail
 pane renders it, then `== records ==` and the tail of its `log.txt`, at most the last 1 MiB. The
-mode takes no flags. A note follows the manifest when the directory's name disagrees with it, which
-a refused rename leaves. A training cache keeps no log, and a record written outside a run has none;
-each says so.
+mode takes no flags. A record an earlier PRISM made is said so first, in the one sentence every
+refusal of it gives ("The posterior 'p' was made by an earlier PRISM, which this one cannot read."),
+above its manifest. A note follows the manifest when the directory's name disagrees with it, which a
+refused rename leaves. A record written outside a run has no log, and says so.
 
 **Exit codes** as in [Exit codes](#exit-codes); a reference that names no complete record is refused.
 
@@ -1237,8 +1238,7 @@ another kind, which `sweep` keeps, is refused with none. `artifacts rm` does the
 `[prism] removed <kind> <ref>: <path>`. The mode takes no flags.
 
 It is refused while any other record depends on it. The refusal names every dependent and why: it
-names this record as a parent, or, for a prior, it is a training cache generated against it, found
-by the prior's fit alone. Delete those first; no flag overrides the refusal. A kept training (`fit`)
+names this record as a parent. Delete those first; no flag overrides the refusal. A kept training (`fit`)
 that a running process is training is refused too, until that process stops; no flag overrides that
 either.
 

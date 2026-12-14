@@ -43,7 +43,7 @@ HOW = {"finished": ("done", "Finished"), "stopped": ("half", "Stopped"), "failed
 
 # The word for the record a run wrote, by the store's kind, as the end's sentence names it.
 _RECORDS = {"prior": "prior", "posterior": "posterior", "observation": "observation", "calibration": "calibration",
-            "inference": "inference", "diagnostic": "check", "fdt": "record", "simulation": "simulation set"}
+            "inference": "inference", "diagnostic": "check", "fdt": "record"}
 
 
 def words(record: dict, now: datetime, *, too_late: bool = False) -> tuple[str, str]:

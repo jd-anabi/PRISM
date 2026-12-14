@@ -76,10 +76,7 @@ def test_the_browser_lists_the_seven_kinds_with_the_incomplete_directories_last(
         _show(screen, kind)
         assert screen.table.topLevelItemCount() >= 1, f"{kind} listed nothing"
         first = _row_text(screen.table, 0)
-        if kind == "simulation":
-            # the fixture's cache is unnamed, as a set is made, so its label is "(unnamed <digest>)"
-            assert ids["simulation"] in first and "unnamed" in first, first
-        elif kind == "fit":
+        if kind == "fit":
             # a kept training is always unnamed too: its posterior's name-to-be is in its body
             assert ids["fit"] in first and "unnamed" in first, first
             assert "the fit row" in first, f"the note column is empty: {first}"
@@ -312,9 +309,8 @@ def test_the_detail_pane_shows_the_manifest_and_the_run_records(tmp_path):
 
 
 def test_the_detail_pane_states_the_gaps_a_blank_pane_would_hide(tmp_path, monkeypatch):
-    """The pane's four sentences about the records, plus the stale-folder note. A training cache
-    keeps no log BY DESIGN, an artifact written outside any run has none either, a tail announces
-    itself, a run that said nothing says so -- read_log answers "" there and None for no file at all,
+    """The pane's three sentences about the records, plus the stale-folder note. An artifact written
+    outside any run has no log, a tail announces itself, a run that said nothing says so -- read_log answers "" there and None for no file at all,
     and silence is a record too -- and a folder whose name disagrees with its own manifest says so,
     the state ArtifactStore.rename leaves when the directory move is refused, which nothing has ever
     shown."""
@@ -324,11 +320,6 @@ def test_the_detail_pane_states_the_gaps_a_blank_pane_would_hide(tmp_path, monke
     ids = build_browse_store(tmp_path)
     store = ArtifactStore(tmp_path)
     screen = artifact_screen(store)
-
-    # (a) the cache: no log, for its own reason
-    _show(screen, "simulation")
-    _select(screen, 0)
-    assert "a training cache keeps no log" in screen.detail.toPlainText()
 
     # (b) an artifact whose run never existed
     _show(screen, "inference")
@@ -360,35 +351,6 @@ def test_the_detail_pane_states_the_gaps_a_blank_pane_would_hide(tmp_path, monke
     text = screen.detail.toPlainText()
     assert "was_moved__" in text and "browse_prior__" in text, text[:400]
     assert "manifest is what resolves" in text, text[:400]
-
-
-def test_a_caches_folder_name_is_never_called_stale(tmp_path):
-    """The one exception to the stale-folder note: it is SUPPRESSED for the simulation kind.
-
-    Manifest.dir_name is the bare digest for a cache and write_simulation_manifest writes wherever it
-    is handed, so a cache directory whose name is not its id is legitimate -- the note would fire on
-    any hand-placed cache and tell the operator that a rename half-failed when nothing of the sort
-    happened. The cache's own sentence about its missing log is still there, so this is a
-    suppression and not a blank pane.
-    """
-    from core.artifacts import write_simulation_manifest
-    from core.SBI.training_checkpoint import identity_digest
-
-    store = ArtifactStore(tmp_path)
-    identity = {"format": "training-rows/2", "prior_fingerprint": "a" * 16, "n_runs": 2,
-                "truncation": None}
-    m = write_simulation_manifest(store.kind_dir("simulation") / "hand_placed_cache", identity,
-                                  batches_done=1, complete=False)
-    assert m.dir_name == identity_digest(identity) != "hand_placed_cache"
-
-    screen = artifact_screen(store)
-    _show(screen, "simulation")
-    s = _select(screen, 0)
-    assert s.dir_name == "hand_placed_cache" and s.id == m.id
-    text = screen.detail.toPlainText()
-    assert "manifest is what resolves" not in text, text[:400]
-    assert "only the folder name is out of date" not in text, text[:400]
-    assert "a training cache keeps no log" in text, text[:400]
 
 
 def test_an_incomplete_directorys_pane_shows_its_reason_its_path_and_its_folder(tmp_path):
@@ -493,20 +455,17 @@ def test_an_over_long_note_is_refused_with_its_fix_sentence(store):
 def test_delete_refuses_an_artifact_with_dependents_and_offers_no_yes(store):
     """No front end offers force=True, so ArtifactStore.delete refuses anything with dependents
     -- a confirmation could only ever be followed by a failure. dependents() is therefore read
-    FIRST, and the yellow box names every dependent, including the training cache that holds the
-    prior only by fingerprint and names it nowhere (ArtifactStore.dependents' second pass)."""
-    from core.artifacts import store as st
+    FIRST, and the yellow box names every dependent, each with why."""
     from tests._fixtures import artifact_screen, asked, qt_app
     qt_app()
     cfg = _nad_cfg()
     p = _prior_artifact(store, cfg, name="ancestor")
-    fp = store.get("prior", p.id).fingerprints["gmm"]
     with store.create("inference", cfg, name="child") as w:        # names the prior as its parent
         w.parents = {"prior": p.id}
         w.body = {"results": {}}
-    ident = {"format": "training-rows/2", "prior_fingerprint": fp, "n_runs": 3, "truncation": None}
-    cache = st.write_simulation_manifest(store.kind_dir("simulation") / "abcdef012345", ident,
-                                         parents=None)             # keyed on the GMM, names nothing
+    with store.create("diagnostic", cfg, name="second") as d:     # and so does this one
+        d.parents = {"prior": p.id}
+        d.body = {"diagnostic": "sets", "variant": "timing", "settings": {}, "results": {"mode": "sets"}}
     scr = artifact_screen(store)
     _show_kind(scr, "prior")
     _select_ref(scr.table, p.id)
@@ -516,58 +475,15 @@ def test_delete_refuses_an_artifact_with_dependents_and_offers_no_yes(store):
     assert box.answers == ("OK",), "a refusal offers no Yes"
     assert "prior ancestor" in box.sentence and p.id in box.sentence, box.sentence
     assert f"inference child [{w.id}]" in box.sentence, box.sentence
-    assert f"simulation (unnamed) [{cache.id}]" in box.sentence, box.sentence
-    assert ("a training cache was generated against this prior and its rows are meaningless "
-            "without it") in box.sentence, box.sentence
+    assert f"diagnostic second [{d.id}]: it names this prior as a parent" in box.sentence, box.sentence
     assert box.beneath == "Select an artifact in the list in Records."
     assert store.get("prior", p.id).name == "ancestor", "nothing may be deleted"
     assert "2 dependent(s) and was not deleted" in scr.status.text(), scr.status.text()
 
 
-def test_deleting_an_unfinished_cache_names_its_batches_and_defaults_to_no(store, monkeypatch):
-    """A manifested cache is COMPLETE (it has a valid manifest) and not FINISHED, and the batches
-    already committed are the one thing a delete here destroys that a rerun cannot remake -- so the
-    confirmation names them, and No is the default button (which is also what the session dialog
-    guard's exec()==0 reads as).
-
-    The cache is written with NO rows, because that is the only mid-run state there is: rows are
-    written by mark_complete alone and ``save`` passes none, so the prompt names batches and says
-    where the row counts come from rather than printing a confident, false "0 rows"."""
-    import pytest
-    from core.artifacts import StoreError, store as st
-    from tests._fixtures import artifact_screen, asked, qt_app
-    qt_app()
-    ident = {"format": "training-rows/2", "prior_fingerprint": None, "n_runs": 4, "truncation": None}
-    cache = st.write_simulation_manifest(store.kind_dir("simulation") / "beef00112233", ident,
-                                         batches_done=2, complete=False)
-    scr = artifact_screen(store)
-    _show_kind(scr, "simulation")
-    s = _select_ref(scr.table, cache.id)
-    assert s.complete and not s.finished, "complete is 'has a manifest', finished is 'it ended'"
-    assert s.rows is None, "``save`` records no rows: a mid-run cache has none to name"
-    scr._delete()                                     # exec() returns 0 -> not Yes
-    box = asked()
-    assert box.default == "No", "No must be the default"
-    assert "2 committed batch(es)" in box.text, box.text
-    assert "rows are recorded when the cache finishes" in box.text, box.text
-    assert "0 rows" not in box.text, box.text
-    assert store.get("simulation", cache.id).id == cache.id, "No must leave it on disk"
-    assert "was not deleted" in scr.status.text(), scr.status.text()
-    # Yes deletes it, and the change is announced
-    choose(monkeypatch, other=True)
-    _select_ref(scr.table, cache.id)
-    changed = []
-    scr.store_changed.connect(lambda: changed.append(True))
-    scr._delete()
-    with pytest.raises(StoreError):
-        store.get("simulation", cache.id)
-    assert changed, "a delete must emit store_changed"
-
-
 def test_deleting_an_unfinished_training_says_what_is_lost(store):
     """A kept training holds the passes a fit has made, and deleting it throws them away: the question
-    says after which pass it is kept, that a new training starts from its first pass, and that its
-    simulation set stays. A record a process is training now says to stop it first (the store refuses
+    says after which pass it is kept and that a new training starts from its first pass. A record a process is training now says to stop it first (the store refuses
     that delete anyway). A record whose fit ended but whose posterior was not written loses every pass
     just the same, so it says so too."""
     from dataclasses import replace
@@ -582,7 +498,7 @@ def test_deleting_an_unfinished_training_says_what_is_lost(store):
     assert text == f"Delete fit {s.label}?"
     assert "This unfinished training is kept after pass 3" in detail, detail
     assert "a new training starts from its first pass" in detail, detail
-    assert "Its simulation set is kept." in detail, detail
+    assert "simulation set" not in detail, detail
     assert "If it is still running" not in detail, detail
     assert "cannot be undone" in detail, detail
 
@@ -1197,9 +1113,8 @@ def test_an_unreadable_root_reports_on_the_status_line_instead_of_crashing_a_cli
     the status line. Unguarded, an unreadable root turned a Delete click into an unhandled slot
     exception and the application's last-resort red box -- a crash report for a disk problem.
 
-    Three reads are covered: dependents(), the list() _dependents_refusal does to say WHY each
-    dependent depends, and the one _incomplete does for the sweep -- whose sentence now carries a
-    next step, the one operator-facing line on this screen that had none.
+    Two reads are covered: dependents(), and the list() _incomplete does for the sweep -- whose
+    sentence now carries a next step, the one operator-facing line on this screen that had none.
     """
     from tests._fixtures import all_asked, artifact_screen, forget_asked, qt_app
     qt_app()
@@ -1226,21 +1141,7 @@ def test_an_unreadable_root_reports_on_the_status_line_instead_of_crashing_a_cli
     assert all_asked() == [], "a disk problem is not a refusal and asks nothing"
     assert store.get("prior", p.id).name == "ancestor"
 
-    # (b) the dependents are known but the list() that explains WHY cannot be read. Unguarded this
-    #     raised from inside _dependents_refusal, i.e. after the refusal was already unavoidable.
-    class _NoListForTheWhy(_Proxy):
-        def list(self, kind):
-            if kind == "inference":
-                raise PermissionError("Access is denied")
-            return self._real.list(kind)
-
-    monkeypatch.setattr(scr, "_resolved_store", lambda: _NoListForTheWhy(store))
-    forget_asked()
-    scr._delete()
-    assert "Could not read what depends on prior ancestor" in scr.status.text(), scr.status.text()
-    assert all_asked() == [] and store.get("prior", p.id).name == "ancestor"
-
-    # (c) the sweep's own read, and its next step
+    # (b) the sweep's own read, and its next step
     class _NoListAtAll(_Proxy):
         def list(self, kind):
             raise PermissionError("Access is denied")

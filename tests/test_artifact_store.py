@@ -81,8 +81,9 @@ def test_manifest_validation_refuses_missing_header_wrong_schema_bad_name_bad_id
     with pytest.raises(mf.ManifestError, match="parents"):
         mf.validate(d)
     assert mf.validate(_header(id="20260910T120000-2")).id == "20260910T120000-2"
-    assert mf.validate(_header(kind="simulation", id="0123456789ab",
-                               body={k: None for k in mf.BODY_KEYS["simulation"]})).id == "0123456789ab"
+    for gone in (dict(kind="simulation"), dict(id="0123456789ab")):       # the training cache's kind and its id
+        with pytest.raises(mf.ManifestError):
+            mf.validate(_header(**gone))
     ok = _header(kind="diagnostic", body={"diagnostic": "sbc", "variant": "k4", "settings": {"repeats": 2},
                                           "results": {"n_valid": 8}})
     assert mf.validate(ok).body["diagnostic"] == "sbc"
@@ -269,14 +270,13 @@ def _cal_body(n=10):
 
 
 def _bodies():
-    """One valid body per WRITER kind -- the seven ``store.create`` accepts. A FRESH dict per call, so
+    """One valid body per WRITER kind -- the six ``store.create`` accepts. A FRESH dict per call, so
     a test that hands one to the writer cannot leave a mutation behind for the next.
 
-    The simulation kind and the kept training (``fit``) are deliberately absent: neither has a writer
-    at all (``store.create`` refuses both outright), and ``write_simulation_manifest`` and
-    ``write_fit_manifest`` write their manifests. That absence is why
-    ``test_bodies_covers_every_writer_kind`` closes this dict against ``BODY_KEYS`` MINUS those two
-    kinds rather than against ``BODY_KEYS`` itself.
+    The kept training (``fit``) is deliberately absent: it has no writer at all (``store.create``
+    refuses it outright), and ``write_fit_manifest`` writes its manifest. That absence is why
+    ``test_bodies_covers_every_writer_kind`` closes this dict against ``BODY_KEYS`` MINUS that kind
+    rather than against ``BODY_KEYS`` itself.
     """
     return {
         "prior": {"gmm": {"n_components": 2, "param_keys": ["a"],
@@ -296,11 +296,11 @@ def _bodies():
 def test_bodies_covers_every_writer_kind():
     """A SILENT pin. ``_bodies`` feeds the per-kind round trip and the finished-per-kind test, and
     neither is closed against the schema -- so a kind added to ``BODY_KEYS`` and forgotten
-    here is simply never round-tripped, and nothing says so. Two kinds have no writer, and are
-    subtracted rather than listed: the simulation kind and the kept training (``store.create`` refuses
-    both), which is why ``_bodies`` omits them on purpose.
+    here is simply never round-tripped, and nothing says so. One kind has no writer, and is
+    subtracted rather than listed: the kept training (``store.create`` refuses it), which is why
+    ``_bodies`` omits it on purpose.
     """
-    assert set(_bodies()) == set(mf.BODY_KEYS) - {"simulation", "fit"}, \
+    assert set(_bodies()) == set(mf.BODY_KEYS) - {"fit"}, \
         "a kind in BODY_KEYS with no body here is silently never written by any test"
     for kind, body in _bodies().items():
         assert set(body) == set(mf.BODY_KEYS[kind]), kind
@@ -584,7 +584,7 @@ def test_a_legacy_name_that_resolves_to_another_directory_is_neither_offered_nor
     ``crossval`` that is really an alias of a KIND directory would pass every string check, and its
     resolved parent IS the root, so the realpath-parent check passes too. ``realpath`` expands the
     alias, so the resolved BASENAME must be the legacy name itself. The alias cannot be made without
-    an administrator, so ``os.path.realpath`` is made to resolve ``crossval`` to ``simulations``,
+    an administrator, so ``os.path.realpath`` is made to resolve ``crossval`` to ``posteriors``,
     which is what an alias would look like to this code."""
     old = store.root / "crossval"
     old.mkdir(parents=True)
@@ -595,7 +595,7 @@ def test_a_legacy_name_that_resolves_to_another_directory_is_neither_offered_nor
     def _alias(p, *a, **k):
         r = real(p, *a, **k)
         if os.path.basename(r).lower() == "crossval":
-            return os.path.join(os.path.dirname(r), st.KIND_DIRS["simulation"])
+            return os.path.join(os.path.dirname(r), st.KIND_DIRS["posterior"])
         return r
 
     monkeypatch.setattr(os.path, "realpath", _alias)
@@ -644,7 +644,8 @@ def test_a_name_shaped_like_an_id_is_refused(store):
     """get()/path() resolve a ref as an id OR a name, so a name shaped like an id would shadow the
     artifact whose id it is -- which could then never be addressed at all."""
     cfg = _nad_cfg()
-    for bad in ("20260910T120000", "20260910T120000-2", "abcdef012345"):
+    assert not mf.ID_RE.match("abcdef012345"), "the training cache's digest is no record's id now"
+    for bad in ("20260910T120000", "20260910T120000-2"):
         assert mf.ID_RE.match(bad)
         with pytest.raises(st.StoreError, match="shaped like an artifact id"):
             store.create("prior", cfg, name=bad)
@@ -789,117 +790,13 @@ _IDENTITY_KEYS = {
     "chi_max_cycles", "device", "dtype", "truncation", "units_sha256", "record_clock"}
 
 
-def test_identity_carries_truncation_always_and_feature_set_version_rekeys(monkeypatch):
-    from core.artifacts.identity import FORMAT, SimulationIdentity
-    from core.SBI import statistics, truncate
-    cfg = _nad_cfg(chi_mode=True)
-    ident = SimulationIdentity.from_cfg(cfg, object(), 2048, 5000)
-    d = ident.to_dict()
-    assert d["format"] == FORMAT and d["truncation"] is None and d["prior_fingerprint"] is None
-    assert d["feature_set_version"] == statistics.FEATURE_SET_VERSION and set(d) == _IDENTITY_KEYS
-    monkeypatch.setattr(statistics, "FEATURE_SET_VERSION", statistics.FEATURE_SET_VERSION + 1)
-    assert SimulationIdentity.from_cfg(cfg, object(), 2048, 5000).digest != ident.digest, \
-        "a changed feature definition must re-key the cache"
-    monkeypatch.undo()
-    Q = torch.linalg.qr(torch.randn(13, 13, dtype=torch.float64))[0]
-    region = truncate.TruncationRegion([0, 1], [-1.0, -1.0], [1.0, 1.0], level=0.999, n_latent=13, V=Q)
-    t = SimulationIdentity.from_cfg(cfg, object(), 2048, 5000, truncation=region)
-    assert t.truncated and t.to_dict()["truncation"] == region.identity_fields() and t.digest != ident.digest
-    assert {k for k in _IDENTITY_KEYS if t.to_dict()[k] != d[k]} == {"truncation"}
-
-    class _LoadedLike:                       # a LoadedPrior supplies its fingerprint outright
-        fingerprint = "f" * 16
-    assert SimulationIdentity.from_cfg(cfg, _LoadedLike(), 2048, 5000).to_dict()["prior_fingerprint"] == "f" * 16
-
-
-def test_a_simulation_set_made_before_the_record_clock_is_never_one_setting_away(tmp_path):
-    """A set simulated before the record clock joined the identity differs from today's in two entries, its format and
-    its clock, so it is never offered as one setting away (a setting nobody can set, to continue rows that hold each
-    cell at another time scale); the run's log names it as differing in its format."""
-    from core.artifacts.identity import FORMAT, SimulationIdentity
-    from core.SBI import clock, training_checkpoint as tc
-    mine = SimulationIdentity.from_cfg(_nad_cfg(chi_mode=True), None, 4, 10).to_dict()
-    assert FORMAT == "training-rows/5" and mine["format"] == FORMAT and mine["record_clock"] == clock.RECORD_CLOCK
-    before = {key: value for key, value in mine.items() if key != "record_clock"}
-    before["format"] = "training-rows/3"
-    write_simulation_set(tmp_path, before, 10, complete=True)
-    assert tc.near_miss_siblings(mine, tmp_path) == []
-    (row,) = tc.sibling_differences(mine, tmp_path)
-    assert [one["field"] for one in row.fields] == ["format", "record_clock"]
-    assert f"{tc.identity_digest(before)} (10 batches, differs in format)" in tc.describe_siblings(mine, tmp_path)
-
-
-def test_a_set_of_the_plain_step_on_the_record_clock_is_never_one_setting_away(tmp_path):
-    """A set simulated on the record clock with the plain step at every step, before the corrected step joined it,
-    differs from today's in two entries, its format and its clock's name, so it is never offered as one setting
-    away (a setting nobody can set, to continue rows another step made); the run's log names it as differing in
-    its format."""
-    from core.artifacts.identity import FORMAT, SimulationIdentity
-    from core.SBI import clock, training_checkpoint as tc
-    mine = SimulationIdentity.from_cfg(_nad_cfg(chi_mode=True), None, 4, 10).to_dict()
-    plain = dict(mine, format="training-rows/4", record_clock="frame-exact/1")
-    write_simulation_set(tmp_path, plain, 10, complete=True)
-    assert tc.near_miss_siblings(mine, tmp_path) == []
-    (row,) = tc.sibling_differences(mine, tmp_path)
-    assert [one["field"] for one in row.fields] == ["format", "record_clock"]
-    assert f"{tc.identity_digest(plain)} (10 batches, differs in format)" in tc.describe_siblings(mine, tmp_path)
-    assert ((FORMAT, clock.RECORD_CLOCK) == (mine["format"], mine["record_clock"])
-            == ("training-rows/5", "frame-exact/2"))
-
-
-def test_the_simulation_identity_fingerprints_the_units_file_it_was_built_with(tmp_path):
-    """The derived force scale depends on Boltzmann's constant in the cell's units, so the cache identity
-    carries the units file's fingerprint: line endings do not change it, an edit does, and a config with
-    neither a units file nor unit tokens fails open to None."""
-    import hashlib
-    from core.artifacts.identity import FORMAT, SimulationIdentity
-    cfg = _nad_cfg()
-    lf = Path(cfg.sources["units"]).read_bytes().replace(b"\r\n", b"\n")
-    ident = SimulationIdentity.from_cfg(cfg, None, 4, 2).to_dict()
-    assert FORMAT == "training-rows/5" and ident["format"] == FORMAT
-    assert ident["units_sha256"] == hashlib.sha256(lf).hexdigest()
-    crlf, edited = tmp_path / "crlf.txt", tmp_path / "edited.txt"
-    crlf.write_bytes(lf.replace(b"\n", b"\r\n"))
-    edited.write_bytes(lf + b"# a declared change\n")
-    assert SimulationIdentity.from_cfg(_nad_cfg(units_override=str(crlf)), None, 4, 2).to_dict()["units_sha256"] == ident["units_sha256"]
-    assert SimulationIdentity.from_cfg(_nad_cfg(units_override=str(edited)), None, 4, 2).to_dict()["units_sha256"] != ident["units_sha256"]
-    bare = _nad_cfg()
-    bare.sources, bare.units_dict = {}, ()
-    assert SimulationIdentity.from_cfg(bare, None, 4, 2).to_dict()["units_sha256"] is None
-
-
-def test_the_simulation_identity_fingerprints_typed_unit_tokens_when_no_units_file_is_named():
-    """Units typed as tokens name no file, and the derived force scale depends on them all the same (k_B
-    in the cell's units takes its force and length factors), so the identity fingerprints the tokens:
-    another force or length token re-keys the cache, the same tokens in another order do not, and the
-    tokens' fingerprint is never the fingerprint of a units file holding the same tokens."""
-    from core.artifacts.identity import SimulationIdentity
-
-    def ident(tokens):
-        return SimulationIdentity.from_cfg(_nad_cfg(units_override=tokens), None, 4, 2)
-
-    pn = ident(("nm", "ms", "pN", "kHz"))
-    fp = pn.to_dict()["units_sha256"]
-    assert isinstance(fp, str) and len(fp) == 64
-    for other in (("nm", "ms", "nN", "kHz"), ("um", "ms", "pN", "kHz")):
-        o = ident(other)
-        assert o.to_dict()["units_sha256"] != fp and o.digest != pn.digest, other
-    assert ident(("kHz", "pN", "ms", "nm")).to_dict()["units_sha256"] == fp
-    from_file = SimulationIdentity.from_cfg(_nad_cfg(), None, 4, 2).to_dict()["units_sha256"]
-    assert sorted(_nad_cfg().units_dict) == ["kHz", "ms", "nm", "pN"] and from_file != fp
-    unnamed = _nad_cfg()
-    unnamed.sources = {}
-    assert SimulationIdentity.from_cfg(unnamed, None, 4, 2).to_dict()["units_sha256"] == fp
-
-
-# The parents a check's record names, by key: a posterior and a prior by their ids, a simulation set by its folder.
-_CHECK_PARENTS = {"posterior": "20261001T100000", "prior": "20261001T090000", "simulation": "0123456789ab"}
+_CHECK_PARENTS = {"posterior": "20261001T100000", "prior": "20261001T090000"}
 
 
 @pytest.mark.parametrize("check, diagnostic, variant, parents", [
     pytest.param("band", "probes", "band", (), id="band"),
     pytest.param("audit", "probes", "mask", ("prior",), id="audit"),
-    pytest.param("input_use", "ablation", None, ("posterior", "simulation"), id="input_use"),
+    pytest.param("input_use", "ablation", None, ("posterior",), id="input_use"),
     pytest.param("identifiability", "identifiability", "rotation", ("posterior",), id="identifiability"),
     pytest.param("pin_down", "identifiability", "jacobian", (), id="pin_down"),
     pytest.param("fixed_number", "sbc", "pooled", ("posterior", "prior"), id="fixed_number"),
@@ -1043,8 +940,8 @@ def test_the_observation_and_kept_round_writers_write_what_the_engine_writes(sto
     assert (wider["input_dim"], wider["forcing_dim"], wider["width"]) == (50, 80, 130), wider
     region = region_dict((0, 2), level=0.8)
     assert region["dims"] == [0, 2] and region["level"] == 0.8 and len(region["lo"]) == 2
-    parents = {"prior": _CHECK_PARENTS["prior"], "simulation": _CHECK_PARENTS["simulation"],
-               "parent_posterior": _CHECK_PARENTS["posterior"], "observation": seen}
+    parents = {"prior": _CHECK_PARENTS["prior"], "parent_posterior": _CHECK_PARENTS["posterior"],
+               "observation": seen}
     record = store.get("fit", build_fit_record(store, region=region, parents=parents))
     assert record.body["region"] == region and record.parents == parents
     assert store.get("fit", build_fit_record(store)).body["region"] is None
@@ -1175,42 +1072,6 @@ def test_the_input_use_record_holds_every_summary_channel_as_the_engine_sorts_th
         check_results("input_use", invisible=30)
 
 
-def test_simulation_directories_live_under_the_store_without_a_prefix(store):
-    from core.SBI import training_checkpoint as tc
-    ident = {"format": "training-rows/2", "n_runs": 3, "prior_fingerprint": "a" * 16, "truncation": None}
-    d = tc.resolve_dir(ident)
-    assert d.parent == store.kind_dir("simulation") and d.name == tc.identity_digest(ident)
-    assert not d.name.startswith("train_")
-    other = dict(ident, n_runs=4)
-    od = tc.resolve_dir(other)
-    (od / "shards").mkdir(parents=True)
-    torch.save({"format": tc.CHECKPOINT_FORMAT, "identity": other, "V": None, "probe": None}, od / "header.pt")
-    torch.save({"batches_done": 2, "complete": False, "rng": None}, od / "state.pt")
-    assert tc.near_miss_siblings(ident)[0]["field"] == "n_runs"
-    assert "n_runs" in tc.describe_siblings(ident)
-    assert tc.checkpoints_using_prior("a" * 16) == [(od.name, 2)]
-
-
-def test_simulation_manifest_written_at_create_and_refreshed_on_save_and_complete(store):
-    from core.SBI import training_checkpoint as tc
-    ident = {"format": "training-rows/2", "model": "X", "n_runs": 3, "run_size": 4,
-             "prior_fingerprint": "b" * 16, "truncation": None}
-    d = tc.resolve_dir(ident)
-    tc.create(d, ident, schedule_t_scales=torch.ones(3), schedule_Ts=torch.ones(3), inits=torch.zeros(1, 2),
-              V=None, probe=torch.zeros(7, 2, dtype=torch.float64), run_size=4, n_runs=3,
-              parents={"prior": "20260910T100000"}, inputs=None, hw=config.cpu_device())
-    m = store.get("simulation", d.name)
-    assert m.id == d.name and m.body["batches_done"] == 0 and m.body["complete"] is False
-    assert m.parents == {"prior": "20260910T100000"} and m.fingerprints["gmm"] == "b" * 16
-    tc.save(d, from_batch=0, batch_k=2, rng=None, x_buf=torch.zeros(12, 5), th_buf=torch.zeros(12, 2), run_size=4)
-    m2 = store.get("simulation", d.name)
-    assert m2.body["batches_done"] == 2 and m2.created == m.created
-    tc.mark_complete(d, 3, rows=(12, 5))
-    m3 = store.get("simulation", d.name)
-    assert m3.body["complete"] is True and m3.body["rows"] == [12, 5] and m3.body["wall_seconds"] >= 0.0
-    assert store.simulation_for(ident) == d and store.list("simulation")[0].complete
-
-
 def test_the_prior_parts_forcing_width_is_todays_with_chi_off():
     """The prior's parts give the width of the drive's block of a row of conditioning as today's training gave it
     with chi off, which the store's loaders of today's records compare: one place for each of the drive's parameters,
@@ -1312,6 +1173,43 @@ def test_a_record_of_todays_design_is_refused_with_one_sentence(store):
     assert store.made_earlier(store.get("inference", "drawn_earlier")), "an inference is told by its parents"
 
 
+def test_a_simulations_folder_is_no_kind_and_never_listed(store, monkeypatch, capsys):
+    """The training cache an earlier PRISM kept -- a ``simulations`` folder beside the kinds' folders, one set in
+    it, named by its digest, with its manifest of the kind ``simulation``, its header and its state -- is no kind:
+    no listing of any kind, no list of leftovers or loose files, no listing of the command line holds it, and
+    nothing here touches it, as with an ``fdt`` folder an older PRISM left."""
+    from core.tool import browse
+    from core.tool import main
+    folder = store.root / "simulations" / "0123456789ab"
+    folder.mkdir(parents=True)
+    manifest = {"schema": 1, "kind": "simulation", "id": "0123456789ab", "name": "", "created": "2026-11-24T10:00:00",
+                "note": "", "prism": {}, "env": {}, "inputs": {}, "config": {}, "parents": {}, "fingerprints": {},
+                "payloads": {}, "figures": [],
+                "body": {"identity": {"n_runs": 4}, "digest": "0123456789ab", "batches_done": 3, "complete": False,
+                         "rows": None, "V_digest": None, "wall_seconds": None}}
+    (folder / st.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    for name in ("header.pt", "state.pt"):
+        (folder / name).write_bytes(b"a file of the training cache")
+    before = sorted((path.relative_to(store.root), path.read_bytes()) for path in folder.rglob("*") if path.is_file())
+
+    assert "simulation" not in st.KIND_DIRS and "simulations" not in st.KIND_DIRS.values()
+    assert "simulation" not in mf.KINDS and "simulation" not in browse.KINDS
+    for kind in st.KIND_DIRS:
+        listed = store.list(kind)
+        assert not [s for s in listed if "0123456789ab" in (s.id, s.dir_name) or "simulations" in s.path.parts], kind
+        assert not [f for f in store.loose_files(kind) if f.name in ("header.pt", "state.pt")], kind
+    assert "simulations" not in store.legacy_dirs()
+    with pytest.raises(mf.ManifestError):
+        mf.validate(manifest)
+    monkeypatch.setenv("PRISM_ARTIFACTS", str(store.root))
+    capsys.readouterr()
+    assert main(["artifacts", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "== simulation" not in out and "0123456789ab" not in out, out
+    assert sorted((path.relative_to(store.root), path.read_bytes())
+                  for path in folder.rglob("*") if path.is_file()) == before, "the folder is never touched"
+
+
 def test_it_is_listed_and_deleted_as_any_record(store):
     """A record of an earlier PRISM is listed, refused deletion while a record names it, and deleted, as any record
     is."""
@@ -1371,42 +1269,6 @@ def test_load_mix_dist_is_the_exact_inverse_of_save_mix_dist(tmp_path):
     # (Categorical.expand copies _param, which is why the loader restores both attributes).
     assert back.sample((3,)).shape == (3, len(lows))
     assert torch.equal(g1.mixture_distribution.expand(torch.Size([2])).probs[0], g0.mixture_distribution.probs)
-
-
-def test_delete_refuses_a_prior_a_simulation_was_generated_against(store):
-    from core.SBI import training_checkpoint as tc
-    cfg = _nad_cfg()
-    p = _prior_artifact(store, cfg, name="p")
-    fp = store.get("prior", p.id).fingerprints["gmm"]
-    ident = {"format": "training-rows/2", "prior_fingerprint": fp, "n_runs": 3, "truncation": None}
-    d = tc.resolve_dir(ident)
-    tc.create(d, ident, schedule_t_scales=torch.ones(3), schedule_Ts=torch.ones(3), inits=torch.zeros(1, 2),
-              V=None, probe=torch.zeros(7, 2, dtype=torch.float64), run_size=4, n_runs=3,
-              parents={"prior": p.id}, hw=config.cpu_device())
-    with pytest.raises(st.StoreError, match="simulation"):
-        store.delete("prior", p.id)
-    assert store.find_prior_by_fingerprint(fp).id == p.id
-
-
-def test_delete_refuses_a_prior_a_simulation_was_generated_against_by_fingerprint(store):
-    """The prior-fingerprint clause. The cache directory is KEYED on the prior's GMM and its rows are
-    meaningless without the prior they were drawn from, so a simulation generated against
-    this prior blocks the delete whether or not it names it as a PARENT -- a cache written before the
-    parent was recorded, or by a script holding a stand-in prior, names none."""
-    cfg = _nad_cfg()
-    p = _prior_artifact(store, cfg, name="p")
-    fp = store.get("prior", p.id).fingerprints["gmm"]
-    ident = {"format": "training-rows/2", "prior_fingerprint": fp, "n_runs": 3, "truncation": None}
-    m = st.write_simulation_manifest(store.kind_dir("simulation") / "abcdef012345", ident, parents=None)
-    assert m.parents == {} and m.fingerprints["gmm"] == fp
-    assert store.dependents("prior", p.id) == [("simulation", m.id, "")]
-    with pytest.raises(st.StoreError, match=m.id):
-        store.delete("prior", p.id)
-    other = _prior_artifact(store, cfg, name="other", seed=7)      # another GMM is not a dependency
-    assert store.dependents("prior", other.id) == []
-    store.delete("prior", p.id, force=True)
-    with pytest.raises(st.StoreError):
-        store.get("prior", p.id)
 
 
 def test_a_legacy_or_schemaless_directory_is_refused_as_not_a_current_artifact(store):
@@ -2477,19 +2339,6 @@ def test_the_loaders_mismatch_refusals_name_their_artifact_field(store):
     assert e.value.field == "prior"
 
 
-def test_the_training_cache_header_keeps_the_rotation_eigenvalues_beside_the_rotation(tmp_path):
-    """The header written before the first simulation stores the rotation's eigenvalues next to V, so a
-    resumed run can record how strongly each direction is constrained without re-running the Fisher."""
-    from core.SBI import training_checkpoint as tc
-    Q, _ = torch.linalg.qr(torch.randn(3, 3))
-    for ident, V, evals, want in (({"model": "a"}, Q, torch.tensor([3.0, 2.0, 1.0]), [3.0, 2.0, 1.0]),
-                                  ({"model": "b"}, None, None, None)):
-        d = tc.resolve_dir(ident, tmp_path)
-        tc.create(d, ident, schedule_t_scales=torch.ones(2), schedule_Ts=torch.ones(2), inits=torch.zeros(1, 2),
-                  V=V, fisher_eigenvalues=evals, probe=torch.zeros(0), run_size=1, n_runs=2)
-        assert tc.read_header(d)["fisher_eigenvalues"] == want
-
-
 def test_python_warnings_reach_the_artifact_log(store):
     """The buffer tees ``warnings.showwarning`` while a run is active: a PreflightWarning
     judgement or a library's RuntimeWarning is what a reviewer wants in the file, and neither is a
@@ -2517,18 +2366,17 @@ def test_python_warnings_reach_the_artifact_log(store):
 
 def test_a_summary_says_whether_the_run_finished_for_every_kind(store):
     """``complete`` means "has a valid manifest"; ``finished`` means "the run finished". For six of
-    the eight kinds they are the same fact -- ``ArtifactWriter._commit`` writes the manifest LAST, so a
-    manifest exists only for a run that reached the end. For the two kinds whose body carries a
-    ``complete`` flag they differ: ``training_checkpoint.create`` manifests the simulation cache BEFORE
-    the first batch is simulated, and a kept training is manifested from its first saved pass. For
-    both, ``body["complete"]`` is the field that says whether the run got to the end.
+    the seven kinds they are the same fact -- ``ArtifactWriter._commit`` writes the manifest LAST, so a
+    manifest exists only for a run that reached the end. For the kind whose body carries a
+    ``complete`` flag they differ: a kept training is manifested from its first saved pass, and
+    ``body["complete"]`` is the field that says whether the run got to the end
+    (test_a_kept_fit_is_listed_with_what_it_trains_for_its_passes_and_its_state).
 
     ``complete`` is NOT redefined: ``list``'s secondary sort puts rows without it last, and this suite
     asserts on it. The honest question goes beside it instead -- and it is the one StorePicker.refresh
     asks: it skips every row that is not FINISHED.
     """
     from core import artifacts
-    from core.SBI.training_checkpoint import identity_digest
     assert artifacts.KIND_DIRS is st.KIND_DIRS, \
         "re-exported from the package, so nothing outside the store imports the submodule for it"
 
@@ -2536,55 +2384,10 @@ def test_a_summary_says_whether_the_run_finished_for_every_kind(store):
         w = _make(store, kind, name=f"n_{kind}", body=body)
         row = store.list(kind)[0]
         assert (row.id, row.complete, row.finished) == (w.id, True, True), kind
-        assert (row.batches_done, row.batches_planned, row.rows) == (None, None, None), kind
-
-    ident = {"format": "training-rows/2", "model": "X", "n_runs": 3, "prior_fingerprint": "c" * 16,
-             "truncation": None}
-    digest = identity_digest(ident)
-    st.write_simulation_manifest(store.kind_dir("simulation") / digest, ident, batches_done=1)
-    cache = store.list("simulation")[0]
-    assert (cache.id, cache.complete) == (digest, True), "a cache is manifested from its first batch on"
-    assert cache.finished is False, "... and it is not FINISHED until its rows are all there"
-    assert (cache.batches_done, cache.batches_planned, cache.rows) == (1, 3, None), \
-        "1 of the 3 batches the identity PLANS; the row counts land only at mark_complete"
 
     (store.kind_dir("inference") / "leftover__20260101T000000").mkdir(parents=True)
     leftover = [r for r in store.list("inference") if not r.complete]
     assert len(leftover) == 1 and leftover[0].finished is False, "no manifest, no finished run"
-
-
-def test_a_cache_row_carries_its_progress_until_mark_complete_flips_it(store):
-    """The same flag over a real checkpoint's whole life: ``create`` manifests it at zero batches,
-    ``save`` refreshes ``batches_done``, and ``mark_complete`` is the only thing that makes it
-    finished. The rows-per-batch come back as a TUPLE, so a front-end formatter can sum them without
-    caring that the manifest stores a JSON list.
-
-    ``batches_planned`` comes off the identity and never moves, so the progress cell reads
-    ``0/3``, ``2/3``, ``3/3`` over this run's life -- and the row count is None for the first two,
-    because ``save`` passes no rows."""
-    from core.SBI import training_checkpoint as tc
-    ident = {"format": "training-rows/2", "model": "X", "n_runs": 3, "run_size": 4,
-             "prior_fingerprint": "d" * 16, "truncation": None}
-    d = tc.resolve_dir(ident)                      # the ``store`` fixture is the process default
-    tc.create(d, ident, schedule_t_scales=torch.ones(3), schedule_Ts=torch.ones(3),
-              inits=torch.zeros(1, 2), V=None, probe=torch.zeros(7, 2, dtype=torch.float64),
-              run_size=4, n_runs=3, hw=config.cpu_device())
-    fresh = store.list("simulation")[0]
-    assert (fresh.complete, fresh.finished, fresh.batches_done, fresh.batches_planned,
-            fresh.rows) == (True, False, 0, 3, None)
-    tc.save(d, from_batch=0, batch_k=2, rng=None, x_buf=torch.zeros(12, 5), th_buf=torch.zeros(12, 2),
-            run_size=4)
-    mid = store.list("simulation")[0]
-    assert (mid.complete, mid.finished, mid.batches_done, mid.batches_planned,
-            mid.rows) == (True, False, 2, 3, None), "2 of 3, and no row count from a save"
-    tc.mark_complete(d, 3, rows=(12, 5))
-    done = store.list("simulation")[0]
-    assert (done.complete, done.finished, done.batches_done, done.batches_planned) == (True, True, 3, 3)
-    assert done.rows == (12, 5) and isinstance(done.rows, tuple), done.rows
-    assert done.dir_name == d.name == done.id, "the cache's folder IS its identity digest"
-
-
-# ── the kept training (``fit``) ──────────────────────────────────────────────────────────────────
 
 
 def test_a_kept_fit_is_listed_with_what_it_trains_for_its_passes_and_its_state(store):
@@ -2640,25 +2443,19 @@ def test_the_store_opens_no_writer_for_a_kept_fit(store):
 
 
 def test_what_a_kept_fit_trains_on_is_refused_deletion(store):
-    """A kept training names what it trains on and from -- its prior, its simulation set, and for a
-    narrowing round its observation and parent posterior -- as its parents, so none of them can be
-    deleted under it, each refusal naming it; nothing names a kept training, and once it is deleted each
-    of the four deletes."""
+    """A kept training names what it trains from -- its prior, and for a narrowing round its observation
+    and parent posterior -- as its parents, so none of them can be deleted under it, each refusal naming
+    it; nothing names a kept training, and once it is deleted each of the three deletes."""
     from tests._fixtures import build_fit_record
     cfg = _nad_cfg()
     prior = _prior_artifact(store, cfg, name="p")
-    # another prior's fingerprint and no parent link, so the kept training is the only thing that
-    # holds each of the four
-    ident = {"format": "training-rows/2", "prior_fingerprint": "e" * 16, "n_runs": 4, "truncation": None}
-    sim = st.write_simulation_manifest(store.kind_dir("simulation") / "abcdef012345", ident, batches_done=2)
     post = _posterior_artifact(store, cfg, name="parent")
     obs = _obs_artifact(store, cfg, name="seen", x_obs=torch.zeros(1, 4, dtype=torch.float64))
-    targets = [("prior", prior.id), ("simulation", sim.id), ("posterior", post.id), ("observation", obs.id)]
+    targets = [("prior", prior.id), ("posterior", post.id), ("observation", obs.id)]
     for kind, ref in targets:
         assert store.dependents(kind, ref) == [], kind
 
-    fid = build_fit_record(store, parents={"prior": prior.id, "simulation": sim.id,
-                                           "parent_posterior": post.id, "observation": obs.id})
+    fid = build_fit_record(store, parents={"prior": prior.id, "parent_posterior": post.id, "observation": obs.id})
     for kind, ref in targets:
         assert store.dependents(kind, ref) == [("fit", fid, "")], kind
         with pytest.raises(st.StoreError) as refused:
@@ -2934,38 +2731,6 @@ def test_a_diagnostics_row_carries_its_variant_and_no_observation_mode(store):
     prow = store.list("posterior")[0]
     assert prow.id == post.id and (prow.mode, prow.width, prow.amortized) == ("chi", 50, True)
     assert prow.variant is None
-    assert (prow.batches_done, prow.batches_planned, prow.rows) == (None, None, None), \
-        "progress is the simulation cache's alone"
-
-
-def test_a_malformed_simulation_body_degrades_that_field_not_the_whole_row(store):
-    """``manifest.validate`` checks the body's KEY-SET and top-level types only -- ``_check_finite``
-    rejects a non-finite FLOAT, nothing else -- so a hand-edited or partially-written manifest can
-    hold a non-numeric ``identity["n_runs"]`` or a non-numeric element of ``rows`` and still pass
-    validation. ``list()`` must not raise on that: one corrupt cache directory would otherwise empty
-    StorePicker.refresh's whole listing (it wraps ``list()`` in a bare
-    ``except Exception: rows = []``). The malformed field degrades to None; every other field on the
-    row -- including ``complete``, which still means "has a valid manifest" -- stays intact."""
-    from core.SBI.training_checkpoint import identity_digest
-    ident = {"format": "training-rows/2", "model": "X", "n_runs": 3, "prior_fingerprint": "e" * 16,
-             "truncation": None}
-    digest = identity_digest(ident)
-    d = store.kind_dir("simulation") / digest
-    st.write_simulation_manifest(d, ident, batches_done=2)
-
-    mpath = d / "manifest.json"
-    doc = json.loads(mpath.read_text(encoding="utf-8"))
-    doc["body"]["identity"]["n_runs"] = "not-a-number"     # corrupt the PLANNED total
-    doc["body"]["rows"] = [10, "bad", 5]                   # one bad element spoils the whole tuple
-    mpath.write_text(json.dumps(doc), encoding="utf-8")
-
-    rows = store.list("simulation")                        # must not raise
-    assert len(rows) == 1
-    row = rows[0]
-    assert (row.id, row.dir_name, row.complete, row.finished, row.batches_done) == \
-        (digest, digest, True, False, 2), "everything the corrupt fields don't touch stays intact"
-    assert row.batches_planned is None, "non-numeric n_runs degrades to None, not a raise"
-    assert row.rows is None, "one non-numeric element spoils the tuple, not a partial conversion"
 
 
 def test_read_log_tells_a_committed_run_from_a_silent_one_and_from_no_file_at_all(store):
@@ -2975,15 +2740,12 @@ def test_read_log_tells_a_committed_run_from_a_silent_one_and_from_no_file_at_al
       * a committed artifact's records, verbatim, stamped ``HH:MM:SS level`` -- the format
         test_each_artifact_gets_the_log_of_the_entry_that_wrote_it pins BECAUSE this reader shows it;
       * ``("", False)``: the run said nothing, and silence is a record too;
-      * ``(None, False)``: there is NO file. The simulation cache never gets one (no writer, a
-        manifest refreshed batch by batch across resumes, one cache shared by every posterior that
-        names it), and neither does an artifact written outside any run.
+      * ``(None, False)``: there is NO file: an artifact written outside any run never gets one.
     """
     import logging
     import re
 
     from core import runs
-    from core.SBI.training_checkpoint import identity_digest
 
     with runs.capture_run():
         logging.getLogger("core.SBI.set_training").info("said something")
@@ -3001,10 +2763,6 @@ def test_read_log_tells_a_committed_run_from_a_silent_one_and_from_no_file_at_al
     outside = _make(store, "calibration", name="outside")
     assert store.read_log("calibration", outside.id) == (None, False), "no run, no file"
 
-    ident = {"format": "training-rows/2", "model": "X", "n_runs": 3, "truncation": None}
-    digest = identity_digest(ident)
-    st.write_simulation_manifest(store.kind_dir("simulation") / digest, ident, batches_done=1)
-    assert store.read_log("simulation", digest) == (None, False), "the cache never carries one"
 
     # Both refusals are ITS OWN and carry field="artifact": routing through ``path()`` would
     # inherit a field-less refusal, and neither front end could then name the way out of it.
@@ -3468,14 +3226,13 @@ def test_delete_verifies_the_directory_is_gone_and_wraps_a_removal_failure(store
 
 
 def _chain(store, cfg) -> dict:
-    """prior -> simulation cache -> posterior -> observation -> inference, wired through ``parents``.
+    """prior -> posterior and observation -> inference, wired through ``parents``.
 
     The cheapest thing the REAL writers accept: one 2-component GMM for the prior (so one step has
     input files, hashes, a payload digest and a fingerprint), and `_make`'s minimal bodies for the
     rest. Nothing here simulates, trains or infers -- the renderers are pure functions of manifests,
     so a chain built by hand exercises every branch a five-hour pipeline would.
     """
-    from core.SBI.training_checkpoint import identity_digest
     # ``store``'s real clock has one-second resolution and ``_new_id`` only dedupes WITHIN a kind
     # (test_same_second_ids_get_a_suffix), so four artifacts of four DIFFERENT kinds created back to
     # back -- as this helper does, on purpose, to stay fast -- can land on the identical id string
@@ -3490,29 +3247,24 @@ def _chain(store, cfg) -> dict:
     store._clock = lambda: tick["now"]
     try:
         p = _prior_artifact(store, cfg, name="chain_prior")
-        fp = store.get("prior", p.id).fingerprints["gmm"]
-        ident = {"format": "training-rows/2", "model": cfg.model, "prior_fingerprint": fp,
-                 "n_runs": 2, "run_size": 4, "truncation": None}
-        sim = st.write_simulation_manifest(store.kind_dir("simulation") / identity_digest(ident), ident,
-                                           parents={"prior": p.id}, batches_done=1, rows=[4])
         tick["now"] += timedelta(seconds=1)
         post = _make(store, "posterior", name="chain_post",
                      body={"mode": "chi", "conditioning": {"width": 50}, "transform": {}, "amortized": True,
                            "truncation": None, "training": {}},
-                     parents={"prior": p.id, "simulation": sim.id})
+                     parents={"prior": p.id})
         tick["now"] += timedelta(seconds=1)
         obs = _make(store, "observation", name="chain_obs",
                     body={"mode": "chi", "conditioning": {"width": 50}, "x_obs_digest": "0" * 16,
                           "T_obs_cell": 1.0, "n_obs": 10, "forcing_vals": {}, "chi_obs_freqs": None,
-                          "source": {"kind": "simulated"}})
+                          "source": {"kind": "simulated"}},
+                    parents={"prior": p.id})
         tick["now"] += timedelta(seconds=1)
         inf = _make(store, "inference", name="chain_inf",
                     body={"results": {"n_samples": 5, "accepted": ["other_observation"]}},
                     parents={"posterior": post.id, "observation": obs.id})
     finally:
         store._clock = real_clock
-    return {"prior": p.id, "simulation": sim.id, "posterior": post.id, "observation": obs.id,
-            "inference": inf.id}
+    return {"prior": p.id, "posterior": post.id, "observation": obs.id, "inference": inf.id}
 
 
 def test_render_manifest_names_every_fact_the_manifest_holds(store):
@@ -3573,10 +3325,10 @@ def test_render_lineage_walks_the_chain_and_prints_a_missing_parent(store):
     assert text.startswith(f"Lineage of inference chain_inf [{ids['inference']}]\n")
     steps = [ln for ln in text.splitlines() if ln[:1].isdigit()]
     assert [ln.split(". ", 1)[1].split(" ", 1)[0] for ln in steps] == [
-        "inference", "observation", "posterior", "prior", "simulation"], steps
-    # the prior is named by BOTH the posterior and the cache and appears ONCE (the visited set)
+        "inference", "observation", "posterior", "prior"], steps
+    # the prior is named by BOTH the observation and the posterior and appears ONCE (the visited set)
     assert text.count(f"[{ids['prior']}]  created ") == 1
-    assert f"parents: prior={ids['prior']}, simulation={ids['simulation']}" in text
+    assert text.count(f"parents: prior={ids['prior']}\n") == 2
     # the step's own facts: its inputs with their hashes, its knobs, its Accept
     assert "    bounds: Models/nadrowski/bounds/master.txt  sha256 " in text
     assert "model=NADROWSKI" in text, "the knobs the prior ran under"

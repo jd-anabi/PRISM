@@ -169,7 +169,7 @@ For the direct launch, and for the command-line tool below, `python` is the envi
 
 PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. The tool's `sets` family runs the stages of sets of recordings, and its `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command that builds a configuration (all but `artifacts`): the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against.
 
-One row per subcommand, and per mode where a subcommand has modes; each name links to its section of the command-line page. The store's kinds are `prior`, `simulation`, `posterior`, `observation`, `calibration`, `inference`, `diagnostic` and `fit`.
+One row per subcommand, and per mode where a subcommand has modes; each name links to its section of the command-line page. The store's kinds are `prior`, `posterior`, `observation`, `calibration`, `inference`, `diagnostic` and `fit`.
 
 | command | what it does | what it writes |
 |---|---|---|

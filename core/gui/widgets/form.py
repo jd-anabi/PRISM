@@ -52,8 +52,7 @@ BLOCK_LEAST = 360
 #: The window's words for a name the store refuses, in the order the store judges it.
 NAME_SHAPE_TEXT = ("A name is the letters a to z in either case, digits, _ . and -, starts with a letter or a digit, "
                    "and is at most 64 characters.")
-NAME_ID_TEXT = ("A name cannot be shaped like a record's id: a date and a time, as 20261108T081500, or twelve of the "
-                "digits and the letters a to f.")
+NAME_ID_TEXT = "A name cannot be shaped like a record's id: a date and a time, as 20261108T081500."
 NAME_TAKEN_BY_TEXT = "The name '{}' is taken by another {}. Choose another name."
 TYPE_A_NAME_TEXT = "Type a name."
 #: The same, for the second name of a block that names two records, by the word for the record it names.
