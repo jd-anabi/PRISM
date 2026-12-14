@@ -450,11 +450,9 @@ when it holds nothing but a docstring.
 - `__init__.py`: `build_parser` and `main`: parse, choose the store root, run one handler, turn the
   outcome into an exit code.
 - `prior.py`: `prior`, a typed model's prior built on its own kernel (`set_prior.build_set_prior`).
-- `diagnostics.py`: `sbc`, `identifiability` and `ablation`.
 - `sets.py`: the `sets` family: training and inferring on sets of recordings.
-- `probes.py`: the `probes` family.
 - `browse.py`: the `artifacts` family: read, annotate and tidy the store.
-- `config_args.py`: the shared flag groups, the configuration builder (`build_cfg`), `knobs`, the
+- `config_args.py`: the shared flag groups, the configuration builder (`make_cfg`), `knobs`, the
   figure sink and the success line.
 - `fields.py`: which flag answers each refusal field (`FLAG`).
 - `help_defaults.py`: the one table of how each flag's help states its default.
@@ -778,8 +776,7 @@ bounds + units -> cli.make_sim_config (a bounds-only configuration) -> build_pri
 
 A cell's truth enters only where it is needed, through `cli.load_and_validate_gt`: inside
 `simulated_inference` (which takes hand-entered values through `SimConfig.inject_ground_truth`
-instead), in the tool's `build_cfg(load_gt=True)` (the Laplace and Jacobian identifiability checks
-and the probe checks' `band` and `drive`). A narrowing round
+instead). A narrowing round
 puts back its observation's recorded truth (`LoadedObservation.install`), which it uses only to
 report whether the truth lies inside the region. The training rows never depend on the cell.
 
@@ -1116,7 +1113,7 @@ is how the store is built, in `core/artifacts/`.
 This section is how `core/tool/` is put together.
 
 - **One module per family**, each with a `register` function that `core.tool.build_parser` calls:
-  `prior`, `stages`, `sets`, `diagnostics`, `probes`, `smoke` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
+  `prior`, `sets` and `browse` (for `artifacts`). `config_args`, `fields`, `help_defaults` and `logging_console` are
   shared.
 - **Parsers are built torch-free.** Each handler imports its heavy modules inside its own body;
   `fields` imports nothing, and `help_defaults` only `core.refusals` and `fields`; `main` loads the

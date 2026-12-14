@@ -49,14 +49,13 @@ def _session_default_store():
 
     pytest instantiates same-scope fixtures with autouse ones first (see "Autouse fixtures are
     executed first within their scope" in the pytest docs), so this module-scoped autouse fixture is
-    guaranteed to run before ``tool_env``/``tool_run`` -- both module-scoped but only explicitly
-    requested -- regardless of test order or a ``-k`` selection. That matters because ``tool_run``
-    calls the real ``main`` TWICE during its own fixture setup, before any test body -- and therefore
-    before a function-scoped fixture's ``default_store()`` read -- ever runs. Capturing ``before``
-    inside a function-scoped fixture would read the store AFTER those two calls, so a leak baked in
-    during ``tool_run``'s setup would already be sitting in ``before`` and every later comparison
-    would trivially pass. Recording it here, ahead of every module fixture, is what
-    keeps ``default_store() is <this>`` a real check of the object the session started with.
+    guaranteed to run before ``tool_env`` -- module-scoped but only explicitly requested --
+    regardless of test order or a ``-k`` selection. A module fixture that ran a real stage during its
+    own setup would do so before any test body -- and therefore before a function-scoped fixture's
+    ``default_store()`` read -- ever runs, so a leak baked in then would already be sitting in a
+    per-test ``before`` and every later comparison would trivially pass. Recording it here, ahead of
+    every module fixture, is what keeps ``default_store() is <this>`` a real check of the object the
+    session started with.
     """
     from core.artifacts import default_store
     return default_store()
@@ -80,36 +79,15 @@ def tool_env(_session_default_store, tmp_path_factory):
         yield str(bounds), str(cell), root
 
 
-@pytest.fixture(scope="module")
-def tool_run(tool_env, _session_default_store):
-    """A real prior (``tp``) of today's design, made by today's prior stage on the configuration the tool's flags
-    describe (the tool's ``prior`` builds a typed model's prior on its kernel, which today's training does not take),
-    for the checks of today's design that train against it.
-
-    This is the only in-process call to a real stage that happens OUTSIDE a test body (during module-fixture
-    setup), so the store-survives check is repeated right here, immediately after it, rather than trusting the
-    later function-scoped fixture alone to catch a leak from this setup."""
-    from core import orchestrator
-    from core.artifacts import ArtifactStore, default_store
-    from core.tool import config_args
-    bounds, cell, root = tool_env
-    cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=bounds, device="cpu", chi_mode=None,
-                                               chi_n_freqs=None))
-    orchestrator.build_prior(cfg, None, True, name="tp", fig_sink=config_args.close_sink, store=ArtifactStore(root))
-    assert default_store() is _session_default_store, \
-        "tool_run's real stage left the tool's store as the process default"
-    return bounds, cell, root
-
-
 @pytest.fixture(autouse=True)
 def _default_store_is_restored(_session_default_store):
     """``main`` runs its handler under ``use_store`` and must put the process default back. A tool that
     leaked its store would make every later test in the session write into the tool's root, and only a
     SINGLE-PROCESS gate could ever notice; this makes it a per-test failure instead.
 
-    Compared against ``_session_default_store`` -- captured once, before any module fixture's real
-    ``main`` calls -- rather than a fresh ``default_store()`` read here, so a leak already baked into a
-    per-test ``before`` by ``tool_run``'s fixture setup cannot hide behind it."""
+    Compared against ``_session_default_store`` -- captured once, before any module fixture's setup --
+    rather than a fresh ``default_store()`` read here, so a leak already baked into a per-test
+    ``before`` by a module fixture cannot hide behind it."""
     from core.artifacts import default_store
     yield
     assert default_store() is _session_default_store, "the tool left its own store as the process default"
@@ -159,7 +137,7 @@ def test_every_leaf_parser_has_a_description():
                     assert sub.description, f"`{where} --help` says nothing about what it does"
                     assert sub.description == listed[name], (where, sub.description, listed[name])
                     seen.append(where)
-    assert {"prior", "sets smoke", "identifiability laplace", "probes band", "artifacts sweep"} <= set(seen)
+    assert {"prior", "sets smoke", "sets round", "artifacts sweep"} <= set(seen)
 
 
 def test_every_value_flag_has_a_house_placeholder():
@@ -180,7 +158,6 @@ def test_every_value_flag_has_a_house_placeholder():
     shown = {(path, a.option_strings[0]): a.metavar
              for path, leaf in _leaves() for a in leaf._actions if a.option_strings}
     assert shown[("sets round", "--hpd-level")] == "X"
-    assert shown[("sbc", "--chi-k-fixed")] == "K", "the chi probe count, as --chi-k shows it"
 
 
 def _value_actions(parser):
@@ -194,41 +171,12 @@ def _value_actions(parser):
 def _owned_defaults() -> dict:
     """``{(leaf, flag): value}`` for every default the help table pins, read from what owns it."""
     import inspect
-    from core.diagnostics import identifiability, probes, sbc
     from core.SBI import set_checks, set_predictive, set_rounds, set_training
 
     def sig(fn, name):
         return str(inspect.signature(fn).parameters[name].default)
 
-    lap, jac = identifiability.identifiability_laplace, identifiability.identifiability_jacobian
     return {
-        ("sbc", "--seed"): sig(sbc.sbc_repeats, "seed"),
-        ("sbc", "--n-cal"): sig(sbc.sbc_repeats, "n_cal"),
-        ("sbc", "--posterior-samples"): sig(sbc.sbc_repeats, "num_posterior_samples"),
-        ("identifiability laplace", "--seed"): sig(lap, "seed"),
-        ("identifiability laplace", "--min-valid"): sig(lap, "min_valid"),
-        ("identifiability laplace", "--sd-identified"): sig(lap, "sd_identified"),
-        ("identifiability jacobian", "--seed"): sig(jac, "seed"),
-        ("identifiability jacobian", "--min-valid"): sig(jac, "min_valid"),
-        ("identifiability jacobian", "--zero-tol"): sig(jac, "zero_tol"),
-        ("identifiability jacobian", "--noise-eps"): sig(jac, "noise_eps"),
-        ("probes band", "--seed"): sig(probes.probe_band, "seed"),
-        ("probes band", "--repeats"): sig(probes.probe_band, "repeats"),
-        ("probes band", "--cv-max"): sig(probes.probe_band, "cv_max"),
-        ("probes band", "--snr-min"): sig(probes.probe_band, "snr_min"),
-        ("probes band", "--sup-min"): sig(probes.probe_band, "sup_min"),
-        ("probes band", "--peak-window"): sig(probes.probe_band, "peak_window"),
-        ("probes mask", "--num-runs"): sig(probes.probe_mask, "num_runs"),
-        ("probes mask", "--run-size"): sig(probes.probe_mask, "run_size"),
-        ("probes mask", "--seed"): sig(probes.probe_mask, "seed"),
-        ("probes drive", "--t-obs"): sig(probes.probe_drive, "t_obs_s"),
-        ("probes drive", "--repeats"): sig(probes.probe_drive, "repeats"),
-        ("probes drive", "--detune"): sig(probes.probe_drive, "detune"),
-        ("probes drive", "--free-min"): sig(probes.probe_drive, "free_min"),
-        ("probes drive", "--captured-max"): sig(probes.probe_drive, "captured_max"),
-        ("probes drive", "--peak-window"): sig(probes.probe_drive, "peak_window"),
-        ("probes drive", "--clarity-min"): sig(probes.probe_drive, "clarity_min"),
-        ("probes drive", "--seed"): sig(probes.probe_drive, "seed"),
         # the set trainer's wall-clock budget, in seconds, as the flag gives it, in minutes
         ("sets train", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
         ("sets timing", "--budget-minutes"): f"{set_training.SetRecipe().wall_s / 60:g}",
@@ -313,9 +261,6 @@ def test_every_value_flag_states_its_default_by_its_class():
     parser, the signature or constant the table pins, or the refusal registry through the flag's
     field key -- and compared exactly. A flag added without an entry in the table fails, naming the
     subcommand and the flag."""
-    import inspect
-    from core.diagnostics import identifiability
-    from core.refusals import FIELDS
     from core.tool.help_defaults import DEFAULT_CLASS, LEAVES
 
     parser = build_parser()
@@ -325,10 +270,6 @@ def test_every_value_flag_states_its_default_by_its_class():
     assert sorted(LEAVES) == sorted(walked), sorted(set(walked) ^ set(LEAVES))
     present = {(path, a.option_strings[0]) for path, leaf in _leaves(parser) for a in _value_actions(leaf)}
     assert not set(DEFAULT_CLASS) - present, sorted(set(DEFAULT_CLASS) - present)
-    # the registry pins these three against laplace only; the jacobian's help relies on them too
-    jac = inspect.signature(identifiability.identifiability_jacobian).parameters
-    for key in ("m", "m_noise", "rel"):
-        assert str(jac[key].default) == FIELDS[key].default, key
 
     parser.subcommands["prior"].add_argument("--brand-new", type=int, metavar="N", help="a new knob")
     named = [p for p in _default_problems(parser) if p.startswith("prior --brand-new:")]
@@ -492,7 +433,7 @@ def test_prior_writes_a_typed_models_prior_screened_on_its_own_kernel(tool_env, 
     assert manifest.body["stability"]["screen"] == "kernel", manifest.body["stability"]
     assert manifest.config["model"] == "HAIRBUNDLEGATINGSPRING3D"
     cfg = config_args.make_cfg(SimpleNamespace(model=None, bounds=_typed_box(), device="cpu", chi_mode=False,
-                                               chi_n_freqs=None), entry_points=True)
+                                               chi_n_freqs=None))
     assert manifest.config["param_keys"] == list(cfg.params_dict) + list(cfg.rescale_params)
     assert set_records.load_training_prior(store, cfg, "own_kernel").id == made.id
     capsys.readouterr()
@@ -521,6 +462,15 @@ def test_a_prior_interrupted_says_nothing_was_kept_and_the_same_command_starts_i
     assert err == f"prism prior: interrupted: {tool_prior.INTERRUPT_NOTE}\n", err
     assert "nothing was kept" in tool_prior.INTERRUPT_NOTE and "the same command starts it again" in \
         tool_prior.INTERRUPT_NOTE
+
+
+def test_every_command_says_in_its_own_words_what_a_stop_leaves_behind():
+    """Every command the tool runs, each mode of a family, sets the note its Ctrl-C line gives, so that what a stop
+    leaves behind is said by the command that knows it, never by a fallback written for another."""
+    from core.tool import INTERRUPT_NOTE
+    notes = {path: leaf.get_default("interrupt_note") for path, leaf in _leaves()}
+    assert [path for path, note in notes.items() if not (isinstance(note, str) and note.strip())] == [], notes
+    assert [path for path, note in notes.items() if note == INTERRUPT_NOTE] == [], notes
 
 
 def test_a_stage_note_that_breaks_the_rule_is_refused_before_the_stage_runs(tool_env, monkeypatch,
@@ -1600,8 +1550,7 @@ def _refused_lines(err: str) -> list:
 def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_points(tool_env, capsys):
     """The typed 3D model declares an entry point, as every model whose folder holds experiments does, and the family
     exists for it: ``sets infer`` and ``sets train`` get past the model to the posterior and the prior they are given,
-    here a reference that names nothing in the store, refused under its own flag. A check of today's design still
-    refuses such a model under the model, in the same words as before."""
+    here a reference that names nothing in the store, refused under its own flag."""
     typed = str(config.bounds_folder(_TYPED) / "master.txt")
     for argv, flag in (
             (["sets", "infer", "--bounds", typed, "--device", "cpu", "--posterior", "nosuch", "--experiment",
@@ -1612,14 +1561,6 @@ def test_the_sets_family_runs_a_model_of_ones_own_whose_drives_enter_at_entry_po
         assert main(argv) == 1, argv
         refused = _refused_lines(capsys.readouterr().err)
         assert len(refused) == 1 and refused[0].endswith(flag) and "'nosuch'" in refused[0], refused
-    for argv in (["sbc", "--bounds", typed, "--device", "cpu", "--posterior", "nosuch"],):
-        capsys.readouterr()
-        assert main(argv) == 1, argv
-        refused = _refused_lines(capsys.readouterr().err)
-        assert len(refused) == 1 and refused[0].endswith(" (--model)"), refused
-        assert (f"'{_TYPED}' is not a model this command can run: it is neither a built-in ['BP', 'NADROWSKI', "
-                f"'HOPF'] nor a registered user model eligible for inference" in refused[0]), refused
-        assert "with spontaneous dynamics and at least one ND parameter" in refused[0], refused
 
 
 def test_sets_train_refuses_a_prior_an_earlier_prism_made_and_takes_the_models_own(tool_env, monkeypatch, capsys):
@@ -1671,13 +1612,14 @@ def test_usage_errors_exit_2(tool_env, capsys):
 
 
 def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
-    """PRISM infers a cell's parameters and does nothing else, so the commands of the effective temperature -- its
-    measurement, its sweep study and the comparisons of their records -- are neither parsed nor listed: the parser
-    holds the commands below and no other, and the help names none of the three."""
+    """PRISM infers a cell's parameters from sets of recordings and does nothing else: the tool's commands are the
+    prior, the sets family and the store's own, listed in that order, the prior first since every chain starts there.
+    The commands of the effective temperature -- its measurement, its sweep study and the comparisons of their records
+    -- are neither parsed nor listed, and the help names none of the three."""
     import re
     parser = build_parser()
     commands, = [action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)]
-    assert set(commands) == {"prior", "sets", "sbc", "identifiability", "ablation", "probes", "artifacts"}
+    assert list(commands) == ["prior", "sets", "artifacts"], list(commands)
     capsys.readouterr()
     assert main(["--help"]) == 0
     said = capsys.readouterr().out
@@ -1687,7 +1629,8 @@ def test_the_help_lists_no_command_the_program_no_longer_has(capsys):
     capsys.readouterr()
 
 
-@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe", "smoke"])
+@pytest.mark.parametrize("command", ["train", "validate", "infer", "tsnpe", "smoke", "sbc", "identifiability",
+                                     "ablation", "probes"])
 def test_a_removed_command_is_refused_by_the_parser(command, capsys):
     """A command of today's design is no command of the tool's: the parser refuses it as it refuses any word it does
     not know, exit 2, naming the word as no choice of its, before anything is configured, loaded or written, whatever
@@ -1761,252 +1704,6 @@ def test_a_bounds_file_names_its_model_from_the_folder_above():
     assert model_from_path("hopf", "Models/nadrowski/bounds/master.txt") == "HOPF"
 
 
-def test_the_sbc_subcommand_forwards_every_knob_as_a_keyword(tmp_path, monkeypatch, capsys):
-    """Each flag reaches sbc_repeats under the stage's own keyword name, and a flag left off is NOT
-    passed -- so the default lives in one place (the function signature) instead of being restated by
-    the tool. The posterior load is replaced: what is under test is the wiring, not the store."""
-    from core import tool
-    from core.artifacts import Accept
-    from core.tool import diagnostics as tool_diag
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    seen = {}
-
-    def _fake_pair(cfg, ref, accept, store):
-        seen["ref"], seen["accept"] = ref, accept
-        return "POST", "PRIOR"
-
-    def _fake_sbc(cfg, posterior, prior, **kw):
-        seen["args"] = (posterior, prior)
-        seen["kw"] = kw
-        # The shape `config_args.report` actually reads: `.kind` and `.path`, and it prints
-        # `a.path.name`, so the directory name has to BE the last path segment.
-        return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "d__1")
-
-    monkeypatch.setattr(tool_diag, "load_posterior_and_prior", _fake_pair)
-    monkeypatch.setattr("core.diagnostics.sbc_repeats", _fake_sbc)
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    rc = tool.main(["sbc", "--bounds", bounds, "--device", "cpu", "--posterior", "tpost",
-                    "--repeats", "3", "--n-cal", "40", "--posterior-samples", "70",
-                    "--cal-n-scales", "2", "--seed", "5", "--accept-truncated",
-                    "--name", "sbc1", "--note", "hello"])
-    assert rc == 0
-    assert seen["ref"] == "tpost" and seen["accept"] == Accept(truncated=True)
-    assert seen["args"] == ("POST", "PRIOR")
-    # The FULL set, not a sample of it (as the validate/infer/tsnpe knob test above pins
-    # VALIDATE_KNOBS/TSNPE_KNOBS): knobs() silently DROPS a dest that no longer matches a flag, so
-    # checking only a few keys would stay green through a knob quietly no longer reaching sbc_repeats,
-    # or through one being forwarded unconditionally (e.g. n_cal=args.n_cal beside **knobs(...)),
-    # which would crash a real run on int(None) the moment the flag was left off.
-    assert set(seen["kw"]) == {"name", "note", "fig_sink", "store", "repeats", "n_cal",
-                               "num_posterior_samples", "cal_n_scales", "seed"}
-    assert seen["kw"]["repeats"] == 3 and seen["kw"]["n_cal"] == 40
-    assert seen["kw"]["num_posterior_samples"] == 70 and seen["kw"]["cal_n_scales"] == 2
-    assert seen["kw"]["seed"] == 5 and seen["kw"]["name"] == "sbc1" and seen["kw"]["note"] == "hello"
-    assert "chi_k_fixed" not in seen["kw"], "a flag left off must not be passed at all"
-    assert "diagnostic d__1" in capsys.readouterr().out
-
-    seen.clear()
-    assert tool.main(["sbc", "--bounds", bounds, "--device", "cpu", "--posterior", "p",
-                      "--chi", "--chi-k-fixed", "6"]) == 0
-    assert set(seen["kw"]) == {"name", "note", "fig_sink", "store", "chi_k_fixed"}
-    assert seen["kw"]["chi_k_fixed"] == 6 and seen["accept"] == Accept()
-    assert "repeats" not in seen["kw"] and "seed" not in seen["kw"]
-
-
-def test_identifiability_is_a_nested_subcommand_whose_modes_do_not_share_flags(tmp_path, monkeypatch):
-    """The mode is a positional subparser, so a flag that means nothing to a mode is an argparse
-    error (exit 2) rather than a silently ignored setting -- `rotation --cell x` is the case that
-    matters, because rotation simulates nothing and a cell would never be read.
-
-    Every flag reaches its handler as a keyword: rotation and laplace declare the accept flag with
-    `add_accept_flags` and build their Accept with `accept_from`, the single definition of how an
-    --accept-* flag answers a narrowed or truncated load -- so this also pins the FULL `set(kw)` each
-    mode's handler forwards, one distinct value per knob, the way the validate/infer/tsnpe and sbc
-    knob tests pin VALIDATE_KNOBS/TSNPE_KNOBS/sbc's set: `knobs()` silently drops a dest that no
-    longer matches a flag, so checking only a few keys would stay green through that."""
-    import pytest
-    from core import tool
-    from core.tool import diagnostics as tool_diag
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    seen, seen_args = {}, {}
-    monkeypatch.setattr(tool_diag, "load_posterior_and_prior", lambda cfg, ref, accept, store: ("P", "Q"))
-
-    def _recorder(_n):
-        # A NAMED function, not `seen.setdefault(_n, kw) or SimpleNamespace(...)`: setdefault returns
-        # the stored value, and kw is never empty (every handler passes name, note, fig_sink and
-        # store), so the `or` would short-circuit and hand `report` a dict, which has no `.kind`.
-        def _rec(*a, **kw):
-            seen[_n] = kw
-            seen_args[_n] = a               # the POSITIONAL cfg, which the keyword set alone misses
-            return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "d__1")
-
-        return _rec
-
-    for fn in ("identifiability_rotation", "identifiability_laplace", "identifiability_jacobian"):
-        monkeypatch.setattr(f"core.diagnostics.{fn}", _recorder(fn))
-    # master.txt: there is no Models/nadrowski/bounds/master_weak.txt (master_weak is a cell).
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
-
-    assert tool.main(["identifiability", "rotation", "--bounds", bounds, "--device", "cpu",
-                      "--posterior", "p", "--n-worst", "2", "--top-n", "5"]) == 0
-    assert set(seen["identifiability_rotation"]) == {"name", "note", "fig_sink", "store",
-                                                      "n_worst", "top_n"}
-    assert seen["identifiability_rotation"]["n_worst"] == 2
-    assert seen["identifiability_rotation"]["top_n"] == 5
-    # rotation's cfg must NOT carry a loaded ground truth (build_cfg's needs_gt=False for it) --
-    # a bounds-only cfg's ground_truth raises, exactly like a config nobody ever pointed at a cell.
-    with pytest.raises(ValueError):
-        _ = seen_args["identifiability_rotation"][0].ground_truth
-
-    assert tool.main(["identifiability", "laplace", "--bounds", bounds, "--device", "cpu",
-                      "--posterior", "p", "--cell", cell, "--t-obs", "2.5",
-                      "--n-points", "3", "--m", "5", "--m-noise", "17", "--rel", "0.03",
-                      "--min-valid", "0.6", "--sd-identified", "0.4", "--seed", "9"]) == 0
-    assert set(seen["identifiability_laplace"]) == {"name", "note", "fig_sink", "store", "n_points",
-                                                     "m", "m_noise", "rel", "min_valid",
-                                                     "sd_identified", "t_obs_s", "seed"}
-    assert seen["identifiability_laplace"]["n_points"] == 3
-    assert seen["identifiability_laplace"]["sd_identified"] == 0.4
-    assert seen["identifiability_laplace"]["t_obs_s"] == 2.5
-    assert seen["identifiability_laplace"]["m"] == 5
-    assert seen["identifiability_laplace"]["m_noise"] == 17
-    assert seen["identifiability_laplace"]["rel"] == 0.03
-    assert seen["identifiability_laplace"]["min_valid"] == 0.6
-    assert seen["identifiability_laplace"]["seed"] == 9
-    # laplace's cfg DOES need a loaded ground truth (build_cfg's needs_gt=True for it).
-    assert seen_args["identifiability_laplace"][0].ground_truth is not None
-
-    assert tool.main(["identifiability", "jacobian", "--bounds", bounds, "--device", "cpu",
-                      "--cell", cell, "--t-obs", "3.0", "--m", "6", "--m-noise", "19",
-                      "--rel", "0.04", "--min-valid", "0.7", "--zero-tol", "0.1",
-                      "--noise-eps", "1e-5", "--seed", "11"]) == 0
-    assert set(seen["identifiability_jacobian"]) == {"name", "note", "fig_sink", "store", "m",
-                                                      "m_noise", "rel", "min_valid", "zero_tol",
-                                                      "noise_eps", "t_obs_s", "seed"}
-    assert seen["identifiability_jacobian"]["zero_tol"] == 0.1
-    assert seen["identifiability_jacobian"]["noise_eps"] == 1e-5
-    assert seen["identifiability_jacobian"]["m"] == 6 and seen["identifiability_jacobian"]["m_noise"] == 19
-    assert seen["identifiability_jacobian"]["rel"] == 0.04
-    assert seen["identifiability_jacobian"]["min_valid"] == 0.7
-    assert seen["identifiability_jacobian"]["seed"] == 11
-    assert "n_points" not in seen["identifiability_jacobian"]
-    # jacobian's cfg likewise needs a loaded ground truth (build_cfg's needs_gt=True for it too).
-    assert seen_args["identifiability_jacobian"][0].ground_truth is not None
-
-    assert tool.main(["identifiability", "rotation", "--bounds", bounds, "--device", "cpu",
-                      "--posterior", "p", "--cell", cell]) == 2
-    assert tool.main(["identifiability", "--bounds", bounds]) == 2
-
-
-def test_identifiability_rotation_refuses_a_posterior_without_a_rotation(tool_run, capsys):
-    """Through the REAL posterior load: no stub stands between the tool and the store.
-
-    tool_run's tpost carries a rotation (the tool has no flag that turns it off), so the posterior
-    under test is trained here, through the real build_posterior at tiny size with reparam_rotate off,
-    into the tool's own store. It records no V, so there is no basis to decompose: a refusal (exit 1)
-    naming the reason and the flag to change, with no `[raised at ...]` -- a Refusal is not a bug in
-    disguise -- and no diagnostic written."""
-    from matplotlib import pyplot as plt
-    from core import cli, config as _config, orchestrator, registry
-    from core.artifacts import ArtifactStore
-    bounds, _cell, root = tool_run
-    store = ArtifactStore(root)
-    cfg = cli.make_sim_config("SBITEST", registry.get("SBITEST").labels, registry.state_dep_drift("SBITEST"),
-                              bounds, hw=_config.cpu_device(), reparam_rotate=False)
-    prior = orchestrator.build_prior(cfg, "tp", False, fig_sink=lambda title, fig: plt.close(fig),
-                                     store=store)
-    orchestrator.build_posterior(cfg, prior, None, True, name="tpost_norot", store=store,
-                                 fig_sink=lambda title, fig: plt.close(fig), num_runs=2,
-                                 run_size_cap=8, hidden_features=8, num_transforms=1,
-                                 stop_after_epochs=1, checkpoint_every=0)
-    assert store.get("posterior", "tpost_norot").body["transform"]["V"] is None
-    before = [r.id for r in store.list("diagnostic")]
-    capsys.readouterr()
-    assert main(["identifiability", "rotation", *_cfg(bounds), "--posterior", "tpost_norot"]) == 1
-    err = capsys.readouterr().err
-    assert "no Fisher rotation" in err and "(--posterior)" in err and "raised at" not in err, err
-    assert [r.id for r in ArtifactStore(root).list("diagnostic")] == before
-
-
-def test_the_ablation_subcommand_forwards_its_knobs(tmp_path, monkeypatch):
-    from core import tool
-    from core.artifacts import Accept
-    from core.tool import diagnostics as tool_diag
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    seen = {}
-
-    def _pair(cfg, ref, accept, store):
-        seen["accept"] = accept
-        return "POST", "PRIOR"
-
-    def _rec(cfg, posterior, **kw):
-        # Named, not `seen.setdefault("kw", kw) or SimpleNamespace(...)`: kw is never empty, so the
-        # `or` would return the dict and `report` would fail on `dict.kind`.
-        seen["kw"] = kw
-        return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "d__1")
-
-    monkeypatch.setattr(tool_diag, "load_posterior_and_prior", _pair)
-    monkeypatch.setattr("core.diagnostics.channel_ablation", _rec)
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    assert tool.main(["ablation", "--bounds", bounds, "--device", "cpu", "--posterior", "p",
-                      "--rows", "500", "--n-sweep", "9", "--accept-truncated", "--name", "a1"]) == 0
-    assert set(seen["kw"]) == {"name", "note", "fig_sink", "store", "rows", "n_sweep"}
-    assert seen["kw"]["rows"] == 500 and seen["kw"]["n_sweep"] == 9 and seen["kw"]["name"] == "a1"
-    assert seen["accept"] == Accept(truncated=True)
-    seen.clear()
-    assert tool.main(["ablation", "--bounds", bounds, "--device", "cpu", "--posterior", "p"]) == 0
-    assert "rows" not in seen["kw"] and "n_sweep" not in seen["kw"]
-    assert set(seen["kw"]) == {"name", "note", "fig_sink", "store"}
-
-
-def _refused_lines(err: str) -> list[str]:
-    return [line for line in err.splitlines() if ": refused: " in line]
-
-
-def test_the_input_use_refusal_names_the_posterior_flag(tmp_path, monkeypatch, capsys):
-    """`ablation` on a posterior whose training kept no simulation set prints one refusal line: the stage's sentence,
-    then the flag that names the posterior, with no class name and no place in the code."""
-    from core import tool
-    from core.artifacts import ArtifactStore
-    from core.tool import diagnostics as tool_diag
-    from tests._fixtures import _nad_cfg, _posterior_artifact
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    store, cfg = ArtifactStore(tmp_path / "A"), _nad_cfg()
-    loaded = store.load_posterior(cfg, _posterior_artifact(store, cfg, name="no_cache_post").id)
-    monkeypatch.setattr(tool_diag, "load_posterior_and_prior", lambda c, ref, accept, s: (loaded, None))
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    assert tool.main(["ablation", "--bounds", bounds, "--device", "cpu", "--posterior", "no_cache_post"]) == 1
-    err = capsys.readouterr().err
-    assert _refused_lines(err) == [
-        "prism ablation: refused: Posterior 'no_cache_post' names no simulation cache, so checkpointing was off for "
-        "its training run and its conditioning rows no longer exist. The ranges a channel is swept over have to be "
-        "the ranges THIS network was trained on; another cache's quantiles describe a different experiment. Retrain "
-        "with checkpointing on, or pick a posterior that has one. (--posterior)"], err
-    assert "ValueError" not in err and "[raised at" not in err, err
-
-
-def test_the_across_the_prior_refusal_names_the_posterior_flag(tmp_path, monkeypatch, capsys):
-    """`identifiability laplace` at more than one point, on a posterior that carries no training prior, prints one
-    refusal line ending with the flag that names the posterior."""
-    from core import tool
-    from core.tool import diagnostics as tool_diag
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    no_prior = SimpleNamespace(name="no_prior_post", id="20260910T110000", latent=SimpleNamespace(prior=None),
-                               posterior=SimpleNamespace(T=None))
-    monkeypatch.setattr(tool_diag, "load_posterior_and_prior", lambda c, ref, accept, s: (no_prior, None))
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    cell = str(config.cells_folder("nadrowski") / "master_weak.txt")
-    assert tool.main(["identifiability", "laplace", "--bounds", bounds, "--device", "cpu", "--cell", cell,
-                      "--t-obs", "4.5", "--posterior", "no_prior_post", "--n-points", "2"]) == 1
-    err = capsys.readouterr().err
-    assert _refused_lines(err) == [
-        "prism identifiability: refused: this posterior carries no latent training prior (nothing with a `gen_dist` "
-        "under its `.prior`), so the off-ground-truth points cannot be drawn from the distribution the flow was "
-        "trained on. (--posterior)"], err
-    assert "ValueError" not in err and "[raised at" not in err, err
-
-
 def test_a_card_test_refused_before_it_writes_leaves_no_temporary_store(tmp_path, monkeypatch, capsys):
     """The card test of sets of recordings makes a fresh temporary store for its run unless --store-root names one.
     A run refused before it writes anything -- here a device that is not a card, refused by the card test itself --
@@ -2026,22 +1723,6 @@ def test_a_card_test_refused_before_it_writes_leaves_no_temporary_store(tmp_path
     named = tmp_path / "named store"
     assert main(["sets", "smoke", "--device", "cpu", "--store-root", str(named)]) == 1
     assert named.is_dir(), "a store --store-root names was removed"
-
-
-def test_a_missing_cell_is_refused_at_the_read_naming_the_flag(tool_env, capsys):
-    """The cell half of the missing-file rule, on a subcommand whose config build reads the truth
-    (identifiability jacobian, through cli.load_and_validate_gt): a --cell that names no file is a
-    Refusal(field="cell") printed as one line ending in the flag, before anything is spent."""
-    bounds, cell, _root = tool_env
-    missing = str(Path(cell).parent / "no_such_cell.txt")
-    capsys.readouterr()
-    assert main(["identifiability", "jacobian", "--bounds", bounds, "--device", "cpu",
-                 "--cell", missing, "--t-obs", "1"]) == 1
-    err = capsys.readouterr().err
-    lines = [ln for ln in err.splitlines() if ln.startswith("prism identifiability: refused:")]
-    assert len(lines) == 1, err
-    assert "The cell file was not found" in lines[0] and lines[0].endswith("(--cell)"), lines[0]
-    assert "raised at" not in lines[0] and "FileNotFoundError" not in lines[0], lines[0]
 
 
 def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool_env, monkeypatch, capsys):
@@ -2075,11 +1756,11 @@ def test_the_tool_prints_a_refusal_with_its_flag_and_a_bug_with_a_traceback(tool
 
     # (a) a field with a flag: the message, one space, the flag in parentheses, and nothing else
     monkeypatch.setattr(set_prior, "build_set_prior",
-                        _raising(Refusal("The observation length, in seconds, is blank.", field="t_obs")))
+                        _raising(Refusal("The walk's step is blank.", field="walk_step")))
     capsys.readouterr()
     assert main(argv) == 1
     err, lines = _prism_lines()
-    assert lines == ["prism prior: refused: The observation length, in seconds, is blank. (--t-obs)"], err
+    assert lines == ["prism prior: refused: The walk's step is blank. (--walk-step)"], err
     assert "Traceback" not in err and "raised at" not in err and "Refusal" not in err, err
 
     # (b) field=None: the line ends at the message -- no parentheses at all
@@ -2385,7 +2066,7 @@ def browse_store(tmp_path, monkeypatch):
 
     ``config.artifacts_root()`` reads the variable on EVERY call and ``main``
     opens its store on it, so ``main(["artifacts", ...])`` reads exactly this root -- the same redirect
-    test_the_sbc_subcommand_forwards_every_knob_as_a_keyword uses. Yields ``(root, ids)``, where
+    the sets family's tests use. Yields ``(root, ids)``, where
     ``ids`` is ``{kind: id}`` from tests/_fixtures.py::build_browse_store (the real
     writer at minimum size, seconds not minutes -- it must never reach for ``tiny_run``)."""
     from tests._fixtures import build_browse_store
@@ -3407,252 +3088,6 @@ def test_the_tools_root_sink_routes_a_core_record_as_the_console_handlers_would(
     assert cap.err.endswith("ValueError: the library's own failure\n"), cap.err
 
 
-def _probe_band_argv():
-    """``probes band`` on the master box and its spontaneous cell, CPU."""
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    cell = str(config.cells_folder("nadrowski") / "master_spont.txt")
-    return ["probes", "band", "--bounds", bounds, "--device", "cpu", "--cell", cell]
-
-
-def test_probes_band_builds_a_chi_config_with_the_cell_and_forwards_every_knob(tmp_path, monkeypatch):
-    """Every flag reaches the stage as its keyword, a list flag as a list of floats, and nothing else
-    does; a bare call forwards only the four the handler always passes, so every default stays in the
-    stage's signature. The positional config is in chi mode with the cell loaded, and its band and drive
-    are config.py's: nothing on the command line reaches them."""
-    from core import tool
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    calls = []
-
-    def _rec(*a, **kw):
-        calls.append((a, kw))
-        return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "b1__1")
-
-    monkeypatch.setattr("core.diagnostics.probe_band", _rec)
-    assert tool.main([*_probe_band_argv(), "--lengths", "1", "2.5", "--multipliers", "0.05", "0.3",
-                      "--drives", "0.2", "--repeats", "6", "--cycle-caps", "8", "12", "--cv-max", "0.25",
-                      "--phase-max", "0.6", "--snr-min", "2.5", "--sup-min", "0.4", "--peak-window", "0.08",
-                      "--seed", "3", "--name", "b1", "--note", "hello"]) == 0
-    (args, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store", "lengths", "multipliers", "drives", "repeats",
-                       "cycle_caps", "cv_max", "phase_max", "snr_min", "sup_min", "peak_window", "seed"}
-    lists = {k: kw[k] for k in ("lengths", "multipliers", "drives", "cycle_caps")}
-    assert lists == {"lengths": [1.0, 2.5], "multipliers": [0.05, 0.3], "drives": [0.2], "cycle_caps": [8.0, 12.0]}
-    assert all(isinstance(v, float) for vs in lists.values() for v in vs), lists
-    assert (kw["repeats"], kw["cv_max"], kw["phase_max"], kw["snr_min"], kw["sup_min"], kw["peak_window"],
-            kw["seed"], kw["name"], kw["note"]) == (6, 0.25, 0.6, 2.5, 0.4, 0.08, 3, "b1", "hello")
-    cfg = args[0]
-    assert cfg.chi_mode is True and cfg.ground_truth is not None
-    assert (cfg.chi_f0, cfg.chi_freq_bounds) == (config.CHI_F0, config.CHI_FREQ_BOUNDS)
-
-    calls.clear()
-    assert tool.main(_probe_band_argv()) == 0
-    (_, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store"}, kw
-
-
-def _probe_mask_argv(prior="mp"):
-    """``probes mask`` on the master box against a prior by reference, CPU."""
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    return ["probes", "mask", "--bounds", bounds, "--device", "cpu", "--prior", prior]
-
-
-def test_the_probes_family_keeps_its_modes_apart_and_its_help_imports_no_torch(tmp_path, monkeypatch, capsys):
-    """The family's modes take no chi flag and no flag of another mode: band and mask build their own
-    chi configuration, drive builds one with chi mode off, and the band and drive any of them judges are
-    config.py's. No parser in the family matches an abbreviated option, so a prefix of one of its flags
-    is an error rather than that flag -- a habitual --chi-k on mask is refused, never read as
-    --chi-k-fixed. Ctrl-C gets the family's own note -- nothing is kept and nothing resumes. ``--help``
-    costs no torch import, checked in a FRESH interpreter because this process imported torch long ago."""
-    import argparse
-    import subprocess
-    import sys
-
-    from core.tool import probes as tool_probes
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    p = build_parser().subcommands["probes"]
-    modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
-             for name, sub in a.choices.items()}
-    assert set(modes) == {"band", "mask", "drive"}, sorted(modes)
-    assert p.allow_abbrev is False and all(m.allow_abbrev is False for m in modes.values())
-    band, mask, drive = modes["band"], modes["mask"], modes["drive"]
-    for flag in ("--chi", "--no-chi", "--chi-k", "--chi-f0", "--chi-band", "--f0", "--prior", "--posterior",
-                 "--num-runs", "--strengths", "--t-obs", "--detune", "--free-min", "--captured-max",
-                 "--clarity-min"):
-        assert flag not in band._option_string_actions, flag
-    for flag in ("--chi", "--no-chi", "--chi-k", "--chi-f0", "--chi-band", "--f0", "--cell", "--lengths",
-                 "--strengths", "--posterior", "--t-obs", "--detune", "--peak-window", "--repeats"):
-        assert flag not in mask._option_string_actions, flag
-    for flag in ("--chi", "--no-chi", "--chi-k", "--chi-f0", "--chi-band", "--f0", "--lengths", "--multipliers",
-                 "--drives", "--cycle-caps", "--cv-max", "--phase-max", "--snr-min", "--sup-min", "--prior",
-                 "--posterior", "--num-runs", "--run-size", "--chi-k-fixed"):
-        assert flag not in drive._option_string_actions, flag
-    for mode in (band, mask):
-        assert mode.get_default("chi_mode") is True
-    assert drive.get_default("chi_mode") is False and drive.get_default("chi_n_freqs") is None
-    for mode in (band, mask, drive):
-        assert mode.get_default("interrupt_note") == tool_probes.PROBES_INTERRUPT_NOTE
-    assert drive._option_string_actions["--t-obs"].dest == "t_obs_s"
-    # the probe count mask can hold is training's own range, from the floor of its per-batch draw
-    assert f"from {config.CHI_K_MIN_TRAIN} to" in mask._option_string_actions["--chi-k-fixed"].help
-    # mask's bounds file is checked against the prior it loads; every other subcommand keeps its sentence
-    from core.tool import config_args
-    mask_bounds = mask._option_string_actions["--bounds"].help
-    assert "the prior" in mask_bounds and "posterior" not in mask_bounds, mask_bounds
-    assert (band._option_string_actions["--bounds"].help == config_args.BOUNDS_HELP
-            == build_parser().subcommands["sbc"]._option_string_actions["--bounds"].help)
-    # drive loads no posterior: its bounds file must declare the Forcing section it suggests values for
-    drive_bounds = drive._option_string_actions["--bounds"].help
-    assert "Forcing section" in drive_bounds and "posterior" not in drive_bounds, drive_bounds
-
-    capsys.readouterr()
-    assert main(["probes"]) == 2
-    err = capsys.readouterr().err
-    assert "{band,mask,drive}" in err and "variant" not in err, "a bare probes names its modes, not the dest"
-    assert main([*_probe_drive_argv(), "--no-chi"]) == 2
-    assert main([*_probe_drive_argv(), "--strength", "0.1"]) == 2, "a prefix of --strengths is not --strengths"
-    assert main([*_probe_drive_argv(), "--lengths", "1"]) == 2
-    assert main([*_probe_band_argv(), "--chi"]) == 2
-    assert main([*_probe_band_argv(), "--sup", "0.4"]) == 2, "a prefix of --sup-min is not --sup-min"
-    assert main([*_probe_band_argv(), "--cycle", "8"]) == 2, "a prefix of --cycle-caps is not --cycle-caps"
-    assert main([*_probe_mask_argv(), "--chi-k", "6"]) == 2, "--chi-k is not a prefix of --chi-k-fixed"
-    assert main([*_probe_mask_argv(), "--chi", "6"]) == 2
-
-    def _interrupted(*a, **k):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr("core.diagnostics.probe_band", _interrupted)
-    capsys.readouterr()
-    assert main(_probe_band_argv()) == 130
-    err = capsys.readouterr().err
-    assert err.startswith("prism probes: interrupted: a probe check writes its record only when it "
-                          "finishes"), err
-    assert "--resume" not in err, err
-
-    probe = ("import sys\n"
-             "from core.tool import main\n"
-             "rc = [main(['probes', '--help']), main(['probes', 'band', '--help']),\n"
-             "      main(['probes', 'mask', '--help']), main(['probes', 'drive', '--help'])]\n"
-             "bad = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))\n"
-             "sys.exit(0 if rc == [0, 0, 0, 0] and not bad else repr((rc, bad[:3])))\n")
-    r = subprocess.run([sys.executable, "-c", probe], cwd=str(config.REPO_ROOT),
-                       capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "--cycle-caps" in r.stdout and "band" in r.stdout and "--chi-k-fixed" in r.stdout, r.stdout
-    assert "--clarity-min" in r.stdout and "drive" in r.stdout, r.stdout
-
-
-def test_each_probes_mode_takes_exactly_its_own_flags():
-    """Past the framing every subcommand shares -- the configuration, the name and note, the seed and
-    help -- each mode's flags are exactly its own, so a flag registered on the wrong mode fails here by
-    name. --cell, --repeats and --peak-window belong to band and drive, never to mask. The drive
-    strengths' default phrase states the fixed grid it describes."""
-    import argparse
-    from core.diagnostics import probes
-    from core.tool.help_defaults import BEHAVIOUR, DEFAULT_CLASS
-    framing = {"-h", "--help", "--bounds", "--model", "--device", "--name", "--note", "--seed"}
-    p = build_parser().subcommands["probes"]
-    modes = {name: sub for a in p._actions if isinstance(a, argparse._SubParsersAction)
-             for name, sub in a.choices.items()}
-    own = {name: set(sub._option_string_actions) - framing for name, sub in modes.items()}
-    assert own == {
-        "band": {"--cell", "--lengths", "--multipliers", "--drives", "--repeats", "--cycle-caps", "--cv-max",
-                 "--phase-max", "--snr-min", "--sup-min", "--peak-window"},
-        "mask": {"--prior", "--num-runs", "--run-size", "--chi-k-fixed"},
-        "drive": {"--cell", "--t-obs", "--repeats", "--detune", "--strengths", "--free-min", "--captured-max",
-                  "--peak-window", "--clarity-min"},
-    }, own
-    assert all(framing - {"-h", "--help"} <= set(sub._option_string_actions) for sub in modes.values())
-    # the drive's run count and clarity threshold say what pure noise does to the clarity, and its
-    # recording length that one the time grid cannot hold is refused
-    helps = {flag: modes["drive"]._option_string_actions[flag].help
-             for flag in ("--repeats", "--clarity-min", "--t-obs")}
-    assert "pure noise" in helps["--repeats"].lower() and "pure noise" in helps["--clarity-min"].lower(), helps
-    assert "time grid" in helps["--t-obs"] and "refused" in helps["--t-obs"], helps
-    assert DEFAULT_CLASS[("probes drive", "--strengths")] == (
-        BEHAVIOUR, "sixteen from 0.01 to 20, plus the configured chi drive")
-    grid = probes._DRIVE_STRENGTHS
-    assert (len(grid), grid[0], grid[-1]) == (16, 0.01, 20.0) and list(grid) == sorted(set(grid))
-
-
-def _probe_drive_argv():
-    """``probes drive`` on the master box and its spontaneous cell, CPU."""
-    bounds = str(config.bounds_folder("nadrowski") / "master.txt")
-    cell = str(config.cells_folder("nadrowski") / "master_spont.txt")
-    return ["probes", "drive", "--bounds", bounds, "--device", "cpu", "--cell", cell]
-
-
-def test_probes_drive_builds_a_non_chi_config_with_the_cell_and_forwards_every_knob(tmp_path, monkeypatch):
-    """Every flag reaches the stage as its keyword -- --t-obs as t_obs_s, the strengths as a list of
-    floats -- and nothing else does; a bare call forwards only the four the handler always passes, so
-    every default stays in the stage's signature. The positional config has chi mode off, the cell
-    loaded, and config.py's chi drive and band: nothing on the command line reaches them."""
-    from core import tool
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    calls = []
-
-    def _rec(*a, **kw):
-        calls.append((a, kw))
-        return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "d1__1")
-
-    monkeypatch.setattr("core.diagnostics.probe_drive", _rec)
-    assert tool.main([*_probe_drive_argv(), "--t-obs", "2.5", "--repeats", "6", "--detune", "1.3",
-                      "--strengths", "0.05", "0.5", "4", "--free-min", "0.6", "--captured-max", "0.2",
-                      "--peak-window", "0.03", "--clarity-min", "4.5", "--seed", "3", "--name", "d1",
-                      "--note", "hello"]) == 0
-    (args, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store", "t_obs_s", "repeats", "detune", "strengths",
-                       "free_min", "captured_max", "peak_window", "clarity_min", "seed"}
-    assert kw["strengths"] == [0.05, 0.5, 4.0] and all(isinstance(v, float) for v in kw["strengths"])
-    assert (kw["t_obs_s"], kw["repeats"], kw["detune"], kw["free_min"], kw["captured_max"], kw["peak_window"],
-            kw["clarity_min"], kw["seed"], kw["name"], kw["note"]) == (2.5, 6, 1.3, 0.6, 0.2, 0.03, 4.5, 3, "d1",
-                                                                       "hello")
-    cfg = args[0]
-    assert cfg.chi_mode is False and cfg.has_forcing and cfg.ground_truth is not None
-    assert (cfg.chi_f0, cfg.chi_freq_bounds) == (config.CHI_F0, config.CHI_FREQ_BOUNDS)
-
-    calls.clear()
-    assert tool.main(_probe_drive_argv()) == 0
-    (_, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store"}, kw
-    assert tool.main([*_probe_drive_argv()[:-2]]) == 2 and len(calls) == 1, "--cell is required"
-
-
-def test_probes_mask_loads_its_prior_by_reference_and_forwards_every_knob(tmp_path, monkeypatch):
-    """The prior is loaded from the store by name, never built: an unknown one is refused and nothing
-    is written. Every flag reaches the stage as its keyword, a bare call forwards only the four the
-    handler always passes, and the configuration is in chi mode with no cell."""
-    from core import tool
-    from core.artifacts import ArtifactStore
-    from tests._fixtures import _nad_cfg, _prior_artifact
-    monkeypatch.setenv("PRISM_ARTIFACTS", str(tmp_path / "A"))
-    _prior_artifact(ArtifactStore(tmp_path / "A"), _nad_cfg(chi_mode=True), name="mp")
-    calls = []
-
-    def _rec(*a, **kw):
-        calls.append((a, kw))
-        return SimpleNamespace(kind="diagnostic", path=tmp_path / "diagnostics" / "m1__1")
-
-    monkeypatch.setattr("core.diagnostics.probe_mask", _rec)
-    assert tool.main([*_probe_mask_argv(), "--num-runs", "3", "--run-size", "5", "--chi-k-fixed", "6",
-                      "--seed", "4", "--name", "m1"]) == 0
-    (args, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store", "num_runs", "run_size", "chi_k_fixed", "seed"}
-    assert (kw["num_runs"], kw["run_size"], kw["chi_k_fixed"], kw["seed"], kw["name"]) == (3, 5, 6, 4, "m1")
-    cfg, prior = args
-    assert prior.name == "mp" and cfg.chi_mode is True and not cfg.inits_dict
-    assert (cfg.chi_f0, cfg.chi_freq_bounds) == (config.CHI_F0, config.CHI_FREQ_BOUNDS)
-
-    calls.clear()
-    assert tool.main(_probe_mask_argv()) == 0
-    (_, kw), = calls
-    assert set(kw) == {"name", "note", "fig_sink", "store"}, kw
-
-    calls.clear()
-    assert tool.main(_probe_mask_argv("nope")) == 1 and calls == []
-    assert [d.name.split("__")[0] for d in (tmp_path / "A" / "priors").iterdir()] == ["mp"]
-    assert tool.main([*_probe_mask_argv(), "--cell", "x"]) == 2 and calls == []
-
-
 def _grid_leaks(tree) -> list:
     """``[(lineno, what)]`` for every way a probe grid could reach training in a parsed module: a
     ``replace``/``dataclasses.replace`` or ``make_sim_config`` call, a ``chi_f0``/``chi_freq_bounds``
@@ -3687,7 +3122,7 @@ def test_the_probe_modules_write_no_setting_and_hand_no_grid_to_training():
     build no configuration of their own, and hand the training generator nothing but the config's own
     band and drive."""
     root = Path(__file__).resolve().parents[1]
-    for rel in ("core/diagnostics/probes.py", "core/diagnostics/probe_math.py", "core/tool/probes.py"):
+    for rel in ("core/diagnostics/probes.py", "core/diagnostics/probe_math.py"):
         tree = ast.parse((root / rel).read_text(encoding="utf-8"))
         assert _env_reads_and_knob_writes(tree) == [], rel
         assert _grid_leaks(tree) == [], rel

@@ -14,8 +14,8 @@ Each flag that takes a value is in exactly one of three classes.
 
 WHY A PINNED LITERAL OUTRANKS THE REGISTRY. The registry's default is the one a refusal line prints,
 and a few of its keys are worded for another subcommand: the seed's reads "none: one is drawn and
-recorded", which is what the sets family's checks do, while the diagnostics seed with 0. A literal
-pinned here says what THIS subcommand does, and tests/test_tool.py checks each one against the
+recorded", which is what the sets family's checks do, while a training that resumes takes its own. A
+literal pinned here says what THIS subcommand does, and tests/test_tool.py checks each one against the
 signature or constant that owns it.
 
 Every value flag of every subcommand has an entry: a flag added without one fails that test, naming
@@ -45,20 +45,17 @@ def _none(*flags) -> dict:
 # the groups the shared flag helpers add (core/tool/config_args.py)
 _CONFIG = {"--bounds": (NONE, None),                       # add_config_flags
            "--model": (BEHAVIOUR, "the model folder the bounds file is in, upper-cased"),
-           "--chi": (VALUE, "--no-chi"), "--chi-k": (VALUE, None), "--device": (VALUE, None)}
-_CONFIG_NO_CHI = {f: e for f, e in _CONFIG.items() if f not in ("--chi", "--chi-k")}   # chi=False
+           "--device": (VALUE, None)}
 _NAMES = {"--name": (NONE, None), "--note": (NONE, None)}
 _RESUME_FIT = {"--resume-fit": (BEHAVIOUR, "a new training")}            # sets train only
-_PROBE = {"--m": (VALUE, None), "--m-noise": (VALUE, None), "--rel": (VALUE, None),
-          "--min-valid": (VALUE, "0.5"), "--seed": (VALUE, "0")}
 
 _PER_LEAF = {
-    "prior": {**_CONFIG_NO_CHI, **_NAMES,
+    "prior": {**_CONFIG, **_NAMES,
               **_value("--num-iterations", "--sweep-batch", "--max-sets", "--walk-step",
                        "--stability-units", "--min-cluster-size", "--min-samples")},
     # the family of sets of recordings: the trainer's budget is given in minutes and handed on in seconds, and its
     # frames are measured on the card when not given
-    "sets train": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior", "--experiment"),
+    "sets train": {**_CONFIG, **_NAMES, **_none("--prior", "--experiment"),
                    "--set": (BEHAVIOUR, "the generic set, whole"),
                    "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed training's own"),
                    "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
@@ -67,35 +64,35 @@ _PER_LEAF = {
                    **_value("--trainings"), **_RESUME_FIT, "--continue-after": (BEHAVIOUR, "a new training")},
     # an average of set trainings: its members are named, once each, and nothing else is set but the consent to
     # average the narrowed trainings of a round
-    "sets average": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior")},
+    "sets average": {**_CONFIG, **_NAMES, **_none("--posterior")},
     # an inference from recordings, or from a cell simulated at a design, whose seed is drawn and recorded when not given
-    "sets infer": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
+    "sets infer": {**_CONFIG, **_NAMES, **_none("--posterior", "--experiment", "--recording"),
                    "--frame-interval": (BEHAVIOUR, "none: each recording gives its own after @"),
                    **_none("--cell", "--design"), "--seed": (VALUE, None),
                    **_value("--n-samples"), **_none("--observation-name")},
-    "sets sbc": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design"),
+    "sets sbc": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
                  **_value("--observations", "--n-samples"), "--seed": (VALUE, None)},
-    "sets ppc": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design", "--observation"),
+    "sets ppc": {**_CONFIG, **_NAMES, **_none("--posterior", "--design", "--observation"),
                  "--observations": (VALUE, "100"),
                  "--draws": (BEHAVIOUR, "a hundred times the tests, three a recording"), "--seed": (VALUE, None)},
     # the pass rule: its sizes the checks' full sizes, which the registry states, and every design without --design
-    "sets pass-rule": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior"),
+    "sets pass-rule": {**_CONFIG, **_NAMES, **_none("--posterior"),
                        "--design": (BEHAVIOUR, "every design of the posterior, a narrowed one's round's alone"),
                        **_value("--observations", "--n-samples", "--predictive-observations"), "--seed": (VALUE, None)},
-    "sets step": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--design"),
+    "sets step": {**_CONFIG, **_NAMES, **_none("--posterior", "--design"),
                   "--observations": (VALUE, "2000"), "--seed": (VALUE, None)},
-    "sets input-use": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior"),
+    "sets input-use": {**_CONFIG, **_NAMES, **_none("--posterior"),
                        "--rows": (VALUE, "8192"), "--seed": (VALUE, None)},
     # a narrowing round: its level and count of directions answer to the names a refusal of them gives, so their
     # defaults are pinned here, and its budget and frames are the set trainer's
-    "sets round": {**_CONFIG_NO_CHI, **_NAMES, **_none("--posterior", "--prior", "--observation"),
+    "sets round": {**_CONFIG, **_NAMES, **_none("--posterior", "--prior", "--observation"),
                    "--hpd-level": (VALUE, "0.999"), "--n-directions": (VALUE, "5"),
                    "--seed": (BEHAVIOUR, "none: one is drawn and recorded, or a resumed round's own"),
                    "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
                    "--batch-frames": (BEHAVIOUR, "measured on the card, or a resumed round's own"),
                    "--resume-fit": (BEHAVIOUR, "a new round"), "--continue-after": (BEHAVIOUR, "a new round")},
     # the timing of a short set training takes the trainer's flags but the resumption of a kept training
-    "sets timing": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior", "--experiment"),
+    "sets timing": {**_CONFIG, **_NAMES, **_none("--prior", "--experiment"),
                     "--set": (BEHAVIOUR, "the generic set, whole"),
                     "--seed": (BEHAVIOUR, "none: one is drawn and recorded"),
                     "--budget-minutes": (VALUE, "360"), **_value("--pass-rows", "--validation-rows", "--max-passes"),
@@ -105,47 +102,6 @@ _PER_LEAF = {
     "sets smoke": {"--device": (VALUE, None), "--seed": (VALUE, None),
                    "--store-root": (BEHAVIOUR, "a fresh temporary directory, left on disk"),
                    "--prior": (BEHAVIOUR, "the model's own, built on its kernel over the same box")},
-    "sbc": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--repeats", "--cal-n-scales"),
-            "--n-cal": (VALUE, "2000"), "--posterior-samples": (VALUE, "1000"),
-            "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),
-            "--seed": (VALUE, "0")},
-    "identifiability rotation": {**_CONFIG, **_NAMES, **_none("--posterior"),
-                                 **_value("--n-worst", "--top-n")},
-    "identifiability laplace": {**_CONFIG, **_NAMES, **_none("--posterior", "--cell", "--t-obs"),
-                                **_value("--n-points"), **_PROBE,
-                                "--sd-identified": (VALUE, "0.3")},
-    "identifiability jacobian": {**_CONFIG, **_NAMES, **_none("--cell", "--t-obs"), **_PROBE,
-                                 "--zero-tol": (VALUE, "0.05"), "--noise-eps": (VALUE, "1e-06")},
-    "ablation": {**_CONFIG, **_NAMES, **_none("--posterior"), **_value("--rows", "--n-sweep")},
-    "probes band": {**_CONFIG_NO_CHI, **_NAMES, **_none("--cell"),
-                    "--lengths": (BEHAVIOUR, "five log-spaced from the shortest expected recording to "
-                                             "this cell's training ceiling"),
-                    "--multipliers": (BEHAVIOUR, "four across the configured band plus one control at "
-                                                 "twice its top"),
-                    "--drives": (BEHAVIOUR, "the configured chi drive"),
-                    "--repeats": (VALUE, "24"),
-                    "--cycle-caps": (BEHAVIOUR, "the configured cycle ceiling only"),
-                    "--cv-max": (VALUE, "0.2"),
-                    "--phase-max": (BEHAVIOUR, "not judged"),
-                    "--snr-min": (VALUE, "3.0"),
-                    "--sup-min": (VALUE, "0.5"),
-                    "--peak-window": (VALUE, "0.1"),
-                    "--seed": (VALUE, "0")},
-    "probes mask": {**_CONFIG_NO_CHI, **_NAMES, **_none("--prior"),
-                    "--num-runs": (VALUE, "12"),
-                    "--run-size": (VALUE, "32"),
-                    "--chi-k-fixed": (BEHAVIOUR, "pooled over the training mixture"),
-                    "--seed": (VALUE, "0")},
-    "probes drive": {**_CONFIG_NO_CHI, **_NAMES, **_none("--cell"),
-                     "--t-obs": (VALUE, "5.0"),
-                     "--repeats": (VALUE, "16"),
-                     "--detune": (VALUE, "1.4"),
-                     "--strengths": (BEHAVIOUR, "sixteen from 0.01 to 20, plus the configured chi drive"),
-                     "--free-min": (VALUE, "0.7"),
-                     "--captured-max": (VALUE, "0.1"),
-                     "--peak-window": (VALUE, "0.02"),
-                     "--clarity-min": (VALUE, "3.0"),
-                     "--seed": (VALUE, "0")},
     # the artifacts family names its kind and artifact positionally; only two modes take a value flag
     "artifacts list": {},
     "artifacts show": {},
@@ -163,7 +119,7 @@ DEFAULT_CLASS: dict[tuple[str, str], tuple[str, str | None]] = {
 def default_for(leaf_path: str, action) -> str | None:
     """The whole default clause for one flag, leading space included (" (default X)"), or None for
     a flag of class NONE. ``leaf_path`` is the subcommand as typed after ``python -m core``
-    ("sbc", "identifiability laplace"); ``action`` is the argparse action the flag built.
+    ("prior", "sets train"); ``action`` is the argparse action the flag built.
 
     A flag with no entry raises KeyError, and a value default with no single field key to read it
     from raises LookupError, each naming the subcommand and the flag."""

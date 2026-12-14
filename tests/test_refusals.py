@@ -894,9 +894,9 @@ def test_the_public_entry_decorator_passes_a_sentinel_through():
 
 # ── The tool's table, and the closure of the registry over the tree ──────────────────────────────
 # The rule functions take the key POSITIONALLY (require_positive("t_obs", v)); a refusal raised directly
-# carries it as field="…". Both shapes are scanned. `describe` is in the list although
-# core/tool/config_args.py has a describe(cfg, ...) of its own: that one's first argument is a config,
-# never a string literal, so a name match cannot mistake it for the registry's describe(key).
+# carries it as field="…". Both shapes are scanned. `describe` is in the list although another
+# describe(cfg, ...) would take a config first, never a string literal, so a name match cannot mistake it
+# for the registry's describe(key).
 _RULE_CALLS = ("describe", "refuse", "require_given", "require_finite", "require_positive",
                "require_at_least", "require_between", "require_choice", "require_file",
                # require_note("note", ...) has call sites in both measurement panels and the tool,
@@ -1237,7 +1237,6 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert {"units", "chi_k_pad", "chi_max_cycles", "chi_f0", "chi_freq_bounds", "artifact"} <= \
         {k for k, f in tool_fields.FLAG.items() if f is None}
     assert tool_fields.FLAG["seed"] == "--seed"
-    assert tool_fields.FLAG["num_posterior_samples"] == "--posterior-samples"    # the tree's spelling
     assert tool_fields.FLAG["hpd_level"] == "--level" and tool_fields.FLAG["n_directions"] == "--directions"
     # today's recordings and drive are read by the window's inference of today's design alone: no command takes them
     assert {tool_fields.FLAG[key] for key in ("recording_spont", "recording_forced", "recording_probe",
@@ -1245,7 +1244,12 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     # the flow's settings and the training cache's resume policy were today's training's: no command takes them
     assert {tool_fields.FLAG[key] for key in ("hidden_features", "num_transforms", "max_num_epochs", "resume",
                                                "new_run")} == {None}
-    assert tool_fields.FLAG["run_size_cap"] == "--run-size"
+    # today's recording length, batches, calibration sizes, probe count and kind of observation, and the knobs of the
+    # diagnostics and the probe checks: their commands are gone
+    assert {tool_fields.FLAG[key] for key in ("t_obs", "num_runs", "run_size_cap", "n_cal", "cal_n_scales",
+                                               "num_posterior_samples", "chi_n_freqs", "chi_mode", "repeats",
+                                               "band_repeats", "clarity_min")} == {None}
+    assert tool_fields.FLAG["rows"] == "--rows"
     # the set trainer's budget is given in minutes on the command line and in seconds to the stage, and one flag
     # carries each recording an inference is given, so it answers every check of a recording
     assert tool_fields.FLAG["wall_s"] == "--budget-minutes" and tool_fields.FLAG["learned"] == "--no-learned"
@@ -1259,11 +1263,11 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert tool_fields.FLAG["artifact"] is None and tool_fields.fix_sentence("artifact") == ""
     # the whole table, as one literal
     flags = {
-        "t_obs": "--t-obs", "num_runs": "--num-runs", "run_size_cap": "--run-size",
+        "t_obs": None, "num_runs": None, "run_size_cap": None,
         "checkpoint_every": None, "resume": None, "new_run": None,
         "resume_fit": "--resume-fit",
-        "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation", "n_cal": "--n-cal",
-        "cal_n_scales": "--cal-n-scales", "num_posterior_samples": "--posterior-samples", "n_samples": "--n-samples",
+        "n_directions": "--directions", "hpd_level": "--level", "observation": "--observation", "n_cal": None,
+        "cal_n_scales": None, "num_posterior_samples": None, "n_samples": "--n-samples",
         "num_iterations": "--num-iterations", "sweep_batch": "--sweep-batch", "max_sets": "--max-sets",
         "walk_step": "--walk-step", "stability_units": "--stability-units", "min_cluster_size": "--min-cluster-size",
         "min_samples": "--min-samples", "hidden_features": None, "num_transforms": None,
@@ -1277,18 +1281,18 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         "seed": "--seed", "bounds": "--bounds", "cell": "--cell", "units": None, "model": "--model",
         "device": "--device", "prior": "--prior", "posterior": "--posterior", "recording_spont": None,
         "recording_forced": None, "recording_probe": None, "drive_amplitude": None,
-        "drive_frequency": None, "drive_phase": None, "chi_f0_si": None, "chi_n_freqs": "--chi-k",
-        "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "repeats": "--repeats",
-        "n_points": "--n-points", "n_worst": "--n-worst", "top_n": "--top-n", "m": "--m", "m_noise": "--m-noise",
-        "rel": "--rel", "min_valid": "--min-valid", "rows": "--rows", "n_sweep": "--n-sweep",
-        "chi_k_fixed": "--chi-k-fixed", "probe_seed": "--seed", "probe_lengths": "--lengths",
-        "probe_multipliers": "--multipliers", "probe_drives": "--drives", "band_repeats": "--repeats",
-        "probe_cycle_caps": "--cycle-caps", "cv_max": "--cv-max", "phase_max": "--phase-max", "snr_min": "--snr-min",
-        "sup_min": "--sup-min", "band_peak_window": "--peak-window", "mask_num_runs": "--num-runs",
-        "mask_run_size": "--run-size", "drive_t_obs": "--t-obs", "drive_repeats": "--repeats",
-        "drive_detune": "--detune", "drive_strengths": "--strengths", "free_min": "--free-min",
-        "captured_max": "--captured-max", "drive_peak_window": "--peak-window", "clarity_min": "--clarity-min",
-        "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
+        "drive_frequency": None, "drive_phase": None, "chi_f0_si": None, "chi_n_freqs": None,
+        "chi_k_pad": None, "chi_max_cycles": None, "chi_f0": None, "chi_freq_bounds": None, "repeats": None,
+        "n_points": None, "n_worst": None, "top_n": None, "m": None, "m_noise": None,
+        "rel": None, "min_valid": None, "rows": "--rows", "n_sweep": None,
+        "chi_k_fixed": None, "probe_seed": None, "probe_lengths": None,
+        "probe_multipliers": None, "probe_drives": None, "band_repeats": None,
+        "probe_cycle_caps": None, "cv_max": None, "phase_max": None, "snr_min": None,
+        "sup_min": None, "band_peak_window": None, "mask_num_runs": None,
+        "mask_run_size": None, "drive_t_obs": None, "drive_repeats": None,
+        "drive_detune": None, "drive_strengths": None, "free_min": None,
+        "captured_max": None, "drive_peak_window": None, "clarity_min": None,
+        "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
         "experiment": "--experiment", "pass_rows": "--pass-rows", "validation_rows": "--validation-rows",
         "batch_frames": "--batch-frames", "call_frames": "--call-frames", "max_passes": "--max-passes",
         "wall_s": "--budget-minutes", "sets": "--set", "learned": "--no-learned", "recording": "--recording",
@@ -1302,12 +1306,12 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
     assert not differ, f"(in the table, as written here): {differ}"
 
     # (c) fix_sentence owns the parentheses and never raises
-    assert tool_fields.fix_sentence("t_obs") == "(--t-obs)"
+    assert tool_fields.fix_sentence("n_samples") == "(--n-samples)"
     assert tool_fields.fix_sentence("resume_fit") == "(--resume-fit)"
-    assert tool_fields.fix_sentence("repeats") == "(--repeats)"
+    assert tool_fields.fix_sentence("rows") == "(--rows)"
     assert tool_fields.fix_sentence("units") == ""
-    # the kind of observation a kept training is resumed in is the one --chi or --no-chi sets
-    assert tool_fields.fix_sentence("chi_mode") == "(--chi)"
+    # a key whose command is gone adds nothing
+    assert tool_fields.fix_sentence("t_obs") == "" and tool_fields.fix_sentence("chi_mode") == ""
     assert tool_fields.fix_sentence(None) == ""
     assert tool_fields.fix_sentence("no_such_key") == ""
 
@@ -1327,7 +1331,7 @@ def test_every_field_key_has_a_flag_and_every_key_literal_under_core_is_register
         'describe("hpd_level")\n'                                  # 5: describe(key)
         'Refusal("z", field=None)\n'                                # 6: None is not a literal key
         'refuse(key, "w")\n'                                       # 7: a variable is not a literal
-        'describe(cfg, cell="c")\n'                                # 8: config_args.describe's shape
+        'describe(cfg, cell="c")\n'                                # 8: a describe whose first argument is no key
         'other(field="not_a_refusal_kw")\n'                        # 9: field= on ANY call counts
         'require_seed(seed, key="nor_this_seed")\n'                # 10: a keyed rule's key=
         '_positive_list("nor_this_list", values)\n'                # 11: the probe checks' list rule

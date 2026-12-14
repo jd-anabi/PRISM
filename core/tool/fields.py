@@ -16,27 +16,25 @@ constants only ``config.py`` sets (``chi_k_pad``, ``chi_max_cycles``, ``chi_f0``
 ``chi_freq_bounds``), ``artifact``, which the ``artifacts`` subcommand names POSITIONALLY
 (``artifacts show <kind> <ref>``) -- there is no flag to print, and the refusal's own sentence already
 quotes the ref -- the model builder's seven numeric fields, which live on a window-only screen, and
-three keys of a run plan (``plan``, ``reparam_rotate``, ``expected_epochs``): the tool
-reads no plan, so none of them is ever a refusal of the tool's, whatever flag sets the same setting. The
-plan's fourth, ``chi_mode``, the kind of observation, is a refusal of the tool's too: a kept training
-resumed in another kind is refused under it, and ``--chi`` (or ``--no-chi``) is the flag that answers it.
+the four keys of a run plan (``plan``, ``chi_mode``, ``reparam_rotate``, ``expected_epochs``): the
+tool reads no plan, so none of them is ever a refusal of the tool's.
 ``experiment``, the experiment file, is ``sets train``'s and ``sets infer``'s ``--experiment``, which
 names one of the model's experiments; ``design``, the experiment whose recordings a set posterior is
 calibrated or checked at, is ``sets sbc``'s and ``sets ppc``'s ``--design``, which names one too.
-The keys of today's training and inference that no command takes any more (the training cache's
-cadence, the flow's learning settings, the Fisher rotation's, and the recordings and the drive an
-inference of today's design reads) are ``None`` too: only the window's steps of today's design raise
-them. One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
+The keys of today's training, calibration and inference that no command takes any more (the
+recording length, the batches, the training cache's cadence, the flow's learning settings, the Fisher
+rotation's, the calibration's sizes, the probe count, and the recordings and the drive an inference of
+today's design reads) are ``None`` too: only the window's steps of today's design raise them. One repeatable flag can carry several keys: ``--recording PATH=CONDITION[@S]`` answers every
 check of a recording an inference from sets of recordings is given: its file, its condition, the count
 of recordings, its length and its frame interval. ``sets train``'s wall-clock budget is given in
 minutes by ``--budget-minutes``, which its handler hands the stage in seconds.
 """
 
 FLAG: dict[str, str | None] = {
-    # the observation and the training budget
-    "t_obs": "--t-obs",
-    "num_runs": "--num-runs",
-    "run_size_cap": "--run-size",
+    # today's observation and training budget: no command takes them
+    "t_obs": None,
+    "num_runs": None,
+    "run_size_cap": None,
     "checkpoint_every": None,
     "resume": None,
     "new_run": None,
@@ -45,10 +43,10 @@ FLAG: dict[str, str | None] = {
     "n_directions": "--directions",
     "hpd_level": "--level",
     "observation": "--observation",
-    # calibration and inference sizes
-    "n_cal": "--n-cal",
-    "cal_n_scales": "--cal-n-scales",
-    "num_posterior_samples": "--posterior-samples",     # dest=num_posterior_samples; the flag is shorter
+    # today's calibration sizes, which no command takes, and the inference's draws
+    "n_cal": None,
+    "cal_n_scales": None,
+    "num_posterior_samples": None,
     "n_samples": "--n-samples",
     # the prior sweep
     "num_iterations": "--num-iterations",
@@ -80,7 +78,7 @@ FLAG: dict[str, str | None] = {
     # the model builder: a window-only screen, so no option string answers any of these
     "param_value": None, "param_min": None, "param_max": None, "init": None,
     "x_scale": None, "t_scale": None,
-    # --seed: the simulating diagnostics' and the sets family's
+    # --seed: the sets family's
     "seed": "--seed",
     # inputs
     "bounds": "--bounds",
@@ -98,14 +96,14 @@ FLAG: dict[str, str | None] = {
     "drive_frequency": None,
     "drive_phase": None,
     "chi_f0_si": None,
-    # chi conditioning: one flag; the rest is config.py's
-    "chi_n_freqs": "--chi-k",
+    # chi conditioning: today's probe count, which no command takes; the rest is config.py's
+    "chi_n_freqs": None,
     "chi_k_pad": None,
     "chi_max_cycles": None,
     "chi_f0": None,
     "chi_freq_bounds": None,
-    # a run plan: the tool reads none; the kind of observation is also a kept training's, which --chi sets
-    "plan": None, "chi_mode": "--chi", "reparam_rotate": None, "expected_epochs": None,
+    # a run plan: the tool reads none
+    "plan": None, "chi_mode": None, "reparam_rotate": None, "expected_epochs": None,
     # an experiment, which the sets family names by its name
     "experiment": "--experiment",
     # a training on sets of recordings: the set trainer's knobs, the statistic sets and the learned part
@@ -134,42 +132,40 @@ FLAG: dict[str, str | None] = {
     "draws": "--draws",
     # the pass rule of a set posterior: the observations each of its predictive checks simulates
     "predictive_observations": "--predictive-observations",
-    # the diagnostics' knobs
-    "repeats": "--repeats",
-    "n_points": "--n-points",
-    "n_worst": "--n-worst",
-    "top_n": "--top-n",
-    "m": "--m",
-    "m_noise": "--m-noise",
-    "rel": "--rel",
-    "min_valid": "--min-valid",
+    # the use of each part of a set posterior's input: the held-out rows it reads
     "rows": "--rows",
-    "n_sweep": "--n-sweep",
-    "chi_k_fixed": "--chi-k-fixed",
-    # the probe checks: their own flag names, never the training drive's; --seed,
-    # --num-runs, --run-size, --peak-window and --t-obs answer two keys each, and --repeats three, as
-    # --drive answers three
-    "probe_seed": "--seed",
-    "probe_lengths": "--lengths",
-    "probe_multipliers": "--multipliers",
-    "probe_drives": "--drives",
-    "band_repeats": "--repeats",
-    "probe_cycle_caps": "--cycle-caps",
-    "cv_max": "--cv-max",
-    "phase_max": "--phase-max",
-    "snr_min": "--snr-min",
-    "sup_min": "--sup-min",
-    "band_peak_window": "--peak-window",
-    "mask_num_runs": "--num-runs",
-    "mask_run_size": "--run-size",
-    "drive_t_obs": "--t-obs",
-    "drive_repeats": "--repeats",
-    "drive_detune": "--detune",
-    "drive_strengths": "--strengths",
-    "free_min": "--free-min",
-    "captured_max": "--captured-max",
-    "drive_peak_window": "--peak-window",
-    "clarity_min": "--clarity-min",
+    # the knobs of the diagnostics and the probe checks, whose commands are gone: no flag answers them
+    "repeats": None,
+    "n_points": None,
+    "n_worst": None,
+    "top_n": None,
+    "m": None,
+    "m_noise": None,
+    "rel": None,
+    "min_valid": None,
+    "n_sweep": None,
+    "chi_k_fixed": None,
+    "probe_seed": None,
+    "probe_lengths": None,
+    "probe_multipliers": None,
+    "probe_drives": None,
+    "band_repeats": None,
+    "probe_cycle_caps": None,
+    "cv_max": None,
+    "phase_max": None,
+    "snr_min": None,
+    "sup_min": None,
+    "band_peak_window": None,
+    "mask_num_runs": None,
+    "mask_run_size": None,
+    "drive_t_obs": None,
+    "drive_repeats": None,
+    "drive_detune": None,
+    "drive_strengths": None,
+    "free_min": None,
+    "captured_max": None,
+    "drive_peak_window": None,
+    "clarity_min": None,
 }
 
 

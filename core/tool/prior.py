@@ -2,8 +2,8 @@
 with each candidate screened on the model's own kernel (``core.SBI.set_prior.build_set_prior``).
 
 THE MODEL. The configuration admits a model of one's own whose drives enter at its entry points
-(``config_args.make_cfg(..., entry_points=True)``), as the ``sets`` family's does, since a training on sets of
-recordings is what draws from this prior; the build itself refuses a model that is not typed, and a bounds file of
+(``config_args.make_cfg``), as the ``sets`` family's does, since a training on sets of recordings is what draws from
+this prior; the build itself refuses a model that is not typed, and a bounds file of
 another model's folder, each naming its flag. The prior it writes is marked as screened on the model's own kernel,
 which is the mark a training on sets of recordings takes a prior by.
 
@@ -36,7 +36,7 @@ def register(subparsers) -> dict:
     text = ("build a typed model's stability-screened prior from a bounds file of its own, each candidate screened on "
             "the model's own kernel")
     p = subparsers.add_parser("prior", help=text, description=text)
-    add_config_flags(p, chi=False)
+    add_config_flags(p)
     add_name_flags(p)
     p.add_argument("--num-iterations", type=int, default=None, metavar="N",
                    help="stability sweep iterations" + default_clause("num_iterations"))
@@ -64,7 +64,7 @@ def register(subparsers) -> dict:
 
 def _prior(args, store) -> int:
     from core.SBI import set_prior
-    cfg = config_args.make_cfg(args, entry_points=True)
+    cfg = config_args.make_cfg(args)
     print(f"[cfg] model={cfg.model} device={cfg.hw.device}", flush=True)
     print(f"[cfg] bounds={args.bounds}", flush=True)
     print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)

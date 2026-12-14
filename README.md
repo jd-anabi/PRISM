@@ -167,7 +167,7 @@ For the direct launch, and for the command-line tool below, `python` is the envi
 
 ## The command-line tool
 
-PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. Both call the same stages and the same diagnostics, but for the tool's `sets` family, which the window does not run yet; the window lists the diagnostics in its Checks step, and the tool's `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command that builds a configuration (all but `artifacts`): the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against. `--chi` is off by default, so every chi command passes it, and a chain keeps it the same from prior to inference.
+PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. The tool's `sets` family runs the stages of sets of recordings, and its `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command that builds a configuration (all but `artifacts`): the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against.
 
 One row per subcommand, and per mode where a subcommand has modes; each name links to its section of the command-line page. The store's kinds are `prior`, `simulation`, `posterior`, `observation`, `calibration`, `inference`, `diagnostic` and `fit`.
 
@@ -176,14 +176,6 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 | [`prior`](docs/guide/command-line.md#prior) | Builds a stability-screened prior over the bounds file's parameters | `prior` |
 | [`sets train`](docs/guide/command-line.md#sets-train) | Trains a set posterior on a stored prior, over sets of recordings drawn fresh every pass from an experiment's family | `posterior` (its mode `sets`); as it runs, a kept training (`fit`, removed once the posterior is written) |
 | [`sets infer`](docs/guide/command-line.md#sets-infer) | Runs a set posterior on bench recordings, each made under one of an experiment's conditions or under none | `observation` (its mode `sets`), `inference` |
-| [`sbc`](docs/guide/command-line.md#sbc) | SBC repeated on one posterior, to show its run-to-run spread | `diagnostic` |
-| [`identifiability rotation`](docs/guide/command-line.md#identifiability-rotation) | Decomposes a trained posterior's Fisher eigenbasis; simulates nothing | `diagnostic` |
-| [`identifiability laplace`](docs/guide/command-line.md#identifiability-laplace) | Laplace marginal SD of every parameter at a cell's ground truth and at draws from the training prior | `diagnostic` |
-| [`identifiability jacobian`](docs/guide/command-line.md#identifiability-jacobian) | The degeneracy map at a cell's ground truth; needs no posterior | `diagnostic` |
-| [`ablation`](docs/guide/command-line.md#ablation) | Which conditioning channels the trained flow can see; simulates nothing | `diagnostic` |
-| [`probes band`](docs/guide/command-line.md#probes-band) | Do the configured chi band and drive hold for this cell? | `diagnostic` |
-| [`probes mask`](docs/guide/command-line.md#probes-mask) | Why training throws probes out, over a prior | `diagnostic` |
-| [`probes drive`](docs/guide/command-line.md#probes-drive) | How hard a lab can drive this cell | `diagnostic` |
 | [`artifacts list`](docs/guide/command-line.md#artifacts-list) | One line per record of a kind, or of all eight | nothing |
 | [`artifacts show`](docs/guide/command-line.md#artifacts-show) | One record's manifest and the log of the run that wrote it | nothing |
 | [`artifacts note`](docs/guide/command-line.md#artifacts-note) | Sets or clears one record's note | nothing new (the note in the manifest) |
@@ -193,9 +185,9 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 
 Three groups of flags mean the same wherever they appear:
 
-- [Configuration](docs/guide/command-line.md#configuration-flags): `--bounds`, `--model`, `--chi` / `--no-chi`, `--chi-k`, `--device`. Every command that builds a configuration takes them; the `probes` and `sets` modes take `--bounds`, `--model` and `--device` only.
+- [Configuration](docs/guide/command-line.md#configuration-flags): `--bounds`, `--model`, `--device`. Every command that builds a configuration takes them.
 - [Naming](docs/guide/command-line.md#naming-flags): `--name`, `--note`. Every command that writes a record but `sets smoke`; a taken name is refused before anything is spent.
-- [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands that load one of today's posteriors, and on the `sets` modes that load a set posterior) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
+- [Acceptance](docs/guide/command-line.md#acceptance-flags): `--accept-truncated` (on the `sets` modes that load a set posterior) and `--accept-other-observation` (on `sets infer` and `sets ppc`). The only ways past the two refusals on a narrowed posterior; each use is recorded in what the run writes.
 
 Four environment variables, the ones `python -m core --help` names; the last two are never flags: they change how a batch is planned in memory, or how often memory is reported, and never the rows it produces ([details](docs/guide/command-line.md#environment-variables)):
 
@@ -206,7 +198,7 @@ Four environment variables, the ones `python -m core --help` names; the last two
 
 Exit codes ([details](docs/guide/command-line.md#exit-codes)): `0` success, and a result the command judged, such as a calibration whose verdict is FAIL; `1` a refusal, printed as `prism <subcommand>: refused: <message>`, usually ending with the flag that answers it (an error raised as a plain `ValueError`, or a missing file that no check names, adds its class before the message and `[raised at <file>:<line>]` after it), or a bug; `2` a usage error; `130` Ctrl-C.
 
-Three examples, run from the repository root in one shell. The first line points `PRISM_ARTIFACTS` at a scratch folder, so the real `Artifacts/` gains nothing; delete that folder when you are done.
+One example, run from the repository root in one shell. The first line points `PRISM_ARTIFACTS` at a scratch folder, so the real `Artifacts/` gains nothing; delete that folder when you are done.
 
 **A chain of sets of recordings.** The prior builds at its full default size, about a minute and a half on the card and longer on the CPU; the training, its calibration and the inference run at sizes that show the chain working and mean nothing more. The last line prints the inference's lineage back to the prior.
 
@@ -217,13 +209,6 @@ python -m core sets train --bounds Resources/Models/hairbundlegatingspring3d/bou
 python -m core sets sbc   --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --design spontaneous-pair --observations 8 --seed 7
 python -m core sets infer --bounds Resources/Models/hairbundlegatingspring3d/bounds/master_tier1.txt --posterior demo_posterior --cell Resources/Models/hairbundlegatingspring3d/cells/master_spont_tier1.txt --design bench --name demo_inference
 python -m core artifacts summary inference demo_inference
-```
-
-**A probe check on one cell.** Do the configured chi band and drive hold for it, and how hard can it be driven? Each writes one `diagnostic` record, and `python -m core artifacts show diagnostic spont_band` prints its manifest.
-
-```bash
-python -m core probes band  --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_band
-python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_drive
 ```
 
 [The command-line page](docs/guide/command-line.md) lists every subcommand, mode and flag with what each writes, refuses and prints. `python -m core <subcommand> --help` (`python -m core <family> <mode> --help` for a mode) lists a command's flags with their defaults, imports no torch and needs no graphics card.

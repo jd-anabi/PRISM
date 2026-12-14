@@ -74,12 +74,12 @@ recordings other than the observation its region was drawn around. When either i
 nothing is handed on, so that a narrowed posterior is refused by its loader, or narrowed trainings by the average, each
 saying what it needs. A narrowed average is read later only with the consent to read a narrowed posterior.
 
-NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags(..., chi=False)``
-leaves out ``--chi``, ``--no-chi`` and ``--chi-k``, and the parsers' defaults build the configuration with chi mode off.
-The configuration's banner says the kind of observation is sets of recordings.
+NO CHI FLAGS. Recordings of an experiment are no chi observation: ``config_args.add_config_flags`` adds no chi flag,
+and the parsers' defaults build the configuration with chi mode off. The configuration's banner says the kind of
+observation is sets of recordings.
 
 THE MODEL. A model of one's own whose drives enter at its entry points is the family's own, and the configuration admits
-it (``config_args.make_cfg(..., entry_points=True)``), as ``prior`` does, where every other command refuses it.
+it (``config_args.make_cfg``), as it does for ``prior``.
 ``sets train`` takes the prior ``prior`` builds for that model on its own kernel (``set_records.load_training_prior``),
 and refuses one an earlier PRISM made.
 
@@ -258,7 +258,7 @@ def _config(args):
     """The configuration the shared flags describe, a model of one's own with entry points among those it admits, and
     its banner: the model, the kind of observation, sets of recordings, the device, the bounds file and the parameters'
     order, which every command prints."""
-    cfg = config_args.make_cfg(args, entry_points=True)
+    cfg = config_args.make_cfg(args)
     print(f"[cfg] model={cfg.model} mode=SETS device={cfg.hw.device}", flush=True)
     print(f"[cfg] bounds={args.bounds}", flush=True)
     print(f"[cfg] ND order:      {list(cfg.params_dict.keys())}", flush=True)
@@ -703,7 +703,7 @@ def _accept_flags(p, *, other_observation: bool) -> None:
 def _fit_flags(p, leaf: str, what: str) -> None:
     """The flags ``train`` and ``timing`` share, each stating its default from the help table under ``leaf`` ("sets
     train"); ``what`` is the training they set ("the training")."""
-    add_config_flags(p, chi=False)
+    add_config_flags(p)
     add_name_flags(p)
     p.add_argument("--prior", required=True, metavar="REF", help="the prior to train on: its name, or its id")
     p.add_argument("--experiment", required=True, metavar="NAME", help=_EXPERIMENT_HELP)
@@ -753,7 +753,7 @@ def _register_average(modes) -> None:
     text = ("average several set trainings of one design into one posterior that draws from each in turn, written as a "
             "posterior of its own")
     average = modes.add_parser("average", help=text, description=text, allow_abbrev=False)
-    add_config_flags(average, chi=False)
+    add_config_flags(average)
     add_name_flags(average)
     average.add_argument("--posterior", dest="posteriors", action="append", required=True, metavar="REF",
                          help="a set posterior to average, by its name or its id; give it once a member, two to eight "
@@ -794,7 +794,7 @@ def _register_infer(modes) -> None:
     text = ("draw a set posterior's samples given bench recordings made under an experiment's conditions, or given a "
             "cell simulated at a design")
     infer = modes.add_parser("infer", help=text, description=text, allow_abbrev=False)
-    add_config_flags(infer, chi=False)
+    add_config_flags(infer)
     add_name_flags(infer)
     infer.add_argument("--posterior", required=True, metavar="REF",
                        help="the set posterior to draw from: its name, or its id")
@@ -826,7 +826,7 @@ def _register_infer(modes) -> None:
 def _register_sbc(modes) -> None:
     text = "calibrate a set posterior at a design, the recordings an experiment gives, on observations simulated there"
     sbc = modes.add_parser("sbc", help=text, description=text, allow_abbrev=False)
-    add_config_flags(sbc, chi=False)
+    add_config_flags(sbc)
     add_name_flags(sbc)
     sbc.add_argument("--posterior", required=True, metavar="REF",
                      help="the set posterior to calibrate: its name, or its id")
@@ -850,7 +850,7 @@ def _register_ppc(modes) -> None:
     text = ("check a set posterior's draws against an observation by statistics a person can read, at a design or on "
             "one recorded observation")
     ppc = modes.add_parser("ppc", help=text, description=text, allow_abbrev=False)
-    add_config_flags(ppc, chi=False)
+    add_config_flags(ppc)
     add_name_flags(ppc)
     ppc.add_argument("--posterior", required=True, metavar="REF",
                      help="the set posterior to check: its name, or its id")
@@ -877,7 +877,7 @@ def _register_pass_rule(modes) -> None:
     text = ("judge a set posterior by the pass rule: a calibration and a predictive check at each of its designs, and "
             "the floor at the spontaneous pair")
     rule = modes.add_parser("pass-rule", help=text, description=text, allow_abbrev=False)
-    add_config_flags(rule, chi=False)
+    add_config_flags(rule)
     add_name_flags(rule)
     rule.add_argument("--posterior", required=True, metavar="REF",
                       help="the set posterior to judge: its name, or its id")
@@ -900,7 +900,7 @@ def _register_step(modes) -> None:
     text = ("check whether a set posterior reads observations simulated at half the step as it reads them at the step, "
             "at a design, the recordings an experiment gives")
     step = modes.add_parser("step", help=text, description=text, allow_abbrev=False)
-    add_config_flags(step, chi=False)
+    add_config_flags(step)
     add_name_flags(step)
     step.add_argument("--posterior", required=True, metavar="REF",
                       help="the set posterior to check: its name, or its id")
@@ -919,7 +919,7 @@ def _register_input_use(modes) -> None:
     text = ("check how far a set posterior's loss rises when each part of the input its encoder reads is replaced by "
             "its mean")
     input_use = modes.add_parser("input-use", help=text, description=text, allow_abbrev=False)
-    add_config_flags(input_use, chi=False)
+    add_config_flags(input_use)
     add_name_flags(input_use)
     input_use.add_argument("--posterior", required=True, metavar="REF",
                            help="the set posterior to check: its name, or its id")
@@ -937,7 +937,7 @@ def _register_round(modes) -> None:
     text = ("narrow a set posterior at an observation an inference wrote: train a posterior on rows drawn from the prior "
             "inside a region along the posterior's own principal axes, at the observation's design")
     rounds = modes.add_parser("round", help=text, description=text, allow_abbrev=False)
-    add_config_flags(rounds, chi=False)
+    add_config_flags(rounds)
     add_name_flags(rounds)
     rounds.add_argument("--posterior", required=True, metavar="REF",
                         help="the set posterior to narrow, the parent: its name, or its id")

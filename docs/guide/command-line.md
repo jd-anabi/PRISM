@@ -23,8 +23,8 @@ flag's entry here ends with the same clause. The examples are run from the repos
   `core/config.py`'s values and the model's units file), and the expected epochs are the window's
   alone.
   The four keys a plan adds to the refusal registry (`plan`, `chi_mode`, `reparam_rotate` and
-  `expected_epochs`) map to no flag in the tool's table (`--chi` sets chi mode, but no refusal of the
-  tool's carries the key), so a refusal that names one is the window's and never the tool's.
+  `expected_epochs`) map to no flag in the tool's table, so a refusal that names one is the window's
+  and never the tool's.
 - **Experiment files.** The [sets](#sets) family reads one, named by its name with `--experiment`,
   or with `--design` for the design `sets sbc` calibrates at and `sets ppc` and `sets step` check at: the file of that name, with `.json`, in
   the model's `experiments/` folder ([The experiment file](recordings.md#the-experiment-file)). So
@@ -43,10 +43,9 @@ flag's entry here ends with the same clause. The examples are run from the repos
   on stderr, and the run's `log.txt` keeps it too. Refusals and usage errors go to stderr
   ([Exit codes](#exit-codes)).
 - **The parameter order is printed on every run.** Every command that builds a configuration opens
-  with its `[cfg]` lines: the model, the observation mode and the device; the cell and bounds files;
-  in chi mode the probe settings; then the ND order, the rescale order and the forcing order
-  (`core.tool.config_args.describe`); the [sets](#sets) modes print `mode=SETS`, the kind of
-  observation they read, and no cell, chi or forcing line. The simulators bind parameter columns by
+  with its `[cfg]` lines: the model and the device, the [sets](#sets) modes with `mode=SETS`, the
+  kind of observation they read, between them; the bounds file; then the ND order and the rescale
+  order. The simulators bind parameter columns by
   position, so a bounds file whose order differs from the one a command assumes mis-binds values
   with no error and no crash. The printed order, beside the bounds path, is the only place that
   difference shows.
@@ -61,52 +60,41 @@ flag's entry here ends with the same clause. The examples are run from the repos
   given in minutes and handed to the trainer in seconds; the tool refuses a budget that is not a
   finite number of minutes above 0 itself, in the minutes typed. `sets smoke` is the other way
   round: its defaults are its own small sizes, which it always passes.
-- **Flags in full.** argparse accepts an unambiguous prefix of a long flag on every command except
-  the `probes` and `sets` modes, which refuse abbreviations so that a flag typed from habit cannot
+- **Flags in full.** argparse accepts an unambiguous prefix of a long flag on `prior` and the
+  `artifacts` modes; the `sets` modes refuse abbreviations so that a flag typed from habit cannot
   silently set a longer one. This page always writes flags in full.
 - **`--help` costs nothing.** It builds the parser only, which imports no torch, so it answers at
   once and needs no graphics card. A command imports its heavy modules after its flags parse.
 
 ## Shared flags
 
-Three groups of flags are added by helpers in `core.tool.config_args` and mean the same on every
-command that takes them; a fourth, the training cache's, no command takes any more. Each command's section lists them again, briefly, with the default its own
+Three groups of flags mean the same on every command that takes them; a fourth, the training
+cache's, no command takes any more. Each command's section lists them again, briefly, with the default its own
 `--help` states.
 
 ### Configuration flags
 
-Taken by `sbc`, the three `identifiability` modes and `ablation`. The `probes` modes take `--bounds`, `--model` and `--device` only, because each sets its
-own observation mode, and so do `prior`, whose prior is no observation, and the `sets` modes, whose
-recordings are no chi observation, all but `sets smoke`, which takes `--device` alone: its model and
-bounds file are its own. `artifacts` takes none of them.
+Taken by `prior` and the `sets` modes (`core.tool.config_args.add_config_flags`), all but
+`sets smoke`, which takes `--device` alone: its model and bounds file are its own. `artifacts` takes
+none of them. No command takes a chi flag: the prior is no observation, and recordings of an
+experiment are no chi observation.
 
 - `--bounds PATH` — required. The bounds file declares which parameters are inferred, in what order
-  and over what box, and whether a drive is declared (a Forcing section). With `--no-chi`, a bounds
-  file with a Forcing section gives forced mode and one without gives spontaneous mode; `--chi` gives
-  chi mode either way ([Observation modes](recordings.md#observation-modes)). What a command loads
+  and over what box. What a command loads
   is checked against it before anything is spent
   ([The artifact store](architecture.md#the-artifact-store) lists every check each loader makes). A
   prior's mode is not checked, so one prior serves every mode over the same box.
 - `--model NAME` — the model. Without it, the model folder the bounds file is in, upper-cased: a
   file in `Models/nadrowski/bounds/` gives NADROWSKI, the folder above `bounds/`, and a file in a
   folder of any other name, such as `elsewhere/shm/`, gives that folder's, SHM. A name that is
-  neither a built-in model nor a user model eligible for inference is refused
-  (`core.tool.config_args.make_cfg`); [prior](#prior) and the [sets](#sets) family also take a
-  model of one's own whose drives enter at its entry points, which every other command refuses.
-- `--chi` / `--no-chi` — chi mode on or off. The default is `core.config.CHI_MODE`, which is off, so
-  every chi command passes `--chi`. A posterior loads only in the mode it was trained in, so keep the
-  flag the same along a chain.
-- `--chi-k K` — the probes per observation, 6 by default: the count a simulated observation is
-  measured at, and the count the Fisher rotation and `identifiability jacobian` use. Training draws
-  its own count for every batch, from 2 up to the network's 12 probe slots, so `--chi-k` does not
-  reach it.
+  neither a built-in model nor a registered model of one's own with at least one ND parameter is
+  refused (`core.tool.config_args.make_cfg`); a model of one's own whose drives enter at its entry
+  points is taken.
 - `--device auto|cpu|cuda` — where the run computes. `auto`, the default, takes a CUDA card of
   compute capability 8.0 or above, else Apple's MPS, else the CPU; `cpu` forces the CPU; `cuda`
   requires the card and is refused `(--device)` when it is absent or below 8.0
   (`core.config.detect_device`). The device sets the hardware batch, 2,048 rows on a CUDA card and 64
-  elsewhere. The device type and its number type are part of a simulation cache's identity: a run
-  on another device starts a cache of its own, while `cuda` and `auto` on a qualifying card share
-  one.
+  elsewhere.
 
 ### Naming flags
 
@@ -149,11 +137,10 @@ to one onto `core.artifacts.Accept`, and each use is recorded in what the run wr
 narrowed parent around another observation is refused outright ([sets round](#sets-round)), and so
 are recordings of another design than a narrowed set posterior's round, whatever is given.
 
-- `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by
-  `sbc`, `identifiability rotation`, `identifiability laplace` and `ablation`, the commands
-  that load one of today's posteriors, by `sets infer`, `sets sbc`, `sets ppc`, `sets pass-rule`,
-  `sets step`, `sets input-use` and `sets round`, the modes that load a set posterior, and by
-  `sets average`, to average the narrowed trainings of one narrowing round.
+- `--accept-truncated` — load a non-amortized (narrowed) posterior. Taken by `sets infer`,
+  `sets sbc`, `sets ppc`, `sets pass-rule`, `sets step`, `sets input-use` and `sets round`, the
+  modes that load a set posterior, and by `sets average`, to average the narrowed trainings of one
+  narrowing round.
 - `--accept-other-observation` — `sets infer` and `sets ppc`: run a narrowed posterior on
   an observation other than its region's. A simulated inference always needs it for a narrowed
   posterior: re-simulating a cell draws new noise, so the observation can never be the region's own.
@@ -197,8 +184,7 @@ Two more are set rather than read as settings:
 | `130` | Ctrl-C |
 
 - **0.** A command that finished. A result the command judged is not a failure: a calibration whose
-  verdict is FAIL, an empty `artifacts list` and a probe check that recorded "no clear oscillation"
-  all exit 0.
+  verdict is FAIL and an empty `artifacts list` both exit 0.
 - **2, a usage error.** Most are argparse's own: an unknown subcommand, mode or flag, a missing
   required flag, a value that is not one of the choices or does not parse. argparse prints a
   usage line, then
@@ -207,7 +193,7 @@ Two more are set rather than read as settings:
   `prism <subcommand>: usage: <message>`: the forms of `--experiment`, `--design`, `--set` and
   `--recording` in [sets](#sets).
 - **1, a refusal.** A refusal prints one line, `prism <subcommand>: refused: <message> (<flag>)`,
-  ending with the flag that answers it, for example `(--n-cal)` (`core.tool.fields.FLAG`). A missing
+  ending with the flag that answers it, for example `(--n-samples)` (`core.tool.fields.FLAG`). A missing
   or blank `--bounds` or `--cell` file is such a refusal, and names its flag
   (`core.refusals.require_file`), once the model is known, and so is a line of a bounds file's three
   sections that is not a parameter with its two limits, named by its number, ending `(--bounds)`
@@ -232,12 +218,10 @@ Two more are set rather than read as settings:
   `prism <subcommand>: *** FAILED ***`. An `artifacts sweep` that could not read or remove something
   exits 1 too.
 - **130, Ctrl-C.** `prism <subcommand>: interrupted: ` and advice for what was cut short: the
-  `interrupt_note` a command's parser sets (`core.tool.prior`, `core.tool.probes`, `core.tool.browse`,
-  `core.tool.sets`), else the plain one.
+  `interrupt_note` a command's parser sets (`core.tool.prior`, `core.tool.browse`, `core.tool.sets`),
+  else the plain one.
   - `prior`: a prior's record is written only once the prior is whole, so nothing was kept; nothing
     resumes a build, and the same command starts it again;
-  - the `probes` modes: a check writes its record only when it finishes, so nothing is left, and the
-    same command starts it again;
   - the `artifacts` modes: they keep no batches and nothing resumes them, and `artifacts list` shows
     the store as the interrupted command left it ([artifacts](#artifacts));
   - `sets train`: the posterior is written only when the training finishes; if a `[fit]` line said
@@ -1191,355 +1175,6 @@ recordings', fails the run.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
-## sbc
-
-The rank-uniformity test (SBC) repeated on one posterior, each repeat on a fresh calibration set, to
-measure how far its KS p-values vary from run to run. A single flat SBC can be a lucky draw;
-repeats tell sampling noise from a real miscalibration.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior to calibrate repeatedly, by name or id.
-- `--repeats N` — independent SBC runs (default 10).
-- `--n-cal N` — calibration datasets to simulate per repeat (default 2000).
-- `--posterior-samples N` — posterior draws per calibration dataset (default 1000).
-- `--cal-n-scales N` — (t_scale, T_obs) operating points each calibration set is spread over (default 200).
-- `--chi-k-fixed K` — hold the chi probe count at K, from 1 to the probe slots, instead of pooling over the training mixture; chi mode only (default pooled over the training mixture).
-- `--seed N` — the random seed for the whole run; repeat r runs at seed + r (default 0).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** a diagnostic record whose parents are the posterior and its prior, its variant `pooled`,
-or `k<K>` for a fixed probe count, with the pooled rank histogram and every repeat's p-values. Each
-repeat says which it is as it begins (`[sbc] repeat <r>/<R>: drawing <N> calibration datasets`),
-again before its ranks and before its check, and ends with
-`[sbc] repeat <r>/<R>: n_valid=...  worst KS p=...`; then it prints each parameter's p-value
-distribution over the repeats (median, minimum, fraction below 0.05), then the rank-uniformity half
-of the calibration verdict: a repeat passes when every parameter's KS p reaches 0.05 divided by the
-number of parameters. The record keeps each repeat's answer and the fraction that passed in
-`results.rank_verdict`. No joint coverage test runs here: that half of the verdict was today's
-calibration's ([validate](#validate)).
-
-- The stratified protocol: run once with `--chi-k-fixed` at each probe count of interest and once
-  pooled, then compare. A pooled SBC over a mixture of counts can be flat while each count is
-  miscalibrated in compensating directions.
-- For a narrowed posterior the repeats share one restricted prior, so `--repeats 1 --seed r` does
-  not reproduce repeat r of a longer run.
-
-**Refuses** a taken name, a count below 1, a `--chi-k-fixed` outside chi mode or outside its range
-`(--chi-k-fixed)`, a `--seed` whose last repeat's seed, the seed plus `--repeats` − 1, is above
-2^64 − 1 `(--seed)`, a posterior that does not match `--bounds`, and a narrowed posterior without
-`--accept-truncated`.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-## identifiability
-
-What a posterior measured (`rotation`), or whether the information is there at all (`laplace`,
-`jacobian`). Each mode is a parser of its own, so a flag that belongs to another mode, such as
-`--posterior` on `jacobian` or `--zero-tol` on `laplace`, is a usage error rather than a setting
-silently ignored. The configuration flags are shared by all three, though, so `--chi-k` is accepted
-and ignored where a mode has no use for it: by `rotation`, and by `laplace`, which runs only without
-chi. Each mode writes a diagnostic record whose variant is the mode's name, and prints
-`[prism] diagnostic <name>__<id>  <path>`.
-
-`laplace` and `jacobian` simulate at the cell's ground truth, so both need `--cell` and `--t-obs`,
-and their configuration loads the cell's values: the `[cfg]` lines name any cell value the bounds
-file does not declare, which is ignored. On a box that declares temperature in place of the force
-scale, both derive the force scale from the temperature as training does
-(`core.SBI.derived.for_simulation`).
-
-### identifiability rotation
-
-Decomposes a trained posterior's Fisher eigenbasis. It reads the record and simulates nothing.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior whose Fisher eigenbasis is decomposed, by name or id.
-- `--n-worst N` — worst directions totalled per parameter (default 3).
-- `--top-n N` — loadings shown per direction (default 4).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** a record whose parent is the posterior. It prints the eigenvalue spread and the
-participation ratio, the directions best-constrained first with their largest loadings, each
-parameter's share of its identifiability in the worst directions with a verdict (good, moderate,
-poor, very poor or UNMEASURED), and the parameters that are their own near-null direction.
-
-When the posterior's record holds no eigenvalues, the mode warns
-`[eigenvalues] NOT STORED for this artifact.`, and what follows is an ordering and a set of
-loadings without the scale. The eigenvalues go unrecorded when training resumed a cache written
-before caches kept them, and on a narrowing round trained before rounds inherited them, built with
-no parent posterior, or whose parent held none. The warning names no record, but says which records
-may hold the same rotation with its eigenvalues: the amortized posterior a narrowing round descends
-from, and, for a resumed run, the posterior of the run that started its cache, if that run computed
-the rotation and finished.
-
-**Refuses** a posterior that records no rotation `(--posterior)`, and an `--n-worst` above the
-posterior's latent width `(--n-worst)`.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-### identifiability laplace
-
-The Laplace marginal standard deviation of every parameter at the cell's ground truth and at draws
-from the posterior's own training prior: whether the data could pin each parameter down there,
-whatever the posterior learned.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags). It must declare a Forcing section.
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags); this mode refuses chi mode (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior whose training prior supplies the evaluation points beyond the ground truth, by name or id.
-- `--cell PATH` — required: the cell file whose ground truth is the first evaluation point.
-- `--t-obs S` — required: the observation length, in seconds, the metric is measured at.
-- `--n-points N` — evaluation points including the ground truth (default 6).
-- `--m N` — ensemble per perturbation arm (default 32).
-- `--m-noise N` — ensemble for the single-trajectory feature-noise floor, at least 10 (default 128).
-- `--rel X` — perturbation as a fraction of the prior range (default 0.02).
-- `--min-valid X` — valid-member fraction an arm needs before it is used (default 0.5).
-- `--seed N` — the random seed for the whole run (default 0).
-- `--sd-identified X` — an SD below this counts as identified (default 0.3).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** a record whose parent is the posterior. For each evaluation point it prints how many
-parameters were measurable there, then a table with one row per parameter: its SD at every point,
-the median, and the fraction of points where it falls below `--sd-identified`. A rescale parameter
-whose name contains `scale` is log-uniform in the prior, so its SD is in log-range units; every
-other SD is in range units, and the record names which is which.
-
-**Rules:** the mode measures the single-frequency feature set and reads the cell's own drive, so it
-runs in forced mode only: chi mode is refused, and so is a bounds file with no Forcing section. It
-also refuses a setting out of range, naming its flag, and a `--t-obs` too short to give a single
-sample `(--t-obs)`. With `--n-points` above 1, a posterior that carries no training prior to draw
-the other points from is refused `(--posterior)`.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-### identifiability jacobian
-
-The degeneracy map at the cell's ground truth, over the mode's own feature set: how strongly each
-parameter moves the features the posterior conditions on, and which parameters move them alike. It
-needs no posterior.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags); this mode takes the Nadrowski model only (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags); in chi mode, the probes the map is measured at (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--cell PATH` — required: the cell file whose ground truth the map is measured at.
-- `--t-obs S` — required: the observation length, in seconds, the map is measured at; compare only maps made at the same length.
-- `--m N` — ensemble per perturbation arm (default 32).
-- `--m-noise N` — ensemble for the single-trajectory feature-noise floor, at least 10 (default 128).
-- `--rel X` — perturbation as a fraction of the prior range (default 0.02).
-- `--min-valid X` — valid-member fraction an arm needs before it is used (default 0.5).
-- `--seed N` — the random seed for the whole run (default 0).
-- `--zero-tol X` — a parameter whose sensitivity, in units of the feature noise, has a norm below this carries no local information (default 0.05).
-- `--noise-eps X` — a feature channel whose spread across the ensemble is below this fraction of its size is treated as dead and zeroed in the map (default 1e-06).
-
-**Writes** a record with no parent. In chi mode it first prints the probe budget: a line
-`=== probe budget: T_obs=... = <s> s, Omega_0=... Hz ... ===`, one row per probe with its drive
-cycles, marked `DRIFT` under the 2-cycle floor and `PINNED` above the lock-in ceiling, then the
-recording-length line, which gives the shortest recording at which the band's low edge clears the
-floor and the longest at which its high edge stays under the ceiling:
-`low edge <m>x clears 2 cycles at T_obs >= <s> s; high edge <m>x stays under the <n>-cycle ceiling below T_obs = <s> s.`
-A dead feature channel is warned and zeroed.
-
-**Rules:**
-
-- It is refused for every model but Nadrowski, because the parameter names it prints are
-  Nadrowski's (`core.diagnostics.feature_sets.assert_nadrowski`).
-- Without `--chi` the mode reads the cell's own drive, so it needs a bounds file with a Forcing
-  section; spontaneous mode is refused.
-- It refuses a setting out of range, naming its flag, and a `--t-obs` too short to give a single
-  sample `(--t-obs)`.
-- Two failures can come after the simulation has begun, and leave no record: fewer than 10 finite
-  baseline runs at the truth is a refusal, and in chi mode a probe measurement that is not finite,
-  not positive, or at or above 0.9 times Nyquist is an error, where [probes band](#probes-band)
-  would mask that probe instead.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-## ablation
-
-Which conditioning channels the trained flow can see. It sweeps each summary channel across its
-real range, from the 1st to the 99th percentile of the rows the posterior was trained on, and
-measures how far the flow's embedding moves; it reads the records and simulates nothing.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--chi` / `--no-chi` — see [Configuration flags](#configuration-flags) (default --no-chi).
-- `--chi-k K` — see [Configuration flags](#configuration-flags) (default 6).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--posterior REF` — required: the posterior whose flow is probed, by name or id.
-- `--rows N` — leading rows read from the posterior's own simulation cache to set each channel's range (default 200000).
-- `--n-sweep N` — points per channel sweep, at least 2 (default 33).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags).
-
-**Writes** a diagnostic record whose parents are the posterior and its simulation cache: one row per
-summary channel with its displacement and a verdict (healthy, compressed, severely compressed,
-invisible, constant in training, or non-finite), and a count of the usable channels.
-
-**Rules:** the ranges must be the ones this network was trained on, so the mode reads the
-posterior's own simulation cache: the posterior must have trained with checkpointing on. One that
-names no cache is refused, as is a posterior whose network holds no embedding block or whose
-summary block has another width than this build's, and a cache whose rows are not as wide as the
-posterior's conditioning or that holds no committed rows; each of these refusals ends
-`(--posterior)`. A cache whose shards overlap, or whose shards do not hold what it commits, is
-refused as a plain `ValueError`, in the form [Exit codes](#exit-codes) gives.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-## probes
-
-Checks of the chi probe settings on a lab's own cell or prior: whether the configured band and drive
-hold for a cell ([probes band](#probes-band)), why training throws probes out over a prior
-([probes mask](#probes-mask)), and how hard a lab can drive a cell ([probes drive](#probes-drive)).
-
-- The checks measure and never change a setting. The lengths, frequencies, drive strengths and
-  lock-in ceilings a check takes are grids of its own, never settings: none reaches a training run's
-  configuration. Every record states the configured band, drive, probe slots, cycle floor, cycle
-  ceiling and probe count it judged, and a deliberate change to any of them is made in
-  `core/config.py`.
-- `band` and `mask` build their configuration in chi mode themselves, and `drive` builds it with chi
-  mode off, so no mode takes `--chi`, `--no-chi` or `--chi-k`. Each takes `--bounds`, `--model` and
-  `--device` from the [Configuration flags](#configuration-flags).
-- Each mode writes one diagnostic record, its variant the mode's name, and prints
-  `[prism] diagnostic <name>__<id>  <path>`.
-- A finding is a result, not a refusal: a probe at or above 0.9 times the sampling limit (Nyquist)
-  is masked and reported, "no clear oscillation" and "nothing captured" are recorded, and the command
-  exits 0.
-- A check writes its record only when it finishes, so Ctrl-C leaves nothing, and the same command
-  starts it again.
-- Flags must be written in full on these modes.
-
-### probes band
-
-Do the configured chi band and drive hold for this cell? At every recording length, probe frequency
-and drive strength, an ensemble of the cell's own noisy runs is driven and locked in on, at full
-length and under the configured lock-in ceiling. Four criteria are judged: the spread of |chi| over
-the runs, the phase scatter, the signal over the same lock-in on the undriven runs, and capture, the
-share of the cell's own peak power that survives the drive. Only capture is physical evidence; the
-other thresholds are conventions.
-
-- `--bounds PATH` — required; see [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--cell PATH` — required: the cell file whose ground truth the probes are measured on.
-- `--lengths S [S ...]` — recording lengths, in seconds, each measured on an ensemble of its own; one beyond the cell's training ceiling is measured and marked (default five log-spaced from the shortest expected recording to this cell's training ceiling).
-- `--multipliers X [X ...]` — probe frequencies, as multiples of each run's own peak frequency (default four across the configured band plus one control at twice its top).
-- `--drives X [X ...]` — non-dimensional drive amplitudes; a probe frequency inside the band that is captured at any of them fails the band verdict, while the drive verdict judges the configured drive alone (default the configured chi drive).
-- `--repeats N` — noise repeats per point, the ensemble every measure is taken over (default 24).
-- `--cycle-caps N [N ...]` — lock-in ceilings, in drive cycles, re-measured to bracket where a longer lock-in stops helping; the configured ceiling is always among them (default the configured cycle ceiling only).
-- `--cv-max X` — largest spread of |chi| over the runs, as a fraction of its mean, that passes (default 0.2).
-- `--phase-max X` — largest circular spread of the phase of chi, in radians, that passes; without it the phase is reported and not judged (default not judged).
-- `--snr-min X` — smallest mean |chi| driven, over the same lock-in on the undriven runs, that passes (default 3.0).
-- `--sup-min X` — smallest share of the cell's own peak power that must survive the drive, in (0, 1]; below it the probe captured the cell (default 0.5).
-- `--peak-window X` — half-width of the own-peak window, as a fraction of the peak frequency, in (0, 1); never narrower than two frequency bins either side (default 0.1).
-- `--seed N` — the random seed for the whole run (default 0).
-
-**Writes** a record with no parent: every point's four measures and verdict, the band verdict, the
-drive verdict and the configured settings it judged. A probe at or above 0.9 times Nyquist is
-masked, never moved to a frequency the cell can be sampled at, and the check warns which points it
-masked. A length longer than the pre-simulated time grid holds is measured over the part that fits,
-with a warning that gives the length measured; [probes drive](#probes-drive) refuses such a length
-instead.
-
-**Refuses** a setting out of range, naming its flag, before anything is simulated.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-### probes mask
-
-Why are training probes thrown out, over a prior? It runs a few batches of the training generator
-itself over the prior, at the configured band and drive, and splits every masked probe by cause:
-too slow for the cycle floor even at the band's top over the full recording, shortened below the
-floor by the duration draw, or a lock-in that came back non-finite or zero. Each row range's count
-is checked against the generator's own masked-probe warning, and every batch and row asked for must
-reach the audit.
-
-- `--bounds PATH` — required: the bounds file the prior was built with; the store refuses a prior whose model, parameter order, box or log-box mask differs. See [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--prior REF` — required: the prior to audit, by name or id; it is loaded, never built.
-- `--num-runs N` — training batches to simulate and audit; their count is the effective sample size of the per-batch masked fraction (default 12).
-- `--run-size N` — rows per audited batch (default 32).
-- `--chi-k-fixed K` — audit one chi probe count, from 2 to the number of probe slots, instead of training's own mixture of counts (default pooled over the training mixture).
-- `--seed N` — the random seed for the whole run; the probe layout keeps training's own fixed seed (default 0).
-
-**Writes** a record whose parent is the prior. No simulation cache is written.
-
-**Refuses** a prior that does not match `--bounds`, and a setting out of range, naming its flag.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
-### probes drive
-
-How hard can a lab drive this cell? The cell's own noisy runs are simulated undriven, which gives
-the peak frequency, the peak's clarity (the peak bin's power over the median power) and the cycles
-in the recording. Then, one ensemble per strength, they are driven at the detune times the peak
-frequency, and each strength is judged by the share of the undriven own-peak power the driven runs
-keep inside the own-peak window: free-running at the free-running threshold or more, captured at the
-captured threshold or less, in between otherwise.
-
-- `--bounds PATH` — required: it must declare a Forcing section, the section this check suggests values for. See [Configuration flags](#configuration-flags).
-- `--model NAME` — see [Configuration flags](#configuration-flags) (default the model folder the bounds file is in, upper-cased).
-- `--device auto|cpu|cuda` — see [Configuration flags](#configuration-flags) (default auto).
-- `--name NAME` — see [Naming flags](#naming-flags).
-- `--note TEXT` — see [Naming flags](#naming-flags).
-- `--cell PATH` — required: the cell file whose ground truth is driven.
-- `--t-obs S` — recording length, in seconds, of the undriven runs and of every driven ensemble; one longer than the pre-simulated time grid holds is refused (default 5.0).
-- `--repeats N` — noise repeats per ensemble, undriven and at each strength; the fewer the runs, the higher the clarity pure noise reaches, and the record states that level (default 16).
-- `--detune X` — the drive frequency, as a multiple of the cell's own peak frequency; it must differ from 1 by more than the own-peak window (default 1.4).
-- `--strengths X [X ...]` — non-dimensional drive strengths, increasing; each drives at that multiple of the cell's force scale (default sixteen from 0.01 to 20, plus the configured chi drive).
-- `--free-min X` — smallest share of the undriven own-peak power the driven runs keep that counts as free-running, in (0, 1] (default 0.7).
-- `--captured-max X` — largest share of the undriven own-peak power the driven runs keep that counts as captured, in (0, 1) and below the free-running threshold (default 0.1).
-- `--peak-window X` — half-width of the own-peak window, as a fraction of the peak frequency, in (0, 1); never narrower than two frequency bins either side (default 0.02).
-- `--clarity-min X` — smallest peak clarity that counts as an oscillation; below it no strength is judged, and a threshold that does not clear the clarity pure noise reaches is warned (default 3.0).
-- `--seed N` — the random seed for the whole run (default 0).
-
-**Writes** a record with no parent. It names the strongest free-running strength, the top of the
-unbroken run of free-running strengths from the weakest up, and the weakest captured one, in model
-units and in the cell's force unit. It logs suggested Forcing lines for a cell file, and records
-them; it never writes them to any file. The phase locking is reported, never judged, and there is
-no linearity test. The default strengths include the configured chi drive, but that row cannot
-certify it, because its verdict depends on the detune: [probes band](#probes-band) judges the chi
-drive.
-
-Recorded with nothing judged, and exit 0: no clear oscillation (a clarity below the threshold), a
-drive at or above 0.9 times Nyquist, or a drive within a frequency bin of the own-peak window.
-Warned while the strengths are still judged: a clarity threshold that does not clear the clarity
-pure noise reaches with this many runs and samples, fewer than 30 cycles of the peak in the
-recording, and a drive whose second to fifth harmonic lands within a bin of the window. When no
-strength in the grid captures the cell, the check says so, and that too is a result.
-
-**Refuses**, before anything is simulated, a bounds file with no Forcing section (the check states
-each strength as a force in the cell's unit, so it needs one); a `--t-obs` longer than the
-pre-simulated time grid holds `(--t-obs)`; a `--detune` within the own-peak window of 1
-`(--detune)`; strengths that do not increase; a captured threshold not below the free-running one;
-and any other setting out of range, naming its flag.
-
-**Exit codes** as in [Exit codes](#exit-codes).
-
 ## artifacts
 
 Reads, annotates and tidies the store of records: the command-line twin of the window's Records
@@ -1653,9 +1288,9 @@ rather than raised.
 
 ## Worked examples
 
-The two examples write into whatever records root is current when they run, so the first line
-points `PRISM_ARTIFACTS` at a scratch folder. Run both in that same shell, so it stays set and
-the real store gains nothing.
+The example writes into whatever records root is current when it runs, so the first line points
+`PRISM_ARTIFACTS` at a scratch folder, and the real store gains nothing. When you are done, delete
+the scratch folder.
 
 **A chain of sets of recordings at small sizes.** The prior builds at its full default size, which
 took 78 seconds on an RTX 5070 Ti and takes longer on the CPU. The training, its calibration and the
@@ -1673,24 +1308,11 @@ python -m core artifacts summary inference demo_inference
 The last line prints the inference's lineage, back through its observation and its posterior to the
 prior. Running `sets sbc` again with `--seed 7` repeats its calibration set on the same device.
 
-**A probe check on one cell.** Before recording from a preparation described by a cell file, ask
-whether the configured chi band and drive hold for it, then how hard it can be driven:
-
-```bash
-python -m core probes band  --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_band
-python -m core probes drive --bounds Resources/Models/nadrowski/bounds/master.txt --cell Resources/Models/nadrowski/cells/master_spont.txt --name spont_drive
-```
-
-Each writes one diagnostic record; `python -m core artifacts show diagnostic spont_band` prints its
-verdicts and the settings it judged. The bounds file must declare a Forcing section for
-`probes drive`, and this one does. When you are done, delete the scratch folder.
-
-
 ## Commands that are gone
 
-The command line once ran the stages of today's design too. These commands are gone; the records
-they wrote stay in the store, which [artifacts](#artifacts) lists, shows and deletes, and the links
-other pages make to them land here.
+The command line once ran the stages and the checks of today's design too. These commands are
+gone; the records they wrote stay in the store, which [artifacts](#artifacts) lists, shows and
+deletes, and the links other pages make to them land here.
 
 ### train
 
@@ -1719,14 +1341,58 @@ Ran today's design's stages end to end at tiny sizes, the prior, a training, its
 inference on a simulated cell, as the card's check after a change to code that moves tensors.
 [sets smoke](#sets-smoke) runs the route of sets of recordings end to end on the card.
 
+### sbc
+
+Repeated the rank-uniformity test (SBC) on one posterior of today's design, each repeat on a fresh
+calibration set, to measure its run-to-run spread. [sets sbc](#sets-sbc) calibrates a set posterior.
+
+### identifiability
+
+Three checks of what a posterior of today's design measured, or whether the information was there at
+all. [sets input-use](#sets-input-use) reads how much a set posterior uses each part of its input.
+
+### identifiability rotation
+
+Decomposed a trained posterior's Fisher eigenbasis.
+
+### identifiability laplace
+
+The Laplace marginal spread of every parameter at a cell's ground truth and at draws from the
+training prior.
+
+### identifiability jacobian
+
+The degeneracy map at a cell's ground truth, with no posterior.
+
+### ablation
+
+Which conditioning channels a posterior of today's design could see.
+[sets input-use](#sets-input-use) answers the same question of a set posterior.
+
+### probes
+
+Checks of today's chi probe settings on a lab's own cell or prior.
+
+### probes band
+
+Whether the configured chi band and drive held for a cell.
+
+### probes mask
+
+Why training threw chi probes out, over a prior.
+
+### probes drive
+
+How hard a lab could drive a cell.
+
 
 ## Where the old scripts went
 
 The tool replaced a folder of scripts, each of which read its settings from the environment, and an
-interactive prompt interface. `smoke_train.py` became `smoke`, which is gone too. `sbc_characterize.py` became `sbc`.
+interactive prompt interface. `smoke_train.py` became `smoke`. `sbc_characterize.py` became `sbc`.
 `posterior_identifiability.py`, `identifiability_offgt.py` and `degeneracy_map.py` became the three
 `identifiability` modes, `rotation`, `laplace` and `jacobian`. `channel_ablation.py` became
-`ablation`, which reads the posterior's own simulation cache. `chi_f0_sweep.py`, `chi_mask_audit.py`
+`ablation`, which read the posterior's own simulation cache. `chi_f0_sweep.py`, `chi_mask_audit.py`
 and `build_master_cells.py`, which measured the chi band and drive, audited masked probes and chose
 the master cells, were archived and rebuilt as `probes band`, `probes mask` and `probes drive`. The
 remaining scripts were archived with no replacement, and the interactive prompt interface was

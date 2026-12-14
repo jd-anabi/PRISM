@@ -18,7 +18,7 @@ from pathlib import Path
 from core import logging_root
 from core.refusals import Refusal, require_note
 
-from . import browse, config_args, diagnostics, prior, probes, sets
+from . import browse, config_args, prior, sets
 from .config_args import UsageError  # noqa: F401 -- part of this package's public surface
 from .logging_console import console_handlers
 from .fields import fix_sentence
@@ -53,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="The PRISM command-line tool. The GUI is `python -m core.gui`.")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="<subcommand>")
     p.subcommands = {}
-    for module in (prior, sets, diagnostics, probes, browse):
+    for module in (prior, sets, browse):
         p.subcommands.update(module.register(sub))
     return p
 
@@ -148,9 +148,9 @@ def main(argv=None) -> int:
             rc = int(args.handler(args, store) or 0)
     except KeyboardInterrupt:
         # What a stop leaves behind is each command's own to say: prior (core/tool/prior.py), the sets
-        # family (core/tool/sets.py), the artifacts family (core/tool/browse.py) and the probe checks
-        # (core/tool/probes.py) set their own `interrupt_note` through set_defaults. A command that sets
-        # none keeps no batches and nothing resumes it, so it is told that.
+        # family (core/tool/sets.py) and the artifacts family (core/tool/browse.py) set their own
+        # `interrupt_note` through set_defaults. A command that sets none keeps no batches and nothing
+        # resumes it, so it is told that.
         note = getattr(args, "interrupt_note", None) or INTERRUPT_NOTE
         print(f"prism {args.cmd}: interrupted: {note}", file=sys.stderr)
         rc = 130
