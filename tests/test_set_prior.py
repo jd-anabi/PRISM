@@ -13,7 +13,12 @@ fused simulator):
       kernel's screen, its knobs and its seed recorded;
     * a bounds file of the built-in model's folder whose parameters the typed model shares is refused under the
       bounds, and a model that is not typed under the model,
-      each before anything is screened; a horizon the kernel cannot integrate is refused under its length;
+      each before anything is screened; a horizon the kernel cannot integrate is refused under its length; a box that
+      declares the temperature in place of the force scale is refused under the units when they name no force unit or
+      no length unit, before anything is screened;
+    * the starts of a model whose starts are all numbers are its declared ones, drawn from no generator; drawn starts
+      that share a form and a range are drawn together in one call from the generator given, the typed model's two
+      positions as one whole draw of two columns;
     * the stage leaves the configuration it is handed as it was;
     * the prior of a model of one's own holds no simulator of its own: its screen is handed to it.
 
@@ -60,11 +65,12 @@ def models():
             registry.unregister(name)
 
 
-def _config(bounds, device: str = "cpu", model: str = _NAME):
-    """The model's configuration over the bounds file ``bounds``, on ``device``."""
+def _config(bounds, device: str = "cpu", model: str = _NAME, units=None):
+    """The model's configuration over the bounds file ``bounds``, on ``device``, under the units ``units`` (the model's
+    own units file when None)."""
     hw = config.DeviceConfig(device=torch.device(device), dtype=torch.float32, batch_size=8)
     return cli.make_sim_config(model, list(registry.get(model).labels), registry.state_dep_drift(model), str(bounds),
-                               hw=hw)
+                               units_override=units, hw=hw)
 
 
 def _reordered(tmp_path) -> "tuple[object, list]":
@@ -251,6 +257,88 @@ def test_a_horizon_the_kernel_cannot_integrate_is_refused(models, monkeypatch, t
     with pytest.raises(Refusal, match=why) as refused:
         set_prior.build_set_prior(cfg, store=ArtifactStore(tmp_path / "store"), **{**_TINY, "stability_units": units})
     assert refused.value.field == "stability_units"
+
+
+def test_a_tier1_box_whose_units_name_no_force_is_refused_before_the_sweep(models, monkeypatch, tmp_path):
+    """A tier-1 box declares the temperature in place of the force scale, which is derived from it with Boltzmann's
+    constant in the cell's units, so units that name no force unit, or no length unit, cannot give it: a build on such a
+    box is refused under the units before anything is screened, and nothing is written. The box under the model's own
+    units, which name both, reaches the sweep, and so does a box that declares a force scale under units that name
+    neither."""
+
+    class _Reached(RuntimeError):
+        """Raised by the sweep's stand-in: the build got past every refusal."""
+
+    swept = []
+
+    def sweep(*_args, **_kwargs):
+        swept.append(1)
+        raise _Reached
+
+    monkeypatch.setattr(UserPrior, "construct_prior", sweep)
+    store = ArtifactStore(tmp_path / "store")
+    tier1 = config.bounds_folder(_NAME) / "master_tier1.txt"
+    for units in (("nm", "ms"), ("ms", "pN")):
+        with pytest.raises(Refusal) as refused:
+            set_prior.build_set_prior(_config(tier1, units=units), store=store, **_TINY)
+        assert refused.value.field == "units", refused.value.field
+        assert str(refused.value) == (
+            "The units must name a force unit and a length unit, such as pN and nm, for a bounds file that declares the "
+            "temperature T in place of the force scale, which is derived from it with Boltzmann's constant in those "
+            f"units; got '{' '.join(units)}'."), str(refused.value)
+    assert swept == []
+    with pytest.raises(_Reached):
+        set_prior.build_set_prior(_config(tier1), store=store, **_TINY)
+    with pytest.raises(_Reached):
+        set_prior.build_set_prior(_config(config.bounds_folder(_NAME) / "master.txt", units=("nm", "ms")), store=store,
+                                  **_TINY)
+    assert swept == [1, 1]
+    assert not (tmp_path / "store").exists() or not any((tmp_path / "store").rglob("manifest.json"))
+
+
+def test_the_starts_of_a_model_whose_starts_are_all_numbers_are_its_declared_ones():
+    """A model whose starts are all numbers draws nothing: the generator it is handed is never called, neither numpy's
+    global one nor torch's moves, and its starts are the declared ones in single precision, moved to the precision
+    asked for and broadcast as a view, one row for each simulation."""
+    from types import SimpleNamespace
+
+    class _NoDraw:
+        def __getattr__(self, name):
+            raise AssertionError(f"the generator's {name} was called")
+
+    spec = SimpleNamespace(variables=[{"name": "x", "init": 0.1}, {"name": "xa", "init": -1.3},
+                                      {"name": "c", "init": 2}])
+    numpy_before, torch_before = np.random.get_state()[1].copy(), torch.get_rng_state().clone()
+    for dtype in (torch.float32, torch.float64):
+        starts = drawn_inits(spec, 5, _NoDraw(), dtype=dtype)
+        declared = torch.tensor([[0.1, -1.3, 2.0]], dtype=torch.float32).to(dtype)
+        assert starts.dtype == dtype and tuple(starts.shape) == (5, 3)
+        assert torch.equal(starts, declared.expand(5, -1)), starts
+        assert starts.stride(0) == 0, "the starts are not broadcast as a view"
+    assert float(drawn_inits(spec, 1, _NoDraw(), dtype=torch.float64)[0, 0]) == float(np.float32(0.1))
+    assert (np.random.get_state()[1] == numpy_before).all() and torch.equal(torch.get_rng_state(), torch_before)
+
+
+def test_drawn_starts_that_share_a_form_and_a_range_are_drawn_together_from_the_generator_given(models):
+    """The starts drawn at random are drawn from the generator handed in, never numpy's global one: those that share a
+    form and a range together, in variable order, in one call, and the groups in the order of their first variable, a
+    number beside them its single-precision value. So the typed model, which declares its two positions each a whole
+    number from 0 to 9 and its third variable at 0, draws its positions as one whole draw of two columns."""
+    from types import SimpleNamespace
+    numpy_before = np.random.get_state()[1].copy()
+    starts = drawn_inits(models, 6, np.random.RandomState(5), dtype=torch.float64)
+    want = np.random.RandomState(5).randint(0, 10, size=(6, 2))
+    assert torch.equal(starts[:, :2], torch.tensor(want, dtype=torch.float64)) and starts[:, 2].eq(0.0).all(), starts
+    uniform, whole = {"draw": "uniform", "lo": -0.5, "hi": 1.5}, {"draw": "whole", "lo": 2, "hi": 4}
+    spec = SimpleNamespace(variables=[{"name": "a", "init": whole}, {"name": "b", "init": uniform},
+                                      {"name": "c", "init": 0.1}, {"name": "d", "init": whole}])
+    got = drawn_inits(spec, 5, np.random.RandomState(8), dtype=torch.float64)
+    generator = np.random.RandomState(8)
+    first, second = generator.randint(2, 5, size=(5, 2)), generator.uniform(-0.5, 1.5, size=(5, 1))
+    assert torch.equal(got[:, [0, 3]], torch.tensor(first, dtype=torch.float64)), got
+    assert torch.equal(got[:, [1]], torch.tensor(second, dtype=torch.float64)), got
+    assert got[:, 2].eq(float(np.float32(0.1))).all(), got
+    assert (np.random.get_state()[1] == numpy_before).all(), "numpy's global generator was drawn from"
 
 
 @pytest.mark.gpu
